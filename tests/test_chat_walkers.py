@@ -395,28 +395,37 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
 
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
-    """(plugin revamp, 0.7) four short tabs; every setting is in one of them, nothing is lost under More, and what's
-    set comes back as it was."""
+    """(user 2026-12-27, the shared plugin pop-up) Quick Start has only where chat walks and the command; then
+    Walkers, Fights (three panels), House Walkers, Leaderboard and Pick a Look; Chat Replies falls into More. Every
+    setting has one place, none is lost, no row has a grey line, and what's set comes back as it was."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
+    from sprigcast.app import plugin_steps
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
     cls = chat_walkers.ChatWalkersSource
-    placed = [k for _title, keys in cls.steps for k in keys]
+    steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look", "More"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "command"]
+    assert steps["More"] == ["chat_replies"] and not getattr(cls, "hints", None)
+    fights = steps["Fights"]
+    assert cls.step_bars == {"duels": "Duels", "royale": "Battle Royales", "teams": "Teams and Tournaments"}
+    assert fights[0] == "duels" and all(k in fights for k in cls.step_bars)
+    placed = [k for keys in steps.values() for k in keys]
     assert len(placed) == len(set(placed)) and set(placed) == set(cls.defaults) - set(cls.unshown)
+    placed = [k for _title, keys in cls.steps for k in keys]
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
-           "extension_code": "kept"}
+           "play_kick": False, "monthly_reset": False, "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    whole = [t for t in dialog.step_cards if ", Part " not in t]  # (Petal rule B) a small screen splits a tall step
+    whole = [t for t in dialog.step_cards if ", Part " not in t and t != "More"]  # (Petal rule B) a small screen splits a tall step
     assert dialog.stepped and whole == [title for title, _keys in cls.steps]
-    assert [t for t in dialog.step_tab_titles if ", Part " not in t] == list(cls.step_tabs)
+    assert [t for t in dialog.step_tab_titles if ", Part " not in t and t != "More"] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
     assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
-    assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
     chips = {c.text(): c for c in dialog.step_pill.group.buttons()}
-    chips[cls.step_tabs["Duels and Royales"]].click()
+    chips[cls.step_tabs["Fights"]].click()
     assert dialog.preview_focus == "tab:fights"
     chips[cls.step_tabs["Pick a Look"]].click()
     assert dialog.preview_focus == "tab:look"

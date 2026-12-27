@@ -88,15 +88,16 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 88, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 89, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Everyone starts as new once with this update: old picks and catches no longer count. Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
-                 "with 1 to 4 (or the Twitch extension), and !moves lists theirs."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has where chat walks (Twitch, YouTube, Kick, "
+                 "TikTok) and the command, then Walkers, Fights, House Walkers and a Leaderboard of wins, with "
+                 "Reset Each Month, past winners, Back Up, Restore and Clear Data."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -476,6 +477,7 @@ class Crowd:
             w.level = level
 
     def read_chat(self, settings: dict[str, Any], now: float, live: bool) -> None:
+        _MONTHLY[0] = bool(settings.get("monthly_reset", True))
         if FEED.version == self.version:
             return
         self.version, lines = FEED.snapshot()
@@ -489,6 +491,8 @@ class Crowd:
             newest = max(newest, line.at)
             message = line.message
             if message.notice or not live or not message.user:
+                continue
+            if not settings.get(f"play_{message.platform}", True):  # Quick Start's places: only those walk
                 continue
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
             boss = bool(set(getattr(message, "badges", ()) or ()) & {"moderator", "broadcaster", "owner"})
@@ -742,7 +746,7 @@ def _wins(key: str, name: str, command: str, now: float, settings: dict[str, Any
     _WINS_ASKED[key] = now
     if len(_WINS_ASKED) > 500:
         _WINS_ASKED.clear()
-    _say(settings, walker_arena.wins_line(key, name) if command == "wins" else walker_arena.champions_line())
+    _say(settings, walker_arena.wins_line(key, name) if command == "wins" else walker_arena.champions_line(bool(settings.get("monthly_reset", True))))
     return command
 
 
@@ -1021,7 +1025,8 @@ _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render
 @register(KIND)
 class ChatWalkersSource(Source):
     label = "Chat Walkers"
-    defaults = {"most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
+    defaults = {"play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": True,
+                "monthly_reset": True, "most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "starters": True, "show_levels": True,
                 "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
@@ -1030,11 +1035,12 @@ class ChatWalkersSource(Source):
                 "viewer_royale": False, "viewer_royale_cost": walker_arena.VIEWER_COST_DEFAULT,
                 "viewer_royale_wait": walker_arena.VIEWER_WAIT_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
-    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
+    cards = (("Who Walks", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+             ("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
              ("Chat", ("command", "only_caught", "starters", "show_levels", "duels", "royale", "viewer_royale", "viewer_royale_cost",
                       "viewer_royale_wait", "teams", "tourney", "duel_max_stake", "royale_join_s", "win_bonus",
-                      "chat_replies")),
+                      "chat_replies", "monthly_reset")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
     # (user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") the code box and
@@ -1042,10 +1048,10 @@ class ChatWalkersSource(Source):
     unshown = ("extension_code",)
     placeholders = {"hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
-              "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
-              "win_bonus": (0, 100000, 10, ""), "viewer_royale_cost": (0, 100000, 10, ""),
+              "duel_max_stake": (0, 100000, 10, " points"), "royale_join_s": (10, 300, 5, "s"),
+              "win_bonus": (0, 100000, 10, " points"), "viewer_royale_cost": (0, 100000, 10, " points"),
               "viewer_royale_wait": (1, 720, 1, "min"),
-              "house_walkers": (0, HOUSE_MOST, 1, ""), "house_royale_min": (1, 720, 1, "min"),
+              "house_walkers": (0, HOUSE_MOST, 1, " walkers"), "house_royale_min": (1, 720, 1, "min"),
               "house_royale_max": (1, 720, 1, "min"),
               "bubble_letters": (5, 200, 5, "letters")}
     labels = {"house_walkers": "House Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
@@ -1057,32 +1063,29 @@ class ChatWalkersSource(Source):
               "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels",
               "viewer_royale": "Viewers Can Start One", "viewer_royale_cost": "Cost to Start",
               "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments",
-              "starters": "Starter Critters", "show_levels": "Show Levels"}
+              "starters": "Starter Critters", "show_levels": "Show Levels",
+              "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",
+              "monthly_reset": "Reset Each Month"}
     shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
                   "bubble_letters": ("bubbles", (True,)),
                   "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
                   "viewer_royale_wait": ("viewer_royale", (True,))}
-    # the step page (user 2026-12-22 plugin revamp), as tabs so the Preview shows what the open one changes
-    steps = (("Who Walks", ("most_walkers", "idle_minutes", "command", "only_caught", "starters", "show_levels",
-                            "chat_replies", "hide_bots",
-                            "hidden_accounts")),
-             ("Duels and Royales", ("duels", "royale", "viewer_royale", "viewer_royale_cost", "viewer_royale_wait",
-                                    "teams", "tourney", "royale_join_s", "duel_max_stake", "win_bonus")),
+    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is where chat walks and the
+    # command; then a step for each thing it's about, Fights in three panels (step_bars), the wins board under
+    # Leaderboard. Chat Replies falls into More by itself (plugin_steps.plan). No grey lines under rows.
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "command")),
+             ("Walkers", ("most_walkers", "idle_minutes", "only_caught", "starters", "show_levels", "hide_bots",
+                          "hidden_accounts")),
+             ("Fights", ("duels", "duel_max_stake", "win_bonus", "royale", "royale_join_s", "viewer_royale",
+                         "viewer_royale_cost", "viewer_royale_wait", "teams", "tourney")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
+             ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("size", "names", "bubbles", "bubble_letters", "text_color", "card_color")))
-    step_tabs = {"Who Walks": "Walkers", "Duels and Royales": "Fights", "House Walkers": "House", "Pick a Look": "Look"}
-    tab_samples = {"Who Walks": "tab:walkers", "Duels and Royales": "tab:fights", "House Walkers": "tab:house", "Pick a Look": "tab:look"}
-    hints = {"idle_minutes": "Minutes Without Chatting", "command": "No ! Needed",
-             "only_caught": "Viewers Pick From Their Critter Catch Journal",
-             "starters": "Viewers Walk Once They Pick One With !starter",
-             "show_levels": "Their Critter's Level Beside the Name",
-             "duels": "Chat Starts One With !duel @name", "royale": "You or a Mod Start One With !royale",
-             "duel_max_stake": "Chat Bot Points, for Duels and Every Fight's Entry",
-             "royale_join_s": "For Royales, Team Battles and Tournaments", "win_bonus": "Extra Chat Bot Points for the Winner",
-             "house_walkers": "Made-Up Walkers for a Quiet Stream", "house_royale": "Only While Live",
-             "viewer_royale": "Chat Pays to Start a Battle Royale With !royale", "viewer_royale_cost": "Chat Bot Points",
-             "viewer_royale_wait": "Before Another Viewer Can Start One",
-             "teams": "You or a Mod Start One With !teams", "tourney": "You or a Mod Start One With !tourney"}
+    step_bars = {"duels": "Duels", "royale": "Battle Royales", "teams": "Teams and Tournaments"}
+    step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights", "House Walkers": "House",
+                 "Leaderboard": "Board", "Pick a Look": "Look"}
+    tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",
+                   "House Walkers": "tab:house", "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
     notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension " + ("Paired" if extension_card_status()[0] else "Not Paired"))}
     note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
                                     lambda _values: not extension_card_status()[0])}
@@ -2801,3 +2804,27 @@ register_action("walkers.get", "Who's walking now, and as which critter.", {}, _
 register_action("walkers.test", "Made-up walkers come in (even off air), to see how it looks.",
                 {"count": "?how many (default 10)"}, _test)
 register_action("walkers.clear", "Every walker walks off.", {}, _clear)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "every plugin that keeps counts gets a leaderboard with a monthly reset choice", "all data should have a backup
+# or clear option"). Fights' wins are the counts; house walkers never count.
+
+_MONTHLY = [True]  # Reset Each Month as the walkers' leaf has it now (read_chat keeps it), for the board
+
+
+def board_rows() -> list[tuple]:
+    """Most wins first (this month's, or in all with Reset Each Month off): who, this month, in all."""
+    return [(r.get("name", ""), f"{int(r.get('month', 0)):,}", f"{int(r.get('all', 0)):,}")
+            for r in walker_arena.WINS_BOARD.top(len(walker_arena.WINS_BOARD.rows), monthly=_MONTHLY[0])]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('wins', 0)):,} Wins")
+            for w in reversed(walker_arena.WINS_BOARD.winners)]
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    ChatWalkersSource.leaderboard = community.Leaderboard(
+        "Leaderboard", ("This Month", "In All"), board_rows, past_winners, walker_arena.WINS_BOARD.reset_month,
+        files=("chat-walkers-wins.json",))

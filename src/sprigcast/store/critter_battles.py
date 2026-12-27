@@ -61,13 +61,14 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 4, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "battles.clear: the Stream Deck and other apps can end the battle on now and drop the ones waiting."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has where chat battles (Twitch, YouTube, Kick, "
+                 "TikTok), then Battles."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -666,8 +667,8 @@ class Reader:
                 continue
             newest = max(newest, line.at)
             message = line.message
-            if message.notice or not message.user:
-                continue
+            if message.notice or not message.user or not settings.get(f"play_{message.platform}", True):
+                continue  # (Quick Start's places: only those play)
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
             if line.at <= acts or not live:
                 battles.heard(key, message.user, _place(message))
@@ -746,11 +747,18 @@ def _test_battle(now: float) -> None:
 @register(KIND)
 class CritterBattlesSource(Source):
     label = "Critter Battles"
-    defaults = {"accept_s": team_battle.ACCEPT_S, "win_points": 50, "chat_replies": True}
-    cards = (("Battles", ("accept_s", "win_points", "chat_replies")),)
-    ranges = {"accept_s": (10, 120, 5, "s"), "win_points": (0, 100000, 10, "")}
-    labels = {"accept_s": "Accept Time", "win_points": "Win Points", "chat_replies": "Chat Replies"}
-    hints = {"accept_s": "To Type !accept", "win_points": "Chat Bot Points for the Winner, for the Shop"}
+    defaults = {"play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": True,
+                "accept_s": team_battle.ACCEPT_S, "win_points": 50, "chat_replies": True}
+    cards = (("Battles", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "accept_s", "win_points",
+                          "chat_replies")),)
+    ranges = {"accept_s": (10, 120, 5, "s"), "win_points": (0, 100000, 10, " points")}
+    labels = {"accept_s": "Accept Time", "win_points": "Win Points", "chat_replies": "Chat Replies",
+              "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok"}
+    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is where chat battles; the
+    # battle's own rows next; Chat Replies falls into More (plugin_steps.plan). No grey lines under rows, and no
+    # Leaderboard: it keeps no counts (wins count in Chat Walkers' board).
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+             ("Battles", ("accept_s", "win_points")))
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order
