@@ -348,7 +348,9 @@ class _DeckTabState extends State<DeckTab> {
       case KeyKind.bloom:
         await _run('bloom.show', {'bloom': k.id});
       case KeyKind.sound:
-        await _run('sound.toggle', {'sound': k.id});
+        await (k.op == 'toggle'
+            ? _run('sound.toggle', {'sound': k.id})
+            : _run('sound.volume', {'sound': k.id, 'change': k.op == 'louder' ? soundStepDb : -soundStepDb}));
       case KeyKind.item:
         await _run('item.toggle', {'item': k.id, if (k.bloom != null) 'bloom': k.bloom});
       case KeyKind.action:
@@ -357,7 +359,38 @@ class _DeckTabState extends State<DeckTab> {
         await _run('media.${mediaOps.contains(k.op) ? k.op : 'toggle'}', {'media': k.id});
       case KeyKind.light:
         await _light(k);
+      case KeyKind.garden:
+        await _run('garden.switch', {'garden': k.id});
+      case KeyKind.path:
+        await _run('path.switch', {'path': k.id});
+      case KeyKind.place:
+        await _place(k);
+      case KeyKind.job:
+        final j = deckJob(k.id);
+        if (j == null) return _say(t('This button needs a newer phone app.'));
+        await m.client
+            .ask(j.does, j.data)
+            .then(
+              (r) => _say('${r['note'] ?? ''}'.isNotEmpty ? '${r['note']}' : t('{0}: done.', [k.title])),
+              onError: (Object e) => _say(_jobError(e, j)),
+            );
     }
+  }
+
+  /// A job's error in words: an action the PC hasn't got means its plugin isn't added there (or SprigCast is older).
+  String _jobError(Object e, DeckJob j) {
+    if (e is! ApiError) return '$e';
+    if (e.code != 'unknown_action') return e.message;
+    return j.group == jobPlugins ? t('Add its plugin in SprigCast first.') : t('This needs a newer SprigCast.');
+  }
+
+  /// A Place key: start or stop sending to that place while live; the other places carry on.
+  Future<void> _place(DeckKey k) async {
+    if (!m.live) return _say(t('Go live first. Then this starts or stops {0} on its own.', [k.title]));
+    final sending = m.health.places.any((p) => '${p['id']}' == k.id && p['on'] == true);
+    final start = k.op == 'start' || (k.op != 'stop' && !sending);
+    if (start == sending) return _say(start ? t('{0} is already on.', [k.title]) : t('{0} is already off.', [k.title]));
+    await _run(start ? 'place.start' : 'place.stop', {'place': k.id});
   }
 
   /// A Light key: on or off, brighter or dimmer, or its color, on its light or (All Lights) every one.
@@ -401,6 +434,7 @@ class _DeckTabState extends State<DeckTab> {
   // Setting up -------------------------------------------------------------------------------------------------
 
   Future<List<DeckKey>>? _hotkeys;
+  Future<_Offer>? _offer;
 
   void _open(int p, int slot, {required bool add}) {
     if (add && m.link != Link.connected) return _say(t('Connect to SprigCast to add buttons.'));
@@ -415,6 +449,7 @@ class _DeckTabState extends State<DeckTab> {
               .toList(),
         )
         .catchError((Object _) => <DeckKey>[]);
+    _offer = _Offer.ask(m);
     m.loadSounds().catchError((_) {});
     m.loadMedia().catchError((_) {});
     m.loadLights().catchError((_) {});
@@ -450,10 +485,15 @@ class _DeckTabState extends State<DeckTab> {
       color: Canopy.panel,
       shape: Border(left: BorderSide(color: Canopy.edge)),
       child: at.add || key == null
-          ? FutureBuilder<List<DeckKey>>(
-              future: _hotkeys,
-              builder: (context, hot) =>
-                  _AddPanel(model: m, hotkeys: hot.data ?? const [], onPick: _put, onClose: close),
+          ? FutureBuilder<(List<DeckKey>, _Offer)>(
+              future: Future.wait([_hotkeys!, _offer!]).then((r) => (r[0] as List<DeckKey>, r[1] as _Offer)),
+              builder: (context, got) => _AddPanel(
+                model: m,
+                hotkeys: got.data?.$1 ?? const [],
+                offer: got.data?.$2 ?? const _Offer(),
+                onPick: _put,
+                onClose: close,
+              ),
             )
           : _KeyPanel(
               key: ValueKey('${at.page}-${at.slot}'),
@@ -760,7 +800,11 @@ class _Key extends StatelessWidget {
       case KeyKind.sound:
         final s = m.sound(k.id);
         final muted = s?.muted ?? false;
-        icon = muted ? Icons.mic_off_rounded : Icons.volume_up_rounded;
+        icon = switch (k.op) {
+          'louder' => Icons.volume_up_rounded,
+          'quieter' => Icons.volume_down_rounded,
+          _ => muted ? Icons.mic_off_rounded : Icons.volume_up_rounded,
+        };
         tile = muted ? Canopy.remove.fill : Canopy.add;
         if (muted) ring = Canopy.remove.fill;
         under = s == null ? null : (muted ? t('Muted') : t('On'));
@@ -802,6 +846,78 @@ class _Key extends StatelessWidget {
         tile = shown ?? (on ? Canopy.standBy : Canopy.quiet);
         if (on) ring = Canopy.standBy;
         under = l == null && k.id != '*' ? (m.lights.isNotEmpty ? t('Not Found') : null) : (on ? t('On') : t('Off'));
+      case KeyKind.garden:
+        icon = Icons.yard_outlined;
+        tile = Canopy.add;
+      case KeyKind.path:
+        icon = Icons.alt_route_rounded;
+        tile = Canopy.add;
+      case KeyKind.place:
+        final sending = m.health.places.any((p) => '${p['id']}' == k.id && p['on'] == true);
+        icon = switch (k.op) {
+          'start' => Icons.play_arrow_rounded,
+          'stop' => Icons.stop_rounded,
+          _ => Icons.cell_tower_rounded,
+        };
+        tile = k.op == 'stop' ? Canopy.remove.fill : (sending ? Canopy.live : Canopy.add);
+        if (sending) {
+          ring = Canopy.live;
+          under = t('Sending');
+        }
+      case KeyKind.job:
+        final (IconData i, Color c) = switch (k.id) {
+          'record-pause' => (Icons.pause_circle_outline_rounded, const Color(0xFFE5343E)),
+          'chapter' => (Icons.bookmark_add_outlined, Canopy.quiet),
+          'screenshot' => (Icons.photo_camera_outlined, Canopy.camera),
+          'camera' => (Icons.videocam_outlined, Canopy.camera),
+          'replay' => (Icons.replay_circle_filled_rounded, Canopy.clip.fill),
+          'replay-stop' => (Icons.stop_circle_outlined, Canopy.remove.fill),
+          'deaths-add' => (Icons.add_rounded, Canopy.menu),
+          'deaths-remove' => (Icons.remove_rounded, Canopy.menu),
+          'deaths-reset' ||
+          'timer-reset' ||
+          'countdown-reset' ||
+          'pngtuber-reset' => (Icons.restart_alt_rounded, Canopy.quiet),
+          'deaths-show' => (Icons.sentiment_very_dissatisfied_outlined, Canopy.menu),
+          'timer' => (Icons.timer_outlined, Canopy.standBy),
+          'timer-add' || 'countdown-add' => (Icons.more_time_rounded, Canopy.standBy),
+          'countdown' => (Icons.hourglass_bottom_rounded, Canopy.standBy),
+          'break' => (Icons.coffee_outlined, Canopy.standBy),
+          'break-end' => (Icons.play_circle_outline_rounded, Canopy.add),
+          'end-stop' => (Icons.sensors_rounded, Canopy.add),
+          'end-later' => (Icons.snooze_rounded, Canopy.quiet),
+          'alerts-pause' => (Icons.notifications_paused_outlined, Canopy.standBy),
+          'alerts-resume' => (Icons.notifications_active_outlined, Canopy.add),
+          'alerts-skip' || 'tts-skip' || 'clip-next' => (Icons.skip_next_rounded, Canopy.menu),
+          'tts-clear' || 'emotes-clear' => (Icons.clear_all_rounded, Canopy.remove.fill),
+          'hydrate' => (Icons.water_drop_outlined, Canopy.camera),
+          'hydrate-snooze' => (Icons.snooze_rounded, Canopy.quiet),
+          'nametag' => (Icons.badge_outlined, Canopy.menu),
+          'pngtuber-next' => (Icons.face_retouching_natural_rounded, Canopy.menu),
+          'points-games' => (Icons.casino_outlined, Canopy.standBy),
+          'battles-test' || 'walkers-royale' => (Icons.sports_kabaddi_rounded, Canopy.live),
+          'critter-send' => (Icons.pets_rounded, Canopy.add),
+          'quiz-start' ||
+          'wordbloom-start' ||
+          'bingo-start' ||
+          'letterrace-start' ||
+          'picturepeek-start' => (Icons.play_arrow_rounded, Canopy.add),
+          'picturepeek-reveal' => (Icons.visibility_outlined, Canopy.camera),
+          'bingo-call' => (Icons.campaign_outlined, Canopy.menu),
+          String id when id.endsWith('-pause') => (Icons.pause_rounded, Canopy.standBy),
+          String id when id.endsWith('-resume') => (Icons.play_arrow_rounded, Canopy.add),
+          String id when id.endsWith('-skip') || id.endsWith('-next') => (Icons.skip_next_rounded, Canopy.menu),
+          String id
+              when id.endsWith('-end') || id.endsWith('-stop') || id.endsWith('-clear') || id.endsWith('-leave') =>
+            (Icons.stop_rounded, Canopy.remove.fill),
+          _ => (Icons.bolt_rounded, Canopy.menu),
+        };
+        icon = i;
+        tile = c;
+        if (k.id == 'record-pause' && m.recordPaused) {
+          ring = const Color(0xFFE5343E);
+          under = t('Paused');
+        }
     }
     return Semantics(
       button: true,
@@ -826,14 +942,14 @@ class _Key extends StatelessWidget {
                     KitTile(icon!, tile, size: 38),
                     const SizedBox(height: 6),
                     ConstrainedBox(
-                      // two lines at full size before anything shrinks; a long word stays whole
+                      // two lines (three for a job) at full size before anything shrinks; a long word stays whole
                       constraints: BoxConstraints(
                         maxWidth: max(box.maxWidth, _longest(context, k.title)).clamp(84.0, 140.0),
                       ),
                       child: Text(
                         k.title,
                         textAlign: TextAlign.center,
-                        maxLines: 2,
+                        maxLines: k.kind == KeyKind.job ? 3 : 2, // "Start Picture Peek" stays whole
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: job.ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
                       ),
@@ -921,9 +1037,16 @@ class Dashed extends CustomPainter {
 /// Add a Button (Petal deckplus): Find, then Stream, Blooms, Sound, Leaves (pick a bloom, then what's in it) and
 /// Actions (hotkeys, plugins' too). The pick lands in the slot.
 class _AddPanel extends StatefulWidget {
-  const _AddPanel({required this.model, required this.hotkeys, required this.onPick, required this.onClose});
+  const _AddPanel({
+    required this.model,
+    required this.hotkeys,
+    required this.onPick,
+    required this.onClose,
+    this.offer = const _Offer(),
+  });
   final CompanionModel model;
   final List<DeckKey> hotkeys;
+  final _Offer offer;
   final ValueChanged<DeckKey> onPick;
   final VoidCallback onClose;
 
@@ -958,6 +1081,8 @@ class _AddPanelState extends State<_AddPanel> {
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
+    final o = widget.offer;
+    final jobs = deckJobs.where((j) => o.has(j.does)).toList();
     bool fits(DeckKey k) => find.isEmpty || k.title.toLowerCase().contains(find.toLowerCase());
     final groups = <(String, List<DeckKey>)>[
       (
@@ -974,7 +1099,19 @@ class _AddPanelState extends State<_AddPanel> {
           for (final l in m.lights) DeckKey(KeyKind.light, id: l.id, label: l.name),
         ],
       ),
-      (t('Actions'), widget.hotkeys),
+      (t('Gardens'), [for (final g in o.gardens) DeckKey(KeyKind.garden, id: g, label: g)]),
+      (t('Paths'), [for (final p in o.paths) DeckKey(KeyKind.path, id: p, label: p)]),
+      (t('Places'), [for (final p in o.places) DeckKey(KeyKind.place, id: p.$1, label: p.$2)]),
+      for (final g in const [jobRecording, jobCounters, jobGames, jobPlugins])
+        (t(g), [for (final j in jobs.where((j) => j.group == g)) DeckKey(KeyKind.job, id: j.id)]),
+      // a PC hotkey that does what a job key above does is left out, so the same button isn't offered twice
+      (
+        t('Actions'),
+        [
+          for (final h in widget.hotkeys)
+            if (!jobs.any((j) => j.does == h.id || t(j.label).toLowerCase() == h.title.toLowerCase())) h,
+        ],
+      ),
     ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
@@ -1120,6 +1257,10 @@ class _KeyPanelState extends State<_KeyPanel> {
     KeyKind.action => t('Run Action'),
     KeyKind.media => t('Play a File'),
     KeyKind.light => t('Light'),
+    KeyKind.garden => t('Switch Garden'),
+    KeyKind.path => t('Switch Path'),
+    KeyKind.place => t('Start / Stop a Place'),
+    KeyKind.job => t(deckJob(widget.deckKey.id)?.label ?? widget.deckKey.id),
   };
 
   @override
@@ -1143,7 +1284,7 @@ class _KeyPanelState extends State<_KeyPanel> {
           child: ListTile(
             dense: true,
             title: Text(
-              fixed ? _does : '$_does · ${k.label.isEmpty ? k.id : k.label}',
+              fixed || k.kind == KeyKind.job ? _does : '$_does · ${k.label.isEmpty ? k.id : k.label}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
@@ -1179,6 +1320,30 @@ class _KeyPanelState extends State<_KeyPanel> {
             ),
           ),
         ],
+        for (final (kind, choices) in [
+          (KeyKind.sound, [('toggle', t('Mute / Unmute')), ('louder', t('Louder')), ('quieter', t('Quieter'))]),
+          (KeyKind.place, [('toggle', t('Start / Stop')), ('start', t('Start')), ('stop', t('Stop'))]),
+        ])
+          if (k.kind == kind) ...[
+            const SizedBox(height: 10),
+            Text(t('Press'), style: small),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                for (final (i, (id, words)) in choices.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Chip2(
+                      key: Key('${kind.name}Op-$id'),
+                      label: words,
+                      on: op == id,
+                      onTap: () => setState(() => op = id),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         if (k.kind == KeyKind.media) ...[
           const SizedBox(height: 10),
           Text(t('Press'), style: small),
@@ -1463,6 +1628,35 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
           ],
         ),
       ),
+    );
+  }
+}
+
+/// What the PC offers the Add a Button panel besides its blooms, sounds and files: gardens, paths, places and the
+/// Control API's actions (so a plugin's job keys show only once that plugin is added). Asked each time it opens.
+class _Offer {
+  const _Offer({this.gardens = const [], this.paths = const [], this.places = const [], this.actions});
+  final List<String> gardens, paths;
+  final List<(String, String)> places;
+
+  /// The PC's actions; null: it didn't say (an older PC), so every job shows and a press says what's missing.
+  final Set<String>? actions;
+
+  bool has(String action) => actions?.contains(action) ?? true;
+
+  static Future<_Offer> ask(CompanionModel m) async {
+    Future<Map<String, dynamic>> get(String a) => m.client.ask(a).catchError((Object _) => <String, dynamic>{});
+    final r = await Future.wait([get('gardens.list'), get('paths.list'), get('places.list'), get('app.actions')]);
+    List<String> words(Object? l) => [for (final w in (l as List?) ?? const []) '$w'];
+    final acts = r[3]['actions'];
+    return _Offer(
+      gardens: words(r[0]['gardens']),
+      paths: words(r[1]['paths']),
+      places: [
+        for (final p in ((r[2]['places'] as List?) ?? const []).whereType<Map>())
+          if (p['on'] != false) ('${p['id']}', '${p['name'] ?? p['fullName'] ?? p['service'] ?? p['id']}'),
+      ],
+      actions: acts is List ? {for (final a in acts.whereType<Map>()) '${a['do']}'} : null,
     );
   }
 }

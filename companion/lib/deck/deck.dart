@@ -14,10 +14,17 @@ import '../i18n.dart';
 /// What a key does. [id] names the bloom, sound, item, action or video/sound file; [bloom] is the bloom an item
 /// sits in. [media] keys (user 2026-12-19: "play and pause" audio files from the Deck) do [op]. [light] keys turn
 /// a light ([id], or "*" for every light) on or off, brighter or dimmer, or to [color] (a color or warm / cool).
-enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media, light }
+enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media, light, garden, path, place, job }
 
 /// What a video or sound file key does: Play / Pause, Play From Start, or Stop (media.toggle / restart / stop).
 const mediaOps = ['toggle', 'restart', 'stop'];
+
+/// What a Sound key does: Mute / Unmute, Louder or Quieter (sound.toggle, sound.volume by [soundStepDb]).
+const soundOps = ['toggle', 'louder', 'quieter'];
+const soundStepDb = 3;
+
+/// What a Place key does: Start / Stop that place while live (the others carry on), Start or Stop.
+const placeOps = ['toggle', 'start', 'stop'];
 
 /// What a Light key does: On / Off, On, Off, Brighter, Dimmer, or Color (its [DeckKey.color]).
 const lightOps = ['toggle', 'on', 'off', 'brighter', 'dimmer', 'color'];
@@ -25,6 +32,96 @@ const lightOps = ['toggle', 'on', 'off', 'brighter', 'dimmer', 'color'];
 /// A Light key's choices for Color: a white for any light, a color for a light that shows colors.
 const lightWhites = ['warm', 'white', 'cool'];
 const lightColors = ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff6eb4'];
+
+/// A key that runs one SprigCast job with no picking (user 2026-12-27: "update the stream deck, api and mobile deck
+/// options"): the same jobs and words as the Stream Deck plugin's keys, so the two decks match. [needs] is the
+/// Control API action the PC must have (from app.actions), so a plugin's keys only show once it's added.
+class DeckJob {
+  const DeckJob(this.id, this.does, this.label, this.group, [this.data = const {}]);
+  final String id, does, label, group;
+  final Map<String, Object> data;
+}
+
+/// The groups the jobs come in (Add a Button headings).
+const jobRecording = 'Recording', jobCounters = 'Counters & Timers', jobPlugins = 'Plugins', jobGames = 'Games';
+
+/// Every job key, in the Add a Button panel's order. Words are t() keys.
+const deckJobs = [
+  DeckJob('record-pause', 'record.toggle_pause', 'Pause Recording', jobRecording),
+  DeckJob('chapter', 'record.chapter', 'Add Chapter', jobRecording),
+  DeckJob('screenshot', 'screenshot.take', 'Screenshot', jobRecording, {'shape': 'both'}),
+  DeckJob('camera', 'camera.set', 'SprigCast Camera', jobRecording),
+  DeckJob('replay', 'replay.play', 'Instant Replay', jobRecording),
+  DeckJob('replay-stop', 'replay.stop', 'Stop Replay', jobRecording),
+  DeckJob('deaths-add', 'deaths.add', 'Death +1', jobCounters),
+  DeckJob('deaths-remove', 'deaths.remove', 'Death -1', jobCounters),
+  DeckJob('deaths-reset', 'deaths.reset', 'Reset Deaths', jobCounters),
+  DeckJob('deaths-show', 'deaths.show', 'Show Deaths', jobCounters),
+  DeckJob('timer', 'timer.toggle', 'Stream Timer', jobCounters),
+  DeckJob('timer-reset', 'timer.reset', 'Reset Timer', jobCounters),
+  DeckJob('timer-add', 'timer.add', 'Timer +1 Min', jobCounters, {'seconds': 60}),
+  DeckJob('countdown', 'countdown.toggle', 'Countdown', jobCounters),
+  DeckJob('countdown-reset', 'countdown.reset', 'Reset Countdown', jobCounters),
+  DeckJob('countdown-add', 'countdown.add', 'Countdown +1 Min', jobCounters, {'seconds': 60}),
+  DeckJob('break', 'break.start', 'Start Break', jobPlugins),
+  DeckJob('break-end', 'break.end', 'End Break', jobPlugins),
+  DeckJob('end-stop', 'end.stop', 'Stay Live', jobPlugins),
+  DeckJob('end-later', 'end.later', 'End Later', jobPlugins),
+  DeckJob('alerts-pause', 'alerts.pause', 'Hold Alerts', jobPlugins),
+  DeckJob('alerts-resume', 'alerts.resume', 'Alerts On', jobPlugins),
+  DeckJob('alerts-skip', 'alerts.skip', 'Skip Alert', jobPlugins),
+  DeckJob('tts-skip', 'tts.skip', 'Skip Speech', jobPlugins),
+  DeckJob('tts-clear', 'tts.clear', 'Clear Speech', jobPlugins),
+  DeckJob('hydrate', 'hydrate.show', 'Hydrate', jobPlugins),
+  DeckJob('hydrate-snooze', 'hydrate.snooze', 'Hydrate Later', jobPlugins),
+  DeckJob('clip-next', 'clips.next', 'Next Clip', jobPlugins),
+  DeckJob('nametag', 'nametag.show', 'Name Tag', jobPlugins),
+  DeckJob('emotes-clear', 'emotes.clear', 'Clear Emotes', jobPlugins),
+  DeckJob('pngtuber-next', 'pngtuber.next', 'Next Expression', jobPlugins),
+  DeckJob('pngtuber-reset', 'pngtuber.reset', 'Reset Expression', jobPlugins),
+  DeckJob('points-games', 'points.games', 'Points Games', jobGames),
+  DeckJob('battles-test', 'battles.test', 'Test Battle', jobGames),
+  DeckJob('battles-clear', 'battles.clear', 'End Battles', jobGames),
+  DeckJob('acorns-pause', 'acorns.togglePause', 'Pause Throws', jobGames),
+  DeckJob('acorns-clear', 'acorns.clear', 'Clear Splats', jobGames),
+  DeckJob('critter-send', 'crittercatch.spawn', 'Send a Critter', jobGames),
+  DeckJob('critter-leave', 'crittercatch.end', 'Critter Leaves', jobGames),
+  DeckJob('critter-pause', 'crittercatch.pause', 'Pause Visits', jobGames),
+  DeckJob('critter-resume', 'crittercatch.resume', 'Resume Visits', jobGames),
+  DeckJob('quiz-start', 'quiz.start', 'Start Quiz', jobGames),
+  DeckJob('quiz-skip', 'quiz.skip', 'Skip Question', jobGames),
+  DeckJob('quiz-pause', 'quiz.pause', 'Pause Quiz', jobGames),
+  DeckJob('quiz-resume', 'quiz.resume', 'Resume Quiz', jobGames),
+  DeckJob('quiz-end', 'quiz.end', 'End Quiz', jobGames),
+  DeckJob('wordbloom-start', 'wordbloom.start', 'Start Word Bloom', jobGames),
+  DeckJob('wordbloom-next', 'wordbloom.next', 'Next Word', jobGames),
+  DeckJob('wordbloom-pause', 'wordbloom.pause', 'Pause Word Bloom', jobGames),
+  DeckJob('wordbloom-resume', 'wordbloom.resume', 'Resume Word Bloom', jobGames),
+  DeckJob('wordbloom-end', 'wordbloom.end', 'End Word Bloom', jobGames),
+  DeckJob('bingo-start', 'bingo.start', 'Start Bingo', jobGames),
+  DeckJob('bingo-call', 'bingo.call', 'Call a Critter', jobGames),
+  DeckJob('bingo-stop', 'bingo.stop', 'Stop Bingo', jobGames),
+  DeckJob('letterrace-start', 'letterrace.start', 'Start Letter Race', jobGames),
+  DeckJob('letterrace-next', 'letterrace.next', 'Next Letter Race', jobGames),
+  DeckJob('letterrace-stop', 'letterrace.stop', 'Stop Letter Race', jobGames),
+  DeckJob('picturepeek-start', 'picturepeek.start', 'Start Picture Peek', jobGames),
+  DeckJob('picturepeek-reveal', 'picturepeek.reveal', 'Reveal Picture', jobGames),
+  DeckJob('picturepeek-next', 'picturepeek.next', 'Next Picture', jobGames),
+  DeckJob('picturepeek-stop', 'picturepeek.stop', 'Stop Picture Peek', jobGames),
+  DeckJob('tiervote-next', 'tiervote.next', 'Next Tier Item', jobGames),
+  DeckJob('tiervote-stop', 'tiervote.stop', 'Stop Tier Vote', jobGames),
+  DeckJob('walkers-royale', 'walkers.royale', 'Battle Royale', jobGames),
+  DeckJob('walkers-clear', 'walkers.clear', 'Walkers Leave', jobGames),
+  DeckJob('pondcast-skip', 'pondcast.skip', 'Skip Fish', jobGames),
+  DeckJob('pondcast-pause', 'pondcast.pause', 'Pause Pond Cast', jobGames),
+  DeckJob('pondcast-resume', 'pondcast.resume', 'Resume Pond Cast', jobGames),
+  DeckJob('vr-skip', 'vr.skip', 'Skip Video', jobPlugins),
+  DeckJob('vr-pause', 'vr.pause', 'Pause Videos', jobPlugins),
+  DeckJob('vr-resume', 'vr.resume', 'Play Videos', jobPlugins),
+  DeckJob('memes-skip', 'memes.skip', 'Skip Meme', jobPlugins),
+];
+
+DeckJob? deckJob(String id) => deckJobs.where((j) => j.id == id).firstOrNull;
 
 class DeckKey {
   const DeckKey(
@@ -67,7 +164,7 @@ class DeckKey {
     if (label.isNotEmpty) 'label': label,
     'bloom': ?bloom,
     if (hold) 'hold': 'yes',
-    if ((kind == KeyKind.media || kind == KeyKind.light) && op != 'toggle') 'op': op,
+    if (_ops(kind).isNotEmpty && op != 'toggle') 'op': op,
     if (kind == KeyKind.light && color.isNotEmpty) 'color': color,
   };
 
@@ -75,7 +172,7 @@ class DeckKey {
     if (j is! Map) return null;
     final kind = KeyKind.values.where((k) => k.name == j['kind']).firstOrNull;
     if (kind == null) return null;
-    final ops = kind == KeyKind.light ? lightOps : mediaOps;
+    final ops = _ops(kind);
     return DeckKey(
       kind,
       id: '${j['id'] ?? ''}',
@@ -93,9 +190,19 @@ class DeckKey {
     KeyKind.record => t('Record'),
     KeyKind.clip => t('Clip'),
     KeyKind.mark => t('Mark'),
+    KeyKind.job when label.isEmpty => t(deckJob(id)?.label ?? id),
     _ => label.isEmpty ? id : label,
   };
 }
+
+/// The presses a key kind can be set to (none: it does one thing).
+List<String> _ops(KeyKind kind) => switch (kind) {
+  KeyKind.media => mediaOps,
+  KeyKind.light => lightOps,
+  KeyKind.sound => soundOps,
+  KeyKind.place => placeOps,
+  _ => const [],
+};
 
 /// One named page of slots, like a Stream Deck: each slot holds a key or nothing ("+" there to add one).
 class DeckPage {
