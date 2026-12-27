@@ -528,3 +528,46 @@ def test_a_face_is_led_on_between_the_finders_looks(cf):
     for i in range(30):
         still.follow(face(x=0.5, time=1.0 + i / 30), 1.045 + i / 30, cf.W, cf.H)
     assert still.v["mid"][0] == pytest.approx(0.5 * cf.W, abs=0.5)  # a still head stays still
+
+
+def test_the_log_says_when_a_face_is_found_and_when_it_goes(cf, caplog, monkeypatch):
+    # (Dew, build 5 on the PC: "the plugin writes no log line when the face finder starts or finds a face, so logs
+    # can't tell whether it worked")
+    import logging
+
+    from sprigcast.core.source import create_source
+
+    clock = [100.0]
+    monkeypatch.setattr(cf.time, "monotonic", lambda: clock[0])
+    src = create_source(cf.KIND, "cf-log", {"filter": "glasses"})
+    with caplog.at_level(logging.INFO, logger=cf.log.name):
+        src.video_frame()
+        clock[0] += 5
+        faces.publish([face()], now=clock[0])
+        for _ in range(3):  # drawn again and again: said once
+            src.video_frame()
+            clock[0] += 0.03
+        clock[0] += 5  # the face has stopped coming
+        src.video_frame()
+        clock[0] += 0.5
+        faces.publish([face()], now=clock[0])  # back within the wait: nothing more is said yet
+        src.video_frame()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("critter faces:")]
+    assert lines == ["critter faces: Round Specs on, no face in the picture (horizontal canvas)",
+                     "critter faces: Round Specs on a face (horizontal canvas, 1 followed)",
+                     "critter faces: Round Specs on, no face in the picture (horizontal canvas)"]
+
+
+def test_settings_has_a_button_to_the_gallery(cf, monkeypatch):
+    # (Dew, build 5: "from Plugins > Critter Faces > Settings I saw no button that opens the gallery")
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    pressed = []
+    monkeypatch.setattr(cf, "_from_settings", lambda values, secrets, dialog=None: pressed.append(dialog))
+    cls = cf.CritterFacesSource
+    dialog = SettingsDialog("Critter Faces", cls.defaults, {}, None, cls=cls)
+    button = dialog.note_actions["filter"]
+    assert button.text() == "Gallery" and not button.isHidden()
+    button.click()
+    assert pressed == [dialog]
+    dialog.close()

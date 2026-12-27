@@ -90,13 +90,13 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "The filter sits on your face on a vertical canvas too, goes when you leave, and fruit no longer shows a shadow copy."}
+          "new": "A Gallery button in the settings, and the log says when a face is found."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -149,6 +149,7 @@ STEADY = (3.0, 0.08, 2.5)
 LEAD, LEAD_MOST = 0.8, 0.1
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
+SAY_S = 3.0  # the log hears a change (filter on, face found, face gone) at most this often
 MODS = {"moderator", "broadcaster", "owner"}
 
 ART = Path(__file__).parent / "assets" / "critter_faces"
@@ -1198,6 +1199,7 @@ class CritterFacesSource(Source):
              ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
+    notes = {"filter": (("filter",), lambda _values: "Every filter with its picture")}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
     sleeps = True
     own_sprig = (W, H)
@@ -1258,6 +1260,8 @@ class CritterFacesSource(Source):
         self._looks: dict[Any, Look] = {}
         self._empty_sent = False
         self.status = "no filter on"
+        self._said: tuple = ("", False)  # what the log last heard: (what's on, a face followed)
+        self._said_at = float("-inf")
         if not self.follows:
             _LEADERS[source_id] = self
 
@@ -1269,6 +1273,22 @@ class CritterFacesSource(Source):
     @property
     def size(self) -> tuple[int, int]:
         return (TALL_W, TALL_H) if self.follows else (W, H)
+
+    def _say(self, now: float, label: str, found: bool) -> None:
+        """One log line when what it's doing changes (Dew, build 5: "logs can't tell whether it worked"): a filter put
+        on or taken off, a face found, the face gone. At most one every SAY_S, so someone walking in and out of the
+        picture doesn't fill the log; a change that lasts is said once the wait is over."""
+        state = (label, found)
+        if state == self._said or now - self._said_at < SAY_S:
+            return
+        canvas = "vertical" if self.follows else "horizontal"
+        if not label:
+            log.info("critter faces: no filter on (%s canvas)", canvas)
+        elif found:
+            log.info("critter faces: %s on a face (%s canvas, %d followed)", label, canvas, len(self._looks))
+        else:
+            log.info("critter faces: %s on, no face in the picture (%s canvas)", label, canvas)
+        self._said, self._said_at = state, now
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         from sprigcast.core import faces
@@ -1286,6 +1306,7 @@ class CritterFacesSource(Source):
         if not name and not beauty:
             self.status = "no filter on"
             self._looks.clear()
+            self._say(now, "", False)
             return self._empty()
         kind = kind_of(name)
         label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
@@ -1298,6 +1319,7 @@ class CritterFacesSource(Source):
             self._looks.setdefault(key, Look()).follow(face, now, w, h)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self._looks[key]
+        self._say(now, label, bool(self._looks))
         if not self._looks:
             self.status = f"{label}: looking for your face"
             return self._empty()
@@ -1386,3 +1408,7 @@ def _from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialog=Non
 
 
 CritterFacesSource.card_buttons = {"Filter": (("Open the Gallery", _from_settings),)}
+# the stepped page (the one the app shows) has no card buttons: a small button under the Filter row instead (Dew,
+# build 5: "from Settings I saw no button that opens the gallery")
+CritterFacesSource.note_buttons = {"filter": ("Gallery", "See and try every filter in the Filter Gallery",
+                                              lambda dialog: _from_settings({}, {}, dialog), lambda _values: True)}
