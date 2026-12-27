@@ -148,6 +148,7 @@ class _FlatBarPainter(QObject):
                 row = getattr(frame, "flat_row", None)
                 if row is not None:
                     bottom = max(bottom, row.geometry().bottom() + 6)
+                bottom = frame.property("flatBarH") or bottom  # (one height for every bar side by side)
                 p = QPainter(frame)
                 p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
                 p.setPen(QColor(theme.PANE_LINE))

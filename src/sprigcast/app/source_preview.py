@@ -499,6 +499,8 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
         from sprigcast.app.card import flatten_all
 
         flatten_all(frame.parentWidget() or frame)
+        if getattr(dialog, "flat_bar_h", None):  # the plugin pop-up's bars all one height, side by side
+            frame.setProperty("flatBarH", dialog.flat_bar_h)
 
     def look() -> None:
         if not dialog.isVisible():

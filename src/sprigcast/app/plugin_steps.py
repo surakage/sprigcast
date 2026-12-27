@@ -763,9 +763,18 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     column.setSpacing(0)
     column.setContentsMargins(0, 0, 0, 0)
     page = dialog.step_page
-    page.setFixedWidth(page.maximumWidth() + 16 + 48 - 1)  # the card's old gaps and side margins go to the steps
+    # the card's old gaps and side margins go to the steps; at least that wide, and on to the pop-up's right edge
+    # (user 12-27: the step's bar stopped 14 px short of the edge, a gap at the end)
+    page.setMinimumWidth(page.maximumWidth() + 16 + 48 - 1)
+    page.setMaximumWidth(16777215)
+    for i in reversed(range(row.count())):  # the room kept for a scroll bar goes to the steps too
+        if row.itemAt(i).spacerItem() is not None:
+            row.takeAt(i)
+    row.setStretchFactor(page, 1)
     flatten_all(holder, edge=True)
     flatten_all(dialog.step_page)
+    _even_bars(holder, dialog.step_page)
+    dialog.flat_bar_h = FLAT_BAR_H  # (the Preview comes in later: source_preview gives its bar this height too)
     for line_, _tick, _frame in getattr(dialog, "step_lines", []):
         line_.setStyleSheet(
             "QPushButton#stepLine { background: transparent; border: none; border-radius: 0px; padding: 0px;"
@@ -782,6 +791,25 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
         line_.toggled.connect(ink)
         ink(line_.isChecked())
     _fit_step_lines(dialog)
+
+
+FLAT_BAR_H = 44  # every title bar in the pop-up, left and right (user 12-27: Steps' bar and the step's didn't line up)
+FLAT_TITLE_H = 26  # a bar's words (or a step's number) this tall, 9 px from its top
+
+
+def _even_bars(*roots: QWidget) -> None:
+    """The Preview, Steps and each step's title bars one height, so bars side by side line up edge for edge."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app.card import SECTION_NAME
+
+    for root in roots:
+        for frame in root.findChildren(QFrame, SECTION_NAME):
+            title = getattr(frame, "flat_title", None)
+            if title is None:
+                continue
+            title.setMinimumHeight(FLAT_TITLE_H)
+            frame.setProperty("flatBarH", FLAT_BAR_H)
 
 
 STEPS_SIDE_CHROME = 140 + 232 + 40  # the pop-up's title and foot, the Preview card, the Steps bar
