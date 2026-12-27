@@ -198,8 +198,10 @@ class ChipLine(QWidget):
     """One line of chips: as many as fit, and "+N More" listing the rest (so Plugins and Use Again stay level, with no
     empty patch under the shorter one and nothing scrolling on a short screen)."""
 
-    def __init__(self, chips: list[Chip], none: str, take: Callable[[Chip], None]):
+    def __init__(self, chips: list[Chip], none: str, take: Callable[[Chip], None],
+                 manage: Callable[[Chip, str], object] | None = None):
         super().__init__()
+        self.manage = manage  # right-click Rename / Delete (Not in a Bloom): manage(chip, "rename" | "delete")
         self.setObjectName("leafChips")
         self.setStyleSheet("#leafChips { background: transparent; }")
         self.setFixedHeight(34)
@@ -211,7 +213,10 @@ class ChipLine(QWidget):
         self.buttons: list[tuple[QPushButton, Chip]] = []
         for chip in chips:
             button = chip_button(chip)
-            button.clicked.connect(lambda _=False, c=chip: take(c))
+            button.clicked.connect(lambda _=False, b=button: take(self._chip_of(b)))
+            if manage is not None:
+                button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                button.customContextMenuRequested.connect(lambda _pos, b=button: self._chip_menu(b))
             row.addWidget(button)
             self.buttons.append((button, chip))
         self.more = QPushButton()
@@ -229,6 +234,36 @@ class ChipLine(QWidget):
         self.matching = [c for _b, c in self.buttons]
         self.rest: list[Chip] = []
         self._fit()
+
+    def _chip_of(self, button: QPushButton) -> Chip:
+        return next(c for b, c in self.buttons if b is button)
+
+    def _chip_menu(self, button: QPushButton) -> None:
+        """Right-click on a chip: Rename or Delete it (a sprig in no bloom can only be found here and by search)."""
+        from dataclasses import replace
+
+        from sprigcast.app.menu_look import V1Menu
+
+        chip = self._chip_of(button)
+        menu = V1Menu("", self)
+        rename = menu.addAction(icons.icon("pencil", theme.TEXT, 16), tt("Rename"))
+        delete = menu.addAction(icons.icon("trash", theme.BAD, 16), tt("Delete"))
+        picked = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+        if picked is rename:
+            name = self.manage(chip, "rename")
+            if isinstance(name, str) and name:
+                new = replace(chip, name=name)
+                self.buttons = [(b, new if b is button else c) for b, c in self.buttons]
+                self.matching = [new if c is chip else c for c in self.matching]
+                button.setText(name.replace("&", "&&"))
+                self._fit()
+        elif picked is delete and self.manage(chip, "delete"):
+            self.buttons = [(b, c) for b, c in self.buttons if b is not button]
+            self.matching = [c for c in self.matching if c is not chip]
+            button.hide()
+            button.deleteLater()
+            self._fit()
 
     def show_only(self, chips: list[Chip]) -> None:
         self.matching = chips
@@ -275,7 +310,8 @@ class AddLeafSheet(CardDialog):
     WIDE = 1100
 
     def __init__(self, window, sprig_name: str, *, plugins: list[Chip], again: list[Chip],
-                 shown: Callable[[str], bool] = lambda key: True):
+                 shown: Callable[[str], bool] = lambda key: True, loose: list[Chip] | None = None,
+                 manage: Callable[[Chip, str], object] | None = None):
         room = screen_room(window)
         super().__init__("Add a Sprig", window,  # (user 12-27: no "leaf" on screen, Root's Option A)
                          width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
@@ -333,6 +369,7 @@ class AddLeafSheet(CardDialog):
         more.setAutoDefault(False)
         more.setCursor(Qt.CursorShape.PointingHandCursor)
         more.clicked.connect(lambda: self._leave("plugins"))
+        more.setMinimumWidth(more.sizeHint().width())  # never cut ("Get Mor") when Plugins has no chips
         self.more = more
         # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
         lower.addWidget(self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more), 2 + min(len(plugins), 4))
@@ -340,6 +377,11 @@ class AddLeafSheet(CardDialog):
         right.setStyleSheet(f"#flatSection {{ background: transparent; border: none; border-left: 1px solid {theme.PANE_LINE}; }}")
         lower.addWidget(right, 2 + min(len(again), 8))
         self.body.addLayout(lower)
+        # (Petal, user 12-27) sprigs in no bloom live here now that the All Sprigs list is gone: put one back in,
+        # or right-click it to rename or delete it. Search in the left column finds them too.
+        if loose is not None:
+            self.body.addWidget(self._chip_card("Not in a Bloom", "Right-Click to Rename or Delete", loose,
+                                                "Every Sprig Is in a Bloom", manage=manage))
 
         self.add = self.add_buttons("Add")
         self.add.clicked.disconnect()
@@ -395,7 +437,8 @@ class AddLeafSheet(CardDialog):
         col.addLayout(row)
         return card
 
-    def _chip_card(self, title: str, small: str, chips: list[Chip], none: str, extra: QWidget | None = None):
+    def _chip_card(self, title: str, small: str, chips: list[Chip], none: str, extra: QWidget | None = None,
+                   manage: Callable[[Chip, str], object] | None = None):
         card, col = flat_section(title, spacing=10, margins=(20, 10, 20, 10))
         head = flat_bar_row(card)
         if small:
@@ -405,7 +448,7 @@ class AddLeafSheet(CardDialog):
         head.addStretch(1)
         if extra is not None:
             head.addWidget(extra)
-        line = ChipLine(chips, none, self._take)
+        line = ChipLine(chips, none, self._take, manage)
         self.lines.append(line)
         self.chips.extend((button, chip) for button, chip in line.buttons)
         col.addWidget(line)
@@ -479,6 +522,25 @@ class AddLeafSheet(CardDialog):
 
 # What's offered ---------------------------------------------------------------------------------------------
 
+def loose_sprigs(window) -> list[Chip]:
+    """Sprigs used in no bloom, for this shape (never a plugin's own sprig, nor the one open)."""
+    collection = window.collection
+    scene = window._scene()
+    if scene is None:
+        return []
+    plugins_folder = next((f.id for f in collection.part_folders() if f.name.strip().lower() == "plugins"), None)
+    out = []
+    for part in sorted(collection.parts(), key=lambda p: p.name.lower()):
+        if part.id == scene.id or (plugins_folder is not None and part.folder == plugins_folder):
+            continue
+        if not any(s.canvas == scene.canvas for s in collection.shapes(part)):
+            continue
+        if collection.part_uses(part.id):
+            continue
+        out.append(Chip("sprig", part.id, part.name, "sprig"))
+    return out
+
+
 def offers(window) -> tuple[list[Chip], list[Chip]]:
     """The plugin sprigs and what can be used again here: other sprigs made for this shape, then leaves placed in other
     blooms or sprigs (+ Add's Mirror and its per-kind lists), A to Z. Never the sprig itself, one holding it, or a
@@ -525,7 +587,12 @@ def ask(window) -> Picked | None:
 
     scene = window._scene()
     plugins, again = offers(window)
-    sheet = AddLeafSheet(window, scene.name if scene is not None else "", plugins=plugins, again=again, shown=kind_here)
+    loose = loose_sprigs(window)
+    gone = {c.id for c in loose}
+    again = [c for c in again if c.id not in gone]  # (each sprig in one place on the sheet)
+    manage = getattr(window, "_manage_loose_sprig", None)
+    sheet = AddLeafSheet(window, scene.name if scene is not None else "", plugins=plugins, again=again,
+                         shown=kind_here, loose=loose, manage=lambda c, what: manage(c.id, what, sheet) if manage else None)
     if not modal(sheet):
         return None
     return sheet.picked

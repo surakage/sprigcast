@@ -97,7 +97,8 @@ def test_main_window_modes(app, tmp_path, monkeypatch):
         assert not w.live_stage.isVisible()
         assert w.library.isVisible()
         blooms = w.scene_tree.topLevelItem(0)
-        rows = {blooms.child(i).data(0, 256): blooms.child(i) for i in range(blooms.childCount())}
+        rows = {blooms.child(i).data(0, 256): blooms.child(i) for i in range(blooms.childCount())
+                if blooms.child(i).data(0, 256)}  # (not the card's foot row)
         assert set(rows) == {"h1", "h2"} and rows["h1"].isSelected()
         assert w.build_bar.where.text() == "Main"
         assert w.previews["vertical"].twin and not w.previews["vertical"].editable

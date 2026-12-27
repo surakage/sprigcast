@@ -118,3 +118,33 @@ def test_group_then_ungroup(window, monkeypatch):
     w._focus_tree_row(w._tree_row_key(group))
     w._ungroup_picked()
     assert len(col.scene("b2").items) == 3
+
+
+def test_drag_restacks_sprigs_in_the_open_bloom(window):
+    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front."""
+    col, w, app = window
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    bloom = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == "b2")
+    rows = [bloom.child(k) for k in range(bloom.childCount())]
+    assert [r.data(0, ROLE_ID) for r in rows if r.data(0, ROLE_ROW) == "item"] == ["s_cam", "s_frame", "bd"]
+    first = bloom.takeChild(0)  # Facecam, the front one, dropped under Backdrop
+    bloom.insertChild(2, first)
+    w._scenes_dropped()
+    app.processEvents()
+    scene = next(s for s in col.scenes if s.id == "b2")
+    assert [i.source for i in scene.items] == ["s_cam", "bd", "s_frame"]  # back to front
+
+
+def test_folders_are_cards_with_a_foot(window):
+    """(Petal) the list ends in a foot row; a folder's row is taller than a bloom's (its gap and bar)."""
+    col, w, app = window
+    from sprigcast.app.library import ROLE_ROW
+
+    head = w.scene_tree.topLevelItem(0)
+    assert head.child(head.childCount() - 1).data(0, ROLE_ROW) == "end"
+    w.library.set_folded(True)
+    assert all(head.child(k).isHidden() for k in range(head.childCount())
+               if head.child(k).data(0, ROLE_ROW) not in ("folder", "end"))
+    w.library.set_folded(False)
+    assert not head.child(0).isHidden()

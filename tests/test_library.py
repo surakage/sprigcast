@@ -72,9 +72,9 @@ def test_library_lists_blooms_then_sprigs_and_files_sprigs_by_drag(tmp_path, mon
         blooms, sprigs = w.scene_tree.topLevelItem(0), w.scene_tree.topLevelItem(1)
         assert blooms.data(0, ROLE_ROW) == sprigs.data(0, ROLE_ROW) == "heading"
         assert sprigs.data(0, ROLE_FOLDER) == PART_ROOT
-        assert [blooms.child(i).data(0, ROLE_ID) for i in range(blooms.childCount())] == ["h1", "h2"]
+        assert [blooms.child(i).data(0, ROLE_ID) for i in range(blooms.childCount())][:-1] == ["h1", "h2"]  # foot last
         assert blooms.child(0).data(0, ROLE_ON_AIR) and not blooms.child(1).data(0, ROLE_ON_AIR)
-        assert [sprigs.child(i).data(0, ROLE_ID) for i in range(sprigs.childCount())] == ["p1", "p2"]
+        assert [sprigs.child(i).data(0, ROLE_ID) for i in range(sprigs.childCount())][:-1] == ["p1", "p2"]
         # No "in 1" / "unused" words (user, 2026-11-19): an unused sprig is dimmed, the tooltip says it.
         assert not sprigs.child(0).data(0, ROLE_TAG) and not sprigs.child(1).data(0, ROLE_TAG)
         assert not sprigs.child(0).data(0, ROLE_UNUSED) and sprigs.child(1).data(0, ROLE_UNUSED)
@@ -445,11 +445,12 @@ def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path
     """Petal README 13 (rclib): Rename near the top, Used In › lists the blooms that place it (picking one opens
     it), and Delete is red and says how many blooms lose it."""
     from sprigcast.app import menu_look
-    from sprigcast.app.library import ROLE_ID
+    from sprigcast.app.library import PART_ROOT, ROLE_ID
 
     col, w = _window(tmp_path, monkeypatch, "LibrarySprigMenu")
     try:
         tree = w.scene_tree
+        w.library.set_tab(PART_ROOT)  # (sprigs show only while searching now)
         row = next(it for it in _rows(tree) if it.data(0, ROLE_ID) == "p1")
         tree.setCurrentItem(row)
         seen = []
