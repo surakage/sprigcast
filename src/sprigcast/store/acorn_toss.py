@@ -1552,8 +1552,7 @@ class AcornTossSource(Source):
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
-             "show_names": "The viewer's name beside where it landed, for a few seconds.",
-             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in the blooms picked, and those that hold Acorn Toss."}
+             "show_names": "The viewer's name beside where it landed, for a few seconds."}
     sleeps = True
     own_sprig = (W, H)
     # (Petal + Bramble 2026-12-27) Shows In: the blooms ticked while Show on Every Bloom is off, a list of bloom ids
