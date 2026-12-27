@@ -92,8 +92,10 @@ def test_a_bridge_nobody_takes_closes(monkeypatch):
         socket.create_connection(("127.0.0.1", bridge.port), timeout=1)
 
 
-def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkeypatch):
-    """The whole way: FFmpeg's RTMP -> the bridge -> TLS -> an RTMP server, every frame arrives."""
+@pytest.mark.parametrize("small", ["0", "1"])
+def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkeypatch, small):
+    """The whole way: FFmpeg's RTMP -> the bridge -> TLS -> an RTMP server, every frame arrives. Asked for bigger
+    pieces (rtmp_pieces.py), FFmpeg tells the server so."""
     import time
 
     import av
@@ -114,6 +116,7 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
     server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_ctx.load_cert_chain(cert, key)
     front = socket.create_server(("127.0.0.1", 0))
+    said = bytearray()
 
     def terminate():  # TLS in, plain RTMP on to ffmpeg (what YouTube's ingest does on its side)
         conn, _ = front.accept()
@@ -123,6 +126,8 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
         def copy(a, b):
             try:
                 while data := a.recv(65536):
+                    if a is tls:
+                        said.extend(data)
                     b.sendall(data)
             except OSError:
                 pass
@@ -138,6 +143,7 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
 
     threading.Thread(target=terminate, daemon=True).start()
     time.sleep(0.5)
+    monkeypatch.setenv("SPRIGCAST_RTMP_SMALL_PIECES", small)
     monkeypatch.setattr(tls_bridge, "needed", lambda url, platform=None: url.startswith("rtmps://"))
     trusted = ssl.create_default_context(cafile=str(cert))
     monkeypatch.setattr(tls_bridge.ssl, "create_default_context", lambda: trusted)
@@ -157,3 +163,6 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
     server.wait(15)
     with av.open(str(out)) as got:
         assert sum(1 for _ in got.decode(video=0)) == frames
+    from sprigcast.output import rtmp_pieces
+
+    assert (rtmp_pieces.ask(rtmp_pieces.PIECE)[8:] in bytes(said)) is (small == "0")
