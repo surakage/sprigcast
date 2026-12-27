@@ -133,6 +133,7 @@ class Sound:
     #                                that can't (only mics and instruments can)
     leaf_files: tuple = ()  # (leaf id, leaf name, goes in) per leaf that records on its own (Leaf Record)
     split: str | None = None  # the App Split channel that sets who hears it (Stream/Both/Me), while Split is on
+    kind: str = ""  # its leaf kind (audio_input, browser, media...): Live's cell shows the type's icon as Build's does
 
 
 def note_text(sound: Sound) -> str:
@@ -350,9 +351,12 @@ class SoundCard(QWidget):
 
         self.tiles = SoundTiles(lambda sid, on: self._mute_all([sid], on),
                                 lambda sid, at: self.on_menu(sid, at) if self.on_menu is not None else None,
-                                lambda: self.set_editing(True))
-        self.tiles.hide()
-        col.addWidget(self.tiles, 1)
+                                lambda: self.set_editing(True), self.open_tune, self._tile_volume)
+        from sprigcast.app.sound_tiles import TilesBox
+
+        self.tiles_box = TilesBox(self.tiles)
+        self.tiles_box.hide()
+        col.addWidget(self.tiles_box, 1)
         self.list_box = QWidget()
         self.list_box.setStyleSheet("background: transparent;")
         lines = self._list_col = QVBoxLayout(self.list_box)
@@ -434,8 +438,8 @@ class SoundCard(QWidget):
         keep = frozenset(s.id for s in self.sounds.values() if s.pinned or type_of(s.group) in kept)
         order = sorted(self.sounds.values(), key=lambda s: (s.id not in keep, s.name.casefold()))
         self.tiles.show_sounds(order, keep, group_dot_colour)
-        self.tiles.setVisible(bool(self.sounds) and not self.editing)
-        self.tiles.updateGeometry()
+        self.tiles_box.setVisible(bool(self.sounds) and not self.editing)
+        self.tiles_box.updateGeometry()
 
     def _build_list(self) -> None:
         """Edit's list for the sounds there are now (made on the first Edit, not with the window)."""
@@ -837,11 +841,17 @@ class SoundCard(QWidget):
         theme.edit_icon(self.edit, on)
         if on:
             self._build_list()
-            self.tiles.hide()
+            self.tiles_box.hide()
         self.list_box.setVisible(on)
-        self.tiles.setVisible(not on and bool(self.sounds))
+        self.tiles_box.setVisible(not on and bool(self.sounds))
         self.on_fills(not on)
         self._light()
+
+    def _tile_volume(self, sound_id: str, db: float) -> None:
+        """A Live cell's fader: kept here at once, the rest of the window catches up when changes settle."""
+        if sound_id in self.sounds:
+            self.sounds[sound_id].volume_db = db
+        self.on_change(sound_id, {"volume_db": db})
 
     def _mute_all(self, ids: list[str], on: bool) -> None:
         for sound_id in ids:  # shown at once here; the rest of the window catches up when changes settle

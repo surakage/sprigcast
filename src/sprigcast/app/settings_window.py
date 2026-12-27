@@ -16,14 +16,15 @@ import logging
 import sys
 from typing import Any
 
-from PySide6.QtCore import QPoint, QSettings, QSize, QStringListModel, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QCompleter,
     QDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -573,6 +574,93 @@ def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
     return page
 
 
+# (user 12-27 picked Petal's "Soft Panels", pc-08/settings3) every section its own panel: 12 px corners, a 1 px
+# edge, the pane's shade on the page's darker well, a 40 px tinted title bar inside with one line under it; no lines
+# between rows, which are split by space (48 px at least); 16 px sides, 8 px over the first row, 12 px under the last
+PANEL_BAR, PANEL_SIDE, PANEL_TOP, PANEL_FOOT, PANEL_RADIUS, PANEL_GAP, PANEL_ROW = 40, 16, 8, 12, 12, 16, 48
+
+
+def soft_style() -> str:
+    """Settings' own rules for Soft Panels (the rail windows that share window_style keep their flat look)."""
+    t = theme
+    return f"""
+#settingsWindow QGroupBox[softPanel="true"] {{ background: transparent; border: none; margin-top: 0px;
+    padding: 0px; }}
+#settingsWindow QGroupBox[softPanel="true"]::title {{ subcontrol-origin: border; subcontrol-position: top left;
+    left: {PANEL_SIDE}px; top: 11px; padding: 0px; }}
+#settingsWindow QGroupBox[softPanel="true"] QGroupBox {{ border-top: none; }}
+#settingsWindow QGroupBox[softPanel="true"] QFrame#setRow {{ border: none; min-height: {PANEL_ROW - 2}px; }}
+#settingsWindow QGroupBox[softPanel="true"] QLabel[wordWrap="true"] {{ color: {t.LABEL}; }}
+#settingsWindow QGroupBox[softPanel="true"] QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; }}
+"""
+
+
+class _PanelPainter(QObject):
+    """Paints a Settings section as a Soft Panel under its own title and rows."""
+
+    def eventFilter(self, card, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Paint:
+            from PySide6.QtCore import QRectF
+            from PySide6.QtGui import QPainter, QPainterPath, QPen
+
+            p = QPainter(card)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rect = QRectF(card.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            path = QPainterPath()
+            path.addRoundedRect(rect, PANEL_RADIUS, PANEL_RADIUS)
+            p.fillPath(path, QColor(theme.PANE_FILL))
+            if (card.title() if isinstance(card, QGroupBox) else card.property("panelBar")):
+                p.save()
+                p.setClipPath(path)
+                p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), PANEL_BAR), QColor(theme.PANE_TITLE))
+                p.restore()
+                p.fillRect(QRectF(rect.left(), PANEL_BAR, rect.width(), 1), QColor(theme.PANE_LINE))
+            p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+            p.end()
+        return False
+
+
+_panel_painter = None
+
+
+def soft_panel(card: QWidget) -> None:
+    """A section made a Soft Panel: its rows inside the panel's sides, under its bar."""
+    global _panel_painter
+    hotkeys = card.objectName() == "hotkeyCard"  # (Hotkeys: a card with its title as its first line)
+    if not (isinstance(card, QGroupBox) or hotkeys) or card.property("softPanel"):
+        return
+    if _panel_painter is None:
+        _panel_painter = _PanelPainter()
+    card.setProperty("softPanel", True)
+    lay = card.layout()
+    if hotkeys:
+        card.setProperty("panelBar", True)
+        card.setStyleSheet(card.styleSheet() + "QWidget#hotkeyRow { border: none; }"
+                           f"QLabel#hotkeyTitle {{ border: none; padding: 0px; min-height: {PANEL_BAR}px;"
+                           f" max-height: {PANEL_BAR}px; }}")
+        if lay is not None:
+            lay.setContentsMargins(PANEL_SIDE, 0, PANEL_SIDE, PANEL_FOOT)
+            if lay.count() > 1 and lay.itemAt(1).spacerItem() is None:
+                lay.insertSpacing(1, PANEL_TOP)
+    elif lay is not None:
+        lay.setContentsMargins(PANEL_SIDE, (PANEL_BAR if card.title() else 0) + PANEL_TOP, PANEL_SIDE, PANEL_FOOT)
+    for inner in card.findChildren(QGroupBox):  # a section inside it: a heading over its rows, on the panel's edge
+        if inner.layout() is not None:
+            m = inner.layout().contentsMargins()
+            inner.layout().setContentsMargins(0, m.top(), 0, m.bottom())
+    from sprigcast.app.settings_parts import hints_into_rows
+
+    hints_into_rows(card)
+    for tiles in card.findChildren(QWidget, "tileRow"):  # (Petal) presets 12 px under the bar, 10 px over the next row
+        tiles.layout().setContentsMargins(0, 4, 0, 10)
+    card.installEventFilter(_panel_painter)
+    for widget in [card, *card.findChildren(QFrame, "setRow")]:  # (styled before it was a panel: again, once)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+
 def _one_left_edge(card: QWidget) -> None:
     """(0.8 flat, Petal 408) a section has no card edge any more, so what's in it (hints, fields, a section inside it)
     starts where its rows' names do: the old card insets come off its layouts' sides."""
@@ -598,12 +686,23 @@ class CardColumns(QWidget):
     MOST = 2
     fill = False  # the last row takes the room left under the cards
 
+    def _soft(self) -> bool:
+        """In the Settings window (Soft Panels), not a rail window that shares its parts."""
+        window = self.window()
+        return window is not self and bool(window.property("softPanels"))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._soft():
+            for card in self.cards:
+                soft_panel(card)
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.cards: list[QWidget] = []
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(SECTION_GAP + 2)
+        self.grid.setHorizontalSpacing(PANEL_GAP)  # (Soft Panels: 16 px apart; the flat look had 16 too)
         self.grid.setVerticalSpacing(FLAT_SECTION_GAP)  # (0.8 flat) a section's title line already sets it apart
         self.count = self.MOST
         for column in range(self.MOST):
@@ -620,6 +719,8 @@ class CardColumns(QWidget):
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)  # (0.8) as tall as its rows
         _one_left_edge(card)
+        if self._soft():
+            soft_panel(card)
         self.cards.insert(len(self.cards) if at is None else min(at, len(self.cards)), card)
         card.setProperty("wideCard", wide)
         card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
@@ -791,7 +892,8 @@ class SettingsWindow(SimplePages, QDialog):
         super().__init__(parent)
         self.setWindowTitle(tt("Settings"))
         self.setObjectName("settingsWindow")
-        self.setStyleSheet(window_style() + parts_style())
+        self.setProperty("softPanels", True)  # (user 12-27 picked Petal's Soft Panels) its sections are panels
+        self.setStyleSheet(window_style() + parts_style() + soft_style())
         self._size_to_screen(parent)
         self.collection = collection
         self.default_recordings_folder = default_recordings_folder
@@ -1040,7 +1142,7 @@ class SettingsWindow(SimplePages, QDialog):
         # snugger, so a page's last card shows whole rather than below the fold (PC check, V1 build 3).
         self._short = room is not None and room.height() < 900
         if self._short:
-            self.setStyleSheet(window_style() + parts_style() + SHORT_STYLE)
+            self.setStyleSheet(window_style() + parts_style() + SHORT_STYLE + soft_style())
 
     @staticmethod
     def _titled(name: str, page: QWidget) -> QWidget:
@@ -1820,7 +1922,7 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        label.setText(tr("Too much for this PC: try {fps} fps", fps=lowend.LIGHT_FPS) if why else "")
+        label.setText(tr("Too much for this PC: try {fps} fps.", fps=lowend.LIGHT_FPS) if why else "")
         label.setToolTip(tr(why) if why else "")
         label.setVisible(bool(why))
 

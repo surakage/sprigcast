@@ -950,9 +950,18 @@ class PluginStorePage(QWidget):
         if used:
             from PySide6.QtWidgets import QMessageBox
 
-            names = ", ".join(used[:4]) + ("…" if len(used) > 4 else "")
-            answer = msgbox.question(self, tr("Remove plugin"),
-                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=tt(plugin.name)))
+            # (Dew, 0.7 build 5 PC: "Acorn Toss use Acorn Toss.") its leaves usually carry its own name: said as
+            # how many leaves, and one leaf is "uses"
+            others = [n for n in used if n != tt(plugin.name) and n != plugin.name]
+            if len(used) == 1:
+                ask = (tr("Your {name} leaf will show nothing once the plugin is gone. Remove it?", name=tt(plugin.name))
+                       if not others else
+                       tr("{leaf} uses {name}. It will show nothing once the plugin is gone. Remove it?",
+                          leaf=used[0], name=tt(plugin.name)))
+            else:
+                ask = tr("{count} leaves use {name}. They will show nothing once the plugin is gone. Remove it?",
+                         count=len(used), name=tt(plugin.name))
+            answer = msgbox.question(self, tr("Remove Plugin"), ask)
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:

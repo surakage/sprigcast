@@ -129,6 +129,11 @@ def _mark_step(dialog, index: int) -> None:
     for i, (line, tick, frame) in enumerate(lines):
         line.setChecked(i == index)
         tick.setVisible(_set_keys(dialog, frame))
+    count = getattr(dialog, "steps_count", None)
+    if count is not None:
+        numbered = [f for _l, _t, f in lines if f is not dialog.step_cards.get(MORE_TITLE)]
+        on = lines[index][2] if 0 <= index < len(lines) else None
+        count.setText(tt("{at} of {count}", at=numbered.index(on) + 1, count=len(numbered)) if on in numbered else "")
 
 
 class _StepLine(QPushButton):
@@ -141,12 +146,45 @@ class _StepLine(QPushButton):
         return self.sizeHint()
 
 
+def _tick_pixmap(colour: str, size: int, ratio: float = 1.0):
+    """A ✓ drawn as two strokes (the font's ✓ came from a fallback font, cut on some systems)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+
+    pixmap = QPixmap(round(size * max(1.0, ratio)), round(size * max(1.0, ratio)))
+    pixmap.setDevicePixelRatio(max(1.0, ratio))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(colour), 2.2)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    path = QPainterPath(QPointF(size * 0.18, size * 0.52))
+    path.lineTo(QPointF(size * 0.42, size * 0.76))
+    path.lineTo(QPointF(size * 0.84, size * 0.26))
+    p.drawPath(path)
+    p.end()
+    return pixmap
+
+
 def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWidget:
     """(Petal 12-23, the user's 12-06 rule "the Preview and a list of tabs on the left") under the Preview, every
     step: its number, its name and a ✓ once it's set; the one you're on in the grey pick; a click goes there."""
     from PySide6.QtWidgets import QButtonGroup
 
-    frame, box = section(tt("Steps"), spacing=6)
+    from sprigcast.app.card import section_title
+
+    frame, box = section("", spacing=6)
+    head = QHBoxLayout()  # (user 12-27 "One Bar") "Steps" with where you are ("2 of 5") at the bar's right
+    head.setContentsMargins(0, 0, 0, 0)
+    head.addWidget(section_title(tt("Steps")))
+    head.addStretch(1)
+    dialog.steps_count = QLabel("")
+    dialog.steps_count.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;"
+                                     " padding-right: 20px;")
+    head.addWidget(dialog.steps_count)
+    box.addLayout(head)
     group = QButtonGroup(frame)
     group.setExclusive(True)
     dialog.step_lines = []
@@ -181,9 +219,14 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         words.setWordWrap(True)
         line.setMinimumHeight(34)
         row.addWidget(words, 1)
-        tick = QLabel("✓")
-        tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; background: transparent;")
-        tick.setToolTip(tr("Set"))
+        tick = QLabel()
+        # (user 12-26: a ✓ showed half cut beside Pick a Look) drawn, not the font's ✓, so it's whole and crisp on
+        # every system; it marks a step changed from the plugin's own defaults
+        tick.setPixmap(_tick_pixmap(theme.ACCENT, 14, line.devicePixelRatioF()))
+        tick.setFixedSize(16, 16)
+        tick.setStyleSheet("background: transparent;")
+        tick.setToolTip(tr("Changed From the Plugin's Defaults"))
+        tick.setAccessibleName(tr("Changed From the Plugin's Defaults"))
         row.addWidget(tick)
         for part in (words, tick):
             part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -341,7 +384,7 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     pill.group.idClicked.connect(show)
     column.insertWidget(0, pill)
     dialog.step_pill = pill
-    dialog.step_tab_titles = [t for t, _f in tabbed]
+    dialog.step_tab_titles = [t for t, _f in tabbed if t != MORE_TITLE]
     dialog.step_stack = stack
 
 
@@ -634,6 +677,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             widest = max(pick.sizeHint().width() for pick in picks)
             for pick in picks:
                 pick.setMinimumWidth(widest)
+        own_page = more and bool(tab_names)  # (user 12-27) More is its own page from the Steps list, no Show bar
         if more:
             if dialog.extras is not None:  # Font File: a card plugin's own font from a file
                 from PySide6.QtWidgets import QFrame
@@ -641,9 +685,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 line = QFrame()
                 line.setObjectName("setRow")  # its own "Font File" name and button, on a row like the rest
                 file_row = dialog.extras.font_file_row()
-                file_row.setContentsMargins(14, 8, 12, 10)
+                file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
                 inner.addWidget(line)
+        if more and not own_page:
             toggle = QPushButton(tt("Show"))
             toggle.setCheckable(True)
             toggle.setAutoDefault(False)
@@ -660,7 +705,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             built.append((title, frame, rows, inner, len(things) >= GRID_LEAST))
         frame.step_keys = tuple(members)
         dialog.step_cards[title] = frame
-        if tab_names and not more:
+        if tab_names and (not more or own_page):
             tabbed.append((title, frame))
     _short_screen_rows(dialog, page)
     page_width = TAB_RIGHT + TAB_LEFT - side
@@ -736,24 +781,104 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     column.setSpacing(0)
     column.setContentsMargins(0, 0, 0, 0)
     page = dialog.step_page
-    page.setFixedWidth(page.maximumWidth() + 16 + 48 - 1)  # the card's old gaps and side margins go to the steps
+    # the card's old gaps and side margins go to the steps; at least that wide, and on to the pop-up's right edge
+    # (user 12-27: the step's bar stopped 14 px short of the edge, a gap at the end)
+    page.setMinimumWidth(page.maximumWidth() + 16 + 48 - 1)
+    page.setMaximumWidth(16777215)
+    for i in reversed(range(row.count())):  # the room kept for a scroll bar goes to the steps too
+        if row.itemAt(i).spacerItem() is not None:
+            row.takeAt(i)
+    row.setStretchFactor(page, 1)
     flatten_all(holder, edge=True)
     flatten_all(dialog.step_page)
+    _even_bars(holder, dialog.step_page)
+    dialog.flat_bar_h = FLAT_BAR_H  # (the Preview comes in later: source_preview gives its bar this height too)
+    # (user 12-27 picked Petal's "One Bar") the Steps bar and the step's title one bar straight across: the step's
+    # title says only its name (its number is in the list); the picked step a raised shade with a 3 px green line
+    # at its left, the numbers outline discs, the picked one filled
+    for title, card in dialog.step_cards.items():
+        chip = getattr(card, "number_chip", None)
+        if chip is not None:
+            chip.hide()
     for line_, _tick, _frame in getattr(dialog, "step_lines", []):
         line_.setStyleSheet(
-            "QPushButton#stepLine { background: transparent; border: none; border-radius: 0px; padding: 0px;"
-            " min-height: 38px; text-align: left; }"
+            "QPushButton#stepLine { background: transparent; border: none; border-left: 3px solid transparent;"
+            " border-radius: 0px; padding: 0px; min-height: 38px; text-align: left; }"
             f"QPushButton#stepLine:hover {{ background: {theme.RAISED}; }}"
-            f"QPushButton#stepLine:checked {{ background: {theme.pick_fill()}; }}")
-        line_.layout().setContentsMargins(20, 6, 20, 6)
-        words = [w for w in line_.findChildren(QLabel) if w.text() not in ("✓", "…") and not w.text().isdigit()]
+            f"QPushButton#stepLine:checked {{ background: {theme.RAISED}; border-left: 3px solid {theme.ACCENT}; }}")
+        line_.layout().setContentsMargins(17, 6, 20, 6)  # (20 with the 3 px line)
+        numbers = [w for w in line_.findChildren(QLabel) if w.text().isdigit()]
 
-        def ink(on: bool, words=words) -> None:  # the picked step's words dark on its light pick
-            for w in words:
-                w.setStyleSheet(f"color: {theme.PICK_TEXT if on else theme.TEXT_BRIGHT}; font-weight: 700;"
-                                " background: transparent;")
-        line_.toggled.connect(ink)
-        ink(line_.isChecked())
+        def disc(on: bool, numbers=numbers) -> None:
+            for w in numbers:
+                w.setStyleSheet(f"background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-radius: 13px;"
+                                " font-weight: 800; font-size: 13px;" if on else
+                                f"background: transparent; color: {theme.LABEL}; border: 1.5px solid {theme.LABEL};"
+                                " border-radius: 13px; font-weight: 700; font-size: 13px;")
+        line_.toggled.connect(disc)
+        disc(line_.isChecked())
+    _preview_under_steps(dialog, left)
+    _fit_step_lines(dialog)
+
+
+def _preview_under_steps(dialog, left: QVBoxLayout) -> None:
+    """(One Bar) the Steps bar heads the left column, level with the step's title; the Preview (which comes in
+    once the pop-up is built) goes under the list."""
+    steps = next((left.itemAt(i).widget() for i in range(left.count())
+                  if left.itemAt(i).widget() is not None and left.itemAt(i).widget().objectName() == "sectionCard"), None)
+    if steps is None:
+        return
+
+    class _AfterSteps:
+        def insertWidget(self, _index: int, widget: QWidget) -> None:  # noqa: N802 (QBoxLayout's name)
+            left.insertWidget(left.indexOf(steps) + 1, widget)
+
+    dialog.preview_home = _AfterSteps()
+    dialog.preview_across = lambda frame, _view, _shape: dialog.preview_home.insertWidget(0, frame)
+
+
+FLAT_BAR_H = 44  # every title bar in the pop-up, left and right (user 12-27: Steps' bar and the step's didn't line up)
+FLAT_TITLE_H = 26  # a bar's words (or a step's number) this tall, 9 px from its top
+
+
+def _even_bars(*roots: QWidget) -> None:
+    """The Preview, Steps and each step's title bars one height, so bars side by side line up edge for edge."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app.card import SECTION_NAME
+
+    for root in roots:
+        for frame in root.findChildren(QFrame, SECTION_NAME):
+            title = getattr(frame, "flat_title", None)
+            if title is None:
+                continue
+            title.setMinimumHeight(FLAT_TITLE_H)
+            frame.setProperty("flatBarH", FLAT_BAR_H)
+
+
+STEPS_SIDE_CHROME = 140 + 232 + 40  # the pop-up's title and foot, the Preview card, the Steps bar
+
+
+def _fit_step_lines(dialog) -> None:
+    """(Dew, 0.7 build 5 PC, 1083x644: Critter Catch's More was half cut at the foot of the Steps list) on a short
+    screen the step lines are as tall as leaves room for all of them under the Preview, never under 26 px."""
+    from sprigcast.app.card import screen_room
+
+    lines = getattr(dialog, "step_lines", [])
+    room = screen_room(dialog.parentWidget() or dialog)
+    if not lines or room is None:
+        return
+    each = (room.height() - STEPS_SIDE_CHROME) // len(lines)
+    if each >= 38:
+        return
+    tall = max(26, each)
+    box = lines[0][0].parentWidget().layout() if lines[0][0].parentWidget() is not None else None
+    if box is not None:
+        box.setSpacing(0)  # the lines meet, as the flat list's rows do
+    for line, _tick, _frame in lines:
+        line.setStyleSheet(line.styleSheet().replace("min-height: 38px;", f"min-height: {tall}px;"))
+        line.layout().setContentsMargins(20, 1, 20, 1)
+        line.setMinimumHeight(tall)
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:

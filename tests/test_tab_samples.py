@@ -31,7 +31,7 @@ def test_tab_samples_follow_the_open_tab(app, monkeypatch):
     app.processEvents()
     seen = {}
     # (user 2026-12-23 "Tabs for long pages only") Punishments' steps are tabs on a pill now
-    for index, chip in enumerate(dialog.step_pill.group.buttons()):
+    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)
         chip.click()
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus

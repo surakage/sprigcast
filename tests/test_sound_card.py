@@ -284,6 +284,27 @@ def _tiles_card(app, count, playing=()):
     return card
 
 
+def test_a_live_cell_sets_volume_and_opens_settings_as_builds_rows(app):
+    """(user 12-27 "update the audio to match the style on build") a Live cell is Build's Rows cell: its fader sets
+    the volume, its gear opens that sound's settings."""
+    from sprigcast.app import sound_card as sc
+
+    changes, opened = [], []
+    card = sc.SoundCard(lambda sid, ch: changes.append((sid, ch)), lambda *_: None)
+    card.open_tune = opened.append
+    card.tiles.on_open = opened.append
+    card.resize(520, 264)
+    card.show()
+    card.show_sound([sc.Sound("mic", "Mic", group="Voice", volume_db=-6.0, kind="audio_input")])
+    tile = card.tiles.tiles["mic"]
+    assert tile.meter.db == -6.0 and tile.meter.across and tile.meter.slim
+    tile.meter.changed.emit(-12.0)
+    assert changes == [("mic", {"volume_db": -12.0})] and card.sounds["mic"].volume_db == -12.0 and tile.db == -12.0
+    tile.gear.click()
+    assert opened == ["mic"]
+    card.close()
+
+
 def test_live_shows_a_tile_per_sound_that_lights_up_and_mutes(app):
     """0.7 Live (user 2026-12-22): Live only shows. A tile per sound, lit while it plays; a click mutes it."""
     from sprigcast.app import sound_card as sc
@@ -318,8 +339,12 @@ def test_sound_lines_fill_columns_and_never_overlap(app):
         boxes = [tiles.tiles[sid].geometry() for sid in tiles.shown] + ([tiles.more.geometry()] if not tiles.more.isHidden() else [])
         for i, box in enumerate(boxes):
             assert not any(box.intersects(other) for other in boxes[:i]), count
-            assert box.height() == tiles.row_h() and box.right() < tiles.width() and box.bottom() < tiles.height(), count
-        assert len({b.x() for b in boxes}) == min(tiles.across(), len(boxes)), count  # a column each, no more
+            last_pill = i == len(boxes) - 1 and not tiles.more.isHidden()  # "+N Quiet" is a pill in its cell
+            assert (last_pill or box.height() == tiles.row_h()) and box.right() < tiles.width() \
+                and box.bottom() < tiles.height(), count
+        cells = [tiles.tiles[sid].geometry() for sid in tiles.shown]
+        rows = -(-len(boxes) // tiles.across())
+        assert len({b.x() for b in cells}) == -(-len(cells) // rows), count  # a column each, no more
         if -(-len(boxes) // tiles.across()) > 1:
             assert boxes[1].x() == boxes[0].x(), count  # top to bottom first
         waiting = count - len(tiles.shown)
@@ -375,7 +400,7 @@ def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
 
 
 def test_a_wide_card_shows_every_sound_in_more_columns(app):
-    """(0.8) columns of lines at least COLUMN_LEAST wide, up to three; a taller pane holds more lines."""
+    """(user 12-27, as Build's Rows) columns of cells at least COLUMN_LEAST wide; a taller pane holds more cells."""
     from sprigcast.app.sound_card import Sound
     from sprigcast.app.sound_tiles import SoundTiles
 
@@ -386,7 +411,7 @@ def test_a_wide_card_shows_every_sound_in_more_columns(app):
     assert tiles.across() == 2 and len(tiles.shown) == 2 * tiles.rows() - 1 and not tiles.more.isHidden()
     tiles.resize(1088, 264)
     tiles._place()
-    assert tiles.across() == 3 and len(tiles.shown) == 14 and tiles.more.isHidden()
+    assert tiles.across() == 4 and len(tiles.shown) == 14 and tiles.more.isHidden()
 
 
 def test_a_wide_card_keeps_every_line_the_same_width(app):
@@ -398,12 +423,13 @@ def test_a_wide_card_keeps_every_line_the_same_width(app):
     sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
     tiles.resize(1500, 220)
     tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
-    assert tiles.across() == 3 and len(tiles.shown) == 14
+    across = tiles.across()
+    assert across >= 3 and len(tiles.shown) == 14
     widths = {tiles.tiles[sid].width() for sid in tiles.shown}
     assert max(widths) - min(widths) <= 1
-    rows = -(-14 // 3)
-    last = tiles.tiles[tiles.shown[2 * rows]]
-    assert last.y() == 0 and len(tiles._columns) == 2
+    rows = -(-14 // across)
+    last = tiles.tiles[tiles.shown[(across - 1) * rows]]
+    assert last.y() == 0 and len(tiles._columns) == across - 1
 
 
 def test_typing_a_level_in_a_rows_box_sets_its_volume():
@@ -420,3 +446,32 @@ def test_typing_a_level_in_a_rows_box_sets_its_volume():
     assert row.level.value() == -3.0 and row.level.unit.text() == "dB"
     row.level.box.setValue(-7.5)
     assert seen[-1] == ("mic", {"volume_db": -7.5}) and row.meter.db == -7.5
+
+
+def test_the_pill_says_more_when_a_hidden_sound_is_playing(app):
+    """(Petal 12-27, accurate info) "+N Quiet" only when every hidden sound is quiet; "+N More" when one plays."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(554, 160)
+    tiles.show_sounds(sounds, frozenset(f"s{i}" for i in range(14)), lambda _g: "#50c878")
+    assert tiles.more.text().endswith("Quiet")
+    hidden = next(s.id for s in sounds if s.id not in tiles.tiles)
+    tiles.set_lit(frozenset({*tiles.shown, hidden}))
+    assert "More" in tiles.more.text()
+
+
+def test_one_column_scrolls_every_cell_in_its_box(app):
+    """(Petal 12-27) a narrow card: every sound a cell, the list scrolling in its own box, not three and a pill."""
+    from sprigcast.app import sound_card as sc
+
+    card = sc.SoundCard(lambda *_: None, lambda *_: None)
+    card.resize(380, 264)
+    card.show()
+    card.show_sound([sc.Sound(f"s{i:02}", f"Sound {i:02}", group="Music") for i in range(10)])
+    app.processEvents()
+    assert card.tiles.across() == 1 and len(card.tiles.shown) == 10 and card.tiles.more.isHidden()
+    assert card.tiles.height() > card.tiles_box.viewport().height()
+    card.close()

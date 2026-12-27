@@ -5702,6 +5702,14 @@ class MainWindow(QMainWindow):
         if sleepy:
             idle |= sleepy
             self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | sleepy
+        # (Dew, 0.7 build 5 PC: Acorn Toss's "A Viewer Throws" preview showed nothing in 30 stills) a leaf that is
+        # awake but couldn't play the preview itself shows the preview's picture for its few seconds too, not only
+        # an asleep one
+        trying = {sid for sid, (_moment, until) in self.__dict__.get("_previewing", {}).items()
+                  if time.monotonic() < until} & drawn
+        if trying - idle:
+            idle |= trying
+            self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | trying
         # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
         # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
         players = _idle_players(self.collection, idle) & drawn
@@ -7542,6 +7550,7 @@ class MainWindow(QMainWindow):
             music=bool(st.get("music_mode", False)),
             leaf_files=self._leaf_files(config),
             split=self._split_channel(config),
+            kind=config.kind,
         )
 
     def _leaf_files(self, config) -> tuple:
@@ -11008,9 +11017,18 @@ class MainWindow(QMainWindow):
             self._sounds_gone_with(had)
             return
         if ask:
-            name = self.collection.source(scene.items[index].source).name
-            if msgbox.question(self, tt("Remove Leaf"), tr("Remove {value}?", value=repr(name))) \
-                    != QMessageBox.StandardButton.Yes:
+            source_id = scene.items[index].source
+            name = self.collection.source(source_id).name
+            question = tr("Remove {value}?", value=repr(name))
+            # (Dew, 0.7 build 5 PC) its copy on the other canvas stays (each canvas has its own layout, user
+            # 2026-12-16): the question says so, so nothing left behind is a surprise
+            elsewhere = sorted({canvas_tab_text(self.collection.canvas(s.canvas)) for s in self.collection.scenes
+                                if s is not scene and s.canvas != scene.canvas
+                                and any(i.source == source_id for i in s.items)})
+            if elsewhere:
+                question += "\n\n" + tr("It stays on {canvas}: remove it there too to take it away.",
+                                          canvas=" and ".join(elsewhere))
+            if msgbox.question(self, tt("Remove Leaf"), question) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
