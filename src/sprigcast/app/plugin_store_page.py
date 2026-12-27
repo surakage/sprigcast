@@ -273,7 +273,7 @@ class StoreRow(QFrame):
         self.name.setObjectName("storeName")
         self.name.setWordWrap(True)
         names.addWidget(self.name)
-        kind = QLabel(shelf_name(self.category))
+        kind = self.kind = QLabel(shelf_name(self.category))
         kind.setObjectName("storeKind")
         kind.setWordWrap(True)  # (a narrow card: "Chat & Community" on two lines, never a wider grid)
         names.addWidget(kind)
@@ -331,6 +331,8 @@ class StoreRow(QFrame):
 
     def matches(self, words: str, shelf: str) -> bool:
         """Shown for this search and category pick."""
+        # (user 12-27 "redundant information", Petal) its group's name only where the tab doesn't already say it
+        self.kind.setVisible(shelf in ("all", "added"))
         if shelf == "added":
             if self.badge.isHidden():
                 return False

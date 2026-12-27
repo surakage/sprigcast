@@ -7176,6 +7176,7 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
+            self.prop_status.setVisible(bool(self.prop_status.text()))
 
     # Also in the other shape (V1 mockup 10) ------------------------------------------------
 
@@ -7263,7 +7264,9 @@ class MainWindow(QMainWindow):
         status = self.source_statuses.get(source_id, "")
         self.prop_status.setToolTip(tr(status))
         config = self.collection.source(source_id)
-        return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
+        return "" if re.fullmatch(r"\d+×\d+", text) else text
 
     def _refresh_properties(self) -> None:
         self._refresh_properties_now()
@@ -7289,7 +7292,7 @@ class MainWindow(QMainWindow):
         # Nothing picked: no Filters button and no empty status line. A greyed Filters floated above the sloth
         # with a gap over it (user's Mac, 2026-12-02); it shows again with the leaf's name.
         self.prop_filters.setVisible(enabled)
-        self.prop_status.setVisible(enabled)
+        self.prop_status.setVisible(enabled and bool(self.prop_status.text()))
         for holder in self.prop_sections:
             holder.setVisible(enabled)
         self.prop_empty.setVisible(not enabled and not self.learned)  # after a few sessions: just a quiet column
