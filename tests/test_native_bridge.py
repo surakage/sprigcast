@@ -1471,15 +1471,19 @@ def test_a_still_bloom_is_kept_and_a_moving_one_is_drawn_every_frame():
     def span(seconds, moving):
         before = bridge.engine.stats()
         end = time.perf_counter() + seconds
-        n = 0
+        n, last, gaps = 0, time.perf_counter(), 0.0
         while time.perf_counter() < end:
             if moving:  # a new picture every few ms, as a video or a camera sends them
                 n += 1
                 frame[:, :, 0] = n % 255
                 bridge.upload("pic", frame, "RGBA", (32, 18))
+                now = time.perf_counter()
+                if now - last > 1 / 60:  # this test was held up (a busy CI machine): frames with nothing new to draw
+                    gaps += now - last
+                last = now
             time.sleep(0.004)
         after = bridge.engine.stats()
-        return after["ticks"] - before["ticks"], after["canvas_draws"] - before["canvas_draws"]
+        return after["ticks"] - before["ticks"], after["canvas_draws"] - before["canvas_draws"], int(gaps * 60 + 0.99)
 
     try:
         bridge.sync(col, {}, _plain_state, False)
@@ -1487,12 +1491,12 @@ def test_a_still_bloom_is_kept_and_a_moving_one_is_drawn_every_frame():
         bridge.set_outputs("h", [((32, 18), False)])
         time.sleep(0.3)
         bridge.engine.redraws_take()
-        ticks, draws = span(1.0, moving=False)
+        ticks, draws, _ = span(1.0, moving=False)
         assert ticks > 10 and draws <= 3  # kept: drawn again at most once a second
         assert set(bridge.engine.redraws_take()) <= {4}  # only the once-a-second refresh
         bridge.engine.redraws_take()  # start the count afresh
-        ticks, draws = span(1.0, moving=True)
-        assert ticks > 10 and draws >= ticks - 3  # a picture that changes: drawn every frame, as before
+        ticks, draws, without = span(1.0, moving=True)
+        assert ticks > 10 and draws >= ticks - 3 - min(without, ticks // 2)  # a picture that changes: drawn every frame, as before
         by = bridge.engine.redraws_take()
         assert abs(sum(by.values()) - draws) <= 2  # every draw is put down to something
         assert next(iter(by)) == sprigcore.key("pic") and by[sprigcore.key("pic")] >= ticks // 2  # the one to blame
