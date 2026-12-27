@@ -159,6 +159,19 @@ def test_a_plugin_that_is_on_everywhere_rides_on_every_bloom_that_does_not_show_
     assert [i.source for i in again.scene("chat").items] == ["toss"]
     off = garden(every_bloom=False).snapshot().with_overlay()  # the streamer's own switch
     assert off.scene("tall").items == []
+    # (user 2026-12-27, the shared settings pop-up) Shows In: Only These Blooms, by bloom key
+    picked = garden(every_bloom=False, only_blooms=["tall", "brb", "gone"])
+    picked.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
+    picked.scenes.append(Scene(id="chat-v", name="Just Chatting", canvas="v", linked_to="chat"))
+    sent = picked.snapshot().with_overlay()
+    assert [i.source for i in sent.scene("tall").items] == ["toss"] and sent.scene("chat").items == []
+    assert sent.scene("brb").items == []  # ticked, but it leaves the Overlay out
+    picked.source("toss").settings["only_blooms"] = ["chat"]  # a vertical twin follows the bloom it is linked to
+    sent = picked.snapshot().with_overlay()
+    assert [i.source for i in sent.scene("chat").items] == ["toss"] == [i.source for i in sent.scene("chat-v").items]
+    assert sent.scene("tall").items == []
+    assert garden(every_bloom=False, only_blooms=[]).snapshot().with_overlay().scene("tall").items == []
+    assert garden(only_blooms=["main"]).snapshot().with_overlay().scene("tall").items  # Every Bloom on: the list waits
     both = garden()
     both.overlay = "p-top"  # with an Overlay too: the Overlay stays on top of it
     assert [i.source for i in both.snapshot().with_overlay().scene("tall").items] == ["toss", OVERLAY_SOURCE]

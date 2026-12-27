@@ -17,6 +17,8 @@ What counts as cut:
 - "outside": a shown widget runs past the edge of the widget holding it (a scroll area's contents excepted, below).
 - "sideways": a scroll area with no sideways scroll bar holds contents wider than it shows (the leaf panel at 1280).
 - "text": a label or button's words are wider than the room it has, with no wrapping or … of its own.
+- "smallest": any of those again once a window you can resize is dragged down to its smallest size
+  (app/size_limits.py; SIZECHECK_SMALLEST=0 skips it).
 """
 
 from __future__ import annotations
@@ -179,7 +181,7 @@ def _watch(args: list[str], env: dict, cwd: Path, log: Path):
             text = log.read_text(encoding="utf-8", errors="replace")
             if len(text) > shown:
                 for line in text[shown:].splitlines():
-                    if line.startswith(("start ", "open ", "skip ", "Thread", "  File", "Fatal", "Current thread", "Traceback")):
+                    if line.startswith(("start ", "open ", "skip ", "FIND ", "Thread", "  File", "Fatal", "Current thread", "Traceback")):
                         print(f"  | {line}", file=sys.stderr, flush=True)
                 shown = len(text)
             if code is not None:
@@ -443,6 +445,36 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
             problems = [p for p in again if p in problems] if again != problems else again
             if again == problems:
                 break
+        if window is not w and os.environ.get("SIZECHECK_FIND"):  # (a tool) the smallest width and height that fit
+            opened = window.size()
+            window.setMinimumSize(0, 0)
+
+            def fits(width: int, height: int) -> bool:
+                window.resize(width, height)
+                settle(0.6)
+                return not [p for p in check(window, screen_name) if not p.startswith("off screen")]
+
+            def least(lo: int, hi: int, at) -> int:
+                while hi - lo > 8:
+                    mid = (lo + hi) // 2
+                    lo, hi = (lo, mid) if fits(*at(mid)) else (mid, hi)
+                return hi
+
+            wide = least(300, opened.width(), lambda x: (x, opened.height()))
+            tall = least(200, opened.height(), lambda y: (opened.width(), y))
+            print(f"FIND {current['name']} {type(window).__name__} opened {opened.width()}x{opened.height()} "
+                  f"least width {wide} least height {tall} both-ok {fits(wide, tall)}", file=sys.stderr, flush=True)
+            window.resize(opened)
+            settle(0.4)
+            problems = check(window, screen_name)
+        if window is not w and os.environ.get("SIZECHECK_SMALLEST", "1") != "0" and window.minimumSize() != window.maximumSize():
+            # (user 12-27: "i shrunk the plugin store and it clipped and warped") a pop-up you can resize is
+            # checked again at the smallest size it lets you drag it to
+            small = window.minimumSize()
+            window.resize(small)
+            settle(SETTLE)
+            problems += [f"smallest {window.width()}x{window.height()}: {p}" for p in check(window, screen_name)
+                         if not p.startswith("off screen")]  # (where it sits is the opener's; this is its size)
         if window is not w:
             problems = [f"[{type(window).__name__}] {p}" for p in problems]
         results.setdefault(current["name"], []).extend(problems)

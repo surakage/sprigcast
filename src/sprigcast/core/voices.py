@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 MAX_BLOCKS = 8
 PITCH_RANGE = (-24.0, 24.0)
 FORMANT_RANGE = (-12.0, 12.0)  # as the engine takes them (Oak, PR 2396)
-LATENCY_MS = 32  # the shift's own wait (Signalsmith Stretch at 1536/384), shown in the filter's note
+LATENCY_MS = 32  # the shift's own wait, shown in the filter's note
 
 
 # Blocks ------------------------------------------------------------------------------------------------------------

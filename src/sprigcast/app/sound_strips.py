@@ -1731,8 +1731,10 @@ class SoundStrips(QFrame):
             self._fit_head()
 
     def _fit_head_now(self, room: int) -> None:
-        words = "" if getattr(self, "brief", False) else self.where.text()
-        self.toggle.setToolTip(self.where.text() if getattr(self, "brief", False) else "")
+        # (user 12-27 "the user should already know what they are working on") no "Plays in…" beside the title at
+        # any size: the This Bloom chip says it, and the title's tooltip keeps the bloom's name
+        words = ""
+        self.toggle.setToolTip(self.where.text())
         for button in (*self.chips.values(), *self.look_chips.values(),
                        *(() if self.icons else (self.kind,))):  # words whole (never "s Blo")
             want = button.sizeHint().width()
