@@ -1818,6 +1818,13 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
     assert block.shape == (480, 2) and block.dtype == np.float32 and block.any() and float(np.max(np.abs(block))) <= 1.0
     source.settings["sound_level"] = 0
     assert not source.read_block(480).any()
+    # A catch at the usual volume stays near -4.5 dB (a new pond was at -1 dB before anything was set), and even
+    # eight sounds at once at 200% stay well under full (about -2 dB).
+    for level, many, most in ((100, 1, pc.SOUND_TOP), (200, 8, 0.81)):
+        source.settings["sound_level"] = level
+        source._playing = [[pond_sounds.sfx("catch"), 0, 1.0] for _ in range(many)]
+        top = max(float(np.max(np.abs(source.read_block(4800)))) for _ in range(6))
+        assert top <= most + 0.001 and (many > 1 or top > 0.5), (level, top)
     assert pond_sounds._SFX
     clock[0] += pc.SOUND_REST_S + 30.0  # past the jump and its sound: nothing heard for two minutes
     source._playing = []
