@@ -74,7 +74,7 @@ log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
-          "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
+          "works_with": "Twitch channel points, chat commands and the Twitch extension",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
           "new": "Each punishment is a card. Turn on any filter a leaf has, for a while, and let viewers type !punish."}
 
@@ -860,9 +860,12 @@ class PunishmentsSource(Source):
              ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
     punishment_cards = ("Quick Start", "effects", "exercises")  # each line a card (app/punishment_cards.py)
     step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In
-    hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts",
-             "ext_effect_bits": "For Filters Set to Bits. 0 Means Off",
-             "ext_exercise_bits": "Built-In Exercises Only. 0 Means Off"}
+    hints = {"grace": "Before the Exercise Starts", "ext_effect_bits": "For Filters Set to Bits",
+             "ext_exercise_bits": "Built-In Exercises Only"}
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
+    off_at_zero = {"most_exercises": ("Limit Exercises", 5), "ext_effect_bits": ("Effects for Bits", 100),
+                   "ext_exercise_bits": ("Exercises for Bits", 250)}
+    number_only = ("grace", "most_exercises", "waiting_effects", "effect_gap", "ext_effect_bits", "ext_exercise_bits")
     bloom_keys = ("exercise_bloom",)
     sleeps = True
     keeps_picture = True

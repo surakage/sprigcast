@@ -487,3 +487,23 @@ def test_looking_again_makes_no_new_rewards(pu):
     for _ in range(5):
         pu.look_now(api)
     assert len(community._REWARDS) == before
+
+
+def test_limits_and_bits_are_switches(pu):
+    """(user 2026-12-27) no 0 for off: the exercise limit and the two Bits prices each have a switch."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    QApplication.instance() or QApplication([])
+    cls = pu.PunishmentsSource
+    dialog = SettingsDialog("Punishments", dict(cls.defaults), {**cls.defaults, "most_exercises": 0}, None, cls=cls,
+                            collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    assert not dialog.rows["most_exercises"].switch.isChecked()
+    dialog.rows["most_exercises"].switch.setChecked(True)
+    dialog.rows["ext_effect_bits"].switch.setChecked(False)
+    values = dialog.values()
+    assert (values["most_exercises"], values["ext_effect_bits"], values["ext_exercise_bits"]) == (5, 0, 250)
+    dialog.close()
