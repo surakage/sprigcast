@@ -296,15 +296,13 @@ def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
     pick.setCursor(Qt.CursorShape.PointingHandCursor)
     pick.setAutoDefault(False)
     pick.clicked.connect(browse.click)  # the pop-up's own picker, with the same file types
-    clear = QPushButton("×")
+    clear = QPushButton()
     clear.setObjectName("clearFile")
-    clear.setFixedSize(26, 26)
+    theme.make_cross(clear, 26)  # the app's one × (a Clear keeps the plain disc)
     clear.setCursor(Qt.CursorShape.PointingHandCursor)
     clear.setAutoDefault(False)
     clear.setToolTip(tr("Clear"))
-    clear.setStyleSheet(f"#clearFile {{ background: transparent; border: none; border-radius: 13px;"
-                        f" color: {theme.LABEL}; font-size: 16px; font-weight: 700; padding: 0px; }}"
-                        f"#clearFile:hover {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT}; }}")
+    clear.setAccessibleName(tr("Clear"))
     clear.clicked.connect(lambda _=False: edit.setText(""))
 
     def show(text: str) -> None:

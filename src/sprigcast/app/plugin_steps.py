@@ -1534,22 +1534,9 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
     _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
-    if hint:  # (Petal) a short grey line under a box that needs one: inside a stacked row, else just under it
-        words = QLabel(tr(hint))  # (Petal 12-25) a hint is a sentence: sentence case, not Title Case
-        words.setWordWrap(True)
-        words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
-        if isinstance(row.layout(), QVBoxLayout):
-            row.layout().addWidget(words)
-        else:
-            words.setContentsMargins(2, 0, 12, 0)  # (Petal 12-25) on the labels' left edge
-            holder = QWidget()
-            stack = QVBoxLayout(holder)
-            stack.setContentsMargins(0, 0, 0, 0)
-            stack.setSpacing(2)
-            stack.addWidget(row)
-            stack.addWidget(words)
-            dialog.rows[key] = holder
-            row = holder
+    if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
+        row.setToolTip(tr(hint))
+        row.label.setToolTip(tr(hint))
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()
