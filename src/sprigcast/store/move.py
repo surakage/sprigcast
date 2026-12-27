@@ -36,7 +36,7 @@ from sprigcast.core.filters import MOVE_EASINGS, Field, ease, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, output_since, place_on_air,
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
-PLUGIN = {"id": "move", "name": "Move", "version": 71, "adds": "Effect",
+PLUGIN = {"id": "move", "name": "Move", "version": 72, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "needs": ("Camera move: a webcam with its own pan, tilt and zoom (on a Mac, a USB webcam)",),
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
@@ -674,7 +674,7 @@ def _triggered(col) -> list[tuple[Place, str, dict]]:
     for scene in col.scenes:
         for item in scene.items:
             source = col.source(item.source)
-            if source is None:
+            if source is None or not (item.effects or source.filters):  # (no effect: no move; asked 5 times a second)
                 continue
             for kind in KINDS:
                 flt = find_filter(item_place := Place(scene, item, source), kind) or find_filter(source, kind)
