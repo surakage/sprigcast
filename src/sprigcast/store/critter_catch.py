@@ -3543,15 +3543,18 @@ class CritterCatchSource(Source):
     step_tabs = {"Quick Start": "Start", "Baskets": "Baskets", "Catching": "Catching", "Visits": "Visits",
                  "Leaderboard": "Board"}
     steps = (("Quick Start", ("command", "twitch_typed", "chat_throws", "kick_typed", *_TIKTOK_KEYS)),
-             ("Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
-                          "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id",
-                          "basket_bag", "paid_baskets", "extension_button", "extension_bits", "extension_jar")),
+             ("Baskets", ("jar_rewards", "kick_jars", "basket_bag", "paid_baskets",
+                          "jar_reward_id", "honey_reward_id", "moon_reward_id",
+                          "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id",
+                          "extension_button", "extension_bits", "extension_jar")),
              ("Catching", ("partner_help", "first_catch_only", "catch_again", "chat_cooldown", "chat_points",
                            "rarer_pays_more", "milestones")),
              ("Visits", ("wait_min", "wait_max", "follow_chat", "migrations", "migration_odds", "seasonal",
                          "recap_chat", "on_screen", "look", "spawn_sound", "sound_level")),
              ("Leaderboard", ("monthly_reset",)))
-    step_bars = {"extension_button": "Twitch Extension", "on_screen": "On Stream"}  # Baskets' and Visits' panels
+    # Baskets' and Visits' panels. (Petal 12-27) six reward picks don't open the pop-up as Linked To: they are a
+    # Rewards panel in Baskets (the frame keeps more than two links in the step they belong to)
+    step_bars = {"jar_reward_id": "Rewards", "extension_button": "Twitch Extension", "on_screen": "On Stream"}
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
