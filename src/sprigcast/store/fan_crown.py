@@ -39,6 +39,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.community import month_name, month_of
+from sprigcast.core.lang import tr, tt
 from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
@@ -50,11 +51,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 73, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "The price starts at your reward's own cost (set in Tools › Rewards) and goes up after each steal, by adding or multiplying."}
+          "new": "A leaderboard in its settings: this month's (or all time) points, captures and longest reign, Reset Now and past winners."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -379,13 +380,13 @@ class FanCrownSource(Source):
     )
     card_switches = {"Chat": "chat_says"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue (fine as it is for most) waits under More
-    steps = (("The Crown", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
-             ("Cost", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+    steps = (("Quick Start", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
+             ("Rising Price", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                        "cooldown")),
-             ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream",
-                        "monthly_reset")),
+             ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream")),
+             ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("chat_says", "capture_words", "refund_words", "winner_words")))
-    step_platforms = {"The Crown": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("capture_words", "refund_words", "winner_words")
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
     labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
@@ -542,3 +543,31 @@ register_hotkeys(_hotkeys, _run_hotkey)
 register_action("fancrown.get", "Who holds the Fan Crown, its price, and this month's leaderboard.", {}, _get)
 register_action("fancrown.reset", "Take the Fan Crown back and start the price again (scores stay).", {}, _reset)
 register_action("fancrown.resetMonth", "Start the Fan Crown and this month's scores again.", {}, _reset_month)
+
+
+
+def _longest(minutes: int) -> str:
+    """Petal's board: "1h 40m", "52m"."""
+    return tr("{h}h {m}m", h=minutes // 60, m=minutes % 60) if minutes >= 60 else tr("{m}m", m=minutes)
+
+
+def board_rows() -> list[tuple]:
+    """(user 2026-12-27) Fan Crown's leaderboard: who spent most taking the crown (as the month's winner is picked),
+    their captures, and their longest reign."""
+    return [(r["name"], f"{r['points']:,}", str(r["captures"]), _longest(int(r["longestMinutes"])))
+            for r in CROWN.leaders()]
+
+
+def past_winners() -> list[tuple]:
+    return [(month_name(w.get("month", "")), w.get("name", ""), tr("{points} points", points=f"{int(w.get('points', 0)):,}"))
+            for w in reversed(CROWN.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now in its settings: the month starts over (as fancrown.resetMonth)."""
+    CROWN.reset(month_too=True)
+    _rename(dict(_SETTINGS) or FanCrownSource.defaults)
+
+
+FanCrownSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Captures", "Longest"), board_rows,
+                                                   past_winners, reset_month_now, files=("fan_crown.json",))
