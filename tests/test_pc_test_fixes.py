@@ -631,3 +631,29 @@ def test_the_meters_move_once_a_poll_to_the_loudest_reading(tmp_path, monkeypatc
         assert [m["mic"] for m in moved] == [(-6.0, -11.0)]
     finally:
         w.close()
+
+
+def test_a_plugin_that_follows_the_sound_keeps_the_full_pace_whenever_it_is_added(tmp_path, monkeypatch):
+    """With the previews off a weak PC checks less often, but not while a plugin moves things on air to the sound."""
+    from test_build_easy import _window
+
+    from sprigcast import plugin_hooks
+    from sprigcast.app import lowend
+
+    monkeypatch.delenv("SPRIGCAST_FULL_POLL", raising=False)
+    monkeypatch.setattr(lowend, "weak_now", lambda: True)
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [])
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastWeakPace")
+    try:
+        monkeypatch.setattr(w, "isVisible", lambda: True)
+        monkeypatch.setattr(w, "_watched_previews", set)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+        plugin_hooks._LEVEL_WATCHERS.append(lambda api, levels: None)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_SHOWN_MS
+        plugin_hooks._LEVEL_WATCHERS.clear()
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+    finally:
+        w.close()

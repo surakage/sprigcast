@@ -5377,8 +5377,9 @@ class MainWindow(QMainWindow):
             watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
-        if self._no_pictures != (not watched):
-            self._no_pictures = not watched
+        may_ease = not watched and not plugin_hooks._LEVEL_WATCHERS  # (one moves things on air to the sound: in time)
+        if self._may_ease != may_ease:
+            self._may_ease = may_ease
             self._pace_poll()
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
         # while holding Python's lock, which the render thread was seen waiting for (PC soak 2026-11-19).
@@ -5516,7 +5517,7 @@ class MainWindow(QMainWindow):
         awake.hold(self.recording is not None or self.streaming is not None)
 
     def _move_meters(self, levels: dict) -> None:
-        """The sound meters on screen, at the newest reading. Not while the window is minimised or in the tray."""
+        """The sound meters on screen, at the loudest reading since the last poll. Not while the window is minimised or in the tray."""
         if self.isVisible() and not self.isMinimized():
             if theme.bursting():
                 pass  # a pop-up opening: the meters skip a few beats (moving them was 69 ms of its build)
@@ -14332,7 +14333,7 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
-    _no_pictures = False  # no preview or projector shows (_poll_engine)
+    _may_ease = False  # no preview shows and no plugin follows the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
@@ -14349,7 +14350,7 @@ class MainWindow(QMainWindow):
             pass
         elif out_of_sight:
             wanted, why = self.POLL_HIDDEN_MS, "out of sight"
-        elif self._no_pictures and not plugin_hooks._LEVEL_WATCHERS:  # (one moves things on air to the sound: in time)
+        elif self._may_ease:
             from sprigcast.app import lowend
 
             if lowend.weak_now():
