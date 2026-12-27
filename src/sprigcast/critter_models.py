@@ -76,6 +76,8 @@ def two_threads(stream) -> None:
 def _read(file: Path, first: int, count: int, wide: int, high: int) -> np.ndarray:
     import av
 
+    from sprigcast.core.frames import picture_array
+
     out = np.empty((count, high, wide, 4), np.uint8)
     at = 0
     with av.open(str(file)) as film:
@@ -83,7 +85,7 @@ def _read(file: Path, first: int, count: int, wide: int, high: int) -> np.ndarra
         for i, frame in enumerate(film.decode(video=0)):
             if i < first:
                 continue
-            whole = frame.to_ndarray(format="bgr24")
+            whole = picture_array(frame, format="bgr24")  # (to_ndarray(format=) leaves a pool of threads)
             out[at, ..., :3] = whole[:, :wide]
             out[at, ..., 3] = whole[:, wide:, 1]
             at += 1

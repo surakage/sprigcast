@@ -898,6 +898,8 @@ class AndroidScreenSource(Source):
             mine = self._current + 1
         longest = int(self.settings.get("longest") or 1280)
 
+        from sprigcast.core.frames import reformat
+
         came = [0]
 
         def frames():
@@ -914,8 +916,8 @@ class AndroidScreenSource(Source):
                     w, h = frame.width, frame.height
                     if max(w, h) > longest:
                         scale = longest / max(w, h)
-                        frame = frame.reformat(width=max(2, round(w * scale / 2) * 2),
-                                               height=max(2, round(h * scale / 2) * 2))
+                        frame = reformat(frame, width=max(2, round(w * scale / 2) * 2),
+                                         height=max(2, round(h * scale / 2) * 2))
                     yield frame
 
         try:
