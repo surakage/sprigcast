@@ -1162,7 +1162,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
         dialog.left_scroll = side
 
 
-EVEN_ROW_H = 48  # (Petal spec 12-27) every one-line row
+EVEN_ROW_H = 56  # (user 12-27 "space a little more") every one-line row
 
 
 def _even_rows(page: QWidget) -> None:
@@ -1190,16 +1190,27 @@ def _even_units(page: QWidget) -> None:
         last = line.itemAt(line.count() - 1).widget()
         if isinstance(last, QLabel):
             units.append(last)
-    shown = [u for u in units if u.text().strip()]
-    if not shown:
-        return
-    for u in shown:
-        u.ensurePolished()
-    widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
-    for u in units:
-        u.setFixedWidth(widest)
-        if not u.text().strip():
-            u.show()  # an empty one keeps its room, so its box stays in line
+    groups: dict[int, list] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
+    for u in units:  # push this card's boxes in from the switches' and picks' right edge
+        up = u.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        groups.setdefault(id(up), []).append(u)
+    for units in groups.values():
+        shown = [u for u in units if u.text().strip()]
+        if not shown:
+            for u in units:  # no unit in this card: its boxes end on the right edge
+                u.setFixedWidth(0)
+                u.parentWidget().layout().setSpacing(12)
+            continue
+        for u in shown:
+            u.ensurePolished()
+        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
+        for u in units:
+            u.setFixedWidth(widest)
+            u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
+            if not u.text().strip():
+                u.show()  # an empty one keeps its room, so its box stays in line
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
