@@ -9236,5 +9236,11 @@
  "words": "mots",
  "No Camera": "Aucune caméra",
  "Missing Camera": "Caméra introuvable",
- "Any Camera": "N'importe quelle caméra"
+ "Any Camera": "N'importe quelle caméra",
+ "A Gallery button in the settings, and the log says when a face is found.": "Un bouton Galerie dans les réglages, et le journal indique quand un visage est trouvé.",
+ "Gallery": "Galerie",
+ "See and try every filter in the Filter Gallery": "Voir et essayer chaque filtre dans la Galerie de filtres",
+ "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in the blooms picked, and those that hold Acorn Toss.": "Un lancer s'affiche sur le bloom en direct, sauf dans les blooms qui laissent l'Overlay de côté. Désactivé : seulement dans les blooms choisis et ceux qui contiennent Acorn Toss.",
+ "Face Memes Follow My Face (webcam)": "Les mèmes visage suivent mon visage (webcam)",
+ "New: pick the blooms Acorn Toss shows in; the thrower's name beside each throw; Pause Throws": "Nouveau : choisissez les blooms où s'affiche Acorn Toss ; le nom du lanceur à côté de chaque lancer ; Mettre en pause les lancers"
 }
