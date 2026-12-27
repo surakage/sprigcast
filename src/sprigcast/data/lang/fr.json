@@ -9189,5 +9189,12 @@
  "Start a round": "Commencer une manche",
  "Start game": "Commencer la partie",
  "Start or end a tournament": "Commencer ou terminer un tournoi",
- "Start over at level 1": "Recommencer au niveau 1"
+ "Start over at level 1": "Recommencer au niveau 1",
+ "Mic quiet": "Micro silencieux",
+ "Mic muted": "Micro coupé",
+ "Your mic heard nothing in the last two minutes. That's fine until you go live or record.": "Votre micro n'a rien entendu ces deux dernières minutes. Pas de souci tant que vous n'êtes pas en direct ou en enregistrement.",
+ "No link right now.": "Aucun lien pour le moment.",
+ "Added. Find it beside Sprigs: + › Plugins.": "Ajouté. Il est à côté de Sprigs : + › Plugins.",
+ "Your mic is muted": "Votre micro est coupé",
+ "Desktop sound is muted": "Le son du bureau est coupé"
 }
