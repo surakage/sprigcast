@@ -51,11 +51,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from sprigcast.app import card as card_look
 from sprigcast.app import icon_pack, icons, settings_parts, theme
 from sprigcast.core.lang import tr, tt
 
@@ -354,21 +356,19 @@ class _Tile(QAbstractButton):
         self.update()
 
 
-class Tiles(QWidget):
+class Tiles(QFrame):
     """A text of items ("wilt, 500, 300") as tiles; the row under them changes the picked one. The setting's own box
     (hidden) keeps the text, so Save and Reset find it where they always did."""
 
     def __init__(self, box, spec: dict):
         super().__init__()
+        self.setObjectName("setRow")
         self.box, self.spec = box, spec
         self.names = dict(spec["kinds"])
         self.numbers = next(iter(self.names))  # (the first kind is the one with a number)
         self.at, self.busy = 0, False
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(8)
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 8, 0, 10)
         grid.setSpacing(8)
         self.tiles = []
         for n in range(int(spec["count"])):
@@ -376,8 +376,8 @@ class Tiles(QWidget):
             tile.clicked.connect(lambda _on=False, n=n: self.pick(n))
             grid.addWidget(tile, *divmod(n, int(spec.get("across", 6))))
             self.tiles.append(tile)
-        lay.addLayout(grid)
-        self.kind = QComboBox()
+        self.kind = card_look.combo(max(len(tt(words)) for _kind, words in spec["kinds"]))
+        self.kind.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         for kind, words in spec["kinds"]:
             self.kind.addItem(tt(words), kind)
         from sprigcast.app.settings_dialog import _snug_number
@@ -396,11 +396,15 @@ class Tiles(QWidget):
         self.row = settings_parts.SetRow(spec["edit"], holder)
         self.kind.setAccessibleName(tt(spec["edit"]))
         self.number.setAccessibleName(tt(spec["edit"]))
-        lay.addWidget(self.row)
         self.kind.currentIndexChanged.connect(self._change)
         self.number.valueChanged.connect(self._change)
         changes(box).connect(self.show_all)
         self.show_all()
+
+    def setVisible(self, on: bool) -> None:  # noqa: N802 (the row under it goes with it)
+        super().setVisible(on)
+        if getattr(self, "row", None) is not None:
+            self.row.setVisible(on)
 
     def _text(self) -> str:
         return self.box.toPlainText() if hasattr(self.box, "toPlainText") else self.box.text()
@@ -519,7 +523,9 @@ class Step:
             dialog.rows[key] = grid
             inner.addWidget(grid)
         elif key in self.tiles:
-            inner.addWidget(self._tiles(key, inner))
+            tiles = self._tiles(key, inner)
+            inner.addWidget(tiles)
+            inner.addWidget(tiles.row)
         elif key in self.pairs:
             inner.addWidget(self._pair(key))
         elif key in self.words:
