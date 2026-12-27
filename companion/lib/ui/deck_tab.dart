@@ -944,36 +944,43 @@ class _Key extends StatelessWidget {
                 final lineH = 1.12;
                 final underSize = normal * 0.85;
                 final left = box.maxHeight - iconSize - 4 - (under != null ? underSize * 1.2 : 0);
-                final lines = (left / (normal * lineH)).floor().clamp(1, 3);
+                final lines = (left / (normal * lineH * 1.08)).floor().clamp(1, 3);
                 var size = _bigName(context, k.title, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
                 final word = _longest(context, k.title, size);
                 if (word > box.maxWidth) size = max(7.0, size * box.maxWidth / word); // this name only
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    KitTile(icon!, tile, size: iconSize),
-                    const SizedBox(height: 4),
-                    Text(
-                      k.title,
-                      textAlign: TextAlign.center,
-                      maxLines: lines,
-                      overflow: TextOverflow.ellipsis,
-                      textScaler: TextScaler.noScaling, // already sized to the key
-                      style: TextStyle(color: job.ink, fontSize: size, fontWeight: FontWeight.w800, height: lineH),
-                    ),
-                    if (under != null)
-                      Text(
-                        under,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textScaler: TextScaler.noScaling,
-                        style: TextStyle(
-                          color: job.ink.withValues(alpha: 0.75),
-                          fontSize: underSize,
-                          fontWeight: FontWeight.w800,
+                // a hair taller than the key (a font's own line gaps) shrinks a touch rather than spilling over
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: box.maxWidth,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        KitTile(icon!, tile, size: iconSize),
+                        const SizedBox(height: 4),
+                        Text(
+                          k.title,
+                          textAlign: TextAlign.center,
+                          maxLines: lines,
+                          overflow: TextOverflow.ellipsis,
+                          textScaler: TextScaler.noScaling, // already sized to the key
+                          style: TextStyle(color: job.ink, fontSize: size, fontWeight: FontWeight.w800, height: lineH),
                         ),
-                      ),
-                  ],
+                        if (under != null)
+                          Text(
+                            under,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textScaler: TextScaler.noScaling,
+                            style: TextStyle(
+                              color: job.ink.withValues(alpha: 0.75),
+                              fontSize: underSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
