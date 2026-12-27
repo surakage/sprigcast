@@ -129,3 +129,24 @@ def test_reset_each_month_off_and_by_hand(rc):
     assert rc.BOOK.rows == {}
     collection = SimpleNamespace(sources=[SimpleNamespace(kind="roll_call")])
     assert rc._hotkeys(collection) == [("roll_call:reset_month", "Roll Call: Reset This Month")]
+
+
+def test_the_leaderboard_in_its_settings(rc):
+    """(user 2026-12-27 "roll call track how many times they check in track with a leaderboard, and have the option
+    to reset a month or not") most check-ins first, with the last day; Reset Each Month sits in the Leaderboard step."""
+    from datetime import datetime
+
+    board = rc.RollCallSource.leaderboard
+    assert board.step == "Leaderboard" and board.files == ("roll_call.json",)
+    assert any(t == "Leaderboard" and "monthly_reset" in keys for t, keys in rc.RollCallSource.steps)
+    day = datetime(2026, 12, 27, 12).timestamp()
+    rc.BOOK.check_in("1", "Ash", day)
+    rc.BOOK.check_in("2", "Birch", day)
+    rc.BOOK.check_in("2", "Birch", day + 86_400)
+    assert [r[:2] for r in rc.board_rows()[:2]] == [("Birch", "2"), ("Ash", "1")]
+    from datetime import date
+    today = date(2026, 12, 28)
+    assert [rc._day_words(d, today) for d in ("2026-12-28", "2026-12-27", "2026-12-24")] == \
+        ["Today", "Yesterday", "Dec 24"]
+    board.reset_now()
+    assert rc.board_rows() == []
