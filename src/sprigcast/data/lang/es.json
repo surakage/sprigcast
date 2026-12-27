@@ -9321,5 +9321,7 @@
  "Goal Details": "Detalles de la meta",
  "+ Add a Goal": "+ Añadir una meta",
  "Remove This Goal": "Quitar esta meta",
- "to": "a"
+ "to": "a",
+ "Voices is a voice changer for your mic. Voice Store has the ready-made ones, Your Voices picks one, and Make a Voice builds your own.": "Voces es un cambiador de voz para tu micrófono. Tienda de voces tiene las predefinidas, Tus voces elige una y Crear una voz crea la tuya.",
+ "Its window has the mic it changes and an on/off switch at the top right.": "Su ventana tiene el micrófono que cambia y un interruptor de encendido arriba a la derecha."
 }

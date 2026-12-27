@@ -9305,5 +9305,7 @@
  "Goal Details": "Détails de l'objectif",
  "+ Add a Goal": "+ Ajouter un objectif",
  "Remove This Goal": "Retirer cet objectif",
- "to": "à"
+ "to": "à",
+ "Voices is a voice changer for your mic. Voice Store has the ready-made ones, Your Voices picks one, and Make a Voice builds your own.": "Voix est un modificateur de voix pour votre micro. Boutique de voix contient les voix toutes prêtes, Vos voix en choisit une et Créer une voix crée la vôtre.",
+ "Its window has the mic it changes and an on/off switch at the top right.": "Sa fenêtre indique le micro qu'il modifie et a un interrupteur marche/arrêt en haut à droite."
 }
