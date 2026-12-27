@@ -9221,5 +9221,22 @@
  "The viewer's name beside where it landed, for a few seconds.": "El nombre del espectador junto a donde cayó, durante unos segundos.",
  "Pause Throws": "Pausar lanzamientos",
  "Resume Throws": "Reanudar lanzamientos",
- "Acorn Toss: Pause or Resume Throws": "Acorn Toss: pausar o reanudar lanzamientos"
+ "Acorn Toss: Pause or Resume Throws": "Acorn Toss: pausar o reanudar lanzamientos",
+ "+{count} more": "+{count} más",
+ "CPU, uses your processor.": "CPU, usa tu procesador.",
+ "GPU, light on your game.": "GPU, ligero para tu juego.",
+ "Changed From the Plugin's Defaults": "Cambiado respecto a los valores del plugin",
+ "It stays on {canvas}: remove it there too to take it away.": "Sigue en {canvas}: quítalo allí también para que desaparezca.",
+ "Remove Plugin": "Quitar plugin",
+ "Too much for this PC: try {fps} fps.": "Demasiado para este equipo: prueba {fps} fps.",
+ "Your {name} leaf will show nothing once the plugin is gone. Remove it?": "Tu leaf de {name} no mostrará nada cuando quites el plugin. ¿Quitarlo?",
+ "{at} of {count}": "{at} de {count}",
+ "{count} leaves use {name}. They will show nothing once the plugin is gone. Remove it?": "{count} leaves usan {name}. No mostrarán nada cuando quites el plugin. ¿Quitarlo?",
+ "{count} more sounds, some playing. Show every sound, ready to tune": "{count} sonidos más, algunos sonando. Mostrar todos los sonidos, listos para ajustar",
+ "{leaf} uses {name}. It will show nothing once the plugin is gone. Remove it?": "{leaf} usa {name}. No mostrará nada cuando quites el plugin. ¿Quitarlo?",
+ "{name}'s settings": "Ajustes de {name}",
+ "mute": "silenciar",
+ "unmute": "activar",
+ "as built": "como se construyó",
+ "Your Data": "Tus datos"
 }
