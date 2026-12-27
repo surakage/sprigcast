@@ -65,6 +65,7 @@ ROLE_PLACED = Qt.ItemDataRole.UserRole + 45  # an inner row: its group's placeme
 ROLE_OPEN = Qt.ItemDataRole.UserRole + 46  # a bloom being edited: lit, its LIVE and menu shown
 ROLE_UNFOLDED = Qt.ItemDataRole.UserRole + 47  # a group shown open (its arrow points down)
 BLOOM_H, ITEM_H, ADD_H = 38, 32, 30
+NAME_ROOM = 72  # (a narrow column) the row's icons give way before its name is cut under this
 PART_ROOT = "~sprigs"
 SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with sound, shared by both shapes
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
@@ -330,8 +331,12 @@ class LibraryDelegate(QStyledItemDelegate):
                 out["menu"] = QRectF(right - 20, mid - 10, 20, 20)
                 right -= 26
             if index.data(ROLE_ON_AIR):
-                out["live"] = QRectF(right - 38, mid - 8, 38, 16)
-                right -= 44
+                if right - x0 - 54 - 44 >= NAME_ROOM:
+                    out["live"] = QRectF(right - 38, mid - 8, 38, 16)
+                    right -= 44
+                else:  # (a narrow column) the name first: on air is a dot
+                    out["dot"] = QRectF(right - 10, mid - 4, 8, 8)
+                    right -= 16
             out["name"] = QRectF(x0 + 54, top, right - x0 - 54, h)
             return out
         guide = x0 + 15 + (level - 1) * 26  # each level's guide line under its arrow
@@ -347,12 +352,12 @@ class LibraryDelegate(QStyledItemDelegate):
         out["eye"] = QRectF(x + 22, mid - 10, 20, 20)
         out["icon"] = QRectF(x + 46, mid - 8, 16, 16)
         right = full.right() - 8
-        if option.state & QStyle.StateFlag.State_Selected:
+        if option.state & QStyle.StateFlag.State_Selected and right - x - 70 - 50 >= NAME_ROOM:
             out["trash"] = QRectF(right - 20, mid - 10, 20, 20)
             right -= 24
             out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
             right -= 26
-        elif index.data(ROLE_LOCK):
+        elif index.data(ROLE_LOCK) and right - x - 70 - 26 >= NAME_ROOM:
             out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
             right -= 26
         out["name"] = QRectF(x + 70, top, right - x - 70, h)
@@ -421,6 +426,10 @@ class LibraryDelegate(QStyledItemDelegate):
             p.setFont(small)
             p.setPen(QColor("#ffffff"))
             p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("LIVE"))
+        if "dot" in g:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.LIVE))
+            p.drawEllipse(g["dot"])
         if "menu" in g:
             icons.paint_icon(p, g["menu"].adjusted(3, 3, -3, -3), "menu", theme.MUTED, 1.8)
         font.setWeight(QFont.Weight.ExtraBold if lit else QFont.Weight.Bold)
@@ -756,19 +765,30 @@ class Library(QFrame):
         body.setSpacing(0)
         body.addWidget(tree)
         inside.addWidget(self.body, 1)
+        # (Petal) the card ends with its last row, the well under it: the list asks for its rows' height and no
+        # more (not Expanding), so the stretch under the card takes what's left
+        from PySide6.QtWidgets import QSizePolicy
+
+        tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout.addWidget(card, 0)
-        layout.addStretch(1)  # (Petal) the card ends with its last row: the well shows under it
+        layout.addStretch(0)
         self.folded = False
         self._regrow = QTimer(self)
         self._regrow.setSingleShot(True)
         self._regrow.setInterval(0)
-        self._regrow.timeout.connect(tree.updateGeometry)
+        self._regrow.timeout.connect(self._hug_rows)
         model = tree.model()
         for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, model.dataChanged, tree.expanded,
                        tree.collapsed):
             signal.connect(lambda *_: self._regrow.start())
         self.set_folded(False)
         self.set_tab("")
+
+    def _hug_rows(self) -> None:
+        """The card as tall as its rows (Qt doesn't pass a list's new size hint up by itself)."""
+        self.tree.updateGeometry()
+        for layout in (self.body.layout(), self.card.layout(), self.layout()):
+            layout.invalidate()
 
     def _bar_style(self, open_: bool) -> None:
         corners = ("border-top-left-radius: 11px; border-top-right-radius: 11px;" if open_ else "border-radius: 11px;")
@@ -836,6 +856,7 @@ class Library(QFrame):
                 head.setHidden(key == PART_ROOT and not words and self.tab != PART_ROOT)
         finally:
             self.tree.blockSignals(False)
+        self._regrow.start()  # (rows hidden or opened here send no signal: the card hugs them again)
 
     def _filter(self, item: QTreeWidgetItem, words: str) -> bool:
         row = item.data(0, ROLE_ROW)

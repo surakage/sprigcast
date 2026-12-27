@@ -8221,6 +8221,7 @@ class MainWindow(QMainWindow):
             row.setData(0, ROLE_LOCK, bool(item.locked))
             row.setData(0, ROLE_GROUP, group is not None)
             row.setData(0, ROLE_BLOOM, bloom.id)
+            row.setToolTip(0, config.name)  # (a narrow column ends a long name in "...")
             row.setFlags(flags)
             bloom_row.addChild(row)
             if row_no in picked:
@@ -8241,6 +8242,7 @@ class MainWindow(QMainWindow):
                 kid.setData(0, ROLE_LOCK, bool(thing.locked))
                 kid.setData(0, ROLE_BLOOM, bloom.id)
                 kid.setData(0, ROLE_PLACED, item.source)
+                kid.setToolTip(0, inner_config.name)
                 kid.setFlags(flags)
                 row.addChild(kid)
                 if in_place is not None and in_place[2] == item.source and thing.source in inner_picked:
