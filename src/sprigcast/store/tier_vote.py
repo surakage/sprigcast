@@ -1424,6 +1424,7 @@ class TierVoteSource(Source):
     # cards; one opens to its name and its items as picture tiles (app/list_cards.py). An older SprigCast without
     # the cards still shows the table.
     tables = {"lists": (("Topic", "text", "Snacks"), ("Items, with commas", "text", "chips, popcorn, cookies"))}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")  # where chat votes: a card each
     pick_pills = ("mode",)  # Who Ranks: the two-way pick (app/step_controls.py), a drop-down before it
     list_cards = {"lists": {"title": "Lists", "icon": "pack:layers", "new": "New List", "most": MOST_ITEMS,
                             "count": ("{n} items", "1 item"), "picture": picture_of, "keep": keep_picture,
