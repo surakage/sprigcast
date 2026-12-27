@@ -62,8 +62,8 @@ PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 80, "adds":
                     "The Chat Bot with Points on, for !meme in chat (optional)",
                     "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has the chat command and Ask Me First, then Sending, "
-                 "Pictures, On Screen and Pick a Look."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has Chat Can Send Memes and Ask Me First, then Sending, "
+                 "Pictures and On Screen."}
 
 KIND = "critter_memes"
 W, H = 1920, 1080
@@ -160,11 +160,13 @@ def your_folder() -> Path:
 def _folder_words(values: dict[str, Any]) -> str:
     folder = str(values.get("folder") or "").strip().strip('"')
     if not folder:
-        return "Open Makes One in Your Pictures Folder"
+        # (Petal 2026-12-27) no grey line: Open says it, and makes one in your Pictures folder. A no-break space,
+        # because the pop-up shows a line's button only beside words, until its folder row has its own Open.
+        return "\u00a0"
     if not Path(folder).is_dir():
         return "That Folder Isn't There Now"
     many = len(custom_pictures(values))
-    return f"{many} Picture{'' if many == 1 else 's'} Ready" if many else "Drop Pictures and GIFs in It, Named as Viewers See Them"
+    return f"{many} Picture{'' if many == 1 else 's'} Ready" if many else "No Pictures Yet"
 
 
 def _open_folder(dialog) -> None:
@@ -971,7 +973,7 @@ class CritterMemesSource(Source):
               "snap_bits": "Snap Price On Twitch",
               "templates": "Free Meme Templates", "animate": "GIFs Play",
               "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall",
-              "wall_folder": "Meme Wall Folder", "chat": "!meme In Chat"}
+              "wall_folder": "Meme Wall Folder", "chat": "Chat Can Send Memes"}
     cards = (("Memes", ("ask_first", "cost", "wait_s", "chat", "say_chat")),
              ("Pictures", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level")),
@@ -981,12 +983,11 @@ class CritterMemesSource(Source):
     steps = (("Quick Start", ("chat", "ask_first")),
              ("Sending", ("cost", "wait_s", "say_chat", "blocked")),
              ("Pictures", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
-             ("On Screen", ("show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")),
-             ("Pick a Look", ("look",)))
-    step_tabs = {"Quick Start": "Start", "Sending": "Sending", "Pictures": "Pictures", "On Screen": "Screen",
-                 "Pick a Look": "Look"}
+             ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
+    step_tabs = {"Quick Start": "Start", "Sending": "Sending", "Pictures": "Pictures", "On Screen": "Screen"}
     step_bars = {"critters": "What Viewers Caption", "webcam": "Snap the Streamer",  # a long step's tinted panels
-                 "show_s": "Each Meme", "wall": "Meme Wall"}
+                 "look": "Each Meme", "wall": "Meme Wall"}
+    long_text = ("blocked",)  # (Petal) a full-width box, like Critter Bingo's
     shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
     notes = {"folder": (("folder",), _folder_words)}
     note_buttons = {"folder": ("Open", "Open the folder to add your own memes and GIFs", _open_folder,

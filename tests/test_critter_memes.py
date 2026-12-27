@@ -421,11 +421,11 @@ def test_open_makes_your_own_folder_and_says_what_is_in_it(memes, tmp_path, monk
     monkeypatch.setattr(m, "_pictures_dir", lambda: tmp_path)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
     dialog = SimpleNamespace(fields={"folder": QLineEdit()}, _show_rows=lambda: None)
-    assert "Open Makes One" in m._folder_words({"folder": ""})
+    assert not m._folder_words({"folder": ""}).strip()
     m._open_folder(dialog)
     folder = dialog.fields["folder"].text()
     assert Path(folder).is_dir() and Path(opened[0]) == Path(folder)
-    assert "Drop Pictures" in m._folder_words({"folder": folder})
+    assert m._folder_words({"folder": folder}) == "No Pictures Yet"
     Image.new("RGB", (40, 40)).save(Path(folder) / "My Cat.png")
     assert m._folder_words({"folder": folder}).startswith("1 Picture Ready")
     assert ["my:My Cat", "My Cat"] in m.pictures({**m._SETTINGS, "folder": folder})
@@ -439,7 +439,7 @@ def test_its_settings_follow_the_shared_pop_up():
 
     cls = _plugin("critter_memes").CritterMemesSource
     plan = plugin_steps.plan(cls, list(cls.defaults))
-    assert [title for title, _keys in plan] == ["Quick Start", "Sending", "Pictures", "On Screen", "Pick a Look"]
+    assert [title for title, _keys in plan] == ["Quick Start", "Sending", "Pictures", "On Screen"]
     assert plan[0][1] == ["chat", "ask_first"]
     placed = [k for _title, keys in plan for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
