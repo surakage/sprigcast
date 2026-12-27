@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -22,6 +23,7 @@ from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
 KEY_W = 160  # every key box the same width, so the column reads straight down
+KEY_LEAST = 112  # (Poppy 12-27) a tight row gives the name room from its key box first, down to this
 
 
 def _key_style() -> str:
@@ -61,9 +63,10 @@ class HotkeyRow(QWidget):
         # One line, ending in "…" when it hasn't room (all of it on hover): a word-wrapped label is measured
         # again for its height on every layout, and each step of rows laid the whole page out again (PC
         # 2026-11-18, about 280 ms of the open while live).
-        name = Elided(shown_name(action, label))
+        name = self.name = Elided(shown_name(action, label))
         name.setStyleSheet(pop_look.NAME)
         row.addWidget(name, 1)
+        self._key_w = KEY_W
         self.edit = QKeySequenceEdit(QKeySequence(combo))
         self.edit.setMaximumSequenceLength(1)
         self.edit.setFixedWidth(KEY_W)  # styled by the page (one style sheet for every row, see HotkeysPage)
@@ -82,6 +85,37 @@ class HotkeyRow(QWidget):
 
     def _mark(self, *_):
         self.clear.setVisible(not self.edit.keySequence().isEmpty())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        """(Names are never cut) a row too narrow for its whole name takes the room from its key box, down to
+        KEY_LEAST; every roomy row keeps KEY_W so the column still reads straight down."""
+        super().resizeEvent(event)
+        m, spacing = self.layout().contentsMargins(), self.layout().spacing()
+        need = self.name.fontMetrics().horizontalAdvance(self.name.text()) + 4
+        cross = spacing + self.clear.width() if self.clear.isVisibleTo(self) else 0
+        room = self.width() - m.left() - m.right() - spacing - cross - need
+        key = max(KEY_LEAST, min(KEY_W, room))
+        if key != self._key_w:
+            self._key_w = key
+            self.edit.setFixedWidth(key)
+        self._two_lines(room < KEY_LEAST)
+
+    def _two_lines(self, on: bool) -> None:
+        """Still short of room at KEY_LEAST: the name wraps onto two lines (a wrapped label only on the rows that
+        need it, since measuring wrapped heights on every row slowed the page's open)."""
+        wrapped = getattr(self, "_wrapped", None)
+        if on == (wrapped is not None and wrapped.isVisibleTo(self)):
+            return
+        if on and wrapped is None:
+            wrapped = self._wrapped = QLabel(self.name.text())
+            wrapped.setWordWrap(True)
+            wrapped.setStyleSheet(pop_look.NAME)
+            wrapped.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            wrapped.setMinimumWidth(30)
+            self.layout().insertWidget(0, wrapped, 1)
+        self.name.setVisible(not on)
+        if wrapped is not None:
+            wrapped.setVisible(on)
 
 
 class HotkeysPage(QWidget):
