@@ -9758,7 +9758,8 @@ class MainWindow(QMainWindow):
         dialog = PngtuberDialog(title, settings, self, listen_choices=pngtuber._listen_choices(self.collection),
                                 level=level, react=react if source_id else None, primary=primary,
                                 ask_name=ask_name, add_guest=None if has_guest else add_guest,
-                                set_discord=self.set_discord_widget)
+                                set_discord=self.set_discord_widget, collection=self.collection,
+                                grab=self._form_grab(pngtuber.PngtuberSource, "pngtuber"))
         dialog.finished.connect(open_guest)
         holder.append(dialog)
         return dialog

@@ -942,7 +942,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
-        bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
+        bars = dict(getattr(cls, "step_bars", None) or {})
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         for key in members:
             if heads.get(key) is not None:  # (Petal 12-27) each goal's own panel, named after what it counts
