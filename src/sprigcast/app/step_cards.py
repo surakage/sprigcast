@@ -24,6 +24,8 @@ A plugin names them on its Source class. Each setting keeps its own saved value,
                                 Its second line is what's picked in it, or the last words
   number_pairs = {"visit_least": ("visit_most", "to")}
                                 two numbers on one row ("6 to 12 min"), under the first one's name
+  keep_one = (("kind_animals", "kind_food"),)
+                                on/offs of which one always stays on: the last one on can't be turned off
   tile_grid = {"wedges": {"across": 6, "count": 24, "kinds": (("points", "Points"), ("wilt", "Wilt")),
                "short": {"free": "Free"}, "number": (1, 100000, 50), "start": "wilt, 500", "colors": colors(text),
                "edit": "This Wedge", "reset": "Reset Wedges", "least": 1}}
@@ -756,6 +758,20 @@ class Step:
         above.setContentsMargins(foot)  # (a page takes the panel's place, it doesn't stand under it)
         self.frame.card_pages = pages
         self.dialog.__dict__.setdefault("card_pages", []).append(pages)
+
+
+def keep_ones(dialog) -> None:
+    """`keep_one`: the last switch still on in a group is locked till another is on."""
+    for keys in getattr(dialog._cls, "keep_one", None) or ():
+        boxes = [b for b in (dialog.fields.get(k) for k in keys) if isinstance(b, QCheckBox)]
+
+        def lock(*_args, boxes=boxes) -> None:
+            on = [b for b in boxes if b.isChecked()]
+            for box in boxes:
+                box.setEnabled(len(on) > 1 or box not in on)
+        for box in boxes:
+            box.toggled.connect(lock)
+        lock()
 
 
 def follow_fills(dialog) -> None:
