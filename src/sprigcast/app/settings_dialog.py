@@ -2689,7 +2689,7 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key.endswith("_media"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
-        if key == "folder":  # (Petal 2026-12-23) never a blank box; a long path shows its folder name, all on hover
+        if key == "folder" or key.endswith("_folder"):  # (Petal 2026-12-23) never a blank box; (Mallow) own_folder too
             if key not in self.placeholders:
                 edit.setPlaceholderText(tr("No Folder Yet"))
             edit.setCursorPosition(len(edit.text()))

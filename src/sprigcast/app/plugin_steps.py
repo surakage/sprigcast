@@ -206,7 +206,7 @@ def _board_table(head: list[str] | None, rows: list[list[str]], star: bool) -> Q
     return table
 
 
-def _board_top(dialog, board) -> QWidget:
+def _board_top(dialog, board, above: list | None = None) -> QWidget:
     """(user 2026-12-27 "these should have a leaderboard within the plugin option to track the leader and also the
     option to reset each month or not") the month's panel: its bar says the month, or All Time while Reset Each
     Month is off, over the table; then the Reset panel's bar (Reset Each Month comes next, as the step's own row).
@@ -232,6 +232,8 @@ def _board_top(dialog, board) -> QWidget:
         empty = _board_label(tt("Nobody Yet"), theme.LABEL)
         empty.setContentsMargins(4, 12, 0, 12)
         lay.addWidget(empty)
+    for row in above or ():  # (Mallow, Petal) a plugin's `board_above` rows sit in the board's panel, over Reset
+        lay.addWidget(row)
     lay.addSpacing(16)
     lay.addWidget(_board_bar(tt("Reset")))
     lay.addSpacing(4)
@@ -908,13 +910,17 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         # a board with no table (only files, for the data foot's Back Up / Clear Data) draws nothing in its step
         on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
         if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
-            inner.addWidget(_board_top(dialog, board))
+            above = [k for k in (getattr(cls, "board_above", None) or ()) if k in members and k in made]
+            inner.addWidget(_board_top(dialog, board, [_row(dialog, k, made[k], _label) for k in above]))
+            board_keys = set(above)
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
+        else:
+            board_keys = set()
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
         groups = dict(getattr(cls, "row_groups", None) or {})
-        grouped = {k for lead, under in groups.items() if lead in members for k in under}
+        grouped = {k for lead, under in groups.items() if lead in members for k in under} | board_keys
         things = [k for k in members if k in groups]
         if len(things) >= GRID_LEAST:  # (Petal pc-08 rule A) many of the same thing: one grid, one editor
             _thing_grid(dialog, things, groups, made, _label, head, into=inner)
@@ -931,7 +937,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 inner.addWidget(bar)
         bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
+        colour_home = None
         for key in members:
+            if colours and key == colours[0]:
+                colour_home = inner  # (Mallow) the Colors row stays in the card its keys are listed in
             if key in colours or key in grouped:
                 continue
             if key in bars:  # (Petal 12-27, user "don't leave gaps at the sides") a long step as panels
@@ -945,7 +954,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
-            inner.addWidget(_colour_row(dialog, colours, made, _label))
+            (colour_home or inner).addWidget(_colour_row(dialog, colours, made, _label))
         if on_board:
             inner.addWidget(_board_bottom(dialog, board, made))
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
@@ -2088,6 +2097,9 @@ def _snug_boxes(dialog, groups: list[list[str]]) -> None:
         font.setWeight(QFont.Weight.Bold)
         metrics = QFontMetrics(font)
         widest = max(metrics.horizontalAdvance(b.textFromValue(v)) for b in boxes for v in (b.minimum(), b.maximum()))
+        # (Mallow) a zero word ("No Delay") whole in its box, not cut to "Io Delay"
+        widest = max([widest] + [metrics.horizontalAdvance(b.specialValueText()) + 12 for b in boxes
+                                 if hasattr(b, "specialValueText") and b.specialValueText()])
         width = max(60, widest + 28)
         for box in boxes:
             freed = max(0, box.width() - width)
