@@ -168,6 +168,9 @@ def turn_on(collection, voice: voices.Voice | None) -> bool:
         recipe = json.dumps(voice.to_json()) if voice is not None and voice.id == voices.CUSTOM else ""
         flt.settings = {"voice": voice.id if voice is not None else "", "recipe": recipe, "resting_until": 0.0}
         flt.enabled = True
+    if targets:  # (which voice was on when a log is read: PC 2026-12-27)
+        log.info("voices: %s on %d mic%s", f"{voice.id} turned on" if voice is not None else "turned off",
+                 len(targets), "" if len(targets) == 1 else "s")
     return bool(targets)
 
 
