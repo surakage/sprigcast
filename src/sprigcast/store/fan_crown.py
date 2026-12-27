@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 72, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "The price starts at your reward's own cost (set in Tools › Rewards) and goes up after each steal, by adding or multiplying."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -80,7 +80,7 @@ def next_cost(cost: int, settings: dict[str, Any]) -> int:
         raised = cost * _n(settings, "multiply_by", 1.25, 1.0, 10.0)
     else:
         raised = cost + _n(settings, "each_capture_adds", 250, 0, 1_000_000)
-    step = int(_n(settings, "round_to", 50, 1, 100_000))
+    step = int(_n(settings, "round_to", 1, 1, 100_000))
     raised = math.ceil(raised / step) * step
     return int(min(raised, _n(settings, "highest_cost", 10_000, 1, 10_000_000)))
 
@@ -91,7 +91,10 @@ class Crown:
     def __init__(self, path: Path | None = None):
         self.path = path
         self.holder: dict | None = None  # {"id", "name", "since"} (since: time.time())
-        self.cost = 0  # 0: the base cost
+        self.cost = 0  # 0: the starting price (start)
+        # (user 2026-12-27: plugins never set a reward's cost; the rising price stays, by adding or multiplying) the
+        # picked reward's own cost on Twitch while nobody had raised it: where the price starts and goes back to
+        self.start = 0
         self.month = ""
         self.board: dict[str, dict] = {}  # user id -> {"name", "points", "captures", "longest"} (longest: seconds)
         self.last_claim: dict[str, float] = {}  # user id -> time.time() of their last capture (cooldowns)
@@ -104,18 +107,26 @@ class Crown:
         data = community.load_json(self.path)
         self.holder = data.get("holder") or None
         self.cost = int(data.get("cost") or 0)
+        self.start = int(data.get("start") or 0)
         self.month = str(data.get("month") or "")
         self.board = dict(data.get("board") or {})
         self.winners = list(data.get("winners") or [])[-24:]
 
     def save(self) -> None:
-        community.save_json(self.path, {"holder": self.holder, "cost": self.cost, "month": self.month,
+        community.save_json(self.path, {"holder": self.holder, "cost": self.cost, "start": self.start, "month": self.month,
                                         "board": self.board, "winners": self.winners[-24:]})
 
     # The rules --------------------------------------------------------------------------------------------------
 
     def price(self, settings: dict[str, Any]) -> int:
-        return self.cost or int(_n(settings, "base_cost", 500, 1, 10_000_000))
+        # (an old setup's hidden base_cost only until the reward's own cost is known)
+        return self.cost or self.start or int(_n(settings, "base_cost", 500, 1, 10_000_000))
+
+    def learn_start(self, cost: int | None) -> None:
+        """The picked reward's cost, as the streamer set it, while the price isn't raised: the price to start from."""
+        if cost and not self.cost and int(cost) != self.start:
+            self.start = int(cost)
+            self.save()
 
     def _end_reign(self, now: float) -> None:
         if self.holder:
@@ -301,7 +312,8 @@ def look_now(api) -> None:
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
-                  also=(holder_title,) if holder_title else (), picked=settings.get("reward_id"))
+                  also=(holder_title,) if holder_title else (), picked=settings.get("reward_id"), set_cost=True)
+    CROWN.learn_start(REWARD.live_cost if REWARD.live_cost is not None else community._picked_cost("twitch", REWARD.id))
 
 
 _TIMER = community.every(LOOK_EVERY_MS, look_now)
@@ -345,7 +357,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class FanCrownSource(Source):
     label = "Fan Crown"
     defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250, "chat_points": 100,
-                "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
+                "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 1, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
@@ -355,9 +367,11 @@ class FanCrownSource(Source):
               "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, ""),
               "multiply_by": (1.0, 10.0, 0.05, "×")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-27) the price starts at the picked reward's own cost: no starting cost to set here
+    form_hides = ("base_cost",)
     cards = (
         ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
-        ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+        ("Cost", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
@@ -366,7 +380,7 @@ class FanCrownSource(Source):
     card_switches = {"Chat": "chat_says"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue (fine as it is for most) waits under More
     steps = (("The Crown", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
-             ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+             ("Cost", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                        "cooldown")),
              ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream",
                         "monthly_reset")),
@@ -413,7 +427,7 @@ class FanCrownSource(Source):
         from sprigcast.community import SAMPLE_NAMES
 
         big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=cards.marked(SAMPLE_NAMES[0]))
-        cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)
+        cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)  # (a sample: no reward read)
         return big, f"Next challenge: {cost:,} points"
 
     def __init__(self, source_id: str, settings: dict[str, Any]):

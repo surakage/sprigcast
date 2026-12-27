@@ -52,7 +52,8 @@ def test_prices_go_up_and_stop_at_the_top(fc):
     s = fc.FanCrownSource.defaults
     assert fc.next_cost(500, s) == 750
     assert fc.next_cost(9900, s) == 10000
-    assert fc.next_cost(500, {**s, "price_mode": "multiply", "multiply_by": 1.25}) == 650  # 625 rounded up to 50
+    assert fc.next_cost(500, {**s, "price_mode": "multiply", "multiply_by": 1.25}) == 625  # Round To 1 (the default)
+    assert fc.next_cost(500, {**s, "price_mode": "multiply", "multiply_by": 1.25, "round_to": 50}) == 650  # rounded up
     assert fc.next_cost(500, {**s, "multiply_by": 1.25}) == 750  # Add Points (the default): the multiplier waits
     assert fc.next_cost(500, {**s, "each_capture_adds": 0, "round_to": 1}) == 500
 
@@ -201,3 +202,34 @@ def test_every_card_is_the_same_size(fc):
     short = fc.paint_fitted("Fern holds the Fan Crown", "Next challenge: 750 points", {})
     long = fc.paint_fitted("Averyveryverylongviewername holds the Fan Crown", "Next challenge: 10,000 points", {})
     assert (short.width(), short.height()) == (long.width(), long.height())
+
+
+def test_the_price_starts_at_the_picked_rewards_own_cost(fc, tmp_path):
+    """(user 2026-12-27 "it does not set the price itself just have the settings for how it should work") No starting
+    cost to set: the crown starts at the cost the streamer gave the reward, goes up after each steal, and goes back
+    to that cost when it's reset."""
+    s = {**fc.FanCrownSource.defaults, "price_mode": "add", "each_capture_adds": 100, "round_to": 1}
+    assert "base_cost" in fc.FanCrownSource.form_hides
+    crown = fc.Crown(tmp_path / "start.json")
+    crown.learn_start(800)  # read from Twitch
+    assert crown.price(s) == 800
+    crown.take(StreamEvent(kind="redeem", platform="twitch", user="Ash", user_id="1"), MAY, s)
+    assert crown.price(s) == 900
+    crown.learn_start(900)  # Twitch now shows the raised price: still starts from 800
+    crown.reset()
+    assert crown.price(s) == 800
+    again = fc.Crown(tmp_path / "start.json")
+    again.load()
+    assert again.start == 800
+
+
+def test_the_users_own_example_one_then_eleven_then_twenty_one(fc, tmp_path):
+    """(user 2026-12-27) "if i created it and set it to 1 and add 10 when someone redeem it goes to 11 and if someone
+    else does it goes up to 21": with the defaults (Round To 1) nothing rounds those numbers."""
+    s = {**fc.FanCrownSource.defaults, "price_mode": "add", "each_capture_adds": 10}
+    crown = fc.Crown(tmp_path / "users.json")
+    crown.learn_start(1)
+    assert crown.price(s) == 1
+    for who, now in (("1", 11), ("2", 21), ("3", 31)):
+        paid, after = crown.take(StreamEvent(kind="redeem", platform="twitch", user=f"V{who}", user_id=who), MAY, s)
+        assert after == now

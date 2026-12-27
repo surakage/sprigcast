@@ -585,7 +585,7 @@ class NativeApi:
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
-                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Plugin store).")
+                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Store).")
             raise ApiError("unknown_action", f"No action {name!r}. app.actions lists them all.")
         return found.run(data)
 
@@ -2917,7 +2917,7 @@ class NativeApi:
             raise _bad("seconds must be 1 to 3600.")
         pin = _PLUGIN_ACTIONS.get("pin.set")
         if pin is None:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
         if message.notice or not message.text:
             raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
         pin.run(self, {"text": message.text, "user": message.user})
@@ -2951,7 +2951,7 @@ class NativeApi:
     @action("chat.unpin", "Take the pinned chat line down.")
     def chat_unpin(self, data):
         if "pin.clear" not in _PLUGIN_ACTIONS:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
         return self._unpin()
 
     # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins

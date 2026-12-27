@@ -318,9 +318,8 @@ def test_live_shows_a_tile_per_sound_that_lights_up_and_mutes(app):
     tile = card.tiles.tiles["mic"]
     card.set_levels({"mic": (-10.0, -20.0), "song": (-10.0, -20.0)}, now=100.0)
     assert tile.lit and tile.meter.level > 0.8 and not card.tiles.tiles["song"].lit
-    assert card.playing.text() == "1 of 2 Playing"
     card.set_levels({"mic": (-60.0, -60.0)}, now=110.0)
-    assert not tile.lit and card.playing.text() == "0 of 2 Playing"
+    assert not tile.lit
     tile.click()
     assert changes == [("mic", {"muted": True})] and tile.muted
     card.tiles.tiles["song"].click()

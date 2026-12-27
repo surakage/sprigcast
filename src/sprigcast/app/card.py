@@ -142,21 +142,27 @@ class _FlatBarPainter(QObject):
 
     def eventFilter(self, frame, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Paint:
-            title = getattr(frame, "flat_title", None)
-            if title is not None and title.isVisible():
-                bottom = title.geometry().bottom() + 10
-                row = getattr(frame, "flat_row", None)
-                if row is not None:
-                    bottom = max(bottom, row.geometry().bottom() + 6)
-                bottom = frame.property("flatBarH") or bottom  # (one height for every bar side by side)
-                p = QPainter(frame)
-                p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
-                p.setPen(QColor(theme.PANE_LINE))
-                if getattr(frame, "flat_line_on_top", True):
-                    p.drawLine(0, 0, frame.width(), 0)
-                p.drawLine(0, bottom, frame.width(), bottom)
-                p.end()
+            paint_flat_bar(frame)
         return False
+
+
+def paint_flat_bar(frame) -> None:
+    """The tinted bar under a flat section's title (also called by lift, which paints a raised button's host itself:
+    a Sign In in a step's bar left that step with no bar, Petal 12-27)."""
+    title = getattr(frame, "flat_title", None)
+    if title is not None and title.isVisible():
+        bottom = title.geometry().bottom() + 10
+        row = getattr(frame, "flat_row", None)
+        if row is not None:
+            bottom = max(bottom, row.geometry().bottom() + 6)
+        bottom = frame.property("flatBarH") or bottom  # (one height for every bar side by side)
+        p = QPainter(frame)
+        p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
+        p.setPen(QColor(theme.PANE_LINE))
+        if getattr(frame, "flat_line_on_top", True):
+            p.drawLine(0, 0, frame.width(), 0)
+        p.drawLine(0, bottom, frame.width(), bottom)
+        p.end()
 
 
 _flat_bar_painter = None
@@ -1116,6 +1122,9 @@ class CardWindow(QDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         fit_window(self)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27) a smallest and largest size to drag it to
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

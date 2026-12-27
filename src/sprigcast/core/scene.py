@@ -100,7 +100,11 @@ class Filter(BaseModel):
 
 # plugins that gained a vertical twin (tall_twin) after gardens already held them (kind -> the twin's size): see
 # SceneCollection.tall_twins, run on every garden as it opens
-TALL_TWINS: dict[str, tuple[int, int]] = {"critter_faces": (1080, 1920)}
+TALL_TWINS: dict[str, tuple[int, int]] = {}
+# plugins that were a leaf and became a tool (kept in Tools > Plugins, with no leaf): see SceneCollection.retire_leaves,
+# run on every garden as it opens. Critter Faces (user 2026-12-27: "do not add it as a sprig, if installed it goes into
+# tools, plugin"): its filter is drawn on the camera itself now (core/worn.py)
+RETIRED_LEAVES: tuple[str, ...] = ("critter_faces",)
 
 
 class SourceConfig(BaseModel):
@@ -412,6 +416,9 @@ CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas
 # picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
 PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
+# (user 2026-12-27) a plugin's Shows In: the blooms (ids) it is also shown on, beyond those that hold it (see
+# SceneCollection._place_picked; for an `everywhere` plugin, the only ones while every_bloom is off)
+SHOWS_IN = "only_blooms"
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
@@ -825,6 +832,8 @@ class SceneCollection(BaseModel):
     overlay: str | None = None
     # (user 2026-12-25) plugin cards on a vertical canvas resized once to the start size they get now (fit_cards)
     cards_fitted: int = 0
+    # what the leaves of a plugin that became a tool had (retire_leaves): kind -> settings, for the tool to carry on from
+    retired: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_references(self) -> "SceneCollection":
@@ -1820,6 +1829,32 @@ class SceneCollection(BaseModel):
             scene.items = [i for i in scene.items if i.source not in holders]
         _BY_ID.pop(id(self), None)
         return list(holders)
+
+    def retire_leaves(self, kinds: tuple[str, ...] | None = None) -> list[str]:
+        """A plugin that was a leaf and is a tool now (RETIRED_LEAVES): its leaves go, with their vertical twins, and
+        so does a sprig left with nothing in it (the plugin's own sprig) and that sprig's places in blooms. What the
+        leaf had (its leader's settings) is kept in `retired`, for the tool to carry on with the same choices.
+        Returns the names of the leaves removed."""
+        kinds = RETIRED_LEAVES if kinds is None else kinds
+        gone = [s for s in self.sources if s.kind in kinds]
+        if not gone:
+            return []
+        for config in gone:
+            if not config.settings.get("follows") or config.kind not in self.retired:
+                kept = {k: v for k, v in config.settings.items() if k != "follows"}
+                if not config.settings.get("follows") or kept:
+                    self.retired[config.kind] = kept
+        ids = {s.id for s in gone}
+        held = [part for part in self.parts() if any(i.source in ids for shape in self.shapes(part) for i in shape.items)]
+        for scene in self.scenes:
+            scene.items = [i for i in scene.items if i.source not in ids]
+        self.sources = [s for s in self.sources if s.id not in ids]
+        _BY_ID.pop(id(self), None)
+        for part in held:
+            if part in self.scenes and not any(shape.items for shape in self.shapes(part)):
+                self.remove_sprig(part)
+        _BY_ID.pop(id(self), None)
+        return sorted((s.name for s in gone), key=str.casefold)
 
     def tall_twins(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """A plugin that gained a vertical twin (tall_twin) after gardens already held it: on each vertical canvas
@@ -2890,20 +2925,32 @@ class SceneCollection(BaseModel):
         """(user 2026-12-26, Acorn Toss: "should be an overlay that can be used anytime") A plugin whose kind says
         `everywhere = True` (with `own_sprig`, its size) is on stream whatever bloom is live: it is drawn on top of
         every bloom that doesn't show it already, fitted whole and centered, only in the engine's copy (as the
-        Overlay, see with_overlay). Its own setting "every_bloom" False leaves it where the streamer put it."""
+        Overlay, see with_overlay). Its own setting "every_bloom" False leaves it where the streamer put it, and,
+        with "only_blooms" (the blooms ticked under Shows In: Only These Blooms), also puts it on those: a list of
+        bloom keys, so a vertical twin follows the bloom it is linked to; a bloom that is gone is passed over."""
         from sprigcast.core.source import source_class
 
         sizes = {c.id: (c.width, c.height) for c in self.canvases}
         for config in self.sources:
             cls = source_class(config.kind) if config.kind != PART_KIND else None
             size = getattr(cls, "own_sprig", None)
-            if not size or not getattr(cls, "everywhere", False) or config.settings.get("every_bloom", True) is False:
+            if not size:
                 continue
+            if not getattr(cls, "everywhere", False):
+                self._place_picked(config, size, sizes)
+                continue
+            only = None
+            if config.settings.get("every_bloom", True) is False:
+                only = self.picked_blooms(config)
+                if not only:
+                    continue
             homes = [self.main_part(s).id for s in self.scenes
                      if s.kind == "part" and any(i.source == config.id for i in s.items)]
             for scene in self.scenes:
                 if scene.kind != "show" or not scene.overlay or scene.canvas not in sizes:
                     continue  # a bloom that leaves the Overlay out stays clean of this too (Root 2026-12-26)
+                if only is not None and self.bloom_key(scene.id) not in only:
+                    continue
                 if any(i.source == config.id for i in scene.items):
                     continue  # (also: asked twice, placed once)
                 if any(self.contains(scene, home) for home in homes):
@@ -2912,6 +2959,87 @@ class SceneCollection(BaseModel):
                 k = min(cw / pw, ch / ph)
                 scene.items.append(SceneItem(source=config.id, x=(cw - pw * k) / 2, y=(ch - ph * k) / 2, scale=k,
                                              align="top_left", locked=True))
+
+    def picked_blooms(self, config: SourceConfig) -> set[str]:
+        """The bloom keys ticked under a plugin's Shows In (SHOWS_IN), as bloom_key gives them."""
+        picks = config.settings.get(SHOWS_IN)
+        return {k for k in (self.bloom_key(str(p)) for p in picks) if k} if isinstance(picks, (list, tuple)) else set()
+
+    def also_shows_on(self, source_id: str) -> list[str]:
+        """(Root 2026-12-27) The names of the blooms a card is ticked onto beyond the ones that hold it, for the
+        settings or its Inside row to say "Also shows on: ...": there it is drawn locked, from the engine's copy."""
+        config = next((c for c in self.sources if c.id == source_id), None)
+        if config is None:
+            return []
+        picks = self.picked_blooms(config)
+        part = self._card_sprig(config)
+        return [s.name for s in self.scenes if s.kind == "show" and s.linked_to is None and s.id in picks
+                and not (part is not None and self.contains(s, part.id))]
+
+    def _card_sprig(self, config: SourceConfig) -> Scene | None:
+        """The plugin's own sprig: the main sprig holding it, when it holds nothing else (its vertical twin aside).
+        A card that sits in a sprig with other things gives None: placing that sprig would bring them along."""
+        for part in self.scenes:
+            if part.kind != "part" or part.shape_of is not None:
+                continue
+            own = {i.source for shape in self.shapes(part) for i in shape.items}
+            if config.id not in own:
+                continue
+            twins = {c.id for c in self.sources if c.settings.get("follows") == config.id}
+            return part if own <= {config.id, *twins} else None
+        return None
+
+    def _place_picked(self, config: SourceConfig, size: tuple[int, int], sizes: dict[str, tuple[int, int]]) -> None:
+        """(user 2026-12-27 "the show in should be able to select multiple") A plugin card's own sprig is also placed,
+        locked and in the engine's copy only, on each bloom ticked under its Shows In (SHOWS_IN). Same skips as
+        the everywhere pass: blooms that leave the Overlay out, that already show it, or that are gone. On the
+        canvas of a bloom that holds it, it copies that placing as it is (crop, turn, flips, effects); on another
+        canvas it goes where the sprig's layout for that canvas puts it (made like a newly added card's, so on a
+        vertical bloom it starts readable, see add_shape), hugging the card as own_sprig does."""
+        picks = self.picked_blooms(config)
+        if not picks:
+            return
+        part = self._card_sprig(config)
+        if part is None:
+            return
+        homes: dict[str, SceneItem] = {}  # canvas -> a placing of the sprig in a bloom on it
+        sources = {c.id: c for c in self.sources}
+        for show in self.scenes:
+            if show.kind != "show":
+                continue
+            for item in show.items:
+                placed = sources.get(item.source)
+                if placed is not None and self.part_of(placed) is part:
+                    homes.setdefault(show.canvas, item)
+        if not homes:
+            return  # a loose sprig, in no bloom: nothing to follow
+        for scene in self.scenes:
+            if scene.kind != "show" or not scene.overlay or scene.canvas not in sizes:
+                continue
+            if self.bloom_key(scene.id) not in picks or self.contains(scene, part.id):
+                continue
+            home = homes.get(scene.canvas)
+            if home is not None:
+                item = home.model_copy(deep=True)
+            else:
+                # (Root) ids made from the sprig and canvas: this runs on every engine copy (each garden change),
+                # and fresh ids would look like a new source each time, the card made again after every edit
+                if self.shape_for(part, scene.canvas).canvas != scene.canvas:
+                    self.add_shape(part, scene.canvas, f"{part.id}~{scene.canvas}")
+                placement = SourceConfig(id=f"{part.id}~on~{scene.canvas}", kind=PART_KIND, name=part.name,
+                                         settings={"scene": part.id})
+                crop = self.hug_crop(part, scene.canvas, {s.items[0].source: self._own_size(s, size)
+                                                           for s in self.shapes(part) if s.items})
+                any_home = next(iter(homes.values()))
+                item = any_home.model_copy(deep=True, update={"source": placement.id, "x": 0.0, "y": 0.0,
+                                                              "scale": 1.0, "scale_y": None, "crop": (0, 0, 0, 0)})
+                if crop is not None:
+                    item.crop, item.x, item.y = crop, float(crop[0]), float(crop[1])
+                    placement.settings = {**placement.settings, HUG: list(crop)}
+                self.sources.append(placement)
+                homes[scene.canvas] = item
+            item.locked = True
+            scene.items.append(item)
 
     def snapshot(self) -> "SceneCollection":
         """A full copy, independent of this one, made in pydantic's compiled code. model_copy(deep=True) walks

@@ -1,6 +1,6 @@
 """Live's Sound card: a tile per sound (sound_tiles.py), and behind Edit the list to tune them.
 
-    Sound   7 of 12 Playing    Edit
+    Sound                      Edit
     [Mic ▬▬▬] [Desktop ▬▬] [Alerts ▬]      a tile lights up while its sound plays; a click mutes it
 
     Edit:  Ducking              (  )
@@ -307,7 +307,6 @@ class SoundCard(QWidget):
         self._wanted: tuple | None = None  # the sounds there are now; _shape: the ones Edit's list was made for
         self._waiting = 0
         self._tight = False
-        self._counted: tuple | None = None
         self._quick: tuple | None = None
 
         root = QVBoxLayout(self)
@@ -323,9 +322,7 @@ class SoundCard(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(heading(tr("Sound")))
-        self.playing = QLabel("")  # "7 of 12 Playing"
-        self.playing.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700; font-size: 12px;")
-        top.addWidget(self.playing)
+        # (user 12-27 "redundant information ... remove it") no "7 of 12 Playing": the lit level bars show it
         top.addStretch(1)
         self.edit = QPushButton(tt("Edit"))
         self.edit.setStyleSheet(theme.LINK_STYLE)
@@ -488,18 +485,13 @@ class SoundCard(QWidget):
         self._light(now, {g: name for g, (_, name) in loudest.items()})
 
     def _light(self, now: float | None = None, playing: dict[str, str] | None = None) -> None:
-        """Which sounds are playing: their tiles light up, and the title counts them. In Edit, each type says it."""
+        """Which sounds are playing: their tiles light up. In Edit, each type says it."""
         now = time.monotonic() if now is None else now
         if self.editing:
             self._light_groups(now, playing or {})
         lit = frozenset(sid for sid, s in self.sounds.items()
                         if not s.muted and now - self.heard.get(sid, -1e9) < LINGER_S)
         self.tiles.set_lit(lit)
-        count = (len(lit), len(self.sounds), self._tight)
-        if count != self._counted:
-            self._counted = count
-            self.playing.setText("" if not self.sounds else tt("{count} playing", count=len(lit)) if self._tight
-                                 else tt("{count} of {total} playing", count=len(lit), total=len(self.sounds)))
 
     # Building -----------------------------------------------------------------------------
 

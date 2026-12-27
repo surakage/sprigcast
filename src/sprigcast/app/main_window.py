@@ -4864,14 +4864,9 @@ class MainWindow(QMainWindow):
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
-        self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", None), tt("Plugin store…"), self.open_plugin_store),
-            (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
-        self._plugin_tool_actions: list = []
-        self._plugin_tools_shown = None  # a new list: its plugins' entries are added again when it opens
-        self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
-        tools.aboutToShow.connect(self._name_plugins_entry)
-        self._name_plugins_entry()
+        # (user 12-27 "the cards", Petal pc-08) one row that opens the Plugins window: no sub-menu. A plugin's own
+        # entries (register_tool) are buttons on its card there.
+        self._plugins_entry = one(("plug", None), tt("Plugins"), lambda: self.open_plugins("yours"))
 
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
@@ -4930,44 +4925,6 @@ class MainWindow(QMainWindow):
             if action.menu() is not None:
                 keyed(action.menu())
         bar.setVisible(False)
-
-    def _name_plugins_entry(self) -> None:
-        """Tools → Plugins says "Store · Yours" only when your plugins added entries to its list; with none, the
-        list holds only Plugin store, so it says "Store" (Dew, 0.7 test build 3)."""
-        import shiboken6
-
-        menu = getattr(self, "_plugins_menu", None)
-        if menu is None or not shiboken6.isValid(menu):
-            return
-        from sprigcast.app.menu_look import NOTE
-
-        menu.menuAction().setProperty(NOTE, tt("Store · Yours") if list(plugin_hooks.tools()) else tt("Store"))
-
-    def _fill_plugin_tools(self) -> None:
-        """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
-        when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
-        from sprigcast.app.menu_refresh import announce
-
-        tools = list(plugin_hooks.tools())
-        # what's registered, by label and the plugin's own function (tools() wraps each in a new one every call)
-        shown = [(label, id(fn)) for label, fn in plugin_hooks._TOOLS if label in {t[0] for t in tools}]
-        mine = [a for a in self._plugins_menu.actions() if a.property("pluginTool")]
-        if getattr(self, "_plugin_tools_shown", None) == shown and len(mine) == len(tools):
-            return
-        self._plugin_tools_shown = shown
-        # (Lichen, 0.7 build 5: another "Canopy Quiz" and "Critter Catch" each time Tools opened, ten of each after
-        # ten opens) the plugins' entries are found in the menu itself by their mark, not in a list kept aside, so
-        # none is ever left behind; an entry Qt already deleted isn't in the menu to find (Dew, 0.7 build 4)
-        for action in mine:
-            self._plugins_menu.removeAction(action)
-            action.deleteLater()
-        self._plugin_tool_actions = []
-        for label, fn in tools:
-            action = self._plugins_menu.addAction(row_icon("plugleaf"), tr(label))
-            action.setProperty("pluginTool", True)
-            action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
-            self._plugin_tool_actions.append(action)
-        announce(self._plugins_menu)
 
     def _run_plugin_tool(self, fn) -> None:
         try:
@@ -5819,8 +5776,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_dialog import _store_plugin
         from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
 
-        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself: right-click > Preview, and CanvasDraft
-            return None
+        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself too: right-click > Preview, and CanvasDraft
+            # (user 12-27 "preview on the right ... make sure the preview actually works") and in the pop-up's own
+            # Preview column: its sample, painted only when a choice changes, nothing started
+            from sprigcast.app import plugin_steps
+
+            return SampleGrab(cls) if has_sample(cls) and plugin_steps.wanted(cls) else None
         if has_sample(cls):
             return SampleGrab(cls)
         return self._draft_grab(kind) if wants_preview(cls) else None
@@ -6438,21 +6399,18 @@ class MainWindow(QMainWindow):
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
-        """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
+        """Above the canvas: the bloom you're editing and whether it's on air."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
-            self.build_stage.inside_note.setText("")
         elif selected.kind == "part":
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _quick_switch(self) -> None:
         """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
@@ -7179,6 +7137,7 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
+            self.prop_status.setVisible(bool(self.prop_status.text()))
 
     # Also in the other shape (V1 mockup 10) ------------------------------------------------
 
@@ -7279,7 +7238,9 @@ class MainWindow(QMainWindow):
         status = self.source_statuses.get(source_id, "")
         self.prop_status.setToolTip(tr(status))
         config = self.collection.source(source_id)
-        return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
+        return "" if re.fullmatch(r"\d+×\d+", text) else text
 
     def _refresh_properties(self) -> None:
         self._refresh_properties_now()
@@ -7305,7 +7266,7 @@ class MainWindow(QMainWindow):
         # Nothing picked: no Filters button and no empty status line. A greyed Filters floated above the sloth
         # with a gap over it (user's Mac, 2026-12-02); it shows again with the leaf's name.
         self.prop_filters.setVisible(enabled)
-        self.prop_status.setVisible(enabled)
+        self.prop_status.setVisible(enabled and bool(self.prop_status.text()))
         for holder in self.prop_sections:
             holder.setVisible(enabled)
         self.prop_empty.setVisible(not enabled and not self.learned)  # after a few sessions: just a quiet column
@@ -11761,11 +11722,11 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your leaves to work", value=titles),
-                         detail=tr("Tools → Plugins → Plugin store"), kind="warn", ms=12000)
+                         detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
-        live or recording (Tools → Plugins → Plugin store). Waits while on air, checking every few seconds."""
+        live or recording (Tools → Plugins → Store). Waits while on air, checking every few seconds."""
         from sprigcast import plugin_store
 
         if not plugin_store.updated_at_start and not plugin_store.waiting:
@@ -12693,14 +12654,16 @@ class MainWindow(QMainWindow):
         checked = MENU_OPEN_STYLE
         for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
                             (self.settings_button, "settings")):
-            button.setFixedSize(size, size)
+            # (style first: a style sheet's min/max sizes, when it's set again, put back the sizes from before the
+            # old sheet, which undid a fixed size set ahead of it: Screenshot was left 23 px in an 870 px window)
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
+            button.setFixedSize(size, size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
-            button.setFixedSize(size, size)
             button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
+            button.setFixedSize(size, size)
 
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
@@ -12747,10 +12710,6 @@ class MainWindow(QMainWindow):
         strips = getattr(self, "sound_strips", None)
         if strips is not None and hasattr(strips, "set_brief"):
             strips.set_brief(small)
-        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
-        if note is not None:
-            note.setVisible(not small)
-            self.build_stage.inside_title.setToolTip(note.text() if small else "")
         self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
         self._header_fitted = None
         self._fit_tools()
@@ -13672,8 +13631,8 @@ class MainWindow(QMainWindow):
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
 
-    def open_plugins(self, page: str = "store", find: str = "") -> None:
-        """Tools › Plugins: the Store, Your Plugins and a page for each added plugin (app/plugins_window.py)."""
+    def open_plugins(self, page: str = "yours", find: str = "") -> None:
+        """Tools › Plugins: Your Plugins as cards, and the Store (app/plugins_window.py)."""
         from sprigcast.app.plugins_window import PluginsWindow, after_closing
 
         card = PluginsWindow(self, page)

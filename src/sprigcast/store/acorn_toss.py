@@ -78,14 +78,14 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 94, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 95, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: the thrower's name shows beside each throw, and Pause Throws stops them without taking anything from viewers"}
+          "new": "New: pick the blooms Acorn Toss shows in; the thrower's name beside each throw; Pause Throws"}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -1476,7 +1476,7 @@ class AcornTossSource(Source):
               "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
               "mods": "Moderators Can Use !toss", "every_bloom": "Show on Every Bloom", "meme_size": "Meme Size (on the streamer's face)",
-              "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
+              "follow_face": "Face Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
     _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS, _SHOW_KEYS, _SOUND_KEYS, _TROUBLE_KEYS, _MESS_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
@@ -1550,9 +1550,13 @@ class AcornTossSource(Source):
     hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
              "show_names": "The viewer's name beside where it landed, for a few seconds.",
-             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in blooms that hold Acorn Toss."}
+             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in the blooms picked, and those that hold Acorn Toss."}
     sleeps = True
     own_sprig = (W, H)
+    # (Petal + Bramble 2026-12-27) Shows In: the blooms ticked while Show on Every Bloom is off, a list of bloom ids
+    # under "only_blooms" (read by SceneCollection._place_everywhere). Not among the defaults until the shared
+    # settings pop-up draws a list as ticks: today's pop-up would show it as a text box.
+    bloom_keys = {"only_blooms"}
     everywhere = True  # (user 2026-12-26 "an overlay that can be used anytime") on stream whatever bloom is live
     channel_order = painted.Frame.channel_order
 

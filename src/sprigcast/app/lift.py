@@ -154,6 +154,10 @@ class _Lifter(QObject):
         kind = event.type()
         if kind == QEvent.Type.Paint and id(watched) in self.hosts:
             if self.hosts[id(watched)]:
+                if getattr(watched, "flat_title", None) is not None:  # a flat section's tinted bar (our True below
+                    from sprigcast.app.card import paint_flat_bar  # skips the filters after this one)
+
+                    paint_flat_bar(watched)
                 type(watched).paintEvent(watched, event)  # the host's own paint first, then the shadows on it
                 self._paint(watched, self.hosts[id(watched)])
                 return True

@@ -1040,15 +1040,53 @@ void fill(const Found &f, const Leaf &leaf, sc_face &o) {
     }
 }
 
-// `source`'s look on canvas `scene`, or with scene 0 its newest on any (sc_faces_look's own are on 0).
-const Leaf *leaf_of(const State &s, uint64_t source, uint64_t scene) {
+// Where sprig `part` lands on canvas `scene`, for a look taken while canvas `own` was drawn: a sprig both canvases show is
+// drawn once, for the first of them, so what is inside it is only known there. Null when it's on neither.
+const State::Place *place_of(const State &s, uint64_t scene, uint64_t own, uint64_t part) {
+    auto p = s.places.find({scene, part});
+    if (p != s.places.end() && (scene == own || now_seconds() - p->second.at < 1.0)) return &p->second;
+    if (scene == own) return nullptr;
+    p = s.places.find({own, part});
+    return p != s.places.end() ? &p->second : nullptr;
+}
+
+// The corners `c` of a look in sprig `in` taken up through its sprigs to canvas `scene`: whether they got there.
+bool up_to(const State &s, uint64_t scene, uint64_t own, uint64_t in, float (&c)[8]) {
+    for (int depth = 0; depth < 16 && in != scene; ++depth) {
+        const State::Place *p = place_of(s, scene, own, in);
+        if (!p) return false;
+        float out[8];
+        for (int i = 0; i < 4; ++i) through(p->corners, c[2 * i], c[2 * i + 1], out[2 * i], out[2 * i + 1]);
+        std::memcpy(c, out, sizeof c);
+        in = p->parent;
+    }
+    return in == scene;
+}
+
+struct Look {
+    const Leaf *leaf = nullptr;
+    uint64_t scene = 0;  // the canvas that was being drawn when it was taken
+};
+
+// `source`'s look on canvas `scene`, or with scene 0 its newest on any (sc_faces_look's own are on 0). A camera in a
+// sprig that canvas shares with another has the other's.
+Look leaf_of(const State &s, uint64_t source, uint64_t scene) {
+    Look best;
     if (scene) {
         auto it = s.leaves.find({source, scene});
-        return it != s.leaves.end() && it->second.time >= 0 ? &it->second : nullptr;
+        if (it != s.leaves.end() && it->second.time >= 0) best = {&it->second, scene};
     }
-    const Leaf *best = nullptr;
-    for (auto &[k, leaf] : s.leaves) {
-        if (k.first == source && leaf.time >= 0 && (!best || leaf.time > best->time)) best = &leaf;
+    for (auto it = s.leaves.lower_bound({source, 0}); it != s.leaves.end() && it->first.first == source; ++it) {
+        const Leaf &leaf = it->second;
+        const uint64_t own = it->first.second;
+        if (leaf.time < 0 || (scene && own == scene)) continue;
+        if (!scene) {
+            if (!best.leaf || leaf.time > best.leaf->time) best = {&leaf, own};
+            continue;
+        }
+        if (leaf.parent == own || (best.leaf && leaf.time < best.leaf->time + 0.5)) continue;
+        float c[8] = {};
+        if (up_to(s, scene, own, leaf.parent, c)) best = {&leaf, own};
     }
     return best;
 }
@@ -1149,29 +1187,14 @@ extern "C" SC_API int sc_faces_where(uint64_t source, uint64_t scene, uint64_t *
     return sc::guarded("sc_faces_where", [&]() -> int {
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
-        const Leaf *best = leaf_of(s, source, scene);
-        uint64_t at = scene;
-        if (best && !at) {
-            for (auto &[k, leaf] : s.leaves) {
-                if (&leaf == best) at = k.second;
-            }
-        }
-        if (!best) return 0;
-        if (parent) *parent = best->parent;
-        if (corners) std::memcpy(corners, best->corners, sizeof best->corners);
+        const Look look = leaf_of(s, source, scene);
+        if (!look.leaf) return 0;
+        if (parent) *parent = look.leaf->parent;
+        if (corners) std::memcpy(corners, look.leaf->corners, sizeof look.leaf->corners);
         // Up through the sprigs it sits in to the bloom itself: 2 when the corners are on the canvas.
         float c[8];
-        std::memcpy(c, best->corners, sizeof c);
-        uint64_t in = best->parent;
-        for (int depth = 0; depth < 16 && in != at; ++depth) {
-            auto p = s.places.find({at, in});
-            if (p == s.places.end()) return 1;
-            float out[8];
-            for (int i = 0; i < 4; ++i) through(p->second.corners, c[2 * i], c[2 * i + 1], out[2 * i], out[2 * i + 1]);
-            std::memcpy(c, out, sizeof c);
-            in = p->second.parent;
-        }
-        if (in != at) return 1;
+        std::memcpy(c, look.leaf->corners, sizeof c);
+        if (!up_to(s, scene ? scene : look.scene, look.scene, look.leaf->parent, c)) return 1;
         if (corners) std::memcpy(corners, c, sizeof c);
         return 2;
     });
@@ -1213,7 +1236,7 @@ extern "C" SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_a
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
         const double now = now_seconds();
-        const Leaf *best = leaf_of(s, source, scene);
+        const Leaf *best = leaf_of(s, source, scene).leaf;
         if (best && now - best->time > max_age) best = nullptr;
         if (time) *time = best ? best->time : 0;
         if (!best) return 0;
@@ -1236,6 +1259,15 @@ extern "C" SC_API int sc_faces_sources(double max_age, uint64_t *out, uint64_t *
             if (scenes) scenes[n] = k.second;
             ++n;
         }
+        for (auto &[k, leaf] : s.leaves) {  // then the canvases that show it in a sprig drawn for another
+            if (leaf.time < 0 || now - leaf.time > max_age || leaf.parent == k.second) continue;
+            for (uint64_t scene : s.live) {
+                if (n >= max || scene == k.second || leaf_of(s, k.first, scene).leaf != &leaf) continue;
+                out[n] = k.first;
+                if (scenes) scenes[n] = scene;
+                ++n;
+            }
+        }
         return n;
     });
 }
@@ -1245,7 +1277,7 @@ extern "C" SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, 
         if (max < 0 || (max > 0 && !out)) return sc::fail(SC_ERR_ARGUMENT, "sc_faces_mesh: nowhere to put it");
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
-        const Leaf *best = leaf_of(s, source, scene);
+        const Leaf *best = leaf_of(s, source, scene).leaf;
         if (!best || index < 0 || index >= static_cast<int>(best->faces.size())) return 0;
         const std::vector<float> &m = best->faces[size_t(index)].mesh;
         const int n = std::min(max, static_cast<int>(m.size()));

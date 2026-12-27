@@ -1668,9 +1668,11 @@ class SproutsWindow(QDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.watch.start()
+        from sprigcast.app import size_limits
         from sprigcast.app.card import fit_window
 
         fit_window(self)
+        size_limits.on_show(self)  # (user 12-27) a smallest and largest size to drag it to
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self.watch.stop()
