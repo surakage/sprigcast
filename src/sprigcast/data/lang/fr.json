@@ -9233,5 +9233,8 @@
  "AI Replies is off or not set up, so the Chat Bot sends this one": "Réponses IA est désactivé ou non configuré, donc le Bot de chat envoie celui-ci",
  "Turn the Chat Bot on in Setup": "Activez le Bot de chat dans Installation",
  "Turning this on adds the !so command": "L'activer ajoute la commande !so",
- "words": "mots"
+ "words": "mots",
+ "No Camera": "Aucune caméra",
+ "Missing Camera": "Caméra introuvable",
+ "Any Camera": "N'importe quelle caméra"
 }
