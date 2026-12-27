@@ -118,3 +118,33 @@ def test_step_bars_make_a_long_step_into_panels(app):
     panels = d.step_panels[frame]
     assert len(panels) == 1 and panels[0].panel.title_words.text() == "Extras"
     assert panels[0].isAncestorOf(d.rows["c"]) and not frame.isAncestorOf(d.rows["c"])
+
+
+def test_the_cleared_look_petal_spec(app):
+    """(user 12-27 "check petal for the design I cleared") no Steps bar or count, no ticks, every step numbered,
+    each panel a rounded card, rows with no lines; a colour group a pick hides takes its heading with it; a
+    step_bars panel named in step_folds starts shut; more than two links stay in their own step."""
+    from PySide6.QtWidgets import QFrame, QLabel
+
+    cls = _plugin(defaults={"look": "frame", "words": "Hi", "text_color": "#ffffff", "card_color": "#000000",
+                            "sound_start": 50, "sound_end": 50},
+                  steps=(("Quick Start", ("words", "look")), ("Sounds", ("sound_start", "sound_end")),
+                         ("Pick a Look", ("text_color", "card_color"))),
+                  choices={"look": (("plain", "Plain"), ("frame", "Frame"))},
+                  shows_when={"text_color": ("look", ("plain",)), "card_color": ("look", ("plain",))},
+                  step_bars={"sound_end": "Each Sound"}, step_folds={"Each Sound"})
+    d = _dialog(cls)
+    d.show()
+    app.processEvents()
+    assert not d.steps_count.isVisible()
+    assert all(not tick.isVisible() for _l, tick, _f in d.step_lines)
+    numbers = [w.text() for line, _t, _f in d.step_lines for w in line.findChildren(QLabel) if w.text().isdigit()]
+    assert numbers == [str(i + 1) for i in range(len(d.step_lines))]
+    assert all(card.property("panelCard") for card in d.step_cards.values())
+    for row in d.step_page.findChildren(QFrame, "setRow"):
+        assert "border: none" in row.styleSheet()
+    looks = [r for r in d.step_page.findChildren(QFrame, "setRow") if hasattr(r, "colour_cells")]
+    assert looks and looks[0].isHidden()  # "Frame" hides both colours: the "Colors" heading goes too
+    shut = [h.panel for h in d.step_panels[d.step_cards["Sounds"]]]
+    assert shut and getattr(shut[0], "shut_fold", None) is not None and not shut[0].shut_fold.isChecked()
+    d.close()

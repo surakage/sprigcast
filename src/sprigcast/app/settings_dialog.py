@@ -2582,13 +2582,17 @@ class SettingsDialog(CardDialog):
                 box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
             self.fields[key] = box
+            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
+            if zero and int(least) == 0 and hasattr(box, "setSpecialValueText"):
+                box.setSpecialValueText(tt(zero))  # (Petal 12-27) what 0 means, in the box: "Endless"
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(12)
             layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
-            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
+            fits = box.fontMetrics().horizontalAdvance(tt(zero)) + 40 if zero else 0  # ("No Wait" whole)
+            box.setFixedWidth(max(box.width(), box_w, fits))  # (Dew's sweep 48) every slider's box one width, in line
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line

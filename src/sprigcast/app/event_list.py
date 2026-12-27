@@ -281,7 +281,8 @@ def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
     picked, with a small × to clear it. The path box stays (hidden): it is still the field that's saved."""
     from pathlib import Path
 
-    if widget is None or isinstance(widget, (QComboBox, QLineEdit)) or not key.endswith(FILE_KEYS):
+    folder = key == "folder" or key.endswith("_folder")
+    if widget is None or isinstance(widget, (QComboBox, QLineEdit)) or not (folder or key.endswith(FILE_KEYS)):
         return None
     edit = widget.findChild(QLineEdit)
     browse = widget.findChild(QPushButton)
@@ -308,7 +309,7 @@ def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
 
     def show(text: str) -> None:
         name = Path(text).name if text.strip() else ""
-        pick.setText(name if name else tt("Choose a File"))
+        pick.setText(name if name else tt("Choose a Folder" if folder else "Choose a File"))
         pick.setToolTip(text)
         clear.setVisible(bool(name))
     edit.textChanged.connect(show)
