@@ -96,7 +96,7 @@ PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 73, "adds":
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "The filter stays on your face on fast moves, and the beard and mustache are fitted to your face and move with your mouth."}
+          "new": "The filter stays on your face on fast moves, the beard and mustache are fitted to your face, and a fruit keeps your eyes on it."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -156,7 +156,7 @@ LEAD, LEAD_MOST = 0.8, 0.06
 LEAD_FAR, GONE_S, SNAP, ODD = 0.1, 0.1, 0.6, 1.35
 OLD_S = 0.2  # a face whose picture is older than this starts no filter
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
-FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
+FRUIT_SWAP_S = 0.0  # a fruit's next turn or nod is there at once: even a short fade showed as a second fruit (2026-12-27)
 SAY_S = 3.0  # the log hears a change (filter on, face found, face gone) at most this often
 MODS = {"moderator", "broadcaster", "owner"}
 
@@ -885,7 +885,7 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
     elif held[3] != file:
         look.fruit = (name, nod, turn_held, file, held[3], clock)
     _, _, _, file, before, since = look.fruit
-    along = min(1.0, max(0.0, (clock - since) / FRUIT_SWAP_S)) if before else 1.0
+    along = min(1.0, max(0.0, (clock - since) / FRUIT_SWAP_S)) if before and FRUIT_SWAP_S > 0 else 1.0
     if along < 1.0:  # the one before stays whole under the new one coming in: never see-through, never two for long
         _image_at(d, f"cf:{before}", ARTWORK.image(before), at, pivot, k, degrees)
         d.opacity(was * along)
@@ -896,10 +896,22 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
     turn = math.radians(yaw)
     # (not as far as the surface goes: at the rim the face hung off a thin fruit, and a nod put the mouth on a scarf or
     # the brows on a stalk)
-    dx = (fruit["face"][0] + math.sin(turn) * min(fruit["body"], bw) * 0.24 - pivot[0]) * k
+    # The face is as big as the fruit has room for, measured by the head as it is, not as it's turned in the picture
+    # shown: a head turned further than a thin fruit turns has its eyes closer together, and going by the picture's
+    # turn made the face half as big again and hung the eyes off the banana (the user's first real camera test,
+    # 2026-12-27). And it stays between the fruit's own edges in this very picture ("rows", face_rows.py).
+    real = math.radians(max(-60.0, min(60.0, look.yaw))) if look.mesh is not None else turn
+    wide = fruit["fit"] * fruit["body"]
+    x = fruit["face"][0] + math.sin(turn) * min(fruit["body"], bw) * 0.24
+    if edges := fruit.get("rows", {}).get(file):
+        left, right = edges
+        wide = min(wide, (right - left) * 0.92)
+        room = max(0.0, (right - left - wide) / 2)
+        x = (left + right) / 2 + max(-room, min(room, x - (left + right) / 2))
+    dx = (x - pivot[0]) * k
     dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.2 - pivot[1]) * k
     spot = at + v["right"] * dx - v["up"] * dy
-    s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
+    s = wide * k / (v["gap"] / max(0.5, math.cos(real)) * 1.75)
     if preview:
         part = info["stand_in"]["parts"][name]
         _image_at(d, f"cf:{part['file']}", ARTWORK.image(part["file"]), spot, part["middle"],

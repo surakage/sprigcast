@@ -563,9 +563,27 @@ def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
     look.yaw, look.bow = 60.0, cf.LEVEL
     cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now + 0.01, extras=False)
     d = drawn.Drawn(cf.W, cf.H)
-    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
-    old, new = [p for p in d.places if "fruit-lemon" in p.key]
-    assert old.key == shown[-1] and old.opacity == pytest.approx(1.0) and new.opacity < 1.0
+    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)
+    # (the user's first real camera test, 2026-12-27: even a short fade showed as a second fruit) the next is there at once
+    (only,) = [p for p in d.places if "fruit-lemon" in p.key]
+    assert only.key != shown[-1] and only.opacity == pytest.approx(1.0)
+
+
+def test_the_face_stays_on_a_thin_fruit_when_the_head_turns_further_than_it(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: the eyes hung off the side of the banana)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    spans = []
+    for turn in (0, 50):
+        look = cf.Look()
+        look.follow(meshed(turn=turn), 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "banana", look, 0.4, extras=False)
+        (parts,) = [f for f in d.faces if f.kind == 2]
+        pts = np.asarray(parts.points)[:, :2]
+        spans.append(float(np.linalg.norm(pts[cf.RIGHT_EYE[0]] - pts[cf.LEFT_EYE[0]])) / max(1e-6, math.cos(math.radians(turn))))
+    assert spans[1] == pytest.approx(spans[0], rel=0.15)  # as big turned as facing the camera, not half as big again
+    assert all(file in cf.ARTWORK.info()["fruit"]["banana"]["rows"] for file in cf.ARTWORK.info()["fruit"]["banana"]["turns"].values())
 
 
 def test_a_face_is_led_on_between_the_finders_looks(cf):
