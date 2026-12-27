@@ -446,3 +446,32 @@ def test_typing_a_level_in_a_rows_box_sets_its_volume():
     assert row.level.value() == -3.0 and row.level.unit.text() == "dB"
     row.level.box.setValue(-7.5)
     assert seen[-1] == ("mic", {"volume_db": -7.5}) and row.meter.db == -7.5
+
+
+def test_the_pill_says_more_when_a_hidden_sound_is_playing(app):
+    """(Petal 12-27, accurate info) "+N Quiet" only when every hidden sound is quiet; "+N More" when one plays."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(554, 160)
+    tiles.show_sounds(sounds, frozenset(f"s{i}" for i in range(14)), lambda _g: "#50c878")
+    assert tiles.more.text().endswith("Quiet")
+    hidden = next(s.id for s in sounds if s.id not in tiles.tiles)
+    tiles.set_lit(frozenset({*tiles.shown, hidden}))
+    assert "More" in tiles.more.text()
+
+
+def test_one_column_scrolls_every_cell_in_its_box(app):
+    """(Petal 12-27) a narrow card: every sound a cell, the list scrolling in its own box, not three and a pill."""
+    from sprigcast.app import sound_card as sc
+
+    card = sc.SoundCard(lambda *_: None, lambda *_: None)
+    card.resize(380, 264)
+    card.show()
+    card.show_sound([sc.Sound(f"s{i:02}", f"Sound {i:02}", group="Music") for i in range(10)])
+    app.processEvents()
+    assert card.tiles.across() == 1 and len(card.tiles.shown) == 10 and card.tiles.more.isHidden()
+    assert card.tiles.height() > card.tiles_box.viewport().height()
+    card.close()

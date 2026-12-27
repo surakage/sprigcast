@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QSizePolicy, QWidget
 
 from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
@@ -28,7 +28,9 @@ PAD = 10
 # least COLUMN_LEAST wide with a hairline between them, filled top to bottom then the next column.
 # (user 12-27 "match the style on build") Build's Rows cells: ROW_H tall (ROW_H_SMALL on a small screen), abutting with
 # a 1 px line between, columns at least COLUMN_LEAST wide and wide enough for the longest name whole
-ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 52, 46, 1, 230, 5
+ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 52, 52, 1, 230, 5  # (Petal: 52 px at least, every size)
+CELL_TOP, CELL_FOOT = 3, 6  # a cell's words from its top; its level bar this far clear of its bottom line
+PILL_H = 26  # "+N More": under the last cells when there's room for it, else in the last cell
 LINE_NAME_W = 150  # the names' column, so the bars line up (user 12-25 "the sound text are really small": wider)
 CELL_LEFT, CELL_RIGHT = 10, 8  # a cell's inner edges (sound_strips.CELL_LEFT)
 ICON, ICON_BOX = 14, 20  # the type's icon (the mute) and the gear, as Build's
@@ -118,12 +120,13 @@ class SoundTile(QPushButton):
         self._place_meter()
 
     def _top(self) -> tuple[int, int]:
-        """The top line's y and height; the fader sits under it, both in the middle of the cell."""
+        """The top line's y and height. (Petal 12-27) the fader's level bar always CELL_FOOT clear of the cell's
+        bottom line; a taller cell puts the spare room half above, half below."""
         from sprigcast.app.sound_strips import ROW_FADER_H
 
-        line = 20
-        top = max(2, (self.height() - line - 2 - ROW_FADER_H) // 2)
-        return top, line
+        line = 18
+        least = CELL_TOP + line + ROW_FADER_H + CELL_FOOT
+        return CELL_TOP + max(0, self.height() - least) // 2, line
 
     def _name_w(self) -> int:
         """Room for the name between the icon and the number."""
@@ -137,7 +140,7 @@ class SoundTile(QPushButton):
         from sprigcast.app.sound_strips import ROW_FADER_H
 
         top, line = self._top()
-        self.meter.setGeometry(CELL_LEFT, top + line + 2, max(60, self.width() - CELL_LEFT - CELL_RIGHT), ROW_FADER_H)
+        self.meter.setGeometry(CELL_LEFT, top + line, max(60, self.width() - CELL_LEFT - CELL_RIGHT), ROW_FADER_H)
         self.gear.move(self.width() - CELL_RIGHT - ICON_BOX, top)
 
     def _behind(self) -> QColor:
@@ -230,7 +233,7 @@ class SoundTiles(QWidget):
         if lit == self._lit:
             return
         self._lit = lit
-        if len(self.order) > len(self.shown) and any(s.id in lit and s.id not in self.tiles for s in self.order):
+        if len(self.order) > len(self.shown):  # a hidden one started or stopped: it may take a place, or the pill's words change
             self._place()
         for sid, tile in self.tiles.items():
             tile.set_lit(sid in lit)
@@ -238,9 +241,23 @@ class SoundTiles(QWidget):
     def row_h(self) -> int:
         return ROW_H_SMALL if self.width() < 2 * COLUMN_LEAST + 17 else ROW_H
 
+    def room_h(self) -> int:
+        """The height the card gives the cells: its scroll box's (TilesBox), or its own."""
+        return getattr(self, "_room", None) or self.height()
+
+    def set_room(self, height: int) -> None:
+        if height != getattr(self, "_room", None):
+            self._room = height
+            self._place()
+
     def rows(self) -> int:
         """As many cells as the pane's height holds, one at least."""
-        return max(1, (self.height() + ROW_GAP) // (self.row_h() + ROW_GAP))
+        return max(1, (self.room_h() + ROW_GAP) // (self.row_h() + ROW_GAP))
+
+    def _scrolls(self, across: int) -> bool:
+        """(Petal 12-27) one column that can't hold every sound: every cell shown, the list scrolling in its box,
+        rather than three cells and a pill."""
+        return getattr(self, "_room", None) is not None and across == 1 and len(self.order) > self.rows()
 
     def _cell_need(self) -> int:
         """A cell's width with the longest name whole on one line, its icon, level and gear."""
@@ -259,14 +276,25 @@ class SoundTiles(QWidget):
             fits = max(1, min(MOST_COLUMNS, (self.width() + ROW_GAP) // (COLUMN_LEAST + ROW_GAP)))  # rather than hide
         return max(1, min(fits, len(self.order)))  # (a few sounds spread across, never one long bar)
 
+    def _pill_below(self) -> bool:
+        """Room under the last row of cells for the "+N" pill, so it doesn't take a cell's place."""
+        return self.room_h() - self.rows() * (self.row_h() + ROW_GAP) >= PILL_H + 4
+
     def _place(self) -> None:
         across = self.across()
         slots = across * self.rows()
         ids = [s.id for s in self.order]
-        if len(ids) <= slots:
+        self._below = False
+        scrolls = self._scrolls(across)
+        least = len(ids) * (self.row_h() + ROW_GAP) - ROW_GAP if scrolls else 0
+        if self.minimumHeight() != least:
+            self.setMinimumHeight(least)  # (the box scrolls when the cells are taller than it)
+        if scrolls or len(ids) <= slots:
             shown = ids
         else:
-            slots -= 1  # "+N Quiet" takes the last place
+            self._below = self._pill_below()
+            if not self._below:
+                slots -= 1  # "+N" takes the last place
             wanted = sorted(ids, key=lambda i: (i not in self._lit, i not in self.keep, ids.index(i)))[:slots]
             stay = [i for i in self.shown if i in ids][:slots]
             coming = [i for i in wanted if i not in stay]
@@ -293,15 +321,19 @@ class SoundTiles(QWidget):
             tile.show_sound(by_id[sid], self._colour(group), lambda g=group: self._colour(g))
             tile.set_lit(sid in self._lit)
         waiting = len(ids) - len(shown)
-        if waiting:
-            self.more.setText(tt("+{count} quiet", count=waiting))
+        if waiting:  # (Petal 12-27, accurate info) "Quiet" only when none of the hidden ones is playing
+            hidden_playing = any(i in self._lit for i in ids if i not in self.tiles)
+            self.more.setText(tt("+{count} more", count=waiting) if hidden_playing else tt("+{count} quiet", count=waiting))
+            self.more.setToolTip(tr("{count} more sounds, some playing. Show every sound, ready to tune", count=waiting)
+                                 if hidden_playing else tr("Show every sound, ready to tune"))
         self.more.setVisible(bool(waiting))
         self._lay_out(across)
 
     def _lay_out(self, across: int) -> None:
         """(as Build's Rows) cells top to bottom, then the next column, abutting with a 1 px line between (paintEvent)."""
         boxes: list[QWidget] = [self.tiles[sid] for sid in self.shown]
-        if not self.more.isHidden():
+        below = getattr(self, "_below", False) and not self.more.isHidden()
+        if not self.more.isHidden() and not below:
             boxes.append(self.more)
         rows = max(1, -(-len(boxes) // across))
         line = self.row_h()
@@ -319,6 +351,9 @@ class SoundTiles(QWidget):
                 self._columns.append(left - ROW_GAP)
             if box.isHidden():
                 box.show()
+        if below:  # under the last row, on the cells' left edge
+            self.more.setGeometry(CELL_LEFT, rows * (line + ROW_GAP) + 2, min(110, w - 2 * CELL_LEFT), PILL_H)
+            self.more.show()
         # one long name takes every name down a point, so they all match (then "…", the tooltip has it)
         if self.shown:
             font = QFont(self.font())
@@ -336,7 +371,7 @@ class SoundTiles(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         """The 1 px lines between columns and between cells, as Build's Rows."""
-        boxes = len(self.shown) + (0 if self.more.isHidden() else 1)
+        boxes = len(self.shown) + (0 if self.more.isHidden() or getattr(self, "_below", False) else 1)
         if not boxes:
             return
         p = QPainter(self)
@@ -346,7 +381,8 @@ class SoundTiles(QWidget):
         colour = QColor(theme.PANE_LINE)
         for x in getattr(self, "_columns", ()):
             p.fillRect(x, 0, ROW_GAP, h, colour)
-        for row in range(1, rows):
+        below = getattr(self, "_below", False) and not self.more.isHidden()
+        for row in range(1, rows + below):  # (and under the last row when the pill sits below it)
             p.fillRect(0, row * (line + ROW_GAP) - ROW_GAP, self.width(), ROW_GAP, colour)
         p.end()
 
@@ -360,3 +396,28 @@ class SoundTiles(QWidget):
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(TILE_W, self.sizeHint().height())
+
+
+class TilesBox(QScrollArea):
+    """The cells' own box on the card: it tells them its height, and scrolls them when one column can't hold them."""
+
+    def __init__(self, tiles: SoundTiles):
+        super().__init__()
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setAutoFillBackground(False)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setWidget(tiles)
+        self.tiles = tiles
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.tiles.set_room(self.viewport().height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.tiles.sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.tiles.minimumSizeHint()
