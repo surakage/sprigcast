@@ -10,7 +10,7 @@ import logging
 import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -220,11 +220,11 @@ class RailWindow(QDialog):
 
     def _add_rail_row(self, entry: tuple, at: int | None = None) -> None:
         """A page's line in the rail and its empty holder. Its icon: a pack name, or (name, tile colour)."""
-        sw = self._sw
         key, name, icon = entry
         icon, kind = icon if isinstance(icon, tuple) else (icon, None)
-        tile = icons.tile_icon(icon, kind, size=sw.NAV_ICON)
-        tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
+        from sprigcast.app.menu_look import LIST_ICON, line_icon
+
+        tile = line_icon(icon, LIST_ICON)  # (user 12-26) plain line icons; the picked row's in its own ink
         row = QListWidgetItem(tile, tt(name))
         if at is None:
             self.rail.addItem(row)

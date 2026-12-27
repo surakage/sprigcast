@@ -98,6 +98,10 @@ Each `secret put` asks for its value: the Extension Secret, the Client ID and th
 makes https://extension.slothbloom.com (slothbloom.com's DNS is on Cloudflare). Check it with
 https://extension.slothbloom.com/v1/health.
 
+The companion app's viewer side (phones catching, the shop) also needs `VIEWER_PASS_SECRET`, the same long random
+text the sign-in helper has (`npx wrangler secret put VIEWER_PASS_SECRET` here and in `integrations/signin-helper`).
+The helper imports `../../signin-helper/pass.js`, so that folder has to be next to this one when it deploys.
+
 ### 3. Upload the pages
 
 When both changed, put the helper live first: the pages work with an older helper, but only hand out a code.
@@ -138,7 +142,8 @@ Turn it on in the developer console (once):
 
    For games' boosts (below): `boost-25` 25, `boost-50` 50, `boost-100` 100, `boost-250` 250, `boost-500` 500.
 
-Buying on your own channel while testing spends no Bits.
+A purchase in a test version is a real one (the user's test, 2026-12-26: Twitch asked them to buy Bits), so
+test the whole path once with the smallest product, `throw-10`.
 
 ### Boosts (Bits in games)
 

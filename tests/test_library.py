@@ -192,25 +192,27 @@ def test_sprig_drops_copies_icons_and_links(tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_bloom_pictures_survive_a_restart(tmp_path, monkeypatch):
+def test_old_bloom_pictures_are_cleared_and_none_are_kept(tmp_path, monkeypatch):
+    """(user 12-26 "remove the preview, this draws resources that is not needed or used") blooms keep no pictures:
+    the ones an earlier version saved are cleared out, and the window holds none."""
+    import time
+
     from PySide6.QtCore import QSettings
     from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.library import ROLE_THUMB
-
+    (tmp_path / "thumbs").mkdir()
+    image = QImage(32, 18, QImage.Format.Format_RGB32)
+    image.fill(0x336699)
+    image.save(str(tmp_path / "thumbs" / "h2.png"))
     col, w = _window(tmp_path, monkeypatch, "LibraryThumbTest")
     try:
-        image = QImage(32, 18, QImage.Format.Format_RGB32)
-        image.fill(0x336699)
-        w.live_panel.set_thumb("h2", image)
-        w.scene_tree.set_thumb("h2", image)
-        assert w.scene_tree.topLevelItem(0).child(1).data(0, ROLE_THUMB) == image
-        w._save_thumbs()
-        assert (tmp_path / "thumbs" / "h2.png").exists()
-        w.live_panel.thumbs.clear()
-        w._load_thumbs()
-        wait_for_thumbs(w)
-        assert w.live_panel.thumbs["h2"].width() == 32
+        end = time.monotonic() + 5
+        while (tmp_path / "thumbs").exists() and time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.005)
+        assert not (tmp_path / "thumbs").exists()
+        assert not hasattr(w.live_panel, "thumbs") and not hasattr(w, "_grab_thumbs")
     finally:
         w.close()
         QSettings().clear()
@@ -403,14 +405,6 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         w.close()
 
 
-def test_bloom_rows_give_their_picture_room_to_the_name_in_a_narrow_library():
-    """Dew row 64: at 1024x768 the library column is 204 px wide and names were cut to "Starting ..."."""
-    from sprigcast.app import library
-
-    assert not library.swatch_fits(204 - 2 * library.CARD_PAD)  # the narrow library of a small window
-    assert library.swatch_fits(278 - 2 * library.CARD_PAD)  # the usual one keeps its pictures
-
-
 def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
     """SC-XJR3BE (0.6 test build 1): a rebuild during drag.exec's own event loop deleted the rows Qt's drop then
     moved, a crash in Qt6Widgets. It waits for the drag to end."""
@@ -444,18 +438,6 @@ def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
         assert cleared  # rebuilt once it ended
     finally:
         w.close()
-
-
-def wait_for_thumbs(w, seconds: float = 5.0) -> None:
-    """_load_thumbs reads on a worker (Dew, build 16): wait until its pictures reached the window."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
-    end = time.monotonic() + seconds
-    while getattr(w, "_thumbs_done", 0) != getattr(w, "_thumbs_round", 0) and time.monotonic() < end:
-        QApplication.processEvents()
-        time.sleep(0.005)
 
 
 def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path, monkeypatch):

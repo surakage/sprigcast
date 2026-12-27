@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -262,6 +263,23 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     run.cancel();
     await expectLater(done, throwsA(isA<SignInProblem>()));
+  });
+
+  // iPhone: Twitch's page stayed up over the app after Cancel
+  test('a sign-in that ends without success closes its page', () async {
+    var closed = 0;
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'closeWebView') closed++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final run = KeySignIn(open: (_) async {});
+    final done = expectLater(run.viewer('twitch'), throwsA(anything));
+    run.cancel();
+    await done;
+    expect(closed, 1);
   });
 
   // iPhone, user 2026-12-23: "says waiting for kick", "i cant press the button anymore"

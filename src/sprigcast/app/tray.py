@@ -12,6 +12,7 @@ the window minimizes and closes as usual, so it can never be hidden with no way 
 
 from __future__ import annotations
 
+from sprigcast.app.menu_look import row_icon
 import logging
 
 from PySide6.QtCore import QSettings
@@ -69,7 +70,6 @@ class Tray:
                 self.icon = None
             if self.icon is None:
                 return
-            from sprigcast.app import icons
             from sprigcast.app.menu_look import V1Menu, danger
 
             # (0.8 flat, Petal set 7) one-edge panel, where things stand on a tinted bar, flat rows with the app's
@@ -77,18 +77,18 @@ class Tray:
             self.menu = V1Menu("", self.window)
             self.menu.set_flat()
             self.status_action = self.menu.heading(tt("Offline"))
-            self.menu.addAction(icons.press_tile_icon("home", "slate", 16), tt("Open SprigCast"), self.open)
+            self.menu.addAction(row_icon("home"), tt("Open SprigCast"), self.open)
             self.menu.addSeparator()
-            self.live_action = self.menu.addAction(icons.press_tile_icon("live", "rose", 16), tt("Go live"), self._live)
-            self.record_action = self.menu.addAction(icons.press_tile_icon("record", "red", 16), tt("Start recording"),
+            self.live_action = self.menu.addAction(row_icon("live"), tt("Go live"), self._live)
+            self.record_action = self.menu.addAction(row_icon("record"), tt("Start recording"),
                                                      self._record)
             # (creator list R2) your screen and mic in one click, from the tray too
-            self.screen_action = self.menu.addAction(icons.press_tile_icon("monitor", "blue", 16),
+            self.screen_action = self.menu.addAction(row_icon("monitor"),
                                                      tt("Record My Screen"), self._record_screen)
             self.menu.aboutToShow.connect(lambda: getattr(self.window, "_name_screen_record", lambda: None)())
             self.menu.addSeparator()
             quit_action = danger(self.menu.addAction(tt("Quit SprigCast"), self.quit))
-            quit_action.setIcon(icons.press_tile_icon("power", "red", 16))
+            quit_action.setIcon(row_icon("power"))
             self.icon.setContextMenu(self.menu)
             self._state = (None, None)
             self.show_state(False, False)

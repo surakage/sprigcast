@@ -1316,3 +1316,27 @@ def test_a_practice_round_plays_by_itself_off_air_and_puts_the_card_back(plugin,
     plugin.tick(settings, now + plugin.PRACTICE_SHOW_S + 1)
     assert not plugin._practicing() and plugin.view(0.0) == before
     assert not plugin.given and not saved and not plugin.said
+
+
+def test_the_card_is_solid_also_for_a_colour_kept_from_before(plugin):
+    """User 2026-12-26 "Solid": nothing behind the card shows through, in every look and for the old kept colour."""
+    for extra in ({}, {"theme": "night"}, {"theme": "own", "card_color": plugin.OLD_CARD}):
+        image = plugin.paint(plugin.sample_view(), {**plugin.WordBloomSource.defaults, **extra}, 1.0,
+                             (plugin.W, plugin.H))
+        assert all(image.pixelColor(x, y).alpha() == 255 for x, y in ((640, 20), (60, 360), (640, 700), (300, 500)))
+    own = plugin.paint(plugin.sample_view(), {**plugin.WordBloomSource.defaults, "theme": "own",
+                                              "card_color": "#20304080"}, 1.0, (plugin.W, plugin.H))
+    assert own.pixelColor(640, 20).alpha() < 255  # a see-through colour the streamer picked themselves stays
+
+
+def test_the_words_inside_a_bloom_are_found_fast_and_are_the_same_words():
+    """Maple 2026-12-26: finding a level's words held the window 365 ms at go-live on an old Mac. The quick way
+    must give exactly the words the letter-by-letter count gives, also for bloom words with a letter twice."""
+    from collections import Counter
+
+    easy, every = wb.words()
+    roots = wb.roots_of(5)[:40] + wb.roots_of(7)[:40] + wb.roots_of(8)[:40] + ["letters", "banana", "bookkeep"]
+    for root in roots:
+        slow = {w for w in every if len(w) <= len(root) and not Counter(w) - Counter(root)}
+        assert set(wb._inside(root, every, len(root))) == slow, root
+        assert set(wb._inside(root, every, 4)) == {w for w in slow if len(w) <= 4}, root

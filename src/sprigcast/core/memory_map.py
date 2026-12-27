@@ -305,9 +305,24 @@ def engine_note() -> str:
         return ""
 
 
+def _mac_line(reason: str) -> str:
+    from sprigcast.core import mac_memory
+
+    try:
+        parts = mac_memory.map_parts()
+    except Exception as exc:  # noqa: BLE001 (a diagnostic: never in the way)
+        parts = [f"unreadable ({exc})"]
+    note = engine_note()
+    if note:
+        parts.append("engine " + note)
+    return f"memory map{f' ({reason})' if reason else ''}: " + "; ".join(parts)
+
+
 def memory_map_line(reason: str = "") -> str | None:
-    """"memory map: private ... ; big blocks ...; graphics driver: ... on the card, ... in system memory", or None
-    off Windows. `reason` says when it was taken ("before Twitch's encoder opens")."""
+    """"memory map: private ... ; big blocks ...; graphics driver: ... on the card, ... in system memory", a Mac's
+    from core/mac_memory.py, or None on Linux. `reason` says when it was taken ("before Twitch's encoder opens")."""
+    if sys.platform == "darwin":
+        return _mac_line(reason)
     if sys.platform != "win32":
         return None
     parts = []
@@ -359,7 +374,7 @@ def log_memory_map(reason: str = "", after_s: float = 0.0) -> None:
         if line:
             log.info(line)
 
-    if sys.platform == "win32":
+    if sys.platform in ("win32", "darwin"):
         threading.Thread(target=run, name="memory map", daemon=True).start()
 
 

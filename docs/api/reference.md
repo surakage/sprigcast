@@ -54,8 +54,9 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
+  - **[Critter Battles](#critter-battles)**: [`battles.get`](#battlesget), [`battles.test`](#battlestest)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
-  - **[Critter Catch](#critter-catch)**: [`crittercatch.critter`](#crittercatchcritter), [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.guide`](#crittercatchguide), [`crittercatch.keeper`](#crittercatchkeeper), [`crittercatch.keepers`](#crittercatchkeepers), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.picture`](#crittercatchpicture), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.critter`](#crittercatchcritter), [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.guide`](#crittercatchguide), [`crittercatch.keeper`](#crittercatchkeeper), [`crittercatch.keepers`](#crittercatchkeepers), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.picture`](#crittercatchpicture), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.shop`](#crittercatchshop), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
@@ -2663,7 +2664,7 @@ These come with a store plugin. While it isn't added, the action answers `plugin
 
 #### `acorns.clear`
 
-Wipe every splat off the stream.
+Wipe every splat and sticky mess off the stream.
 
 ```json
 {"id": "1", "do": "acorns.clear"}
@@ -3167,6 +3168,24 @@ Start the countdown, or pause it if it's going.
 {"id": "1", "do": "countdown.toggle"}
 ```
 
+### Critter Battles
+
+#### `battles.get`
+
+The Critter Battle on now, and how many wait. *(looks only)*
+
+```json
+{"id": "1", "do": "battles.get"}
+```
+
+#### `battles.test`
+
+A made-up Critter Battle now (even off air), to see how it looks.
+
+```json
+{"id": "1", "do": "battles.test"}
+```
+
 ### Critter Bingo
 
 #### `bingo.call`
@@ -3291,7 +3310,8 @@ One Keeper's Field Journal and partner critter.
 | `glimmers` | integer | different Glimmers caught |
 | `month` | integer | catches this month |
 | `title` | string | their Keeper title (empty: none yet) |
-| `partner` | ['object', 'null'] | {number, glimmer, level, xp, xpNeeded, growsAt}: growsAt is null when it's full grown; null when they have no partner |
+| `partner` | ['object', 'null'] | {number, glimmer, level, xp, xpNeeded, growsAt, health, fullHealth, effect}: growsAt is null when it's full grown, health is 0 to 1 of fullHealth, effect is its status effect (empty: none); null when they have no partner |
+| `items` | array | {id, name, kind, count}: what they carry; every Basket is listed, count 0 or more |
 | `numbers` | array | the numbers of the critters caught |
 | `glimmerNumbers` | array | the numbers caught as a Glimmer |
 | `levels` | object | number: the highest level they caught it at |
@@ -3367,6 +3387,19 @@ Visits start again.
 
 ```json
 {"id": "1", "do": "crittercatch.resume"}
+```
+
+#### `crittercatch.shop`
+
+What viewers can buy for Critter Catch with Chat Bot Points, and whether the shop is open.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `open` | boolean | viewers can buy now |
+| `items` | array | {id, name, kind, does, points}: kind is basket, healing, energy or cure, points is the price of one in Chat Bot Points |
+
+```json
+{"id": "1", "do": "crittercatch.shop"}
 ```
 
 #### `crittercatch.spawn`
@@ -5201,7 +5234,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `break.started` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break started. (Break & End Guard plugin) |
 | `countdown.changed` | `source` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A countdown changed. (Countdown plugin) |
 | `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
-| `crittercatch.changed` | `what` array | Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter). (Critter Catch plugin) |
+| `crittercatch.changed` | `what` array | Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, .critter and .shop). (Critter Catch plugin) |
 | `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
 | `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
 | `goal.changed` | `goals` array | A goal's count or target changed (a sub, follow or cheer, a hotkey or an app). (Goal tracker plugin) |

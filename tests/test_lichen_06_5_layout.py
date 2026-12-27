@@ -64,7 +64,6 @@ def test_opening_a_sprig_in_place_adds_no_note(qapp, tmp_path, monkeypatch):
              if (w.source_list.setCurrentRow(r) or True) and w._item() is show.items[-1])
         w._open_part_item()
         assert w.in_place is not None and "in place" not in w.statusBar().currentMessage()
-        assert [c.kind for c in w.build_stage.path_bar.crumbs][:2] == ["bloom", "sprig"]
         w._exit_in_place()
         assert w.statusBar().currentMessage() == ""
     finally:

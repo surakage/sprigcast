@@ -467,3 +467,35 @@ def test_a_new_camera_read_smaller_than_the_canvas_is_asked_for_a_sharper_size(t
     assert camera.sharp_read_size(webcam, small, roomy=True) is None  # already covers the canvas
     tall = Canvas(id=V, width=1080, height=1920)
     assert camera.sharp_read_size(webcam, tall, roomy=True) is None  # 1280 wide covers a 1080-wide tall canvas
+
+
+def test_keep_original_size_brings_a_new_camera_in_at_its_own_size(tmp_path, monkeypatch):
+    """User 2026-12-25: "main thing that can set in there setting keep original size". Settings › Building › New
+    Leaves › Keep Original Size: a new camera comes in at the size it's read, centred, and isn't asked for more."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.preview import KEEP_SIZE_KEY
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("KeepSizeTest")
+    QSettings().clear()
+    QSettings().setValue(KEEP_SIZE_KEY, True)
+    from sprigcast.app.main_window import MainWindow
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)], scenes=[Scene(id="b", name="Main", canvas=H)])
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._pick_bloom("b")
+        w._add_item(SourceConfig(id="card", kind="camera", name="Card", settings={"name": "Elgato HD60 X"}))
+        w._place_new_sources({"card": (1280, 720)})
+        card = col.source("card")
+        assert "width" not in card.settings and not w._start_sizes  # not asked for a bigger size
+        item = next(i for s in col.scenes for i in s.items if i.source == "card")
+        assert (round(1280 * item.scale), item.x, item.y) == (1280, 320, 180)
+    finally:
+        w.close()
+        QSettings().clear()

@@ -23,7 +23,14 @@ from sprigcast.sources.media import is_sound_file
 log = logging.getLogger(__name__)
 
 LOOK_MS = 500
-PLAY_WAIT_S = 5.0  # the next file not taken by its player in this long: given up (said once in the log)
+# The next file not taken by its player in this long: given up (said once in the log). (Maple, 0.7 build 4 Mac: a minute
+# after going live with H+V the engine took longer than the old 5 s, Play was never pressed and the list sat stopped
+# at 0:00 of the next track until pressed by hand.) Only a file that never comes waits this long.
+PLAY_WAIT_S = 60.0
+# A next track that should be playing but isn't this long after the change (stopped at 0:00: its file didn't start on
+# a busy engine) is pressed Play, once. (Maple, 0.7 build 4 Mac: a crossfade a minute after going live left the list
+# silent and stopped until Play was pressed by hand.)
+START_CHECK_S = 3.0
 
 
 def keep_playing(now: list[Any], restored: list[Any]) -> bool:
@@ -50,6 +57,7 @@ class Playlists(QObject):
         self.orders: dict[str, playlist.Order] = {}
         self._pending: dict[str, tuple[str, float]] = {}  # source id -> (file to play once loaded, asked at)
         self._was: dict[str, str] = {}  # source id -> its player's state at the last look
+        self._started: dict[str, tuple[str, float]] = {}  # source id -> (track changed to, when) until it plays
         self._tails: list[tuple[Any, Any]] = []  # (mixer, CrossfadeTail): tracks fading out under the next one
         self.timer = QTimer(self)
         self.timer.setInterval(LOOK_MS)
@@ -76,20 +84,26 @@ class Playlists(QObject):
             self.orders.pop(gone, None)
             self._pending.pop(gone, None)
             self._was.pop(gone, None)
+            self._started.pop(gone, None)
         for config in configs:
             source = self.window.media_source(config.id)
             if source is None:
+                continue
+            if self._check_started(config, source, now):
                 continue
             pending = self._pending.get(config.id)
             if pending is not None:
                 path, asked = pending
                 if str(source.settings.get("path", "")) == path:
                     del self._pending[config.id]
+                    if now - asked > 2.0:
+                        log.info("playlist %s: its player took the next file after %.1f s", config.id, now - asked)
                     if source.state != "playing":
                         source.play()
                 elif now - asked > PLAY_WAIT_S:
                     del self._pending[config.id]
-                    log.info("playlist %s: the next file wasn't taken by its player", config.id)
+                    log.info("playlist %s: the next file wasn't taken by its player in %.0f s", config.id,
+                             PLAY_WAIT_S)
                 continue
             state = source.state
             path = str(config.settings.get("path", "") or "")
@@ -102,6 +116,31 @@ class Playlists(QObject):
             if state == "ended" and self._was.get(config.id) == "playing":
                 self.step(config.id, 1, auto=True)
             self._was[config.id] = state
+
+    def _check_started(self, config, source, now: float) -> bool:
+        """A track the list changed to that should be playing by now but sits stopped (or ended at once) is pressed
+        Play, once, and said in the log. True when it was."""
+        started = self._started.get(config.id)
+        if started is None or config.id in self._pending:
+            return False
+        path, at = started
+        if str(config.settings.get("path", "")) != path:
+            self._started.pop(config.id, None)  # another track since (Next, Previous, picked by hand)
+            return False
+        state = source.state
+        if state == "playing" and float(getattr(source, "position", 0.0) or 0.0) > 0.0:
+            self._started.pop(config.id, None)
+            return False
+        if now - at < START_CHECK_S or state not in ("stopped", "ended"):
+            return False
+        self._started.pop(config.id, None)
+        tracks = playlist.tracks(config.settings)
+        place = tracks.index(path) + 1 if path in tracks else 0
+        log.info("playlist %s: track %d of %d didn't start after the change (%s); started it", config.id, place,
+                 len(tracks), state)
+        source.play()
+        self._was[config.id] = "playing"
+        return True
 
     def _crossfade(self, config, source) -> bool:
         """(user 2026-12-20 via Maple, 24/7 music) crossfade_s before a track ends, the next one fades in over it on
@@ -129,6 +168,7 @@ class Playlists(QObject):
             self._tails.append((mixer, tail))
         config.settings = {**config.settings, "path": nxt, "loop": False}  # the player has it already
         self._was[config.id] = "playing"
+        self._started[config.id] = (nxt, time.monotonic())
         self.window._settings_changed([config])
         return True
 
@@ -171,6 +211,7 @@ class Playlists(QObject):
             return
         config.settings = {**config.settings, "path": path, "loop": False}  # a file's own loop is off in a list
         self._pending[source_id] = (path, time.monotonic())
+        self._started[source_id] = (path, time.monotonic())
         self._was[source_id] = "playing"
         self.window._settings_changed([config])
         self.watch()

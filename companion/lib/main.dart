@@ -19,11 +19,15 @@ import 'log.dart';
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
-import 'ui/me_tab.dart' show pairAnotherPc;
+import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc;
 import 'ui/pair_screen.dart';
 import 'ui/panes.dart' show PaneSplit;
 import 'ui/splash.dart';
 import 'ui/theme.dart';
+import 'ui/viewer_home.dart';
+import 'ui/viewer_start.dart';
+import 'viewer/guide.dart' show critterGuide;
+import 'viewer/viewer.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
 import 'i18n.dart';
@@ -242,6 +246,9 @@ class _RootState extends State<Root> {
   /// Set up to stream by itself, with no PC: the app opens on its own Go Live page, not on the first question again.
   bool phoneOnly = false;
 
+  /// I Stream was tapped on the first screen: its own first page comes next.
+  bool _streams = false;
+
   /// The PC linked before Pair Another PC: kept until the new one answers.
   Pairing? _before;
 
@@ -255,6 +262,8 @@ class _RootState extends State<Root> {
       if (mounted) checkForUpdate(context);
     });
     pairAnotherPc = _another;
+    openCrittersSide = _toCritters;
+    viewer.addListener(_side);
     PaneSplit.load(); // where the line between a page and Chat was dragged to
     // iPhone/iPad: iOS may have closed the app while the screen kept streaming; show that stream again
     if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -266,7 +275,7 @@ class _RootState extends State<Root> {
       PhoneLog.add('app: saved PC not read: ${e.runtimeType}');
       return null;
     });
-    Future.wait([saved, if (GoSetup.supported) goSetup.load().catchError((_) {})]).then((r) {
+    Future.wait([saved, viewer.load(), if (GoSetup.supported) goSetup.load().catchError((_) {})]).then((r) {
       final saved = r.first as Pairing?;
       phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
@@ -278,7 +287,25 @@ class _RootState extends State<Root> {
   void dispose() {
     phoneLive.removeListener(_phoneLive);
     if (pairAnotherPc == _another) pairAnotherPc = null;
+    if (openCrittersSide == _toCritters) openCrittersSide = null;
+    viewer.removeListener(_side);
     super.dispose();
+  }
+
+  bool _watching = false;
+
+  void _side() {
+    if (_watching == viewer.watching && !viewer.watching) return;
+    _watching = viewer.watching;
+    if (mounted) setState(() {});
+  }
+
+  /// Over to the viewer's side, from Me or the first screen.
+  void _toCritters() {
+    if (phoneLive.live || phoneLive.starting) return; // its Stop and Mute stay within reach
+    critterGuide.load();
+    appNavigator.currentState?.popUntil((r) => r.isFirst);
+    viewer.setWatching(true);
   }
 
   void _phoneLive() {
@@ -383,10 +410,33 @@ class _RootState extends State<Root> {
   Widget build(BuildContext context) {
     if (loading) return Scaffold();
     final m = model;
+    if (viewer.watching) {
+      void stream() {
+        _streams = true;
+        viewer.setWatching(false);
+      }
+
+      return viewer.signedIn
+          ? ViewerHome(viewer: viewer, linked: m != null || phoneOnly, onStream: stream)
+          : ViewerSignIn(
+              viewer: viewer,
+              onBack: () {
+                _streams = false;
+                viewer.setWatching(false);
+              },
+            );
+    }
+    if (m == null && !phoneOnly && problem == null && !_streams) {
+      return WelcomePage(onStream: () => setState(() => _streams = true), onWatch: _toCritters);
+    }
     if (m == null) {
       if (phoneOnly && problem == null) return const GoLivePage();
       return PairScreen(
         problem: problem,
+        onBack: () => setState(() {
+          _streams = false;
+          problem = null;
+        }),
         onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
         onGoLive: GoSetup.supported
             ? () {

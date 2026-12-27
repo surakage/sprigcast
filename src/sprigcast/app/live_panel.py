@@ -15,10 +15,8 @@ from PySide6.QtGui import (
     QDrag,
     QFont,
     QFontMetrics,
-    QImage,
     QKeySequence,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
     QShortcut,
@@ -200,7 +198,6 @@ class BloomTile(QPushButton):
     def __init__(self, name: str, colour: str | None = None):
         super().__init__(name)
         self.colour = colour
-        self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
         self.editing = False  # Blooms' pencil is on: a grip and a dashed edge say it can be dragged (Dew's sweep 27)
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
@@ -333,9 +330,6 @@ class BloomTile(QPushButton):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(60, self.HEIGHT)
 
-    def set_thumb(self, image: QImage | None) -> None:
-        self.thumb = image  # shown only when the pointer rests on the tile (ThumbPop)
-
     def set_key(self, key: str) -> None:
         if sys.platform == "darwin" and key and not key.isdigit():  # a Mac shows its own key signs: ⌘⇧A, not Ctrl+Shift+A
             from PySide6.QtGui import QKeySequence
@@ -398,13 +392,11 @@ class BloomTile(QPushButton):
             self.on_hover(True)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
-        ThumbPop.hide_now()
         if self.on_hover is not None:
             self.on_hover(False)
         super().leaveEvent(event)
 
     def hideEvent(self, event) -> None:  # noqa: N802
-        ThumbPop.hide_now()
         super().hideEvent(event)
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -502,46 +494,6 @@ class BloomTile(QPushButton):
         p.end()
 
 
-class ThumbPop(QLabel):
-    """The bloom's last on-air picture, floating just above its pill while you point at it."""
-
-    _one: "ThumbPop | None" = None
-    WIDTH = 200
-
-    def __init__(self):
-        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-
-    @classmethod
-    def show_for(cls, tile: QWidget, image: QImage) -> None:
-        if cls._one is None:
-            cls._one = ThumbPop()
-        pop = cls._one
-        scaled = image.scaledToWidth(cls.WIDTH, Qt.TransformationMode.SmoothTransformation)
-        if scaled.height() > 160:  # a vertical bloom: keep it about as tall as a horizontal one
-            scaled = image.scaledToHeight(160, Qt.TransformationMode.SmoothTransformation)
-        rounded = QPixmap(scaled.size())
-        rounded.fill(Qt.GlobalColor.transparent)
-        p = QPainter(rounded)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, scaled.width(), scaled.height()), 12, 12)
-        p.setClipPath(path)
-        p.drawImage(0, 0, scaled)
-        p.end()
-        pop.setPixmap(rounded)
-        pop.resize(rounded.size())
-        corner = tile.mapToGlobal(QPoint(0, 0))
-        pop.move(corner.x(), corner.y() - rounded.height() - 8)
-        pop.show()
-
-    @classmethod
-    def hide_now(cls) -> None:
-        if cls._one is not None:
-            cls._one.hide()
-
-
 class LivePanel(QWidget):
     def __init__(self, on_scene: Callable[[str], None], on_state: Callable[[str, str | None], None] | None = None,
                  on_edit: Callable[[str], None] | None = None):
@@ -553,7 +505,6 @@ class LivePanel(QWidget):
         self.on_state = on_state or (lambda part_id, name: None)
         self.buttons: dict[str, QPushButton] = {}
         self.state_buttons: dict[tuple[str, str | None], QPushButton] = {}  # (sprig id, state name or None)
-        self.thumbs: dict[str, QImage] = {}  # scene id -> its last on-air picture, small
         self.number_order: list[str] = []  # the blooms that 1-9 switch to, in the order shown
         # Edit: drag blooms into a new order within their list. A click then switches nothing.
         self.editing = False
@@ -637,7 +588,6 @@ class LivePanel(QWidget):
         self.editing = on
         self._drag = None
         theme.edit_icon(self.edit_button, on)
-        ThumbPop.hide_now()
         for button in self.buttons.values():
             self._tile_look(button)
 
@@ -650,19 +600,6 @@ class LivePanel(QWidget):
     def _number(self, n: int) -> None:
         if 0 < n <= len(self.number_order) and self.isVisible():
             self.on_scene(self.number_order[n - 1])
-
-    def drop_thumb(self, scene_id: str) -> None:
-        """No picture for this bloom until it's seen again (it changed since)."""
-        self.thumbs.pop(scene_id, None)
-        tile = self.buttons.get(scene_id)
-        if isinstance(tile, BloomTile):
-            tile.set_thumb(None)
-
-    def set_thumb(self, scene_id: str, image: QImage) -> None:
-        self.thumbs[scene_id] = image
-        tile = self.buttons.get(scene_id)
-        if isinstance(tile, BloomTile):
-            tile.set_thumb(image)
 
     def show_scenes(self, collection: SceneCollection) -> None:
         signature = (tuple((s.id, s.name, s.canvas, s.kind, s.folder, s.linked_to) for s in collection.scenes),
@@ -832,7 +769,6 @@ class LivePanel(QWidget):
             else:
                 partners = [s.name for s in self._collection.scenes if s.linked_to == scene.id]
                 button.setToolTip(scene.name + (tr("\nAlso switches: {names}", names=", ".join(partners)) if partners else ""))
-            button.set_thumb(self.thumbs.get(scene.id))
             from sprigcast.app.hotkeys import SCENE_PREFIX
 
             combo = (self._collection.hotkeys or {}).get(SCENE_PREFIX + scene.id, "")
@@ -878,7 +814,6 @@ class LivePanel(QWidget):
 
     def _start_drag(self, tile: QWidget, scene_id: str) -> None:
         self._drag = None
-        ThumbPop.hide_now()
         data = QMimeData()
         data.setData(BLOOM_MIME, scene_id.encode())
         drag = QDrag(tile)

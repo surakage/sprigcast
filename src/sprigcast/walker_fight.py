@@ -72,6 +72,17 @@ def _trade(act: dict, key: str, bout: dict, t: float) -> None:
     move that isn't a strike played with the walker's own move for it (a guard, a cheer, a dodge, a wave, a nap)."""
     for at, who, how, *more in bout["blows"][:-1]:
         d = t - at
+        if how == "status":  # its effect: a jolt from its harm, a lost turn asleep or caught, a shake when it's over
+            if who == key and 0 <= d < 0.6:
+                if more and len(more) > 2 and more[1]:
+                    act.update(do="hit", frame=min(2.9, d / 0.2), dx=-0.08 * math.sin(math.pi * d / 0.6))
+                else:
+                    from sprigcast import walker_battle
+
+                    word = str(more[2]) if more and len(more) > 2 else ""
+                    do = "sleep" if word == walker_battle.SKIPS["Drowsy"] else "cheer" if word in walker_battle.OVER.values() else "hit"
+                    act.update(do=do, frame=min(7.9, d / 0.6 * 8) if do != "hit" else min(2.9, d / 0.2))
+            continue
         if how == "help":
             if who == key and -0.1 <= d < HELP_S:
                 plays = _plays(str(more[0]) if more else "")

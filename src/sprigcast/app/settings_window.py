@@ -17,7 +17,7 @@ import sys
 from typing import Any
 
 from PySide6.QtCore import QPoint, QSettings, QSize, QStringListModel, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -142,6 +142,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Instant replay", "Recording/Clips", False),
     ("Snapping", "Building", False), ("Snap distance", "Building", False),
     ("Show outside the canvas", "Building", False), ("Plugin samples", "Building", False),
+    ("Keep original size", "Building", False),
     ("Projectors", "Building", False), ("Always on top", "Building", False),
     ("Reopen next time", "Building", False), ("Hide the mouse pointer", "Building", False),
     ("Hide SprigCast from capture", "Performance", False), ("Screen capture", "Performance", False), ("Privacy", "App/Your Data", False),
@@ -841,10 +842,10 @@ class SettingsWindow(SimplePages, QDialog):
         self.on_tikfinity = None  # the main window's TikFinity window
         self.on_import = None  # the main window's: closes Settings, then offers what can be imported
         from sprigcast.app import icons
+        from sprigcast.app.menu_look import LIST_ICON, line_icon
 
         for name in TABS:
-            tile = icons.tile_icon(NAV_ICONS[name], size=NAV_ICON)
-            tile.addPixmap(tile.pixmap(QSize(NAV_ICON, NAV_ICON)), QIcon.Mode.Selected)  # its own colors, never dimmed
+            tile = line_icon(NAV_ICONS[name], LIST_ICON)  # (user 12-26) plain line icons, as the menus
             QListWidgetItem(tile, tr(name), self.tabs)
             stand_in = QWidget()  # stands in until the page is made
             stand_in.setObjectName(STAND_IN)

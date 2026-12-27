@@ -24,11 +24,22 @@ import '../i18n.dart';
 enum _Ask { how, pc, places, shows, ready }
 
 class PairScreen extends StatefulWidget {
-  const PairScreen({super.key, required this.onPair, this.problem, this.camera = true, this.onGuest, this.onGoLive});
+  const PairScreen({
+    super.key,
+    required this.onPair,
+    this.problem,
+    this.camera = true,
+    this.onGuest,
+    this.onGoLive,
+    this.onBack,
+  });
   final void Function(String host, int port, String code) onPair;
 
   /// Join someone else's stream as a guest (their Guest link), no pairing needed.
   final VoidCallback? onGuest;
+
+  /// Back to the app's first question (I Stream or I Watch).
+  final VoidCallback? onBack;
 
   /// Go Live On Phone: stream from this phone alone with your own keys, no PC needed.
   final VoidCallback? onGoLive;
@@ -112,9 +123,9 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: ask == _Ask.how || (_pcOnly && ask == _Ask.pc),
+    canPop: ask == _Ask.how && widget.onBack == null || (_pcOnly && ask == _Ask.pc),
     onPopInvokedWithResult: (popped, _) {
-      if (!popped) _back();
+      if (!popped) ask == _Ask.how ? widget.onBack?.call() : _back();
     },
     child: Scaffold(
       body: SafeArea(
@@ -154,9 +165,16 @@ class _PairScreenState extends State<PairScreen> {
         height: ask == _Ask.how && bigScreen() ? 60 : 48,
         child: Row(
           children: [
-            if (ask == _Ask.how)
-              const Spacer()
-            else ...[
+            if (ask == _Ask.how) ...[
+              if (widget.onBack != null)
+                IconButton(
+                  key: const Key('pairBack'),
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: Icon(Icons.arrow_back_rounded, color: Canopy.bright),
+                  onPressed: widget.onBack,
+                ),
+              const Spacer(),
+            ] else ...[
               IconButton(
                 key: const Key('setupBack'),
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,

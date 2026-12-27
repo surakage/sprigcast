@@ -277,7 +277,7 @@ def test_swapped_moves_stay_when_it_learns_and_grows(tmp_path, monkeypatch):
     four = partners.moves_of("twitch:1", 2, 22)
     said = []
     partners.feed("twitch:1", partners.xp_for(27) - partners.xp_for(22), said.append)
-    assert said == ["Fern's Mosslow learned Mossy Mend! Type !swap to use it."]
+    assert said == ["Fern's Mosslow learned Fern Ear Fan and Mossy Mend!"]  # (24: its signature move; 27)
     assert partners.moves_of("twitch:1", 2, 27) == four
     partners.feed("twitch:1", partners.xp_for(36) - partners.xp_for(27), said.append)
     assert p.partner("twitch:1") == (3, False, 36) and partners.moves_of("twitch:1", 3, 36) == four
@@ -345,3 +345,130 @@ def test_the_guide_command_links_the_site_or_one_critters_page(monkeypatch):
     clock[0] += partners.GUIDE_SAY_S
     assert partners.guide_line("twitch:1", "Fern", "151")
     assert all(name.isalpha() and name.isascii() for _n, name, _s in partners.rows())  # each name is a plain address
+
+
+def test_a_repeat_catch_gives_a_share_of_the_level_the_partner_is_on(monkeypatch):
+    """(user 2026-12-26 "Make xp gain percentage base") The same share at any level; more for a stronger wild one."""
+    from sprigcast import partners
+
+    fed = []
+    monkeypatch.setattr(partners, "feed", lambda key, amount, say=None: fed.append(amount))
+    for level in (5, 40):
+        monkeypatch.setattr(partners.PARTNERS, "partner", lambda key, level=level: (4, False, level))
+        takes = partners.xp_for(level + 1) - partners.xp_for(level)
+        assert partners.earn("twitch:1", "again", level) == max(1, round(takes * 0.10))  # its own level: a tenth
+        assert partners.earn("twitch:1", "again", level * 2) == max(1, round(takes * 0.20))  # twice as strong
+        assert partners.earn("twitch:1", "again", 1) == max(1, round(takes * 0.10 * max(0.25, 1 / level)))
+    assert len(fed) == 6
+
+
+def test_how_a_starter_was_picked_is_kept_and_logged_without_names(tmp_path, monkeypatch, caplog):
+    book = partners.Partners(tmp_path / "p.json")
+    monkeypatch.setattr(partners, "PARTNERS", book)
+    monkeypatch.setattr(partners, "_STARTED", {})
+    with caplog.at_level("INFO"):
+        partners.starter("kick:fernfan", "FernFan", "Cinderpup")
+        assert book.choose_starter("twitch:42", "Ann", 7, "extension")
+        assert not book.choose_starter("twitch:42", "Ann", 4)  # a second pick changes nothing
+    assert "Cinderpup, by chat on kick" in caplog.text and "Puddlepip, by extension on twitch" in caplog.text
+    assert "fernfan" not in caplog.text.lower() and "Ann" not in caplog.text and "42" not in caplog.text
+    book.flush()
+    saved = partners.Partners(tmp_path / "p.json").viewers
+    assert saved["kick:fernfan"]["via"] == "chat" and saved["twitch:42"]["via"] == "extension"
+    assert saved["twitch:42"]["picked_at"] > 1_700_000_000
+
+
+def with_team(tmp_path, monkeypatch):
+    p = fresh(tmp_path)
+    monkeypatch.setattr(partners, "PARTNERS", p)
+    monkeypatch.setattr(partners, "_EARNED", {})
+    monkeypatch.setattr(partners, "_TEAMED", {})
+    p.choose_starter("twitch:1", "Fern", 1)  # Moplet, Lv 5
+    for num, glimmer, level in ((100, True, 12), (136, False, 30), (7, False, 9)):
+        p.give("twitch:1", "Fern", num, glimmer, level)
+    return p
+
+
+def test_a_team_is_the_partner_and_the_strongest_until_chosen(tmp_path, monkeypatch):
+    p = with_team(tmp_path, monkeypatch)
+    assert partners.team_of("twitch:1") == [(1, False, 5), (136, False, 30), (100, True, 12)]
+    assert partners.team_of("twitch:9") == []
+    p.choose_starter("twitch:2", "Moss", 4)
+    assert partners.team_of("twitch:2") == [(4, False, 5)]  # one critter: a team of one
+    assert partners.set_team("twitch:1", [(7, False), (1, False)]) == "Your team is ready. Puddlepip leads!"
+    assert p.partner("twitch:1")[0] == 7  # the lead walks with them
+    assert partners.team_of("twitch:1") == [(7, False, 9), (1, False, 5), (136, False, 30)]
+    assert Partners(p.path).team("twitch:1") == partners.team_of("twitch:1")  # kept in the file
+    p.switch("twitch:1", "Fern", 1, False)  # !walker: another one of the team leads
+    assert [t[0] for t in partners.team_of("twitch:1")] == [1, 7, 136]
+    assert p.view("twitch:1")["team"] == [[1, False, 5], [7, False, 9], [136, False, 30]]
+
+
+def test_a_team_that_cannot_be_changes_nothing(tmp_path, monkeypatch):
+    p = with_team(tmp_path, monkeypatch)
+    before = partners.team_of("twitch:1")
+    assert partners.set_team("twitch:1", [(1, False), (2, False)]) == "You don't have Mosslow yet."
+    assert partners.set_team("twitch:1", [(100, False)]) == "You don't have Kettlekit yet."  # only the Glimmer
+    assert partners.set_team("twitch:1", [(1, False), (1, False)]) == partners.TEAM_TWICE
+    assert partners.set_team("twitch:1", []) == partners.set_team("twitch:1", [(1, False)] * 4) == partners.TEAM_NONE
+    assert partners.set_team("twitch:9", [(1, False)]) == partners.SWAP_NO_PARTNER
+    assert partners.team_of("twitch:1") == before and "team" not in p.viewers["twitch:1"]
+    longest = max(len(partners.name_of(n, True)) for n in range(1, 152))
+    assert max(len(partners.community.words(t, critter="x" * longest))
+               for t in (partners.TEAM_SET, partners.TEAM_NOT_YOURS, partners.TEAM_TWICE, partners.TEAM_NONE)) <= 60
+
+
+def test_a_team_can_use_everything_in_the_field_journal(tmp_path, monkeypatch):
+    """The Team card offers what the Field Journal has: a form that grew is still in there, but not theirs any more."""
+    p = with_team(tmp_path, monkeypatch)
+
+    def broken(*_a):
+        raise ValueError("no journal")
+
+    monkeypatch.setattr(partners, "IN_JOURNAL", {
+        "broken": broken, "walkers": lambda key, num, glimmer: 14 if (key, num, glimmer) == ("twitch:1", 4, False) else None})
+    assert partners.set_team("twitch:1", [(4, False), (5, False)]) == f"You don't have {partners.name_of(5)} yet."
+    assert not p.owns("twitch:1", 4)  # all of it or nothing
+    assert partners.set_team("twitch:1", [(1, False), (4, False)]) == "Your team is ready. Moplet leads!"
+    assert partners.team_of("twitch:1")[:2] == [(1, False, 5), (4, False, 14)]
+
+
+def test_a_team_in_chat(tmp_path, monkeypatch):
+    p = with_team(tmp_path, monkeypatch)
+    shown = partners.team_line("twitch:1", "Fern")
+    assert shown.startswith("Fern's team: Moplet Lv 5, ") and "Moplet leads" in shown
+    assert partners.team_line("twitch:1", "Fern") == ""  # the other leaf that hears it stays quiet
+    assert partners.team_line("twitch:1", "Fern", "Puddlepip, kettlekit, #1") == "Fern: Your team is ready. Puddlepip leads!"
+    assert [t[:2] for t in partners.team_of("twitch:1")] == [(7, False), (100, True), (1, False)]
+    assert partners.team_line("twitch:1", "Fern", "kettlekit glimmer moplet") == "Fern: Your team is ready. Kettlekit Glimmer leads!"
+    assert p.partner("twitch:1")[:2] == (100, True)
+    assert partners.team_line("twitch:1", "Fern", "pikapuff") == "Fern: There's no critter called pikapuff."
+    assert "!starter" in partners.team_line("twitch:9", "Moss", "moplet")
+
+
+def test_a_won_team_battle_is_shared_and_teammates_grow(tmp_path, monkeypatch):
+    p = with_team(tmp_path, monkeypatch)
+    at = partners.grows_at(1)
+    p.viewers["twitch:1"]["own"]["1"] = partners.xp_for(at) - 10  # Moplet is about to grow
+    partners.set_team("twitch:1", [(7, False), (1, False), (136, False)])
+    own = dict(p.viewers["twitch:1"]["own"])
+    said = []
+    assert partners.earn_team("twitch:1", 30, said.append) == 30
+    now = p.viewers["twitch:1"]["own"]
+    assert now["7"] - own["7"] == 30 and now["136"] - own["136"] == 15 and now["2"] - own["1"] == 15
+    assert any("grew into Mosslow" in line for line in said)
+    assert [t[0] for t in partners.team_of("twitch:1")] == [7, 2, 136]  # it keeps its place, and the lead leads
+    assert p.partner("twitch:1")[0] == 7
+    assert [partners.earn_team("twitch:1", 30) for _ in range(6)] == [30, 30, 30, 30, 0, 0]  # 300 an hour in all
+    assert partners.earn("twitch:1", "win", 30) == 0  # the same hour as every other game
+    assert partners.earn_team("twitch:9", 30) == partners.earn_team("test:1", 30) == 0
+
+
+def test_teammates_fight_with_the_moves_their_viewer_chose(tmp_path, monkeypatch):
+    p = with_team(tmp_path, monkeypatch)
+    p.give("twitch:1", "Fern", 2, False, 22)
+    p.switch("twitch:1", "Fern", 2, False)
+    partners.swap("twitch:1", "Quick Step", "Scratch")
+    four = partners.moves_of("twitch:1", 2, 22)
+    partners.set_team("twitch:1", [(1, False), (2, False)])
+    assert partners.moves_of("twitch:1", 2, 22) == four and "Scratch" in four

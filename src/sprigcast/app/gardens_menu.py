@@ -287,7 +287,6 @@ class GardenControl:
         w._restore_state(text, saved=False)
         w.collection.save(w.scenes_path, text)
         self._forget_undo(text)
-        w._load_thumbs()
         w.live_panel.show_scenes(w.collection)
         w.hotkeys.apply(w.collection.hotkeys)
         w._chat_sources_changed()
@@ -315,7 +314,6 @@ class GardenControl:
             dock()
         w.collection.save(w.scenes_path)
         self.shelf.sync_path(w.collection)
-        w._save_thumbs()
         try:
             entry, incoming = self.shelf.use_garden(entry_id, w.collection)
         except (ShelfError, OSError, ValueError) as exc:
@@ -325,7 +323,6 @@ class GardenControl:
                             **{k: v for k, v in w.collection.hotkeys.items() if k.startswith(SHELF_HOTKEYS)}}
         w.scenes_path = self.shelf.garden_file(entry)
         w.selected_folder_id = None
-        w.live_panel.thumbs.clear()
         from sprigcast.app.main_window import name_plugin_leaves
 
         name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
@@ -333,7 +330,7 @@ class GardenControl:
         w._restore_state(text, saved=False, another_garden=True)  # hands it to the renderer, redraws
         w.collection.save(w.scenes_path, text)
         self._forget_undo(text)
-        w._load_thumbs()
+        w._drop_old_thumbs()
         w.live_panel.show_scenes(w.collection)
         w.hotkeys.apply(w.collection.hotkeys)
         w._chat_sources_changed()

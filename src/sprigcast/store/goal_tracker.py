@@ -10,7 +10,9 @@ Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
     My own      what you count yourself: hotkeys, a right-click, or an app (below)
 from All your places together, or from one of Twitch, YouTube or Kick. Count is where it is now (set it to start
 from where you are), Target where it's going, Name the words on its line (20 letters at
-most, so it fits beside the count; empty: the kind, "Follows").
+most, so it fits beside the count; empty: the kind, "Follows"). Raise Target By (user 2026-12-26: a goal that
+raises itself once it's met): 0 keeps the target; 5 shows 10 / 10 met, then with the next one 11 / 15, and so on.
+The Target you set stays the starting point, so setting the count back puts the target back too.
 
 Start From My Real Count (Follows and Subs, user 2026-12-08: "I have 11 subs and I want 20 ... shows 11 of 20"):
 the count is your channel's own total, read when you switch it on, when SprigCast opens and every 10 minutes
@@ -58,10 +60,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 72, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 74, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Raise Target By: a met goal moves on by itself (10 / 10, then 11 / 15), and a met bar runs full."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -103,7 +105,9 @@ def from_choices(tracks: Any) -> list[tuple[str, str]]:
     if tracks == "bits":
         return [("twitch", "Twitch")]
     places = [p for p in PLACES if (p, tracks) not in CANT]
-    return ([("all", "All Places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
+    from sprigcast.core.lang import tr  # (Poppy) a follows list isn't translated by the form, so it's done here
+
+    return ([("all", tr("All Places"))] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
 
 
 def _key(n: int, part: str) -> str:
@@ -136,10 +140,19 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
             if reading is not None:
                 count = min(MOST, reading["total"] + reading["heard"])
                 parts, unread = dict(reading["parts"]), list(reading["unread"])
+        target = raised(target, count, _int(settings.get(_key(n, "raise"))))
         out.append({"n": n, "tracks": tracks, "from": where, "name": name, "count": count, "target": target,
                     "share": min(1.0, count / target), "done": count >= target, "real": real, "parts": parts,
                     "unread": unread})
     return out
+
+
+def raised(target: int, count: int, step: int) -> int:
+    """The target shown: once the count has passed it, up by `step` as often as it takes (step 0: it stays). A met
+    goal shows met (10 / 10) until the next one counts."""
+    if step <= 0 or count <= target:
+        return target
+    return min(MOST, target + step * math.ceil((count - target) / step))
 
 
 def unread_words(settings: dict[str, Any], n: int) -> str:
@@ -418,7 +431,10 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
             p.setPen(style.qcolor(look.accent) if goal["done"] else ink)
             p.drawText(QPointF(right - number_w, base), number)
         if look.shows("vine"):
-            cards._vine(p, QRectF(left, base + 18, right - left - 16, BAR), goal["share"], ink, look.accent, look)
+            # full width, so a met goal's bar reaches its number's right end (24/7 stream, 12-26: it stopped 16 short);
+            # a vine's leaf, which reaches past the bar's tip, keeps its room
+            leaf = BAR * 1.1 if look.bar == "vine" and "leaf" not in look.hidden else 0.0
+            cards._vine(p, QRectF(left, base + 18, right - left - leaf, BAR), goal["share"], ink, look.accent, look)
         places = [] if goal.get("empty") else split_places(goal)
         if places:  # each place's own count under the bar (user 2026-12-08, "Please do")
             p.setPen(soft)
@@ -436,9 +452,9 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
 class GoalTrackerSource(Source):
     label = "Goal Tracker"
     defaults = {
-        "goal_1": "follows", "goal_1_from": "all", "goal_1_name": "", "goal_1_real": False, "goal_1_count": 0, "goal_1_target": 50,
-        "goal_2": "subs", "goal_2_from": "all", "goal_2_name": "", "goal_2_real": False, "goal_2_count": 0, "goal_2_target": 10,
-        "goal_3": "", "goal_3_from": "all", "goal_3_name": "", "goal_3_real": False, "goal_3_count": 0, "goal_3_target": 100,
+        "goal_1": "follows", "goal_1_from": "all", "goal_1_name": "", "goal_1_real": False, "goal_1_count": 0, "goal_1_raise": 0, "goal_1_target": 50,
+        "goal_2": "subs", "goal_2_from": "all", "goal_2_name": "", "goal_2_real": False, "goal_2_count": 0, "goal_2_raise": 0, "goal_2_target": 10,
+        "goal_3": "", "goal_3_from": "all", "goal_3_name": "", "goal_3_real": False, "goal_3_count": 0, "goal_3_raise": 0, "goal_3_target": 100,
         "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
         "text_scale": 100, "corners": "leaf", "custom_look": "",
     }
@@ -457,34 +473,38 @@ class GoalTrackerSource(Source):
               # (Petal's step pages) the step says which goal: the rows needn't say it again
               **{_key(n, part): words for n in GOALS for part, words in
                  (("", "What It Counts"), ("from", "From"), ("name", "Name on the Card"), ("count", "Count Now"),
-                  ("target", "Target"))}}
+                  ("target", "Target"), ("raise", "Raise Target By"))}}
+    hints = {_key(n, "raise"): "Once It's Met, the Target Goes Up by This Much (0: It Stays)" for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_real", "goal_1_count",
-                    "goal_1_target")),
+                    "goal_1_target", "goal_1_raise")),
         ("Goal 2", ("goal_2", "goal_2_from", "goal_2_name", "goal_2_real", "goal_2_count",
-                    "goal_2_target")),
+                    "goal_2_target", "goal_2_raise")),
         ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_real", "goal_3_count",
-                    "goal_3_target")),
+                    "goal_3_target", "goal_3_raise")),
     )
     # (user 2026-12-22, Petal's step pages) one step per goal
     steps = tuple((f"Goal {n}", tuple(k for k in (_key(n, ""), _key(n, "from"), _key(n, "name"), _key(n, "real"),
-                                                  _key(n, "count"), _key(n, "target")))) for n in GOALS)
+                                                  _key(n, "count"), _key(n, "target"), _key(n, "raise")))) for n in GOALS)
     shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_real": ("goal_1", REAL_TRACKS),
                   "goal_1_count": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_target": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_1_raise": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_2_from": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_2_name": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_2_real": ("goal_2", REAL_TRACKS),
                   "goal_2_count": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_2_target": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_2_raise": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_3_from": ("goal_3", ("follows", "subs", "bits", "own")),
                   "goal_3_name": ("goal_3", ("follows", "subs", "bits", "own")),
                   "goal_3_real": ("goal_3", REAL_TRACKS),
                   "goal_3_count": ("goal_3", ("follows", "subs", "bits", "own")),
-                  "goal_3_target": ("goal_3", ("follows", "subs", "bits", "own"))}
+                  "goal_3_target": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_3_raise": ("goal_3", ("follows", "subs", "bits", "own"))}
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if a number changed meanwhile
     sharp = True  # drawn at the size it's shown

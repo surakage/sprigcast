@@ -26,6 +26,9 @@ you through sprigcast"; plan doc "Village Critters: battle and partner plan", pa
   reached are its moves. Games read moves_of(key, num, level), never critter_battle.moves_at, for a viewer's critter.
 * Bond: +1 for each stream the viewer turns up in (earns chat XP while live). At BOND_TOUCHES it gets a cosmetic
   touch (a sparkle by its name...). Bond never changes stats, moves or who wins.
+* A team of three for team battles (user 2026-12-26; plan doc "Team battles: three critters a side"): the partner
+  always leads, set_team() keeps the ones the viewer chose ("team"), and their strongest others fill open places.
+  team_of(key) is who comes out; earn_team(key, foe_level) shares a win's XP over all three.
 * cheer(key, won) is the one call an alert or a points game needs to show the partner cheering or drooping.
 
 One small file per Twitch account (critter-partners.json, like the Field Journals), written only when something
@@ -80,16 +83,31 @@ SWAP_ALREADY = "Your partner already uses that move."
 SWAP_NO_STRIKE = "Keep at least one move that hits."
 SWAP_LIST = "{name}, {critter} uses {moves}. Also learned: {spare}. Type !swap <number> <new move>."
 SWAP_NONE = "{name}, {critter} uses every move it has learned: {moves}. New ones come as it levels."
+# set_team()'s answers: one line of 60 letters at most in the extension, like swap()'s
+TEAM_SET = "Your team is ready. {critter} leads!"
+TEAM_NONE = "Name one to three of your critters."
+TEAM_TWICE = "Each critter can be on your team once."
+TEAM_NOT_YOURS = "You don't have {critter} yet."
+TEAM_NO_CRITTER = "There's no critter called {critter}."
+TEAM_SHOW = "{name}'s team: {team}. {lead} leads. Type !team and up to three critters to change it."
 BONDED = "💛 {name} and {critter} have shared {bond} streams. {critter} got {touch}!"
 
 # XP from the games (earn()): (XP, plus this for each level of the foe or wild critter). Chat gives 5 a line at most
 # once a minute (chat_levels), so a won fight is worth a few lines of chat, never a whole stream.
 EARN = {"win": (15, 0.5), "help": (5, 0.25), "fish": (5, 0.0)}
+# (Violet; user 2026-12-26 "Gauge the xp gained by the level" .. "Make xp gain percentage base") a share of the level
+# the partner is working on, so it means the same at Lv 5 and at Lv 60: this much when the wild one is the partner's
+# own level, more for a higher one and less for a lower one (EARN_SHARE_SPAN). "again" = caught one they already
+# have. A catch only comes with a visit, so these aren't counted against the hour's EARN_MOST_S.
+EARN_SHARE = {"again": 0.10}
+EARN_SHARE_SPAN = (0.25, 2.0)
 EARN_MOST_S = (3600.0, 300)  # a viewer earns at most 300 XP from the games an hour: no farming duels between friends
 # Bond (cosmetic only): streams shared -> the touch, words for chat and a word the games and extension go by
 BOND_TOUCHES = ((3, "sparkle", "a sparkle by its name"), (10, "trail", "a little trail of leaves"),
                 (25, "glow", "a soft glow"), (50, "crown", "a flower crown"))
 BOND_GAP_S = 3 * 3600  # a stream that drops and starts again within this counts once
+TEAM_SIZE = 3
+TEAM_SHARE = 0.5  # of the lead's XP for each of the other two, whether or not they came out
 STAT_WORDS = ("HP", "Power", "Guard", "Speed")
 
 
@@ -239,7 +257,8 @@ def _split(own_key: str) -> tuple[int, bool]:
 
 
 class Partners:
-    """key ("twitch:<id>", "kick:<name>"...) -> {"name", "now": own key, "own": {own key: xp}}."""
+    """key ("twitch:<id>", "kick:<id>"...; a name only when a chat gives no id) -> {"name", "now": own key, "own": {own key: xp}, "team": [own keys they chose], "via": how they got
+    their first partner ("chat", "extension", "phone", "carried"), "picked_at": when (Unix seconds)}."""
 
     def __init__(self, path: Path | None = None):
         self.path = path
@@ -328,8 +347,13 @@ class Partners:
         row = self.viewers.get(key) or {}
         return level_of(int(row.get("own", {}).get(_own_key(num, glimmer), 0)))
 
-    def choose_starter(self, key: str, name: str, num: int) -> bool:
-        """Their first partner; False when they already have one."""
+    @staticmethod
+    def _picked(row: dict, via: str) -> None:
+        row["via"], row["picked_at"] = via, int(time.time())
+
+    def choose_starter(self, key: str, name: str, num: int, via: str = "chat") -> bool:
+        """Their first partner, picked with !starter ("chat") or in the "extension"; False when they already have
+        one."""
         with self.lock:
             row = self._row(key, name)
             if row.get("now"):
@@ -337,7 +361,15 @@ class Partners:
             own = _own_key(num, False)
             row["own"].setdefault(own, xp_for(START_LEVEL))
             row["now"] = own
+            self._picked(row, via)
             self.save()
+        # no names: only the critter, how and where (Maple 12-26: a pick in the extension left no trace)
+        log.info("partners: a viewer picked their starter, %s, by %s on %s", name_of(num), via, key.partition(":")[0])
+        for fn in list(ON_PICK.values()):
+            try:
+                fn(key, row["name"], num)
+            except Exception:  # noqa: BLE001 (another part's trouble never loses the pick)
+                log.info("partners: a pick hook failed", exc_info=True)
         return True
 
     def give(self, key: str, name: str, num: int, glimmer: bool, level: int) -> None:
@@ -367,9 +399,10 @@ class Partners:
         """The moves this viewer's `num` uses at `level`: the ones they swapped in, else the newest four."""
         plain = moves(num, level)
         row = self.viewers.get(key) or {}
-        own = str(row.get("now") or "")
-        picks = (row.get("picks") or {}).get(own)
-        if not picks or _split(own)[0] != num:
+        # (a team fights with critters that aren't the partner now: their own picks count too)
+        picks = next((four for own in (str(row.get("now") or ""), _own_key(num, False), _own_key(num, True))
+                      if _split(own)[0] == num and (four := (row.get("picks") or {}).get(own))), None)
+        if not picks:
             return plain
         have = unlocked(num, level)
         chosen = [m for m in picks if m in have][:critter_battle.KNOWS]
@@ -409,8 +442,50 @@ class Partners:
             self.save()
         return community.words(SWAPPED, new=new, old=old)
 
-    def feed(self, key: str, amount: int, settings: dict[str, Any] | None = None) -> list[tuple[str, dict]]:
-        """XP for the partner. Grows it (again and again while its level allows). What happened, for the words:
+    def _team_keys(self, row: dict) -> list[str]:
+        """The own keys of their team, the partner first: the ones they chose, then their highest levels."""
+        now, own = row.get("now"), row.get("own") or {}
+        if not now:
+            return []
+        rest = sorted((k for k in own if _split(k)[0]), key=lambda k: -int(own[k]))
+        chosen = [k for k in row.get("team") or [] if k in own]
+        return list(dict.fromkeys([now, *chosen, *rest]))[:TEAM_SIZE]
+
+    def team(self, key: str) -> list[tuple[int, bool, int]]:
+        """[(number, glimmer, level), ...] of who comes out in a team battle, the lead (their partner) first: at most
+        TEAM_SIZE, fewer when they own fewer, [] with no partner."""
+        with self.lock:
+            row = self.viewers.get(key) or {}
+            return [(*_split(k), level_of(int(row["own"].get(k, 0)))) for k in self._team_keys(row)]
+
+    def set_team(self, key: str, team: list[tuple[int, bool]]) -> str:
+        """Their team of up to three: the first one leads, and becomes the partner that walks with them. All of it or
+        nothing. One short line back."""
+        with self.lock:
+            row = self.viewers.get(key)
+            if not row or not row.get("now"):
+                return SWAP_NO_PARTNER
+            chosen = [_own_key(int(num), bool(glimmer)) for num, glimmer in team]
+            if not 1 <= len(chosen) <= TEAM_SIZE:
+                return TEAM_NONE
+            if len(set(chosen)) < len(chosen):
+                return TEAM_TWICE
+            again = {}  # caught, but not theirs here: a form that has grown since comes back at the level it was caught
+            for own in chosen:
+                if own not in row["own"]:
+                    level = _journal_level(key, *_split(own))
+                    if level is None:
+                        return community.words(TEAM_NOT_YOURS, critter=name_of(*_split(own)))
+                    again[own] = xp_for(level)
+            row["own"].update(again)
+            if again or row.get("team") != chosen or row["now"] != chosen[0]:
+                row["team"], row["now"] = chosen, chosen[0]
+                self.save()
+        return community.words(TEAM_SET, critter=name_of(*_split(chosen[0])))
+
+    def feed(self, key: str, amount: int, settings: dict[str, Any] | None = None,
+             whose: tuple[int, bool] | None = None) -> list[tuple[str, dict]]:
+        """XP for the partner (or for `whose`: another critter of theirs, a teammate). Grows it (again and again while its level allows). What happened, for the words:
         [("grew", {...}), ...] or [("level", {...})]; [] for nothing new."""
         if amount <= 0:
             return []
@@ -419,7 +494,10 @@ class Partners:
             row = self.viewers.get(key)
             if not row or not row.get("now"):
                 return []
-            own = row["now"]
+            own = _own_key(*whose) if whose else row["now"]
+            if own not in row["own"]:
+                return []
+            leads = own == row["now"]
             before = level_of(int(row["own"].get(own, 0)))
             first = _split(own)[0]
             knew, had = moves(first, before), unlocked(first, before)
@@ -437,13 +515,16 @@ class Partners:
                 picks = row.get("picks") or {}
                 if own in picks:  # its swapped moves grow with it
                     picks.setdefault(new, picks.pop(own))
+                if own in (row.get("team") or []):  # and its place on the team
+                    row["team"] = list(dict.fromkeys(new if k == own else k for k in row["team"]))
                 xp = row["own"][new]
                 level = level_of(xp)
                 happened.append(("grew", {"name": row["name"], "old": name_of(num, glimmer),
                                           "new": name_of(after, glimmer), "level": level, "num": after,
                                           "glimmer": glimmer}))
                 own, num = new, after
-            row["now"] = own
+            if leads:
+                row["now"] = own
             if not happened and level > before:
                 happened.append(("level", {"name": row["name"], "critter": name_of(num, glimmer), "level": level}))
             if level > before or num != first:
@@ -455,7 +536,7 @@ class Partners:
                 skip = len(new) - len(gone)  # the last ones learned took the old moves' places
                 for i, move in enumerate(new):
                     happened.append(("learned", {"name": row["name"], "critter": name_of(num, glimmer),
-                                                 "move": move, "kept": kept,
+                                                 "move": move, "kept": kept and leads,
                                                  "old": gone[i - skip] if 0 <= i - skip < len(gone) else ""}))
             self.save(soon=True)
         return happened
@@ -484,7 +565,7 @@ class Partners:
         """The extension's partner card: {"key", "num", "glimmer", "level", "xp": [have, need], "next", "at",
         "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power], ...], "learned": every
         move it has unlocked, as "moves", "bond", "touch"}. ("moves" are the four it uses, in their places 1 to 4;
-        "touch" is BOND_TOUCHES' word or None.)"""
+        "touch" is BOND_TOUCHES' word or None; "team" is [[number, glimmer, level], ...], the partner first.)"""
         got = self.partner(key)
         if got is None:
             return None
@@ -503,7 +584,7 @@ class Partners:
                 "next": name_of(after).lower() if after else None, "at": grows_at(num, settings),
                 "type": type_of(num), "stats": list(critter_battle.stats_at(num, level)),
                 "moves": listed(self.moves_of(key, num, level)), "learned": listed(unlocked(num, level)),
-                "bond": bond, "touch": touch[0] if touch else None}
+                "bond": bond, "touch": touch[0] if touch else None, "team": [list(t) for t in self.team(key)]}
 
     def carry_over(self, picks: dict[str, dict], caught: Callable[[str, int, bool], bool]) -> int:
         """Chat Walkers' old picks become partners when the viewer caught that critter (picked, not handed a random
@@ -524,6 +605,7 @@ class Partners:
                     row = self._row(key, str(pick.get("name") or ""))
                     row["own"][_own_key(num, glimmer)] = xp_for(lowest(num))
                     row["now"] = _own_key(num, glimmer)
+                    self._picked(row, "carried")
                     moved += 1
             self.save()
         return moved
@@ -533,6 +615,23 @@ PARTNERS = community.board(FILE, Partners(community.account_file(FILE)), Partner
 # fn(key, name, num, glimmer) when a partner grows, one per owner: a plugin loaded again replaces its own (Violet: an
 # old copy's hook would save a stale Field Journal over the live one)
 ON_GROW: dict[str, Callable[[str, str, int, bool], None]] = {}
+ON_PICK: dict[str, Callable[[str, str, int], None]] = {}  # fn(key, name, num) when a viewer picks their starter, the same way
+
+# fn(key, num, glimmer) -> the level a critter in the viewer's Field Journal comes at, None when it isn't in there. The
+# same way: set_team() asks, so a team can be picked from everything they caught, like !walker does.
+IN_JOURNAL: dict[str, Callable[[str, int, bool], int | None]] = {}
+
+
+def _journal_level(key: str, num: int, glimmer: bool) -> int | None:
+    for fn in list(IN_JOURNAL.values()):
+        try:
+            level = fn(key, num, glimmer)
+        except Exception:  # noqa: BLE001 (another part's trouble: as if it isn't in there)
+            log.info("partners: a journal look-up failed", exc_info=True)
+            continue
+        if level is not None:
+            return int(level)
+    return None
 
 
 def critter_id(key: str) -> str | None:
@@ -601,7 +700,6 @@ def starter(key: str, name: str, wanted: str, settings: dict[str, Any] | None = 
     if num is None or num not in starters(settings):
         return community.words(NOT_STARTER, name=name, wanted=wanted.strip()[:30], choices=_choices(settings))
     PARTNERS.choose_starter(key, name, num)
-    log.info("partners: a viewer picked a starter")  # no names
     return community.words(PICKED, name=name, critter=name_of(num), level=START_LEVEL)
 
 
@@ -664,6 +762,50 @@ def swap_line(key: str, name: str, text: str) -> str:
         return community.words(SWAP_LIST, name=name, critter=name_of(num, glimmer), moves=numbered,
                                spare=", ".join(spare))
     return f"{name}: {PARTNERS.swap(key, out, new)}"
+
+
+def team_of(key: str) -> list[tuple[int, bool, int]]:
+    """Who comes out for this viewer in a team battle: [(number, glimmer, level), ...], the lead first."""
+    return PARTNERS.team(key)
+
+
+def set_team(key: str, team: list[tuple[int, bool]]) -> str:
+    """The extension's and phone's Team card: [(number, glimmer), ...], the lead first. One line of 60 letters at
+    most."""
+    return PARTNERS.set_team(key, team)
+
+
+_TEAMED: dict[tuple, float] = {}  # (key, what they typed) -> when their !team was last answered
+
+
+def team_line(key: str, name: str, text: str = "") -> str:
+    """!team: alone it shows the team; "!team moplet, cinderpup glimmer, foghare" (or numbers) sets it. "" when this
+    viewer was answered a moment ago: two leaves may hear it, and one answers."""
+    said = " ".join(str(text or "").lower().split())
+    now, mark = time.monotonic(), (key, said)
+    if now - _TEAMED.get(mark, -1e9) < STARTER_SAY_S:
+        return ""
+    if len(_TEAMED) > 500:
+        _TEAMED.clear()
+    _TEAMED[mark] = now
+    team = PARTNERS.team(key)
+    if not team:
+        return community.words(NO_PARTNER, name=name)
+    if not said:
+        return community.words(TEAM_SHOW, name=name, lead=name_of(*team[0][:2]),
+                               team=", ".join(f"{name_of(num, glimmer)} Lv {level}" for num, glimmer, level in team))
+    asked: list[tuple[int, bool]] = []
+    words = said.replace(",", " ").split()
+    for i, word in enumerate(words):
+        if word == "glimmer":
+            continue
+        num = find(word)
+        if num is None:
+            return f"{name}: {community.words(TEAM_NO_CRITTER, critter=word[:30])}"
+        glimmer = words[i + 1:i + 2] == ["glimmer"]
+        # (a viewer who only has the Glimmer means that one)
+        asked.append((num, glimmer or not PARTNERS.owns(key, num) and PARTNERS.owns(key, num, True)))
+    return f"{name}: {PARTNERS.set_team(key, asked)}"
 
 
 # The starter invite (user 2026-12-25: "when they join the chat for the first time send them a message along with there
@@ -769,11 +911,12 @@ def _words(what: str, fill: dict) -> str:
 
 
 def feed(key: str, amount: int, say: Callable[[str], None] | None = None,
-         settings: dict[str, Any] | None = None, level_lines: bool = False) -> list[tuple[str, dict]]:
-    """chat_bot.add_xp's hook: XP for their partner; says each grow and each new move (and, if asked, each level).
-    XP while live also counts the viewer in for this stream's bond."""
+         settings: dict[str, Any] | None = None, level_lines: bool = False,
+         whose: tuple[int, bool] | None = None) -> list[tuple[str, dict]]:
+    """chat_bot.add_xp's hook: XP for their partner (or `whose`, a teammate); says each grow and each new move (and,
+    if asked, each level). XP while live also counts the viewer in for this stream's bond."""
     try:
-        happened = PARTNERS.feed(key, amount, settings)
+        happened = PARTNERS.feed(key, amount, settings, whose)
         started = _stream_start()
         bonded = PARTNERS.visit(key, started) if started is not None else None
         if bonded is not None:
@@ -801,25 +944,59 @@ def feed(key: str, amount: int, say: Callable[[str], None] | None = None,
 _EARNED: dict[str, list[float]] = {}  # key -> [hour began (monotonic), XP earned in it]; only viewers who played
 
 
+def _this_hour(key: str, amount: int) -> int:
+    """How much of `amount` this viewer may still earn from the games this hour (EARN_MOST_S), counted as earned."""
+    now = time.monotonic()
+    hour = _EARNED.get(key)
+    if hour is None or now - hour[0] >= EARN_MOST_S[0]:
+        if len(_EARNED) >= MOST_VIEWERS:
+            _EARNED.clear()
+        hour = _EARNED[key] = [now, 0]
+    amount = max(0, min(int(amount), EARN_MOST_S[1] - int(hour[1])))
+    hour[1] += amount
+    return amount
+
+
+def earn_team(key: str, foe_level: int, say: Callable[[str], None] | None = None) -> int:
+    """A won team battle (call it for the winner only: the losing team gains nothing). The lead gets what a won fight
+    gives, 15 plus half the other team's average level, and each teammate TEAM_SHARE of that, all inside the hour's
+    EARN_MOST_S. Returns the lead's XP. Never raises."""
+    try:
+        team = PARTNERS.team(key)
+        if not team:
+            return 0
+        full = round(EARN["win"][0] + EARN["win"][1] * max(0, min(MAX_LEVEL, int(foe_level))))
+        shares = [full] + [round(full * TEAM_SHARE)] * (len(team) - 1)
+        shares = [_this_hour(key, share) for share in shares]
+    except Exception:  # noqa: BLE001
+        log.info("partners: team XP not given", exc_info=True)
+        return 0
+    for (num, glimmer, _level), share in zip(team, shares):
+        if share:
+            feed(key, share, say, whose=(num, glimmer))
+    return shares[0]
+
+
 def earn(key: str, why: str, level: int = 0, say: Callable[[str], None] | None = None) -> int:
     """XP for the partner from a game: why "win" (won a fight; level = the foe's), "help" (used a move on a wild
     critter in Critter Catch; level = the wild one's) or "fish" (caught a fish). Says a grow or a new move through
     `say` like chat XP does. Returns the XP given (0: no partner, not a known why, or this hour's EARN_MOST_S used up).
     Quick and never raises: a dict change, the file written later."""
     try:
+        share, mine = EARN_SHARE.get(why), PARTNERS.partner(key)
+        if share is not None and mine is not None:
+            takes = max(1, xp_for(mine[2] + 1) - xp_for(mine[2])) if mine[2] < MAX_LEVEL else 0
+            times = max(EARN_SHARE_SPAN[0], min(EARN_SHARE_SPAN[1], max(1, int(level)) / max(1, mine[2])))
+            amount = max(1, round(takes * share * times)) if takes else 0
+            if amount:
+                feed(key, amount, say)
+            return amount
         got = EARN.get(why)
-        if got is None or PARTNERS.partner(key) is None:
+        if got is None or mine is None:
             return 0
-        now = time.monotonic()
-        hour = _EARNED.get(key)
-        if hour is None or now - hour[0] >= EARN_MOST_S[0]:
-            if len(_EARNED) >= MOST_VIEWERS:
-                _EARNED.clear()
-            hour = _EARNED[key] = [now, 0]
-        amount = min(round(got[0] + got[1] * max(0, min(MAX_LEVEL, int(level)))), EARN_MOST_S[1] - int(hour[1]))
+        amount = _this_hour(key, round(got[0] + got[1] * max(0, min(MAX_LEVEL, int(level)))))
         if amount <= 0:
             return 0
-        hour[1] += amount
     except Exception:  # noqa: BLE001
         log.info("partners: game XP not given", exc_info=True)
         return 0

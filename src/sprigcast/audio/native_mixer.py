@@ -92,6 +92,11 @@ def judged_by_speed(capture_key: tuple | None) -> bool:
     return not capture_key[1]  # (device, loopback): False for a recording device
 
 
+def _plugin_effects(source) -> bool:
+    """A store plugin's own sound (a game's effects): it comes in bursts, like a web page's."""
+    return type(source).__module__.startswith("sprigcast.store.")
+
+
 class SlowDevice:
     """Watches one captured device's delivery: feed(now, frames, rate) the counts as they come; it answers "reopen"
     once the device has delivered under SLOW_SHARE of its rate for SLOW_FOR_S, "started" the first time it's seen
@@ -1350,7 +1355,7 @@ class NativeMixer:
             peak, rms, level, underruns = self._engine.levels(sound.id)
             name = getattr(source, "name", None) or getattr(source, "id", "?")
             short[name], loud[name] = underruns, peak
-            if getattr(source, "label", "") == "Browser":
+            if getattr(source, "label", "") == "Browser" or _plugin_effects(source):
                 bursts.add(name)
             sid = getattr(source, "id", None)
             if sid is None:
@@ -1406,11 +1411,13 @@ class NativeMixer:
         # A web page's sound comes in bursts (an alert, a stinger): it runs dry when each one ends, and when the
         # page is shown or hidden. Five pages "ran dry (gaps you hear)" at every Be Right Back switch and the
         # streamer heard nothing (2026-11-28), so those are said apart, as information, without that claim.
+        # A plugin's sound effects (a game's splash or chime, Pond Cast on the 24/7 Mac, 0.7 build 4) are bursts too:
+        # silent most of the time, they "ran dry" whenever the whole app was held up for a moment.
         pages = [(n, c) for n, c in worst if n in bursts]
         worst = [(n, c) for n, c in worst if n not in bursts]
         if pages:
-            log.info("web page sound stopped and started in the last %.0f s: %s (normal when a page's sound ends, "
-                     "or the page is shown or hidden; a gap only if it was heard mid-sound)", self.SHORT_EVERY_S,
+            log.info("web page and plugin sound stopped and started in the last %.0f s: %s (normal when a sound "
+                     "ends, or the page is shown or hidden; a gap only if it was heard mid-sound)", self.SHORT_EVERY_S,
                      ", ".join(f"{name} {count} times" for name, count in pages))
         if not worst:
             return None

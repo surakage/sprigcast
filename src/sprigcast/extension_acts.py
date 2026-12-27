@@ -29,16 +29,18 @@ import logging
 import time
 from typing import Any
 
+from sprigcast import phone_viewers
+
 log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
            "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch", "wheel": "wheel_puzzle",
-           "answer": "canopy_quiz"}
+           "answer": "canopy_quiz", "bait": "pond_cast"}
 NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
           "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
           "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
-          "canopy_quiz": "Canopy Quiz isn't on right now."}
+          "canopy_quiz": "Canopy Quiz isn't on right now.", "pond_cast": "Pond Cast isn't on right now."}
 
 
 def _loaded(kind: str):
@@ -58,7 +60,7 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
 
     from sprigcast import chat_bot, viewer_requests
 
-    key, name = f"twitch:{act.get('user', '')}", str(act.get("name") or "")[:40]
+    key, name = phone_viewers.key_of(act.get("user")), str(act.get("name") or "")[:40]
     had, since = chat_bot.points_of(key), time.time()
     text = _one(act, found)
     part = (had - chat_bot.points_of(key)) * back // 100
@@ -77,6 +79,13 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
     part, item, bits = str(act.get("part", "")), str(act.get("id", ""))[:20], int(act.get("bits") or 0)
     if part not in extension_perks.BOOST_PARTS or not item.replace("_", "").isalnum():
         return ""
+    if bits <= 0 and act.get("points") is True:
+        # (user 2026-12-26: "cast uses points and cast on the extension uses points") one the game sells for the
+        # streamer's points: the game checks and charges as its chat command does, and nothing is kept in a Pouch
+        if part not in found:
+            return "That game isn't on right now."
+        play = getattr(_loaded(part), "extension_points", None)
+        return str(play(key, name, item))[:160] if callable(play) else "That one is for Bits."
     saved = extension_perks.boost_item(part, item)
     if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
         return "That one is for Bits."
@@ -96,8 +105,9 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
 
 
 def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
-    uid = str(act.get("user", ""))
-    key, name, kind = f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
+    key, name, kind = phone_viewers.key_of(act.get("user")), str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
+    if act.get("from") == "phone" and kind not in phone_viewers.KINDS:
+        return phone_viewers.NOT_YET
     if kind == "request":
         from sprigcast import viewer_requests
 
@@ -119,6 +129,19 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         text = str(partners.swap(key, str(act.get("out", "")), str(act.get("in", ""))))[:60]
         extension_link.LINK.partners_soon()  # their card shows the new four on the next round
         return text
+    if kind == "team":  # their team of up to three for team battles, the lead first: free (partners checks it)
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import extension_link, partners
+
+        team = act.get("team")
+        if not (isinstance(team, list) and 1 <= len(team) <= 3 and all(
+                isinstance(t, list) and len(t) == 2 and isinstance(t[0], int) and not isinstance(t[0], bool)
+                and isinstance(t[1], bool) for t in team)):
+            return "Pick one to three of your critters."
+        text = str(partners.set_team(key, [(int(num), glimmer is True) for num, glimmer in team]))[:60]
+        extension_link.LINK.partners_soon()  # their card shows the new team (and lead) on the next round
+        return text
     part = PART_OF.get(kind)
     if part is None:
         return ""
@@ -126,13 +149,33 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
     if module is None:
         item = str(act.get("style", "")) if kind == "drawing" else str(act.get("id", ""))
-        return _kept(key, name, kind, item, bits) if bits > 0 else NOT_ON[part]
+        return _kept(key, name, kind, item, bits, buy=bool(act.get("buy"))) if bits > 0 else NOT_ON[part]
     if kind == "punish":
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
+    if kind == "bait":  # Pond Cast's bait shop: points only (Pond Cast checks the bait, the count and the Leaves)
+        buy = getattr(module, "extension_buy", None)
+        if not callable(buy):
+            return "Bait can't be bought from here yet."
+        return str(buy({**module.PondCastSource.defaults, **found[part]}, key, name, str(act.get("id", "")),
+                       _count(act.get("n"))))[:160]
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
             return module.extension_help(settings, key, name)
+        if act.get("use"):  # an item from their bag, used on their partner (Critter Catch's own rules)
+            use = getattr(module, "extension_use", None)
+            return use(settings, key, name, str(act["use"])) if callable(use) else "Items can't be used from here yet."
+        if act.get("buy"):  # the Basket shop: points for some of a kind, or a Bits pack (always lands in their bag)
+            if bits > 0:
+                return _pack(module, key, name, bits) or module.extension_throw(settings, key, name, bits=bits)
+            return module.extension_buy(settings, key, name, str(act["buy"]), _count(act.get("n")))
+        if act.get("jar"):  # one from their bag, by kind
+            return module.extension_throw(settings, key, name, jar=str(act["jar"]))
+        if act.get("from") == "phone" and settings.get("extension_button", True):
+            from sprigcast import acorn_extras
+
+            if not acorn_extras.pouch(key).get(module.SAVED_ITEM):  # (a Basket saved from Bits is thrown as ever)
+                return phone_viewers.PICK_A_BASKET
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
@@ -159,7 +202,21 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     return module.from_viewer(key, name, str(act.get("round", "")))
 
 
-def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") -> str:
+def _count(n: Any) -> int:
+    return n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 25 else 1
+
+
+def _pack(module: Any, key: str, name: str, bits: int) -> str:
+    """A Basket shop Bits pack into the viewer's bag. What the Bits buy comes from Critter Catch's own list by the
+    amount Twitch's receipt names, never from what the page asked for; "" when no pack costs that."""
+    pack = next((p for p in getattr(module, "SHOP_PACKS", ()) if p[0] == bits), None)
+    if pack is None:
+        return ""
+    have = module.bag_add(key, pack[1], pack[2], name)
+    return f"Thanks for the {bits} Bits! {pack[2]} {module.JARS[pack[1]][0]} added. You have {have}."
+
+
+def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "", buy: bool = False) -> str:
     """A Bits purchase for a plugin that isn't on: never lost, it waits in the viewer's Pouch (acorn_extras)."""
     from sprigcast import acorn_extras
 
@@ -171,6 +228,8 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") 
         acorn_extras.pouch_add(key, extension_perks.boost_item(part, item[:20]), 1, name)
         return f"Thanks for the {bits} Bits! It's saved for you: use it when the game is on."
     if kind == "catch":
+        if buy and (module := _loaded("critter_catch")) is not None and (told := _pack(module, key, name, bits)):
+            return told  # a shop pack bought while the game is off: in their bag all the same
         acorn_extras.pouch_add(key, "basket", 1, name)
         return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
     if kind == "drawing":  # a Big Card or Spotlight: a turn for their next drawing
@@ -185,30 +244,48 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") 
     return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."
 
 
+def forget(act: dict) -> None:
+    """Delete My Data, asked in the phone app (the helper checked who they are): this SprigCast's copy goes too."""
+    from sprigcast import forget_viewer
+
+    if act.get("from") == "phone" and (key := phone_viewers.key_of(act.get("user"))):
+        forget_viewer.forget(key)
+
+
 def kept_all(acts: list[dict]) -> dict[str, str]:
     """Paid acts that came while SprigCast isn't live for viewers: each waits in its viewer's Pouch."""
     told = {}
     for act in acts:
         uid = str(act.get("user", ""))
-        if uid.isdigit():
-            told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
+        if (key := phone_viewers.key_of(uid)) and int(act.get("bits") or 0) > 0:
+            told[uid] = _kept(key, str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
                               str(act.get("style") if act.get("kind") == "drawing" else act.get("id", "")),
-                              int(act.get("bits") or 0), str(act.get("part", "")))
+                              int(act.get("bits") or 0), str(act.get("part", "")), buy=bool(act.get("buy")))
     return told
 
 
 def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
-    """Every act waiting, oldest first: {Twitch id: what to tell that viewer} (their last answer)."""
+    """Every act waiting, oldest first: {the viewer as the helper named them: what to tell that viewer} (their last answer)."""
     told: dict[str, str] = {}
     for act in acts:
         uid = str(act.get("user", ""))
-        if not uid.isdigit():
+        if not phone_viewers.key_of(uid):
+            continue
+        if act.get("kind") == "forget":
+            told.pop(uid, None)
+            forget(act)
             continue
         try:
-            text = one(act, found)
+            text = one(phone_viewers.cleaned(act), found)
         except Exception:  # noqa: BLE001 (one bad act never stops the rest)
             log.info("twitch extension: a viewer's %s couldn't be played", act.get("kind"), exc_info=True)
             text = "Something went wrong. Try again."
         if text:
             told[uid] = text[:200]
+        # One line an act (Maple 2026-12-26: a viewer's throws left no trace, so nobody could say what happened to
+        # them): what kind, with Bits or not, and the answer without the viewer's name.
+        name = str(act.get("name") or "")
+        said = text.replace(name, "(viewer)") if len(name) >= 3 else text
+        log.info("twitch extension: a viewer's %s%s: %s", str(act.get("kind", ""))[:12],
+                 " (Bits)" if int(act.get("bits") or 0) > 0 else "", said[:90] or "(no answer)")
     return told

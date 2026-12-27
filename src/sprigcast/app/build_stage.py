@@ -59,13 +59,12 @@ SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 # (0.8, Petal pc-08 at 1280) under MID_UNDER both side panes give the picture room: the lists MID_LEFT wide, the
-# inspector NARROW_RIGHT; the row over the picture puts the path on a line of its own under HEAD_WRAP
-MID_UNDER, MID_LEFT, HEAD_WRAP = 1600, 232, 980
+# inspector NARROW_RIGHT
+MID_UNDER, MID_LEFT = 1600, 232
 FLAT_GAP = 1  # (0.8) the line between panes
 WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
 NARROW_PAD = 8  # its sides in a narrow window
 LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
-PATH_SHARE = 0.42  # Bloom › Sprig › Leaf's most of the row over the picture
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -258,11 +257,12 @@ class BuildStage(QWidget):
             model = tree.model()
             for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, tree.expanded, tree.collapsed):
                 signal.connect(lambda *_: self._hug_soon.start())
-        # Right of it: the picture with the picked thing beside it, and Sound low under both.
-        work = QVBoxLayout()
+        # Right of it: the picture with Sound low under it, and the picked thing beside both, down to the window's
+        # foot (user 2026-12-26 "bring the inspector down and shorten back the sound area ... not lopsided")
+        work = QHBoxLayout()
         work.setContentsMargins(0, 0, 0, 0)
         work.setSpacing(FLAT_GAP)
-        upper = QHBoxLayout()
+        upper = QVBoxLayout()  # the picture over Sound
         upper.setContentsMargins(0, 0, 0, 0)
         upper.setSpacing(FLAT_GAP)
         self.well = QWidget()  # the work area: the well colour, the bar over the picture on it
@@ -275,14 +275,11 @@ class BuildStage(QWidget):
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
-        from sprigcast.app.build_path import PathBar
-
-        # One row over the picture: Bloom › Sprig › Leaf, the shape tabs, then the zoom and canvas tools.
+        # One row over the picture: the shape tabs, then the zoom and canvas tools. (user 12-26: no Bloom › Sprig ›
+        # Leaf path any more, "it takes up space and no real usage for it")
         head = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(16)
-        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
-        head.addWidget(self.path_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         # The tools never make the window wider: they take what the path leaves and fit themselves to it (the main
         # window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
         self.tools_bar = ToolsBar()
@@ -333,9 +330,9 @@ class BuildStage(QWidget):
         self.sound_slot.setSpacing(12)
         self.right_stack.addWidget(self.right_panel)
         self.right_stack.addWidget(self.sound_page)
-        upper.addWidget(self.right_stack)
         work.addLayout(upper, 1)
-        self.below_card = work  # Sound's pane goes under the picture and the inspector
+        work.addWidget(self.right_stack)
+        self.below_card = upper  # Sound's pane goes under the picture, beside the inspector
         self.sound_beside = False
         body.addLayout(work, 1)
 
@@ -404,7 +401,6 @@ class BuildStage(QWidget):
         self.middle.setSpacing(SHORT_GAP if short else 10)
         self.card_row.setSpacing(SHORT_GAP if short else 12)
         self.tools_bar.set_short(short)
-        self.path_bar.set_short(short)
         self._gaps()
 
     def set_aspect(self, tall_over_wide: float) -> None:
@@ -436,7 +432,7 @@ class BuildStage(QWidget):
     def _sound(self) -> QWidget | None:
         for i in range(self.below_card.count()):
             widget = self.below_card.itemAt(i).widget()
-            if widget is not None:
+            if widget is not None and widget is not self.well:
                 return widget
         return None
 
@@ -459,15 +455,6 @@ class BuildStage(QWidget):
             sound.setMinimumHeight(least)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self.well and event.type() == QEvent.Type.Resize:
-            # the path gets at most this share of the row; the tools fit themselves to the rest
-            wrap = event.size().width() < HEAD_WRAP
-            want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
-            if self.head.direction() != want:
-                self.head.setDirection(want)
-                self.head.setSpacing(8 if wrap else 16)
-            inner = event.size().width() - self.middle.contentsMargins().left() - self.middle.contentsMargins().right()
-            self.path_bar.setMaximumWidth(max(120, inner if wrap else round(event.size().width() * PATH_SHARE)))
         if watched is self.card and event.type() == QEvent.Type.Resize:
             if event.size().width() != event.oldSize().width():
                 self._cap_card()
@@ -569,7 +556,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
-    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"), "critter_battles": ("gamepad", "rose"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),

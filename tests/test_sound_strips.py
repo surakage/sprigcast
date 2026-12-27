@@ -496,14 +496,14 @@ def test_rows_and_faders_by_right_click_and_the_sounds_out_of_view(tmp_path, mon
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.sound_strips import LOOK_KEY, STRIP_WIDE, SoundStrips
+    from sprigcast.app.sound_strips import LOOK_KEY, SLIM_LEAST, SLIM_MOST, SoundStrips
 
     app = QApplication.instance() or QApplication([])
     QSettings().clear()
     strips = SoundStrips(lambda *_: None, lambda *_: None)
     sounds = [SimpleNamespace(id=f"s{i}", name=f"Sound {i}", volume_db=0.0, muted=i == 0, group="Game", filters=[])
               for i in range(9)]
-    strips.resize(600, 260)
+    strips.resize(500, 260)  # (Slimmest) nine thin columns need about 660 px: some scroll out of view
     strips.show()
 
     def settle():
@@ -515,7 +515,8 @@ def test_rows_and_faders_by_right_click_and_the_sounds_out_of_view(tmp_path, mon
     strips._pick("all")
     settle()
     assert strips.look == "faders" and strips.rest.text().startswith("+")
-    assert len({s.width() for s in strips.strips.values()}) == 1 and strips.strips["s1"].width() <= STRIP_WIDE
+    assert len({s.width() for s in strips.strips.values()}) == 1
+    assert SLIM_LEAST <= strips.strips["s1"].width() <= SLIM_MOST  # (Slimmest) shared evenly, scrolling below the least
     menu = strips._look_menu()
     assert [a.text() for a in menu.actions() if a.isCheckable()] == ["Rows", "Faders", "Show Quiet Sounds"]
     strips.set_look("rows")

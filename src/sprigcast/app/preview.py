@@ -143,6 +143,17 @@ class _Pinch(QObject):
 OVERFLOW_KEY = "preview/show_overflow"  # Settings → Preview: "Show what's outside the canvas" (bool, off by default)
 
 
+KEEP_SIZE_KEY = "editing/keep_original_size"  # Settings › Building: new cameras and captures keep their own size
+
+
+def keep_original_size_setting() -> bool:
+    """(user 2026-12-25) Off: a new camera, capture or screen comes in as big as fits the canvas. On: at the size it's
+    read (still shrunk to fit a smaller canvas, never blown up)."""
+    from PySide6.QtCore import QSettings
+
+    return str(QSettings().value(KEEP_SIZE_KEY, False)).lower() in ("true", "1")
+
+
 def show_overflow_setting() -> bool:
     from PySide6.QtCore import QSettings
 

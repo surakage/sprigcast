@@ -76,21 +76,25 @@ class _BigIcons(QProxyStyle):
 
 
 _LINE_ICONS: dict[tuple, QIcon] = {}
-_LINE_KEYS: set[int] = set()  # line icons a menu row may trade for its job's tile
+_LINE_KEYS: set[int] = set()  # the line icons made here
+ROW_ICON = 18  # (user 12-26 "yes i like it") a menu row's line icon: one ink, thin outline, no coloured tile
 
 
-def line_icon(name: str, size: int = 17) -> QIcon:
+def line_icon(name: str, size: int = 17, ink: str | None = None) -> QIcon:
     """A pack line icon for a menu row: muted, and in the picked row's ink while it is picked. Drawn once per name,
     size, theme colours and screen scales, then kept: painted afresh (16 pictures each) on every open, the Sound
     strip menus froze the window 1.4 and 2.6 s on a 4 GB AMD E2 PC (user's report, build 13, 2026-12-13)."""
     ratios = icons._screen_ratios()
-    key = (name, size, theme.MUTED, theme.SELECT_TEXT, ratios)
+    normal = ink or theme.TEXT  # (user 12-26: plain line icons in the text's own ink, as the sheet they sent)
+    key = (name, size, normal, theme.SELECT_TEXT, ratios)
     made = _LINE_ICONS.get(key)
     if made is not None:
         return made
     made = QIcon()
-    drawn = f"pack:{name}" if name in icon_pack.KIND else name
-    for colour, modes in ((theme.MUTED, (QIcon.Mode.Normal, QIcon.Mode.Disabled)),
+    # (user 12-26, Petal) plain outlines of one weight: no tinted or solid body
+    drawn = (f"outline:{name}" if name in icon_pack.KIND
+             else f"outline:{icon_pack.APP_NAMES[name]}" if name in icon_pack.APP_NAMES else name)
+    for colour, modes in ((normal, (QIcon.Mode.Normal,)), (theme.MUTED, (QIcon.Mode.Disabled,)),
                           (theme.SELECT_TEXT, (QIcon.Mode.Active, QIcon.Mode.Selected))):
         for ratio in ratios:  # only the scales of the screens attached (and 100%), as icons.icon draws
             picture = icons.pixmap(drawn, colour, size, ratio)  # one picture for both modes of that ink
@@ -242,6 +246,9 @@ class V1Menu(QMenu):
         """Before it opens: Qt's own shortcut words give way to the key caps, and the menu is wide enough for
         each row's words, its caps and its ›."""
         theme.own_font(self)
+        first = getattr(self, "before_ready", None)
+        if first is not None:  # (user 12-26: Tools rows without tiles) a menu's own tiles, drawn even if aboutToShow
+            first()            # never reached them; before the job-tile fallback below, so no 16 px stand-ins
         bold = QFont(self.font())
         bold.setWeight(QFont.Weight.Bold)
         metrics = QFontMetrics(bold)
@@ -251,11 +258,10 @@ class V1Menu(QMenu):
         for action in self.actions():
             if action.isSeparator() or not action.isVisible():
                 continue
-            plain_icon = action.icon().isNull() or action.icon().cacheKey() in _LINE_KEYS
-            if tiles and plain_icon and not action.property(GROUP):
+            if tiles and action.icon().isNull() and not action.property(GROUP):
                 found = ("trash", "red") if action.property(DANGER) else job_tile(action.text())
-                if found is not None:  # drawn once and kept (icons.tile_icon caches each one)
-                    action.setIcon(icons.press_tile_icon(found[0], found[1], 16))
+                if found is not None:  # (user 12-26) its job's line icon, drawn once and kept
+                    action.setIcon(row_icon(found[0], danger=bool(action.property(DANGER))))
             caps = caps_of(action)
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
@@ -569,10 +575,27 @@ def click_list(parent: QWidget | None) -> V1Menu:
     return top_list(parent, V1ClickMenu)
 
 
+LIST_ICON = 20  # (user 12-26 "all 4") a line icon in a window's side list, Settings home, pickers, check rows
+
+
+def line_mark(label, name: str, size: int = LIST_ICON, ink: str | None = None) -> None:
+    """Put the pack's `name` as a plain line icon on `label`, centred in whatever box the label keeps (it took a
+    coloured tile before: one small picture instead of a shaded tile per size, user 12-26)."""
+    label.setPixmap(line_icon(name, size, ink).pixmap(QSize(size, size)))
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+
+def row_icon(name: str, danger: bool = False) -> QIcon:
+    """(user 12-26 "can we use something simple like this ... same style", then "yes i like it") a menu row's icon:
+    the pack's line drawing in one ink (red on a Remove row), in place of the coloured job tiles. Lighter too: one
+    thin stroke per picture, no fill, rim or shading."""
+    return line_icon(name, ROW_ICON, theme.BAD if danger else None)
+
+
 def danger(action: QAction) -> QAction:
     """Draw this row in red (Remove), with the trash on a red tile (user 2026-12-23 menus with job tiles)."""
     action.setProperty(DANGER, True)
-    action.setIcon(icons.press_tile_icon("trash", "red", 16))
+    action.setIcon(row_icon("trash", danger=True))
     return action
 
 

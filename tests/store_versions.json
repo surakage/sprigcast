@@ -1,7 +1,7 @@
 {
  "acorn_toss": [
-  89,
-  "2682ffede20da72f1016c2936f039c8f30700cea9d8a485c8ae22f70ee84ae88"
+  93,
+  "b3fe9823ea3ca3bd836d4592e767dd7de86609cd3fc39ad9afeb6758c992319f"
  ],
  "ad_break": [
   72,
@@ -28,8 +28,8 @@
   "a96cbdcf63059bec8ee1a75e9d2b55f27038f827dff574158279f1f0683c068b"
  ],
  "chat_walkers": [
-  83,
-  "74649787d2456884f4a418f17ba15d92e53d8179381da2bf2955461d25821c90"
+  88,
+  "e2fa7244f7d471b2c11b21bcbeec118e0fb5653e30e02a0ffa8f6830cf449212"
  ],
  "clip_player": [
   74,
@@ -43,13 +43,17 @@
   71,
   "1041ca44a65bfa803d3d5d62fca534587e8c17bd5b7494ac120bbcf9c5c09803"
  ],
+ "critter_battles": [
+  2,
+  "1cd7297e187ad8154c19871f8ec5014ed17a30c53d298c8dcfb306334ecb10b8"
+ ],
  "critter_bingo": [
   74,
   "1ba1c5b787b51715cb6ad852b23c48c9ad72c13b0542e32d90a6a721994207ae"
  ],
  "critter_catch": [
-  91,
-  "1c22edd28489446e0fb7feddd09286d44889771be72d9b05651b94735190a427"
+  100,
+  "74d3c11ab7fbf1b41ce2f34930ed4a0ce4c99b18fd01ba30b467ebf9c4559a34"
  ],
  "critter_faces": [
   71,
@@ -88,8 +92,8 @@
   "68a523854aae1eb0808a2de65898c98b13f76257f5e20dab7eccbab71c5adc5b"
  ],
  "goal_tracker": [
-  72,
-  "e46ab0fcb0fad17896f1b7e17eddd25b33e56c539fd18c505171056d30f5be70"
+  74,
+  "5bcc1e37f76c4e6f71556476c884e5454afe837da50c5e7abe36e2cca9ed9ee8"
  ],
  "gradient": [
   70,
@@ -144,8 +148,8 @@
   "c49bf909ad8d23ffb27bf58698c8c91bb5e1f5109c194b77bc8262369d2a7b47"
  ],
  "picture_peek": [
-  71,
-  "1b98b38fbf14db93e5096fc507a7ab6afe86deb541c4499ebaca5e6acb048c53"
+  72,
+  "7b87f3bb41e89954ecfbd5762d534b2b6e2c00812dc53e6294a5f97111c1f08e"
  ],
  "pinned": [
   70,
@@ -164,8 +168,8 @@
   "18a0dabb200c603f4a33a55e1c40a439eafc437bb6f18c55ba1429b1fdf069cf"
  ],
  "pond_cast": [
-  104,
-  "97c297793b74654ee512a5c615678b46e909d1a27c0e8d4311ac2b0bea95f87d"
+  107,
+  "bdbcff0ff13d1ed679f9bb0329234019eaebbb21e8d2e59b6f13eb3ebbc10216"
  ],
  "prism": [
   70,
@@ -208,8 +212,8 @@
   "2f159dfb531d2b5817ee602c701e2079902d8706a77a376c0a03cebc81b821d3"
  ],
  "tier_vote": [
-  76,
-  "6087a525ecb625cea02a2089917f3760491bf1dbea6ec23a7c85a968913556b6"
+  77,
+  "cb5c0eb66a5fea23acd964be23fd36595f987d8a7004a4408877e776d18fd0bc"
  ],
  "tilt": [
   70,
@@ -224,8 +228,8 @@
   "16c56178c8f0f735e4cd84391a2ae7b1cbeecaa9b1d84d8612a325a45c5eacf3"
  ],
  "word_bloom": [
-  79,
-  "75988b016093fad59d9645fec17a63272c985f39bd56065087a77b7313106de0"
+  80,
+  "4a0180eb8594b7f3775acbaa0b7e5f312da6027836695a505c5cf4eb05817a3c"
  ],
  "word_count": [
   71,

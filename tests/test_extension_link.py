@@ -30,6 +30,10 @@ def test_only_twitch_journals():
     keepers = {"twitch:123": {"name": "Ann", "v": "6", "g": "0"}, "youtube:UCx": {"name": "Bo", "v": "2"},
                "twitch:notanid": {"name": "C"}}
     assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0", "title": ""}}
+    # the level each was caught at rides along, two hex digits a caught critter in number order
+    keepers["twitch:123"]["lv"] = {"2": 31, "1": 5, "9": 77}
+    assert ext.twitch_journals(keepers)["123"]["lv"] == "051f"
+    assert ext.caught_levels({"v": "6", "lv": {"1": 0}}) == "" and ext.caught_levels({"v": "zz", "lv": {"1": 3}}) == ""
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
@@ -84,10 +88,14 @@ def test_extension_starter_pick_and_switch_with_starter_critters_on(monkeypatch,
     monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
     monkeypatch.setattr(cw, "JOURNALS", cw.Journals(tmp_path / "cc.json"))
     source = cw.ChatWalkersSource("w", {})
+    ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 83}]  # an old Journal's walker isn't a starter
+    source._extension_picks(0.0)
+    assert partners.PARTNERS.partner("twitch:42") is None
     ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 83, "starter": True},  # not a starter: refused
                          {"user": "42", "name": "Ann", "num": 4, "starter": True}]
     source._extension_picks(0.0)
     assert partners.PARTNERS.partner("twitch:42") == (4, False, partners.START_LEVEL)
+    assert partners.PARTNERS.viewers["twitch:42"]["via"] == "extension"
     ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 1, "starter": True}]  # only once
     source._extension_picks(0.0)
     assert partners.PARTNERS.partner("twitch:42")[0] == 4 and ext.LINK.picks == []
@@ -657,6 +665,25 @@ def test_swapping_a_partners_move_from_the_extension_is_checked_by_sprigcast(mon
     assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
 
 
+def test_a_team_set_from_the_extension_is_checked_by_sprigcast(monkeypatch):
+    """(user 2026-12-26, team battles) Up to three [number, glimmer], the lead first; partners.set_team decides."""
+    from sprigcast import extension_acts, partners
+
+    seen = []
+    monkeypatch.setattr(partners, "set_team", lambda key, team: seen.append((key, team)) or "Your team is ready. Moplet leads!")
+    ext.LINK._partners_at = 123.0
+    act = {"user": "7", "name": "fern", "kind": "team", "team": [[1, False], [48, True]]}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Your team is ready. Moplet leads!"}
+    assert seen == [("twitch:7", [(1, False), (48, True)])]
+    assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
+    for bad in ([], [[1, False]] * 4, [[1, "yes"]], [["1", False]], "moplet", [[True, False]]):
+        assert extension_acts.handle([{**act, "team": bad}], {"chat_walkers": {}}) == {"7": "Pick one to three of your critters."}
+    assert len(seen) == 1
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+    phone = {**act, "user": "youtube:UC" + "a" * 22, "from": "phone"}  # the SprigCast app may set a team too
+    assert "isn't in the SprigCast app" not in extension_acts.handle([phone], {"chat_walkers": {}})[phone["user"]]
+
+
 def test_partner_cards_never_overfill_one_call(monkeypatch):
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})
@@ -747,3 +774,20 @@ def test_the_stream_s_own_parts_come_off_when_it_ends(monkeypatch, tmp_path):
         clock[0] += 5
         ext.look(api)
     assert tries.count("/v1/snapshot") == 1
+
+
+def test_an_empty_pairing_is_read_again_and_a_refused_key_is_not(monkeypatch):
+    """(Mac 24/7, 2026-12-26: no pairing was read after a restart and the extension heard nothing all stream)"""
+    from sprigcast.app import settings_dialog
+
+    reads = []
+    monkeypatch.setattr(settings_dialog, "read_secret", lambda name: reads.append(name) or ("" if len(reads) < 2 else "42.key"))
+    clock = [1000.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    assert link.auth() == "" and link.auth() == "" and len(reads) == 1  # not read on every look
+    clock[0] += ext.AUTH_RECHECK_S
+    assert link.auth() == "42.key" and link.status == "connected"
+    link._auth, link._auth_refused = "", True  # the helper answered 4401
+    clock[0] += 10 * ext.AUTH_RECHECK_S
+    assert link.auth() == "" and len(reads) == 2
