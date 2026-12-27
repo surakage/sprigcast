@@ -103,7 +103,8 @@ class Filter(BaseModel):
 TALL_TWINS: dict[str, tuple[int, int]] = {"acorn_toss": (1080, 1920)}
 # plugins the engine once laid over every bloom by itself (Acorn Toss's Show on Every Bloom and Shows In), now a sprig
 # the streamer places: see SceneCollection.place_by_hand, run once on every garden as it opens
-LAID_OVER: frozenset[str] = frozenset({"acorn_toss"})
+# kind -> its picture's size, kept here so the move needs no plugin loaded (a start in Safe Mode loads none: Alder)
+LAID_OVER: dict[str, tuple[int, int]] = {"acorn_toss": (1920, 1080)}
 # plugins that were a leaf and became a tool (kept in Tools > Plugins, with no leaf): see SceneCollection.retire_leaves,
 # run on every garden as it opens. Critter Faces (user 2026-12-27: "do not add it as a sprig, if installed it goes into
 # tools, plugin"): its filter is drawn on the camera itself now (core/worn.py)
@@ -1759,6 +1760,79 @@ class SceneCollection(BaseModel):
         scene.items.insert(at, SceneItem(source=placement.id))
         return part, placement
 
+    def group(self, scene: Scene, indices: list[int], name: str) -> tuple[Scene, SourceConfig]:
+        """(user 2026-12-27 "add a group system") Put some of a bloom's (or a group's) things in a group, placed where
+        they were, so nothing moves on screen: a group is a sprig that holds several things (make_part)."""
+        return self.make_part(scene, indices, name)
+
+    def ungroup(self, scene: Scene, index: int) -> list[SceneItem]:
+        """(user 2026-12-27) Take a group apart where it's placed: its things go straight into this bloom (and the
+        blooms linked to it, each from the group's layout for its canvas), where the group was, looking the same.
+        A group other blooms still use stays for them; one nobody uses any more goes (its things stay, now here).
+        Refused (ValueError, worded for the streamer) when the group is placed in a way its things can't take on
+        one by one: turned, mirrored, cropped by hand, in a box, with its own filters or effects, or with Live
+        states. Returns the things now in `scene`, in order."""
+        item = scene.items[index] if 0 <= index < len(scene.items) else None
+        placement = next((c for c in self.sources if item is not None and c.id == item.source), None)
+        if placement is None or placement.kind != PART_KIND:
+            raise ValueError("That isn't a group.")
+        part = self.main_part(self.scene(placement.settings.get("scene", "")))
+        mine = {c.id: c for c in self.sources if c.kind == PART_KIND and (inner := next(
+            (s for s in self.scenes if s.id == c.settings.get("scene")), None)) is not None
+                and self.main_part(inner) is part}
+        targets: list[tuple[Scene, int]] = [(scene, index)]
+        for show in self.linked_with(scene.id)[1:] if scene.kind == "show" else []:
+            at = next((i for i, it in enumerate(show.items) if it.source == placement.id), None)
+            if at is None:  # a twin's own placement of the same group (Add to Blooms gives each canvas one)
+                at = next((i for i, it in enumerate(show.items) if it.source in mine), None)
+            if at is not None:
+                targets.append((show, at))
+        for show, at in targets:
+            it = show.items[at]
+            config = mine[it.source]
+            if config.filters or any(config.canvas_filters.values()):
+                raise ValueError("The group has its own filters: remove them first.")
+            hug = tuple(config.settings.get(HUG) or ())
+            if it.rotation % 360:
+                raise ValueError("The group is turned: turn it straight first.")
+            if it.flip_x or it.flip_y:
+                raise ValueError("The group is mirrored: undo the flip first.")
+            if it.bounded:
+                raise ValueError("The group sits in a box (Bounds): turn Bounds off first.")
+            if any(it.crop) and tuple(it.crop) != hug:
+                raise ValueError("The group is cropped: uncrop it first.")
+            if it.effects or it.show_transition or it.hide_transition:
+                raise ValueError("The group has its own effects or transitions: remove them first.")
+            if it.scale != it.sy and any(c.rotation % 360 for c in self.shape_for(part, show.canvas).items):
+                raise ValueError("The group is stretched and holds a turned thing: unstretch it first.")
+        if part.states:
+            raise ValueError("The group has Live states: remove them first.")
+        out: list[SceneItem] = []
+        for show, at in sorted(targets, key=lambda t: -t[1]):
+            it = show.items[at]
+            config = mine[it.source]
+            hidden = set(config.settings.get("hide") or ())  # things this placement hides (Build's tweaks)
+            left, top = it.crop[0], it.crop[1]
+            sx, sy = it.scale, it.sy
+            things = []
+            for child in self.shape_for(part, show.canvas).items:
+                c = child.model_copy(deep=True)
+                c.x, c.y = it.x + (child.x - left) * sx, it.y + (child.y - top) * sy
+                c.scale, c.scale_y = child.scale * sx, (None if child.scale_y is None and sx == sy else child.sy * sy)
+                if c.bounded:
+                    c.bounds_size = (child.bounds_size[0] * sx, child.bounds_size[1] * sy)
+                c.visible = child.visible and it.visible and child.source not in hidden
+                c.locked = child.locked or it.locked
+                things.append(c)
+            show.items[at:at + 1] = things
+            if show is scene:
+                out = things
+        used = {i.source for sc in self.scenes for i in sc.items}
+        self.sources = [c for c in self.sources if c.id not in mine or c.id in used]
+        if not self.part_uses(part.id) and self.overlay != part.id:
+            self.remove_sprig(part)
+        return out
+
     def bloom_sprig(self, show: Scene) -> Scene | None:
         """The sprig a bloom shows (blooms hold sprigs only): the one named after it, else its top one."""
         sources = {c.id: c for c in self.sources}
@@ -1882,13 +1956,13 @@ class SceneCollection(BaseModel):
         _BY_ID.pop(id(self), None)
         return sorted((s.name for s in gone), key=str.casefold)
 
-    def place_by_hand(self, kinds: frozenset[str] | set[str] | None = None) -> list[str]:
+    def place_by_hand(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """(user 2026-12-27: "Sprig only ... the user would manually add it to the scenes they want") Once per garden.
         Acorn Toss was laid over every bloom by the engine alone (its Show on Every Bloom, or the blooms ticked under
         Shows In), in no bloom's own list. Now it is a sprig like any other, so in a garden from before, its sprig is
         really put, on top, on each bloom it was being shown on (a bloom that leaves the Overlay out stayed clean of
         it and still does), and those two settings go. The stream looks as it did; the streamer takes the sprig off
-        the blooms where they don't want it, and moves or resizes it. kinds: the plugin kinds (LAID_OVER).
+        the blooms where they don't want it, and moves or resizes it. kinds: plugin kind -> its size (LAID_OVER).
         Returns the blooms' names it was put on."""
         if self.sprigs_by_hand >= 1:
             return []
@@ -1903,18 +1977,27 @@ class SceneCollection(BaseModel):
             picks = config.settings.get("only_blooms")
             only = {self.bloom_key(str(p)) for p in picks} if isinstance(picks, (list, tuple)) else set()
             config.settings = {k: v for k, v in config.settings.items() if k not in ("every_bloom", "only_blooms")}
-            part = next((p for p in self.scenes if p.kind == "part" and any(i.source == config.id for i in p.items)),
-                        None)
-            if part is None or (not every and not only):
+            if not every and not only:
                 continue
-            home = self.main_part(part)
+            kind_of = {c.id: c.kind for c in self.sources}
+            holders = [p for p in self.scenes if p.kind == "part" and any(i.source == config.id for i in p.items)]
+            homes = {self.main_part(p).id for p in holders}
+            # its own sprig: one that holds nothing but this plugin (and its vertical twin). Inside a bigger sprig
+            # (a whole show), only the plugin was laid over the other blooms, never that sprig (Alder), so it gets
+            # a sprig of its own, made when the first bloom needs it
+            home = next((self.main_part(p) for p in holders
+                         if all(kind_of.get(i.source) == config.kind for shape in self.shapes(self.main_part(p))
+                                for i in shape.items)), None)
             for scene in self.scenes:
                 if scene.kind != "show" or not scene.overlay or scene.canvas not in canvases:
                     continue
                 if not every and self.bloom_key(scene.id) not in only:
                     continue
-                if self.contains(scene, home.id):
-                    continue
+                if any(i.source == config.id for i in scene.items) or any(self.contains(scene, h) for h in homes):
+                    continue  # it shows there already
+                if home is None:
+                    home = self.own_sprig(scene, config.id, tuple(kinds[config.kind]), config.name,
+                                          canvases=[c.id for c in self.canvases])
                 placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
                                          settings={"scene": home.id})
                 self.sources.append(placement)

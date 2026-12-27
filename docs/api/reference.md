@@ -25,6 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **freeze**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
+  - **group**: [`group.make`](#groupmake), [`group.ungroup`](#groupungroup)
   - **hang**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **hide**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
@@ -1260,6 +1261,39 @@ Every garden (a whole set of blooms) A-Z, and the one in use. *(looks only)*
 
 ```json
 {"id": "1", "do": "gardens.list"}
+```
+
+### group
+
+#### `group.make`
+
+Put some things of a bloom (or of a sprig) in a new group, placed where they were, so nothing moves on screen (Build's Group). A group is a sprig; group.* and sprig.* act on it alike. Answers the group's name and id.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `items` | yes | array | the things' names or ids, two or more |
+| `name` | yes | string | the group's name |
+| `bloom` | no | string | bloom they're in (name or id) |
+| `sprig` | no | string | sprig they're in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | horizontal or vertical (default: the first canvas they're on) |
+
+```json
+{"id": "1", "do": "group.make", "items": [], "name": "Name"}
+```
+
+#### `group.ungroup`
+
+Take a group apart where it's placed: its things go straight into the bloom (or sprig) and its twins, where the group was, looking the same (Build's Ungroup). Other blooms that use the group keep it; a group nothing uses any more goes. Refused while the group is turned, mirrored, cropped, in a box, or has its own filters, effects, transitions or Live states.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `group` | yes | string | name or id |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | horizontal or vertical (default: the first canvas it's on) |
+
+```json
+{"id": "1", "do": "group.ungroup", "group": "Name"}
 ```
 
 ### hang
@@ -5300,6 +5334,12 @@ Lucky Leaf Wheel: start a new game (a paused one carries on).
 Newer names for older actions (both work):
 
 - `filter.share` is `filters.share`
+- `group.addToBlooms` is `sprig.addToBlooms`
+- `group.copyForBloom` is `sprig.copyForBloom`
+- `group.remove` is `sprig.remove`
+- `group.rename` is `sprig.rename`
+- `group.state` is `sprig.state`
+- `groups.list` is `sprigs.list`
 - `record.togglePause` is `record.toggle_pause`
 
 Fields that name exactly one thing by its id, never by a name:
@@ -5313,6 +5353,7 @@ Fields that name exactly one thing by its id, never by a name:
 - `filterId` in place of `filter`
 - `placeId` in place of `place`
 - `rewardId` in place of `reward`
+- `groupId` in place of `group`
 
 ## Events
 
