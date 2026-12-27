@@ -122,8 +122,8 @@ def test_the_draw_page_gets_its_prices_and_the_card_fits_the_longest_name(doodle
     d, _vr, _wallet, _said, _pouch = doodles
     assert d.extension_view({"corner_cost": 0, "card_bits": "100", "spotlight_bits": "0"}) == \
         {"corner": 0, "card": 100, "spotlight": 0, "wait": 60}
-    assert d.price({"card_bits": 999}, "card") == 999  # (user 12-27) any price typed in, as its draw-999 product
-    assert d.price({"card_bits": 20000}, "card") == 0 and d.price({"card_on": False}, "card") == 0
+    assert d.price({"card_bits": "999"}, "card") == 0  # (user 12-27 card) only the set list, each a draw product
+    assert d.price({"card_bits": "1500"}, "card") == 1500 and d.price({"card_on": False}, "card") == 0
     long = "W" * 25
     for style in d.STYLES:
         card = d.make(d.sample_drawing(), long, style, 500 if style != "corner" else 0)
@@ -150,7 +150,7 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
 
 def test_its_settings_follow_the_shared_pop_up():
     """User 2026-12-27 (the shared plugin pop-up, Petal's rules; "prices should be editable to add your own", "having
-    off makes no sense", no sliders): Quick Start holds each way to show as a switch and a typed price (Doodle Patch
+    off makes no sense", no sliders): Quick Start holds each way to show as a switch and its price (points typed, Bits from the set list) (Doodle Patch
     has no chat places or command), then On Stream (two panels, Drawings and Sounds); no slider, no "Off" in a box;
     every setting has one place."""
     from PySide6.QtWidgets import QApplication, QSlider
@@ -166,9 +166,9 @@ def test_its_settings_follow_the_shared_pop_up():
     assert steps["Quick Start"] == ["corner_on", "corner_cost", "card_on", "card_bits", "spotlight_on", "spotlight_bits"]
     assert sorted(k for keys in steps.values() for k in keys) == sorted(cls.defaults)
     assert not getattr(cls, "hints", None) and not any("(" in words for words in cls.labels.values())
-    dialog = SettingsDialog("Doodle Patch", dict(cls.defaults), {**cls.defaults, "card_bits": 333}, None, cls=cls)
+    dialog = SettingsDialog("Doodle Patch", dict(cls.defaults), {**cls.defaults, "card_bits": "1500"}, None, cls=cls)
     assert not dialog.findChildren(QSlider)
-    box = dialog.fields["card_bits"]
-    assert box.text() == "333" and box.minimum() == 1 and box.maximum() == 10_000
-    assert dialog.values()["card_bits"] == 333
+    pick = dialog.fields["card_bits"]
+    assert pick.count() == 16 and pick.currentText() == "1,500 Bits"
+    assert dialog.values()["card_bits"] == "1500"
     dialog.close()
