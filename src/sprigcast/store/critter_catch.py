@@ -108,7 +108,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 101, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 102, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -117,7 +117,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 101, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
+                 "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -155,7 +156,6 @@ GLIMMER_TIMES = {"star": 3.0}  # times the chance on a Glimmer (any other Basket
 COMFORT = {"jar": 15, "honey": 30, "moon": 999, "frost": 22, "ember": 22, "star": 22}  # the highest level a Basket holds with no trouble
 LEVEL_OFF, LEVEL_FLOOR = 0.03, 0.25  # each level above it, and the least that's left of the chance
 ON_CATCH: list[Any] = []  # fn(key, name, critter, glimmer, level) on every catch (Fennel's partners); a failing one is skipped
-OLD_TITLES = {"Throw a Jar", "Throw a Honey Jar", "Throw a Moon Jar"}  # the Jar days' default names
 REWARD_TITLE = "Throw a {jar}"
 RESULT_S = 4.0  # a throw's result stays on the card this long
 END_S = 6.0  # the card after a visit ends
@@ -1087,7 +1087,7 @@ def _kick_chat() -> bool:
 
 def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
     command = _word(settings)
-    title = _title(settings, "jar")
+    title = _title(settings, "jar", "kick" if place == "kick" else "twitch")
     if place == "kick":
         rewards = settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values())
         if kick_typed(settings):
@@ -1104,11 +1104,21 @@ def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
     return f"Type {command} to throw a Basket."
 
 
-def _title(settings: dict[str, Any], jar: str) -> str:
-    """A Basket reward's name: the setting, unless it's still a Jar-days default name."""
-    first = REWARD_TITLE.format(jar=JARS[jar][0])
-    title = str(settings.get(f"{jar}_title") or "").strip()
-    return first if not title or title in OLD_TITLES else title
+def _title(settings: dict[str, Any], jar: str, place: str = "twitch") -> str:
+    """A Basket reward's name as viewers see it: the name of the reward the streamer picked. (user 2026-12-27 "dont
+    allow plugins to set the reward cost for channel redemption .. only allow it to select the correct reward") The
+    name and the cost are set where the reward is made, in Tools > Rewards; the old name and cost settings stay
+    saved and aren't used."""
+    del settings
+    reward = (KICK_REWARDS if place == "kick" else REWARDS).get(jar)
+    picked = getattr(reward, "id", "")
+    if picked:
+        from sprigcast import rewards
+
+        found = next((r for r in rewards.LAST.get(place, []) if r.id == picked), None)
+        if found is not None and found.title:
+            return str(found.title)
+    return REWARD_TITLE.format(jar=JARS[jar][0])
 
 
 # (user 2026-12-26 "the spawn should be based on traffic in chat ignored bots n your sign in accounts" .. "Less traffic
@@ -1703,7 +1713,8 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     out["bits"] = bits if bits in EXTENSION_BITS else 50
     out["jar"] = BASKETS.get(jar, BASKETS["jar"])[0]
     if settings.get("jar_rewards", True) and REWARDS:
-        out["rewards"] = [[r.title, r.live_cost or r.cost] for r in REWARDS.values() if getattr(r, "id", "")][:3]
+        out["rewards"] = [[_title(settings, jar), r.live_cost or r.cost] for jar, r in REWARDS.items()
+                          if getattr(r, "id", "")][:3]
     return out
 
 
@@ -2114,24 +2125,20 @@ def look_now(api) -> None:
     if settings.get("jar_rewards", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
-            title = _title(settings, jar)
             reward = REWARDS.get(jar)
             if reward is None:  # made once: each one made joins SprigCast's list of its own rewards for good
                 reward = REWARDS[jar] = community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}")
             reward.manages_on = True  # shown only while a critter is out (Show In leaves it to Critter Catch)
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
-                          picked=settings.get(f"{jar}_reward_id"))
+            reward.ensure(picked=settings.get(f"{jar}_reward_id"))  # pick only: never a name or a cost
     kick_reward = getattr(community, "KickReward", None)  # (Root PR 1367) Kick channel rewards
     if kick_reward is not None and settings.get("kick_jars", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
-            title = _title(settings, jar)
             reward = KICK_REWARDS.get(jar)
             if reward is None:
                 reward = KICK_REWARDS[jar] = kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}")
             reward.manages_on = True
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
-                          picked=settings.get(f"kick_{jar}_reward_id"))
+            reward.ensure(picked=settings.get(f"kick_{jar}_reward_id"))
     tick(settings, time.monotonic())
     _tell_apps(api)
 
