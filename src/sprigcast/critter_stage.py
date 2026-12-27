@@ -128,6 +128,7 @@ class Film:
         from PySide6.QtGui import QImage
 
         from sprigcast import critter_models, critter_rig
+        from sprigcast.core.frames import picture_array
 
         table = None
         if self.glimmer:
@@ -141,7 +142,7 @@ class Film:
             for frame in film.decode(video=0):
                 if len(self.pictures) >= self.most:
                     break
-                whole = frame.to_ndarray(format="bgr24")
+                whole = picture_array(frame, format="bgr24")
                 alpha = whole[:, wide:, 1]
                 seen = alpha > 6  # (less is the film's own faint noise)
                 rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))

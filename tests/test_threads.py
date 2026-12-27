@@ -123,6 +123,24 @@ def test_picture_conversion_starts_no_threads():
     assert peak[0] <= before  # FFmpeg's own default started a pool as big as the CPU for each one
 
 
+def test_a_critter_film_leaves_no_threads_behind():
+    """FFmpeg's converter, left to choose, kept a pool as big as the CPU for as long as the reading thread lived."""
+    import psutil
+
+    from sprigcast import critter_models
+
+    process = psutil.Process()
+    file = sorted(critter_models.FOLDER.glob("*.webm"))[0]
+    known = critter_models.info(file.stem)
+    before = process.num_threads()
+    assert critter_models.frames(file.stem, known["actions"][0][0]) is not None
+    for _ in range(100):  # the decoder's own threads end with it
+        if process.num_threads() <= before:
+            break
+        time.sleep(0.02)
+    assert process.num_threads() <= before
+
+
 def test_trimming_memory_keeps_the_pages_used_last():
     """At rest the working set is trimmed down to TRIM_KEEP_MB (oldest pages first), never emptied: an emptied
     one made opening a minimized SprigCast take seconds while every page came back."""
