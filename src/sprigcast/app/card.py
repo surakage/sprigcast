@@ -1294,18 +1294,19 @@ def bold_plus(ink: str, size: int, width: float):
 
 
 def plus_button(tip: str, width: int = 26, height: int = 24) -> QPushButton:
-    """(user 12-27, Petal) every green add: a small raised light-green button with the bold dark plus, no ring, in
-    both looks (Save's green)."""
+    """(user 12-27 "this add looks clunky", and "plus is too bulky" in Build) a list's add: a quiet green plus and
+    the word Add, no block or ring; a soft fill only on hover, in both looks."""
     from PySide6.QtCore import QSize
     from PySide6.QtGui import QIcon
 
-    button = QPushButton()
+    button = QPushButton(tt("Add"))
     button.setObjectName("plusButton")
-    button.setFixedSize(width, height)
-    button.setIcon(QIcon(bold_plus("#0c2b1a", 15, 3.0)))
-    button.setIconSize(QSize(15, 15))
-    button.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 0px;"
-                         f" min-width: 0px; max-height: {height}px; max-width: {width}px; }}")
+    button.setIcon(QIcon(bold_plus(theme.ACCENT, 13, 2.6)))
+    button.setIconSize(QSize(13, 13))
+    button.setStyleSheet(f"#plusButton {{ background: transparent; border: none; border-radius: 8px; color: {theme.ACCENT};"
+                         " font-weight: 800; padding: 4px 10px 4px 6px; min-height: 0px; }"
+                         f"#plusButton:hover {{ background: {theme.RAISED}; }}")
+    button.setFixedHeight(28)
     button.setToolTip(tt(tip))
     button.setAccessibleName(tt(tip))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
