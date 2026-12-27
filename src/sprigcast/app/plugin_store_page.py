@@ -14,7 +14,7 @@ from pathlib import Path
 
 import datetime
 
-from PySide6.QtCore import QObject, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
                                QWidget)
 
@@ -78,7 +78,7 @@ def featured(plugins: list, versions: dict | None, today: datetime.date | None =
 
 def picture(plugin, height: int, big: int) -> QLabel:
     """A card's picture: the plugin's own tile, big, on a wash of its colour (drawn once, no files read)."""
-    from sprigcast.app import icon_pack, icons
+    from sprigcast.app import icon_pack
 
     name, kind = tile_of(plugin)
     light, mid, dark = icon_pack.TILE.get(kind, icon_pack.TILE["green"])
@@ -93,18 +93,20 @@ def picture(plugin, height: int, big: int) -> QLabel:
     label.setStyleSheet(
         f"#storePicture {{ border-radius: 14px; border: 1px solid {rgba(mid, 0.6)};"
         f" background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {rgba(light, 0.30)}, stop:1 {rgba(dark, 0.45)}); }}")
-    label.setPixmap(icons.tile_icon(name, kind, big).pixmap(QSize(big, big)))
+    from sprigcast.app.menu_look import line_mark
+
+    line_mark(label, name, round(big * 0.75))  # (user 12-27 "the simple ones") a plain line icon on the wash
     return label
 
 
 def small_tile(plugin, size: int) -> QLabel:
-    """The plugin's own tile, as the rail and Add a Leaf show it."""
-    from sprigcast.app import icons
+    """The plugin's plain line icon (user 12-27 "the simple ones"), in a box `size` px square."""
+    from sprigcast.app.menu_look import line_mark
 
-    name, kind = tile_of(plugin)
+    name, _kind = tile_of(plugin)
     label = QLabel()
     label.setFixedSize(size, size)
-    label.setPixmap(icons.tile_icon(name, kind, size).pixmap(QSize(size, size)))
+    line_mark(label, name, max(16, round(size * 0.62)))
     label.setStyleSheet("background: transparent;")
     return label
 
@@ -658,10 +660,7 @@ class PluginStorePage(QWidget):
         self.count = QLabel()
         self.count.setObjectName("storeSection")
         head.addWidget(self.count)
-        head.addStretch(1)
-        quiet = _hint(tr("Nothing here runs until you add it."))
-        quiet.setWordWrap(False)
-        head.addWidget(quiet)
+        head.addStretch(1)  # (user 12-27: no "Nothing here runs until you add it": the Add button says it)
         sbox.addWidget(shelf_bar)
         self.grid = QGridLayout()
         self.grid.setHorizontalSpacing(0)

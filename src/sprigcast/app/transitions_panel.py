@@ -1777,6 +1777,11 @@ class PopUp(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        from sprigcast.app import size_limits
+
+        if self.layout() is not None:  # never narrower than its page needs (Garden Check's four checks: 720 px)
+            self.setMinimumWidth(max(self.minimumWidth(), self.layout().minimumSize().width()))
+        size_limits.on_show(self)  # (user 12-27) a smallest and largest size to drag its corner to
         self.grip.setVisible(self.minimumSize() != self.maximumSize())  # a pop-up of one fixed size has none
         self._place_grip()
         from sprigcast.app.card import fit_window

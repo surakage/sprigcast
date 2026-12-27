@@ -74,6 +74,7 @@ SUB_KEY = "chat_window/sub/"  # + page: which of its two parts was open last
 
 
 class ChatWindow(RailWindow):
+    LEAST = (1010, 560)  # (user 12-27 size limits) its widest page (Messages, 864 px; French 882) stays whole
     TITLE = "Chat"
     ICON = ("chat", START)
     PAGES = PAGES

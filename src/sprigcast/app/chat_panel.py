@@ -2216,7 +2216,7 @@ class ChatPanel(QWidget):
         elif kind == "link":
             self._show_link(value)
         else:
-            self._where(tr("No chat yet"))
+            self._where("")  # (user 12-27) no "No chat yet": the empty page below says it
             self.where.setToolTip("")
             self.pages.setCurrentWidget(self.empty)
         if kind != "chat":
