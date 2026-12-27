@@ -1603,11 +1603,11 @@ class CanopyQuizSource(Source):
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and the command. Then a step for each thing it's about; the long Game step is three tinted panels
     # (step_bars). The chat lines fall into More by themselves (plugin_steps.plan).
-    step_tabs = {"Quick Start": "Start", "Way to Play": "Mode", "The Game": "Game", "Leaves": "Leaves",
-                 "Sounds": "Sounds", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
-             ("Way to Play", ("mode", "contestants", "join_s", "buzz_s", "contest_answer_s", "play_along",
-                              "team_score", "team_leaves")),
+    # (Petal) Way to Play rides on Quick Start: one pick, and its Contestants or Teams rows show under it
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
+                 "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "contestants", "join_s", "buzz_s",
+                              "contest_answer_s", "play_along", "team_score", "team_leaves", "command")),
              ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
                            "speed_bonus", "reveal_s", "auto_pick", "pick_s",
                            "golden_acorns", "wager_s", "final_bloom", "final_wager_s", "final_answer_s", "tiebreaker",
@@ -1617,7 +1617,10 @@ class CanopyQuizSource(Source):
              ("Leaderboard", ("month_board",)),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
-    step_bars = {"rounds": "Clues", "golden_acorns": "Specials", "mod_rulings": "Hosting"}  # The Game's panels
+    # The Game's panels, and Sounds' second panel with each sound's own volume, folded shut (Petal)
+    step_bars = {"rounds": "Clues", "golden_acorns": "Specials", "mod_rulings": "Hosting",
+                 f"sound_{cqs.NAMES[0]}": "Each Sound"}
+    step_folds = {"Each Sound"}
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True

@@ -745,7 +745,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                     if getattr(frame, "title_words", None) is not None:
                         frame.title_words.setText(tt(bars[key]))
                 else:
-                    inner = _next_panel(dialog, column, frame, bars[key])
+                    inner = _next_panel(dialog, column, frame, bars[key],
+                                        bars[key] in (getattr(cls, "step_folds", None) or ()))
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
@@ -1268,9 +1269,11 @@ def _fit_step_lines(dialog) -> None:
         line.setMinimumHeight(tall)
 
 
-def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str) -> QVBoxLayout:
+def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, folded: bool = False) -> QVBoxLayout:
     """(Petal 12-27) `step_bars = {first key: "Panel Name"}`: a long step goes on as another panel under its own, its
-    tinted bar edge to edge like every panel's, 12 px between. Returns the new panel's rows layout."""
+    tinted bar edge to edge like every panel's, 12 px between. Returns the new panel's rows layout.
+    `step_folds = {"Panel Name"}`: that panel starts folded shut, a chevron on its bar opens it (Petal: a run of
+    rows few people change, such as each sound's own volume)."""
     held = QWidget()
     held.setStyleSheet("background: transparent;")
     wrap = QVBoxLayout(held)
@@ -1288,6 +1291,29 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str) -> QVBo
     inner.setContentsMargins(0, 0, 0, 0)
     inner.setSpacing(settings_parts.ROW_GAP)
     box.addWidget(rows)
+    if folded:
+        from sprigcast.app import icons
+
+        fold = QPushButton()
+        fold.setObjectName("panelFold")
+        fold.setCheckable(True)
+        fold.setAutoDefault(False)
+        fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        fold.setFixedSize(28, 28)
+        fold.setStyleSheet("#panelFold { background: transparent; border: none; border-radius: 14px; }"
+                           f"#panelFold:hover {{ background: {theme.RAISED}; }}")
+
+        def opened(on: bool, rows=rows, fold=fold, title=title) -> None:
+            rows.setVisible(on)
+            fold.setIcon(icons.icon("chevron-up" if on else "chevron-down", theme.LABEL, 14))
+            tip = tr("Fold {name}" if on else "Open {name}").replace("{name}", tt(title))
+            fold.setToolTip(tip)
+            fold.setAccessibleName(tip)
+
+        fold.toggled.connect(opened)
+        opened(False)
+        _head.addWidget(fold)
+        held.fold = fold
     panels = dialog.__dict__.setdefault("step_panels", {}).setdefault(frame, [])
     after = panels[-1] if panels else frame
     above = after.panel if panels else frame  # the panel over this one

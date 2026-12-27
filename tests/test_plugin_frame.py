@@ -118,3 +118,24 @@ def test_step_bars_make_a_long_step_into_panels(app):
     panels = d.step_panels[frame]
     assert len(panels) == 1 and panels[0].panel.title_words.text() == "Extras"
     assert panels[0].isAncestorOf(d.rows["c"]) and not frame.isAncestorOf(d.rows["c"])
+
+
+def test_a_step_panel_can_start_folded_shut():
+    """(Petal 12-27) step_folds: a panel from step_bars starts folded, its bar's chevron opens and folds it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import canopy_quiz as plugin
+
+    app = QApplication.instance() or QApplication([])
+    cls = plugin.CanopyQuizSource
+    d = SettingsDialog("Canopy Quiz", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    held = [h for panels in d.step_panels.values() for h in panels if hasattr(h, "fold")]
+    assert len(held) == 1 and held[0].panel.title_words.text() == "Each Sound"
+    rows = held[0].panel.layout().itemAt(held[0].panel.layout().count() - 1).widget()
+    assert rows.isHidden()
+    held[0].fold.click()
+    app.processEvents()
+    assert not rows.isHidden()
+    d.close()

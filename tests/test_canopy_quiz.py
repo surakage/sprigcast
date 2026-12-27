@@ -893,20 +893,23 @@ def test_the_extension_answer_act_reaches_the_quiz():
 
 def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
     """User 2026-12-27 (Petal's drawing for the shared pop-up): Quick Start holds only where chat plays and the
-    command; then Way to Play, The Game (three panels), Leaves, Sounds and Leaderboard; the chat lines fall to More.
+    command, with Way to Play on it (Petal); then The Game (three panels), Leaves, Sounds (each sound's volume
+    folded shut) and Leaderboard; the chat lines fall to More.
     Every setting has one place, none is lost, and no row has a grey line."""
     from sprigcast.app import plugin_steps
 
     cls = plugin.CanopyQuizSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "Way to Play", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look",
-                           "More"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look", "More"]
+    assert steps["Quick Start"][:4] == ["play_twitch", "play_youtube", "play_kick", "mode"]
+    assert steps["Quick Start"][-1] == "command"  # the mode's own rows show only for that mode, between them
     assert set(steps["More"]) == {"say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                                   "reveal_words", "over_words"}
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
-    assert not getattr(cls, "hints", None) and set(cls.step_bars) <= set(steps["The Game"])
+    assert not getattr(cls, "hints", None) and set(cls.step_bars) <= set(steps["The Game"]) | set(steps["Sounds"])
+    assert cls.step_folds == {"Each Sound"} and steps["Sounds"][2] == next(k for k, v in cls.step_bars.items()
+                                                                          if v == "Each Sound")
     monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
     plugin._month_board([{"key": "twitch:1", "name": "Fern", "score": 1200}, {"key": "kick:2", "name": "Moss",
                          "score": 300}, {"key": "youtube:3", "name": "Yew", "score": -50}])
