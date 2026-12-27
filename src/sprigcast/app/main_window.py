@@ -5702,6 +5702,14 @@ class MainWindow(QMainWindow):
         if sleepy:
             idle |= sleepy
             self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | sleepy
+        # (Dew, 0.7 build 5 PC: Acorn Toss's "A Viewer Throws" preview showed nothing in 30 stills) a leaf that is
+        # awake but couldn't play the preview itself shows the preview's picture for its few seconds too, not only
+        # an asleep one
+        trying = {sid for sid, (_moment, until) in self.__dict__.get("_previewing", {}).items()
+                  if time.monotonic() < until} & drawn
+        if trying - idle:
+            idle |= trying
+            self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | trying
         # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
         # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
         players = _idle_players(self.collection, idle) & drawn
