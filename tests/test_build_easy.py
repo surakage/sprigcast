@@ -319,3 +319,30 @@ def test_also_in_vertical_puts_the_leaf_in_the_linked_bloom_and_takes_it_out(tmp
         assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text().strip() == "Only Here"
     finally:
         w.close()
+
+
+def test_also_in_knows_a_sprig_placed_by_its_own_leaf_on_the_linked_bloom(tmp_path, monkeypatch):
+    """(Dew, 0.7 build 5) a new Plugin Sprig puts its own sprig leaf on the vertical bloom: the inspector says Also in
+    Vertical, and pressing it never adds a second copy of the sprig there."""
+    from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
+
+    col, w = _window(tmp_path, monkeypatch, "also-in-sprig")
+    try:
+        col.scenes.append(Scene(id="sp", name="Critter Faces", canvas="horizontal", kind="part"))
+        col.sources += [SourceConfig(id="ps-h", kind=PART_KIND, name="Critter Faces", settings={"scene": "sp"}),
+                        SourceConfig(id="ps-v", kind=PART_KIND, name="Critter Faces", settings={"scene": "sp"})]
+        col.scene("h1").items.insert(0, SceneItem(source="ps-h"))
+        col.scene("v1").items.append(SceneItem(source="ps-v"))
+        w._set_mode("build")
+        w.selected_scene_id = "h1"
+        w._refresh_sources()
+        w.source_list.setCurrentRow(w.source_list.count() - 1)  # the list runs top first: the bloom's first item last
+        item = w._item()
+        assert item.source == "ps-h"
+        w._refresh_properties()
+        assert w.prop_also.text().strip() == "Also in Vertical"
+        before = len(col.scene("v1").items)
+        w._set_also(True)
+        assert len(col.scene("v1").items) == before
+    finally:
+        w.close()
