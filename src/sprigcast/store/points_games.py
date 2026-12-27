@@ -38,7 +38,7 @@ PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 5, "adds
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
           "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
           "about": "Jackpots, big wins, duels and pots from the Chat Bot's points games, on stream for a moment.",
-          "new": "A shorter setup: Quick Start has only Card Seconds, and the Show switches are under More."}
+          "new": "A shorter setup: one Quick Start step with Show Card For and What Shows."}
 
 KIND = "points_games"
 H = cards.H
@@ -185,11 +185,12 @@ class PointsGamesSource(Source):
     defaults = {"show_wins": True, "show_duels": True, "show_pots": True, "show_partners": True, "card_seconds": 8,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2c14e", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
-    # (Petal's plugins11 layout, user "Looks good" 2026-12-27) one step: Quick Start holds only what gets it going;
-    # the Show switches, already on, sit under More
-    steps = (("Quick Start", ("card_seconds",)),)
+    # (Petal's plugins11 layout, user "Looks good" 2026-12-27; Petal's check 421) one step: Quick Start holds how long
+    # the card shows, then the four Show switches in their own What Shows panel, since they decide what the card does
+    steps = (("Quick Start", ("card_seconds", "show_wins", "show_duels", "show_pots", "show_partners")),)
+    step_bars = {"show_wins": "What Shows"}
     labels = {"show_wins": "Show Big Wins", "show_duels": "Show Duels", "show_pots": "Show Pots",
-              "show_partners": "Show Partner Critters", "card_seconds": "Card Seconds"}
+              "show_partners": "Show Partner Critters", "card_seconds": "Show Card For"}
     hints = {"show_wins": "Jackpots, Three Alike And Wins Of 500 Or More",
              "show_pots": "An Open Pot With A Timer, Then Its Winner",
              "show_partners": "A Viewer's Partner Critter Cheers Beside Their Win"}
