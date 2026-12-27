@@ -312,8 +312,8 @@ def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     ends = []
     for sign, tip, nudge in (("\u2212", "One Less", box.stepDown), ("+", "One More", box.stepUp)):
         button = QPushButton(sign)
-        button.setStyleSheet(theme.button_style(16, "4px 0px"))
-        button.setFixedWidth(40)
+        button.setStyleSheet(theme.button_style(14, "0px"))
+        button.setFixedSize(40, 30)
         button.setToolTip(tt(tip))
         button.setAccessibleName(tt(tip))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
