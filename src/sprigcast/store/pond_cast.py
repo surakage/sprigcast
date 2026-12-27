@@ -59,12 +59,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 109, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 110, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then Casting, The Pond, Fights, Tournaments and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "Its settings fit the new plugin pop-up, with a leaderboard, Back Up, Restore and Clear Data. Tournaments on a Timer is its own switch now, with Tournament Every under it."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -1185,7 +1185,7 @@ def _spot_clock(settings: dict[str, Any], now: float) -> None:
 def _tournament_clock(settings: dict[str, Any], now: float) -> None:
     if POND.tournament is not None and POND.tournament.left(now) <= 0 and POND.now is None:
         end_tournament(settings)
-    every = float(settings.get("auto_tournament_min", 0) or 0) * 60
+    every = float(settings.get("auto_tournament_min", 0) or 0) * 60 if settings.get("auto_tournaments") else 0.0
     if every <= 0:
         _STATE["tourney_at"] = None
         return
@@ -1227,7 +1227,17 @@ def tick(settings: dict[str, Any], now: float) -> None:
         _hooked(done, settings)
 
 
+def mend_saved(saved: dict[str, Any]) -> None:
+    """Settings saved before Tournaments on a Timer was a switch: a Tournament Every above 0 meant on."""
+    if "auto_tournaments" not in saved and int(saved.get("auto_tournament_min", 0) or 0) > 0:
+        saved["auto_tournaments"] = True
+
+
 def look_now(api) -> None:
+    for leaf in (api.col.sources if api is not None else ()):
+        if leaf.kind == KIND:
+            mend_saved(leaf.settings)
+            break
     settings = community.settings_of(api, KIND, PondCastSource.defaults)
     _SETTINGS.clear()
     if settings is None:
@@ -3681,7 +3691,7 @@ class PondCastSource(Source):
                 "help_leaves": 5, "help_share": 50, "show_book": True,
                 "tournament_min": 5, "tournament_score": "limit", "tournament_prizes": "300, 150, 75",
                 "tournament_big_fish": 100,
-                "tournament_wait_s": 20, "auto_tournament_min": 0,
+                "tournament_wait_s": 20, "auto_tournaments": False, "auto_tournament_min": 30,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
     choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
@@ -3698,7 +3708,7 @@ class PondCastSource(Source):
                            ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
               "page_bonus": (0, 10000, 50, " leaves"), "tournament_min": (1, 60, 1, " min"),
-              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, " leaves"), "auto_tournament_min": (0, 240, 5, " min"),
+              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, " leaves"), "auto_tournament_min": (5, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
               "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, " leaves"), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, " leaves"),
               "daily_bait": (0, 50, 1, " worms"), "monster_leaves": (0, 100000, 25, " leaves"),
@@ -3710,7 +3720,7 @@ class PondCastSource(Source):
               "page_bonus": "Page Bonus", "tournament_min": "Tournament Length",
               "tournament_score": "Tournament Kind", "tournament_prizes": "Tournament Prizes",
               "tournament_big_fish": "Big Fish Prize",
-              "tournament_wait_s": "Cast Wait in a Tournament", "auto_tournament_min": "Tournament Every",
+              "tournament_wait_s": "Cast Wait in a Tournament", "auto_tournaments": "Tournaments on a Timer", "auto_tournament_min": "Tournament Every",
               "say_catches": "Say Each Catch", "monthly_reset": "Reset Board Each Month",
               "say_winner": "Say the Month's Winner", "title": "Title", "season": "Season",
               "daytime": "Day and Night", "day_from": "Day Starts", "night_from": "Night Starts",
@@ -3728,6 +3738,7 @@ class PondCastSource(Source):
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
+                  "auto_tournament_min": ("auto_tournaments", (True,)),
                   "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
     # (Petal 2026-12-27, the less-text rule for the shared pop-up) no grey lines under the rows: a number's meaning
     # is its unit
@@ -3741,7 +3752,7 @@ class PondCastSource(Source):
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
-                              "auto_tournament_min")),
+                              "auto_tournaments", "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
@@ -3761,7 +3772,7 @@ class PondCastSource(Source):
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time",
                          "help_share", "help_leaves", "monster_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish",
-                              "tournament_wait_s", "auto_tournament_min")),
+                              "tournament_wait_s", "auto_tournaments", "auto_tournament_min")),
              ("Leaderboard", ("show_book", "monthly_reset", "say_winner")),
              ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color",
                               "text_color", "card_color", "font", "sound", "sound_level")))
@@ -3770,7 +3781,8 @@ class PondCastSource(Source):
                  "spot": "Spot", "season": "Sky", "frenzy_every_min": "Fish",
                  "fights": "Fights", "help_share": "Helpers",
                  "card_size": "Pick a Look", "sound": "Sounds"}
-    zero_words = {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}  # what 0 means, in the box
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") no words in a number box: Cast Delay shows
+    # 0 s, and Tournaments on a Timer is a switch with Tournament Every under it
     board_above = ("show_book",)  # (Petal) in the Leaderboard card, over the Reset card
     sleeps = True
     keeps_picture = True
