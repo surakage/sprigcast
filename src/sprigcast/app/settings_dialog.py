@@ -1207,6 +1207,12 @@ class SettingsDialog(CardDialog):
             f"QPushButton:hover {{ text-decoration: underline; background: {theme.CHROME}; }}"
             f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
         link.clicked.connect(self.open_ignore_list)
+        if getattr(self, "stepped", False):  # (Petal 12-27, simple line icons) a plain raised button, a line icon
+            from sprigcast.app.menu_look import line_icon
+
+            link.setIcon(line_icon("chat", 16, theme.TEXT_BRIGHT))
+            link.setIconSize(QSize(16, 16))
+            link.setStyleSheet(theme.button_style(14, "6px 14px"))
         self.ignore_link = link
         return link
 

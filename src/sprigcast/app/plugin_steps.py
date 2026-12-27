@@ -677,13 +677,22 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         box.addWidget(rows)
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
-        if linked and n == 1 and not more:
-            inner.addWidget(_linked_bar(tt("Linked To")))
+        if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
+            link_frame, link_box, _h = _step_card(None, "Linked To")
+            if getattr(dialog, "_flat", False):
+                from sprigcast.app.card import flatten_section
+
+                link_frame.setProperty("flatDone", True)
+                flatten_section(link_frame)
+            column.insertWidget(column.indexOf(frame), link_frame)
+            link_rows = QWidget()
+            link_inner = QVBoxLayout(link_rows)
+            link_inner.setContentsMargins(0, 0, 0, 0)
+            link_inner.setSpacing(settings_parts.ROW_GAP)
+            link_box.addWidget(link_rows)
             for key in linked:
-                inner.addWidget(_row(dialog, key, made[key], _label))
-            if members:
-                inner.addSpacing(10)
-                inner.addWidget(_linked_bar(tt("Settings")))
+                link_inner.addWidget(_row(dialog, key, made[key], _label))
+            dialog.linked_panel = (link_frame, frame)
 
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
@@ -761,6 +770,14 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         _snug_boxes(dialog, by_tab if tabbed else [[k for m in by_tab for k in m]])
     if tabbed:
         _step_tabs(dialog, column, tabbed, tab_names)
+    panel = getattr(dialog, "linked_panel", None)
+    if panel is not None and tabbed:  # on step 1's tab, over its panel
+        link_frame, first_frame = panel
+        holder_lay = first_frame.parentWidget().layout() if first_frame.parentWidget() is not None else None
+        if holder_lay is not None and holder_lay is not column:
+            column.removeWidget(link_frame)
+            holder_lay.insertWidget(holder_lay.indexOf(first_frame), link_frame)
+            link_frame.setVisible(True)
     column.addStretch(1)
 
     page.setFixedWidth(page_width)  # the pop-up's own scroll takes a page taller than the screen
@@ -1105,6 +1122,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget = holder
     elif hasattr(widget, "pick_value"):  # Shows In: its name says what's picked, the Pick Blooms button at the right
         pass
+    elif isinstance(widget, QLineEdit) and key not in (getattr(dialog._cls, "long_text", None) or ()):
+        widget.setFixedWidth(SHORT_TEXT_W)  # (Petal 12-27) a short words box beside its name, as the other rows
     elif isinstance(widget, (QLineEdit, QPlainTextEdit)) or key in (getattr(dialog._cls, "bloom_keys", None) or ()):
         widget = _Wide(widget)  # words and bloom pickers get the row's whole width, under the name (Petal)
     elif isinstance(widget, QComboBox):
@@ -1436,6 +1455,9 @@ def _snug_boxes(dialog, groups: list[list[str]]) -> None:
             for slider in box.parentWidget().findChildren(QSlider):
                 slider.setMinimumWidth(slider.sizeHint().width() + freed)
     dialog._slider_boxes = []  # settled here: the pop-up's own evening-out would widen them to one width again
+
+
+SHORT_TEXT_W = 260
 
 
 class _Wide(QWidget):
