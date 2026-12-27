@@ -201,3 +201,22 @@ def test_every_card_is_the_same_size(fc):
     short = fc.paint_fitted("Fern holds the Fan Crown", "Next challenge: 750 points", {})
     long = fc.paint_fitted("Averyveryverylongviewername holds the Fan Crown", "Next challenge: 10,000 points", {})
     assert (short.width(), short.height()) == (long.width(), long.height())
+
+
+def test_the_price_starts_at_the_picked_rewards_own_cost(fc, tmp_path):
+    """(user 2026-12-27 "it does not set the price itself just have the settings for how it should work") No starting
+    cost to set: the crown starts at the cost the streamer gave the reward, goes up after each steal, and goes back
+    to that cost when it's reset."""
+    s = {**fc.FanCrownSource.defaults, "price_mode": "add", "each_capture_adds": 100, "round_to": 1}
+    assert "base_cost" in fc.FanCrownSource.form_hides
+    crown = fc.Crown(tmp_path / "start.json")
+    crown.learn_start(800)  # read from Twitch
+    assert crown.price(s) == 800
+    crown.take(StreamEvent(kind="redeem", platform="twitch", user="Ash", user_id="1"), MAY, s)
+    assert crown.price(s) == 900
+    crown.learn_start(900)  # Twitch now shows the raised price: still starts from 800
+    crown.reset()
+    assert crown.price(s) == 800
+    again = fc.Crown(tmp_path / "start.json")
+    again.load()
+    assert again.start == 800
