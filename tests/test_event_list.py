@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from sprigcast.core.source import Source  # noqa: E402
 
 EVENTS = ({"name": "Follow", "on": "follow_on", "text": "follow_text", "sound": "follow_sound",
-           "keys": ("follow_volume",), "more": ("follow_layout",), "more_words": "Layout", "sample": "twitch:follow"},
+           "keys": ("follow_volume", "follow_media"), "volume": "follow_volume", "more": ("follow_layout",), "more_words": "Layout", "sample": "twitch:follow"},
           {"name": "Raid", "on": "raid_on", "text": "raid_text", "sound": "raid_sound", "keys": ("raid_volume",)})
 
 
@@ -25,7 +25,7 @@ def app():
 
 def _plugin():
     defaults = {"follow_on": True, "follow_text": "{name} followed!", "follow_sound": "chime", "follow_volume": 80,
-                "follow_layout": "card", "raid_on": False, "raid_text": "{name} is raiding!", "raid_sound": "",
+                "follow_layout": "card", "follow_media": "", "raid_on": False, "raid_text": "{name} is raiding!", "raid_sound": "",
                 "raid_volume": 100, "show_for": 6}
     sounds = (("", "None"), ("chime", "Chime"), ("drums", "Drums"))
     return type("EventTest", (Source,), {
@@ -81,6 +81,7 @@ def test_an_opened_event_goes_back_by_its_title(app):
     assert held.isHidden()
     bar.click()
     assert not held.isHidden()
+    assert bar.isHidden()  # "More" once: the panel's own bar, whose up chevron folds it again
     lists.back_link.click()
     assert lists.shown is None and not lists.list_page.isHidden()
     assert held.isHidden()  # More folds again
@@ -92,3 +93,21 @@ def test_every_event_key_is_saved(app):
     values = d.values()
     for key in _plugin().defaults:
         assert key in values
+
+
+def test_the_opened_event_has_play_a_file_button_and_more_in_its_own_panel(app):
+    from PySide6.QtWidgets import QPushButton
+
+    d = _dialog(_plugin())
+    lists = d.step_cards["Twitch"].event_list
+    lists.open(0)
+    plays = [b for b in lists.pages[0].findChildren(QPushButton) if b.objectName() == "eventPlay"]
+    assert len(plays) == 1 and not plays[0].isEnabled()  # "chime" is no file and the plugin names no sound_file
+    picks = [b for b in lists.pages[0].findChildren(QPushButton) if b.objectName() == "chooseFile"]
+    assert picks and picks[0].text() == "Choose a File"
+    d.fields["follow_media"].setText("/tmp/party.gif")
+    assert picks[0].text() == "party.gif"
+    assert d.values()["follow_media"] == "/tmp/party.gif"
+    _bar, held = lists.folds[0]
+    assert not lists.pages[0].isAncestorOf(held)  # More: a panel of its own, not more rows under the event's
+    assert getattr(d, "mid_scroll", None) is not None  # only the middle scrolls
