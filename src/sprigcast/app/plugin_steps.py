@@ -684,9 +684,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(settings_parts.ROW_GAP)
         box.addWidget(rows)
-        listed = getattr(cls, "row_list", None)
-        if listed and title == listed.get("step"):
-            inner.addWidget(_row_list(dialog, listed, made))
+        row_spec = getattr(cls, "row_list", None)
+        if row_spec and title == row_spec.get("step"):
+            inner.addWidget(_row_list(dialog, row_spec, made))
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
         if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
@@ -743,11 +743,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                                   f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 inner.addSpacing(12)
                 inner.addWidget(bar)
-        heads = _detail_heads(dialog, listed, made) if listed and title == listed.get("details") else {}
+        heads = _detail_heads(dialog, row_spec, made) if row_spec and title == row_spec.get("details") else {}
         if heads:
             rows.board = True  # each goal's rows stay together under its bar, never split into two columns
-        if listed and title == listed.get("step"):  # (drawn by _row_list above, one line each)
-            grouped |= {k for pair in listed["rows"] for k in pair}
+        if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
+            grouped |= {k for pair in row_spec["rows"] for k in pair}
         for key in members:
             if key in heads:
                 inner.addSpacing(10)
