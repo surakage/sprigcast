@@ -932,46 +932,50 @@ class _Key extends StatelessWidget {
         onLongPress: onLongPress,
         child: SizedBox.expand(
           child: Padding(
-            padding: const EdgeInsets.all(8),
-            // one fixed design box, scaled down to fit the key as a whole: every key in a grid scales the same, so
-            // icons stay one size and names come in two sizes only (Petal 2026-12-27): big for one short word,
-            // normal for the rest, up to three lines
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: SizedBox(
-                width: _keyW,
-                height: _keyH,
-                child: Column(
+            padding: EdgeInsets.all(small ? 5 : 8),
+            // sized from the key itself (Petal 2026-12-27): the icon is about 40% of the key's height, so it is one
+            // size across a grid; names come in two sizes (big for one short word, normal for the rest, up to three
+            // lines), and only a name with a word too long for the key steps down so no word ever breaks
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final room = min(box.maxHeight, box.maxWidth * 1.1);
+                final iconSize = (room * (small ? 0.44 : 0.4)).clamp(18.0, 48.0);
+                final normal = (iconSize * 0.36).clamp(10.0, 16.0);
+                final lineH = 1.12;
+                final underSize = normal * 0.85;
+                final left = box.maxHeight - iconSize - 4 - (under != null ? underSize * 1.2 : 0);
+                final lines = (left / (normal * lineH)).floor().clamp(1, 3);
+                var size = _bigName(context, k.title, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
+                final word = _longest(context, k.title, size);
+                if (word > box.maxWidth) size = max(7.0, size * box.maxWidth / word); // this name only
+                return Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    KitTile(icon, tile, size: 34),
-                    const SizedBox(height: 6),
+                    KitTile(icon!, tile, size: iconSize),
+                    const SizedBox(height: 4),
                     Text(
                       k.title,
                       textAlign: TextAlign.center,
-                      maxLines: 3,
+                      maxLines: lines,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: job.ink,
-                        fontSize: _bigName(context, k.title) ? 18 : 15,
-                        fontWeight: FontWeight.w800,
-                        height: 1.15,
-                      ),
+                      textScaler: TextScaler.noScaling, // already sized to the key
+                      style: TextStyle(color: job.ink, fontSize: size, fontWeight: FontWeight.w800, height: lineH),
                     ),
                     if (under != null)
                       Text(
                         under,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        textScaler: TextScaler.noScaling,
                         style: TextStyle(
                           color: job.ink.withValues(alpha: 0.75),
-                          fontSize: 13,
+                          fontSize: underSize,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -980,27 +984,9 @@ class _Key extends StatelessWidget {
   }
 }
 
-/// A key's design box (scaled down to the key): room for the icon, three lines of name and the state under it.
-const double _keyW = 116, _keyH = 34 + 6 + 3 * 15 * 1.15 + 17;
-
 /// A name of one word that fits the key at the big size ("Clip", "Capture") shows big.
-bool _bigName(BuildContext context, String name) => !name.trim().contains(' ') && _longest(context, name, 18) <= _keyW;
-
-/// How wide the longest word of a key's name is.
-double _longest(BuildContext context, String words, [double size = 16]) {
-  final p = TextPainter(
-    text: TextSpan(
-      text: words,
-      style: DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: size, fontWeight: FontWeight.w800)),
-    ),
-    textAlign: TextAlign.center,
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-  );
-  final wide = (p..layout()).minIntrinsicWidth;
-  p.dispose();
-  return wide + 1;
-}
+bool _bigName(BuildContext context, String name, double size, double width) =>
+    !name.trim().contains(' ') && _longest(context, name, size) <= width;
 
 class _EmptySlot extends StatelessWidget {
   const _EmptySlot({required this.onTap});
@@ -1161,7 +1147,10 @@ class _AddPanelState extends State<_AddPanel> {
                     for (final k in keys.where(fits))
                       if (deckJob(k.id)!.does.startsWith('$game.')) k,
                   ];
-                  return mine.isEmpty ? const <Widget>[] : [_subhead(t(gameNames[game]!)), _tiles(mine)];
+                  if (mine.isEmpty) return const <Widget>[];
+                  // one tile with the game's own name needs no heading over it (Points Games)
+                  if (mine.length == 1 && mine.single.title == t(gameNames[game]!)) return [_tiles(mine)];
+                  return [_subhead(t(gameNames[game]!)), _tiles(mine)];
                 }()
             else
               _tiles(keys.where(fits).toList()),
@@ -1210,8 +1199,8 @@ class _AddPanelState extends State<_AddPanel> {
     children: [
       for (final k in keys)
         SizedBox(
-          width: 76,
-          height: 76,
+          width: 86,
+          height: 86,
           child: _Key(model: widget.model, deckKey: k, small: true, onTap: () => widget.onPick(k), onLongPress: () {}),
         ),
     ],
@@ -1697,4 +1686,19 @@ class _Offer {
       actions: acts is List ? {for (final a in acts.whereType<Map>()) '${a['do']}'} : null,
     );
   }
+}
+
+/// How wide the longest word of a key's name is at [size].
+double _longest(BuildContext context, String words, double size) {
+  final p = TextPainter(
+    text: TextSpan(
+      text: words,
+      style: DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: size, fontWeight: FontWeight.w800)),
+    ),
+    textAlign: TextAlign.center,
+    textDirection: TextDirection.ltr,
+  );
+  final wide = (p..layout()).minIntrinsicWidth;
+  p.dispose();
+  return wide + 1;
 }
