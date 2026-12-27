@@ -150,9 +150,24 @@ def test_death_count_is_nudged(pop_up):
     assert dialog.values()["count"] == 6
 
 
-def test_pinned_message_says_never(pop_up):
-    dialog = pop_up("pinned", unpin_after=0)
-    box = dialog.fields["unpin_after"]
-    assert box.text() == "Never" and dialog.values()["unpin_after"] == 0
-    box.setValue(5)
-    assert box.text() == "5" and dialog.values()["unpin_after"] == 5
+def test_a_number_that_can_be_off_has_a_switch(pop_up, qapp):
+    """(user 2026-12-27 "it ask for numbers so having off makes no sense") no word in the box: a switch over it."""
+    dialog = pop_up("pinned", unpin_after=0)  # as a garden saved before opens
+    dialog.show()
+    box, row = dialog.fields["unpin_after"], dialog.rows["unpin_after"]
+    assert not row.switch.isChecked() and not box.isVisibleTo(row) and dialog.values()["unpin_after"] == 0
+    row.switch.setChecked(True)
+    assert box.isVisibleTo(row) and dialog.values()["unpin_after"] == 5 and box.minimum() == 1
+    box.setValue(12)
+    row.switch.setChecked(False)
+    assert dialog.values()["unpin_after"] == 0 and not box.isVisibleTo(row)
+    row.switch.setChecked(True)
+    assert dialog.values()["unpin_after"] == 12  # as you had it
+
+
+@pytest.mark.parametrize("stem, key", [("pinned", "unpin_after"), ("sponsors", "every_minutes"), ("video_requests", "show_for"),
+                                       ("break_guard", "every"), ("break_guard", "limit"), ("live_captions", "words_per_line")])
+@pytest.mark.parametrize("saved", [0, 9])
+def test_each_switch_keeps_what_was_saved(pop_up, stem, key, saved):
+    dialog = pop_up(stem, **{key: saved})
+    assert dialog.rows[key].switch.isChecked() == bool(saved) and dialog.values()[key] == saved

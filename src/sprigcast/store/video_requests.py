@@ -770,10 +770,11 @@ class VideoRequestsSource(Source):
     shows_when = {"chat_command": ("chat_requests", (True,))}
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    number_only = ("max_minutes", "per_viewer")
+    number_only = ("max_minutes", "per_viewer", "show_for")
     steps = (("Quick Start", ("chat_command", "max_minutes", "per_viewer")),)
     long_text = ("now_words",)
-    hints = {"show_for": "0 Keeps the Card Up While It Plays", "refund_removed": "Points Back When You Remove One",
+    off_at_zero = {"show_for": ("Hide the Card After a While", 8)}
+    hints = {"refund_removed": "Points Back When You Remove One",
              "chat_requests": "Twitch and Kick Viewers Use Your Reward"}
     sleeps = True
     keeps_picture = True

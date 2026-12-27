@@ -110,8 +110,8 @@ class SponsorsSource(Source):
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     number_only = ("seconds",)
     steps = (("Quick Start", ("folder", "seconds", "transition")),)
-    labels = {"folder": "Banner Folder", "seconds": "Each Banner For", "every_minutes": "Rest Between Rounds"}
-    hints = {"every_minutes": "0 Keeps Them Going Round"}
+    labels = {"folder": "Banner Folder", "seconds": "Each Banner For", "every_minutes": "Rest For"}
+    off_at_zero = {"every_minutes": ("Rest Between Rounds", 5)}
     sleeps = True
     keeps_picture = True  # back on screen it shows the banner it had and goes on from there
     own_sprig = (900, 240)

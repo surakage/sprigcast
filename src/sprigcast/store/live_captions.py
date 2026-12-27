@@ -869,6 +869,8 @@ class LiveCaptionsSource(Source):
              ("On Screen", ("on_screen", "lines", "words_per_line", "place", "all_caps", "hide_after",
                             "text_scale_tall")))
     units = {"hide_after": "s"}
+    number_only = ("words_per_line",)
+    off_at_zero = {"words_per_line": ("Limit Words per Line", 7)}
     preview = True  # the pop-up shows a sample line in the chosen look, with no listening
     sleeps = True  # off air it stops listening; a minute later the helper ends too
     sharp = True  # drawn at the size it's shown

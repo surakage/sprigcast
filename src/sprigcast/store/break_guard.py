@@ -503,6 +503,7 @@ class BreakGuardSource(Source):
     # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
     labels = {"every": "Break Every", "limit": "Stream Length"}
+    off_at_zero = {"every": ("Break Reminders", 60), "limit": ("Stream Limit", 240)}
     steps = (("Quick Start", ("every", "limit")),
              ("Breaks", ("warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway", "show_break_in")),
              ("Ending", ("end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end", "show_end_in",

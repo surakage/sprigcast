@@ -1163,6 +1163,10 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             stack.addWidget(words)
             dialog.rows[key] = holder
             row = holder
+    if key in (getattr(dialog._cls, "off_at_zero", None) or {}):
+        from sprigcast.app import step_controls
+
+        row = step_controls.off_switch(dialog, key, row)
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()

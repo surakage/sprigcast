@@ -8,6 +8,9 @@ A plugin names them on its Source class; the setting keeps the same saved value 
   joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}
                                                  on/offs side by side on one row, each its own setting
   number_only = ("lead",)                        a setting with `ranges` as a number box and its unit, no slider
+  off_at_zero = {"unpin_after": ("Unpin on Its Own", 5)}
+                                                 a number whose 0 means off: a switch with these words, and the
+                                                 number under it only while it's on (it starts there at 5)
   plus_minus = ("count",)                        a whole number with a - and a + button beside it
 
 The text ones have text(), setText() and textChanged, so the form reads them like a text box.
@@ -288,18 +291,12 @@ def number_row(dialog, key: str, default, value) -> QWidget:
         box.setValue(type(default)(value))
     except (TypeError, ValueError):
         box.setValue(default)
-    zero = (getattr(dialog._cls, "zero_words", None) or {}).get(key)  # what 0 means, in the box: "Never"
-    if zero and least == 0:
-        box.setSpecialValueText(tt(zero))
-    _snug_number(box, box.textFromValue(most), tt(zero) if zero else "")
+    _snug_number(box, box.textFromValue(most), "")
     dialog.fields[key] = box
     if not unit.strip():
         return box
     words = QLabel(tr(unit.strip()))
     words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-    if zero and least == 0:  # "Never", not "Never min"
-        words.setVisible(box.value() != 0)
-        box.valueChanged.connect(lambda now: words.setVisible(now != 0))
     return _line(box, words, spacing=8)
 
 
@@ -360,6 +357,48 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
     else:
         return None
     return dialog.fields[key]
+
+
+def off_switch(dialog, key: str, row: QWidget) -> QWidget:
+    """(user 2026-12-27 "it ask for numbers so having off makes no sense") the number's row under a switch of its
+    own, shown while it's on. Still the one saved setting: off is 0, so older gardens open as they were."""
+    from sprigcast.app import settings_parts
+    from sprigcast.app.live_stage import Switch
+
+    words, start = dialog._cls.off_at_zero[key]
+    box = dialog.fields[key]
+    switch = Switch()
+    holder = QWidget()
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(settings_parts.ROW_GAP)
+    head = settings_parts.SetRow(tt(words), switch)
+    if row.toolTip():
+        head.setToolTip(row.toolTip())
+    lay.addWidget(head)
+    lay.addWidget(row)
+    kept = [box.value() or start]
+
+    def show(on: bool) -> None:
+        box.setMinimum(1 if on else 0)
+        row.setVisible(on)
+
+    def turned(on: bool) -> None:
+        if not on:
+            kept[0] = box.value() or kept[0]
+        show(on)
+        box.setValue(kept[0] if on else 0)
+        refit(holder)
+
+    def changed(now) -> None:  # (set from elsewhere: a look, Start Over)
+        if bool(now) != switch.isChecked():
+            switch.setChecked(bool(now))
+    switch.setChecked(box.value() > 0)
+    show(switch.isChecked())
+    switch.toggled.connect(turned)
+    box.valueChanged.connect(changed)
+    holder.switch = switch
+    return holder
 
 
 def joined_under(cls) -> set[str]:
