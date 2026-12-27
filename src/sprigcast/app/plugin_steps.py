@@ -21,7 +21,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from sprigcast.app import settings_parts, theme
+from sprigcast.app import event_list, settings_parts, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
 
@@ -101,6 +101,7 @@ def _step_card(n: int | None, title: str):
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                         " background: transparent;")
     head.addWidget(words, 1)
+    frame.title_words = words
     box.addLayout(head)
     return frame, box, head
 
@@ -123,6 +124,9 @@ def _set_keys(dialog, frame: QWidget) -> bool:
 
 def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     """A click on a step: its tab when the steps are tabs, else the right side scrolls to it (More opens)."""
+    listed = getattr(frame, "event_list", None)
+    if listed is not None and listed.shown is not None:  # (Petal plugins10) a step's line goes back to its list
+        listed.back()
     stack = getattr(dialog, "step_stack", None)
     page = frame.parentWidget()
     if stack is not None and page is not None and stack.indexOf(page) >= 0:
@@ -696,6 +700,22 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 link_inner.addWidget(_row(dialog, key, made[key], _label))
             dialog.linked_panel = (link_frame, frame)
 
+        listed = event_list.lists_of(cls).get(title) if not more else None
+        if listed:  # (Petal plugins10) the step is a list of events, each opens to its own rows
+            from sprigcast.app.settings_dialog import _label as _lbl
+
+            event_list.build(dialog, frame, head, inner, listed, {k: made[k] for k in members if k in made}, _lbl)
+            members_shown = set(event_list.keys_of(listed[1]))
+            for key in members:  # what the step holds besides its events: rows under the list
+                if key not in members_shown and key in made:
+                    inner.addWidget(_row(dialog, key, made[key], _label))
+            rows.board = True  # one list: never split into two columns on a wide screen
+            built.append((title, frame, rows, inner, False))
+            frame.step_keys = tuple((list(linked) if linked and n == 1 else []) + list(members))
+            dialog.step_cards[title] = frame
+            if tab_names:
+                tabbed.append((title, frame))
+            continue
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
