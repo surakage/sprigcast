@@ -192,7 +192,7 @@ CHECK_MARKS = {"ok": ("✓", theme.ACCENT), "warn": ("!", theme.WARN), "quiet": 
 CHECK_COLUMNS = 4
 NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
-CHECK_AREAS = {"Mic heard": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
+CHECK_AREAS = {"Mic heard": "Audio", "Mic quiet": "Audio", "Mic muted": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
                "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
 # Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
 # disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
