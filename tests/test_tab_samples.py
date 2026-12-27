@@ -26,19 +26,20 @@ def test_tab_samples_follow_the_open_tab(app, monkeypatch):
 
     cls = punishments.StreamerPunishmentsSource if hasattr(punishments, "StreamerPunishmentsSource") else next(
         v for v in vars(punishments).values() if isinstance(v, type) and getattr(v, "kind", "") and hasattr(v, "cards"))
-    monkeypatch.setattr(cls, "tab_samples", {"Screen Effects": "tab:effects", "Exercises": "tab:exercises"},
+    monkeypatch.setattr(cls, "step_tabs", {"Quick Start": "Start", "On Screen": "Screen", "This Month": "Month",
+                                          "Pick a Look": "Look"}, raising=False)  # its steps as a pill of tabs
+    monkeypatch.setattr(cls, "tab_samples", {"Quick Start": "tab:effects", "On Screen": "tab:exercises"},
                         raising=False)
     defaults = dict(cls.defaults)
     dialog = SettingsDialog("Punishments", defaults, dict(defaults), cls=cls, grab=Grab())
     dialog.show()
     app.processEvents()
     seen = {}
-    # (user 2026-12-23 "Tabs for long pages only") Punishments' steps are tabs on a pill now
     for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)
         chip.click()
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus
-    assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"
+    assert seen.get("Quick Start") == "tab:effects" and seen.get("On Screen") == "tab:exercises"
 
 
 def test_sample_has_air_round_it():
