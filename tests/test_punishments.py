@@ -232,7 +232,9 @@ def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
     assert not [c for c in pu.calls if c[0] == "change_reward"]  # 150 never went to Twitch
     source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800 | r1"}
     pu.look_now(api)
-    assert ("change_reward", ("r1", None, 800, None)) in pu.calls  # changed here: Twitch follows
+    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made: a
+    # Leaves price changed here never goes to Twitch
+    assert not [c for c in pu.calls if c[0] == "change_reward"]
 
 
 def test_rewards_show_only_while_a_bloom_on_air_holds_it(pu):

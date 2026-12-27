@@ -380,6 +380,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     from PySide6.QtCore import QCoreApplication, QSettings, QTimer
     from PySide6.QtGui import QScreen
     from PySide6.QtWidgets import QApplication, QDialog, QWidget
+    import shiboken6
 
     keyring.get_password = lambda *a: None
     app = QApplication([sys.argv[0]])
@@ -661,6 +662,8 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         if name.startswith("main-"):
             record(w)
         for top in QApplication.topLevelWidgets():  # windows shown without exec (Garden Check, Chat Bot...)
+            if not shiboken6.isValid(top):  # closing one window can delete another listed here (its own pop-up)
+                continue
             if (top is not w and id(top) not in before and isinstance(top, QWidget) and top.isVisible()
                     and top.isWindow() and type(top).__name__ not in ("QMenu", "V1Menu", "QToolTip", "Notes")):
                 record(top)

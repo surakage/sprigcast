@@ -151,6 +151,29 @@ def voice_on(collection) -> voices.Voice | None:
     return None
 
 
+def voice_kept(collection) -> voices.Voice | None:
+    """The voice picked, on or switched off (the switch keeps it; user 2026-12-27)."""
+    for source in mic_targets(collection):
+        for flt in source.filters:
+            if flt.kind == OWN:
+                return voices.voice_for(flt.settings)
+    return None
+
+
+def switch(collection, on: bool) -> bool:
+    """The voice changer's on/off switch: off, your normal voice, and the voice picked is kept for the next on.
+    False: no voice is picked yet."""
+    found = False
+    for source in mic_targets(collection):
+        for flt in source.filters:
+            if flt.kind == OWN and voices.voice_for(flt.settings) is not None:
+                flt.enabled = bool(on)
+                found = True
+    if found:
+        log.info("voices: switched %s", "on" if on else "off")
+    return found
+
+
 def turn_on(collection, voice: voices.Voice | None) -> bool:
     """This voice on every mic (None: the normal voice; the filter stays, so the next one starts without a gap).
     False: there's no mic to put it on."""
@@ -193,19 +216,56 @@ class VoicesWindow(RailWindow):
         self._added = added_ids()
         super().__init__(page, parent)
         self.setStyleSheet(self.styleSheet() + _style())
+        from sprigcast.app.card import combo
+        from sprigcast.app.live_stage import Switch
+
+        # (user 2026-12-27) the mic it is linked to, and one switch that keeps the voice picked
+        self.mic = combo(14)
+        self.mic.setToolTip(tr("The mic your voice changes on."))
+        self.mic.setAccessibleName(tr("Mic"))
+        self._fill_mics()
+        self.mic.activated.connect(self._link)
         self.now = _label("", "voiceNow")
-        self.off = _button(tt("Turn Off"), theme.CANCEL_COLORS, tr("Back to your normal voice."))
-        self.off.clicked.connect(lambda: self.use(None))
+        self.power = Switch()
+        self.power.setToolTip(tr("Voice changer on or off. Your voice stays picked."))
+        self.power.setAccessibleName(tr("Voice Changer"))
+        self.power.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.power.clicked.connect(self._power)
+        self.top.addWidget(self.mic)
         self.top.addWidget(self.now)
-        self.top.addWidget(self.off)
+        self.top.addWidget(self.power)
         self._say_now()
 
     # What's on -----------------------------------------------------------------------------------------------
 
+    def _fill_mics(self) -> None:
+        from sprigcast import voice_actions
+
+        self.mic.clear()
+        self.mic.addItem(tr("Every Voice Mic"), "")
+        for source in voice_actions.mics(self.collection):
+            self.mic.addItem(source.name, source.id)
+        self.mic.setCurrentIndex(max(0, self.mic.findData(voice_actions.linked_mic())))
+        self.mic.setVisible(self.mic.count() > 2)  # one mic: nothing to pick
+
+    def _link(self, _index: int) -> None:
+        from sprigcast import voice_actions
+
+        if voice_actions.link_mic(self.collection, str(self.mic.currentData() or "")):
+            self.changed()
+        self._say_now()
+
+    def _power(self, on: bool) -> None:
+        if switch(self.collection, on):
+            self.changed()
+        self._say_now()
+
     def _say_now(self) -> None:
-        on = voice_on(self.collection)
-        self.now.setText(tr("{voice} Is On", voice=tr(on.name)) if on is not None else tr("Normal Voice"))
-        self.off.setVisible(on is not None)
+        on, kept = voice_on(self.collection), voice_kept(self.collection)
+        self.now.setText(tr("{voice} Is On", voice=tr(on.name)) if on is not None
+                         else tr("{voice} Is Off", voice=tr(kept.name)) if kept is not None else tr("Normal Voice"))
+        self.power.setChecked(on is not None)
+        self.power.setEnabled(kept is not None)
         fill = getattr(self, "_fill_yours", None)
         if "yours" in self._built and fill is not None:
             fill()

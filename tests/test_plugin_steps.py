@@ -176,9 +176,9 @@ def test_many_of_the_same_thing_are_one_grid_with_one_editor():
     d.close()
 
 
-def test_a_tall_step_splits_on_a_small_screen_and_keeps_every_setting():
-    """(Petal pc-08 rule B) no step's page scrolls: too tall for the screen, a step becomes more numbered steps
-    (two columns instead on a wide screen); every setting still saves."""
+def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
+    """(Petal 12-27) a step too tall for the screen is never split into "Part 2" steps: the middle scrolls, so the
+    Steps list is the same at every size (two columns on a wide screen); every setting still saves."""
     mod = _plugin("break_guard")
     cls = mod.BreakGuardSource
     from sprigcast.app import plugin_steps
@@ -188,9 +188,8 @@ def test_a_tall_step_splits_on_a_small_screen_and_keeps_every_setting():
     titles = [t for t in d.step_cards if t != "More"]
     numbers = [d.step_cards[t].number_chip.text() for t in titles]
     assert numbers == [str(n) for n in range(1, len(titles) + 1)]
-    parts = [t for t in titles if ", Part " in t]
-    if d.screen().availableGeometry().width() < plugin_steps.WIDE_ROOM:
-        assert parts and all(d.step_parent[t] in titles for t in parts)
+    assert not [t for t in titles if ", Part " in t]
+    assert plugin_steps.WIDE_ROOM  # (wide screens still give a tall step two columns)
     kept = {k for t in titles for k in d.step_cards[t].step_keys}
     assert {k for title, keys in cls.steps for k in keys if k in d.rows} <= kept
     assert kept <= set(d.values())
