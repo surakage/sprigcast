@@ -565,6 +565,30 @@ def _step_decimals(step: float) -> int:
     return len(text.split(".")[1]) if "." in text else 0
 
 
+# (user 12-27, Saffron's and Lilac's threads: "make sure sliders are only used for things that actually need it cause
+# these are things that can just be typed") in a plugin pop-up a slider is for what you set by eye or ear (how loud,
+# how big, how see-through, an effect's strength); times, counts, prices and points are typed in a box. A plugin can say so itself
+# with `sliders = {...}` (always a slider) or `typed = {...}` (never one).
+SLIDER_WORDS = ("volume", "loud", "sound_level", "music_level", "opacity", "alpha", "transparen", "see_through", "size",
+                "scale", "strength", "amount", "blur", "shake", "bounce", "glow", "wobble")  # (Petal) judged by feel
+TYPED_UNITS = ("s", "sec", "secs", "seconds", "min", "mins", "minutes", "ms", "h", "hours", "db", "points", "bits",
+               "leaves", "reps", "rounds", "emotes", "viewers", "times", "letters", "words", "lines", "messages")
+
+
+def wants_slider(cls, key: str, suffix: str = "") -> bool:
+    """(Petal 12-27 rule) whether a plugin's number gets a slider beside its box (True) or is a typed box alone."""
+    if key in (getattr(cls, "typed", None) or ()):
+        return False
+    if key in (getattr(cls, "sliders", None) or ()):
+        return True
+    if (suffix or "").strip().lower() in TYPED_UNITS:  # times, counts, prices, dB marks
+        return False
+    if key in (getattr(cls, "zero_words", None) or {}):  # 0 means off
+        return False
+    name = key.lower()  # (Petal) "%" alone isn't enough: chances, odds and speeds are typed too; a price never slides
+    return not any(word in name for word in ("price", "cost", "bits", "points")) and any(w in name for w in SLIDER_WORDS)
+
+
 def _decimal_slider(default: float, value: Any, least: float, most: float, step: float):
     """(user 2026-12-24 "yes on those ideas") a decimal setting as a slider in `step`s with a box beside it: the
     slider counts steps (QSlider takes whole numbers), the box shows 0.25, 1.5 or 3 and still takes any value
@@ -2624,17 +2648,20 @@ class SettingsDialog(CardDialog):
                 box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
             self.fields[key] = box
-            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
-            if zero and int(least) == 0 and hasattr(box, "setSpecialValueText"):
-                box.setSpecialValueText(tt(zero))  # (Petal 12-27) what 0 means, in the box: "Endless"
+            # (user 12-27 "it ask for numbers so having off makes no sense") a number box shows numbers only, 0 as
+            # 0 with its unit; a thing that can be off has its own switch row (`shows_when` hides the number with it)
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(12)
-            layout.addWidget(slider, 1)
+            if self.stepped and not wants_slider(self._cls, key, suffix):
+                layout.addStretch(1)  # (user 12-27) a number you'd type: the box alone, still in the boxes' line
+                slider.setParent(row)
+                slider.hide()
+            else:
+                layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
-            fits = box.fontMetrics().horizontalAdvance(tt(zero)) + 40 if zero else 0  # ("No Wait" whole)
-            box.setFixedWidth(max(box.width(), box_w, fits))  # (Dew's sweep 48) every slider's box one width, in line
+            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
@@ -2690,7 +2717,7 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key.endswith("_media"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
-        if key == "folder":  # (Petal 2026-12-23) never a blank box; a long path shows its folder name, all on hover
+        if key == "folder" or key.endswith("_folder"):  # (Petal 2026-12-23) never a blank box; (Mallow) own_folder too
             if key not in self.placeholders:
                 edit.setPlaceholderText(tr("No Folder Yet"))
             edit.setCursorPosition(len(edit.text()))
