@@ -2141,15 +2141,9 @@ class ChatBotWindow(CardDialog):
     def _levels_shared(self) -> QWidget:
         from sprigcast import chat_levels
 
-        page = QWidget()
+        page = _WrapCards()  # (Poppy 12-27: three across asked 882 px in French, 875 in Spanish) Titles goes under
         page.setStyleSheet("background: transparent;")
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        outer.addLayout(row)
-        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
+        row = page
         frame, box = section(tt("XP Rates"), 12)
         self.level_rates: dict[str, object] = {}
         rates = []
@@ -3757,3 +3751,62 @@ def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:
     card = ChatBotWindow(window, page=page)
     modal(card)
     return card
+
+
+class _WrapCards(QWidget):
+    """Cards side by side, each with its stretch (addWidget(card, stretch) as an QHBoxLayout takes them), the last
+    one going under the others when the row hasn't room for all of them (Chat Bot › Levels › Shared: XP Rates,
+    Level Curve and Titles). Its smallest width is the narrower layout's, so a window holding it (a QStackedWidget
+    asks for its widest page even while it's hidden) never has to be as wide as three cards in a row."""
+
+    GAP = 16
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self._cards: list[tuple[QWidget, int, object]] = []
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(self.GAP)
+        self._grid.setVerticalSpacing(self.GAP)
+        self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)  # its own minimumSizeHint rules
+        self._under: bool | None = None
+
+    def addWidget(self, card: QWidget, stretch: int = 0, alignment=None) -> None:  # noqa: N802 (as a box layout)
+        self._cards.append((card, stretch, alignment))
+        self._place(False, force=True)
+
+    def _need(self) -> int:
+        return sum(card.minimumSizeHint().width() for card, _s, _a in self._cards) + self.GAP * (len(self._cards) - 1)
+
+    def _place(self, under: bool, force: bool = False) -> None:
+        if under == self._under and not force:
+            return
+        self._under = under
+        while self._grid.count():
+            self._grid.takeAt(0)
+        last = len(self._cards) - 1
+        across = last if under and last > 0 else last + 1
+        for column in range(4):
+            self._grid.setColumnStretch(column, 0)
+        for n, (card, stretch, _align) in enumerate(self._cards):
+            if under and n == last and last > 0:
+                self._grid.addWidget(card, 1, 0, 1, across, Qt.AlignmentFlag.AlignTop)
+            else:
+                self._grid.addWidget(card, 0, n, Qt.AlignmentFlag.AlignTop)
+                self._grid.setColumnStretch(n, stretch or 1)
+        self._grid.setRowStretch(2, 1)  # cards sit at the top
+
+    def minimumSizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        hint = super().minimumSizeHint()
+        if len(self._cards) < 2:
+            return hint
+        firsts = sum(c.minimumSizeHint().width() for c, _s, _a in self._cards[:-1]) + self.GAP * (len(self._cards) - 2)
+        return QSize(max(firsts, self._cards[-1][0].minimumSizeHint().width()), hint.height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._place(self.width() < self._need())
