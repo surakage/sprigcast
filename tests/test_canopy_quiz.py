@@ -894,19 +894,19 @@ def test_the_extension_answer_act_reaches_the_quiz():
 def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
     """User 2026-12-27 (Petal's drawing for the shared pop-up): Quick Start holds only where chat plays and the
     command, with Way to Play on it (Petal); then The Game (three panels), Leaves, Sounds (each sound's volume
-    folded shut) and Leaderboard; the chat lines fall to More.
+    folded shut), Leaderboard and Chat.
     Every setting has one place, none is lost, and no row has a grey line."""
     from sprigcast.app import plugin_steps
 
     cls = plugin.CanopyQuizSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Chat", "Pick a Look"]
     assert steps["Quick Start"][:4] == ["play_twitch", "play_youtube", "play_kick", "mode"]
     assert steps["Quick Start"][-1] == "command"  # the mode's own rows show only for that mode, between them
-    assert set(steps["More"]) == {"say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
+    assert set(steps["Chat"]) == {"say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                                   "reveal_words", "over_words"}
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
     assert not getattr(cls, "hints", None) and set(cls.step_bars) <= set(steps["The Game"]) | set(steps["Sounds"])
     assert cls.step_folds == {"Each Sound"} and steps["Sounds"][2] == next(k for k, v in cls.step_bars.items()
                                                                           if v == "Each Sound")

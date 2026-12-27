@@ -1571,14 +1571,14 @@ class CanopyQuizSource(Source):
     labels = {"mode": "Way to Play", "contestants": "Contestants", "join_s": "Time to Join",
               "buzz_s": "Time to Buzz In", "contest_answer_s": "Time to Answer After Buzzing",
               "play_along": "Chat Plays Along", "team_score": "Team Score", "team_leaves": "Winning Team Bonus",
-              "command": "Chat Command", "rounds": "Rounds", "columns": "Categories a Round", "answer_s": "Answer Time",
+              "command": "Chat Command", "rounds": "Rounds", "columns": "Categories per Round", "answer_s": "Answer Time",
               "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
               "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
               "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
               "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
-              "golden_acorns": "Golden Acorns", "wager_s": "Time to Wager", "final_bloom": "Final Bloom",
-              "final_wager_s": "Time to Wager", "final_answer_s": "Time to Answer", "tiebreaker": "Tiebreaker",
-              "month_board": "Keep This Month's Board",
+              "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager Time", "final_bloom": "Final Bloom",
+              "final_wager_s": "Final Bloom Wager Time", "final_answer_s": "Final Bloom Answer Time", "tiebreaker": "Tiebreaker",
+              "month_board": "Add Games to the Board",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
               "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
@@ -1602,10 +1602,10 @@ class CanopyQuizSource(Source):
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and the command. Then a step for each thing it's about; the long Game step is three tinted panels
-    # (step_bars). The chat lines fall into More by themselves (plugin_steps.plan).
+    # (step_bars). Chat holds the chat lines (Petal: More held only those).
     # (Petal) Way to Play rides on Quick Start: one pick, and its Contestants or Teams rows show under it
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
-                 "Leaderboard": "Board", "Pick a Look": "Look"}
+                 "Leaderboard": "Board", "Chat": "Chat", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "contestants", "join_s", "buzz_s",
                               "contest_answer_s", "play_along", "team_score", "team_leaves", "command")),
              ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
@@ -1615,6 +1615,8 @@ class CanopyQuizSource(Source):
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES))),
              ("Leaderboard", ("month_board",)),
+             ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
+                       "reveal_words", "over_words")),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
     # The Game's panels, and Sounds' second panel with each sound's own volume, folded shut (Petal)
