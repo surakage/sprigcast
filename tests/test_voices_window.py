@@ -114,3 +114,53 @@ def test_make_a_voice_and_share_it(window):
     QApplication.clipboard().setText("hello")
     window.paste.click()
     assert window.make_note.text() == "That isn't a voice recipe."
+
+
+def test_the_switch_turns_it_off_and_keeps_the_voice(window):
+    """(user 2026-12-27) one on/off switch, as a voice changer's power button: off is your normal voice, and the
+    voice picked is there again when it goes back on."""
+    from sprigcast.core import filters as f
+
+    mic = window.collection.source("mic")
+    assert not window.power.isEnabled() and not window.power.isChecked()  # nothing picked yet
+    window.use(voices.BY_ID["robot"])
+    assert window.power.isEnabled() and window.power.isChecked()
+    window.power.click()
+    assert not mic.filters[0].enabled and mic.filters[0].settings["voice"] == "robot"
+    assert window.now.text() == "Robot Is Off" and not window.power.isChecked()
+    assert f.VoiceFilter(mic.filters[0].settings).voice().id == "robot"
+    window.power.click()
+    assert mic.filters[0].enabled and window.now.text() == "Robot Is On"
+    window.use(voices.BY_ID["cave"])  # a voice picked while it's off goes on
+    assert mic.filters[0].enabled and window.power.isChecked() and window.now.text() == "Cave Is On"
+
+
+def test_the_voice_changer_is_linked_to_one_mic(app):
+    """(user 2026-12-27 "allow it to link the mic") the voice on the mic picked only, moving with the pick; viewers'
+    voices go there too."""
+    from sprigcast import voice_actions
+    from sprigcast.app import voices_window as vw
+
+    QSettings().remove("voices")
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    col.sources += [SourceConfig(id="mic", kind="audio_input", name="Mic"),
+                    SourceConfig(id="guest", kind="audio_input", name="Guest Mic")]
+    saved = []
+    card = vw.VoicesWindow(col, "store", changed=lambda: saved.append(True))
+    try:
+        assert [card.mic.itemText(i) for i in range(card.mic.count())] == ["Every Voice Mic", "Mic", "Guest Mic"]
+        card.use(voices.BY_ID["robot"])
+        assert [len(col.source(i).filters) for i in ("mic", "guest")] == [1, 1]
+        card.mic.setCurrentIndex(2)
+        card._link(2)
+        assert [len(col.source(i).filters) for i in ("mic", "guest")] == [0, 1]
+        assert col.source("guest").filters[0].settings["voice"] == "robot" and card.now.text() == "Robot Is On"
+        assert [s.id for s in voice_actions.mic_targets(col)] == ["guest"]
+        card.use(voices.BY_ID["cave"])
+        assert not col.source("mic").filters and col.source("guest").filters[0].settings["voice"] == "cave"
+        col.sources[:] = [s for s in col.sources if s.id != "guest"]  # the mic is gone: as if it were unlinked
+        assert [s.id for s in voice_actions.mic_targets(col)] == ["mic"]
+    finally:
+        card.close()
+        QSettings().remove("voices")

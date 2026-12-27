@@ -327,6 +327,8 @@ def plugin_strings() -> list[str]:
             found.update(t for t in dict(v or {}).values() if isinstance(t, str))
         for buttons in dict(getattr(cls, "card_buttons", None) or {}).values():
             found.update(text for text, _job in buttons if isinstance(text, str))
+        for row in dict(getattr(cls, "note_buttons", None) or {}).values():  # a hint's own small button: (text, tip, ...)
+            found.update(t for t in tuple(row)[:2] if isinstance(t, str))
         found.update(n for n in dict(getattr(cls, "looks", None) or {}) if isinstance(n, str))
         for options in dict(getattr(cls, "choices", None) or {}).values():
             if callable(options):
