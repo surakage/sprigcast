@@ -70,8 +70,24 @@ class _Word(_Tile):
         painter.setFont(font)
         painter.setPen(QColor(theme.TEXT_BRIGHT))
         room = self.rect().adjusted(12, 0, -8, 0)
-        words = painter.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width())
-        painter.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, words)
+        lines = self.lines_in(painter.fontMetrics(), room.width())
+        if len(lines) > 1:  # a longer name takes two lines, a size smaller, before any of it is cut
+            font.setPixelSize(12)
+            painter.setFont(font)
+            lines = self.lines_in(painter.fontMetrics(), room.width())
+        painter.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "\n".join(lines))
+
+    def lines_in(self, size, width: int) -> list[str]:
+        """The words as they stand in that width: one line, or two with the second cut only when it must be."""
+        text = self.text()
+        if size.horizontalAdvance(text) <= width:
+            return [text]
+        words, n = text.split(), 1
+        while n < len(words) and size.horizontalAdvance(" ".join(words[:n + 1])) <= width:
+            n += 1
+        first = size.elidedText(" ".join(words[:n]), Qt.TextElideMode.ElideRight, width)
+        rest = " ".join(words[n:])
+        return [first, size.elidedText(rest, Qt.TextElideMode.ElideRight, width)] if rest else [first]
 
 
 def _small(words: str) -> QPushButton:

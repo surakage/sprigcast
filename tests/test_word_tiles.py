@@ -96,3 +96,12 @@ def test_a_reset_text_shows_again(dialog):
     tiles = dialog.rows["squares"]
     dialog.fields["squares"].setPlainText("One\nTwo\nThree")
     assert tiles.lines() == ["One", "Two", "Three"]
+
+
+def test_a_long_name_takes_two_lines_before_it_is_cut(dialog):
+    tile = dialog.rows["squares"].tiles[0]
+    size = tile.fontMetrics()
+    tile.setText("Something you take on a trip")
+    wide = size.horizontalAdvance("Something you take")
+    assert tile.lines_in(size, wide + 4) == ["Something you take", "on a trip"]
+    assert tile.lines_in(size, 10_000) == ["Something you take on a trip"]
