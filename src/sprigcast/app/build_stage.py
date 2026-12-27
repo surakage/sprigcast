@@ -342,8 +342,8 @@ class BuildStage(QWidget):
     def hug_lists(self, need: int) -> None:
         """(Petal pc-08) until you drag the line yourself, the top list is as tall as its rows (`need`, at most half
         the column); what's inside the open one gets the rest."""
-        if QSettings().value("build/lists_split") is not None:
-            return
+        if QSettings().value("build/lists_split") is not None or self.inside_card.isHidden():
+            return  # (one list now: the Blooms card has the whole column)
         sizes = self.left_split.sizes()
         total = sum(sizes)
         if total <= 0:
