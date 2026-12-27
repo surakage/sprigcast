@@ -705,6 +705,12 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
 | `letterrace.next` | Letter Race | Score this round now and start the next. | |
 | `letterrace.stop` | Letter Race | Stop (the card waits). | |
+| `acorns.throw` | Acorn Toss | Throw something at the stream. | `item` (acorn, berry, pinecone, leaves or mud; optional, default acorn), `x`, `y` (0 to 1, optional) |
+| `acorns.clear` | Acorn Toss | Wipe every splat and sticky mess off the stream. | |
+| `acorns.pause` | Acorn Toss | Pause Throws: viewers' throws stop and the screen is cleaned; nothing is taken from anyone meanwhile. Answers `paused`. | |
+| `acorns.resume` | Acorn Toss | Take viewers' throws again. Answers `paused`. | |
+| `acorns.togglePause` | Acorn Toss | Pause viewers' throws, or take them again. Answers `paused`. | |
+| `acorns.get` | Acorn Toss | `{"paused", "onStream", "onScreen"}`: are throws paused, is Acorn Toss on stream, how many throws are on screen. | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
