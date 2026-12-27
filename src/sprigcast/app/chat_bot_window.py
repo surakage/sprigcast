@@ -142,7 +142,7 @@ WIDTH = LIST_W + EDIT_W + 16 + FRAME_W
 # screen the list gives up 44 px (its rows' columns sit closer: CommandRow.cols) and the editor 48, so the window
 # stays 972 wide and its body fits inside
 SNUG_W = 426
-SNUG_EDIT_W = 422
+SNUG_EDIT_W = 420  # (es/fr at 1024x768: 422 left the Commands page 1 px wider than the window shows)
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
@@ -639,6 +639,14 @@ def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLa
     if not fill:
         row.addStretch(1)
     col.addLayout(row)
+    return col
+
+
+def _wrap_name(col: QVBoxLayout) -> QVBoxLayout:
+    """A _column whose name goes onto two lines when its row is tight, its box level with the boxes beside it (the
+    command editor is a fixed-width pane: in French "Attente des phrases" and "Aussi" ran past its edge, Poppy 12-27)."""
+    col.itemAt(0).widget().setWordWrap(True)
+    col.insertStretch(0, 1)
     return col
 
 
@@ -1623,8 +1631,8 @@ class ChatBotWindow(CardDialog):
         self.aliases = _line("e.g. dc, invite")  # (Dew, build 4) an example, not a saved value
         self.aliases.setToolTip(tr("Other names for the same command, split by commas"))
         self.group = _group_box(())
-        pair.addLayout(_column("Command", self.name, fill=True), 1)
-        pair.addLayout(_column("Also", self.aliases, fill=True), 1)
+        pair.addLayout(_wrap_name(_column("Command", self.name, fill=True)), 1)
+        pair.addLayout(_wrap_name(_column("Also", self.aliases, fill=True)), 1)
         box.addLayout(pair)
         # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
         says = QHBoxLayout()
@@ -1633,12 +1641,12 @@ class ChatBotWindow(CardDialog):
         self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
                                 "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
         self.says.textEdited.connect(lambda _text: self._says_changed())
-        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
+        says.addLayout(_wrap_name(_column("Also Answers When Chat Says", self.says, fill=True)), 1)
         self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
         self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
         self.says_wait_col = QWidget()
         self.says_wait_col.setStyleSheet("background: transparent;")
-        wait_col = _column("Phrases Wait", self.says_wait, unit="s")
+        wait_col = _wrap_name(_column("Phrases Wait", self.says_wait, unit="s"))
         wait_col.setContentsMargins(0, 0, 0, 0)
         self.says_wait_col.setLayout(wait_col)
         says.addWidget(self.says_wait_col)
@@ -1665,6 +1673,7 @@ class ChatBotWindow(CardDialog):
         button_line.addWidget(self.write_button)
         button_line.addStretch(1)
         self.answer_as_label = field_label("Answer As")
+        self.answer_as_label.setWordWrap(True)  # (fr "Répondre en tant que") two lines before the pane cuts it
         button_line.addWidget(self.answer_as_label)
         box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
@@ -1719,12 +1728,12 @@ class ChatBotWindow(CardDialog):
         five.setSpacing(12)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Action Waits", self.action_wait, unit="s"))
+        five.addLayout(_wrap_name(_column("Action Waits", self.action_wait, unit="s")))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
-        five.addLayout(_column("Action For", self.action_for, fill=True), 1)
+        five.addLayout(_wrap_name(_column("Action For", self.action_for, fill=True)), 1)
         box.addLayout(five)
         # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
         # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
@@ -1964,9 +1973,9 @@ class ChatBotWindow(CardDialog):
         top.addLayout(top_box, 0)
         top.addStretch(1)
         col.addLayout(top)
-        row = QHBoxLayout()
-        row.setSpacing(16)
-        col.addLayout(row)
+        row = _WrapCards()  # (Poppy 12-27: three across asked 875 px in Spanish) Places goes under when they don't fit
+        row.setStyleSheet("background: transparent;")
+        col.addWidget(row)
         col.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
 
         frame, box = section(tt("Earning"), 12)
@@ -2141,15 +2150,9 @@ class ChatBotWindow(CardDialog):
     def _levels_shared(self) -> QWidget:
         from sprigcast import chat_levels
 
-        page = QWidget()
+        page = _WrapCards()  # (Poppy 12-27: three across asked 882 px in French, 875 in Spanish) Titles goes under
         page.setStyleSheet("background: transparent;")
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        outer.addLayout(row)
-        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
+        row = page
         frame, box = section(tt("XP Rates"), 12)
         self.level_rates: dict[str, object] = {}
         rates = []
@@ -3757,3 +3760,62 @@ def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:
     card = ChatBotWindow(window, page=page)
     modal(card)
     return card
+
+
+class _WrapCards(QWidget):
+    """Cards side by side, each with its stretch (addWidget(card, stretch) as an QHBoxLayout takes them), the last
+    one going under the others when the row hasn't room for all of them (Chat Bot › Levels › Shared: XP Rates,
+    Level Curve and Titles). Its smallest width is the narrower layout's, so a window holding it (a QStackedWidget
+    asks for its widest page even while it's hidden) never has to be as wide as three cards in a row."""
+
+    GAP = 16
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self._cards: list[tuple[QWidget, int, object]] = []
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(self.GAP)
+        self._grid.setVerticalSpacing(self.GAP)
+        self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)  # its own minimumSizeHint rules
+        self._under: bool | None = None
+
+    def addWidget(self, card: QWidget, stretch: int = 0, alignment=None) -> None:  # noqa: N802 (as a box layout)
+        self._cards.append((card, stretch, alignment))
+        self._place(False, force=True)
+
+    def _need(self) -> int:
+        return sum(card.minimumSizeHint().width() for card, _s, _a in self._cards) + self.GAP * (len(self._cards) - 1)
+
+    def _place(self, under: bool, force: bool = False) -> None:
+        if under == self._under and not force:
+            return
+        self._under = under
+        while self._grid.count():
+            self._grid.takeAt(0)
+        last = len(self._cards) - 1
+        across = last if under and last > 0 else last + 1
+        for column in range(4):
+            self._grid.setColumnStretch(column, 0)
+        for n, (card, stretch, _align) in enumerate(self._cards):
+            if under and n == last and last > 0:
+                self._grid.addWidget(card, 1, 0, 1, across, Qt.AlignmentFlag.AlignTop)
+            else:
+                self._grid.addWidget(card, 0, n, Qt.AlignmentFlag.AlignTop)
+                self._grid.setColumnStretch(n, stretch or 1)
+        self._grid.setRowStretch(2, 1)  # cards sit at the top
+
+    def minimumSizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        hint = super().minimumSizeHint()
+        if len(self._cards) < 2:
+            return hint
+        firsts = sum(c.minimumSizeHint().width() for c, _s, _a in self._cards[:-1]) + self.GAP * (len(self._cards) - 2)
+        return QSize(max(firsts, self._cards[-1][0].minimumSizeHint().width()), hint.height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._place(self.width() < self._need())
