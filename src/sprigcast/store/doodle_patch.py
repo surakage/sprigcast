@@ -53,7 +53,7 @@ PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 2, "adds": "S
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has the three prices, then On Stream and Sounds."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has the three prices, then On Stream with its Sounds."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -500,10 +500,11 @@ class DoodlePatchSource(Source):
     # Patch has no chat places or command (viewers draw in the Twitch extension), so it's the three prices. Then
     # where and how a drawing shows, and its chime. Nothing is counted, so no Leaderboard; drawings aren't kept, so
     # no Back Up or Clear Data.
-    step_tabs = {"Quick Start": "Start", "On Stream": "Stream", "Sounds": "Sounds"}
+    # (Petal 2026-12-27) a two-row Sounds step is too small for a step: it's On Stream's second panel
+    step_tabs = {"Quick Start": "Start", "On Stream": "Stream"}
     steps = (("Quick Start", ("corner_cost", "card_bits", "spotlight_bits")),
-             ("On Stream", ("corner", "wait_s", "say_chat")),
-             ("Sounds", ("sound", "sound_level")))
+             ("On Stream", ("corner", "wait_s", "say_chat", "sound", "sound_level")))
+    step_bars = {"corner": "Drawings", "sound": "Sounds"}  # On Stream's two panels
     shows_when = {"sound_level": ("sound", (True,))}
     sleeps = True
     own_sprig = (W, H)

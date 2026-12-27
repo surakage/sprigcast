@@ -149,7 +149,7 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
 
 def test_its_settings_follow_the_shared_pop_up():
     """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds the three prices (Doodle Patch
-    has no chat places or command), then On Stream and Sounds; no grey hint lines; every setting has one place.
+    has no chat places or command), then On Stream (two panels, Drawings and Sounds); no grey hint lines; every setting has one place.
     The Small Corner price's 0 reads "Off" in its box, with no unit beside it."""
     from PySide6.QtWidgets import QApplication, QLabel
 
@@ -159,7 +159,8 @@ def test_its_settings_follow_the_shared_pop_up():
     QApplication.instance() or QApplication([])
     cls = _plugin("doodle_patch").DoodlePatchSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "On Stream", "Sounds"]
+    assert list(steps) == ["Quick Start", "On Stream"]
+    assert cls.step_bars == {"corner": "Drawings", "sound": "Sounds"} and steps["On Stream"][0] == "corner"
     assert steps["Quick Start"] == ["corner_cost", "card_bits", "spotlight_bits"]
     assert sorted(k for keys in steps.values() for k in keys) == sorted(cls.defaults)
     assert not getattr(cls, "hints", None) and not any("(" in words for words in cls.labels.values())
