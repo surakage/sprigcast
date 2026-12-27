@@ -48,13 +48,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 77, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 78, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
-          "new": "Off air, its speech model waits until somebody talks before it takes any memory. It still rests "
-                 "after 5 minutes when you're not live, recording or on SprigCast Camera."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -863,15 +862,15 @@ class LiveCaptionsSource(Source):
         ("Closed Captions", ("player_cc", "save_srt")),
     )
     card_switches = {"On Screen": "on_screen"}
-    labels = {"words_to_know": "Words to Know"}
+    labels = {"listen_to": "Listen To", "words_to_know": "Words to Know"}
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("What It Hears", ("listen_to", "language", "speech_model", "words_to_know")),
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("listen_to", "language")),
              ("On Screen", ("on_screen", "lines", "words_per_line", "place", "all_caps", "hide_after",
-                            "text_scale_tall")),
-             ("Closed Captions", ("player_cc", "save_srt")),
-             ("Pick a Look", ("caption_style", "word_on", "word_color", "word_fill", "box_opacity", "text_outline",
-                              "text_shadow", "font_weight", "bar_color", "corner_sizes")))
+                            "text_scale_tall")))
     units = {"hide_after": "s"}
+    number_only = ("words_per_line",)
+    off_at_zero = {"words_per_line": ("Limit Words per Line", 7)}
     preview = True  # the pop-up shows a sample line in the chosen look, with no listening
     sleeps = True  # off air it stops listening; a minute later the helper ends too
     sharp = True  # drawn at the size it's shown
