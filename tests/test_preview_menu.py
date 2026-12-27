@@ -167,10 +167,12 @@ def test_an_open_pop_ups_choices_show_on_the_canvas_and_cancel_puts_them_back(wi
     dialog.deleteLater()
 
 
-def test_no_preview_card_in_a_plugins_settings(window):
+def test_alerts_previews_on_the_right_too(window):
+    """(Petal's plugins10) Alerts has the same pop-up as every plugin now, so its sample plays beside it."""
+    from sprigcast.app.source_preview import SampleGrab
     from sprigcast.core.source import source_class
 
-    assert window._form_grab(source_class("alerts"), "alerts") is None  # Alerts' one list keeps its own layout
+    assert isinstance(window._form_grab(source_class("alerts"), "alerts"), SampleGrab)
 
 
 def test_a_stepped_plugin_previews_on_the_right(window):
