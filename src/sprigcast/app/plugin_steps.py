@@ -19,7 +19,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from sprigcast.app import event_list, settings_parts, theme
 from sprigcast.app.card import section
@@ -138,7 +138,7 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
         toggle.setChecked(True)
-    scroll = getattr(dialog, "_scroll", None)
+    scroll = getattr(dialog, "mid_scroll", None) or getattr(dialog, "_scroll", None)
     if scroll is not None and scroll.widget() is not None and scroll.widget().isAncestorOf(frame):
         scroll.verticalScrollBar().setValue(frame.mapTo(scroll.widget(), frame.rect().topLeft()).y() - 8)
     _mark_step(dialog, index)
@@ -804,6 +804,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             holder_lay.insertWidget(at, link_frame)
             holder_lay.insertSpacing(at + 1, LINKED_GAP)  # (Petal plugins6) a 12 px gap between the two panels
             link_frame.setVisible(True)
+    for held, frame in getattr(dialog, "event_more_panels", []):  # an event's More panel: under its step, on its tab
+        lay = frame.parentWidget().layout() if frame.parentWidget() is not None else None
+        if lay is not None and lay is not column and lay.indexOf(held) < 0:
+            column.removeWidget(held)
+            lay.insertWidget(lay.indexOf(frame) + 1, held)
     column.addStretch(1)
 
     page.setFixedWidth(page_width)  # the pop-up's own scroll takes a page taller than the screen
@@ -840,6 +845,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     left.addStretch(1)
     if getattr(dialog, "_flat", False):
         _go_flat(dialog, row, left, column, holder)
+        _middle_scrolls(dialog, row, page)
     for frame in dialog.step_cards.values():
         box = frame.layout()
         if getattr(frame, "two_columns", False) and box is not None:
@@ -906,6 +912,66 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     if getattr(dialog, "preview_right", False):
         _preview_column(dialog, row)
     _fit_step_lines(dialog)
+
+
+MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the card's edges (only the middle scrolls)
+
+
+class _MidScroll(QScrollArea):
+    """(Petal 12-27) only the middle pane scrolls: the Steps list and the Preview stay put. As tall as the step,
+    up to what the screen has room for."""
+
+    def __init__(self, page: QWidget, cap: int):
+        super().__init__()
+        self.cap = cap
+        self.setWidgetResizable(True)
+        self.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setStyleSheet("background: transparent;")
+        self.setWidget(page)
+        page.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if watched is self.widget() and event.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(watched, event)
+
+    def sizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        page = self.widget()
+        tall = page.sizeHint().height() if page is not None else 0
+        return QSize(page.minimumWidth() if page is not None else 0, min(tall, self.cap))
+
+    def minimumSizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        hint = self.sizeHint()
+        return QSize(hint.width(), min(hint.height(), 160))
+
+
+def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
+    """The middle pane in a scroll of its own, as tall as the screen allows (the pop-up's own scroll then never
+    has to): its scroll bar sits inside the pane, left of the Preview's column."""
+    from sprigcast.app.card import screen_room
+
+    room = screen_room(dialog.parentWidget() or dialog)
+    cap = max(240, (room.height() if room is not None else 900) - MID_CHROME)
+    at = row.indexOf(page)
+    if at < 0:
+        return
+    row.removeWidget(page)
+    bar = dialog._scroll.verticalScrollBar().sizeHint().width() if getattr(dialog, "_scroll", None) else 12
+    least = page.minimumWidth()
+    page.setMinimumWidth(max(0, least - bar))  # room for its own scroll bar when it shows
+    mid = _MidScroll(page, cap)
+    mid.setMinimumWidth(least)
+    row.insertWidget(at, mid, 1)
+    dialog.mid_scroll = mid
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -1005,12 +1071,14 @@ def frame_head(dialog, icon: str) -> None:
 
 
 def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
-    """What ties the plugin to the garden and the platforms, in the pop-up's order: the rewards it picks, its camera,
-    Shows In, and any the plugin names in `link_keys` (Critter Faces: the camera only)."""
+    """What ties the plugin to the platforms and devices, in the pop-up's order: the rewards it picks, its camera, and
+    any the plugin names in `link_keys` (Critter Faces: the camera only). (user 12-27 "Sprig only") never the blooms
+    it shows in: a plugin is placed by adding its sprig to the blooms you want, so a plugin with no reward or camera
+    has no Linked To panel."""
     own = set(getattr(cls, "link_keys", None) or ())
     picks = set(getattr(dialog, "reward_picks", None) or ())
     cams = set(getattr(dialog, "camera_keys", None) or ())
-    return [k for k in keys if k in own or k in picks or k in cams or hasattr(made.get(k), "pick_value")]
+    return [k for k in keys if k in own or k in picks or k in cams]
 
 
 def _linked_bar(words: str) -> QLabel:

@@ -66,7 +66,9 @@ def test_shows_in_keeps_main_blooms_and_every_bloom(app):
     assert d.values()["only_blooms"] == ["b2"]  # a bloom that's gone is dropped
     assert d.values()["every_bloom"] is False
     assert "Just Chatting" in box.name.text()
-    assert "only_blooms" in getattr(d, "linked_keys", [])  # Linked To, the first panel of step 1
+    # (user 12-27 "Sprig only") the blooms it shows in are never Linked To; with no reward or camera, no such panel
+    assert "only_blooms" not in getattr(d, "linked_keys", [])
+    assert getattr(d, "linked_panel", None) is None
     d.fields["every_bloom"].setChecked(True)
     assert "Every Bloom" in box.name.text()
 

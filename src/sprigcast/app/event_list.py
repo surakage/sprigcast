@@ -13,6 +13,7 @@ A plugin names it on its source class, by step title:
          "keys": ("follow_volume", "follow_media", "follow_comes"),      # the opened event's everyday rows
          "more": ("follow_layout", "follow_text_style"),                 # folded under More
          "more_words": "Layout, text style, shadow, position",           # More's short summary (else its first names)
+         "volume": "follow_volume",                                      # how loud Play plays the sound
          "sample": "twitch:follow"},                                     # what the Preview plays while it's open
         ...))}
 
@@ -28,16 +29,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
 
 ROW_H = 52  # an event's row in the list
-NAME_W = 104  # its name, beside the switch
+NAME_W = 104  # its name, beside the switch (then as wide as the list's longest name)
+NAME_LEAST = 64
 SOUND_W = 144  # its sound pick
 ARROW_W = 30
+SOUND_CHIP_W = 112  # a file sound's small button in the list: the message takes the rest
+BACK_ICON = 16  # the back link's chevron
 
 
 def lists_of(cls: type) -> dict[str, tuple[str, tuple]]:
@@ -77,6 +81,7 @@ def mirror(real: QWidget | None) -> QWidget | None:
         for i in range(combo.count()):
             twin.addItem(combo.itemIcon(i), combo.itemText(i), combo.itemData(i))
         twin.setCurrentIndex(combo.currentIndex())
+        twin.setStyleSheet(combo.styleSheet())  # (Petal) the same line chevron as every other pick
         busy = [False]
 
         def follow(source: QComboBox, target: QComboBox):
@@ -153,15 +158,168 @@ class EventRow(QWidget):
         self.words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         row.addWidget(self.words)
         if text is not None:
+            text.setMinimumWidth(0)
+            if isinstance(text, QLineEdit):  # a long message shows whole on hover
+                text.setToolTip(text.text())
+                text.textChanged.connect(text.setToolTip)
             row.addWidget(text, 1)
         else:
             row.addStretch(1)
         if sound is not None:
-            sound.setFixedWidth(SOUND_W)
+            sound.setFixedWidth(SOUND_CHIP_W if isinstance(sound, QPushButton) else SOUND_W)
             row.addWidget(sound)
         self.arrow = _arrow("chevron-right", tr("Open {name}").replace("{name}", tt(name)))
         self.arrow.clicked.connect(opened)
         row.addWidget(self.arrow)
+
+
+def sound_chip(real: QWidget | None) -> QPushButton | None:
+    """(Thyme 12-27) a sound that is a file, in the list: a small button with the file's name (or "Add Sound") that
+    opens the pop-up's own picker. The message gets the row's room; the path box stays in the opened event."""
+    from pathlib import Path
+
+    if real is None:
+        return None
+    edit = _inner(real, QLineEdit)
+    browse = real.findChild(QPushButton) if not isinstance(real, QLineEdit) else None
+    if edit is None:
+        return None
+    chip = QPushButton()
+    chip.setObjectName("soundChip")
+    chip.setStyleSheet(theme.button_style(13, "5px 12px"))
+    chip.setCursor(Qt.CursorShape.PointingHandCursor)
+    chip.setAutoDefault(False)
+    if browse is not None:
+        chip.clicked.connect(browse.click)
+
+    def show(text: str) -> None:
+        name = Path(text).stem if text.strip() else ""
+        words = name or tt("Add Sound")
+        chip.setText(chip.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, SOUND_CHIP_W - 30))
+        chip.setToolTip(text or tr("Pick a sound for this alert"))
+    edit.textChanged.connect(show)
+    show(edit.text())
+    chip.real = edit
+    return chip
+
+
+def sound_path(cls, value) -> str:
+    """The file a sound pick plays: the plugin's own `sound_file(value)` (a sound library), else the value when it
+    is a file."""
+    import os
+
+    find = getattr(cls, "sound_file", None)
+    if callable(find):
+        try:
+            return str(find(value) or "")
+        except Exception:  # noqa: BLE001 (a sound that can't be found just can't be played)
+            return ""
+    return str(value) if value and os.path.isfile(str(value)) else ""
+
+
+def _with_play(dialog, key: str, widget: QWidget, event: dict) -> QWidget:
+    """(Petal plugins10) the opened event's Sound: its pick, and a sky Play beside it to hear it."""
+    from sprigcast.app import icons
+
+    play = QPushButton(tt("Play"))
+    play.setObjectName("eventPlay")
+    play.setIcon(icons.icon("pack:play", "#081a33", 12))
+    play.setStyleSheet(theme.button_style(14, "6px 14px") + theme.APPLY_COLORS)
+    play.setCursor(Qt.CursorShape.PointingHandCursor)
+    play.setAutoDefault(False)
+    play.setToolTip(tr("Hear this sound"))
+
+    def value():
+        return dialog.values().get(key)
+
+    def ready(*_a) -> None:
+        play.setEnabled(bool(sound_path(dialog._cls, value())))
+
+    def hear() -> None:
+        path = sound_path(dialog._cls, value())
+        if not path:
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+
+        player = getattr(dialog, "_event_player", None)
+        if player is None:  # made the first time Play is pressed, kept with the pop-up
+            player = QMediaPlayer(dialog)
+            player.setAudioOutput(QAudioOutput(player))
+            dialog._event_player = player
+        loud = dialog.values().get(event.get("volume") or "", 100)
+        try:
+            player.audioOutput().setVolume(max(0.0, min(1.0, float(loud) / 100)))
+        except (TypeError, ValueError):
+            player.audioOutput().setVolume(1.0)
+        player.stop()
+        player.setSource(QUrl.fromLocalFile(path))
+        player.play()
+    play.clicked.connect(hear)
+    combo = _inner(widget, QComboBox)
+    edit = _inner(widget, QLineEdit)
+    if combo is not None:
+        combo.currentIndexChanged.connect(ready)
+    elif edit is not None:
+        edit.textChanged.connect(ready)
+    ready()
+    holder = QWidget()
+    line = QHBoxLayout(holder)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(10)
+    line.addWidget(widget)
+    line.addWidget(play)
+    holder.play = play
+    return holder
+
+
+FILE_KEYS = ("media", "_picture", "_video", "file", "path")  # a file row: its path box and Browse…
+
+
+def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
+    """(Petal plugins10) a file row as one plain "Choose a File" button, showing the file's name once one is
+    picked, with a small × to clear it. The path box stays (hidden): it is still the field that's saved."""
+    from pathlib import Path
+
+    if widget is None or isinstance(widget, (QComboBox, QLineEdit)) or not key.endswith(FILE_KEYS):
+        return None
+    edit = widget.findChild(QLineEdit)
+    browse = widget.findChild(QPushButton)
+    if edit is None or browse is None:
+        return None
+    edit.hide()
+    browse.hide()
+    pick = QPushButton()
+    pick.setObjectName("chooseFile")
+    pick.setStyleSheet(theme.button_style(14, "6px 14px"))
+    pick.setCursor(Qt.CursorShape.PointingHandCursor)
+    pick.setAutoDefault(False)
+    pick.clicked.connect(browse.click)  # the pop-up's own picker, with the same file types
+    clear = QPushButton("×")
+    clear.setObjectName("clearFile")
+    clear.setFixedSize(26, 26)
+    clear.setCursor(Qt.CursorShape.PointingHandCursor)
+    clear.setAutoDefault(False)
+    clear.setToolTip(tr("Clear"))
+    clear.setStyleSheet(f"#clearFile {{ background: transparent; border: none; border-radius: 13px;"
+                        f" color: {theme.LABEL}; font-size: 16px; font-weight: 700; padding: 0px; }}"
+                        f"#clearFile:hover {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT}; }}")
+    clear.clicked.connect(lambda _=False: edit.setText(""))
+
+    def show(text: str) -> None:
+        name = Path(text).name if text.strip() else ""
+        pick.setText(name if name else tt("Choose a File"))
+        pick.setToolTip(text)
+        clear.setVisible(bool(name))
+    edit.textChanged.connect(show)
+    show(edit.text())
+    line = widget.layout()
+    line.addStretch(1)
+    line.addWidget(pick)
+    line.addWidget(clear)
+    widget.choose = pick
+    widget.clear_file = clear
+    return widget
 
 
 class EventList:
@@ -185,6 +343,10 @@ class EventList:
             f"#eventBack {{ background: transparent; border: none; padding: 0px; text-align: left;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px; }}"
             f"#eventBack:hover {{ color: {theme.ACCENT}; }}")
+        from sprigcast.app import icons
+
+        self.back_link.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, BACK_ICON))  # (Petal) reads as a button
+        self.back_link.setIconSize(QSize(BACK_ICON, BACK_ICON))
         self.back_link.clicked.connect(self.back)
         self.back_link.hide()
         at = head.indexOf(self.words) if self.words is not None else 0
@@ -200,8 +362,10 @@ class EventList:
         self.folds: list[tuple[QPushButton, QWidget] | None] = []
         for i, event in enumerate(self.events):
             switch = made.get(event.get("on") or "")
-            row = EventRow(event["name"], switch, mirror(made.get(event.get("text") or "")),
-                           mirror(made.get(event.get("sound") or "")), lambda _=False, n=i: self.open(n))
+            real_sound = made.get(event.get("sound") or "")
+            sound = mirror(real_sound) if _inner(real_sound, QComboBox) is not None else sound_chip(real_sound)
+            row = EventRow(event["name"], switch, mirror(made.get(event.get("text") or "")), sound,
+                           lambda _=False, n=i: self.open(n))
             rows.addWidget(row)
             self.rows.append(row)
             page = QWidget()
@@ -212,12 +376,25 @@ class EventList:
             lay.setSpacing(settings_parts.ROW_GAP)
             for key in page_keys(event):
                 if key in made:
-                    lay.addWidget(plugin_steps._row(dialog, key, made[key], label))
+                    widget = made[key]
+                    if key == event.get("sound"):
+                        widget = _with_play(dialog, key, widget, event)
+                    elif key != event.get("text"):
+                        widget = choose_file(key, widget) or widget
+                    lay.addWidget(plugin_steps._row(dialog, key, widget, label))
             more = [k for k in (event.get("more") or ()) if k in made]
             self.folds.append(self._fold(lay, event, more, label) if more else None)
             page.hide()
             inner.addWidget(page)
             self.pages.append(page)
+        if self.rows:  # the names' column as wide as the longest name here ("Partner Hello"), no wider
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            bold = QFont(self.rows[0].words.font())
+            bold.setWeight(QFont.Weight.Bold)
+            widest = max(QFontMetrics(bold).horizontalAdvance(r.words.text()) for r in self.rows) + 6
+            for r in self.rows:
+                r.words.setFixedWidth(max(NAME_LEAST, widest))
         self.shown: int | None = None
         frame.event_list = self
 
@@ -251,14 +428,32 @@ class EventList:
         for part in (name, summary, chevron):
             part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(bar)
+        # (Petal) opened, More's rows stand in a panel of their own under the event's, with its own tinted bar
         held = QWidget()
-        rows = QVBoxLayout(held)
+        held.setStyleSheet("background: transparent;")
+        wrap = QVBoxLayout(held)
+        wrap.setContentsMargins(0, 0, 0, 0)  # (the event panel's own foot is the gap)
+        panel, box, _head = plugin_steps._step_card(None, "More")
+        if getattr(self.dialog, "_flat", False):
+            from sprigcast.app.card import flatten_section
+
+            panel.setProperty("flatDone", True)
+            flatten_section(panel)
+        wrap.addWidget(panel)
+        inner = QWidget()
+        rows = QVBoxLayout(inner)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(settings_parts.ROW_GAP)
+        box.addWidget(inner)
         for key in more:
-            rows.addWidget(plugin_steps._row(self.dialog, key, self._made[key], label))
+            rows.addWidget(plugin_steps._row(self.dialog, key, choose_file(key, self._made[key]) or self._made[key], label))
         held.hide()
-        lay.addWidget(held)
+        column = self.frame.parentWidget().layout() if self.frame.parentWidget() is not None else None
+        if column is not None and column.indexOf(self.frame) >= 0:
+            column.insertWidget(column.indexOf(self.frame) + 1, held)
+        else:
+            lay.addWidget(held)
+        self.dialog.__dict__.setdefault("event_more_panels", []).append((held, self.frame))
 
         def toggled(on: bool) -> None:
             held.setVisible(on)
@@ -276,7 +471,7 @@ class EventList:
         for i, page in enumerate(self.pages):
             page.setVisible(i == index)
         event = self.events[index]
-        self.back_link.setText("‹ " + tt(self.title) + " · " + tt(event["name"]))
+        self.back_link.setText(tt(self.title) + " · " + tt(event["name"]))
         self.back_link.show()
         if self.words is not None:
             self.words.hide()
