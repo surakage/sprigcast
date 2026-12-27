@@ -735,9 +735,17 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                                   f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 inner.addSpacing(12)
                 inner.addWidget(bar)
+        bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
+        first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         for key in members:
             if key in colours or key in grouped:
                 continue
+            if key in bars:  # (Petal 12-27, user "don't leave gaps at the sides") a long step as panels
+                if key == first_shown:  # the step's own panel takes the first one's name ("Levels")
+                    if getattr(frame, "title_words", None) is not None:
+                        frame.title_words.setText(tt(bars[key]))
+                else:
+                    inner = _next_panel(dialog, column, frame, bars[key])
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
@@ -780,7 +788,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         dialog.step_cards[title] = frame
         if tab_names and (not more or own_page):
             tabbed.append((title, frame))
-    _short_screen_rows(dialog, page)
+    if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
+        _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     page_width = TAB_RIGHT + TAB_LEFT - side
     wide = _go_wide(dialog, room, steps_w + right_w, built)
     if wide:
@@ -809,6 +818,13 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if lay is not None and lay is not column and lay.indexOf(held) < 0:
             column.removeWidget(held)
             lay.insertWidget(lay.indexOf(frame) + 1, held)
+    for frame, panels in getattr(dialog, "step_panels", {}).items():  # a step's own panels: on its tab, in order
+        lay = frame.parentWidget().layout() if frame.parentWidget() is not None else None
+        if lay is not None and lay is not column:
+            at = lay.indexOf(frame)
+            for i, held in enumerate(panels):
+                column.removeWidget(held)
+                lay.insertWidget(at + 1 + i, held)
     column.addStretch(1)
 
     page.setFixedWidth(page_width)  # the pop-up's own scroll takes a page taller than the screen
@@ -1198,6 +1214,37 @@ def _fit_step_lines(dialog) -> None:
         line.setStyleSheet(line.styleSheet().replace("min-height: 38px;", f"min-height: {tall}px;"))
         line.layout().setContentsMargins(20, 1, 20, 1)
         line.setMinimumHeight(tall)
+
+
+def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str) -> QVBoxLayout:
+    """(Petal 12-27) `step_bars = {first key: "Panel Name"}`: a long step goes on as another panel under its own, its
+    tinted bar edge to edge like every panel's, 12 px between. Returns the new panel's rows layout."""
+    held = QWidget()
+    held.setStyleSheet("background: transparent;")
+    wrap = QVBoxLayout(held)
+    wrap.setContentsMargins(0, LINKED_GAP, 0, 0)
+    panel, box, _head = _step_card(None, title)
+    if getattr(dialog, "_flat", False):
+        from sprigcast.app.card import flatten_section
+
+        panel.setProperty("flatDone", True)
+        flatten_section(panel)
+    wrap.addWidget(panel)
+    held.panel = panel
+    rows = QWidget()
+    inner = QVBoxLayout(rows)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.setSpacing(settings_parts.ROW_GAP)
+    box.addWidget(rows)
+    panels = dialog.__dict__.setdefault("step_panels", {}).setdefault(frame, [])
+    after = panels[-1] if panels else frame
+    above = after.panel if panels else frame  # the panel over this one
+    if above is not None and above.layout() is not None:  # (as Linked To) its foot small: the 12 px is the gap
+        m = above.layout().contentsMargins()
+        above.layout().setContentsMargins(m.left(), m.top(), m.right(), 4)
+    column.insertWidget(column.indexOf(after) + 1, held)
+    panels.append(held)
+    return inner
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:

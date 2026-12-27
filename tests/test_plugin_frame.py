@@ -107,3 +107,14 @@ def test_data_foot_only_for_a_plugin_that_keeps_data(app, monkeypatch):
     assert plugin_data.clear_now(d, board, ask=False)
     assert calls == [("back_up", "frame_test.json"), ("clear", board)]
     assert getattr(_dialog(_plugin()), "clear_button", None) is None
+
+
+def test_step_bars_make_a_long_step_into_panels(app):
+    cls = _plugin(defaults={"a": True, "b": True, "c": True, "d": True},
+                  steps=(("The Game", ("a", "b", "c", "d")),), step_bars={"a": "Levels", "c": "Extras"})
+    d = _dialog(cls)
+    frame = d.step_cards["The Game"]
+    assert frame.title_words.text() == "Levels"  # the step's own panel takes the first bar's name
+    panels = d.step_panels[frame]
+    assert len(panels) == 1 and panels[0].panel.title_words.text() == "Extras"
+    assert panels[0].isAncestorOf(d.rows["c"]) and not frame.isAncestorOf(d.rows["c"])
