@@ -1388,11 +1388,15 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     pen.text(QRectF(884, 566, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
 
 
-def sample_view() -> dict[str, Any]:
-    items = ["cookies", "chips", "pretzels", "popcorn"]
-    return {"state": "voting", "topic": "Snacks", "item": "popcorn", "number": 4, "of": 8, "left": "0:12", "bar": 0.6,
-            "votes": {"S": 9, "A": 14, "B": 4, "C": 1}, "art": art_of(items, {}, "Snacks"), "picks": {"cookies": "S", "chips": "B"},
-            "picked": True, "placed": {"S": ["cookies"], "A": ["chips"], "B": [], "C": ["pretzels"], "D": [], "F": []}}
+def sample_view(mine: bool = False) -> dict[str, Any]:
+    items = ["Cookies", "Chips", "Pretzels", "Popcorn"]
+    base = {"topic": "Snacks", "art": art_of(items, {}, "Snacks"),
+            "placed": {"S": ["Cookies"], "A": ["Chips"], "B": [], "C": ["Pretzels"], "D": [], "F": []}}
+    if mine:  # I Drag: the board being sorted, what's left waiting beside it
+        return {**base, "state": "ranking", "mine": True, "picks": {}, "of": 8,
+                "tray": ["Popcorn", "Fruit", "Ice Cream", "Candy", "Cheese"]}
+    return {**base, "state": "voting", "item": "Popcorn", "number": 4, "of": 8, "left": "0:12", "bar": 0.6,
+            "votes": {"S": 9, "A": 14, "B": 4, "C": 1}, "picks": {"Cookies": "S", "Chips": "B"}, "picked": True}
 
 
 @register(KIND)
@@ -1464,7 +1468,7 @@ class TierVoteSource(Source):
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(), {**cls.defaults, **settings}, detail)
+        return paint(sample_view(settings.get("mode") == "mine"), {**cls.defaults, **settings}, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -1709,7 +1713,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             font.setPixelSize(max(9, int(min(12.0, box.height() * 0.2))))
             font.setWeight(QFont.Weight.DemiBold)
             p.setFont(font)
-            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.setPen(QColor("#f2f7f3") if file else QColor(theme.TEXT_BRIGHT))  # on a picture's dark band: light
             words = p.fontMetrics().elidedText(item, Qt.TextElideMode.ElideRight, int(box.width() - 8))
             where = QRectF(box.x() + 4, box.bottom() - band, box.width() - 8, band) if file else box
             p.drawText(where, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap if not file
@@ -1925,8 +1929,8 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 button.setAutoDefault(False)
                 button.setFixedHeight(30)
                 row.insertWidget(n, button)
-            done.setStyleSheet(done.styleSheet() + "QPushButton { padding: 4px 26px; font-size: 14px; min-height: 20px;"
-                               " border-radius: 16px; }")
+            done.setStyleSheet(theme.button_style(15, "4px 26px") + theme.CANCEL_COLORS  # Cancel's rounded slate
+                               + "QPushButton { font-size: 14px; font-weight: 800; min-height: 20px; }")
             done.setFixedHeight(34)
             self.foot_edge(14)
             done.setAutoDefault(False)
