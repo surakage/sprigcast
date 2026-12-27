@@ -74,7 +74,6 @@ import math
 import random
 import threading
 import time
-import weakref
 from pathlib import Path
 from typing import Any
 
@@ -84,24 +83,20 @@ from sprigcast import community
 from sprigcast.chat.feed import FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
-from sprigcast.core.source import Source, register
 from sprigcast.events import EVENTS
-from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 73, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 74, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "A webcam (SprigCast's face finder)",
+          "works_with": "A webcam leaf (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "The filter stays on your face on fast moves, the beard and mustache are fitted to your face, and a fruit keeps your eyes on it."}
+          "new": "Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
-TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin): the camera sits elsewhere there
-_LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
 GALLERY = (
     ("Critters", (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"), ("cat", "Kitty"),
                   ("lion", "Lion"))),
@@ -353,6 +348,12 @@ def sprite(name: str):
 # quick when you move (no wobble, no lag).
 
 TOP, CHIN, LEFT_SIDE, RIGHT_SIDE = 10, 152, 234, 454
+# the stiff part of the face on a level head looking at the camera (x right, y down, z away; the face map's own model,
+# in its units: about 15 from ear to ear), and the middle of the top of that head
+HEAD_AT = (10, 151, 9, 8, 168, 6, 197, 195, 5, 4, 33, 133, 362, 263, 70, 105, 107, 336, 334, 300, 234, 454, 127, 356, 93,
+           323, 116, 345, 50, 280, 67, 297, 109, 338, 21, 251, 162, 389)
+HEAD_IS = ((0.00, -8.26, -4.48), (0.00, -6.55, -5.03), (0.00, -4.89, -5.39), (0.00, -4.02, -5.28), (0.00, -3.27, -5.24), (0.00, -2.47, -5.79), (0.00, -1.73, -6.32), (0.00, -1.06, -6.77), (0.00, -0.37, -7.24), (0.00, 0.46, -7.59), (-4.45, -2.66, -3.17), (-1.86, -2.59, -3.76), (1.86, -2.59, -3.76), (4.45, -2.66, -3.17), (-5.72, -4.25, -2.83), (-3.99, -5.11, -4.47), (-1.40, -5.01, -5.32), (1.40, -5.01, -5.32), (3.99, -5.11, -4.47), (5.72, -4.25, -2.83), (-7.66, -0.67, 2.44), (7.66, -0.67, 2.44), (-7.74, -2.36, 2.01), (7.74, -2.36, 2.01), (-7.54, 1.05, 2.43), (7.54, 1.05, 2.43), (-6.47, -0.94, -1.69), (6.47, -0.94, -1.69), (-4.77, 0.70, -3.53), (4.77, 0.70, -3.53), (-3.52, -8.01, -3.73), (3.52, -8.01, -3.73), (-1.89, -8.24, -4.27), (1.89, -8.24, -4.27), (-7.09, -5.43, -0.10), (7.09, -5.43, -0.10), (-7.56, -4.11, 0.99), (7.56, -4.11, 0.99))  # noqa: E501
+HEAD_TOP = (0.0, -8.26, 5.5)
 LEVEL, TALL_IN_GAPS, WIDE_IN_GAPS = 9.0, 2.4, 2.14  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
 LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
@@ -410,6 +411,7 @@ class Look:
         self.face: dict = {}
         self.yaw = 0.0  # degrees, to the right of the picture
         self.bow = 0.0  # degrees, the head bent forward
+        self.shows = (1.0, 1.0)  # how much of the head's width and height shows, turned and bowed
 
     def follow(self, face: dict, now: float, w: int, h: int) -> None:
         """Take a face from the finder. Called every frame; the finder looks 10 to 30 times a second, so the same face
@@ -473,13 +475,25 @@ class Look:
             crown = crown - across * float(crown @ across)
             crown = crown / max(1e-6, float(np.linalg.norm(crown)))
             ahead = np.cross(across, crown)
-            level = math.atan2(float(across[1]), float(across[0]))
-            rise = np.array([math.sin(level), -math.cos(level)])
-            # the middle of the head, seen from the top of the forehead: sideways it's midway between the ears (a turned
-            # face takes the forehead with it, the head stays), and up or down as the head bows
-            flat = np.array([math.cos(level), math.sin(level)])
-            aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
-            back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
+            # how the whole head sits, from the stiff part of the face (brow, eyes, nose bridge, temples) fitted to a
+            # level head. Hats, horns and ears go by this (user 2026-12-27: "a lot of the filters sit weird on my
+            # face"): the ear-to-ear line alone read a head tilted 20 degrees as nearly upright, as the ears' own
+            # points are guessed under hair and headphones
+            turned = head_fit(m)
+            self.shows = (1.0, 1.0)
+            if turned is None:
+                level = math.atan2(float(across[1]), float(across[0]))
+                rise = np.array([math.sin(level), -math.cos(level)])
+                flat = np.array([math.cos(level), math.sin(level)])
+                aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
+                back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
+            else:
+                level, middle, self.shows = turned
+                rise = np.array([math.sin(level), -math.cos(level)])
+                flat = np.array([math.cos(level), math.sin(level)])
+                # the middle of the head, seen from the top of the forehead: it stays as the face turns, and shows
+                # above the forehead as the head bows
+                back = (flat * float((middle - top) @ flat) + rise * float((middle - top) @ rise) * 0.4) / max(1.0, broad)
             flat = np.concatenate([eyes.ravel(), top, chin, mouth, [width]])  # (steadied already, as the mesh)
         else:
             self.mesh = None
@@ -596,7 +610,7 @@ ON_FACE = ("shades", "glasses", "hearts", "mask")
 # turn with the head and the lips move in them. What hangs below the chin is a picture hung from the jaw's own points.
 JAW = (172, 397)  # the jaw's corners, left and right in the picture
 BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
-SNUG = {"lion": 0.8}  # a mane this much smaller than the head it was cut for: no forehead shows between it and the face
+SNUG = {"lion": 0.8, "horns": 0.8, "reindeer": 0.86}  # a mane this much smaller than the head it was cut for: no forehead shows between it and the face
 EAR_BOUNCE = {"bunny": 5.0}  # degrees (3 for the others)
 
 
@@ -725,6 +739,34 @@ def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: f
     d.restore()
 
 
+def head_fit(mesh) -> tuple[float, np.ndarray, tuple[float, float]] | None:
+    """The head's tilt (radians, in the picture), where the middle of its top is, and how much of its width and height
+    still shows (1 facing the camera, less turned or bowed), from the mesh's stiff points fitted to a level head as
+    one solid turn, size and place. None when the points don't make a head."""
+    points = np.asarray(mesh, np.float64)[list(HEAD_AT)]
+    flip = points[HEAD_AT.index(RIGHT_SIDE), 0] < points[HEAD_AT.index(LEFT_SIDE), 0]  # (a mirrored camera)
+    if flip:
+        points = points * (-1.0, 1.0, 1.0)
+    model = np.asarray(HEAD_IS, np.float64)
+    pm, mm = points.mean(0), model.mean(0)
+    try:
+        u, sizes, vt = np.linalg.svd((points - pm).T @ (model - mm))
+    except np.linalg.LinAlgError:
+        return None
+    sign = np.array([1.0, 1.0, 1.0 if np.linalg.det(u @ vt) >= 0 else -1.0])
+    turn = (u * sign) @ vt
+    size = float((sizes * sign).sum() / max(1e-9, ((model - mm) ** 2).sum()))
+    if not math.isfinite(size) or size <= 0:
+        return None
+    across = turn[:, 0]
+    middle = size * (turn @ (np.asarray(HEAD_TOP) - mm)) + pm
+    if flip:
+        across, middle = across * (-1.0, 1.0, 1.0), middle * (-1.0, 1.0, 1.0)
+        across = -across
+    shows = (float(np.linalg.norm(turn[:2, 0])), float(np.linalg.norm(turn[:2, 1])))
+    return math.atan2(float(across[1]), float(across[0])), middle[:2], shows
+
+
 def _on_head(look: Look, deep: float = 1.0) -> np.ndarray:
     """Where the middle of the top of the head is: above the point midway between the ears, not above the forehead, which
     goes with the face when it turns (user 2026-12-24: the hats "look offset"). deep: how much it rises as the head bows."""
@@ -783,8 +825,11 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
     turn = math.cos(math.radians(max(-55.0, min(55.0, look.yaw)))) if look.mesh is not None else max(0.6, v["turn"])
     if "top" in prop:
         k = v["broad"] / prop["wide"]
+        # it stands on the head, so it narrows as the head turns and shortens as it bows, as the head itself does
+        across, tall = (max(0.72, min(1.0, x)) for x in look.shows)
+        k *= (1 + (size - 1) * 0.5) * tall * SNUG.get(name, 1.0)
         _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), _on_head(look, prop["deep"]),
-                  prop["top"], k * (1 + (size - 1) * 0.5), _head_axes(look)[2])
+                  prop["top"], k, _head_axes(look)[2], across / tall)
     elif "chin" in prop:  # what hangs from the chin, on the jaw's own line. Each half is as wide as that side of the
         # jaw looks now, so on a turned head the near side stays full and the far side narrows, as a real beard does
         image = ARTWORK.image(prop["file"])
@@ -1179,12 +1224,12 @@ def from_chat(message, now: float) -> str:
 
 def read_chat(api, now: float) -> None:
     """!face in chat, on the UI thread once a second (only while Critter Faces is added)."""
-    settings = community.settings_of(api, KIND, CritterFacesSource.defaults)
+    adopt((getattr(getattr(api, "col", None), "retired", None) or {}).get(KIND))  # (a garden from before it was a tool)
+    s = settings()
     _SETTINGS.clear()
-    if settings is None:
-        return
-    _SETTINGS.update(settings)
-    REWARD.ensure(picked=settings.get("reward_id"))
+    _SETTINGS.update(s)
+    put_on(cameras_of(getattr(api, "col", None)) if api is not None else None)
+    REWARD.ensure(picked=s.get("reward_id"))
     version = FEED.version
     if version == _CHAT["version"]:
         return
@@ -1293,33 +1338,46 @@ def _stand_in(d, name: str, beauty: str = "", amount: float = 1.0) -> Look:
     return look
 
 
-@register(KIND)
-class CritterFacesSource(Source):
+class CritterFaces:
+    """The tool (user 2026-12-27: "do not add it as a sprig, if installed it goes into tools, plugin and then we adjust
+    the settings there", "and link it to the webcam from there"): its settings, kept with the plugin, on its Tools >
+    Plugins page (app/plugins_window.py's "Tool" plugins). It has no leaf: the filter is drawn on the camera's own
+    picture (core/worn.py), so it stays in the camera's frame, under whatever is over the camera, on every canvas."""
+
+    kind = KIND
     label = "Critter Faces"
-    defaults = {"filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
-                "size": 100, "extras": True, "say_chat": True, "guest": ""}
+    defaults = {"camera": "", "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30,
+                "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
     choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
                "guest": (("", "Same As Mine"),) + tuple(pair for pair in FILTERS if pair[0] not in FRUIT),
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
-    labels = {"filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
-              "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
+    labels = {"camera": "Camera", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
+              "cost": "Each Pick Costs", "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter"}
-    cards = (("Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
-                                                                  "say_chat")))
-    steps = (("Your Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+    cards = (("Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
+    steps = (("Your Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
              ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
-    notes = {"filter": (("filter",), lambda _values: "Every filter with its picture")}
+    camera_keys = {"camera"}
+    camera_blank = "Any Camera"
+    page_buttons = (("Filter Gallery", "open_gallery"),)
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
-    sleeps = True
-    own_sprig = (W, H)
-    # on a vertical canvas: a twin following this one. The camera sits, and is cropped, differently on each canvas, and
-    # a leaf has one picture, so one leaf can't sit on the face on both (Dew, 0.7 test build 4, the user's PC)
-    tall_twin = (TALL_W, TALL_H)
-    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def load_settings(cls) -> dict[str, Any]:
+        return settings()
+
+    @classmethod
+    def save_settings(cls, values: dict[str, Any]) -> None:
+        save(values)
+
+    @classmethod
+    def open_gallery(cls, window) -> None:
+        _open_gallery(window)
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
@@ -1328,17 +1386,6 @@ class CritterFacesSource(Source):
         beauty, amount = beauty_of(s)
         if simulation == "twitch:redeem":
             name = "apple"
-        if s.get("follows"):  # a vertical twin: the same picture, its middle, as tall as the canvas
-            from PySide6.QtCore import QRectF
-
-            wide = cls.sample({k: v for k, v in settings.items() if k != "follows"}, detail, simulation)
-            image, p = painted.canvas(TALL_W, TALL_H, detail)
-            try:
-                across = W * TALL_H / H
-                p.drawImage(QRectF((TALL_W - across) / 2, 0, across, TALL_H), wide)
-            finally:
-                p.end()
-            return image
         image, p = painted.canvas(W, H, detail)
         try:
             d = drawn.Drawn(W, H)
@@ -1359,7 +1406,8 @@ class CritterFacesSource(Source):
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
         return [("twitch:redeem", "A Viewer Picks Apple", "twitch"), ("chat:face", "!face bunny In Chat", "")]
 
-    def simulate(self, simulation: str) -> bool:
+    @classmethod
+    def simulate(cls, simulation: str) -> bool:
         if simulation == "twitch:redeem":
             wear("apple", "Moplet", 10)
             return True
@@ -1368,24 +1416,90 @@ class CritterFacesSource(Source):
             return True
         return False
 
-    def __init__(self, source_id: str, settings: dict[str, Any]):
-        super().__init__(source_id, settings)
-        self._looks: dict[Any, Look] = {}
-        self._empty_sent = False
+
+TOOL = CritterFaces
+CritterFacesSource = CritterFaces  # (its name while it was a leaf, to 0.7 test build 5)
+
+
+# Its settings, kept with the plugin ----------------------------------------------------------------------------------
+
+FILE = "critter-faces.json"
+_SAVED: dict[str, Any] = {}  # as read: {"at": the file's time, "values": {...}}
+
+
+def _file() -> Path | None:
+    return community.data_file(FILE)
+
+
+def settings() -> dict[str, Any]:
+    """The tool's settings with its defaults. Read again when the file changes; none saved yet: what a Critter Faces
+    leaf in the garden had (0.7 test builds to 5), so a garden made then carries on with the same filter."""
+    path = _file()
+    try:
+        at = path.stat().st_mtime_ns if path is not None else None
+    except OSError:
+        at = None
+    if _SAVED.get("at", ...) != at or "values" not in _SAVED:
+        values: dict[str, Any] = {}
+        if at is not None:
+            try:
+                read = json.loads(path.read_text("utf-8"))
+                values = read if isinstance(read, dict) else {}
+            except (OSError, ValueError):
+                log.warning("critter faces: its settings couldn't be read, so it starts from the usual ones")
+        _SAVED.update(at=at, values=values)
+    return {**CritterFaces.defaults, **_SAVED["values"]}
+
+
+def save(values: dict[str, Any]) -> None:
+    """Keep these settings (only the tool's own keys), and put them on the camera now."""
+    kept = {k: values[k] for k in CritterFaces.defaults if k in values}
+    path = _file()
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            aside = path.with_suffix(".json.new")
+            aside.write_text(json.dumps(kept, indent=1), "utf-8")
+            aside.replace(path)
+        except OSError:
+            log.warning("critter faces: its settings couldn't be saved", exc_info=True)
+    _SAVED.pop("at", None)
+    _SAVED["values"] = kept
+    _SETTINGS.clear()
+    _SETTINGS.update({**CritterFaces.defaults, **kept})
+    put_on()
+
+
+def change(key: str, value: Any) -> None:
+    """One setting changed (the Gallery's taps)."""
+    now = settings()
+    if now.get(key) != value:
+        save({**now, key: value})
+
+
+def adopt(old: dict[str, Any] | None) -> bool:
+    """What a Critter Faces leaf had, from a garden made before it was a tool: taken once, when nothing is saved yet."""
+    path = _file()
+    if not old or path is None or path.exists():
+        return False
+    save({**CritterFaces.defaults, **{k: v for k, v in old.items() if k in CritterFaces.defaults}})
+    log.info("critter faces: carried on from the garden's old leaf (%s)", NAMES.get(str(old.get("filter") or ""), "no filter"))
+    return True
+
+
+# On the camera ---------------------------------------------------------------------------------------------------------
+
+class Wearer:
+    """The filter on one camera: draw() is the engine's call for each of the camera's pictures (core/worn.py)."""
+
+    def __init__(self, camera: str):
+        self.camera = camera
+        self.looks: dict[Any, Look] = {}
         self.status = "no filter on"
+        self.face: dict | None = None  # the streamer's face as last followed, for the Gallery's close-up
         self._said: tuple = ("", False)  # what the log last heard: (what's on, a face followed)
         self._said_at = float("-inf")
-        if not self.follows:
-            _LEADERS[source_id] = self
-
-    @property
-    def follows(self) -> str:
-        """The leaf this vertical twin follows ('' for a leaf of its own)."""
-        return str(self.settings.get("follows") or "")
-
-    @property
-    def size(self) -> tuple[int, int]:
-        return (TALL_W, TALL_H) if self.follows else (W, H)
+        self._failed = False
 
     def _say(self, now: float, label: str, found: bool) -> None:
         """One log line when what it's doing changes (Dew, build 5: "logs can't tell whether it worked"): a filter put
@@ -1394,48 +1508,47 @@ class CritterFacesSource(Source):
         state = (label, found)
         if state == self._said or now - self._said_at < SAY_S:
             return
-        canvas = "vertical" if self.follows else "horizontal"
         if not label:
-            log.info("critter faces: no filter on (%s canvas)", canvas)
+            log.info("critter faces: no filter on (camera %s)", self.camera)
         elif found:
-            log.info("critter faces: %s on a face (%s canvas, %d followed)", label, canvas, len(self._looks))
+            log.info("critter faces: %s on a face (camera %s, %d followed)", label, self.camera, len(self.looks))
         else:
-            log.info("critter faces: %s on, no face in the picture (%s canvas)", label, canvas)
+            log.info("critter faces: %s on, no face in the picture (camera %s)", label, self.camera)
         self._said, self._said_at = state, now
 
-    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
-        from sprigcast.core import faces
+    def draw(self, found: list, w: int, h: int, now: float):
+        """-> a Drawn in the camera's own pixels; an empty one while it looks for a face; None with nothing on (the
+        camera then costs nothing extra and isn't searched for faces). Never raises: the engine takes a drawing that
+        failed off the camera for good, and a filter that can't be drawn this once should come back on the next."""
+        try:
+            return self._draw(found, w, h, now)
+        except Exception:
+            if not self._failed:
+                log.exception("critter faces: the filter couldn't be drawn (camera %s)", self.camera)
+            self._failed = True
+            return None
 
-        now = time.monotonic()
-        # a vertical twin wears what its leader wears, on its own canvas's faces. One whose leader is on no bloom
-        # (the plugin added only to a vertical bloom) goes by its own settings.
-        leader = _LEADERS.get(self.follows) if self.follows else None
-        own = self.settings if leader is None else leader.settings
-        settings = {**self.defaults, **own}
-        w, h = self.size
-        name = on_now(settings, now)
-        beauty, amount = beauty_of(settings)
+    def _draw(self, found: list, w: int, h: int, now: float):
+        s = _SETTINGS or settings()
+        name = on_now(s, now)
+        beauty, amount = beauty_of(s)
         SEEN["at"] = now
         if not name and not beauty:
             self.status = "no filter on"
-            self._looks.clear()
+            self.looks.clear()
             self._say(now, "", False)
-            return self._empty()
+            return None
         kind = kind_of(name)
         label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
-        # the finder looks at the camera only while a filter is on. Always with the face mesh, 30 times a second: hats
-        # and glasses sat by six rough points 10 times a second, which trailed a moving head and placed them by a
-        # different rule from the Preview's (the user on a real webcam, 2026-12-25: "struggles to align properly
-        # compared to how it looks on the preview")
-        faces.want(1.5, now, detail=True)
-        for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h, now):
-            self._looks.setdefault(key, Look()).follow(face, now, w, h)
-        for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
-            del self._looks[key]
-        self._say(now, label, bool(self._looks))
-        if not self._looks:
+        for key, face in _match(self.looks, found, w, h, now):
+            self.looks.setdefault(key, Look()).follow(face, now, w, h)
+        for key in [k for k, look in self.looks.items() if now - look.seen > HOLD_S + FADE_S]:
+            del self.looks[key]
+        self._say(now, label, bool(self.looks))
+        d = drawn.Drawn(w, h)
+        if not self.looks:
             self.status = f"{label}: looking for your face"
-            return self._empty()
+            return d
         self.status = f"showing {label}"
         if kind == "paint" and not engine_can():
             self.status += " (ears only: face paint needs a newer SprigCast engine)"
@@ -1445,34 +1558,66 @@ class CritterFacesSource(Source):
             self.status = f"{NAMES[name]} needs a newer SprigCast engine"
         elif beauty and not beauty_can():
             self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
-        self._empty_sent = False
         ARTWORK.tidy()
-        size = _n(settings, "size", 100, 60, 160) / 100
-        extras = bool(settings.get("extras", True))
-        d = drawn.Drawn(w, h)
+        size = _n(s, "size", 100, 60, 160) / 100
+        extras = bool(s.get("extras", True))
         if kind == "fruit":
-            behind_fruit(d, self._looks.values(), now, str(settings.get("background", "black")))
+            behind_fruit(d, self.looks.values(), now, str(s.get("background", "black")))
         # a second face in view is a guest, and can wear a filter of their own (user 2026-12-24: "the more filters"). The
         # biggest face is the streamer's. Fruit covers the whole camera, so with fruit on everybody is fruit.
-        guest = str(settings.get("guest") or "")
+        guest = str(s.get("guest") or "")
         guest = guest if guest in NAMES and guest not in FRUIT and kind != "fruit" else name
-        mine = max(self._looks.values(), key=lambda look: look.v.get("tall", 0.0))
-        for look in self._looks.values():
+        mine = max(self.looks.values(), key=lambda look: look.v.get("tall", 0.0))
+        self.face = mine.face
+        for look in self.looks.values():
             draw_filter(d, name if look is mine else guest, look, now, size, extras, False, beauty, amount)
-        return d if drawn.wanted() else d.picture()
+        return d
 
-    def _empty(self):
-        if self._empty_sent:
-            return None
-        self._empty_sent = True
-        return painted.clear_frame(*self.size)
+
+WEARERS: dict[str, Wearer] = {}  # camera leaf id -> the filter on it
+_CAMERAS: list[str] = []  # the garden's camera leaves, as last seen
+
+
+def _owner(camera: str) -> str:
+    return f"{KIND}/{camera}"
+
+
+def cameras_of(collection) -> list[str]:
+    return [str(s.id) for s in getattr(collection, "sources", None) or [] if getattr(s, "kind", "") == "camera"]
+
+
+def put_on(cameras: list[str] | None = None) -> list[str]:
+    """The filter on the camera picked in the settings (every camera of the garden for "Any Camera"), and off the
+    rest. cameras: the garden's camera leaves, when they're known anew. -> the cameras it's on."""
+    try:
+        from sprigcast.core import worn
+    except ImportError:  # a SprigCast from before filters were worn on the camera
+        return []
+    if cameras is not None:
+        _CAMERAS[:] = cameras
+    picked = str(settings().get("camera") or "")
+    wanted = [c for c in _CAMERAS if not picked or c == picked]
+    for camera in [c for c in WEARERS if c not in wanted]:
+        worn.take_off(_owner(camera))
+        del WEARERS[camera]
+    for camera in wanted:
+        if camera not in WEARERS:
+            WEARERS[camera] = Wearer(camera)
+            worn.put(_owner(camera), camera, WEARERS[camera].draw)
+    return wanted
+
+
+def camera_shown() -> tuple[str, dict | None]:
+    """The camera the filter was last drawn on and the face followed there (the Gallery's Preview): ("", None) for none."""
+    for camera, wearer in WEARERS.items():
+        if wearer.looks:
+            return camera, wearer.face
+    return (next(iter(WEARERS)), None) if WEARERS else ("", None)
 
 
 # Apps --------------------------------------------------------------------------------------------------------------
 
 def _wear(api, data):
-    if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Critter Faces first (+ → Plugins → Critter Faces).")
     name = filter_named(str(data.get("face") or ""))
     if name is None:
         raise ApiError("bad_request", "Filters: " + ", ".join(k for k, _ in FILTERS))
@@ -1498,30 +1643,3 @@ def _open_gallery(window) -> None:
     from sprigcast.app.face_filters_window import open_face_filters
 
     open_face_filters(window)
-
-
-def _menu(api, source, add):
-    if source is not None and source.kind == KIND:
-        add("Open the Gallery…", lambda: _open_gallery(getattr(api.host, "w", None) or api.host))
-
-
-register_item_menu(_menu)
-
-
-def _from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialog=None) -> None:
-    """The settings pop-up's Open the Gallery: it closes the pop-up (both change the same leaf) and opens over the window."""
-    from PySide6.QtCore import QTimer
-
-    window = dialog.parentWidget() if dialog is not None else None
-    while window is not None and not hasattr(window, "collection"):
-        window = window.parentWidget()
-    if window is not None:
-        dialog.reject()
-        QTimer.singleShot(0, window, lambda: _open_gallery(window))
-
-
-CritterFacesSource.card_buttons = {"Filter": (("Open the Gallery", _from_settings),)}
-# the stepped page (the one the app shows) has no card buttons: a small button under the Filter row instead (Dew,
-# build 5: "from Settings I saw no button that opens the gallery")
-CritterFacesSource.note_buttons = {"filter": ("Gallery", "See and try every filter in the Filter Gallery",
-                                              lambda dialog: _from_settings({}, {}, dialog), lambda _values: True)}
