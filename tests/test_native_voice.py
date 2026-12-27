@@ -198,13 +198,13 @@ def test_it_goes_with_the_other_filters_and_odd_numbers_are_kept_in_range(mixer)
 def test_a_voice_with_a_wobble_starts_from_silence(mixer):
     """FFmpeg's vibrato reads its first 5 ms from memory it never cleared: a tick when the voice went on, and now and
     then a sample that isn't a number, which the filters after it kept (PC 2026-12-27: ten voices "spiked my mic")."""
-    quiet = np.zeros((RATE // 4, 2), np.float32)
+    quiet = np.zeros((RATE, 2), np.float32)  # (long enough for an echo of the burst to come back)
     for _ in range(6):
         junk = [np.full(4096, np.nan, np.float32) for _ in range(40)]  # what a long run leaves in freed memory
         del junk
         m = sprigcore.SoundMixer(clocked=False)
         try:
-            out = through(m, quiet, {0: voice(chain="vibrato\tf=1:d=0.6\nlowpass\tf=2600")})
+            out = through(m, quiet, {0: voice(chain="vibrato\tf=1:d=0.6\naecho\t0.8:0.85:300|600:0.4|0.28\nlowpass\tf=2600")})
         finally:
             m.close()
         assert np.array_equal(out, np.zeros_like(out))
@@ -237,3 +237,13 @@ def test_a_voice_that_starts_after_silence_rises_from_nothing(mixer):
     out = through(mixer, sound, {0: voice(pitch=-9, formant=-9)})[:, 0]
     jumps = np.abs(np.diff(out))
     assert jumps.max() < 0.12, jumps.max()
+
+
+def test_a_wobble_in_the_middle_of_a_chain_sounds_as_it_did(mixer):
+    """The vibrato runs as a part of its own; what is before and after it still does its work, in order."""
+    sound = buzz(1.0)
+    out = through(mixer, sound, {0: voice(chain="volume\t0.5\nvibrato\tf=5:d=0.5\nlowpass\tf=500")})
+    late = out[RATE // 2:RATE // 2 + RATE // 4]
+    assert 0.2 < late.std() / sound.std() < 0.5
+    assert loudest(late, 100, 8000) < 0.6 * loudest(sound, 100, 8000)
+    assert mixer.filter_latency(through.source) == 0
