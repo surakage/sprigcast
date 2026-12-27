@@ -271,8 +271,9 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         row = QFrame()  # (Petal) a row like the card's others: the bold name, the hairline above it
         row.setObjectName("setRow")
         row.setStyleSheet("QFrame#setRow { border: none; background: transparent; }")
+        row.setFixedHeight(EVEN_ROW_H)  # (Petal) as tall as the card's other rows, its name on their left edge
         line = QHBoxLayout(row)
-        line.setContentsMargins(0, 8, 0, 8)
+        line.setContentsMargins(2, 0, 2, 0)
         name = QLabel(tt("Start This Month Over"))
         name.setStyleSheet(NAME_CSS)
         line.addWidget(name, 1)
