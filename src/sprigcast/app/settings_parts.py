@@ -113,7 +113,7 @@ class SetRow(QFrame):
             return
         warn = theme.WARN in (hint.styleSheet() or "")
         hint.setObjectName("setRowHint")
-        hint.setStyleSheet(f"color: {theme.WARN if warn else theme.LABEL}; background: transparent; padding: 0px;"
+        hint.setStyleSheet(f"color: {theme.WARN if warn else theme.MUTED}; background: transparent; padding: 0px;"
                            " margin: 0px;")
         hint.setWordWrap(True)
         hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -125,6 +125,8 @@ class SetRow(QFrame):
         words.addWidget(self.label)
         words.addWidget(hint)
         box.insertLayout(at, words, 1)
+        m = box.contentsMargins()
+        box.setContentsMargins(m.left(), m.top(), m.right(), m.bottom() + 3)  # (Petal: 10 px to the next row's name)
         self.hint = hint
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - the whole line switches a switch

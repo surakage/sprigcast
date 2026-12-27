@@ -609,7 +609,7 @@ class _PanelPainter(QObject):
             path = QPainterPath()
             path.addRoundedRect(rect, PANEL_RADIUS, PANEL_RADIUS)
             p.fillPath(path, QColor(theme.PANE_FILL))
-            if card.title():
+            if (card.title() if isinstance(card, QGroupBox) else card.property("panelBar")):
                 p.save()
                 p.setClipPath(path)
                 p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), PANEL_BAR), QColor(theme.PANE_TITLE))
@@ -628,13 +628,23 @@ _panel_painter = None
 def soft_panel(card: QWidget) -> None:
     """A section made a Soft Panel: its rows inside the panel's sides, under its bar."""
     global _panel_painter
-    if not isinstance(card, QGroupBox) or card.property("softPanel"):
+    hotkeys = card.objectName() == "hotkeyCard"  # (Hotkeys: a card with its title as its first line)
+    if not (isinstance(card, QGroupBox) or hotkeys) or card.property("softPanel"):
         return
     if _panel_painter is None:
         _panel_painter = _PanelPainter()
     card.setProperty("softPanel", True)
     lay = card.layout()
-    if lay is not None:
+    if hotkeys:
+        card.setProperty("panelBar", True)
+        card.setStyleSheet(card.styleSheet() + "QWidget#hotkeyRow { border: none; }"
+                           f"QLabel#hotkeyTitle {{ border: none; padding: 0px; min-height: {PANEL_BAR}px;"
+                           f" max-height: {PANEL_BAR}px; }}")
+        if lay is not None:
+            lay.setContentsMargins(PANEL_SIDE, 0, PANEL_SIDE, PANEL_FOOT)
+            if lay.count() > 1 and lay.itemAt(1).spacerItem() is None:
+                lay.insertSpacing(1, PANEL_TOP)
+    elif lay is not None:
         lay.setContentsMargins(PANEL_SIDE, (PANEL_BAR if card.title() else 0) + PANEL_TOP, PANEL_SIDE, PANEL_FOOT)
     for inner in card.findChildren(QGroupBox):  # a section inside it: a heading over its rows, on the panel's edge
         if inner.layout() is not None:
@@ -1912,7 +1922,7 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        label.setText(tr("Too much for this PC: try {fps} fps", fps=lowend.LIGHT_FPS) if why else "")
+        label.setText(tr("Too much for this PC: try {fps} fps.", fps=lowend.LIGHT_FPS) if why else "")
         label.setToolTip(tr(why) if why else "")
         label.setVisible(bool(why))
 
