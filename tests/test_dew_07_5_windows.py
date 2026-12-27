@@ -1,7 +1,6 @@
 """Dew's 0.7 build 5 window checks on the PC (2026-12-27)."""
 import os
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 
