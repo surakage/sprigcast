@@ -81,6 +81,7 @@ def test_an_opened_event_goes_back_by_its_title(app):
     assert held.isHidden()
     bar.click()
     assert not held.isHidden()
+    assert bar.isHidden()  # "More" once: the panel's own bar, whose up chevron folds it again
     lists.back_link.click()
     assert lists.shown is None and not lists.list_page.isHidden()
     assert held.isHidden()  # More folds again

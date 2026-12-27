@@ -433,7 +433,10 @@ class EventList:
         held.setStyleSheet("background: transparent;")
         wrap = QVBoxLayout(held)
         wrap.setContentsMargins(0, 0, 0, 0)  # (the event panel's own foot is the gap)
-        panel, box, _head = plugin_steps._step_card(None, "More")
+        panel, box, head = plugin_steps._step_card(None, "More")
+        fold = _arrow("chevron-up", tr("Fold More"))  # (Petal) the folded row becomes this bar: it folds it again
+        fold.clicked.connect(lambda _=False: bar.setChecked(False))
+        head.addWidget(fold)
         if getattr(self.dialog, "_flat", False):
             from sprigcast.app.card import flatten_section
 
@@ -457,6 +460,7 @@ class EventList:
 
         def toggled(on: bool) -> None:
             held.setVisible(on)
+            bar.setVisible(not on)  # "More" once: open, it is the panel's own bar
             summary.setVisible(not on)
             chevron.setPixmap(icons.pixmap("chevron-down" if on else "chevron-right", theme.LABEL, 14))
             self._refit()
