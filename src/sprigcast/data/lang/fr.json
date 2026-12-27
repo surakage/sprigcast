@@ -9417,6 +9417,8 @@
  "Yells Above": "Crie au-dessus de",
  "Naps After": "Fait la sieste après",
  "The mouth opens when your voice is louder than this.": "La bouche s'ouvre quand votre voix dépasse ce niveau.",
+ "Its Card, Place and Crop": "Sa carte, place et rognage",
+ "Pick a leaf and this side shows its own card first: its device or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its size and turn, and its crop.": "Choisissez une feuille : ce côté montre d'abord sa propre carte (son appareil ou fichier, ses filtres comme un détoureur ou des corrections de couleur, et ses réglages), puis où elle se place, sa taille et sa rotation, et son rognage.",
  "A leaderboard in its settings: check-ins and last check-in for each viewer, Reset Each Month, Reset Now and past winners.": "Un classement dans ses réglages : pointages et dernier pointage de chaque spectateur, Remettre à zéro chaque mois, Remettre à zéro et anciens gagnants.",
  "A leaderboard in its settings: points, firsts and claims for each viewer, Reset Each Month, Reset Now and past winners.": "Un classement dans ses réglages : points, premiers et prises de chaque spectateur, Remettre à zéro chaque mois, Remettre à zéro et anciens gagnants.",
  "A leaderboard in its settings: this month's (or all time) points, captures and longest reign, Reset Now and past winners.": "Un classement dans ses réglages : points de ce mois (ou depuis toujours), captures et plus long règne, Remettre à zéro et anciens gagnants.",
@@ -9471,5 +9473,8 @@
  "{n} sprigs": "{n} sprigs",
  "1 sprig": "1 sprig",
  "Same Sprig, Shared": "Même sprig, partagé",
- "Shares {name}: the same sprig, change one and both change": "Partage {name} : le même sprig, modifiez-en un et les deux changent"
+ "Shares {name}: the same sprig, change one and both change": "Partage {name} : le même sprig, modifiez-en un et les deux changent",
+ "This {machine} can't keep up with {count} places": "Ce {machine} ne suit pas avec {count} plateformes",
+ "About {percent}% of frames are being lost. Turn a place off, or use the same size and frame rate for all of them next time.": "Environ {percent} % des images sont perdues. Désactivez une plateforme, ou utilisez la même taille et la même fréquence d'images pour toutes la prochaine fois.",
+ "About {percent}% of frames are being lost. Turn a place off to free it up.": "Environ {percent} % des images sont perdues. Désactivez une plateforme pour libérer de la place."
 }
