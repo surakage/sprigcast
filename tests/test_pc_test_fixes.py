@@ -584,3 +584,28 @@ def test_pop_up_being_made_holds_the_preview_and_meters(qapp, monkeypatch):
     monkeypatch.setattr(theme, "bursting", lambda: False)
     view.set_frame(bytes(4 * 4 * 4), 4, 4)
     assert calls == [1]
+
+
+def test_the_recording_clock_is_laid_out_once_a_second_not_on_every_poll(tmp_path, monkeypatch):
+    """The recording's status asks 30 times a second; the header was restyled and laid out each time."""
+    from test_build_easy import _window
+
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastRecClock")
+    try:
+        shows = []
+        real = w._show_clock
+        monkeypatch.setattr(w, "_show_clock", lambda: (shows.append(1), real()))
+        for _ in range(30):
+            w._side_status("rec", 5)
+        assert len(shows) == 1 and "0:00:05" in w.mode_clock.text()
+        w._side_status("rec", 6)
+        assert len(shows) == 2 and "0:00:06" in w.mode_clock.text()
+        w._side_status("rec", 6, "12 frames left out", True)  # a warning in the same second is said at once
+        assert len(shows) == 3 and w._rec_warning == "12 frames left out"
+        w._side_status("rec", None)
+        assert "0:00:06" not in w.mode_clock.text()
+        w._side_status("rec", 6, "12 frames left out", True)  # the same words after Offline: shown again
+        assert "0:00:06" in w.mode_clock.text()
+    finally:
+        w._side_status("rec", None)
+        w.close()
