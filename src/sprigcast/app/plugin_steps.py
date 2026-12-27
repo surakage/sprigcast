@@ -80,6 +80,9 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     looks = [k for k in have if k in LOOK_KEYS and k not in placed]
     placed.update(looks)
     look_step = next((i for i, (t, _m) in enumerate(out) if t == LOOK_TITLE), None)
+    # (Petal check 421, Hickory/Violet) Style Rules at the foot of Pick a Look, so More goes when nothing else is left
+    looks += [k for k in MORE_ALWAYS if k in have and k not in placed]
+    placed.update(looks)
     if look_step is None:
         out.append((LOOK_TITLE, looks))
     else:
@@ -969,6 +972,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         colour_home = None
+        last_rows: list[str] = []
         for key in members:
             if colours and key == colours[0]:
                 colour_home = inner  # (Mallow) the Colors row stays in the card its keys are listed in
@@ -982,6 +986,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                     inner = _next_panel(dialog, column, frame, bars[key], key)
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
+                continue
+            if key in MORE_ALWAYS and title == LOOK_TITLE:
+                last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
@@ -998,7 +1005,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             for pick in picks:
                 pick.setMinimumWidth(widest)
         own_page = more and bool(tab_names)  # (user 12-27) More is its own page from the Steps list, no Show bar
-        if more:
+        font_here = title == LOOK_TITLE or (more and not any(t == LOOK_TITLE for t, _m in steps))
+        if font_here:  # (Petal check 421) Font File at the foot of Pick a Look, with Style Rules
             if dialog.extras is not None:  # Font File: a card plugin's own font from a file
                 from PySide6.QtWidgets import QFrame
 
@@ -1008,6 +1016,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
                 inner.addWidget(line)
+        for key in last_rows:
+            inner.addWidget(_row(dialog, key, made[key], _label))
         if more and not own_page:
             toggle = QPushButton(tt("Show"))
             toggle.setCheckable(True)

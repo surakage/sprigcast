@@ -30,8 +30,8 @@ def test_plan_puts_each_key_once_looks_in_pick_a_look_and_the_rest_in_more():
     planned = plugin_steps.plan(Cls, keys)
     assert [t for t, _m in planned] == ["What It Shows", "Pick a Look", "More"]  # the empty step is left out
     assert dict(planned)["What It Shows"] == ["lead", "words"]
-    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font"]
-    assert dict(planned)["More"] == ["custom_look", "odd"]
+    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font", "custom_look"]  # (Petal 421) Style Rules
+    assert dict(planned)["More"] == ["odd"]
     every = [k for _t, m in planned for k in m]
     assert sorted(every) == sorted(keys)
 
@@ -42,7 +42,7 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look", "More"]
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look"]  # (Petal 421) no More: Style Rules close Pick a Look
     values = d.values()
     assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
         k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}
@@ -51,7 +51,6 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     assert d.values()["before_text"] == "Stretch break" and d.values()["lead"] == 90
     # (user 12-27) More is its own page from the Steps list: no Show bar on the step pages
     assert getattr(d, "more_toggle", None) is None
-    assert d.step_stack.indexOf(d.step_cards["More"].parentWidget()) == len(d.step_stack._pages) - 1
     d.close()
 
 
@@ -108,7 +107,7 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
     # (user 2026-12-25 "when it is numbered only show that section") a short numbered page is tabbed too: its
     # Steps list picks the one step shown
-    assert len(d.step_stack._pages) == len(d.step_cards) >= 3  # every step a page, More its own last one
+    assert len(d.step_stack._pages) == len(d.step_cards) >= 2  # every step a page
     d.close()
 
 
@@ -193,4 +192,19 @@ def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
     kept = {k for t in titles for k in d.step_cards[t].step_keys}
     assert {k for title, keys in cls.steps for k in keys if k in d.rows} <= kept
     assert kept <= set(d.values())
+    d.close()
+
+
+def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
+    """(Petal check 421, Hickory/Violet) no More step only for Style Rules: they sit last in Pick a Look."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("goal_tracker").GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    look = d.step_cards.get("Pick a Look")
+    assert look is not None and "More" not in d.step_cards
+    rules = d.rows["custom_look"]
+    lay = rules.parentWidget().layout()
+    at = lay.indexOf(rules)
+    assert at == lay.count() - 1  # last in its card, after Colors and Font File
     d.close()
