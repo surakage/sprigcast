@@ -988,6 +988,58 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     mid.setMinimumWidth(least)
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
+    _even_rows(page)
+    _even_units(page)
+    holder = getattr(dialog, "step_left", (None, None))[0]
+    if not getattr(dialog, "preview_right", False) and holder is not None and row.indexOf(holder) >= 0:
+        # (Petal 12-27) a small screen: the Steps list and the folded Preview scroll on their own too, so the head
+        # and the Done foot always stay on screen and the pop-up itself never scrolls
+        wide = holder.width() if holder.minimumWidth() == holder.maximumWidth() else holder.sizeHint().width()
+        at = row.indexOf(holder)
+        row.removeWidget(holder)
+        holder.setFixedWidth(max(120, wide - bar))
+        side = _MidScroll(holder, cap)
+        side.setFixedWidth(wide)
+        side.setStyleSheet(side.styleSheet() + f" QScrollArea {{ background: {theme.PANE_FILL}; }}")
+        row.insertWidget(at, side, 0)
+        dialog.left_scroll = side
+
+
+def _even_rows(page: QWidget) -> None:
+    """(Petal 12-27) every one-line row of the page one height (a slider row was 46, a switch row 40), so a long
+    page reads in an even rhythm. A row that wraps or stacks keeps the height it needs."""
+    rows = [r for r in page.findChildren(settings_parts.SetRow) if isinstance(r.layout(), QHBoxLayout)]
+    plain = [r for r in rows if r.sizeHint().height() <= settings_parts.ROW_H + 8]
+    if not plain:
+        return
+    tall = max(r.sizeHint().height() for r in plain)
+    for r in plain:
+        r.setMinimumHeight(tall)
+
+
+def _even_units(page: QWidget) -> None:
+    """(Petal 12-27) the units after the slider boxes ("s", "leaves", "%") in one column as wide as the widest, so
+    every number box stands in one straight line."""
+    from PySide6.QtWidgets import QSlider
+
+    units = []
+    for slider in page.findChildren(QSlider):
+        line = slider.parentWidget().layout() if slider.parentWidget() is not None else None
+        if not isinstance(line, QHBoxLayout) or line.count() < 3:
+            continue
+        last = line.itemAt(line.count() - 1).widget()
+        if isinstance(last, QLabel):
+            units.append(last)
+    shown = [u for u in units if u.text().strip()]
+    if not shown:
+        return
+    for u in shown:
+        u.ensurePolished()
+    widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
+    for u in units:
+        u.setFixedWidth(widest)
+        if not u.text().strip():
+            u.show()  # an empty one keeps its room, so its box stays in line
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
