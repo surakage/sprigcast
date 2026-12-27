@@ -121,6 +121,23 @@ const deckJobs = [
   DeckJob('memes-skip', 'memes.skip', 'Skip Meme', jobPlugins),
 ];
 
+/// The game each Games key belongs to, by its action's first word: small headings in Add a Button (Petal), named
+/// as on the PC.
+const gameNames = {
+  'points': 'Points Games',
+  'battles': 'Critter Battles',
+  'acorns': 'Acorn Toss',
+  'crittercatch': 'Critter Catch',
+  'quiz': 'Canopy Quiz',
+  'wordbloom': 'Word Bloom',
+  'bingo': 'Critter Bingo',
+  'letterrace': 'Letter Race',
+  'picturepeek': 'Picture Peek',
+  'tiervote': 'Tier Vote',
+  'walkers': 'Chat Walkers',
+  'pondcast': 'Pond Cast',
+};
+
 DeckJob? deckJob(String id) => deckJobs.where((j) => j.id == id).firstOrNull;
 
 class DeckKey {

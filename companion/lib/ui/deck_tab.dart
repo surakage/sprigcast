@@ -866,7 +866,7 @@ class _Key extends StatelessWidget {
         }
       case KeyKind.job:
         final (IconData i, Color c) = switch (k.id) {
-          'record-pause' => (Icons.pause_circle_outline_rounded, const Color(0xFFE5343E)),
+          'record-pause' => (Icons.pause_circle_outline_rounded, Canopy.standBy), // amber like every pause
           'chapter' => (Icons.bookmark_add_outlined, Canopy.quiet),
           'screenshot' => (Icons.photo_camera_outlined, Canopy.camera),
           'camera' => (Icons.videocam_outlined, Canopy.camera),
@@ -933,30 +933,36 @@ class _Key extends StatelessWidget {
         child: SizedBox.expand(
           child: Padding(
             padding: const EdgeInsets.all(8),
-            child: LayoutBuilder(
-              builder: (context, box) => FittedBox(
-                fit: BoxFit.scaleDown,
+            // one fixed design box, scaled down to fit the key as a whole: every key in a grid scales the same, so
+            // icons stay one size and names come in two sizes only (Petal 2026-12-27): big for one short word,
+            // normal for the rest, up to three lines
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: _keyW,
+                height: _keyH,
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    KitTile(icon!, tile, size: 38),
+                    KitTile(icon, tile, size: 34),
                     const SizedBox(height: 6),
-                    ConstrainedBox(
-                      // two lines (three for a job) at full size before anything shrinks; a long word stays whole
-                      constraints: BoxConstraints(
-                        maxWidth: max(box.maxWidth, _longest(context, k.title)).clamp(84.0, 140.0),
-                      ),
-                      child: Text(
-                        k.title,
-                        textAlign: TextAlign.center,
-                        maxLines: k.kind == KeyKind.job ? 3 : 2, // "Start Picture Peek" stays whole
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: job.ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
+                    Text(
+                      k.title,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: job.ink,
+                        fontSize: _bigName(context, k.title) ? 18 : 15,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
                       ),
                     ),
                     if (under != null)
                       Text(
                         under,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: job.ink.withValues(alpha: 0.75),
                           fontSize: 13,
@@ -974,12 +980,18 @@ class _Key extends StatelessWidget {
   }
 }
 
+/// A key's design box (scaled down to the key): room for the icon, three lines of name and the state under it.
+const double _keyW = 116, _keyH = 34 + 6 + 3 * 15 * 1.15 + 17;
+
+/// A name of one word that fits the key at the big size ("Clip", "Capture") shows big.
+bool _bigName(BuildContext context, String name) => !name.trim().contains(' ') && _longest(context, name, 18) <= _keyW;
+
 /// How wide the longest word of a key's name is.
-double _longest(BuildContext context, String words) {
+double _longest(BuildContext context, String words, [double size = 16]) {
   final p = TextPainter(
     text: TextSpan(
       text: words,
-      style: DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      style: DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: size, fontWeight: FontWeight.w800)),
     ),
     textAlign: TextAlign.center,
     textDirection: TextDirection.ltr,
@@ -1114,7 +1126,7 @@ class _AddPanelState extends State<_AddPanel> {
       ),
     ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 72),
       children: [
         _PanelTitle(icon: Icons.add_rounded, title: t('Add a Button'), onClose: widget.onClose),
         const SizedBox(height: 8),
@@ -1139,7 +1151,21 @@ class _AddPanelState extends State<_AddPanel> {
           ),
         ),
         for (final (name, keys) in groups)
-          if (keys.where(fits).isNotEmpty) ...[_head(name), _tiles(keys.where(fits).toList())],
+          if (keys.where(fits).isNotEmpty) ...[
+            _head(name),
+            if (name == t(jobGames))
+              // a small heading per game, so 40 play / stop / skip tiles aren't one wall (Petal)
+              for (final game in gameNames.keys)
+                ...() {
+                  final mine = [
+                    for (final k in keys.where(fits))
+                      if (deckJob(k.id)!.does.startsWith('$game.')) k,
+                  ];
+                  return mine.isEmpty ? const <Widget>[] : [_subhead(t(gameNames[game]!)), _tiles(mine)];
+                }()
+            else
+              _tiles(keys.where(fits).toList()),
+          ],
         if (m.blooms.isNotEmpty && find.isEmpty) ...[
           _head(itemsOf == null ? t('Leaves · Pick a Bloom') : t('Leaves in {0}', [itemsOf])),
           if (itemsOf == null)
@@ -1167,6 +1193,14 @@ class _AddPanelState extends State<_AddPanel> {
     child: Text(
       text.toUpperCase(),
       style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+    ),
+  );
+
+  Widget _subhead(String text) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 6),
+    child: Text(
+      text,
+      style: TextStyle(color: Canopy.text, fontSize: 13, fontWeight: FontWeight.w700),
     ),
   );
 
@@ -1269,7 +1303,7 @@ class _KeyPanelState extends State<_KeyPanel> {
     final fixed = k.kind.index < KeyKind.bloom.index; // Go Live, Record, Clip, Mark keep their words
     final small = TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w800);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 72), // clear of a note along the bottom (Petal)
       children: [
         _PanelTitle(title: k.title, onClose: widget.onClose),
         const SizedBox(height: 10),
@@ -1285,7 +1319,7 @@ class _KeyPanelState extends State<_KeyPanel> {
             dense: true,
             title: Text(
               fixed || k.kind == KeyKind.job ? _does : '$_does · ${k.label.isEmpty ? k.id : k.label}',
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
             ),
@@ -1328,21 +1362,25 @@ class _KeyPanelState extends State<_KeyPanel> {
             const SizedBox(height: 10),
             Text(t('Press'), style: small),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                for (final (i, (id, words)) in choices.indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: Chip2(
-                      key: Key('${kind.name}Op-$id'),
-                      label: words,
-                      on: op == id,
-                      onTap: () => setState(() => op = id),
+            // the both-ways choice on its own row, so all three keep one word size (Petal)
+            for (final line in [choices.take(1), choices.skip(1)]) ...[
+              Row(
+                children: [
+                  for (final (i, (id, words)) in line.indexed) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: Chip2(
+                        key: Key('${kind.name}Op-$id'),
+                        label: words,
+                        on: op == id,
+                        onTap: () => setState(() => op = id),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+              const SizedBox(height: 8),
+            ],
           ],
         if (k.kind == KeyKind.media) ...[
           const SizedBox(height: 10),

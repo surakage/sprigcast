@@ -43,6 +43,9 @@ def dart_keys():
     deck = (ROOT / 'lib/deck/deck.dart').read_text(encoding='utf-8')
     for m in re.finditer(r"DeckJob\('[^']*', '[^']*', '([^']*)'", deck):
         keys.setdefault(m.group(1), 'lib/deck/deck.dart')
+    names = deck[deck.index('const gameNames'):]
+    for m in re.finditer(r"  '[a-z]+': '([^']*)',", names[:names.index('};')]):
+        keys.setdefault(m.group(1), 'lib/deck/deck.dart')
     for m in re.finditer(r"job[A-Z][a-z]+ = '([^']*)'", deck):
         keys.setdefault(m.group(1), 'lib/deck/deck.dart')
     guide = ROOT / 'assets/critters/guide.json'  # the critter games' items, named by SprigCast (lib/viewer/items.dart)
