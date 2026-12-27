@@ -59,12 +59,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 108, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 109, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "New: ponds with real trees, flowers and water, lifelike catches from the rubber duck to the treasure chest, better rods, and a small strip for a corner of your stream."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then Casting, The Pond, Fights, Leaves and Shop, Tournaments, Sounds and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -3690,19 +3690,19 @@ class PondCastSource(Source):
                                     ("length", "Catch and Release: Five Longest"),
                                     ("weight", "Every Fish Counts: Weight Added Up"), ("slam", "Slam: Most Kinds"),
                                     ("total", "Total Length: All Added Up")],
-               "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South of the Equator)"),
+               "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South)"),  # short: the long one was cut off in its box
                           *((k, k.title()) for k in pg.SEASONS)],
                "daytime": [("auto", "Follow Your Clock"), ("day", "Always Day"), ("night", "Always Night")],
                "weather": [("auto", "Changes On Its Own"), ("clear_only", "Always Clear"), ("rain", "Always Rain"),
                            ("wind", "Always Windy"), ("fog", "Always Fog"), ("storm", "Always Storms"),
                            ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
-              "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
-              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, ""), "auto_tournament_min": (0, 240, 5, " min"),
+              "page_bonus": (0, 10000, 50, " leaves"), "tournament_min": (1, 60, 1, " min"),
+              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, " leaves"), "auto_tournament_min": (0, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
-              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
-              "daily_bait": (0, 50, 1, ""), "monster_leaves": (0, 100000, 25, ""),
-              "bits_per_cast": (0, 100000, 50, ""), "sound_level": (0, 200, 10, "%"), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
+              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, " leaves"), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, " leaves"),
+              "daily_bait": (0, 50, 1, " worms"), "monster_leaves": (0, 100000, 25, " leaves"),
+              "bits_per_cast": (0, 100000, 50, " bits"), "sound_level": (0, 200, 10, "%"), "sub_casts": (0, 10, 1, " casts"), "gift_casts": (0, 10, 1, " casts"),
               "cast_delay_s": (0, 60, 1, "s"), "frenzy_every_min": (0, 240, 5, " min"), "rare_boost": (0, 1000, 25, "%")}
     labels = {"command": "Chat Command", "cast_wait_s": "Cast Wait", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "spot": "Fishing Spot",
@@ -3729,17 +3729,8 @@ class PondCastSource(Source):
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
                   "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
-    hints = {"command": "No ! Needed", "give_leaves": "Chat Bot Points", "price_scale": "Rods and Bait",
-             "play_tiktok": "Through TikFinity",
-             "page_bonus": "Leaves for a Full Spot", "auto_tournament_min": "0 Means Only by Hand",
-             "tournament_prizes": "Leaves for 1st, 2nd, 3rd", "fights": "Chat Types !reel to Help",
-             "help_leaves": "At Least This Much Each",
-             "help_share": "Of the Catch, by Pulls", "show_book": "!dex and !fishtop size", "daytime": "Some Fish Only Bite at Night",
-             "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
-             "bits_per_cast": "0 Means Off", "bits_pond": "In the Twitch Extension: Frenzy, Weather, Monster and More",
-             "daily_bait": "Worms; 0 Means None",  "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
-             "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "sound": "Casts, Bites, Reeling, Catches", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+    # (Petal 2026-12-27, the less-text rule for the shared pop-up) no grey lines under the rows: a number's meaning
+    # is its unit
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
@@ -3754,19 +3745,30 @@ class PondCastSource(Source):
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
+    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
+    # chat plays and the command (the Twitch and Kick rewards sit in its Linked To panel, put there by the pop-up).
+    # Then a step for each thing a streamer changes, the long ones as panels (step_bars). Say Each Catch falls into
+    # More by itself (plugin_steps.plan).
+    step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
+                 "Leaves and Shop": "Leaves", "Tournaments": "Tournaments", "Sounds": "Sounds", "Leaderboard": "Board",
                  "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "only_live", "give_leaves")),
-             ("How to Cast", ("twitch_reward_id", "kick_reward_id", "command", "cast_cost", "twitch_chat_too",
-                              "bits_per_cast", "bits_many", "bits_pond", "monster_leaves", "daily_bait", "sub_casts", "gift_casts",
-                              "cast_delay_s", "cast_wait_s")),
-             ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
-                           "weather", "frenzy_every_min", "rare_boost", "own_folder",
-                           "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
-             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
-                              "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "command",
+                              "twitch_reward_id", "kick_reward_id")),
+             ("Casting", ("cast_cost", "twitch_chat_too", "cast_wait_s", "cast_delay_s", "only_live",
+                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
+             ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from", "weather",
+                           "frenzy_every_min", "rare_boost", "own_folder")),
+             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves",
+                         "monster_leaves")),
+             ("Leaves and Shop", ("give_leaves", "daily_bait", "price_scale", "page_bonus")),
+             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish",
+                              "tournament_wait_s", "auto_tournament_min")),
+             ("Sounds", ("sound", "sound_level")),
+             ("Leaderboard", ("show_book", "monthly_reset", "say_winner")),
+             ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color",
+                              "text_color", "card_color", "font")))
+    step_bars = {"cast_cost": "Casts", "sub_casts": "Subs and Bits",  # Casting's two panels
+                 "spot": "Spot", "season": "Sky", "frenzy_every_min": "Fish"}  # The Pond's three
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -3861,3 +3863,35 @@ class PondCastSource(Source):
 
 
 sg.controls(KIND, "Pond Cast", ACTIONS, PondCastSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, the Leaves their catches earned, and how many catches."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}")
+            for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Leaves")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; Fishing Books, records, rods
+    and past winners stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+
+
+def clear_boards() -> None:
+    """Clear Data (the file is backed up first): this month's board, each viewer's best and the past winners start
+    again. What viewers own and have found stays: rods, Fishing Books, records and the catch log."""
+    BOARD.rows, BOARD.best, BOARD.winners = {}, {}, []
+    BOARD.save()
+
+
+PondCastSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Catches"), board_rows, past_winners,
+                                                   reset_month_now, files=("pond_cast.json",), clear=clear_boards)
