@@ -9248,5 +9248,6 @@
  "On adds the !so command": "Activarlo añade el comando !so",
  "AI Replies is off or not set up, so the Chat Bot sends this one": "Respuestas de IA está desactivado o sin configurar, así que este lo envía el Bot de chat",
  "Turn the Chat Bot on in Setup": "Activa el Bot de chat en Instalación",
- "Turning this on adds the !so command": "Activarlo añade el comando !so"
+ "Turning this on adds the !so command": "Activarlo añade el comando !so",
+ "words": "palabras"
 }
