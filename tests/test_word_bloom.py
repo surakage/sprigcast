@@ -1367,3 +1367,35 @@ def test_a_practice_after_an_ended_game_shows_its_board_and_next_level_ends_the_
     assert plugin._practicing() and not late.get("reveal") and late["result"]["practice"]  # the result has its time
     plugin.tick(settings, 20.0 + plugin.PRACTICE_SHOW_S + 1)
     assert not plugin._practicing() and plugin.view(1.0) == before and not saved and not plugin.given
+
+
+def test_its_settings_follow_the_shared_pop_up(plugin):
+    """User 2026-12-27 (Petal's plugins10 drawing): Quick Start holds only where chat plays and the command; then
+    The Game, Leaves and Hints, Sounds and Leaderboard; the chat lines fall to More and the colors to Pick a Look.
+    Every setting has one place, and none is lost."""
+    from sprigcast.app import plugin_steps
+
+    cls = plugin.WordBloomSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Game", "Leaves and Hints", "Sounds", "Leaderboard", "Pick a Look", "More"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert set(steps["More"]) == {"say_levels", "level_words", "done_words", "say_finds", "say_milestones", "new_viewer_tip"}
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    plugin.BOOK.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 1200, "words": 31},
+                           {"key": "kick:2", "name": "Moss", "leaves": 40, "words": 5}], 3, 100.0)
+    assert plugin.board_rows() == [("Fern", "1,200", "31"), ("Moss", "40", "5")]
+    plugin.BOOK.winners = [{"month": "2026-11", "name": "Fern", "leaves": 5600}]
+    assert plugin.past_winners() == [("November 2026", "Fern", "5,600 Leaves")]
+    plugin.reset_month_now()
+    assert not plugin.BOOK.rows and plugin.BOOK.best and plugin.BOOK.winners
+
+
+def test_the_game_step_is_two_panels_and_no_row_has_a_grey_line(plugin):
+    """Petal 2026-12-27: The Game is two panels (Levels, Extras; the pop-up draws them from step_bars, tested in
+    test_plugin_frame); no hint lines under rows."""
+    cls = plugin.WordBloomSource
+    assert not getattr(cls, "hints", None)
+    game = dict(cls.steps)["The Game"]
+    assert cls.step_bars == {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"} and game[0] == "level_s"
+    assert game.index("daily_bloom") == game.index("idle_s") + 1
