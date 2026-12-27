@@ -328,7 +328,9 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
     cls = tv.TierVoteSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
+    assert steps["Quick Start"] == ["mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
+    for key in ("play_twitch", "vote_how", "vote_s", "score", "my_pick", "give_leaves", "ideas"):
+        assert cls.shows_when[key] == ("mode", ("chat",)), key  # only chat's votes use it: hidden in I Drag
     assert steps["The Game"][-1] == "say_rounds" and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     assert cls.labels["lists"] == ""  # the panel is called Lists; the row under it has no second name
     placed = [k for keys in steps.values() for k in keys]
@@ -348,6 +350,150 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
     assert tv.past_winners() == [("November 2026", "Fern", "5,600 Matches")]
     tv.reset_month_now()
     assert not board.rows and board.best and board.winners
+
+
+def test_tier_vote_i_drag_is_the_streamers_own_list(monkeypatch, quiet, tmp_path):
+    """User 2026-12-27: "a mode we can drag and drop ourselves". Every item waits in a tray, the streamer puts each
+    in a tier (or back), chat's letters don't count, and Finish saves the list."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    saved = []
+    monkeypatch.setattr(tv, "save_picture", lambda settings, folder=None: saved.append(1))
+    settings = {**tv.TierVoteSource.defaults, "mode": "mine", "lists": "Snacks | chips, popcorn, cookies, nachos"}
+    tv.tick(settings, 0.0)
+    game = tv.GAME
+    assert game.state == "ranking" and game.tray == ["chips", "popcorn", "cookies", "nachos"]
+    feed.say(_message("S"))
+    tv.tick(settings, 500.0)  # no clock and no votes
+    assert game.state == "ranking" and not game.votes and not any(game.placed.values())
+    tv.move(settings, 1.0, {"item": "Popcorn", "tier": "s"})
+    tv.move(settings, 2.0, {"item": "chips", "tier": "S", "at": 0})
+    tv.move(settings, 3.0, {"item": "cookies", "tier": "S", "at": 1})
+    assert game.placed["S"] == ["chips", "cookies", "popcorn"] and game.tray == ["nachos"]
+    tv.move(settings, 4.0, {"item": "chips", "tier": "S", "at": 3})  # along its own row: to the end
+    assert game.placed["S"] == ["cookies", "popcorn", "chips"]
+    tv.move(settings, 5.0, {"item": "popcorn", "tier": "B"})
+    tv.move(settings, 6.0, {"item": "cookies", "tier": ""})  # back in the tray
+    assert game.placed["S"] == ["chips"] and game.placed["B"] == ["popcorn"] and game.tray == ["nachos", "cookies"]
+    assert not game.move("pizza", "S") and not game.move("chips", "Z")
+    view = tv.view(6.0)
+    assert view["tray"] == ["nachos", "cookies"] and view["of"] == 4 and view["mine"]
+    assert not tv.paint(view, settings).isNull()
+    tv.finish(settings, 7.0)
+    assert game.state == "waiting" and game.skipped == ["nachos", "cookies"] and saved == [1]
+    assert "chips" in quiet.said[-1] and not quiet.given and not tv.BOARD.rows
+    tv.move(settings, 8.0, {"item": "nachos", "tier": "F"})  # a second thought after Finish
+    assert game.placed["F"] == ["nachos"] and not tv.paint(tv.view(30.0), settings).isNull()
+    tv.move(settings, 9.0, {"item": "nachos", "tier": ""})  # taken back out: it's being sorted again
+    assert game.state == "ranking" and game.tray == ["cookies", "nachos"] and saved == [1]
+    tv.move(settings, 10.0, {"item": "nachos", "tier": "D"})
+    tv.move(settings, 11.0, {"item": "cookies", "tier": "D"})  # the last one in finishes the list by itself
+    assert game.state == "waiting" and not game.tray and saved == [1, 1]
+    tv.tick({**settings, "mode": "chat"}, 40.0)  # Who Ranks changed: the list starts again as chat's
+    assert game.state == "voting" and not game.mine
+
+
+def test_tier_vote_pause_skip_average_and_a_moved_item(monkeypatch, quiet):
+    """User 2026-12-27: "we need more control of tier vote also voting mode". The clock pauses and goes on from
+    where it stopped, an item can be skipped, votes can count by their average, and the streamer can move an item
+    chat placed."""
+    from sprigcast.store import tier_vote as tv
+
+    assert tv.average_of({"1": "S", "2": "F"}) == "B"  # between the camps (2.5 goes to the higher tier)
+    assert tv.average_of({"1": "S", "2": "S", "3": "A", "4": "F"}) == "A" and tv.average_of({}) == ""
+    assert tv.winner_of({"1": "S", "2": "S", "3": "A", "4": "F"}) == "S"
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn, cookies", "vote_s": 10,
+                "score": "average", "save_lists": False}
+    tv.tick(settings, 0.0)
+    game = tv.GAME
+    tv.pause(settings, 4.0)
+    feed.say(_message("S"), _message("f", "kick", "Ivy", "2"))
+    tv.tick(settings, 100.0)  # paused: votes still count, the clock stands still
+    assert game.state == "voting" and game.at == 0 and len(game.votes) == 2
+    view = tv.view(100.0)
+    assert view["held"] and view["left"] == sg.clock(6.0) and abs(view["bar"] - 0.6) < 1e-6
+    tv.resume(settings, 100.0)
+    tv.tick(settings, 105.9)
+    assert game.at == 0 and "held" not in tv.view(105.9)
+    tv.tick(settings, 106.0)
+    assert game.placed["B"] == ["chips"] and not quiet.given  # nobody voted B: nobody matched
+    feed.say(_message("A"))
+    tv.tick(settings, 107.0)
+    tv.skip_item(settings, 108.0)  # left off, whatever its votes
+    assert game.skipped == ["popcorn"] and game.at == 2 and not game.placed["A"]
+    assert not game.move("cookies", "S")  # chat's list: an item not placed yet is chat's to place
+    assert game.move("chips", "S") and game.placed["S"] == ["chips"] and not game.placed["B"]
+    assert not game.move("chips", "")  # and none goes back to a tray
+
+
+def test_tier_board_drops_an_item_where_the_pointer_is(monkeypatch, quiet):
+    """User 2026-12-27: "a mode we can drag and drop ourselves" (the designer's Tier Board). A drop lands in the row
+    under the pointer, at the gap it's over; a full row shrinks its tiles and cuts none; a pressed tile goes to a
+    row by its letter, with no dragging."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    placed = {**{t: [] for t in tv.TIERS}, "A": ["a", "b", "c"], "F": [str(n) for n in range(30)]}
+    spots = tv.board_spots(placed, ["x", "y"], 900.0)
+    row = spots["rows"]["A"]
+    boxes = {item: box for item, tier, _n, box in spots["tiles"]}
+    assert tv.board_drop(spots, boxes["a"][0] + 2, row[1] + 30) == ("A", 0)
+    assert tv.board_drop(spots, boxes["b"][0] + boxes["b"][2] - 2, row[1] + 30) == ("A", 2)
+    assert tv.board_drop(spots, 880, row[1] + 30) == ("A", 3) and tv.board_drop(spots, 880, 5) == ("S", 0)
+    tray = spots["tray"]
+    assert tv.board_drop(spots, 400, tray[1] + 20) == ("", 0) and tv.board_drop(spots, 400, spots["height"] + 50) is None
+    last = boxes["29"]
+    assert last[0] + last[2] <= 900 and last[2] < tv.BOARD_TILE[0]  # thirty in a row: smaller, all inside
+    many = tv.board_spots({t: [] for t in tv.TIERS}, [str(n) for n in range(40)], 500.0)
+    assert all(x + w <= 500 for _i, _t, _n, (x, _y, w, _h) in many["tiles"]) and many["height"] > spots["height"]
+
+    _app = QApplication.instance() or QApplication([])
+    _fresh(tv, monkeypatch, Feed())
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "save_picture", lambda settings, folder=None: None)
+    source = SimpleNamespace(kind=tv.KIND, settings={"lists": "Snacks | chips, popcorn, cookies\nPets | dog, cat"})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source]))
+    window = tv.BoardWindow(api)
+    try:
+        assert [window.lists.itemText(i) for i in range(window.lists.count())] == ["Snacks", "Pets"]
+        window._mode("mine")  # Who Ranks is kept on the plugin, and the list starts the other way
+        game = tv.GAME
+        assert source.settings["mode"] == "mine" and game.state == "ranking" and game.topic == "Snacks"
+        assert window.voting.isHidden() and window.b_vote.isHidden()
+        window.move_item("popcorn", "S", None)
+        window.move_item("chips", "S", 0)
+        assert game.placed["S"] == ["chips", "popcorn"] and game.tray == ["cookies"]
+        window.rows.picked = "cookies"
+        window.rows.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.NoModifier, "b"))
+        assert game.placed["B"] == ["cookies"] and game.state == "waiting"  # the last one in: done
+        window._mode("chat")
+        assert source.settings["mode"] == "chat" and game.state == "voting" and not window.voting.isHidden()
+        game.votes = {"1": "S", "2": "S", "3": "B", "4": "B"}
+        game.version += 1
+        window.refresh()
+        assert window.bars["S"][0].value() == 50 and window.bars["F"][1].text() == "0%"
+        assert window.b_vote.text() == "Stop Voting" and window.item.text() == "chips"
+        window.b_skip.click()
+        assert game.skipped == ["chips"] and window.item.text() == "popcorn"
+        window.b_vote.click()
+        assert game.state == "stopped" and window.b_vote.text() == "Start Voting" and not window.b_place.isEnabled()
+    finally:
+        window.close()
+        window.deleteLater()
 
 
 def test_tier_vote_pictures_keep_their_shape_and_stay_in_their_tier(tmp_path, monkeypatch):

@@ -10466,6 +10466,15 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.finish",
+      "group": "tiervote",
+      "about": "Tier Vote: my own list is done.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.get",
       "group": "tiervote",
       "about": "Tier Vote: the list, the item being voted on, the votes so far and chat's ideas.",
@@ -10475,9 +10484,49 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.move",
+      "group": "tiervote",
+      "about": "Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "str",
+          "type": "string",
+          "accepts": "one item's name"
+        },
+        {
+          "name": "tier",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "S, A, B, C, D or F; left out, the item goes back to the tray"
+        },
+        {
+          "name": "at",
+          "required": true,
+          "about": "int?",
+          "type": "integer",
+          "accepts": "its place in the tier, counted from 0; the end when left out"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.next",
       "group": "tiervote",
       "about": "Tier Vote: place this item now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.pause",
+      "group": "tiervote",
+      "about": "Tier Vote: pause this item's clock.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
@@ -10503,6 +10552,24 @@
           ]
         }
       ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.resume",
+      "group": "tiervote",
+      "about": "Tier Vote: the clock goes on.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.skip",
+      "group": "tiervote",
+      "about": "Tier Vote: leave this item off the list.",
+      "fields": [],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"

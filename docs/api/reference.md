@@ -87,7 +87,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
-  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
+  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.finish`](#tiervotefinish), [`tiervote.get`](#tiervoteget), [`tiervote.move`](#tiervotemove), [`tiervote.next`](#tiervotenext), [`tiervote.pause`](#tiervotepause), [`tiervote.pick`](#tiervotepick), [`tiervote.resume`](#tiervoteresume), [`tiervote.skip`](#tiervoteskip), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Voice Changer](#voice-changer)**: [`voice_changer.get`](#voice_changerget), [`voice_changer.switch`](#voice_changerswitch)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
@@ -4802,6 +4802,14 @@ Tier Vote: ask chat for ideas for a list on this topic.
 {"id": "1", "do": "tiervote.ask", "topic": "Name"}
 ```
 
+#### `tiervote.finish`
+
+Tier Vote: my own list is done.
+
+```json
+{"id": "1", "do": "tiervote.finish"}
+```
+
 #### `tiervote.get`
 
 Tier Vote: the list, the item being voted on, the votes so far and chat's ideas. *(looks only)*
@@ -4810,12 +4818,34 @@ Tier Vote: the list, the item being voted on, the votes so far and chat's ideas.
 {"id": "1", "do": "tiervote.get"}
 ```
 
+#### `tiervote.move`
+
+Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | str (one item's name) |
+| `tier` | yes | string | str? (S, A, B, C, D or F; left out, the item goes back to the tray) |
+| `at` | yes | integer | int? (its place in the tier, counted from 0; the end when left out) |
+
+```json
+{"id": "1", "do": "tiervote.move", "item": "Name", "tier": "Name", "at": 1}
+```
+
 #### `tiervote.next`
 
 Tier Vote: place this item now.
 
 ```json
 {"id": "1", "do": "tiervote.next"}
+```
+
+#### `tiervote.pause`
+
+Tier Vote: pause this item's clock.
+
+```json
+{"id": "1", "do": "tiervote.pause"}
 ```
 
 #### `tiervote.pick`
@@ -4828,6 +4858,22 @@ Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
 
 ```json
 {"id": "1", "do": "tiervote.pick", "tier": "S"}
+```
+
+#### `tiervote.resume`
+
+Tier Vote: the clock goes on.
+
+```json
+{"id": "1", "do": "tiervote.resume"}
+```
+
+#### `tiervote.skip`
+
+Tier Vote: leave this item off the list.
+
+```json
+{"id": "1", "do": "tiervote.skip"}
 ```
 
 #### `tiervote.start`
