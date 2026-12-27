@@ -9473,5 +9473,8 @@
  "{n} sprigs": "{n} sprigs",
  "1 sprig": "1 sprig",
  "Same Sprig, Shared": "Même sprig, partagé",
- "Shares {name}: the same sprig, change one and both change": "Partage {name} : le même sprig, modifiez-en un et les deux changent"
+ "Shares {name}: the same sprig, change one and both change": "Partage {name} : le même sprig, modifiez-en un et les deux changent",
+ "This {machine} can't keep up with {count} places": "Ce {machine} ne suit pas avec {count} plateformes",
+ "About {percent}% of frames are being lost. Turn a place off, or use the same size and frame rate for all of them next time.": "Environ {percent} % des images sont perdues. Désactivez une plateforme, ou utilisez la même taille et la même fréquence d'images pour toutes la prochaine fois.",
+ "About {percent}% of frames are being lost. Turn a place off to free it up.": "Environ {percent} % des images sont perdues. Désactivez une plateforme pour libérer de la place."
 }

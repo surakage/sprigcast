@@ -9489,5 +9489,8 @@
  "{n} sprigs": "{n} sprigs",
  "1 sprig": "1 sprig",
  "Same Sprig, Shared": "Mismo sprig, compartido",
- "Shares {name}: the same sprig, change one and both change": "Comparte {name}: el mismo sprig; si cambias uno, cambian los dos"
+ "Shares {name}: the same sprig, change one and both change": "Comparte {name}: el mismo sprig; si cambias uno, cambian los dos",
+ "This {machine} can't keep up with {count} places": "Este {machine} no puede con {count} sitios",
+ "About {percent}% of frames are being lost. Turn a place off, or use the same size and frame rate for all of them next time.": "Se está perdiendo alrededor del {percent}% de los fotogramas. Apaga un sitio, o usa el mismo tamaño y la misma frecuencia de fotogramas para todos la próxima vez.",
+ "About {percent}% of frames are being lost. Turn a place off to free it up.": "Se está perdiendo alrededor del {percent}% de los fotogramas. Apaga un sitio para liberar margen."
 }
