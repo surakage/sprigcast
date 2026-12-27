@@ -209,7 +209,7 @@ def _board_table(head: list[str] | None, rows: list[list[str]], star: bool) -> Q
 def _board_top(dialog, board) -> QWidget:
     """(user 2026-12-27 "these should have a leaderboard within the plugin option to track the leader and also the
     option to reset each month or not") the month's panel: its bar says the month, or All Time while Reset Each
-    Month is off, over the table; then the Reset panel's bar (Reset Each Month comes next, as the step's own row).
+    Month is off, over the table. The Reset panel comes under it (build: Reset Each Month, then _board_reset).
     Read once, as the pop-up opens."""
     from sprigcast import community
 
@@ -232,9 +232,6 @@ def _board_top(dialog, board) -> QWidget:
         empty = _board_label(tt("Nobody Yet"), theme.LABEL)
         empty.setContentsMargins(4, 12, 0, 12)
         lay.addWidget(empty)
-    lay.addSpacing(16)
-    lay.addWidget(_board_bar(tt("Reset")))
-    lay.addSpacing(4)
     dialog.board_rows = rows
     return holder
 
@@ -256,9 +253,9 @@ def _ask_twice(button: QPushButton, words: str, then) -> None:
     button.clicked.connect(press)
 
 
-def _board_bottom(dialog, board, made: dict) -> QWidget:
+def _board_reset(dialog, board, made: dict, inner: QVBoxLayout, new_panel) -> None:
     """In the Reset panel, under Reset Each Month: Start This Month Over with a red Reset Now (asks first); then the
-    Past Winners panel, shown only while Reset Each Month is on (Petal pc-08 plugins9)."""
+    Past Winners panel (new_panel(title)), shown only while Reset Each Month is on (Petal pc-08 plugins9)."""
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     lay = QVBoxLayout(holder)
@@ -277,26 +274,20 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         _ask_twice(button, "Reset Now", board.reset_now)
         line.addWidget(button)
         lay.addLayout(line)
+        inner.addWidget(holder)
     try:
         past = list(board.winners() or []) if board.winners is not None else []
     except Exception:  # noqa: BLE001
         past = []
     if past:
-        winners = QWidget()
-        winners.setStyleSheet("background: transparent;")
-        inner = QVBoxLayout(winners)
-        inner.setContentsMargins(0, 16, 0, 0)
-        inner.setSpacing(0)
-        inner.addWidget(_board_bar(tt("Past Winners")))
-        inner.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
-                                     star=False))
-        lay.addWidget(winners)
+        rows, winners = new_panel("Past Winners")
+        rows.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
+                                    star=False))
         switch = made.get("monthly_reset")
         winners.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
         signal = getattr(switch, "toggled", None)
         if signal is not None:
             signal.connect(winners.setVisible)
-    return holder
 
 
 def _set_keys(dialog, frame: QWidget) -> bool:
@@ -918,6 +909,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
             inner.addWidget(_board_top(dialog, board))
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
+            inner = _next_panel(dialog, column, frame, "Reset")  # (Petal 12-27) a card of its own
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
@@ -962,7 +954,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if colours:
             inner.addWidget(_colour_row(dialog, colours, made, _label))
         if on_board:
-            inner.addWidget(_board_bottom(dialog, board, made))
+            def new_panel(words, frame=frame):
+                return _next_panel(dialog, column, frame, words), dialog.step_panels[frame][-1]
+
+            _board_reset(dialog, board, made, inner, new_panel)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:
@@ -1787,8 +1782,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         pass
     elif isinstance(widget, QLineEdit) and key not in (getattr(dialog._cls, "long_text", None) or ()):
         widget.setFixedWidth(SHORT_TEXT_W)  # (Petal 12-27) a short words box beside its name, as the other rows
-    elif isinstance(widget, (QLineEdit, QPlainTextEdit)) or key in (getattr(dialog._cls, "bloom_keys", None) or ()):
-        widget = _Wide(widget)  # words and bloom pickers get the row's whole width, under the name (Petal)
+    elif isinstance(widget, (QLineEdit, QPlainTextEdit)):
+        widget = _Wide(widget, grow=True)  # words get the card's whole width, under the name (Petal 12-27)
     elif isinstance(widget, QComboBox):
         # (Petal) a pick shows whole ("Everything on Stream", "Finds a Break or BRB bloom"), up to a sensible width
         words = [widget.itemText(i) for i in range(widget.count())]
@@ -1796,6 +1791,10 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             words.append(widget.lineEdit().placeholderText())
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
+        if key in (getattr(dialog._cls, "bloom_keys", None) or ()):  # (Petal 12-27) a bloom pick stands beside its
+            while widget.sizeHint().width() > settings_parts.BESIDE and widget.minimumContentsLength() > 8:  # name
+                widget.setMinimumContentsLength(widget.minimumContentsLength() - 1)
+            widget.setMinimumWidth(settings_parts.BESIDE)
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
     lead = (getattr(dialog._cls, "joined", None) or {}).get(key)
     if lead:  # a row of pills goes by its own name; the switches in it keep theirs

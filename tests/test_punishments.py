@@ -200,14 +200,35 @@ def test_reset_each_month_and_by_hand(pu):
         ("punishments:reset_month", "Streamer Punishments: Reset This Month")]
 
 
-def test_the_preview_follows_the_tab(pu):
-    """Dew, V1 build 10: the Preview showed the exercise on every tab. Screen Effects shows an effect landing."""
+@pytest.fixture
+def qapp_lists():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def test_each_list_is_a_line_that_opens(pu, qapp_lists):
+    """(Petal's plugins12) Quick Start: a line per effect and exercise, its arrow opens the rest, + Add an Effect."""
+    from sprigcast.app.table_editor import TableEditor
+
     cls = pu.PunishmentsSource
-    assert cls.tab_samples["Screen Effects"] == "tab:effects"
-    s = dict(cls.defaults)
-    assert cls._effect_words(s)[0].startswith("Blackout for 10s")
-    assert "Push" in cls._sample_words(s)[0] or "push" in cls._sample_words(s)[0].lower()
-    assert not cls.sample(s, 1.0, "tab:effects").isNull()
+    assert cls.steps[0] == ("Quick Start", ("effects", "exercises")) and set(cls.table_adds) == set(cls.step_bars)
+    text = cls.defaults["effects"]
+    editor = TableEditor(text, cls.tables["effects"], add_words=cls.table_adds["effects"])
+    editor.show()
+    qapp_lists.processEvents()
+    assert editor.text() == text and editor.own_row and editor.add.text() == "+ Add an Effect"
+    first = editor.rows[0]
+    assert first.boxes[0].isVisible() and not first.boxes[1].isVisible()
+    first.fold.click()
+    assert first.boxes[1].isVisible() and not editor.rows[1].boxes[1].isVisible()
+    editor.add.click()
+    qapp_lists.processEvents()
+    new = editor.rows[-1]
+    assert new.boxes[1].isVisible()  # a new one opens, to be filled in
+    new.boxes[0].setText("Spin")
+    assert editor.text().splitlines()[-1].startswith("Spin | blackout")
+    editor.close()
 
 
 def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):

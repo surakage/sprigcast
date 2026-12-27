@@ -2529,7 +2529,8 @@ class SettingsDialog(CardDialog):
             from sprigcast.app.table_editor import TableEditor
 
             editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
-                                 add_tip=tr("Add to {name}", name=_title_label(key)))
+                                 add_tip=tr("Add to {name}", name=_title_label(key)),
+                                 add_words=(getattr(self._cls, "table_adds", None) or {}).get(key, ""))
             self.fields[key] = editor
             return editor
         if key == "socials" and self.kind == "socials" and isinstance(default, str):  # (user 2026-12-03) rows

@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 75, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "This Month in its settings: the exercise totals as a leaderboard, Reset Totals Each Month and Reset Now."}
+          "new": "Quick Start lists your effects and exercises, a line each. This Month has the totals as a leaderboard."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -758,7 +758,7 @@ class PunishmentsSource(Source):
               **community.WAIT_RANGES}
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
-    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "On Screen",
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "Show",
               "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
               "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
@@ -789,16 +789,14 @@ class PunishmentsSource(Source):
         ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")),
         ("Queue", community.WAIT_KEYS),
     )
-    # (user 2026-12-22 "with this style") the step page; the queue waits under More
-    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
-    step_tabs = {"Screen Effects": "Effects", "Exercises": "Exercises", "What Chat Sees": "Chat", "From the Extension": "Extension",
-                 "Pick a Look": "Look"}
-    steps = (("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
-             ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
-             ("What Chat Sees", ("on_screen", "chat_replies")),
-             ("This Month", ("monthly_reset",)),  # (user 2026-12-27) the exercise totals, as a leaderboard
-             ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")))
-    step_platforms = {"Screen Effects": "twitch", "Exercises": "twitch"}  # Twitch rewards: greyed with Sign In
+    # (Petal's plugins12, user "Looks good" 2026-12-27) the two lists in Quick Start, each in its own panel; the
+    # gaps, limits, Extension prices and queue are under More
+    steps = (("Quick Start", ("effects", "exercises")),
+             ("On Screen", ("on_screen", "show_tracker", "chat_replies", "grace", "exercise_bloom", "switch_back")),
+             ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
+    step_bars = {"effects": "Screen Effects", "exercises": "Exercises"}
+    table_adds = {"effects": "Add an Effect", "exercises": "Add an Exercise"}  # one line each, opened by its arrow
+    step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In
     hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts",
              "ext_effect_bits": "For Lines Set to Bits. 0 Means Off",
              "ext_exercise_bits": "Built-In Exercises Only. 0 Means Off"}
@@ -811,23 +809,13 @@ class PunishmentsSource(Source):
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
-    tab_samples = {"Screen Effects": "tab:effects", "Exercises": "tab:exercises"}  # the Preview follows the tab
-
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
-        """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick); on the
-        Screen Effects tab, the first effect landing (Dew, V1 build 10: every tab showed the exercise). Nothing
+        """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick). Nothing
         changes."""
         s = {**cls.defaults, **settings}
-        big, small = cls._effect_words(s) if simulation == "tab:effects" else cls._sample_words(s)
+        big, small = cls._sample_words(s)
         return paint_fitted(big, small, s, detail)
-
-    @classmethod
-    def _effect_words(cls, s: dict[str, Any]) -> tuple[str, str]:
-        from sprigcast.community import SAMPLE_NAMES
-
-        first = next(iter(parse_effects(s.get("effects", ""))), Effect("Blackout", "blackout", "Game", 10, 500))
-        return f"{first.name} for {int(first.seconds)}s", f"from {SAMPLE_NAMES[1]}"
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
