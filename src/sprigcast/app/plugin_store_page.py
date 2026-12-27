@@ -360,7 +360,7 @@ class StoreRow(QFrame):
         self.button.clicked.connect(self._clicked)
         top.addWidget(self.button)
         col.addLayout(top)
-        works = tr(plugin.works_with) if plugin.works_with else ""
+        works = short_works(plugin)
         self.kind = QLabel(shelf_name(self.category) + (f" · {works}" if works else ""))
         self.kind.setObjectName("storeKind")
         self.kind.setWordWrap(True)
@@ -425,7 +425,8 @@ class StoreRow(QFrame):
         _restyle(self, "dim", bool(self.needs))
         self.button.setText(tt("Sign In") if self.needs else tr("Remove") if version is not None else tr("Add"))
         self.button.setToolTip(tr(self.needs))
-        if self.needs:
+        _restyle(self.button, "apply", bool(self.needs))  # (Petal) Sign In goes somewhere: sky, not Add's green
+        if self.needs and not self.page.cards:  # (Petal: on a card the Sign In button says it already)
             self.note.setText(tr(self.needs))
             _restyle(self.note, "tone", "sign")
             self.note.show()
@@ -433,7 +434,7 @@ class StoreRow(QFrame):
             self.note.hide()
         self.badge.setVisible(version is not None)
         self.button.setVisible(version is None)  # (Remove: on its page and the plugin's own page)
-        _restyle(self.button, "primary", version is None)  # Add stands out
+        _restyle(self.button, "primary", version is None and not self.needs)  # Add stands out
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version
@@ -648,6 +649,21 @@ class StoreDetails(QFrame):
         self.note.setText(row.note.text())
         _restyle(self.note, "tone", row.note.property("tone"))
         self.note.setVisible(not row.note.isHidden())
+
+
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+
+
+def short_works(plugin) -> str:
+    """(Petal) a card's "Works With": just the platforms ("Twitch, YouTube, Kick, TikTok"), or its own words when
+    they're short ("Any Leaf or sprig"); the long version is on the plugin's page."""
+    names = [PLATFORM_NAMES.get(p, p.title()) for p in (getattr(plugin, "platforms", ()) or ())]
+    works = tr(plugin.works_with) if plugin.works_with else ""
+    if names:
+        if "TikTok" in (plugin.works_with or "") and "TikTok" not in names:
+            names.append("TikTok")
+        return ", ".join(names)
+    return works if len(works) <= 30 else ""
 
 
 def sign_in_needed(plugin) -> str:
