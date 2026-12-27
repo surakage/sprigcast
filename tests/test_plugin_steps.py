@@ -42,7 +42,7 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look", "More"]
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["Quick Start", "Pick a Look", "More"]
     values = d.values()
     assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
         k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}

@@ -274,6 +274,7 @@ LABELS = {
     "platform_twitch": "Twitch",
     "platform_youtube": "YouTube",
     "platform_kick": "Kick",
+    "platform_tiktok": "TikTok",
     "plain_emoji": "Plain emoji",
     "engine": "Voice Service",
     "voice": "Voice",
