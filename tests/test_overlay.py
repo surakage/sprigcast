@@ -211,6 +211,9 @@ def test_a_card_ticked_under_shows_in_is_placed_on_those_blooms_too():
     assert col.also_shows_on("goals") == ["Chat", "BRB", "Tall"]
     again = sent.with_overlay()  # asked twice: placed once
     assert len(again.scene("chat").items) == 1
+    other = col.snapshot().with_overlay()  # (Root) the next engine copy names everything the same
+    assert other.scene("tall").items[-1].source == tall.source == f"{part.id}~on~v"
+    assert other.shape_for(other.scene(part.id), "v").id == shape.id == f"{part.id}~v"
     col.sources.append(SourceConfig(id="logo", kind="color", name="Logo", settings={"color": "#ff0000ff"}))
     col.scene(part.id).items.append(SceneItem(source="logo"))  # a sprig with other things in it: left alone
     assert col.snapshot().with_overlay().scene("chat").items == []

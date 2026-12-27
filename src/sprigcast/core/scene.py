@@ -2990,9 +2990,11 @@ class SceneCollection(BaseModel):
             if home is not None:
                 item = home.model_copy(deep=True)
             else:
+                # (Root) ids made from the sprig and canvas: this runs on every engine copy (each garden change),
+                # and fresh ids would look like a new source each time, the card made again after every edit
                 if self.shape_for(part, scene.canvas).canvas != scene.canvas:
-                    self.add_shape(part, scene.canvas, self.new_id("part"))
-                placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=part.name,
+                    self.add_shape(part, scene.canvas, f"{part.id}~{scene.canvas}")
+                placement = SourceConfig(id=f"{part.id}~on~{scene.canvas}", kind=PART_KIND, name=part.name,
                                          settings={"scene": part.id})
                 crop = self.hug_crop(part, scene.canvas, {s.items[0].source: self._own_size(s, size)
                                                            for s in self.shapes(part) if s.items})
