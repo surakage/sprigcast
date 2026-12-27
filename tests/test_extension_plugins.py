@@ -1031,3 +1031,55 @@ def test_acorn_toss_barrage_throws_two_dozen_and_tar_drips_down_the_longer_it_st
     assert lowest(5) < lowest(30) < lowest(120) < lowest(500) <= 0.3 * 720 + acorn_trouble.DRIP_FAR * 720 + 0.3 * 720
     acorn_specials.rest()
     assert not acorn_trouble._PAINTED
+
+
+def test_acorn_toss_shows_who_threw_it_and_pausing_takes_nothing_from_anyone(monkeypatch, ledger):
+    """(user 2026-12-27) the thrower's name sits beside a landed throw for a few seconds, whole inside the view, and
+    the streamer's Pause Throws stops new ones: points stay, Bits go in the Pouch, and the panel is told."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import acorn_extras
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(toss, "_SETTINGS", dict(toss.AcornTossSource.defaults))
+    monkeypatch.setattr(toss, "_LEAVES", {})
+    monkeypatch.setattr(toss, "PAUSE", {"on": False})
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    try:
+        t = toss.throw("mud", 0.99, 0.99, "A_Viewer_With_A_Long_Name1", now=100.0)
+        tag = toss.name_tag(t.name)
+        assert tag is not None and tag.width() > 100
+        assert toss.tag_place(t, 100.1, 8, 720, tag.width(), tag.height()) is None  # still flying
+        left, top, opacity = toss.tag_place(t, 100.0 + toss.FLY_S + 1.0, 8, 720, tag.width(), tag.height())
+        assert opacity == 1.0 and left + tag.width() <= toss.W - 8 and top + tag.height() <= toss.H - 8
+        assert toss.tag_place(t, 100.0 + toss.FLY_S + toss.TAG_S + 0.1, 8, 720, tag.width(), tag.height()) is None
+        assert toss.name_tag("") is None
+        toss.PLAYING.clear()
+        toss.special("barrage", 0.5, 0.5, "Dana", now=200.0)
+        assert all(not b.tag for b in toss.THROWS if b.born >= 200.0)  # one name, not two dozen
+        toss.rest()
+        assert not toss._TAGS
+
+        assert toss.pause(True, now=201.0) is True and not toss.THROWS
+        before = dict(acorn_extras.pouch("u1"))
+        said = toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=202.0)
+        assert "paused" in said and "nothing was taken" in said and not toss.THROWS
+        said = toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=203.0, bits=25)
+        assert "Pouch" in said and "paused" in said and not toss.THROWS
+        assert acorn_extras.pouch("u1").get("acorn", 0) == before.get("acorn", 0) + 1
+        view = toss.extension_view(toss._SETTINGS, 204.0)
+        assert view["on"] is False and view["paused"] is True
+        changes, reply = toss.mod_command("!toss resume", toss._SETTINGS, 205.0)
+        assert changes == {} and "back on" in reply and toss.PAUSE["on"] is False
+        assert "paused" not in toss.extension_view(toss._SETTINGS, 206.0)
+        assert "on its way" in toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=207.0, pouch=True)
+        assert toss._run_hotkey(None, toss.PAUSE_HOTKEY).endswith("paused.") and toss.PAUSE["on"] is True
+        assert toss._paused(False)(None, {}) == {"paused": False} and toss._paused(None)(None, {}) == {"paused": True}
+        assert toss._state(None, {})["paused"] is True and toss._paused(True)(None, {}) == {"paused": True}
+    finally:
+        toss.PAUSE["on"] = False
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss.rest()
