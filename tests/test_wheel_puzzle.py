@@ -338,7 +338,7 @@ def test_the_game_step_is_four_panels_and_each_sound_is_folded_away(plugin):
     assert not getattr(cls, "hints", None)
     game = list(dict(cls.steps)["The Game"])
     in_game = [key for key in cls.step_bars if key in game]
-    assert [cls.step_bars[key] for key in in_game] == ["Play", "Clocks", "Solving", "Bonus Round"] and game[0] == "rounds"
+    assert [cls.step_bars[key] for key in in_game] == ["Play||game", "Clocks", "Solving", "Bonus Round"] and game[0] == "rounds"
     starts = [game.index(key) for key in in_game]
     assert starts == sorted(starts) and not [key for key in in_game if key in cls.shows_when]
     sounds = list(dict(cls.steps)["Sounds"])  # the switch and the level, then each sound's volume, shut until asked for

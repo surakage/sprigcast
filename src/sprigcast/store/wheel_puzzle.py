@@ -1225,7 +1225,7 @@ class WheelPuzzleSource(Source):
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
     # The Game's four panels, each from a row that always shows (the pop-up draws them, tinted bar edge to edge)
     # Sounds is two: the switch and the level, then each sound's own volume, shut until asked for (Petal 12-27)
-    step_bars = {"rounds": "Play", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round",
+    step_bars = {"rounds": "Play||game", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round",
                  "sounds": "Sounds", f"sound_{wps.NAMES[0]}": "Each Sound"}
     step_shut = (f"sound_{wps.NAMES[0]}",)  # panels that start folded, by their first row
     cards = (*((title, keys) for title, keys in steps),
