@@ -290,22 +290,21 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         past = list(board.winners() or []) if board.winners is not None else []
     except Exception:  # noqa: BLE001
         past = []
-    if past:
-        winners = QWidget()
-        winners.setStyleSheet("background: transparent;")
-        inner = QVBoxLayout(winners)
-        inner.setContentsMargins(0, 16, 0, 0)
-        inner.setSpacing(0)
-        inner.addWidget(_board_bar(tt("Past Winners")))
-        inner.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
-                                     star=False))
-        lay.addWidget(winners)
-        switch = made.get("monthly_reset")
-        winners.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
-        signal = getattr(switch, "toggled", None)
-        if signal is not None:
-            signal.connect(winners.setVisible)
+    holder.past = past  # (Petal) Past Winners is a rounded card of its own under Reset (_winners_card)
     return holder
+
+
+def _winners_card(dialog, column, frame: QWidget, past: list, made: dict) -> None:
+    """(Petal, Daisy's check) Past Winners as its own rounded card under Reset, shown only while Reset Each Month is
+    on."""
+    inner = _next_panel(dialog, column, frame, tt("Past Winners"))
+    inner.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
+                                 star=False))
+    held = dialog.__dict__["step_panels"][frame][-1]
+    held.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
+    signal = getattr(made.get("monthly_reset"), "toggled", None)
+    if signal is not None:
+        signal.connect(held.setVisible)
 
 
 def _set_keys(dialog, frame: QWidget) -> bool:
@@ -786,6 +785,26 @@ def _split_tall(dialog, column: QVBoxLayout, built: list, tabbed: list, tab_name
 SHORT_SCREEN = 900  # below this tall, the rows sit closer together
 
 
+def _tables_full(page: QWidget) -> None:
+    """(Petal, Daisy's check) a table in a step shows every row, so only the middle scrolls (never a list scrolling
+    inside the step that scrolls); its add is the bold plus with no ring."""
+    from sprigcast.app.card import plus_button
+    from sprigcast.app.table_editor import TableEditor
+
+    for table in page.findChildren(TableEditor):
+        table.rows_scroll.show_rows = 10_000
+        table.rows_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.rows_scroll.updateGeometry()
+        old = table.add
+        new = plus_button(old.toolTip() or "Add")
+        new.clicked.connect(old.click)
+        layout = old.parentWidget().layout() if old.parentWidget() is not None else None
+        if layout is not None and layout.indexOf(old) >= 0:
+            layout.replaceWidget(old, new)
+            old.hide()
+            table.add_shown = new
+
+
 def _short_screen_rows(dialog, page: QWidget) -> None:
     """(user 12-25 "so that we dont have a long scrolling issue") on a short screen (1280x800, 1366x768) the rows
     are 8 px shorter, so a step a little taller than the screen fits without scrolling."""
@@ -968,7 +987,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if colours:
             (colour_home or inner).addWidget(_colour_row(dialog, colours, made, _label))
         if on_board:
-            inner.addWidget(_board_bottom(dialog, board, made))
+            bottom = _board_bottom(dialog, board, made)
+            inner.addWidget(bottom)
+            if bottom.past:
+                _winners_card(dialog, column, frame, bottom.past, made)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:
@@ -1007,6 +1029,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             tabbed.append((title, frame))
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
+    _tables_full(page)
     page_width = TAB_RIGHT + TAB_LEFT - side
     # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
     # open 1,389 px wide)

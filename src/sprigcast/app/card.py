@@ -1270,3 +1270,44 @@ def snug_text(field, least: int = 160, most: int = 380) -> None:
 
     field.textChanged.connect(fit)
     fit()
+
+
+def bold_plus(ink: str, size: int, width: float):
+    """(user 12-27 19:27Z, Petal left-column-final) the bold plus with no ring, as a pixmap."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+
+    scale = 2
+    pix = QPixmap(size * scale, size * scale)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(ink), width * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    edge, mid, far = width * scale / 2 + 1, size * scale / 2, size * scale - width * scale / 2 - 1
+    p.drawLine(QPointF(mid, edge), QPointF(mid, far))
+    p.drawLine(QPointF(edge, mid), QPointF(far, mid))
+    p.end()
+    pix.setDevicePixelRatio(scale)
+    return pix
+
+
+def plus_button(tip: str, width: int = 26, height: int = 24) -> QPushButton:
+    """(user 12-27, Petal) every green add: a small raised light-green button with the bold dark plus, no ring, in
+    both looks (Save's green)."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QIcon
+
+    button = QPushButton()
+    button.setObjectName("plusButton")
+    button.setFixedSize(width, height)
+    button.setIcon(QIcon(bold_plus("#0c2b1a", 15, 3.0)))
+    button.setIconSize(QSize(15, 15))
+    button.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 0px;"
+                         f" min-width: 0px; max-height: {height}px; max-width: {width}px; }}")
+    button.setToolTip(tt(tip))
+    button.setAccessibleName(tt(tip))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
