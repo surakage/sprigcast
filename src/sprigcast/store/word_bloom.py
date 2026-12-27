@@ -1930,9 +1930,9 @@ class WordBloomSource(Source):
     long_text = ("level_words", "done_words", "winner_words")
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
     step_bars = {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"}  # each panel's name
-    # (Petal's drawing) the three places side by side as pills on one Chat Places row, each still its own setting
-    joined = {"play_twitch": ("Chat Places", (("play_twitch", "Twitch"), ("play_youtube", "YouTube"),
-                                              ("play_kick", "Kick")))}
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a number that 0 turns off gets its own
+    # switch, the number under it only while it's on (0 stays the saved value for off)
+    off_at_zero = {"level_s": ("Level Clock", word_bloom.LEVEL_S_DEFAULT)}
     sleeps = True
     keeps_picture = True
     sharp = True
