@@ -539,6 +539,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "countdown_timer": ("hourglass", "yellow"), "stream_timer": ("stopwatch", "teal"), "local_time": ("clock", "blue"),
     "next_stream": ("calendar", "violet"), "cover_art": ("album", "magenta"), "now_playing": ("disc", "cocoa"),
     "playing_now": ("gamepad", "lime"), "death_count": ("skull", "slate"), "goal_tracker": ("target", "green"),
+    "voice_changer": ("mic", "teal"),
     "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
     "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
     "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
