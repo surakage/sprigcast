@@ -87,6 +87,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -117,7 +118,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 103, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
+          "new": "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
                  "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
                  "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
@@ -614,6 +615,7 @@ class Critter:
 
 
 _VILLAGE: list[Critter] = []
+_VILLAGE_LOCK = threading.Lock()
 
 
 def _assets() -> Path:
@@ -627,10 +629,13 @@ def _assets() -> Path:
 
 
 def village() -> list[Critter]:
-    if not _VILLAGE:
+    if not _VILLAGE:  # (read whole, then put in place at once: warm() may be reading it on a worker)
         rows = json.loads((_assets() / "village.json").read_text("utf-8"))
-        _VILLAGE.extend(Critter(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), str(r[5]), float(r[6]))
-                        for r in rows)
+        all_of_them = [Critter(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), str(r[5]), float(r[6]))
+                       for r in rows]
+        with _VILLAGE_LOCK:
+            if not _VILLAGE:
+                _VILLAGE.extend(all_of_them)
     return _VILLAGE
 
 
@@ -2115,6 +2120,26 @@ def clear_out() -> None:
         open_rewards({})
 
 
+_WARMED = [False]
+
+
+def warm() -> None:
+    """(report SC-QEEB52, a low-end PC: the first spawn held the window for 0.9 s reading the battle data) What a
+    spawn reads from disk the first time is read once on a worker, as soon as Critter Catch is in the garden."""
+    if _WARMED[0]:
+        return
+    _WARMED[0] = True
+
+    def read() -> None:
+        try:
+            critter_battle.warm()
+            village()
+        except Exception:  # noqa: BLE001 (a spawn reads it itself then, as before)
+            log.debug("critter catch: warming the critter data failed", exc_info=True)
+
+    threading.Thread(target=read, name="critter-catch-warm", daemon=True).start()
+
+
 def look_now(api) -> None:
     settings = community.settings_of(api, KIND, CritterCatchSource.defaults)
     _SETTINGS.clear()
@@ -2123,6 +2148,7 @@ def look_now(api) -> None:
             clear_out()
         return
     _SETTINGS.update(settings)
+    warm()
     if settings.get("jar_rewards", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)

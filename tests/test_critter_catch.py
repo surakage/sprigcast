@@ -2189,3 +2189,37 @@ def test_the_leaderboard_and_clear_data_leave_field_journals_alone(cc):
     cc.clear_board()
     assert cc.board_rows() == [] and journal.hall == []
     assert journal.count(journal.keepers["twitch:1"]) == 1 and journal.keepers["twitch:2"]["catches"] == 2
+
+
+def test_the_critter_data_is_read_on_a_worker_before_the_first_spawn(cc, monkeypatch):
+    """(report SC-QEEB52, a low-end PC: the first spawn held the window for 0.9 s reading the battle data) Setting
+    Critter Catch up reads the data on a worker, once, and a read from two threads at once fills it only once."""
+    import threading
+
+    from sprigcast import critter_battle
+
+    started, thread = [], threading.Thread
+
+    class Worker:
+        def __init__(self, target, **_kw):
+            self.target = target
+
+        def start(self):
+            started.append(threading.current_thread().name)
+            self.target()
+
+    monkeypatch.setattr(cc.threading, "Thread", Worker)
+    monkeypatch.setattr(cc, "_WARMED", [False])
+    cc.warm()
+    cc.warm()
+    assert len(started) == 1 and critter_battle._READ[0] and len(cc.village()) == 151
+    monkeypatch.setattr(critter_battle, "_READ", [False])
+    reads = []
+    real = critter_battle.json.loads
+    monkeypatch.setattr(critter_battle.json, "loads", lambda text: reads.append(1) or real(text))
+    both = [thread(target=critter_battle.warm) for _ in range(2)]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join()
+    assert len(reads) == 3 and len(critter_battle.moves()) > 151  # three files, once
