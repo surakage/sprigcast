@@ -395,7 +395,13 @@ class AddLeafSheet(CardDialog):
         more.setMinimumWidth(more.sizeHint().width())  # never cut ("Get Mor") when Plugins has no chips
         self.more = more
         # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
-        lower.addWidget(self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more), 2 + min(len(plugins), 4))
+        plug_card = self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more)
+        # (Petal) never narrower than its title and Get More (Spanish and French are longer): the bar row rides on
+        # the card, so its layout doesn't hold the card open by itself
+        title = max((label.fontMetrics().horizontalAdvance(label.text()) for label in plug_card.findChildren(QLabel)
+                     if label.text() == tt("Plugins")), default=80)
+        plug_card.setMinimumWidth(20 + title + 24 + more.minimumWidth() + 20)
+        lower.addWidget(plug_card, 2 + min(len(plugins), 4))
         right = self._chip_card("Use Again", "Same Sprig, Shared", again, "Nothing to Use Again Yet")
         right.setStyleSheet(f"#flatSection {{ background: transparent; border: none; border-left: 1px solid {theme.PANE_LINE}; }}")
         lower.addWidget(right, 2 + min(len(again), 8))

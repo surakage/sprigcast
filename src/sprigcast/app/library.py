@@ -949,14 +949,15 @@ class Library(QFrame):
         line.addWidget(self.live_mark)
         self.add = QPushButton()
         self.add.setObjectName("bloomsAdd")
-        self.add.setFixedSize(26, 24)
-        self.add.setIcon(QIcon(_bold_plus("#0c2b1a", 15, 3.0)))
-        self.add.setIconSize(QSize(15, 15))
+        # (user 12-27 20:57Z "plus is too bulky, it looks misplaced") a quiet green plus in the bar, no green block
+        self.add.setIcon(QIcon(_bold_plus(theme.ACCENT, 14, 2.6)))
+        self.add.setIconSize(QSize(14, 14))
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        # (Petal) Save's light green with the dark plus, in both looks
-        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 24px;"
-                               " min-width: 26px; max-height: 24px; max-width: 26px; }")
-        self.add.setFixedSize(26, 24)  # (after the style: a style's min/max undo a size set before it)
+        self.add.setAutoDefault(False)
+        self.add.setStyleSheet(f"#bloomsAdd {{ background: transparent; border: none; border-radius: 6px; padding: 0px;"
+                               f" min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }}"
+                               f"#bloomsAdd:hover {{ background: {theme.RAISED}; }}")
+        self.add.setFixedSize(24, 24)  # (after the style: a style's min/max undo a size set before it)
         name = tt("New bloom")
         self.add.setToolTip(name)
         self.add.setAccessibleName(name)
