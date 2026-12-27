@@ -1956,6 +1956,9 @@ class WordBloomSource(Source):
                  "daily_bloom": "Extras", "give_leaves": "Leaves", "bits_hint": "Hints", "duels": "Word Duels",
                  "sounds": "Sound", "new_viewer_tip": "Chat Lines"}
     pick_pills = ("difficulty",)  # Relaxed / Normal / Hard as one pill
+    # (user 2026-12-27 "sliders are not necessary they can type them in manually") times, prices and counts are typed
+    number_only = ("level_s", "idle_s", "find_wait_s", "next_s", "pass_bonus", "hint_cost", "hint_lock_s", "duel_s",
+                   "duel_most")
     # picking a Difficulty by hand fills in Level Time; a time typed afterwards stays (Thyme's step cards)
     fills = {"difficulty": {pick: {"level_s": seconds} for pick, seconds in word_bloom.DIFFICULTY_TIME.items()}}
     # (Petal's "games with many settings" rules; Bramble draws these three in the shared frame)
