@@ -1877,6 +1877,12 @@ class Engine:
                         source.start()
                 except Exception as exc:
                     log.warning("source %s (%s) failed to start: %s", config.name, config.kind, exc)
+                    if source_class(config.kind) is None:
+                        # (Dew, 0.7 build 5 PC: "Source 'Acorn Toss' failed to start: unknown source kind" toasts after
+                        # its plugin was removed) its plugin isn't here: it shows nothing, as the Remove prompt said,
+                        # and the start-up note names the plugins the garden waits on; no toast, not tried again
+                        self._stopped_unknown.add(source_id)
+                        continue
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
                 if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log

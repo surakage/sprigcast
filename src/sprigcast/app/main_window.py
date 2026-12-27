@@ -11008,9 +11008,18 @@ class MainWindow(QMainWindow):
             self._sounds_gone_with(had)
             return
         if ask:
-            name = self.collection.source(scene.items[index].source).name
-            if msgbox.question(self, tt("Remove Leaf"), tr("Remove {value}?", value=repr(name))) \
-                    != QMessageBox.StandardButton.Yes:
+            source_id = scene.items[index].source
+            name = self.collection.source(source_id).name
+            question = tr("Remove {value}?", value=repr(name))
+            # (Dew, 0.7 build 5 PC) its copy on the other canvas stays (each canvas has its own layout, user
+            # 2026-12-16): the question says so, so nothing left behind is a surprise
+            elsewhere = sorted({canvas_tab_text(self.collection.canvas(s.canvas)) for s in self.collection.scenes
+                                if s is not scene and s.canvas != scene.canvas
+                                and any(i.source == source_id for i in s.items)})
+            if elsewhere:
+                question += "\n\n" + tr("It stays on {canvas}: remove it there too to take it away.",
+                                          canvas=" and ".join(elsewhere))
+            if msgbox.question(self, tt("Remove Leaf"), question) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)

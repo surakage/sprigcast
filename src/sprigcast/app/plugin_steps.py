@@ -141,6 +141,28 @@ class _StepLine(QPushButton):
         return self.sizeHint()
 
 
+def _tick_pixmap(colour: str, size: int, ratio: float = 1.0):
+    """A ✓ drawn as two strokes (the font's ✓ came from a fallback font, cut on some systems)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+
+    pixmap = QPixmap(round(size * max(1.0, ratio)), round(size * max(1.0, ratio)))
+    pixmap.setDevicePixelRatio(max(1.0, ratio))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(colour), 2.2)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    path = QPainterPath(QPointF(size * 0.18, size * 0.52))
+    path.lineTo(QPointF(size * 0.42, size * 0.76))
+    path.lineTo(QPointF(size * 0.84, size * 0.26))
+    p.drawPath(path)
+    p.end()
+    return pixmap
+
+
 def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWidget:
     """(Petal 12-23, the user's 12-06 rule "the Preview and a list of tabs on the left") under the Preview, every
     step: its number, its name and a ✓ once it's set; the one you're on in the grey pick; a click goes there."""
@@ -181,9 +203,14 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         words.setWordWrap(True)
         line.setMinimumHeight(34)
         row.addWidget(words, 1)
-        tick = QLabel("✓")
-        tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; background: transparent;")
-        tick.setToolTip(tr("Set"))
+        tick = QLabel()
+        # (user 12-26: a ✓ showed half cut beside Pick a Look) drawn, not the font's ✓, so it's whole and crisp on
+        # every system; it marks a step changed from the plugin's own defaults
+        tick.setPixmap(_tick_pixmap(theme.ACCENT, 14, line.devicePixelRatioF()))
+        tick.setFixedSize(16, 16)
+        tick.setStyleSheet("background: transparent;")
+        tick.setToolTip(tr("Changed From the Plugin's Defaults"))
+        tick.setAccessibleName(tr("Changed From the Plugin's Defaults"))
         row.addWidget(tick)
         for part in (words, tick):
             part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -754,6 +781,32 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
                                 " background: transparent;")
         line_.toggled.connect(ink)
         ink(line_.isChecked())
+    _fit_step_lines(dialog)
+
+
+STEPS_SIDE_CHROME = 140 + 232 + 40  # the pop-up's title and foot, the Preview card, the Steps bar
+
+
+def _fit_step_lines(dialog) -> None:
+    """(Dew, 0.7 build 5 PC, 1083x644: Critter Catch's More was half cut at the foot of the Steps list) on a short
+    screen the step lines are as tall as leaves room for all of them under the Preview, never under 26 px."""
+    from sprigcast.app.card import screen_room
+
+    lines = getattr(dialog, "step_lines", [])
+    room = screen_room(dialog.parentWidget() or dialog)
+    if not lines or room is None:
+        return
+    each = (room.height() - STEPS_SIDE_CHROME) // len(lines)
+    if each >= 38:
+        return
+    tall = max(26, each)
+    box = lines[0][0].parentWidget().layout() if lines[0][0].parentWidget() is not None else None
+    if box is not None:
+        box.setSpacing(0)  # the lines meet, as the flat list's rows do
+    for line, _tick, _frame in lines:
+        line.setStyleSheet(line.styleSheet().replace("min-height: 38px;", f"min-height: {tall}px;"))
+        line.layout().setContentsMargins(20, 1, 20, 1)
+        line.setMinimumHeight(tall)
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
