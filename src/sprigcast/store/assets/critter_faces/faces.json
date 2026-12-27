@@ -511,13 +511,13 @@
   "beard": {
    "file": "prop-beard.webp",
    "box": [
-    176,
+    186,
     499,
-    421,
+    406,
     269
    ],
    "chin": [
-    209.7,
+    199.7,
     152.7
    ],
    "jaw": 329.8,
@@ -2672,14 +2672,14 @@
     "file": "stand-in-beard.webp",
     "at": [
      657,
-     399
+     401
     ]
    },
    "stache": {
     "file": "stand-in-stache.webp",
     "at": [
-     670,
-     419
+     655,
+     389
     ]
    },
    "soft": {
