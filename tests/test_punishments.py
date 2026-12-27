@@ -207,28 +207,87 @@ def qapp_lists():
     return QApplication.instance() or QApplication([])
 
 
-def test_each_list_is_a_line_that_opens(pu, qapp_lists):
-    """(Petal's plugins12) Quick Start: a line per effect and exercise, its arrow opens the rest, + Add an Effect."""
-    from sprigcast.app.table_editor import TableEditor
+def _cards(pu, qapp_lists, monkeypatch, effects, filters=None):
+    from sprigcast.app import plugin_steps, punishment_cards
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
 
+    monkeypatch.setattr(plugin_steps, "_needs_sign_in", lambda *a, **k: None)
     cls = pu.PunishmentsSource
-    assert cls.steps[0] == ("Quick Start", ("effects", "exercises")) and set(cls.table_adds) == set(cls.step_bars)
-    text = cls.defaults["effects"]
-    editor = TableEditor(text, cls.tables["effects"], add_words=cls.table_adds["effects"])
-    editor.show()
+    garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    garden.sources = [
+        SourceConfig(id="phone", kind="color", name="A Phone"),
+        SourceConfig(id="cam", kind="color", name="Facecam", filters=[
+            Filter(id="f1", kind="blur", name="Foggy", settings={"amount": 7}), Filter(id="f2", kind="color", name="Red")])]
+    saved = {**cls.defaults, "effects": effects}
+    dialog = SettingsDialog("Punishments", dict(cls.defaults), saved, None, cls=cls, collection=garden)
+    dialog.show()
     qapp_lists.processEvents()
-    assert editor.text() == text and editor.own_row and editor.add.text() == "+ Add an Effect"
-    first = editor.rows[0]
-    assert first.boxes[0].isVisible() and not first.boxes[1].isVisible()
-    first.fold.click()
-    assert first.boxes[1].isVisible() and not editor.rows[1].boxes[1].isVisible()
-    editor.add.click()
-    qapp_lists.processEvents()
-    new = editor.rows[-1]
-    assert new.boxes[1].isVisible()  # a new one opens, to be filled in
-    new.boxes[0].setText("Spin")
-    assert editor.text().splitlines()[-1].startswith("Spin | blackout")
-    editor.close()
+    return dialog, punishment_cards.of(dialog), garden
+
+
+def test_each_punishment_is_a_card_that_opens(pu, qapp_lists, monkeypatch):
+    """(user 2026-12-27) "have them as cards like the plugin store ... one empty one you press it to add"."""
+    effects = "Blackout | blackout | Game | 5 | 500"
+    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, effects)
+    count = 1 + len(pu.parse_exercises(pu.PunishmentsSource.defaults["exercises"]))
+    assert len(cards.cards) == count + 1 and not cards.how_panel.isVisible()  # the last one adds
+    cards.show_pick.group.button(1).click()  # Filters
+    assert len(cards.cards) == 2
+    cards.show_pick.group.button(0).click()
+    cards.cards[0].clicked.emit()
+    assert cards.how_panel.isVisible() and cards.delete_button.isVisible() and dialog.preview_focus == "filter:0"
+    assert cards.filter.currentText() == "Blackout"  # an older one is named, and runs as it did till a filter's picked
+    assert dialog.values()["effects"] == effects  # looking changes nothing
+    cards.seconds.setValue(8)
+    assert dialog.values()["effects"] == "Blackout | blackout | Game | 8 | 500"
+    cards.back_link.click()
+    assert dialog.preview_focus is None and not cards.how_panel.isVisible()
+    cards.cards[1].clicked.emit()
+    assert cards.reps.isVisible() and not cards.leaf.isVisible()
+    cards.delete_button.click()
+    assert len(cards.cards) == count and cards.page == "cards"
+    assert len(pu.parse_exercises(dialog.values()["exercises"])) == count - 2
+    dialog.close()
+
+
+def test_a_filter_card_lists_its_leafs_filters(pu, qapp_lists, monkeypatch):
+    """(user 2026-12-27) "you select the leave, then it list the filters on it, and then you select it"."""
+    dialog, cards, garden = _cards(pu, qapp_lists, monkeypatch, "")
+    before = garden.model_dump()
+    cards.cards[-1].clicked.emit()
+    assert cards.page == "add" and not cards.delete_button.isVisible()
+    cards.kinds["filter"].clicked.emit()
+    assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Leaf", "Facecam", "A Phone"]
+    cards.leaf.setCurrentIndex(2)
+    assert cards.none_here.isVisible() and not cards.filter.isVisible()
+    cards.leaf.setCurrentIndex(1)
+    assert not cards.none_here.isVisible() and pu.parse_effects(dialog.values()["effects"]) == []  # none picked yet
+    cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))
+    assert cards.name.text() == "Foggy"  # its filter's name till you give it yours
+    cards.name.setText("Fog | Me")
+    effect = pu.parse_effects(dialog.values()["effects"])[0]
+    assert (effect.name, effect.effect, effect.target, effect.filter, effect.kind) == ("Fog / Me", "filter", "cam", "f1", "blur")
+    assert effect.chat and effect.reward == "none" and effect.ext == "off"
+    cards.name.setText("")
+    cards.back()
+    assert pu.parse_effects(dialog.values()["effects"])[0].name == "New Filter"  # never lost for want of a name
+    assert garden.model_dump() == before  # the leaf and its filters are only read
+    dialog.close()
+
+
+def test_a_sprigs_filter_goes_by_its_kind(pu):
+    """Each place a sprig is in has a filter of its own, so its card keeps the filter's kind."""
+    asked = []
+
+    class Sprig(Api):
+        def run(self, name, data):
+            asked.append((name, data))
+            if "source" in data:
+                raise ApiError("not_found", "No such thing.")
+            return {"filters": [{"id": "x9", "kind": "blur", "on": False, "settings": {}}]}
+    assert pu._run_effect(Sprig(), pu.parse_effects("Foggy | filter | part-1 | 10 | 300 | none | off | chat | blur | blur")[0]) == ""
+    assert asked[-1] == ("filter.set", {"sprig": "part-1", "filter": "blur", "on": True})
 
 
 def test_a_rewards_price_and_the_points_price_stay_apart(pu):

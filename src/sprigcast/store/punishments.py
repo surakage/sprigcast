@@ -76,7 +76,7 @@ PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 76, "a
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Quick Start lists your effects and exercises, a line each. This Month has the totals as a leaderboard."}
+          "new": "Each punishment is a card. Turn on any filter a leaf has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -404,7 +404,8 @@ def _light(api, effect: Effect, now: float) -> str:
     for key in ("source", "sprig"):
         try:
             rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
-            row = next((f for f in rows if f.get("id") == effect.filter), None)
+            row = next((f for f in rows if f.get("id") == effect.filter
+                        or key == "sprig" and f.get("kind") == effect.filter), None)  # (each place has its own)
             if row is None:
                 return "its filter isn't on that leaf anymore"
             if _filter_on(row):
@@ -845,19 +846,6 @@ class PunishmentsSource(Source):
     choices = {community.QUEUE_KEY: community.queue_choices,
                "on_screen": [(on_screen.STAY, "Show the Card"), (on_screen.CHAT, "Chat Message Only")]}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a
-    # table with named columns; the text and its parsing stay as they were
-    tables = {
-        "effects": (("Name", "text", "Blackout"),
-                    ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
-                                          ("freeze", "Freeze Frame"), ("flip", "Hang"))),
-                    ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
-                    ("Leaves", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE)),
-                    ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
-        "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
-                      ("Leaves", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE)),
-                      ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
-    }  # (user 2026-12-19: a Situps redeem wasn't counted) each line picks the reward it answers to
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
@@ -865,16 +853,15 @@ class PunishmentsSource(Source):
         ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")),
         ("Queue", community.WAIT_KEYS),
     )
-    # (Petal's plugins12, user "Looks good" 2026-12-27) the two lists in Quick Start, each in its own panel; the
+    # (Petal's plugins12, user "Looks good" 2026-12-27) the punishments in Quick Start, a card each (plugins13); the
     # gaps, limits, Extension prices and queue are under More
     steps = (("Quick Start", ("effects", "exercises")),
              ("On Screen", ("on_screen", "show_tracker", "chat_replies", "grace", "exercise_bloom", "switch_back")),
              ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
-    step_bars = {"effects": "Screen Effects", "exercises": "Exercises"}
-    table_adds = {"effects": "Add an Effect", "exercises": "Add an Exercise"}  # one line each, opened by its arrow
+    punishment_cards = ("Quick Start", "effects", "exercises")  # each line a card (app/punishment_cards.py)
     step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In
     hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts",
-             "ext_effect_bits": "For Lines Set to Bits. 0 Means Off",
+             "ext_effect_bits": "For Filters Set to Bits. 0 Means Off",
              "ext_exercise_bits": "Built-In Exercises Only. 0 Means Off"}
     bloom_keys = ("exercise_bloom",)
     sleeps = True
@@ -890,8 +877,23 @@ class PunishmentsSource(Source):
         """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick). Nothing
         changes."""
         s = {**cls.defaults, **settings}
-        big, small = cls._sample_words(s)
+        what, _, at = str(simulation or "").partition(":")
+        big, small = cls._opened_words(s, what, int(at)) if what in ("filter", "exercise") and at.isdigit() \
+            else cls._sample_words(s)
         return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def _opened_words(cls, s: dict[str, Any], what: str, at: int) -> tuple[str, str]:
+        """The card opened in the settings: "filter:2" is the third line of the effects."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        lines = [line for line in str(s.get("effects" if what == "filter" else "exercises", "")).splitlines() if line.strip()]
+        if at >= len(lines):
+            return cls._sample_words(s)
+        if what == "exercise":
+            return cls._sample_words({**s, "exercises": lines[at]})
+        parts = [p.strip() for p in lines[at].split("|")]
+        return f"{parts[0][:45]} for {_int(parts[3] if len(parts) > 3 else '', 10, 1, 600)}s", f"from {SAMPLE_NAMES[1]}"
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:

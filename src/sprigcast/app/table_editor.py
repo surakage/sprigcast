@@ -46,8 +46,6 @@ SHOW_ROWS = 3
 # are made at once; the rest a couple at a time just after, so no one hold makes them all
 FIRST_ROWS = SHOW_ROWS + 1
 LATER_ROWS = 2
-ROW_H = 34
-FOLD_ACROSS = 3  # an opened row's parts, this many to a line
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -91,19 +89,13 @@ class _Row(QWidget):
     changed = Signal()
 
     def __init__(self, columns: tuple, parts: list[str], names: list[str], field_style: str, widths: list[int],
-                 stacked: bool = False, folded: bool = False):
-        """folded: (Petal plugins12) a line with the first part and a bin; its arrow opens the rest under it.
-        stacked: too many parts for one line beside the Preview: each row is a framed block, the first two parts
+                 stacked: bool = False):
+        """stacked: too many parts for one line beside the Preview: each row is a framed block, the first two parts
         on its top line and the rest under them, each with its name over its box."""
         super().__init__()
         self.stacked = stacked
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # never squeezed: the table scrolls
-        self.fold: QPushButton | None = None
-        if folded:
-            across = 2 if len(columns) == 5 else FOLD_ACROSS  # four parts as two and two
-            line, more = self._folded(across)
-            grid = None
-        elif stacked:
+        if stacked:
             self.setObjectName("tableRow")
             self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             self.setStyleSheet(f"#tableRow {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
@@ -207,21 +199,6 @@ class _Row(QWidget):
                 box.textChanged.connect(self.changed)
             box.setAccessibleName(tt(title))
             self.boxes.append(box)
-            if folded:
-                if i == 0:
-                    line.addWidget(box, 1)
-                    continue
-                name = QLabel(tt(title))
-                name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-                if isinstance(box, QComboBox) and not box.isEditable():
-                    box.setMinimumContentsLength(8)
-                box.setFixedHeight(ROW_H)  # numbers and lists on one line
-                cell = QVBoxLayout()
-                cell.setSpacing(4)
-                cell.addWidget(name)
-                cell.addWidget(box)
-                more.addLayout(cell, *divmod(i - 1, across))
-                continue
             if stacked:
                 cell = QVBoxLayout()
                 cell.setSpacing(4)
@@ -269,54 +246,13 @@ class _Row(QWidget):
         trash.setCursor(Qt.CursorShape.PointingHandCursor)
         trash.setAutoDefault(False)
         trash.clicked.connect(lambda: self.removed.emit(self))
-        if folded:
-            line.addWidget(self.fold)
-            line.addWidget(trash)
-        elif stacked and grid is not None:
+        if stacked and grid is not None:
             trash.setFixedSize(TRASH - 8, TRASH - 8)
             trash_at.addWidget(trash)
         elif stacked:
             top.addWidget(trash, 0, Qt.AlignmentFlag.AlignBottom)
         else:
             line.addWidget(trash)
-
-    def _folded(self, across: int) -> tuple[QHBoxLayout, QGridLayout]:
-        """The row's own line and the framed block under it that its arrow opens."""
-        from sprigcast.app.event_list import _arrow
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
-        line = QHBoxLayout()
-        line.setSpacing(8)
-        outer.addLayout(line)
-        self.details = QFrame()
-        self.details.setObjectName("tableRow")
-        self.details.setStyleSheet(f"#tableRow {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-                                   " border-radius: 12px; }")
-        grid = QGridLayout(self.details)
-        grid.setContentsMargins(10, 8, 10, 10)
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
-        for col in range(across):
-            grid.setColumnStretch(col, 1)
-        outer.addWidget(self.details)
-        self.fold = _arrow("chevron-down", tr("Show"))
-        self.fold.setCheckable(True)
-        self.fold.toggled.connect(self._open)
-        self.details.setVisible(False)
-        return line, grid
-
-    def _open(self, on: bool) -> None:
-        from sprigcast.app import icons
-        from sprigcast.app.step_controls import refit
-
-        self.details.setVisible(on)
-        self.fold.setIcon(icons.icon("chevron-up" if on else "chevron-down", theme.LABEL, 14))
-        self.fold.setToolTip(tr("Hide") if on else tr("Show"))
-        self.fold.setAccessibleName(self.fold.toolTip())
-        self.updateGeometry()
-        refit(self)
 
     def parts(self) -> list[str]:
         out = []
@@ -387,12 +323,8 @@ class TableEditor(QWidget):
     textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
 
     def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
-                 add_tip: str = "Add a row", parent: QWidget | None = None, add_words: str = ""):
-        """add_words: (Petal plugins12) "Add an Effect": rows fold to one line each, all of them in the page (which
-        scrolls), and a raised "+ Add an Effect" stands under them."""
+                 add_tip: str = "Add a row", parent: QWidget | None = None):
         super().__init__(parent)
-        self.folded = bool(add_words)
-        self.own_row = self.folded  # its panel's bar names it (plugin_steps._row)
         self.columns = tuple(columns)
         self.field_style = field_style
         self.names = leaf_names(collection)
@@ -401,7 +333,7 @@ class TableEditor(QWidget):
                        for _t, kind, _e in self.columns]
         self.stacked = len(self.columns) > STACK_OVER
         box = QVBoxLayout(self)
-        box.setContentsMargins(*((2, 7, 2, 7) if self.folded else (0, 0, 0, 0)))
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -413,7 +345,7 @@ class TableEditor(QWidget):
                 name.setAlignment(Qt.AlignmentFlag.AlignCenter)
             head.addWidget(name, 0 if width else 1)
         head.addSpacing(TRASH)
-        if not self.stacked and not self.folded:  # a stacked row names each part over its own box
+        if not self.stacked:  # a stacked row names each part over its own box
             box.addLayout(head)
         else:
             for i in reversed(range(head.count())):
@@ -427,19 +359,11 @@ class TableEditor(QWidget):
         self.rows_box.setContentsMargins(0, 0, 0, 0)
         self.rows_box.setSpacing(8)
         self.rows_box.addStretch(1)  # rows sit at the top when the table has more room than they need
-        self.rows_scroll = _RowsScroll(QWidget() if self.folded else holder, self.rows)
-        if self.folded:  # no second scroll bar inside the page's own
-            box.addWidget(holder)
-            self.rows_scroll.setParent(self)
-            self.rows_scroll.hide()
-            from sprigcast.app.step_controls import add_button
+        self.rows_scroll = _RowsScroll(holder, self.rows)
+        box.addWidget(self.rows_scroll, 1)
+        from sprigcast.app.pngtuber_dialog import _add_tile
 
-            self.add = add_button(add_words)
-        else:
-            box.addWidget(self.rows_scroll, 1)
-            from sprigcast.app.pngtuber_dialog import _add_tile
-
-            self.add = _add_tile(add_tip)
+        self.add = _add_tile(add_tip)
         self.add.clicked.connect(lambda: (self._all_rows(), self._add_row([], focus=True)))
         self.add.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
@@ -449,8 +373,6 @@ class TableEditor(QWidget):
         """Never shorter than its whole rows (up to SHOW_ROWS) and the Add tile under them: squeezed, the tile was
         drawn a few pixels tall under the last row."""
         least = super().minimumSizeHint()
-        if self.folded:
-            return least
         box = self.layout()
         tall = self.rows_scroll.minimumSizeHint().height() + box.spacing() + self.add.sizeHint().height()
         if not self.stacked:
@@ -458,19 +380,16 @@ class TableEditor(QWidget):
         return QSize(max(least.width(), self.rows_scroll.minimumSizeHint().width()), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
-        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked,
-                   self.folded)
+        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
         row.removed.connect(self._remove)
         row.changed.connect(lambda: self.textChanged.emit(self.text()))
         self.rows.append(row)
         self.rows_box.insertWidget(self.rows_box.count() - 1, row)  # above the stretch
         if focus:
-            if row.fold is not None:
-                row.fold.setChecked(True)  # a new one opens, to be filled in
             row.boxes[0].setFocus()
             self.textChanged.emit(self.text())
         self._fit()
-        if focus and not self.folded:  # the new row in view, once the table has its new size
+        if focus:  # the new row in view, once the table has its new size
             QTimer.singleShot(0, self, lambda r=row: self.rows_scroll.ensureWidgetVisible(r, 0, 0))
 
     def _remove(self, row: _Row) -> None:

@@ -903,6 +903,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if tab_names:
                 tabbed.append((title, frame))
             continue
+        cards = getattr(cls, "punishment_cards", None)
+        if cards and title == cards[0]:  # (Petal plugins13) every punishment a card that opens to its own rows
+            from sprigcast.app.punishment_cards import PunishmentCards
+
+            frame.punishment_cards = PunishmentCards(dialog, column, frame, head, inner, made[cards[1]], made[cards[2]])
+            members = [k for k in members if k not in cards[1:]]
         board = getattr(cls, "leaderboard", None)
         # a board with no table (only files, for the data foot's Back Up / Clear Data) draws nothing in its step
         on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
@@ -1586,8 +1592,8 @@ def place_test(dialog) -> None:
     if len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)
         small.sim_menu.triggered.connect(played)
-    elif sims and hasattr(grab, "simulate"):  # one event: Test plays it, no menu to pick from
-        test.clicked.connect(lambda _=False: (grab.simulate(sims[0][0]), played()))
+    elif sims and hasattr(grab, "simulate"):  # one event: Test plays it (or the opened card), no menu
+        test.clicked.connect(lambda _=False: (grab.simulate(getattr(grab, "focus", None) or sims[0][0]), played()))
     else:  # no platform event: Test plays the card coming in as it does on stream
         test.clicked.connect(lambda _=False: played())
     if small is not None:
