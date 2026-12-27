@@ -640,6 +640,11 @@ def soft_panel(card: QWidget) -> None:
         if inner.layout() is not None:
             m = inner.layout().contentsMargins()
             inner.layout().setContentsMargins(0, m.top(), 0, m.bottom())
+    from sprigcast.app.settings_parts import hints_into_rows
+
+    hints_into_rows(card)
+    for tiles in card.findChildren(QWidget, "tileRow"):  # (Petal) presets 12 px under the bar, 10 px over the next row
+        tiles.layout().setContentsMargins(0, 4, 0, 10)
     card.installEventFilter(_panel_painter)
     for widget in [card, *card.findChildren(QFrame, "setRow")]:  # (styled before it was a panel: again, once)
         widget.style().unpolish(widget)

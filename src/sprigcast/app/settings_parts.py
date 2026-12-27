@@ -104,6 +104,29 @@ class SetRow(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum if not under
                            else QSizePolicy.Policy.Preferred)
 
+    def take_hint(self, hint: QLabel) -> None:
+        """(Soft Panels, Petal 12-27) the row's hint sentence 3 px under its name, on the name's left edge, in muted
+        ink (a warning keeps its amber), wrapping before the control: name and hint read as one block and the
+        control sits on the row's middle."""
+        box = self.layout()
+        if getattr(self, "hint", None) is not None or not isinstance(box, QHBoxLayout):
+            return
+        warn = theme.WARN in (hint.styleSheet() or "")
+        hint.setObjectName("setRowHint")
+        hint.setStyleSheet(f"color: {theme.WARN if warn else theme.LABEL}; background: transparent; padding: 0px;"
+                           " margin: 0px;")
+        hint.setWordWrap(True)
+        hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        at = box.indexOf(self.label)
+        box.takeAt(at)
+        words = QVBoxLayout()
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(3)
+        words.addWidget(self.label)
+        words.addWidget(hint)
+        box.insertLayout(at, words, 1)
+        self.hint = hint
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - the whole line switches a switch
         from sprigcast.app.live_stage import Switch
 
@@ -259,9 +282,46 @@ class ChoiceTile(QPushButton):
 def tile_row(tiles: list[ChoiceTile]) -> QWidget:
     """Tiles side by side, each the same width."""
     holder = QWidget()
+    holder.setObjectName("tileRow")
     row = QHBoxLayout(holder)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(12)
     for tile in tiles:
         row.addWidget(tile, 1)
     return holder
+
+
+HINT_NAMES = ("setRowName", "tileName", "tileNote", "tileChip", "unit")
+
+
+def _is_hint(widget) -> bool:
+    return (isinstance(widget, QLabel) and (widget.wordWrap() or theme.WARN in (widget.styleSheet() or ""))
+            and widget.objectName() not in HINT_NAMES and not isinstance(widget.parentWidget(), SetRow))
+
+
+def hints_into_rows(root: QWidget) -> None:
+    """(Soft Panels) each hint sentence that follows a row goes inside that row, under its name; a status note beside
+    a row's control (Video Encoder's "CPU, uses your processor.") too."""
+    for row in root.findChildren(SetRow):
+        chip = row.control.findChild(QLabel, "encoderChip")
+        if chip is not None and getattr(row, "hint", None) is None:
+            lay = chip.parentWidget().layout() if chip.parentWidget() is not None else None
+            if lay is not None and lay.indexOf(chip) >= 0:
+                lay.takeAt(lay.indexOf(chip))
+            row.take_hint(chip)
+    for lay in root.findChildren(QLayout):
+        if isinstance(lay, QFormLayout):
+            for i in range(lay.rowCount() - 1, 0, -1):
+                item = lay.itemAt(i, QFormLayout.ItemRole.SpanningRole)
+                above = lay.itemAt(i - 1, QFormLayout.ItemRole.SpanningRole) or \
+                    lay.itemAt(i - 1, QFormLayout.ItemRole.FieldRole)
+                hint, row = (item.widget() if item else None), (above.widget() if above else None)
+                if _is_hint(hint) and isinstance(row, SetRow) and getattr(row, "hint", None) is None:
+                    lay.takeRow(i)
+                    row.take_hint(hint)
+        elif isinstance(lay, QVBoxLayout):
+            for i in range(lay.count() - 1, 0, -1):
+                hint, row = lay.itemAt(i).widget(), lay.itemAt(i - 1).widget()
+                if _is_hint(hint) and isinstance(row, SetRow) and getattr(row, "hint", None) is None:
+                    lay.takeAt(i)
+                    row.take_hint(hint)
