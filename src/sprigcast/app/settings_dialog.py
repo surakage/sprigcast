@@ -1166,6 +1166,8 @@ class SettingsDialog(CardDialog):
             plugin_data.data_foot(self, cls)
         if uses_ignore_list(cls):  # (mockup "Ignore List") one shared list replaces each plugin's Hide box
             self.button_row.insertWidget(0, self._ignore_link())
+        if self.stepped:
+            plugin_steps.event_list.copy_foot(self, cls)
         from sprigcast.app.source_preview import wants_preview
 
         if grab is not None and wants_preview(cls):
