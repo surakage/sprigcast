@@ -4,7 +4,7 @@
 import streamDeck, { SingletonAction } from "@elgato/streamdeck";
 
 import { SprigCast, addSeconds, clockText, countdownText, placeTitle, timerText } from "./sprigcast.js";
-import { NEST, filterOwner, goalAmount, goalNumber, itemTarget } from "./items.js";
+import { NEST, actionLabel, fieldsHint, fieldsTemplate, filterOwner, goalAmount, goalNumber, itemTarget } from "./items.js";
 import { NoPageError, TELEPROMPTER_TITLES, teleprompterCommand, teleprompterPort, teleprompterSend } from "./teleprompter.js";
 
 const ID = "com.slothbloom.sprigcast";
@@ -56,7 +56,7 @@ async function listFor(event, payload = {}) {
 		getSprigs: async () => (await sprigcast.run("sprigs.list")).sprigs.map((s) => s.name),
 		getSources: async () => (await sprigcast.run("sources.list")).sources.map((s) => s.name),
 		getItems: async () => bloomItems(payload.bloom),
-		getActions: async () => (await sprigcast.run("app.actions")).actions.map((a) => a.do),
+		getActions: async () => pluginActions(),
 		getExpressions: async () => (await sprigcast.run("pngtuber.expressions")).expressions,
 		// Tools > Lights: "All lights" first, then each by its id (the list shows its name)
 		getLights: async () => {
@@ -123,6 +123,25 @@ async function bloomItems(bloom) {
 	const sections = [...leaves.keys()].sort((a, b) => (a === bloom ? -1 : b === bloom ? 1 : a.localeCompare(b)));
 	return [...sprigs.sort(az), ...sections.flatMap((section) => leaves.get(section).sort(az))];
 }
+
+/**
+ * The Plugin action key's list: every action SprigCast has, in sections by the plugin that brings it (games, Acorn
+ * Toss, Critter Battles...), SprigCast's own last. Labels say what it does; values are the action names.
+ */
+async function pluginActions() {
+	const [all, plugins] = await Promise.all([sprigcast.run("app.actions"),
+		sprigcast.run("plugins.list").catch(() => ({ plugins: [] }))]);
+	const owner = new Map();
+	for (const p of plugins.plugins ?? []) for (const name of p.actions ?? []) owner.set(name, p.name);
+	actionFields.clear();
+	const items = all.actions.map((a) => {
+		actionFields.set(a.do, a.fields ?? {});
+		return { label: actionLabel(a), value: a.do, group: owner.get(a.do) ?? "SprigCast" };
+	});
+	const order = (g) => (g === "SprigCast" ? "\uffff" : g.toLowerCase());
+	return items.sort((a, b) => order(a.group).localeCompare(order(b.group)) || a.label.localeCompare(b.label));
+}
+const actionFields = new Map(); // action -> its fields (from app.actions), for the Fields box's starting text
 
 async function sprigNames() {
 	return (await sprigcast.run("sprigs.list")).sprigs.map((s) => s.name);
@@ -197,6 +216,12 @@ class SprigCastAction extends SingletonAction {
 
 	async onSendToPlugin(ev) {
 		if (ev.payload?.event === "getStatus") return sendStatus();
+		if (ev.payload?.event === "getFieldsFor") { // a Plugin action key picked an action: what its Fields box needs
+			if (!actionFields.size) await pluginActions().catch(() => {});
+			const fields = actionFields.get(ev.payload.action) ?? {};
+			return streamDeck.ui.sendToPropertyInspector({ event: "fieldsFor", action: ev.payload.action,
+				template: fieldsTemplate(fields), hint: fieldsHint(fields) });
+		}
 		const items = await listFor(ev.payload?.event, ev.payload);
 		if (items) await streamDeck.ui.sendToPropertyInspector({ event: ev.payload.event, items });
 	}
@@ -406,7 +431,8 @@ class SoundVolume extends SprigCastAction {
 class MediaKey extends SprigCastAction {
 	constructor() { super("media"); }
 	press(s) {
-		const verb = { play: "media.play", pause: "media.pause", restart: "media.restart", stop: "media.stop" }[s.mode];
+		const verb = { play: "media.play", pause: "media.pause", restart: "media.restart", stop: "media.stop",
+			next: "media.next", previous: "media.previous", shuffle: "media.shuffle" }[s.mode]; // the last 3: a playlist
 		return sprigcast.run(verb ?? "media.toggle", { media: s.media });
 	}
 	paint(action, s) { return action.setState(sprigcast.state.media[s.media] === "playing" ? 1 : 0); }
@@ -696,31 +722,6 @@ const LIGHT_JOBS = {
 	color: ["lights.color", null, ""],
 };
 
-class LightKey extends SprigCastAction {
-	// Tools > Lights (0.7): on, off, brighter, warmer, or a color (red, #ff8800, warm) on one light or all.
-	// Lit while the light (any of them, for All lights) is on.
-	constructor() { super("light"); this.okAfterPress = true; }
-	async press(s, action) {
-		const job = LIGHT_JOBS[s.mode] ?? LIGHT_JOBS.toggle;
-		const light = s.light && s.light !== "*" ? { light: s.light } : {};
-		const fields = job[1] ?? { color: String(s.color ?? "").trim() || "white" };
-		let result;
-		try {
-			result = await sprigcast.run(job[0], { ...light, ...fields });
-		} catch (error) {
-			// lights.* exist only once a light is added in Tools > Lights
-			if (error?.code === "unknown_action") throw Object.assign(new Error("No lights in SprigCast"), { code: "no_lights" });
-			if (error?.code === "not_allowed") throw Object.assign(new Error(error.message), { code: "white_only" });
-			throw error;
-		}
-		sprigcast.setLights(result?.states);
-		await this.paint(action, s);
-		const word = job[2] || (s.mode === "color" ? String(s.color ?? "").slice(0, 10) : "");
-		return { word };
-	}
-	said(result) { return result?.word ?? ""; }
-	paint(action, s) { return action.setState(sprigcast.lightOn(s?.light) ? 1 : 0); }
-}
 
 /** The SprigCast key's plugin jobs: [action, fields, word after, pictures]. */
 const APP_JOBS = {
@@ -741,17 +742,23 @@ const APP_JOBS = {
 	"goal": ["goal.add", null, "", "goal"],
 	"chat": ["chat.send", null, "Sent", "chat"],
 	"reward": ["reward.toggle", null, "", "reward"],
+	"points-games": ["points.games", null, "", "points"],
+	"battles-clear": ["battles.clear", {}, "Ended", "battles"],
+	"acorns-pause": ["acorns.togglePause", {}, "", "acorns"],
 };
 
 class AppKey extends SprigCastAction {
 	// SprigCast itself: Optimize for this PC, or Check for updates (SprigCast shows its own pop-up for either);
 	// or a plugin's job (a break, alerts, Text to Speech, a goal...): the plugin needs adding in SprigCast first.
-	constructor() { super("app", 1); this.okAfterPress = true; }
+	// Lights (Tools > Lights) live here too: Elgato allows 30 keys, so "light-..." Press choices, lit while it's on.
+	constructor() { super("app", 2); this.okAfterPress = true; }
 	variant(s) {
 		if (s?.mode === "updates") return "updates";
+		if (String(s?.mode ?? "").startsWith("light-")) return "light";
 		return APP_JOBS[s?.mode]?.[3] ?? this.suffix;
 	}
-	async press(s) {
+	async press(s, action) {
+		if (String(s.mode ?? "").startsWith("light-")) return this.light(s, action);
 		const job = APP_JOBS[s.mode];
 		if (job) {
 			if (s.mode === "chat" && !sprigcast.has("actions.chat")) throw new Error("Chat needs a newer SprigCast");
@@ -760,7 +767,8 @@ class AppKey extends SprigCastAction {
 			const platform = s.mode === "chat" ? s.platform || "all" : s.platform === "kick" ? "kick" : "twitch";
 			const fields = s.mode === "goal" ? { goal: goalNumber(s), amount: goalAmount(s) }
 				: s.mode === "chat" ? { text: String(s.text ?? ""), platform, as: s.as === "bot" ? "bot" : "me" }
-					: s.mode === "reward" ? { reward: String(s.reward ?? ""), platform } : job[1];
+					: s.mode === "reward" ? { reward: String(s.reward ?? ""), platform }
+						: s.mode === "points-games" ? (s.game ? { game: s.game } : {}) : job[1]; // no game: all of them
 			const result = await sprigcast.run(job[0], fields);
 			return { job: s.mode, result, goal: fields.goal };
 		}
@@ -773,7 +781,31 @@ class AppKey extends SprigCastAction {
 		if (result?.opened === false) throw new Error(result.note ?? "Optimize can't open now");
 		return result;
 	}
+	/** Tools > Lights: on, off, brighter, warmer, or a color (red, #ff8800, warm) on one light or all. */
+	async light(s, action) {
+		const mode = s.mode.slice("light-".length);
+		const job = LIGHT_JOBS[mode] ?? LIGHT_JOBS.toggle;
+		const light = s.light && s.light !== "*" ? { light: s.light } : {};
+		const fields = job[1] ?? { color: String(s.color ?? "").trim() || "white" };
+		let result;
+		try {
+			result = await sprigcast.run(job[0], { ...light, ...fields });
+		} catch (error) {
+			// lights.* exist only once a light is added in Tools > Lights
+			if (error?.code === "unknown_action") throw Object.assign(new Error("No lights in SprigCast"), { code: "no_lights" });
+			if (error?.code === "not_allowed") throw Object.assign(new Error(error.message), { code: "white_only" });
+			throw error;
+		}
+		sprigcast.setLights(result?.states);
+		await this.paint(action, s);
+		return { word: job[2] || (mode === "color" ? String(s.color ?? "").slice(0, 10) : "") };
+	}
+	paint(action, s) {
+		const lit = String(s?.mode ?? "").startsWith("light-") && sprigcast.lightOn(s?.light);
+		return action.setState(lit ? 1 : 0);
+	}
 	said(result) {
+		if (result?.word !== undefined) return result.word;
 		if (result?.job === "goal") {
 			const goal = (result.result?.goals ?? []).find((g) => g.goal === result.goal);
 			return goal?.count !== undefined && goal?.target ? `${goal.count}/${goal.target}` : "Added";
@@ -783,6 +815,8 @@ class AppKey extends SprigCastAction {
 			const paused = r.paused ?? (r.enabled === undefined ? undefined : !r.enabled);
 			return paused === undefined ? "Done" : paused ? "Paused" : "On";
 		}
+		if (result?.job === "acorns-pause") return result.result?.paused ? "Throws\npaused" : "Throws\non";
+		if (result?.job === "points-games") return result.result?.on === false ? "Games\noff" : "Games\non";
 		if (result?.job) return APP_JOBS[result.job][2];
 		if (!result?.updates) return "Optimize";
 		return result.updates.available ? `Update\n${result.updates.version ?? ""}`.trim() : "Up to\ndate";
@@ -835,7 +869,7 @@ const actions = [new ShowBloom(), new MuteSound(), new SoundVolume(), new Toggle
 	new ClipsKey(), new SaveClip(), new CameraKey(), new Screenshot(), new MediaKey(), new FilterKey(),
 	new TransitionKey(), new GardenKey(), new PathKey(), new SprigStateAction(), new DeathCount(), new Pngtuber(),
 	new TimerKey(), new TimerReset(), new TimerAdd(), new ReplayKey(), new FreezeKey(),
-	new RunAction(), new TeleprompterKey(), new CountdownKey(), new AppKey(), new LightKey()];
+	new RunAction(), new TeleprompterKey(), new CountdownKey(), new AppKey()];
 for (const action of actions) streamDeck.actions.registerAction(action);
 
 sprigcast.on("changed", () => all.forEach((a) => a.repaintAll().catch(() => {})));

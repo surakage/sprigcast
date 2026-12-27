@@ -20,7 +20,7 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Save clip | saves a clip | ✓ on success | Replay Buffer Save |
 | Virtual camera | SprigCast Camera on or off (set it up once in Settings) | while on | Virtual Camera |
 | Screenshot | takes a screenshot of both canvases or only one (Shape); Snap prints it on stream | ✓ on success | Screenshot |
-| Media | play/pause, play, pause, restart or stop a video or sound file | while playing | Media Source Control |
+| Media | play/pause, play, pause, restart or stop a video or sound file; a playlist's next, previous or shuffle | while playing | Media Source Control |
 | Filter | turns a filter on, off, or toggles it; for a sprig, on both canvases or only one (Canvas) | while on | Filter |
 | Transition | picks the transition, its length and/or its easing (Smooth, Ease out, Ease in, Linear, Spring) | while it's in use | Transition |
 | Sprig state | switches a sprig to one of its Live states | ✓ on success | |
@@ -32,9 +32,8 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Freeze, Hang or Hide | freezes a sprig or source (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin); flips it or back (Hang plugin); pixelates or blacks out a source or shows it again (Hide it plugin) | ✓ and Frozen, Moving, Flipped, Back, Hidden or Shown | |
 | PNGtuber | shows an expression (for some seconds, or until changed), the next one, or default (PNGtuber plugin) | ✓ and the expression's name | |
 | Countdown | start or pause, start, pause, reset, or add time (Countdown plugin) | while counting, the time as its title (H:MM:SS from an hour on) | |
-| Light | on or off, on, off, brighter, dimmer, warmer, cooler, or a color (red, #ff8800, warm) on one light or all (Tools > Lights, SprigCast 0.7) | while the light is on (any of them, for All lights) | |
-| SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up); or a plugin's job: break start or end, stay live or end later (Break & End Guard), alerts hold, let through or skip, Text to Speech skip or clear, hydration show or snooze, next random clip, name tag, clear the emote wall, add to goal 1-3, send a chat message, pause or resume a reward | ✓ and "Up to date" or the new version | |
-| Run action | any SprigCast action with JSON fields | ✓ on success | |
+| SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up); your lights (Tools > Lights: on or off, brighter, dimmer, warmer, cooler or a color, one light or all; lit while on); points games on or off (one game or all), end the Critter Battle, Acorn Toss pause or resume throws; or a plugin's job: break start or end, stay live or end later (Break & End Guard), alerts hold, let through or skip, Text to Speech skip or clear, hydration show or snooze, next random clip, name tag, clear the emote wall, add to goal 1-3, send a chat message, pause or resume a reward | ✓ and "Up to date" or the new version | |
+| Plugin action | any SprigCast or plugin action (every game too), picked from a list in sections by plugin; Fields fills in what the action needs | ✓ on success | |
 | Teleprompter | the THSV Teleprompter app: play or pause, start, pause, reset, next, previous, faster, slower, bigger or smaller text, mirror, repeat section (GET `/control/<command>` on its port, 8765 unless changed) | ✓ on success; works without SprigCast | the command |
 
 Not here on purpose: Studio Mode (SprigCast has none: a bloom goes straight on air).

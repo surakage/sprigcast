@@ -81,7 +81,16 @@ to 1920×960, makes a strong fifth one.
 `npm ci && npm run build && npm test && npm run validate && npm run pack` → `dist/com.slothbloom.sprigcast.streamDeckPlugin`.
 (`validate` needs internet to check the website link.)
 
-## Release notes for 0.5.0 (next upload, as a new version in the Maker Console)
+## Release notes for 0.6.0 (next upload, as a new version in the Maker Console; at most 1500 characters)
+
+Now on Mac too.
+
+New:
+- Plugin action (was Run action): pick any SprigCast or plugin action from a list grouped by plugin, games included (Acorn Toss, Critter Battles, Word Bloom, Canopy Quiz, Pond Cast and more). It fills in what the action needs.
+- SprigCast key: your Wi-Fi lights (on, off, brighter, warmer, a color; lit while on), points games on or off, end the Critter Battle, and pause or resume Acorn Toss throws.
+- Media: a playlist's next, previous or shuffle.
+
+## Release notes for 0.5.0 (submitted 2026-12-09)
 
 New look: every key is redrawn in SprigCast's own icons, so your Stream Deck matches the app. The old Canopy, Color
 and Graphite looks are still in Key style.

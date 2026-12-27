@@ -10,3 +10,4 @@ summary { margin-left: 106px; cursor: pointer; color: #969696; }
 .note { margin: 4px 0 0 106px; color: #7a7a7a; }
 
 .row[hidden] { display: none; }
+.hint{margin:-2px 0 8px 106px;font-size:11px;opacity:.75;line-height:1.35}
