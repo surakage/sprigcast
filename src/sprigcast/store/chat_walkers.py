@@ -26,7 +26,7 @@ With Starter Critters off, a new chatter gets a Common critter of their own (the
     !duel @name [stake]   a duel: they type !accept, the two box, one wins. With the chat bot's Points on, the winner
                           takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
     !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs box round by round, the last
-                          walker standing wins every entry (sprigcast/walker_arena.py). With Viewers Can Start One
+                          walker standing wins every entry (sprigcast/walker_arena.py). With Viewers Start One
                           on, a viewer's !royale costs Cost to Start, one every Wait Between minutes
     !teams [entry]        (you or a mod; Team Battles, off) !join (or !join acorn / !join dew): Acorn vs Dew
     !tourney [entry]      (you or a mod; Tournaments, off) up to 16 join a bracket, one match at a time
@@ -1051,17 +1051,17 @@ class ChatWalkersSource(Source):
               "duel_max_stake": (0, 100000, 10, " points"), "royale_join_s": (10, 300, 5, "s"),
               "win_bonus": (0, 100000, 10, " points"), "viewer_royale_cost": (0, 100000, 10, " points"),
               "viewer_royale_wait": (1, 720, 1, "min"),
-              "house_walkers": (0, HOUSE_MOST, 1, " walkers"), "house_royale_min": (1, 720, 1, "min"),
+              "house_walkers": (0, HOUSE_MOST, 1, ""), "house_royale_min": (1, 720, 1, "min"),
               "house_royale_max": (1, 720, 1, "min"),
               "bubble_letters": (5, 200, 5, "letters")}
-    labels = {"house_walkers": "House Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
+    labels = {"house_walkers": "Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
               "house_royale_min": "One Every", "house_royale_max": "At the Latest Every",
               "royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
               "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide",
               "most_walkers": "Most Walkers", "idle_minutes": "Leave After", "command": "Chat Command",
               "only_caught": "Only Caught Critters", "chat_replies": "Chat Replies", "size": "Critter Size",
               "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels",
-              "viewer_royale": "Viewers Can Start One", "viewer_royale_cost": "Cost to Start",
+              "viewer_royale": "Viewers Start One", "viewer_royale_cost": "Cost to Start",
               "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments",
               "starters": "Starter Critters", "show_levels": "Show Levels",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",

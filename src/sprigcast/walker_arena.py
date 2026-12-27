@@ -13,7 +13,7 @@ Teams:   !teams [entry]        (you or a mod; Team Battles, off) viewers !join (
 Cup:     !tourney [entry]      (you or a mod; Tournaments, off) up to CUP_MOST walkers join; they're drawn into a
                                bracket and box one match at a time (the bracket shows between matches); the last one
                                wins every entry.
-Viewers can open a Battle Royale too (Viewers Can Start One, off): !royale costs them Cost to Start, and nobody can
+Viewers can open a Battle Royale too (Viewers Start One, off): !royale costs them Cost to Start, and nobody can
 start another for Wait Between minutes.
 Wins (user 2026-12-23): every duel, royale, team and cup win is counted per viewer (this month and ever), kept in
 chat-walkers-wins.json beside the account's other boards: !wins says yours, !champions the month's top three.
@@ -373,7 +373,7 @@ def open_game(arena: Arena, mode: str, entry: int, now: float, settings: dict[st
 
 
 def viewer_royale(arena: Arena, key: str, name: str, now: float, settings: dict[str, Any], say) -> str:
-    """!royale from a viewer (Viewers Can Start One): it costs Cost to Start, and only one every Wait Between
+    """!royale from a viewer (Viewers Start One): it costs Cost to Start, and only one every Wait Between
     minutes, so chat can't keep the hill fighting. The one who paid is in it."""
     bank = _bank()
     if not settings.get("viewer_royale", False) or bank is None or key.startswith(HOUSE):
