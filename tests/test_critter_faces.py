@@ -249,6 +249,22 @@ def test_every_filter_has_a_preview(cf):
         assert not image.isNull()
 
 
+def test_whats_worn_on_the_face_wraps_round_it(cf, monkeypatch):
+    """user 2026-12-27: "a lot of the filters sit weird on my face and does not wrap or form to the face": glasses and
+    the leaf mask are laid out on the face map and stretched over the face's mesh, not put on flat at the eyes. An
+    engine that can't paint faces, and a face with no mesh, still get the flat picture."""
+    info = cf.ARTWORK.info()
+    assert set(cf.ON_FACE) <= set(info["paint"]) and set(cf.ON_FACE) <= set(info["props"])
+    d, look = drawn_with(cf, monkeypatch, "shades", meshed(20))
+    (paint,) = d.faces
+    assert paint.kind == 1 and paint.key == "cf:paint-shades.webp" and np.allclose(paint.points, look.mesh)
+    assert not any("prop-shades" in getattr(p, "key", "") for p in d.places)
+    d, _ = drawn_with(cf, monkeypatch, "shades", meshed(20), able=False)
+    assert not d.faces and any("prop-shades" in p.key for p in d.places)
+    d, _ = drawn_with(cf, monkeypatch, "shades", face())  # (no mesh)
+    assert not d.faces and any("prop-shades" in p.key for p in d.places)
+
+
 def test_the_leaf_waits_for_a_face(cf):
     from sprigcast.core.source import create_source
 

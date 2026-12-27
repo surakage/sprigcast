@@ -127,6 +127,7 @@ bare = np.asarray(Image.open(os.path.join(SRC, "bare.png")).convert("RGB")).asty
 bare_mesh = np.array(points["bare"], np.float32)
 plain = flat(bare, bare_mesh)
 info = json.load(open(os.path.join(OUT, "faces.json")))
+FURRY = ("sloth", "bear", "fox", "cat", "lion")
 for name in (*WHOLE, *PART, *HAIR):
     path = os.path.join(SRC, f"f-{name}.png")
     if os.environ.get("ONLY") and name not in os.environ["ONLY"].split(","):
@@ -136,6 +137,12 @@ for name in (*WHOLE, *PART, *HAIR):
         continue
     worn = flat(np.asarray(Image.open(path).convert("RGB")).astype(np.float32), np.array(points.get(f"f-{name}") or points["bare"], np.float32))
     alpha = shape(OVAL, .97, soft=7)
+    if name in FURRY:  # fur ends in wisps that thin out into the skin: a clean oval edge read as a mask stuck on (user
+        # 2026-12-27: "sit weird on my face and does not wrap or form to the face")
+        wisps = cv2.GaussianBlur(np.random.default_rng(11).normal(0, 1, (PX, PX)).astype(np.float32), (0, 0), 1.3)
+        wisps /= max(1e-6, float(wisps.std()))
+        inside = shape(OVAL, .9, soft=13)  # 1 well inside, falling to 0 at the face's edge
+        alpha = np.minimum(alpha, np.clip((inside - 0.3 + wisps * 0.16) / 0.3, 0, 1))
     alpha *= 1 - shape(LE, 1.3, 1.5) - shape(RE, 1.3, 1.5)  # the streamer's own eyes
     alpha *= 1 - shape(LIPS, 1.06, 1.1)                       # ...and lips
     if name in PART:
@@ -194,4 +201,22 @@ for name in (*WHOLE, *PART, *HAIR):
     Image.fromarray(np.dstack([worn, np.clip(alpha, 0, 1) * 255]).clip(0, 255).astype(np.uint8), "RGBA").save(
         os.path.join(OUT, f"paint-{name}.webp"), "WEBP", quality=88, method=6)
     info["paint"][name] = f"paint-{name}.webp"
+# What's worn on the face (user 2026-12-27: "a lot of the filters sit weird on my face and does not wrap or form to the
+# face"): glasses and a mask were flat pictures put on at the eyes, so on a turned or tilted head they stayed flat. Laid
+# out on the face map instead they are stretched over the face like the paint: they turn, tilt and nod with it.
+ON_FACE = ("shades", "glasses", "hearts", "mask")
+ONLY = [n for n in os.environ.get("ONLY", "").split(",") if n]
+eye_a, eye_b = (on_map[33] + on_map[133]) / 2, (on_map[263] + on_map[362]) / 2
+for name in ON_FACE:
+    prop = info["props"].get(name)
+    if (ONLY and name not in ONLY) or not prop or not os.path.exists(os.path.join(OUT, prop["file"])):
+        continue
+    worn = Image.open(os.path.join(OUT, prop["file"])).convert("RGBA")
+    k = float(np.linalg.norm(eye_b - eye_a)) / prop["gap"]
+    worn = worn.resize((max(1, round(worn.width * k)), max(1, round(worn.height * k))), Image.LANCZOS)
+    laid = Image.new("RGBA", (PX, PX))
+    at = (eye_a + eye_b) / 2 - np.array(prop["eyes"]) * k
+    laid.alpha_composite(worn, (round(float(at[0])), round(float(at[1]))))
+    laid.save(os.path.join(OUT, f"paint-{name}.webp"), "WEBP", quality=90, method=6)
+    info["paint"][name] = f"paint-{name}.webp"  # (the flat picture stays: an engine that can't paint faces shows that)
 json.dump(info, open(os.path.join(OUT, "faces.json"), "w"), indent=1)

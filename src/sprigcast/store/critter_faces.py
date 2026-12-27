@@ -587,11 +587,16 @@ def _match(looks: dict, faces: list[dict], w: int, h: int, now: float | None = N
 # leaf's status says so).
 
 PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love", "beard", "stache")
+# worn on the face: laid out on the face map too (user 2026-12-27: "a lot of the filters sit weird on my face and does
+# not wrap or form to the face"), so they wrap round the face and turn, tilt and nod with it. Their flat pictures, put on
+# at the eyes, are for an engine that can't paint faces and a face with no mesh
+ON_FACE = ("shades", "glasses", "hearts", "mask")
 # (the user's first real camera test, 2026-12-27: "the beard is just a pic placed over my face it does not lock to my
 # mouth and move with it") a beard and a mustache are hair on the face map, stretched over the face like the fur: they
 # turn with the head and the lips move in them. What hangs below the chin is a picture hung from the jaw's own points.
 JAW = (172, 397)  # the jaw's corners, left and right in the picture
 BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
+SNUG = {"lion": 0.8}  # a mane this much smaller than the head it was cut for: no forehead shows between it and the face
 EAR_BOUNCE = {"bunny": 5.0}  # degrees (3 for the others)
 
 
@@ -685,13 +690,16 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
         touch_up(d, beauty, look, amount, name)
     if kind == "paint":
         _ears(d, name, look, t, size, extras)
-        if name in ("beard",):  # what hangs from the chin goes under the hair on the face
-            _prop(d, name, look, size, info)
+        # what hangs from the chin goes under the hair on the face, and the Lion's mane under its painted face: the
+        # fur of the face then runs into the mane with no skin between (user 2026-12-27: "sit weird on my face")
+        _prop(d, name, look, size, info)
         _paint(d, name, look)
-        if name not in ("beard",):
-            _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
     elif kind == "fruit":
         _fruit(d, name, look, t if extras else 0.0, size, info, preview, t)
+    elif name in ON_FACE and look.mesh is not None and engine_can() and name in info["paint"]:
+        _paint(d, name, look)
+    elif name in ON_FACE and preview and name in info["stand_in"].get("wearing", {}):
+        pass  # (the Preview's person already wears it: _stand_in)
     else:
         _prop(d, name, look, size, info)
     if extras and name:
@@ -802,8 +810,12 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
             d.restore()
         d.restore()
     else:
-        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"],
-                  v["gap"] / turn * size / prop["gap"], math.degrees(v["roll"]), turn)
+        pivot, k = prop["eyes"], v["gap"] / turn * size / prop["gap"]
+        if name in SNUG:  # drawn smaller about the middle of the face, so its inner edge is under the paint's
+            middle = (pivot[0], pivot[1] + prop["gap"] * 0.9)
+            pivot = tuple(m + (p - m) / SNUG[name] for p, m in zip(pivot, middle))
+            k *= SNUG[name]
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], pivot, k, math.degrees(v["roll"]), turn)
     if f"{name}-nose" in info["props"]:
         _prop(d, f"{name}-nose", look, size, info)
 

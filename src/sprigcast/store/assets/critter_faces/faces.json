@@ -25,7 +25,11 @@
   "stubble": "paint-stubble.webp",
   "stubble@deep": "paint-stubble@deep.webp",
   "beard": "paint-beard.webp",
-  "stache": "paint-stache.webp"
+  "stache": "paint-stache.webp",
+  "shades": "paint-shades.webp",
+  "glasses": "paint-glasses.webp",
+  "hearts": "paint-hearts.webp",
+  "mask": "paint-mask.webp"
  },
  "ears": {
   "bunny": [
@@ -438,6 +442,35 @@
    ],
    "wide": 248.9
   },
+  "lion": {
+   "file": "prop-lion.webp",
+   "box": [
+    133,
+    56,
+    511,
+    674
+   ],
+   "eyes": [
+    247.2,
+    277.3
+   ],
+   "gap": 119.2
+  },
+  "beard": {
+   "file": "prop-beard.webp",
+   "box": [
+    186,
+    499,
+    406,
+    269
+   ],
+   "chin": [
+    199.7,
+    152.7
+   ],
+   "jaw": 329.8,
+   "wide": 427.5
+  },
   "shades": {
    "file": "prop-shades.webp",
    "box": [
@@ -493,35 +526,6 @@
     101.1
    ],
    "gap": 167.9
-  },
-  "lion": {
-   "file": "prop-lion.webp",
-   "box": [
-    133,
-    56,
-    511,
-    674
-   ],
-   "eyes": [
-    247.2,
-    277.3
-   ],
-   "gap": 119.2
-  },
-  "beard": {
-   "file": "prop-beard.webp",
-   "box": [
-    186,
-    499,
-    406,
-    269
-   ],
-   "chin": [
-    199.7,
-    152.7
-   ],
-   "jaw": 329.8,
-   "wide": 427.5
   }
  },
  "fruit": {
@@ -2680,6 +2684,34 @@
     "at": [
      655,
      389
+    ]
+   },
+   "shades": {
+    "file": "stand-in-shades.webp",
+    "at": [
+     664,
+     322
+    ]
+   },
+   "glasses": {
+    "file": "stand-in-glasses.webp",
+    "at": [
+     664,
+     315
+    ]
+   },
+   "hearts": {
+    "file": "stand-in-hearts.webp",
+    "at": [
+     660,
+     313
+    ]
+   },
+   "mask": {
+    "file": "stand-in-mask.webp",
+    "at": [
+     661,
+     297
     ]
    },
    "soft": {
