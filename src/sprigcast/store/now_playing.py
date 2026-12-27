@@ -63,6 +63,11 @@ MOST_ART = 8 * 1024 * 1024
 PLAYING = 4  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING
 NEEDS = "Now playing needs Windows 10 (1809 or newer)."
 STYLES = (("canopy", "Canopy card"), ("glow", "Cover glow"), ("band", "Slim band"), ("ring", "Sprig ring"))  # A-Z
+# (Petal 2026-12-27) Only From's list. A song in a browser is that browser's: Windows doesn't say which page. A pick
+# saved before as words ("Spotify, Chrome") stays, as its own line in the list.
+APPS = (("", "Any App"), ("Apple Music", "Apple Music"), ("Chrome", "Chrome"), ("Edge", "Edge"),
+        ("Firefox", "Firefox"), ("Spotify", "Spotify"), ("YouTube Music", "YouTube Music App"))
+ALSO = {"firefox": ("308046b0af4a39cb",)}  # Windows names an everyday Firefox by its folder's number
 SPEEDS = tuple((n, str(n)) for n in range(1, 6))
 SLIDE_PX = 40  # box units a second for each step of Slide speed (2: 80, about two letters a second)
 SLIDE_GAP = 140  # box units between the end of a sliding title and its start coming round again
@@ -98,7 +103,7 @@ def app_matches(app: str, only_from: str) -> bool:
     if not wanted:
         return True
     app = (app or "").lower()
-    return any(w in app or w.replace(" ", "") in app for w in wanted)
+    return any(w in app or w.replace(" ", "") in app or any(a in app for a in ALSO.get(w, ())) for w in wanted)
 
 
 def pick(tracks: list[Track], current_app: str, only_from: str) -> Track | None:
@@ -1019,7 +1024,7 @@ class NowPlayingSource(Source):
                 "sound": listen.MIX, "slide_speed": 2, "only_from": "", "accent_color": ACCENT,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "font": "", "corners": "round",
                 "show_dot": True, "custom_look": ""}
-    choices = {"style": STYLES, "sound": _sounds, "slide_speed": SPEEDS}
+    choices = {"style": STYLES, "only_from": APPS, "sound": _sounds, "slide_speed": SPEEDS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-22, Petal's step pages) numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
