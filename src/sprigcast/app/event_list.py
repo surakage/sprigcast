@@ -57,6 +57,17 @@ def page_keys(event: dict[str, Any]) -> list[str]:
     return out
 
 
+def lazy_keys(cls: type) -> set[str]:
+    """Keys of every list's opened pages and More folds (not the list rows' switch, message and sound): made the
+    first time their event opens."""
+    out: set[str] = set()
+    for _title, (_list, events) in lists_of(cls).items():
+        for event in events:
+            shown = {event.get("on"), event.get("text"), event.get("sound")}
+            out.update(k for k in (*page_keys(event), *(event.get("more") or ())) if k and k not in shown)
+    return out
+
+
 def keys_of(events) -> list[str]:
     """Every key a list's events use, each once."""
     out: list[str] = []
@@ -281,7 +292,8 @@ def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
     picked, with a small × to clear it. The path box stays (hidden): it is still the field that's saved."""
     from pathlib import Path
 
-    if widget is None or isinstance(widget, (QComboBox, QLineEdit)) or not key.endswith(FILE_KEYS):
+    folder = key == "folder" or key.endswith("_folder")
+    if widget is None or isinstance(widget, (QComboBox, QLineEdit)) or not (folder or key.endswith(FILE_KEYS)):
         return None
     edit = widget.findChild(QLineEdit)
     browse = widget.findChild(QPushButton)
@@ -295,20 +307,18 @@ def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
     pick.setCursor(Qt.CursorShape.PointingHandCursor)
     pick.setAutoDefault(False)
     pick.clicked.connect(browse.click)  # the pop-up's own picker, with the same file types
-    clear = QPushButton("×")
+    clear = QPushButton()
     clear.setObjectName("clearFile")
-    clear.setFixedSize(26, 26)
+    theme.make_cross(clear, 26)  # the app's one × (a Clear keeps the plain disc)
     clear.setCursor(Qt.CursorShape.PointingHandCursor)
     clear.setAutoDefault(False)
     clear.setToolTip(tr("Clear"))
-    clear.setStyleSheet(f"#clearFile {{ background: transparent; border: none; border-radius: 13px;"
-                        f" color: {theme.LABEL}; font-size: 16px; font-weight: 700; padding: 0px; }}"
-                        f"#clearFile:hover {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT}; }}")
+    clear.setAccessibleName(tr("Clear"))
     clear.clicked.connect(lambda _=False: edit.setText(""))
 
     def show(text: str) -> None:
         name = Path(text).name if text.strip() else ""
-        pick.setText(name if name else tt("Choose a File"))
+        pick.setText(name if name else tt("Choose a Folder" if folder else "Choose a File"))
         pick.setToolTip(text)
         clear.setVisible(bool(name))
     edit.textChanged.connect(show)
@@ -327,9 +337,8 @@ class EventList:
 
     def __init__(self, dialog, frame: QWidget, head: QHBoxLayout, inner: QVBoxLayout, title: str, events, made,
                  label):
-        from sprigcast.app import plugin_steps
 
-        self.dialog, self.frame, self.title, self._made = dialog, frame, title, made
+        self.dialog, self.frame, self.title, self._made, self._label = dialog, frame, title, made, label
         self.events = [e for e in events if e.get("name")]
         self.words = getattr(frame, "title_words", None)
         if self.words is not None:
@@ -374,19 +383,23 @@ class EventList:
             from sprigcast.app import settings_parts
 
             lay.setSpacing(settings_parts.ROW_GAP)
-            for key in page_keys(event):
-                if key in made:
-                    widget = made[key]
-                    if key == event.get("sound"):
-                        widget = _with_play(dialog, key, widget, event)
-                    elif key != event.get("text"):
-                        widget = choose_file(key, widget) or widget
-                    lay.addWidget(plugin_steps._row(dialog, key, widget, label))
-            more = [k for k in (event.get("more") or ()) if k in made]
-            self.folds.append(self._fold(lay, event, more, label) if more else None)
             page.hide()
             inner.addWidget(page)
             self.pages.append(page)
+            self.folds.append(None)
+            unmade = [k for k in (*page_keys(event), *(event.get("more") or ()))
+                      if k not in made and k in getattr(dialog, "_lazy_values", {})]
+            if unmade and hasattr(dialog, "_unbuilt"):
+                # (Thyme 12-27: Alerts made 1,118 boxes and took 3.7 s to open) an event's page and its More are
+                # made the first time it opens, or a box of it is asked for; values() keeps theirs till then
+                name = f"event:{title}:{i}"
+                dialog._unbuilt[name] = lambda n=i: self._fill(n)
+                dialog._planned[name] = unmade
+                for key in unmade:
+                    dialog._card_of_key[key] = name
+                page.lazy_name = name
+            else:
+                self._fill(i)
         if self.rows:  # the names' column as wide as the longest name here ("Partner Hello"), no wider
             from PySide6.QtGui import QFont, QFontMetrics
 
@@ -397,6 +410,42 @@ class EventList:
                 r.words.setFixedWidth(max(NAME_LEAST, widest))
         self.shown: int | None = None
         frame.event_list = self
+
+    def _fill(self, index: int) -> None:
+        """The event's own rows (and its More fold) into its page, its boxes made now if they weren't."""
+        from sprigcast.app import plugin_steps
+
+        dialog, made, event, page = self.dialog, self._made, self.events[index], self.pages[index]
+        lazy = getattr(dialog, "_lazy_values", {})
+        defaults = getattr(dialog._cls, "defaults", None) or {}
+        for key in (*page_keys(event), *(event.get("more") or ())):
+            if key not in made and key in lazy and key in defaults:
+                made[key] = dialog._field(key, defaults[key], lazy[key])
+        lay = page.layout()
+        for key in page_keys(event):
+            if key in made:
+                widget = made[key]
+                if key == event.get("sound"):
+                    widget = _with_play(dialog, key, widget, event)
+                elif key != event.get("text"):
+                    widget = choose_file(key, widget) or widget
+                lay.addWidget(plugin_steps._row(dialog, key, widget, self._label))
+        more = [k for k in (event.get("more") or ()) if k in made]
+        self.folds[index] = self._fold(lay, event, more, self._label) if more else None
+        if getattr(page, "lazy_name", None):  # made after the pop-up was: the panel look and even rows, as built
+            holder = self.folds[index][1] if self.folds[index] is not None else None
+            if holder is not None:
+                for frame in holder.findChildren(QWidget, "sectionCard"):
+                    plugin_steps.panel_card(frame)
+            for part in (page, holder):
+                if part is None:
+                    continue
+                for row in part.findChildren(QWidget, "setRow"):
+                    row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+                plugin_steps.panel_rows(self.frame.parentWidget() or part)
+                plugin_steps._even_rows(part)
+                plugin_steps._even_units(part)
+            dialog._show_rows()
 
     def _fold(self, lay: QVBoxLayout, event: dict, more: list[str], label):
         """More, at the foot of an opened event: its short summary, and the rest under it once opened."""
@@ -471,6 +520,9 @@ class EventList:
         """The event's own rows in the panel; its title goes back to the list. The Preview plays that event."""
         if not 0 <= index < len(self.pages):
             return
+        name = getattr(self.pages[index], "lazy_name", None)
+        if name and name in getattr(self.dialog, "_unbuilt", {}):
+            self.dialog._build_card(name)
         self.list_page.hide()
         for i, page in enumerate(self.pages):
             page.setVisible(i == index)
