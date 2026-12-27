@@ -839,7 +839,7 @@ class LetterRaceSource(Source):
               "fast_bonus": (0, 10_000, 1, " leaves"), "streak_bonus": (0, 10_000, 1, " leaves"),
               "sound_level": (0, 200, 5, "%")}
     labels = {"categories": "", "mode": "", "answer_s": "Answer Time", "review_s": "Review Time",
-              "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
+              "auto_restart": "Restart on Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
               "check_answers": "Check Answers", "hard_letters": "Hard Letters",
               "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "The Winner", "fast_bonus": "Fastest",
               "streak_bonus": "Streak", "sounds": "Sounds", "sound_level": "Sound Level",
