@@ -1853,7 +1853,17 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         note.setContentsMargins(14, 0, 0 if action else 12, 0)
         note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         note.setVisible(False)
-        if action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
+        beside = getattr(widget, "choose", None) if action else None
+        if beside is not None:  # (Petal 12-27, Critter Memes) a folder's Open on its own row, a slate button
+            button = _note_button(dialog, key, *action)  # beside Choose a Folder; the note keeps its own line
+            button.setStyleSheet(theme.button_style(14, "6px 14px"))
+            button.setMinimumHeight(beside.sizeHint().height())
+            button.setMaximumHeight(16777215)
+            widget.layout().addWidget(button)
+            note.setWordWrap(True)
+            note.setContentsMargins(14, 0, 12, 0)
+            stack.addWidget(note)
+        elif action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 12, 0)
             line.setSpacing(8)
