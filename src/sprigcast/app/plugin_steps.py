@@ -857,7 +857,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             dialog.linked_panel = (link_frame, frame)
 
         board = getattr(cls, "leaderboard", None)
-        on_board = board is not None and title == board.step
+        # a board with no table (only files, for the data foot's Back Up / Clear Data) draws nothing in its step
+        on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
         if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
             inner.addWidget(_board_top(dialog, board))
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
