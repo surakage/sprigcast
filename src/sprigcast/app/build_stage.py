@@ -642,9 +642,13 @@ _KIND_LINES: dict[tuple, QPixmap] = {}  # one small picture per kind, ink, size 
 def paint_kind_line(p: QPainter, r: QRectF, kind: str, ink: str) -> None:
     """(user 12-27 "Change these too", the Sprigs list) a kind as a plain line icon in one ink, the same simple set
     as the menus and the Plugins window, in place of the coloured tile. Kept once drawn: one drawPixmap a paint."""
+    _paint_line(p, r, line_name(kind), ink)
+
+
+def _paint_line(p: QPainter, r: QRectF, name: str, ink: str) -> None:
+    """One pack drawing as plain outlines in `ink`, centred in `r`, from the kept pictures, on whole screen pixels."""
     ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
     side = round(min(r.width(), r.height()))
-    name = line_name(kind)
     key = (name, ink, side, ratio)
     pix = _KIND_LINES.get(key)
     if pix is None:
@@ -839,13 +843,6 @@ TOOL_TILE = 22  # a row's lock, settings and remove tiles
 BADGE_TILE = 18  # a row's status tiles
 
 
-def _paint_tile(p: QPainter, r: QRectF, name: str, shade: str) -> None:
-    """One pack icon on its tile, from the kept pictures, on whole screen pixels (crisp at any scale)."""
-    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
-    pix = icons.tile_pixmap(name, shade, round(r.width()), ratio, bold=True)
-    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
-
-
 def tag_badges(tag: str) -> list[tuple[str, str]]:
     """'2 hidden here · filters · problem' → the icons to draw for it, in that order."""
     out = []
@@ -967,8 +964,9 @@ class InsideDelegate(QStyledItemDelegate):
         p.drawText(QRectF(x, top.y(), room, top.height()),
                    int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), name)
         bx = x + room + 2  # (room leaves the badges theirs, before the tools)
-        for icon, shade in badges:  # small V1 tiles too (a problem rose, a wait yellow, filters violet)
-            _paint_tile(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, shade)
+        for icon, shade in badges:  # (user 12-27 "update the icon") plain line icons too: a problem red, a wait amber
+            ink = theme.BAD if shade == "rose" else theme.WARN if shade in ("amber", "yellow") else theme.MUTED
+            _paint_line(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, ink)
             bx += BADGE
         locked = bool(index.data(ROLE_LOCKED))
         actions = row_actions(top)
