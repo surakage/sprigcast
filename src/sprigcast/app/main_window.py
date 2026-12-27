@@ -3285,6 +3285,9 @@ class MainWindow(QMainWindow):
         self.build_tune_scroll = tune_scroll
         self.build_stage.sound_slot.addWidget(tune_scroll, 1)
         right = self.build_stage.right
+        # (Petal) the well fills the whole right pane: no strip of the pane's own colour round it
+        right.setContentsMargins(0, 0, 0, 0)
+        self.build_stage.right_panel.setStyleSheet(f"#inspectorCard {{ background: {theme.BG}; border: none; }}")
         panel = QWidget()
         panel.setObjectName("inspWell")
         # (Petal inspector2, user 12-27 "looks good") rounded cards on the well, 10 apart, as the plugin pop-up
@@ -3568,7 +3571,7 @@ class MainWindow(QMainWindow):
         self.prop_filters = go_button(self._edit_filters)
         self.prop_filters.setToolTip(tr("Color fix, chroma key, blur and more"))
         self.prop_filters_row = leaf.add_row("Filters", self.prop_filters)
-        self.prop_extra = go_button(lambda: self._edit_source_settings())
+        self.prop_extra = go_button(lambda: self._open_item_settings())
         self.prop_extra_row = leaf.add_row("Settings", self.prop_extra)
         self.prop_extra_row.label.setMinimumWidth(84)  # "Capture Card Settings" whole, past the label column
         self.prop_extra_row.label.setMaximumWidth(16777215)
@@ -7286,6 +7289,10 @@ class MainWindow(QMainWindow):
         from sprigcast.app.build_stage import KIND_NAMES
         from sprigcast.app.inspector_fields import set_elided
 
+        filters_of = config  # Filters are the placement's own, whatever it shows
+        only = self._only_thing(config)
+        if only is not None:  # (Petal, user 12-27) a one-thing sprig is that thing: its own card
+            config = only
         kind = config.kind
         card = self.leaf_card
         sprig = kind == PART_KIND
@@ -7336,9 +7343,11 @@ class MainWindow(QMainWindow):
         card.show_row(self.prop_inside_row, sprig)
         if sprig:
             part = self.collection.part_of(config)
-            n = len(part.items) if part is not None else 0
-            self.prop_inside.setText(tr("{n} leaves", n=n) if n != 1 else tr("1 leaf"))
-        on = sum(1 for f in config.filters if f.enabled)
+            layout = self.collection.shape_for(part, self.build_canvas) if part is not None else None
+            n = len(layout.items) if layout is not None else 0
+            self.prop_inside.setText(tr("{n} sprigs", n=n) if n != 1 else tr("1 sprig"))
+            card.set_title(tt("Group"))
+        on = sum(1 for f in filters_of.filters if f.enabled)
         self.prop_filters.setText(tr("{n} on", n=on) if on else tr("None"))
         # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
         card.show_row(self.prop_extra_row, not sprig)
@@ -7354,6 +7363,24 @@ class MainWindow(QMainWindow):
             rows.addWidget(self.prop_extra_row)
         card.rows.sort(key=rows.indexOf)
         card.relines()
+
+    def _only_thing(self, config):
+        """The one thing a sprig holds (it shows as that thing), else None."""
+        if config is None or config.kind != PART_KIND:
+            return None
+        part = self.collection.part_of(config)
+        if part is None:
+            return None
+        layout = self.collection.shape_for(part, self.build_canvas)
+        if len(layout.items) != 1:
+            return None
+        return next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
+
+    def _open_item_settings(self) -> None:
+        """The card's Settings row: a one-thing sprig opens its thing's own settings."""
+        item = self._item()
+        config = self.collection.source(item.source) if item is not None else None
+        self._edit_source_settings(self._only_thing(config))
 
     def _refresh_properties_now(self) -> None:
         item = self._item()
@@ -7400,9 +7427,12 @@ class MainWindow(QMainWindow):
                 self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
             self.prop_vcam.setVisible(self._vcam_tip_due(config))
             part = self.collection.part_of(config) if config.kind == PART_KIND else None
+            # (Petal, user 12-27) only a group opens: a one-thing sprig is the thing itself
+            group = part is not None and self._only_thing(config) is None
             self.prop_sprig.setVisible(part is not None)
-            self.prop_open_sprig.setVisible(part is not None)
-            self._filters_stretch.setVisible(part is None)
+            self.prop_open_sprig.setVisible(group)
+            self.prop_open_sprig.setText(tt("Open Group"))
+            self._filters_stretch.setVisible(not group)
             if part is not None:
                 here = self._scene()
                 # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party

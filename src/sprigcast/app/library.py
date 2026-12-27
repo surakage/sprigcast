@@ -65,6 +65,8 @@ ROLE_PLACED = Qt.ItemDataRole.UserRole + 45  # an inner row: its group's placeme
 ROLE_OPEN = Qt.ItemDataRole.UserRole + 46  # a bloom being edited: lit, its LIVE and menu shown
 ROLE_UNFOLDED = Qt.ItemDataRole.UserRole + 47  # a group shown open (its arrow points down)
 BLOOM_H, ITEM_H, ADD_H = 38, 32, 30
+LEVEL_STEP = 20  # one level deeper: the next guide line
+NARROW_ROW = 230  # a row narrower than this (1024) folds its eye away
 NAME_ROOM = 72  # (a narrow column) the row's icons give way before its name is cut under this
 PART_ROOT = "~sprigs"
 SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with sound, shared by both shapes
@@ -339,28 +341,44 @@ class LibraryDelegate(QStyledItemDelegate):
                     right -= 16
             out["name"] = QRectF(x0 + 54, top, right - x0 - 54, h)
             return out
-        guide = x0 + 15 + (level - 1) * 26  # each level's guide line under its arrow
+        guide = x0 + 15 + (level - 1) * LEVEL_STEP  # each level's guide line under its arrow
         out["guide"] = QRectF(guide, top, 2, full.height())
-        x = guide + 10
+        x = guide + 8
         out["band"] = QRectF(x, top, full.right() - x, h)
         if row == "add":
             out["icon"] = QRectF(x + 10, mid - 6.5, 13, 13)
             out["name"] = QRectF(x + 30, top, full.right() - x - 30, h)
             return out
+        state = option.state
+        picked = bool(state & QStyle.StateFlag.State_Selected)
+        hidden = index.data(ROLE_SHOWN) is False
+        # (Petal, 1024) a narrow column: no empty arrow slot, and the eye moves to the row's end, shown only on the
+        # picked, hovered or hidden rows, so the names read whole
+        narrow = full.right() - x < NARROW_ROW
         if index.data(ROLE_GROUP):
-            out["arrow"] = QRectF(x + 4, mid - 7, 14, 14)
-        out["eye"] = QRectF(x + 22, mid - 10, 20, 20)
-        out["icon"] = QRectF(x + 46, mid - 8, 16, 16)
-        right = full.right() - 8
-        if option.state & QStyle.StateFlag.State_Selected and right - x - 70 - 50 >= NAME_ROOM:
+            out["arrow"] = QRectF(x + 3, mid - 7, 14, 14)
+            cx = x + 21
+        else:
+            cx = x + (6 if narrow else 21)
+        if not narrow:
+            out["eye"] = QRectF(cx - 2, mid - 10, 20, 20)
+            cx += 24
+        out["icon"] = QRectF(cx, mid - 8, 16, 16)
+        name_x = cx + 24
+        right = full.right() - 6
+        if index.data(ROLE_LOCK):  # a status: it stays, the name gives way first
+            out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
+        if picked and not narrow and right - name_x - 24 >= NAME_ROOM:  # (narrow: Remove is on right-click)
             out["trash"] = QRectF(right - 20, mid - 10, 20, 20)
             right -= 24
-            out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
-            right -= 26
-        elif index.data(ROLE_LOCK) and right - x - 70 - 26 >= NAME_ROOM:
-            out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
-            right -= 26
-        out["name"] = QRectF(x + 70, top, right - x - 70, h)
+            if "lock" not in out and right - name_x - 24 >= NAME_ROOM:
+                out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
+                right -= 24
+        if narrow and (picked or hidden or state & QStyle.StateFlag.State_MouseOver):
+            out["eye"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
+        out["name"] = QRectF(name_x, top, right - name_x - 2, h)
         return out
 
     def _paint_tree_row(self, p: QPainter, option, index, row: str, name: str, selected: bool, hover: bool,
@@ -381,7 +399,7 @@ class LibraryDelegate(QStyledItemDelegate):
             p.setBrush(QColor(theme.PANE_LINE))
             up, guide = index.parent(), g["guide"]
             p.drawRect(guide)
-            step = 26
+            step = LEVEL_STEP
             x = guide.x() - step
             while up.isValid() and up.data(ROLE_ROW) in ("item", "inner") and x > 0:
                 p.drawRect(QRectF(x, guide.y(), 2, guide.height()))
@@ -404,8 +422,9 @@ class LibraryDelegate(QStyledItemDelegate):
             p.drawPixmap(g["icon"].toRect(), _bold_plus(theme.MUTED, 13, 2.6))
             ink = muted
         else:
-            eye = icons.pixmap("eye" if shown else "eye-off", theme.TEXT if shown else theme.MUTED, 15)
-            p.drawPixmap(QRectF(g["eye"].center().x() - 7.5, g["eye"].center().y() - 7.5, 15, 15).toRect(), eye)
+            if "eye" in g:
+                eye = icons.pixmap("eye" if shown else "eye-off", theme.TEXT if shown else theme.MUTED, 15)
+                p.drawPixmap(QRectF(g["eye"].center().x() - 7.5, g["eye"].center().y() - 7.5, 15, 15).toRect(), eye)
             line_icon(index.data(ROLE_ICON) or "layers", 16, theme.TEXT_BRIGHT if shown else theme.MUTED).paint(
                 p, g["icon"].toRect())
             if "lock" in g:
@@ -744,13 +763,12 @@ class Library(QFrame):
         self.add = QPushButton()
         self.add.setObjectName("bloomsAdd")
         self.add.setFixedSize(26, 24)
-        self.add.setIcon(QIcon(_bold_plus(theme.ACCENT_TEXT, 15, 3.0)))
+        self.add.setIcon(QIcon(_bold_plus("#0c2b1a", 15, 3.0)))
         self.add.setIconSize(QSize(15, 15))
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.setStyleSheet(
-            f"#bloomsAdd {{ background: {theme.GO_FILL}; border: 1px solid {theme.GO_RIM}; border-radius: 8px;"
-            " padding: 0px; }"
-            f"#bloomsAdd:hover {{ background: {theme.GO_FILL_HOVER}; }}")
+        # (Petal) Save's light green with the dark plus, in both looks
+        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 0px;"
+                               " min-width: 0px; max-height: 24px; max-width: 26px; }")
         name = tt("New bloom")
         self.add.setToolTip(name)
         self.add.setAccessibleName(name)

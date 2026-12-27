@@ -189,7 +189,7 @@ def chip_button(chip: Chip) -> QPushButton:
     button.setFixedHeight(34)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
-    button.setToolTip(tr("Shares {name}: the same leaf, change one and both change", name=chip.name)
+    button.setToolTip(tr("Shares {name}: the same sprig, change one and both change", name=chip.name)
                       if chip.what == "leaf" else tr("Puts the sprig {name} in here", name=chip.name))
     return button
 
@@ -277,7 +277,8 @@ class AddLeafSheet(CardDialog):
     def __init__(self, window, sprig_name: str, *, plugins: list[Chip], again: list[Chip],
                  shown: Callable[[str], bool] = lambda key: True):
         room = screen_room(window)
-        super().__init__("Add a Leaf", window, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
+        super().__init__("Add a Sprig", window,  # (user 12-27: no "leaf" on screen, Root's Option A)
+                         width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
         self.picked = Picked()
         self.tiles: dict[str, LeafTile] = {}
         self.tile_group = QButtonGroup(self)
@@ -335,7 +336,7 @@ class AddLeafSheet(CardDialog):
         self.more = more
         # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
         lower.addWidget(self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more), 2 + min(len(plugins), 4))
-        right = self._chip_card("Use Again", "Same Leaf, Shared", again, "Nothing to Use Again Yet")
+        right = self._chip_card("Use Again", "Same Sprig, Shared", again, "Nothing to Use Again Yet")
         right.setStyleSheet(f"#flatSection {{ background: transparent; border: none; border-left: 1px solid {theme.PANE_LINE}; }}")
         lower.addWidget(right, 2 + min(len(again), 8))
         self.body.addLayout(lower)

@@ -1253,15 +1253,21 @@ class SoundStrips(QFrame):
         head.addWidget(self.media_bar, 2)  # grows into the room beside the title, up to MEDIA_BAR_W
         head.addStretch(1)
         self.add = QPushButton()
-        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
-        self.add.setIconSize(QSize(26, 26))
-        self.add.setFixedSize(30, 30)
+        from PySide6.QtGui import QIcon
+
+        from sprigcast.app.library import _bold_plus
+
+        # (user 12-27, Petal) the Blooms card's add: light green, the bold dark plus, no ring
+        self.add.setIcon(QIcon(_bold_plus("#0c2b1a", 15, 3.0)))
+        self.add.setIconSize(QSize(15, 15))
+        self.add.setFixedSize(26, 24)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
         # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
         # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton { min-width: 26px; min-height: 26px; }")  # (+ 2 px edge)
+        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-width: 26px;"
+                               " max-width: 26px; min-height: 24px; max-height: 24px; }")
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
