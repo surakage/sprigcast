@@ -45,6 +45,9 @@ frame.
 - **Sprigs' pictures go with them.** A sprig is drawn to a picture as big as its canvas (8 MB at 1080p). One that no
   bloom has shown for 30 seconds gives it back, and is drawn afresh the next time (`sc::parts_rest`, both engines).
   `SPRIGCAST_SPRIGS_KEPT_S` sets the seconds; 999999 keeps them.
+- **Windows: the driver gives its share back too.** The graphics driver keeps the memory of pictures let go. Once the
+  engine holds 32 MB less than it did, and nothing is live or recording, it asks for it back (`card_tidy.h`,
+  `IDXGIDevice3::Trim`). `SPRIGCAST_CARD_TIDY_MB` sets how much less; 999999 never asks.
 - **The window's previews are plain copies.** Each preview picture is kept as Qt draws it (BGRA, `sc_preview_keep`), only
   the box that changed is painted, and a picture with nothing see-through has no checkerboard under it.
   `SPRIGCAST_OLD_PREVIEW_PAINT=1` hands Qt the RGBA picture whole, as before.
