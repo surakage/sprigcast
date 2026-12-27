@@ -100,7 +100,11 @@ class Filter(BaseModel):
 
 # plugins that gained a vertical twin (tall_twin) after gardens already held them (kind -> the twin's size): see
 # SceneCollection.tall_twins, run on every garden as it opens
-TALL_TWINS: dict[str, tuple[int, int]] = {"critter_faces": (1080, 1920)}
+TALL_TWINS: dict[str, tuple[int, int]] = {}
+# plugins that were a leaf and became a tool (kept in Tools > Plugins, with no leaf): see SceneCollection.retire_leaves,
+# run on every garden as it opens. Critter Faces (user 2026-12-27: "do not add it as a sprig, if installed it goes into
+# tools, plugin"): its filter is drawn on the camera itself now (core/worn.py)
+RETIRED_LEAVES: tuple[str, ...] = ("critter_faces",)
 
 
 class SourceConfig(BaseModel):
@@ -825,6 +829,8 @@ class SceneCollection(BaseModel):
     overlay: str | None = None
     # (user 2026-12-25) plugin cards on a vertical canvas resized once to the start size they get now (fit_cards)
     cards_fitted: int = 0
+    # what the leaves of a plugin that became a tool had (retire_leaves): kind -> settings, for the tool to carry on from
+    retired: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_references(self) -> "SceneCollection":
@@ -1820,6 +1826,32 @@ class SceneCollection(BaseModel):
             scene.items = [i for i in scene.items if i.source not in holders]
         _BY_ID.pop(id(self), None)
         return list(holders)
+
+    def retire_leaves(self, kinds: tuple[str, ...] | None = None) -> list[str]:
+        """A plugin that was a leaf and is a tool now (RETIRED_LEAVES): its leaves go, with their vertical twins, and
+        so does a sprig left with nothing in it (the plugin's own sprig) and that sprig's places in blooms. What the
+        leaf had (its leader's settings) is kept in `retired`, for the tool to carry on with the same choices.
+        Returns the names of the leaves removed."""
+        kinds = RETIRED_LEAVES if kinds is None else kinds
+        gone = [s for s in self.sources if s.kind in kinds]
+        if not gone:
+            return []
+        for config in gone:
+            if not config.settings.get("follows") or config.kind not in self.retired:
+                kept = {k: v for k, v in config.settings.items() if k != "follows"}
+                if not config.settings.get("follows") or kept:
+                    self.retired[config.kind] = kept
+        ids = {s.id for s in gone}
+        held = [part for part in self.parts() if any(i.source in ids for shape in self.shapes(part) for i in shape.items)]
+        for scene in self.scenes:
+            scene.items = [i for i in scene.items if i.source not in ids]
+        self.sources = [s for s in self.sources if s.id not in ids]
+        _BY_ID.pop(id(self), None)
+        for part in held:
+            if part in self.scenes and not any(shape.items for shape in self.shapes(part)):
+                self.remove_sprig(part)
+        _BY_ID.pop(id(self), None)
+        return sorted((s.name for s in gone), key=str.casefold)
 
     def tall_twins(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """A plugin that gained a vertical twin (tall_twin) after gardens already held it: on each vertical canvas
