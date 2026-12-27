@@ -609,3 +609,25 @@ def test_the_recording_clock_is_laid_out_once_a_second_not_on_every_poll(tmp_pat
     finally:
         w._side_status("rec", None)
         w.close()
+
+
+def test_the_meters_move_once_a_poll_to_the_loudest_reading(tmp_path, monkeypatch):
+    """Polled less often with the previews off, a short loud moment between two polls still shows."""
+    from test_build_easy import _window
+
+    from sprigcast.render.engine import AudioLevels
+
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastMetersOnce")
+    try:
+        w._set_mode("live")
+        moved = []
+        monkeypatch.setattr(w.live_side, "set_levels", moved.append)
+        monkeypatch.setattr(w, "isVisible", lambda: True)
+        while not w.engine.events.empty():
+            w.engine.events.get_nowait()
+        for peak in (-50.0, -6.0, -40.0):
+            w.engine.events.put(AudioLevels({"mic": (peak, peak - 5)}))
+        w._poll_engine()
+        assert [m["mic"] for m in moved] == [(-6.0, -11.0)]
+    finally:
+        w.close()

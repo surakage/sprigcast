@@ -191,6 +191,8 @@ def _window(**kw):
 
     class Window:
         POLL_SHOWN_MS, POLL_HIDDEN_MS = MainWindow.POLL_SHOWN_MS, MainWindow.POLL_HIDDEN_MS
+        POLL_WEAK_MS = MainWindow.POLL_WEAK_MS
+        _no_pictures = False
         _pace_poll = MainWindow._pace_poll
         _record_with_stream = MainWindow._record_with_stream
         _may_close = MainWindow._may_close
@@ -233,6 +235,36 @@ def test_out_of_sight_the_window_checks_four_times_a_second_unless_a_projector_s
     w._pace_poll()
     assert w.timer.ms == 250
     w.visible = True
+    w._pace_poll()
+    assert w.timer.ms == 33
+
+
+def test_with_the_previews_off_a_weak_pc_checks_less_often(monkeypatch):
+    from sprigcast import plugin_hooks
+    from sprigcast.app import lowend
+
+    monkeypatch.delenv("SPRIGCAST_FULL_POLL", raising=False)
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [])
+    monkeypatch.setattr(lowend, "weak_now", lambda: False)
+    w = _window(_no_pictures=True)
+    w._pace_poll()
+    assert w.timer.ms == 33
+    monkeypatch.setattr(lowend, "weak_now", lambda: True)
+    w._pace_poll()
+    assert w.timer.ms == 133
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [lambda api, levels: None])
+    w._pace_poll()
+    assert w.timer.ms == 33  # a plugin moves something on air to the sound: every reading in time
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [])
+    w.projectors.append(_Projector())
+    w._pace_poll()
+    assert w.timer.ms == 33
+    w.projectors.clear()
+    monkeypatch.setenv("SPRIGCAST_FULL_POLL", "1")
+    w._pace_poll()
+    assert w.timer.ms == 33
+    monkeypatch.delenv("SPRIGCAST_FULL_POLL")
+    w._no_pictures = False  # a preview shows again
     w._pace_poll()
     assert w.timer.ms == 33
 
