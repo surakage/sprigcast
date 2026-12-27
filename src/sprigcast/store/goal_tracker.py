@@ -460,7 +460,6 @@ class GoalTrackerSource(Source):
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
-    placeholders = {_key(n, "name"): "Follows, Subs… (Empty: the Kind)" for n in GOALS}
     longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
     # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
     greys_when = {_key(n, "count"): ((_key(n, ""), _key(n, "real")),
@@ -492,7 +491,7 @@ class GoalTrackerSource(Source):
     panel_titles = {"Quick Start": "Goals"}
     row_list = {"step": "Quick Start", "details": "Goal Details", "rows": tuple((_key(n, ""), _key(n, "target")) for n in GOALS),
                 "detail_rows": tuple(tuple(_key(n, p) for p in ("from", "name", "real", "count", "raise")) for n in GOALS),
-                "joiner": "to", "add": "+ Add a Goal", "remove": "Remove This Goal", "off": ""}
+                "named": tuple(_key(n, "name") for n in GOALS), "joiner": "to", "add": "+ Add a Goal", "remove": "Remove This Goal", "off": ""}
     shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_real": ("goal_1", REAL_TRACKS),

@@ -738,17 +738,16 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                                   f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 inner.addSpacing(12)
                 inner.addWidget(bar)
-        heads = _detail_heads(dialog, row_spec, made) if row_spec and title == row_spec.get("details") else {}
-        if heads:
-            rows.board = True  # each goal's rows stay together under its bar, never split into two columns
+        heads = {}
+        if row_spec and title == row_spec.get("details"):
+            heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
         bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         for key in members:
-            if key in heads:
-                inner.addSpacing(10)
-                inner.addWidget(heads[key])
+            if heads.get(key) is not None:  # (Petal 12-27) each goal's own panel, named after what it counts
+                inner = heads[key]
             if key in colours or key in grouped:
                 continue
             if key in bars:  # (Petal 12-27, user "don't leave gaps at the sides") a long step as panels
@@ -802,6 +801,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     page_width = TAB_RIGHT + TAB_LEFT - side
+    if event_list.lists_of(cls):  # (Petal 12-27) room for an event's whole message in the list, where the screen has it
+        from sprigcast.app.card import screen_room
+
+        here = screen_room(dialog)
+        page_width += max(0, min(EVENTS_WIDER, here.width() - 1040)) if here is not None else 0
     # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
     # open 1,389 px wide)
     wide = 0 if getattr(dialog, "_flat", False) else _go_wide(dialog, room, steps_w + right_w, built)
@@ -1900,6 +1904,7 @@ def _snug_boxes(dialog, groups: list[list[str]]) -> None:
 
 
 SHORT_TEXT_W = 260
+EVENTS_WIDER = 60  # a pop-up with an event list, over the others
 LINKED_GAP = 12
 
 
@@ -2256,28 +2261,32 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
     return holder
 
 
-def _detail_heads(dialog, listed: dict, made: dict[str, QWidget]) -> dict[str, QWidget]:
-    """In the details step, a tinted bar over each thing's own rows, saying which ("Follows"), shown while that
-    thing is on. Keyed by the first of its rows that's in the step."""
-    from PySide6.QtWidgets import QComboBox
+def _detail_panels(dialog, listed: dict, made: dict[str, QWidget], column, frame) -> dict[str, QVBoxLayout | None]:
+    """In the details step, a panel for each thing's own rows, named after it ("Follows") and shown while that thing
+    is on. The first row's key -> its rows' layout (None: the step's own panel, the first thing's). A box in
+    `named` shows the thing's name while it's empty."""
+    from PySide6.QtWidgets import QComboBox, QLineEdit
 
-    heads: dict[str, QWidget] = {}
+    out: dict[str, QVBoxLayout | None] = {}
     off = listed.get("off", "")
     for (lead, _number), under in zip(listed["rows"], listed.get("detail_rows", ())):
         pick = made.get(lead)
         first = next((k for k in under if k in made), None)
         if not isinstance(pick, QComboBox) or first is None:
             continue
-        bar = QLabel("")
-        bar.setObjectName("thingBar")
-        bar.setStyleSheet(f"#thingBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
-                          f" padding: 8px 2px; border: none; border-top: 1px solid {theme.PANE_LINE};"
-                          f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        if not out:
+            out[first], held, panel = None, frame, frame
+        else:
+            out[first] = _next_panel(dialog, column, frame, "", first)
+            held = dialog.step_panels[frame][-1]
+            panel = held.panel
+        boxes = [event_list._inner(made[k], QLineEdit) for k in under if k in made and k in listed.get("named", ())]
 
-        def name(_i=0, bar=bar, pick=pick) -> None:
-            bar.setText(pick.currentText())
-            bar.setVisible(pick.currentData() != off)
+        def name(_i=0, held=held, panel=panel, pick=pick, boxes=boxes) -> None:
+            panel.title_words.setText(pick.currentText())
+            held.setVisible(pick.currentData() != off)
+            for box in boxes:
+                box.setPlaceholderText(pick.currentText())
         pick.currentIndexChanged.connect(name)
         name()
-        heads[first] = bar
-    return heads
+    return out

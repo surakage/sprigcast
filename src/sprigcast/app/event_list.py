@@ -40,7 +40,7 @@ NAME_W = 104  # its name, beside the switch (then as wide as the list's longest 
 NAME_LEAST = 64
 SOUND_W = 144  # its sound pick
 ARROW_W = 30
-SOUND_CHIP_W = 112  # a file sound's small button in the list: the message takes the rest
+SOUND_CHIP_W = 100  # a file sound's small button in the list: the message takes the rest
 BACK_ICON = 16  # the back link's chevron
 
 
@@ -160,7 +160,7 @@ class EventRow(QWidget):
         self.setFixedHeight(ROW_H)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
+        row.setSpacing(8)
         self.switch, self.text, self.sound = switch, text, sound
         if switch is not None:
             row.addWidget(switch, 0, Qt.AlignmentFlag.AlignVCenter)
