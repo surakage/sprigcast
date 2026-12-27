@@ -2590,9 +2590,6 @@ class SettingsDialog(CardDialog):
                     box.setValue(int(value))
                 except (TypeError, ValueError):
                     box.setValue(int(default))
-                zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
-                if zero and int(least) == 0:  # a plugin's 0 that means Off or No Wait reads as those words
-                    box.setSpecialValueText(tt(zero))
                 slider.setValue(box.value())
                 slider.valueChanged.connect(box.setValue)
                 box.valueChanged.connect(slider.setValue)
@@ -2617,11 +2614,11 @@ class SettingsDialog(CardDialog):
             layout.addWidget(unit)
             if not unit_w:
                 unit.hide()
-            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
-            if zero and suffix.strip() and not isinstance(default, float):  # "Off", never "Off points"
-                words = tr(suffix.strip())
-                box.valueChanged.connect(lambda v, u=unit, w=words: u.setText("" if v == 0 else w))
-                unit.setText("" if box.value() == 0 else words)
+            if zero and suffix.strip() and int(least) == 0:  # "Off", never "Off points": the unit fades out at
+                shown_css = unit.styleSheet()  # 0 but keeps its words and room, so the box never moves
+                gone_css = shown_css + " color: transparent;"
+                box.valueChanged.connect(lambda v, u=unit: u.setStyleSheet(gone_css if v == 0 else shown_css))
+                unit.setStyleSheet(gone_css if box.value() == 0 else shown_css)
             return row
         if isinstance(default, int):
             box = QSpinBox()

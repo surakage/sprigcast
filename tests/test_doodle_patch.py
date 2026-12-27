@@ -150,7 +150,7 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
 def test_its_settings_follow_the_shared_pop_up():
     """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds the three prices (Doodle Patch
     has no chat places or command), then On Stream (two panels, Drawings and Sounds); no grey hint lines; every setting has one place.
-    The Small Corner price's 0 reads "Off" in its box, with no unit beside it."""
+    The Small Corner price's 0 reads "Off" in its box, with its unit faded out (its room kept, so the box doesn't move)."""
     from PySide6.QtWidgets import QApplication, QLabel
 
     from sprigcast.app import plugin_steps
@@ -167,8 +167,8 @@ def test_its_settings_follow_the_shared_pop_up():
     dialog = SettingsDialog("Doodle Patch", dict(cls.defaults), {**cls.defaults, "corner_cost": 0}, None, cls=cls)
     box = dialog.fields["corner_cost"]
     unit = [w for w in box.parentWidget().findChildren(QLabel) if w is not box][-1]
-    assert box.text() == "Off" and unit.text() == ""
+    assert box.text() == "Off" and "color: transparent" in unit.styleSheet()  # faded, its room kept
     box.setValue(300)
-    assert unit.text() == "points"
+    assert unit.text() == "points" and "color: transparent" not in unit.styleSheet()
     assert dialog.values()["corner_cost"] == 300
     dialog.close()
