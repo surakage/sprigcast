@@ -60,12 +60,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 76, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: Twitch viewers can play from the SprigCast extension: tap a letter, send an answer."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Game in four panels, Wheel and Puzzles, Leaves and Sounds."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -1163,12 +1163,12 @@ class WheelPuzzleSource(Source):
     choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("tossup", "Toss-Up Race")],
                "seat_by": [("draw", "A Lucky Draw"), ("first", "First to Join")]}
     ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "bonus_pick_s": (10, 120, 1, "s"),
-              "bonus_solve_s": (5, 60, 1, "s"), "bonus_leaves": (0, 10000, 5, ""), "team_leaves": (0, 10000, 1, ""), "between_s": (3, 60, 1, "s"),
-              "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
-              "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
-              "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
-              "acorn_leaves": (0, 10000, 5, ""), "sound_level": (0, 200, 5, "%"),
+              "solve_bonus": (0, 100000, 50, " points"), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "bonus_pick_s": (10, 120, 1, "s"),
+              "bonus_solve_s": (5, 60, 1, "s"), "bonus_leaves": (0, 10000, 5, " leaves"), "team_leaves": (0, 10000, 1, " leaves"), "between_s": (3, 60, 1, "s"),
+              "tossup_value": (0, 100000, 50, " points"), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
+              "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, " points"), "leaf_rate": (1, 1000, 1, " points"),
+              "top1_leaves": (0, 10000, 5, " leaves"), "top2_leaves": (0, 10000, 5, " leaves"), "top3_leaves": (0, 10000, 5, " leaves"),
+              "acorn_leaves": (0, 10000, 5, " leaves"), "sound_level": (0, 200, 5, "%"),
               **{f"sound_{n}": (0, 200, 5, "%") for n in wps.NAMES}}
     labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
@@ -1176,26 +1176,22 @@ class WheelPuzzleSource(Source):
               "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
               "solve_lock_s": "Time to Type the Answer", "bonus_round": "Bonus Round for the Top Scorer",
               "bonus_pick_s": "Time to Pick Letters", "bonus_solve_s": "Time to Solve the Bonus",
-              "bonus_leaves": "Leaves for a Bonus Round Win", "teams": "Platform Teams",
-              "team_leaves": "Leaves for Each Winning Teammate", "between_s": "Show the Answer For",
+              "bonus_leaves": "Bonus Round Win", "teams": "Platform Teams",
+              "team_leaves": "Each Winning Teammate", "between_s": "Show the Answer For",
               "tossup_value": "Toss-Up Prize", "seats": "Seats", "seat_by": "Seats Go To", "join_s": "Time to Join",
               "turn_s": "Time for Each Move", "vowel_cost": "A Vowel Costs", "wedges": "Wedges",
-              "own_puzzles": "Your Puzzles", "only_own": "Only Mine",
+              "own_puzzles": "Your Puzzles", "only_own": "Only My Puzzles",
               "online_sayings": "Sayings From Wiktionary",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
-              "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn Leaves",
+              "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn",
               "say_in_chat": "Talk in Chat", "say_rounds": "Say Each Puzzle's Category",
               "start_words": "Start Words", "solved_words": "Solved Words", "over_words": "End Words",
               "title": "Title", "value_color": "Value Color",
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": wps.LABELS[n] for n in wps.NAMES}}
-    hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
-             "give_leaves": "Chat Bot Points, Never Taken Away",
-             "bonus_round": "One More Puzzle, Alone: R S T L N E Free, Then 3 Consonants and a Vowel",
-             "teams": "Twitch, YouTube and Kick as Rivals, Scored by Their Average",
-             "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
-             "own_puzzles": "One a Line: Category | ANSWER",
-             "online_sayings": "Real Published Proverbs, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
+    # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit, and an
+    # empty box shows how to fill it
+    placeholders = {"own_puzzles": "One a Line: Category | ANSWER"}
     shows_when = {"seats": ("mode", ("contestants",)), "seat_by": ("mode", ("contestants",)),
                   "join_s": ("mode", ("contestants",)), "turn_s": ("mode", ("contestants",)),
                   "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),
@@ -1211,20 +1207,26 @@ class WheelPuzzleSource(Source):
                   "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in wps.NAMES}}
     long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Wheel & Puzzles": "Wheel", "Leaves": "Leaves",
-                 "Chat": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
-             ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
-                           "solve_wait_s", "solve_lock", "solve_lock_s", "between_s", "bonus_round",
-                           "bonus_pick_s", "bonus_solve_s", "teams", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
-                           "vowel_cost")),
-             ("Wheel & Puzzles", ("wedges", "online_sayings", "own_puzzles", "only_own")),
+    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
+    # chat plays and the command. Then a step for each thing people do change. The chat lines fall into More by
+    # themselves (plugin_steps.plan). The game keeps no scores between games, so it has no Leaderboard step.
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Wheel and Puzzles": "Wheel", "Leaves": "Leaves",
+                 "Sounds": "Sounds", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
+             ("The Game", ("mode", "rounds", "auto_spin", "speed_final", "teams", "seats", "seat_by", "join_s",
+                           "turn_s", "vowel_cost", "tossup_value",
+                           "fair_start_s", "call_s", "between_s",
+                           "solve_lock", "solve_lock_s", "solve_wait_s", "solve_bonus",
+                           "bonus_round", "bonus_pick_s", "bonus_solve_s")),
+             ("Wheel and Puzzles", ("wedges", "online_sayings", "own_puzzles", "only_own")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves",
                         "bonus_leaves", "team_leaves")),
-             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
-             ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
+             ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
-    cards = tuple((title, keys) for title, keys in steps)
+    # The Game's four panels, each from a row that always shows (the pop-up draws them, tinted bar edge to edge)
+    step_bars = {"mode": "Play", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round"}
+    cards = (*((title, keys) for title, keys in steps),
+             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")))
     sleeps = True
     keeps_picture = True
     sharp = True

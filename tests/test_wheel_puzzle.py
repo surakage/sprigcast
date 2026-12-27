@@ -310,14 +310,40 @@ def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
     assert len(mod.pack({**s, "only_own": True})) == 1
 
 
-def test_every_setting_has_a_step_and_a_label(plugin):
+def test_its_settings_follow_the_shared_pop_up(plugin):
+    """User 2026-12-27 (Petal's drawing for the shared plugin pop-up): Quick Start holds only where chat plays and the
+    command; then The Game, Wheel and Puzzles, Leaves and Sounds; the colors go to Pick a Look and the chat lines fall
+    to More. Every setting has one place and none is lost. The game keeps no scores between games: no Leaderboard."""
+    from sprigcast.app import plugin_steps
+
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
-    stepped = [key for _title, keys in cls.steps for key in keys]
-    assert sorted(stepped) == sorted(cls.defaults) and len(set(stepped)) == len(stepped)
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Pick a Look", "More"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert steps["More"] == ["say_in_chat", "say_rounds", "start_words", "solved_words", "over_words"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
     known = {"text_color", "card_color", "accent_color", "font"}
     assert not [k for k in cls.defaults if k not in cls.labels and k not in known]
-    assert set(cls.step_tabs) == {title for title, _keys in cls.steps}
+    assert set(cls.step_tabs) == set(steps) - {"More"}
+    assert sorted(k for _title, keys in cls.cards for k in keys) == sorted(cls.defaults)  # the old page loses none
+
+
+def test_the_game_step_is_four_panels_and_no_row_has_a_grey_line(plugin):
+    """Petal 2026-12-27: a long step is split into panels (the pop-up draws them from step_bars), each starting at a
+    row that always shows; no hint lines under rows, so a number says what it counts in its unit."""
+    mod, _said, _paid = plugin
+    cls = mod.WheelPuzzleSource
+    assert not getattr(cls, "hints", None)
+    game = list(dict(cls.steps)["The Game"])
+    assert list(cls.step_bars.values()) == ["Play", "Clocks", "Solving", "Bonus Round"] and game[0] == "mode"
+    starts = [game.index(key) for key in cls.step_bars]
+    assert starts == sorted(starts) and not [key for key in cls.step_bars if key in cls.shows_when]
+    for key in ("solve_bonus", "tossup_value", "vowel_cost"):
+        assert cls.ranges[key][3] == " points"
+    for key in ("top1_leaves", "acorn_leaves", "bonus_leaves", "team_leaves"):
+        assert cls.ranges[key][3] == " leaves"
 
 
 def test_the_card_paints_in_every_state(plugin):
