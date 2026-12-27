@@ -594,7 +594,7 @@ class _WasapiSource(Source):
             failed_with = None
             # Its own channels kept, then made stereo as on Windows (to_stereo): FFmpeg's mono to stereo is 3 dB
             # quieter, so a Mac mic would read lower than the same mic on Windows.
-            resampler = av.AudioResampler(format="flt", rate=SAMPLE_RATE)
+            resampler = av.AudioResampler(format="flt", rate=SAMPLE_RATE, threads=1)
             self.status = f"capturing {'the default microphone' if wanted == DEFAULT else wanted}"
             try:
                 stream = container.streams.audio[0]

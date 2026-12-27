@@ -93,11 +93,14 @@ def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(reques
     assert [row[0] for row in acorns.menu(acorns._SETTINGS)][:5] == ["acorn", "berry", "pinecone", "leaves", "mud"]
     assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1000.0) == "Your Acorn is on its way!"
     assert wallet["twitch:1"] == 950 and len(acorns.THROWS) == 1
-    assert "rest" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1002.0)
-    assert acorns.from_viewer("twitch:1", "Fern", "rocket", 0.4, 0.6, now=1100.0).startswith("That isn't")
-    acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=1100.0)  # 100 thrown: the storm blows
-    assert acorns.storm_on(1101.0)
-    assert "free" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1120.0)
+    assert acorns.extension_view(acorns._SETTINGS, 1000.0)["wait"] == 3
+    assert acorns.from_viewer("twitch:1", "Fern", "rocket", 0.4, 0.6, now=1001.0).startswith("That isn't")
+    # (user 2026-12-26: "a purchased item"; "Some land but then nothing after") a paid throw never waits
+    assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=1002.0) == "Your Acorn is on its way!"
+    assert wallet["twitch:1"] == 900 and len(acorns.THROWS) == 2
+    assert acorns.storm_on(1003.0)  # 100 thrown: the storm blows
+    assert "rest" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1004.0)  # free ones wait their turn
+    assert "free" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1020.0)
     assert wallet["twitch:1"] == 900  # the mud ball was free
 
 
@@ -451,7 +454,7 @@ def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
     _vr, wallet, said = requests
     acorns = _plugin("acorn_toss")
     acorns._SETTINGS.clear()
-    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both"})
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both", "pay_mud": "bits"})
     acorns.THROWS.clear()
     acorns._LAST.clear()
     rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
@@ -486,6 +489,11 @@ def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monke
 def test_each_throwable_is_paid_with_leaves_bits_or_both():
     acorns = _plugin("acorn_toss")
     settings = {**acorns.AcornTossSource.defaults}
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
+    # (user 2026-12-26) what is thrown starts for Leaves, every special for Bits
+    assert all(rows[i] == [cost, 0] for i, _n, cost, _s in acorns.ITEMS)
+    assert all(rows[f"sp:{sid}"][0] == -1 and rows[f"sp:{sid}"][1] > 0 for sid in acorns.acorn_specials.IDS)
+    settings.update(pay_mud="bits", pay_pinecone="both")
     rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
     assert rows["acorn"] == [50, 0] and rows["mud"] == [-1, 50] and rows["pinecone"] == [100, 25]
     settings.update(pay_mud="leaves", bits_mud="0", pay_acorn="bits", bits_acorn="0")
@@ -638,7 +646,8 @@ def test_a_free_throw_needs_no_points_and_says_free(monkeypatch):
     from sprigcast import viewer_requests
 
     monkeypatch.setattr(viewer_requests, "_points", lambda: (False, "Leaves"))
-    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "pay_tomato": "free", "cooldown": 0})
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "pay_tomato": "free", "pay_pie": "bits",
+                                             "cooldown": 0})
     monkeypatch.setattr(acorns, "_launch", lambda *a, **k: None)
     assert acorns.from_viewer("twitch:1", "Fern", "tomato", 0.5, 0.5, now=1000.0) == "Your free Tomato is on its way!"
     assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "pie", 0.5, 0.5, now=1001.0)  # pie: Bits only
@@ -653,6 +662,32 @@ def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
     assert ledger.pouch("twitch:7") == {"sp:bees": 1} and ledger.pouch("twitch:8") == {"basket": 1}
     rows = ledger.twitch_rows(["twitch:7", "youtube:x"], 5)
     assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
+
+
+def test_the_basket_shop_buys_and_throws_from_the_bag_and_bits_decide_the_pack(ledger, monkeypatch):
+    """(user 2026-12-26 "shop should be in the mobile and twitch extension") What a Bits pack holds comes from the
+    amount on Twitch's receipt, never from the kind or count the page sent."""
+    from sprigcast import extension_acts
+
+    catch = _plugin("critter_catch")
+    calls = []
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: catch)
+    monkeypatch.setattr(catch, "extension_buy", lambda s, key, name, jar, count=1, bits=0: calls.append(("buy", jar, count, bits)) or "Bought")
+    monkeypatch.setattr(catch, "extension_throw", lambda s, key, name, now=None, bits=0, jar=None: calls.append(("throw", jar, bits)) or "Thrown")
+    found = {"critter_catch": {}}
+    one = lambda **act: extension_acts._one({"user": "7", "name": "Fern", "kind": "catch", **act}, found)  # noqa: E731
+    assert one(buy="honey", n=2) == "Bought" and one(buy="honey", n=999) == "Bought" and one(jar="moon") == "Thrown"
+    assert calls == [("buy", "honey", 2, 0), ("buy", "honey", 1, 0), ("throw", "moon", 0)]
+    bits, kind, count = catch.SHOP_PACKS[0]
+    other = next(k for k in catch.JARS if k != kind)
+    told = one(buy=other, n=25, bits=bits)  # asks for another kind and more of them: gets the pack that amount buys
+    assert f"{count} " in told and ledger.pouch("twitch:7") == {f"bag-{kind}": count}
+    assert one(buy="moon", bits=7) == "Thrown" and calls[-1] == ("throw", None, 7)  # no such pack: a Bits Basket, never lost
+    # the game is off, or SprigCast isn't live for viewers: the pack is in the bag all the same
+    assert f"{count} " in extension_acts._one({"user": "8", "kind": "catch", "buy": kind, "bits": bits}, {})
+    told = extension_acts.kept_all([{"user": "9", "kind": "catch", "buy": kind, "bits": bits}, {"user": "10", "kind": "catch", "bits": bits}])
+    assert ledger.pouch("twitch:8") == ledger.pouch("twitch:9") == {f"bag-{kind}": count}
+    assert ledger.pouch("twitch:10") == {"basket": 1} and "saved" in told["10"]
 
 
 def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
@@ -822,3 +857,229 @@ def test_your_own_pictures_go_to_the_extension_small(tmp_path):
     assert all(u.startswith("data:image/") and len(u) <= acorns.THUMB_MOST for u in found.values())
     text = extension_link.pictures_text({f"my:{n}": "data:image/png;base64," + "A" * 11000 for n in range(20)})
     assert len(text) <= extension_link.MAX_PICTURES
+
+
+def test_acorn_toss_takes_nothing_for_a_throw_nobody_would_see(monkeypatch, ledger):
+    """(user 2026-12-26 "tried buying in the twitch extension but there was no feedback") A leaf asleep in a bloom
+    that is off stream can't show a throw: Bits are kept in the Pouch, points aren't taken, and the viewer is told."""
+    import gc
+
+    from sprigcast import acorn_extras
+
+    acorns = _plugin("acorn_toss")
+    gc.collect()
+    clock = [5000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.THROWS.clear()
+    leaf = acorns.AcornTossSource("asleep", dict(acorns.AcornTossSource.defaults))
+    assert not acorns.showing() and acorns.extension_view(leaf.settings, clock[0])["on"] is False  # never drawn yet
+    said = acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5, bits=100)
+    assert "saved in your Pouch" in said and "no more Bits" in said and not acorns.THROWS
+    assert acorn_extras.pouch("twitch:9").get("acorn") == 1
+    assert "nothing was taken" in acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5) and not acorns.THROWS
+    leaf.wake()
+    leaf.video_frame()  # the engine draws it: on stream
+    assert acorns.showing() and acorns.extension_view(leaf.settings, clock[0])["on"] is True
+    assert "on its way" in acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5, bits=100) and len(acorns.THROWS) == 1
+    clock[0] += acorns.SEEN_S + 1  # the engine stopped asking (the bloom left the stream)
+    assert not acorns.showing()
+    leaf.video_frame()
+    leaf.sleep()
+    assert not acorns.showing()
+    acorns.THROWS.clear()
+
+
+def test_acorn_toss_trouble_sounds_block_the_view_and_messes_stay_until_wiped(monkeypatch, ledger):
+    """(user 2026-12-26: it is "to annoy the streamer by throwing things at the stream to block his view or play
+    sounds or cause stuff like that"; picked bigger splats, sound pranks, screen trouble, messes that stay)"""
+    import numpy as np
+
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.core.drawn import Drawn
+
+    acorns = _plugin("acorn_toss")
+    clock = [9000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.THROWS.clear()
+    acorns.PLAYING.clear()
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
+    assert acorns.size_px(acorns.AcornTossSource.defaults) >= 360 and acorns.AcornTossSource.defaults["stay"] >= 8
+    for group, n in (("sound", 8), ("trouble", 5), ("mess", 3)):
+        parts = acorns.parts_of(group)
+        assert len(parts) == n and all(f"on_{p}" in acorns.AcornTossSource.defaults for p in parts)
+    for sid, _name, _star, seconds, bits, _tip in acorn_trouble.ALL:  # each is drawn, and each is heard
+        sp = acorn_specials.make(sid, 0.6, 0.5, 0.0)
+        d = Drawn(1280, 720)
+        acorn_specials.draw(d, sp, min(1.0, seconds / 2), 1280, 720)
+        assert d.places, sid
+        assert bits in (25, 50, 100, 250) and acorn_specials.CUES[sid]
+        for _at, name in acorn_specials.CUES[sid]:
+            sound = acorn_specials.sfx(name)
+            assert sound.shape[1] == 2 and 0.2 < abs(sound).max() <= 1.0, name
+    fly = acorn_specials.sfx("mosquito")  # (user "Fly sound should play in separate headphones") it goes ear to ear
+    half = len(fly) // 12
+    sides = [float(abs(fly[i:i + half, 0]).mean() - abs(fly[i:i + half, 1]).mean()) for i in range(0, len(fly) - half, half)]
+    assert max(sides) > 0.05 and min(sides) < -0.05 and not np.shares_memory(fly[:, 0], fly[:, 1])
+    assert np.shares_memory(*acorn_specials.sfx("alarm").T)  # the rest stay in the middle, kept once
+    sp = acorn_specials.make("ink", 0.5, 0.5, 0.0)  # Ink Splash: most of the view is under ink
+    d = Drawn(1280, 720)
+    acorn_specials.draw(d, sp, 3.0, 1280, 720)
+    assert sum(pl.w * pl.h for pl in d.places) > 2.5 * 1280 * 720
+    # a mess stays (Messes Stay At Most), beside the rest, until the streamer wipes it off
+    leaf = acorns.AcornTossSource("m", dict(acorns.AcornTossSource.defaults))
+    leaf.wake()
+    tar = acorns.special("tar", 0.5, 0.5, now=clock[0])
+    assert tar.seconds == 120 and tar.born == clock[0]
+    for kind in ("rain", "fog", "gum"):
+        acorns.special(kind, 0.5, 0.5, now=clock[0])
+    assert acorns.PLAYING[-1].born == clock[0]  # gum didn't wait for the two shows
+    clock[0] += 60
+    assert leaf.video_frame() is not None and tar in acorns.PLAYING
+    acorns.throw("mud", 0.5, 0.5, "Pip", clock[0])
+    assert acorns.wipe() == 3 and not acorns.THROWS  # the mud, the tar and the gum
+    assert abs(tar.seconds - (60 + acorn_trouble.WIPE_S)) < 1e-6
+    clock[0] += 1.0
+    leaf.video_frame()
+    assert tar not in acorns.PLAYING and acorns.wipe() == 0
+    acorns._SETTINGS["mess_stay"] = 0  # 0: until wiped
+    assert acorns.special("web", 0.1, 0.1, now=clock[0]).seconds == acorns.MESS_LONGEST_S
+    assert acorns._run_hotkey(None, acorns.WIPE_HOTKEY) == "Acorn Toss: wiped."
+    acorns.PLAYING.clear()
+
+
+def test_acorn_toss_screen_trouble_is_done_by_the_engine_and_taken_off_again(monkeypatch, ledger):
+    from types import SimpleNamespace
+
+    from sprigcast.core.scene import Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig
+
+    acorns = _plugin("acorn_toss")
+    clock = [100.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.PLAYING.clear()
+    acorns._TROUBLE_WAITING.clear()
+    acorns._TROUBLE_ON.clear()
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36)],
+        sources=[SourceConfig(id="game", kind="color", name="Game", settings={}),
+                 SourceConfig(id="cam", kind="color", name="Camera", settings={},
+                              filters=[Filter(id="mine", kind="hang", name="Hang", enabled=False)]),
+                 SourceConfig(id="off", kind="color", name="Not on stream", settings={}),
+                 SourceConfig(id="toss", kind=acorns.KIND, name="Acorn Toss", settings={}),
+                 SourceConfig(id="toss-placed", kind="scene", name="Acorn Toss", settings={"scene": "p-toss"})],
+        scenes=[Scene(id="main", name="Main", canvas="h", items=[SceneItem(source=i) for i in ("game", "cam", "toss-placed")]),
+                Scene(id="brb", name="BRB", canvas="h", items=[SceneItem(source="off")]),
+                Scene(id="p-toss", name="Acorn Toss", canvas="h", kind="part", items=[SceneItem(source="toss")])],
+        active_scenes={"h": "main"})
+    commits = []
+    api = SimpleNamespace(col=col, host=SimpleNamespace(commit_quiet=lambda: commits.append(1)))
+    kinds = lambda sid: [f.kind for f in col.source(sid).filters if f.id != "mine"]  # noqa: E731
+    acorns.special("quake", 0.5, 0.5, now=clock[0])
+    acorns.special("flip", 0.5, 0.5, now=clock[0])
+    acorns.trouble(api, clock[0])
+    assert kinds("game") == ["look_shake", "hang"] and len(commits) == 1
+    assert kinds("cam") == ["look_shake"]  # the streamer's own Hang is left as it is
+    assert not kinds("off") and not kinds("toss") and not kinds("toss-placed")  # what is thrown stays upright
+    shake = col.source("game").filters[0]
+    assert shake.enabled and shake.settings["seconds"] == 6.0 and shake.settings["size"] > 0.02
+    clock[0] += 6.5  # the Earthquake is over, Upside Down (10 s) goes on
+    acorns.trouble(api, clock[0])
+    assert kinds("game") == ["hang"] and not kinds("cam") and len(commits) == 2
+    clock[0] += 4
+    acorns.trouble(api, clock[0])
+    assert not kinds("game") and len(commits) == 3 and not acorns._TROUBLE_ON
+    assert [f.id for f in col.source("cam").filters] == ["mine"]
+    acorns.special("blurry", 0.5, 0.5, now=clock[0])
+    clock[0] += 30  # nothing looked in time (the window was busy): it isn't started late
+    acorns.trouble(api, clock[0])
+    assert not kinds("game") and not acorns._TROUBLE_WAITING and len(commits) == 3
+    acorns.PLAYING.clear()
+
+
+def test_acorn_toss_barrage_throws_two_dozen_and_tar_drips_down_the_longer_it_stays(monkeypatch):
+    """(user 2026-12-26) "they can throw multiple regular ones for bits ... like a barrage"; "does the tar drips down
+    the screen"; "let me see how they look in 3d" then "looks good": the messes are models, not painted here."""
+    acorns = _plugin("acorn_toss")
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.core.drawn import Drawn
+
+    clock = [9000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "sound": False, "on_mud": False})
+    acorns.THROWS.clear()
+    acorns.PLAYING.clear()
+    row = next(row for row in acorns.menu(acorns._SETTINGS) if row[0] == "sp:barrage")
+    assert row[1:] == ["Barrage", -1, 100, "trouble"]  # for Bits, like everything that takes over the stream
+    acorns.special("barrage", 0.5, 0.5, "Fern", now=clock[0])
+    thrown = list(acorns.THROWS)
+    assert len(thrown) == acorn_trouble.BARRAGE == 24 and len({t.item for t in thrown}) > 5
+    assert all(t.item != "mud" and t.name == "Fern" for t in thrown)  # only what the streamer left on
+    assert all(0 < t.born - clock[0] <= 0.2 + acorn_trouble.BARRAGE_S for t in thrown)  # one after another
+    assert all(0.05 < t.x < 0.95 and 0.05 < t.y < 0.95 for t in thrown)
+    # the models are there, and kept only where rest() lets go of them
+    for name in ("tar", "gum", "web", "ink0", "ink1", "ink2", *(s[0] for s in acorn_trouble.SOUNDS)):
+        assert acorn_trouble._asset(name) is not None, name
+    tar = acorn_specials.make("tar", 0.5, 0.3, 0.0)
+    tar.lasts = 600
+
+    def lowest(t: float) -> float:
+        d = Drawn(1280, 720)
+        acorn_specials.draw(d, tar, t, 1280, 720)
+        assert len(d.places) <= 1 + 2 * acorn_trouble.DRIPS
+        return max(pl.y + pl.h for pl in d.places if pl.transform[:4] == (1, 0, 0, 1))  # the drips: drawn upright
+
+    assert lowest(5) < lowest(30) < lowest(120) < lowest(500) <= 0.3 * 720 + acorn_trouble.DRIP_FAR * 720 + 0.3 * 720
+    acorn_specials.rest()
+    assert not acorn_trouble._PAINTED
+
+
+def test_acorn_toss_shows_who_threw_it_and_pausing_takes_nothing_from_anyone(monkeypatch, ledger):
+    """(user 2026-12-27) the thrower's name sits beside a landed throw for a few seconds, whole inside the view, and
+    the streamer's Pause Throws stops new ones: points stay, Bits go in the Pouch, and the panel is told."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import acorn_extras
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(toss, "_SETTINGS", dict(toss.AcornTossSource.defaults))
+    monkeypatch.setattr(toss, "_LEAVES", {})
+    monkeypatch.setattr(toss, "PAUSE", {"on": False})
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    try:
+        t = toss.throw("mud", 0.99, 0.99, "A_Viewer_With_A_Long_Name1", now=100.0)
+        tag = toss.name_tag(t.name)
+        assert tag is not None and tag.width() > 100
+        assert toss.tag_place(t, 100.1, 8, 720, tag.width(), tag.height()) is None  # still flying
+        left, top, opacity = toss.tag_place(t, 100.0 + toss.FLY_S + 1.0, 8, 720, tag.width(), tag.height())
+        assert opacity == 1.0 and left + tag.width() <= toss.W - 8 and top + tag.height() <= toss.H - 8
+        assert toss.tag_place(t, 100.0 + toss.FLY_S + toss.TAG_S + 0.1, 8, 720, tag.width(), tag.height()) is None
+        assert toss.name_tag("") is None
+        toss.PLAYING.clear()
+        toss.special("barrage", 0.5, 0.5, "Dana", now=200.0)
+        assert all(not b.tag for b in toss.THROWS if b.born >= 200.0)  # one name, not two dozen
+        toss.rest()
+        assert not toss._TAGS
+
+        assert toss.pause(True, now=201.0) is True and not toss.THROWS
+        before = dict(acorn_extras.pouch("u1"))
+        said = toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=202.0)
+        assert "paused" in said and "nothing was taken" in said and not toss.THROWS
+        said = toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=203.0, bits=25)
+        assert "Pouch" in said and "paused" in said and not toss.THROWS
+        assert acorn_extras.pouch("u1").get("acorn", 0) == before.get("acorn", 0) + 1
+        view = toss.extension_view(toss._SETTINGS, 204.0)
+        assert view["on"] is False and view["paused"] is True
+        changes, reply = toss.mod_command("!toss resume", toss._SETTINGS, 205.0)
+        assert changes == {} and "back on" in reply and toss.PAUSE["on"] is False
+        assert "paused" not in toss.extension_view(toss._SETTINGS, 206.0)
+        assert "on its way" in toss.from_viewer("u1", "Dana", "acorn", 0.5, 0.5, now=207.0, pouch=True)
+        assert toss._run_hotkey(None, toss.PAUSE_HOTKEY).endswith("paused.") and toss.PAUSE["on"] is True
+        assert toss._paused(False)(None, {}) == {"paused": False} and toss._paused(None)(None, {}) == {"paused": True}
+        assert toss._state(None, {})["paused"] is True and toss._paused(True)(None, {}) == {"paused": True}
+    finally:
+        toss.PAUSE["on"] = False
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss.rest()

@@ -27,6 +27,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import line_icon, line_mark
 from sprigcast.app.card import PRIMARY_PILL, SMALL_SHAPE, CardDialog, keep_on_screen, screen_room, section, section_title
 from sprigcast.app.live_stage import Elided, ThinMeter
 from sprigcast.app.segmented import Segmented
@@ -233,7 +234,7 @@ class KindTile(QAbstractButton):
     def __init__(self, name: str, small: str, tile: tuple[str, str]):
         super().__init__()
         self.small = tt(small)
-        self.mark = icons.tile_icon(*tile, 32)
+        self.mark = line_icon(tile[0], 26)  # (user 12-26) a plain line icon, centred where the tile was
         self.setText(tt(name))
         self.setAccessibleName(self.text())
         self.setAccessibleDescription(self.small)
@@ -383,7 +384,7 @@ class DropBox(QFrame):
         col = QVBoxLayout(self)
         col.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(icons.tile_icon("note", "orange", 40).pixmap(40, 40))
+        line_mark(mark, "note", 34)
         words = QLabel(tt("Drop a File Here"))
         words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
         self.choose = QPushButton(tt("Choose a File…"))

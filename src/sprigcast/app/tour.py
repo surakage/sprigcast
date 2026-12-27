@@ -398,7 +398,13 @@ def _leaf_count(tour: Tour) -> int:
 def _grew(count: Callable[[Tour], int], key: str):
     """Done once `count` went up since the stop came up (a bloom made, a leaf added)."""
     def done(tour: Tour) -> bool:
-        return count(tour) > tour.at_start.get(key, 0)
+        now = count(tour)
+        if now is None:  # still loading (Rewards reads its list from Twitch): not counted yet
+            return False
+        if tour.at_start.get(key) is None:  # (Dew, 0.7 build 5) counted once it has loaded, not as 0 before
+            tour.at_start[key] = now
+            return False
+        return now > tour.at_start[key]
 
     done.key, done.count = key, count  # read when the stop comes up
     return done
@@ -420,6 +426,40 @@ def _newest_sprig_in_a_bloom(tour: Tour) -> bool:
 
 
 _newest_sprig_in_a_bloom.key, _newest_sprig_in_a_bloom.count = "sprig in bloom", lambda tour: 0
+
+
+def _into_a_sprig(tour: Tour) -> None:
+    """(Dew, 0.7 build 5: "press the green + beside Leaves" lit the + beside Sprigs) a bloom is open, not a sprig:
+    open its first sprig, so the list says Leaves and its + opens Add a Leaf, as the words say."""
+    window = tour.window
+    scene = window._scene()
+    if scene is None or scene.kind != "show":
+        return
+    rows = list(reversed(scene.items))  # the list's order, top-most first
+    collection = window.collection
+    for row, item in enumerate(rows):
+        source = collection.source(item.source)
+        if source is not None and collection.part_of(source) is not None:
+            window._refresh_sources(keep_row=row)
+            window._open_part_item()
+            return
+
+
+def _into_newest_sprig(tour: Tour) -> None:
+    """Fill your sprig: the sprig made on the last stop open on the canvas (New Sprig may have left a bloom open)."""
+    window = tour.window
+    scene = window._scene()
+    if scene is not None and scene.kind == "part":
+        return
+    sprigs = [s for s in window.collection.scenes if s.kind == "part"]
+    if not sprigs:
+        return
+    if getattr(window, "in_place", None) is not None:
+        window._exit_in_place()
+    window.selected_scene_id = sprigs[-1].id
+    window._refresh_scenes()
+    window._refresh_sources()
+    window._show_part_editor()
 
 
 def _pick_a_leaf(tour: Tour) -> None:
@@ -527,9 +567,12 @@ def _timed_written(tour: Tour) -> int:
                if str(item.get("text") or "").strip() or any(str(t).strip() for t in (item.get("texts") or {}).values()))
 
 
-def _own_rewards(tour: Tour) -> int:
+def _own_rewards(tour: Tour) -> int | None:
+    """Your own rewards, None until the shown place's list has come back from Twitch or Kick."""
     tool = tour.tool_window()
     lists = getattr(tool, "lists", {}) if tool is not None else {}
+    if getattr(tool, "place", None) not in lists:
+        return None
     return sum(1 for rewards in lists.values() for r in rewards if r.ours and r.id)
 
 
@@ -581,8 +624,9 @@ def _stops() -> list[Stop]:
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
              # (tour rule) Music Mode switch, PR 1657
              "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.") + " " + tr(
-             # (tour 0.6.x) audio file strips, PRs 1965/2077
-             "An audio file's strip has Play and Pause, a line to skip through it, and the time left."),
+             # (PR 2685) Live's Sound card in rows: the slider sets the volume, the gear opens the pop-up
+             "Each row's icon mutes it, its slider sets the volume and its gear opens that pop-up. An audio file's has Play "
+             "and Pause, a line to skip through it, and the time left."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
@@ -622,10 +666,12 @@ def _stops() -> list[Stop]:
              done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves. In Add a Leaf, pick Camera "
              "under Show Me, press Add Camera, and pick your camera. Next lights up once it's in.") + " " + tr(
+             # (build 5: PRs 2571/2573) new leaves fill the canvas unless Keep Original Size is on
+             "It comes in as big as fits the canvas. Settings › Building › Keep Original Size keeps its own size instead.") + " " + tr(
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera"), work=_attr("center")),
+             done=_grew(_leaf_count, "camera"), work=_attr("center"), prepare=_into_a_sprig),
         Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, pick Screen and press Add Screen. Game, "
              "beside it, is for a game.") if systems.has("game_capture") else tr(
              "Try it: press the green + again, pick Screen and press Add Screen. A game shows the same way, or "
@@ -633,23 +679,19 @@ def _stops() -> list[Stop]:
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
              "itself, with a live preview."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "screen"), work=_attr("center")),
+             done=_grew(_leaf_count, "screen"), work=_attr("center"), prepare=_into_a_sprig),
         Stop(tr("Build"), tr("Your phone"), tr("Add a Leaf also has Phone: your phone's camera over Wi-Fi with a code to "
              "scan, or your phone's screen for mobile games, over Wi-Fi from the SprigCast phone app or over its USB "
              "cable.") + " " + tr(
              # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739; on Add a Leaf's top line since PR 2256
              "Streaming with a friend? Co-Stream Bloom…, beside Show Me, sets up two cameras and two screens, on this "
              "{computer} or by link.", computer=_computer()),
-             _attr("add_button"), mode="build"),
+             _attr("add_button"), mode="build", prepare=_into_a_sprig),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
              "A picked leaf gets a bar to Fit, Fill, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
-             "Layouts, above the canvas, puts your camera and game in a common spot in one click.") + " " + tr(
-             # (0.7) the path bar
-             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up.") + " " + tr(
-             # (PR 2557) the path ends with what to pick next
-             "Its last part says what to pick next."),
+             "Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
@@ -677,7 +719,8 @@ def _stops() -> list[Stop]:
              opens=_library_plus(True), ring=("New Sprig…",)),
         Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Press the green + beside "
              "Leaves and add something to it from Add a Leaf, like your camera or a Text. Next lights up once it has a leaf."),
-             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center")),
+             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"),
+             prepare=_into_newest_sprig),
         Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add To, then "
              "Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, "
              "in every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in, "
@@ -691,7 +734,9 @@ def _stops() -> list[Stop]:
              "filters, who hears it, and where it goes.") + " " + tr(
              # (tour 0.6.x) audio files in Sound, playlists, auto-play, PRs 2066/2077/2083/2148
              "An audio file's gear shows its picture with Play, Loop and Start Over When Shown. More has its playlist "
-             "with Shuffle and Crossfade, and Plays In picks the blooms it starts with."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
+             "with Shuffle and Crossfade, and Plays In picks the blooms it starts with.") + " " + tr(
+             # (PR 2660) the Sound card's look pick
+             "Faders or Rows, in its bar, shows them as upright faders or as rows."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # (user 2026-12-20 "show how it looks on air and off air")
@@ -737,16 +782,27 @@ def _stops() -> list[Stop]:
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
-             "ones, Your Voices turns one on, and Make a Voice builds your own. Nothing runs until a voice is on."),
+             "ones, Your Voices picks one, and Make a Voice builds your own.") + " " + tr(
+             # (PR 2710) the mic picker and one on/off switch at the top right, in place of Turn Off
+             "Its window has the mic it changes and an on/off switch at the top right."),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),
         # (user 2026-12-25 "critters an intricate part of sprigcast") starters, partners and the critter games
         Stop(tr("Menus"), tr("Critters"), tr("Critters are all through SprigCast. Each viewer picks a starter critter "
              "with !starter or in your Twitch extension. It levels up as they chat and play, grows into new forms, "
              "and joins them in every game.") + " " + tr("Add Critter Catch from the Plugin Store and chat catches "
-             "all 151. Then Tools → Plugins → Critter Catch shows the critter out now, every viewer's catches and the "
-             "critter guide. Chat Walkers, Pond Cast, Critter Bingo, Critter Memes and Critter Faces bring them into "
-             "more games."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
-             ring=("Plugin store…",)),
+             "all 151. Then Open on its card in Tools → Plugins shows the critter out now, every viewer's catches and the "
+             # (Lichen, 0.7 build 5, 1085 x 675: the card covered half the Plugins menu) the games' list left out
+             "critter guide. Chat Walkers, Pond Cast and more games bring them in too."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",),
+             ring=("Plugins",)),  # (user 12-27 "the cards") Plugins is one row now: Critter Catch's Open is on its card
+        # (build 5: PRs 2590/2612/2632/2638/2595) its own stop: the Critters card was too long at 1085x675
+        Stop(tr("Menus"), tr("Battles and the shop"), tr(
+             "Critter Battles, from the Plugin Store, puts two viewers' teams of three against each other: !battle @name, then !accept, and "
+             "!team picks yours. !baskets shows what a viewer carries and the shop, and !heal patches up their "
+             "partner.") + " " + tr(
+             # (build 5: PR 2595) viewers play from the phone app
+             "Viewers play from your Twitch extension too, and from the SprigCast phone app once Let Viewers Play From "
+             "the SprigCast App is on in Tools → Twitch Extension."), _menu(tr("Tools")), opens=_menu_button_list,
+             path=("Tools",), ring=("Twitch Extension",)),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
         Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat → Rewards opens the Chat window on Rewards: your channel "
              "point rewards on Twitch and Kick, made in SprigCast. Your rewards are listed in folders, and other apps' "
@@ -756,7 +812,7 @@ def _stops() -> list[Stop]:
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Rewards…",)),
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
-             "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
+             "your channel right away."),
              _tool_button("Make a new reward"), inside="rewards", work=_tool_part("main"), done=_grew(_own_rewards, "rewards"),
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings › Going Live › Destinations), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
@@ -1040,7 +1096,31 @@ class _Card(QFrame):
         if stop is not getattr(self, "_shown_stop", None):  # a new stop: placed afresh
             self.dragged = False
             self._shown_stop = stop
+            if stop.done is None:  # (Dew, 0.7 build 5) keys work at once on a stop with nothing to do in the app
+                QTimer.singleShot(0, self, self._take_keys)
         self.fit()
+
+    def _take_keys(self) -> None:
+        if self.isVisible() and self.next.isEnabled():
+            self.next.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        """(Dew, 0.7 build 5: arrows and Enter did nothing) with the card's buttons in focus: Enter or Return
+        presses the one in focus, Right is Next and Left is Back. The buttons keep autoDefault off, so Enter in a
+        Settings field never presses them."""
+        key = event.key()
+        focused = self.focusWidget()
+        buttons = (self.end, self.back, self.skip, self.next)
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused in buttons and focused.isEnabled():
+            focused.click()
+        elif key == Qt.Key.Key_Right and self.next.isVisible() and self.next.isEnabled():
+            self.next.click()
+        elif key == Qt.Key.Key_Left and self.back.isVisible():
+            self.back.click()
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
 
     def fit(self, width: int = CARD_W) -> None:
         """As tall as its words wrap to at its width: adjustSize() went by a width it didn't have, and a stop's

@@ -78,7 +78,11 @@ def _draw(p: QPainter, name: str) -> None:
         p.drawEllipse(P(12, 12), 1.6, 1.6)
     elif name == "leaf":
         _leaf(p, P(5, 19), P(19.5, 4.5), 0.42)
-    elif name == "gear":
+    elif name in ("gear", "gear-line"):  # gear-line: the outline, never the pack's solid one (Sound's small gear)
+        if name == "gear-line":  # a finer line, so its teeth still read at 14-16 px
+            pen = p.pen()
+            pen.setWidthF(pen.widthF() * 0.72)
+            p.setPen(pen)
         _gear(p)
     elif name == "search":
         p.drawEllipse(P(10.5, 10.5), 6, 6)
@@ -693,7 +697,13 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
     pix.setDevicePixelRatio(ratio)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
-    if name.startswith("pack:"):  # any of the pack's own names, drawn as a line icon
+    if name.startswith("outline:"):  # (user 12-26) a pack drawing as plain outlines, one weight (menus, lists)
+        drawn = name[8:]
+        if drawn == "gear":  # the pack's gear is solid: its outline
+            paint_icon(p, QRectF(0, 0, size, size), "gear-line", colour)
+        else:
+            paint_pack(p, QRectF(0, 0, size, size), drawn, "outline", QColor(colour or theme.TEXT).name())
+    elif name.startswith("pack:"):  # any of the pack's own names, drawn as a line icon
         paint_pack(p, QRectF(0, 0, size, size), name[5:], "line", QColor(colour or theme.TEXT).name())
     elif name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
         paint_pack(p, QRectF(0, 0, size, size), icon_pack.APP_NAMES[name], "line", QColor(colour or theme.TEXT).name())

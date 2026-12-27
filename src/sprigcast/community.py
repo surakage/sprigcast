@@ -122,19 +122,20 @@ def keep_copy(path: Path | None) -> bool:
 
 
 def forget_at_extension(path: Path | None, viewers: dict) -> None:
-    """The Twitch viewers of a file starting over are added to extension-forget.json beside it ({"ids": [...]},
-    digits only): the Twitch extension's side works that file off, so the helper drops its copies of their Field
+    """The viewers of a file starting over who have a copy at the Twitch extension's helper (phone_viewers.uid_of)
+    are added to extension-forget.json beside it ({"ids": [...]}): the Twitch extension's side works that file off, so the helper drops its copies of their Field
     Journal and partner card (Heather)."""
     if path is None:
         return
-    ids = {key.partition(":")[2] for key in viewers if str(key).startswith("twitch:")}
-    ids = {uid for uid in ids if uid.isdigit()}
+    from sprigcast import phone_viewers
+
+    ids = {uid for key in viewers if (uid := phone_viewers.uid_of(key))}
     if not ids:
         return
     file = path.with_name("extension-forget.json")
     with _SAVING:  # (Fennel) the Journal and the partners may start over on different threads: no id is lost
         had = load_json(file).get("ids")
-        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
+        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if phone_viewers.key_of(uid)})})
 
 
 _SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads
@@ -194,8 +195,14 @@ def say(text: str) -> None:
     if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
         chat_bot.say(text, ("twitch",))
     else:
-        log.info("community plugin: a line goes to your Twitch chat (%s)", chat_bot.sender_name())  # no words
-        twitch_call(twitch_auth.send_chat, login, text)
+        who = chat_bot.sender_name()
+        log.info("community plugin: a line goes to your Twitch chat (%s)", who)  # no words
+
+        def send_chat(channel: str, line: str) -> None:  # (a failure is said by twitch_call)
+            twitch_auth.send_chat(channel, line)
+            log.info("community plugin: the line from %s was sent", who)
+
+        twitch_call(send_chat, login, text)
 
 
 def own_id() -> str:
@@ -237,11 +244,13 @@ class OwnReward:
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
-               picked: str | None = None) -> None:
+               picked: str | None = None, set_cost: bool = False) -> None:
         """Use the reward the streamer picked for this plugin (user 2026-12-08: plugins never make their own rewards;
         you make them in Tools > Rewards and pick one from a drop-down). picked: its id, "" for none, None when the
         plugin's setting was never set (an older setup: the reward this plugin made before stays picked). A title or
-        cost the plugin changes later (Fan Crown's price after a claim) still goes to Twitch."""
+        the plugin changes later still goes to Twitch. A cost goes to Twitch only with set_cost (Fan Crown's price
+        after a claim): (user 2026-12-27) "dont allow plugins to set the reward cost for channel redemption... since
+        when you make it you have to set the cost... only allow it to select the correct reward"."""
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
@@ -256,7 +265,7 @@ class OwnReward:
         if self._asked and title != self._asked:  # the plugin's title changed: on Twitch too
             self._asked = title
             self.change(title=title)
-        if self._cost_given is not None and cost != self._cost_given:
+        if set_cost and self._cost_given is not None and cost != self._cost_given:
             self.change(cost=cost)
 
     def _made_before(self) -> str:
@@ -473,8 +482,10 @@ class KickReward:
         self.manages_on = False  # as OwnReward's
         _REWARDS.append(self)
 
-    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None) -> None:
-        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one."""
+    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None,
+               set_cost: bool = False) -> None:
+        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one;
+        a cost goes to Kick only with set_cost (user 2026-12-27, see OwnReward.ensure)."""
         title, cost = (title or self.title)[:50], cost or self.cost
         if picked is None:
             if self._old is None:
@@ -484,10 +495,13 @@ class KickReward:
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             return
-        if self.id and ((self._asked and title != self._asked)
-                        or (self._cost_given is not None and cost != self._cost_given)):
-            self._asked, self._cost_given = title, cost
-            self.change(title=title, cost=cost)
+        renamed = bool(self._asked and title != self._asked)
+        repriced = set_cost and self._cost_given is not None and cost != self._cost_given
+        if self.id and (renamed or repriced):
+            self._asked = title
+            if repriced:
+                self._cost_given = cost
+            self.change(title=title if renamed else None, cost=cost if repriced else None)
 
     def settle(self, redemption_id: str, keep: bool) -> None:
         from sprigcast import rewards

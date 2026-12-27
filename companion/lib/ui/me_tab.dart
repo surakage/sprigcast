@@ -35,6 +35,9 @@ import 'updates_page.dart';
 /// Pair another PC while one is linked (set by the app's Root; null in tests and where there's nothing to pair).
 void Function(BuildContext context)? pairAnotherPc;
 
+/// Over to the viewer's side, My Critters (set by the app's Root; null in tests).
+VoidCallback? openCrittersSide;
+
 /// Forget this PC, set by Home so the Go Live pages can do it too.
 VoidCallback? goForget;
 
@@ -83,7 +86,7 @@ class _MeTabState extends State<MeTab> {
   Widget build(BuildContext context) {
     final m = widget.model;
     return ListenableBuilder(
-      listenable: Listenable.merge([?m, ?m?.critters, goSetup, look]),
+      listenable: Listenable.merge([?m, ?m?.critters, goSetup, look, phoneLive]),
       builder: (context, _) {
         final (words, color) = linkWords(m);
         final phone = GoSetup.supported;
@@ -186,6 +189,14 @@ class _MeTabState extends State<MeTab> {
                     value: small(context) ? null : lookName(look.value),
                     onTap: () => openPage(context, const LookPage()),
                   ),
+                  // (not while this phone streams by itself: its Stop and Mute would be out of reach)
+                  if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
+                    KitRow(
+                      key: const Key('meWatch'),
+                      leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
+                      title: t('My Critters As A Viewer'),
+                      onTap: go,
+                    ),
                   KitRow(
                     key: const Key('meUpdates'),
                     picked: OtherSide.shows(context, UpdatesPage),

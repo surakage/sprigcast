@@ -1,9 +1,9 @@
 """Which threads of this process use the CPU.
 
-Windows and Linux count CPU time per thread; taking that twice and subtracting says who was busy in
+Every system counts CPU time per thread; taking that twice and subtracting says who was busy in
 between. Python threads are listed by name (the renderer, each encoder, the audio mixer); threads
-started by libraries (the graphics driver, Qt, audio devices) are named, on Windows, by their own
-description or the library they started in, and added up per library.
+started by libraries (the graphics driver, Qt, audio devices) are named by their own name or, on
+Windows, the library they started in, and added up per name.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 
 def usable_cpus() -> int:
@@ -92,6 +93,13 @@ class CpuWatch:
                 return _windows_thread_times()
             except Exception:  # noqa: BLE001 (psutil below)
                 pass
+        if sys.platform == "darwin":
+            try:
+                from sprigcast.tools.mac_threads import thread_times
+
+                return thread_times()
+            except Exception:  # noqa: BLE001 (never psutil here: its ids on a Mac are places in a list, so one
+                return {}  # thread ending made every later one look busy: 821% of a core, build 4, 2026-12-26)
         try:
             import psutil
 
@@ -197,9 +205,18 @@ def _windows_thread_times() -> dict[int, float]:
 
 
 def native_thread_label(tid: int) -> str | None:
-    """Windows: a thread's own description, else the library it was started in ("in nvoglv64.dll")."""
+    """A thread's own name (sprigcore names its threads, FFmpeg and the graphics driver some of theirs); on Windows
+    else the library it was started in ("in nvoglv64.dll")."""
+    if sys.platform == "darwin":
+        from sprigcast.tools.mac_threads import thread_name
+
+        return thread_name(tid)
     if sys.platform != "win32":
-        return None
+        try:  # a Linux thread starts with its maker's name: the program's own name there says nothing
+            name = Path(f"/proc/self/task/{tid}/comm").read_text().strip()
+            return name if name != Path(f"/proc/self/task/{os.getpid()}/comm").read_text().strip() else None
+        except OSError:
+            return None
     import ctypes
     from ctypes import wintypes
 

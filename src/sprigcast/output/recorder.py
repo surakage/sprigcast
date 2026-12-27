@@ -2001,8 +2001,10 @@ class Recorder:
         if self._direct is not None:
             return self._encode_direct(stream, nv12_bytes(vf), vf.pts)
         if self.codec == "libsvtav1" and vf.format.name != "yuv420p":
+            from sprigcast.core.frames import reformat
+
             pts = vf.pts
-            vf = vf.reformat(format="yuv420p")
+            vf = reformat(vf, format="yuv420p", threads=2)
             vf.pts = pts
         if self._force_key:
             from av.video.frame import PictureType

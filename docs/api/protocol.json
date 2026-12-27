@@ -873,7 +873,7 @@
       "name": "crittercatch.changed",
       "group": "plugin",
       "plugin": "Critter Catch",
-      "about": "Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter).",
+      "about": "Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, .critter and .shop).",
       "fields": [
         "what"
       ],
@@ -1757,6 +1757,7 @@
     "build.quick",
     "chatbot.saps",
     "chatbot.extras",
+    "points",
     "chatbot.quotes",
     "sprouts",
     "chatbot.unfollows",
@@ -1938,10 +1939,68 @@
     {
       "name": "acorns.clear",
       "group": "acorn",
-      "about": "Wipe every splat off the stream.",
+      "about": "Wipe every splat and sticky mess off the stream.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.get",
+      "group": "acorn",
+      "about": "Acorn Toss now: {paused, onStream, onScreen}.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "viewers' throws are paused"
+        },
+        {
+          "name": "onStream",
+          "type": "boolean",
+          "about": "Acorn Toss is on stream now"
+        },
+        {
+          "name": "onScreen",
+          "type": "integer",
+          "about": "throws flying or splatted now"
+        }
+      ],
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.pause",
+      "group": "acorn",
+      "about": "Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhile.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "true"
+        }
+      ],
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.resume",
+      "group": "acorn",
+      "about": "Take viewers' throws again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "false"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -1975,6 +2034,22 @@
       ],
       "looksOnly": false,
       "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.togglePause",
+      "group": "acorn",
+      "about": "Pause viewers' throws, or take them again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "paused now"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -2476,6 +2551,33 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "battles.clear",
+      "group": "battle",
+      "about": "End the Critter Battle on now and drop the ones waiting and the open challenges (nobody wins; nothing is said in chat).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Battles"
+    },
+    {
+      "name": "battles.get",
+      "group": "battle",
+      "about": "The Critter Battle on now, and how many wait.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Battles"
+    },
+    {
+      "name": "battles.test",
+      "group": "battle",
+      "about": "A made-up Critter Battle now (even off air), to see how it looks.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Battles"
     },
     {
       "name": "bingo.call",
@@ -3999,7 +4101,12 @@
             "object",
             "null"
           ],
-          "about": "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt is null when it's full grown; null when they have no partner"
+          "about": "{number, glimmer, level, xp, xpNeeded, growsAt, health, fullHealth, effect}: growsAt is null when it's full grown, health is 0 to 1 of fullHealth, effect is its status effect (empty: none); null when they have no partner"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, kind, count}: what they carry; every Basket is listed, count 0 or more"
         },
         {
           "name": "numbers",
@@ -4144,6 +4251,27 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.shop",
+      "group": "crittercatch",
+      "about": "What viewers can buy for Critter Catch with Chat Bot Points, and whether the shop is open.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "open",
+          "type": "boolean",
+          "about": "viewers can buy now"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, kind, does, points}: kind is basket, healing, energy or cure, points is the price of one in Chat Bot Points"
+        }
+      ],
       "plugin": "Critter Catch"
     },
     {
@@ -5269,7 +5397,7 @@
     {
       "name": "goal.set",
       "group": "goal",
-      "about": "Set a goal's count and/or target.",
+      "about": "Set a goal's count, target and Raise Target By (a met goal moves on by this much; 0: it stays).",
       "fields": [
         {
           "name": "goal",
@@ -5293,6 +5421,13 @@
           "required": false,
           "about": "the target",
           "type": "integer"
+        },
+        {
+          "name": "raiseBy",
+          "required": false,
+          "about": "how much the target goes up when met, 0 for never",
+          "type": "integer",
+          "minimum": 0
         }
       ],
       "looksOnly": false,
@@ -8251,6 +8386,219 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "points.bigWins",
+      "group": "point",
+      "about": "The points games' board, as !bigwins: this month's biggest single wins and the longest win streak.",
+      "fields": [
+        {
+          "name": "count",
+          "required": false,
+          "about": "1 to 10 (10)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 10,
+          "min": 1,
+          "max": 10
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "wins",
+          "type": "array",
+          "about": "{user, platform, best}: this month's biggest single wins, biggest first"
+        },
+        {
+          "name": "streak",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "{user, best}: the longest win streak; null when none"
+        }
+      ]
+    },
+    {
+      "name": "points.games",
+      "group": "point",
+      "about": "Turn the points games on or off (no on: toggle): all of them, or one game. Answers whether the games are on and each game's own on.",
+      "fields": [
+        {
+          "name": "game",
+          "required": false,
+          "about": "roulette, slots, coinflip, duel or pot (none: every game)",
+          "type": "string",
+          "values": [
+            "roulette",
+            "slots",
+            "coinflip",
+            "duel",
+            "pot"
+          ]
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the points games are on"
+        },
+        {
+          "name": "games",
+          "type": "object",
+          "about": "{roulette, slots, coinflip, duel, pot}: each game's own on"
+        }
+      ]
+    },
+    {
+      "name": "points.get",
+      "group": "point",
+      "about": "One viewer's Chat Bot Points: what they have, earned this month and all time, and their place on this month's board.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube, kick or tiktok",
+          "type": "string",
+          "values": [
+            "twitch",
+            "youtube",
+            "kick",
+            "tiktok"
+          ]
+        },
+        {
+          "name": "user",
+          "required": true,
+          "about": "their name",
+          "type": "string"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "user",
+          "type": "string",
+          "about": "their name"
+        },
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "where they chat"
+        },
+        {
+          "name": "points",
+          "type": "integer",
+          "about": "to spend now"
+        },
+        {
+          "name": "month",
+          "type": "integer",
+          "about": "earned this month"
+        },
+        {
+          "name": "earned",
+          "type": "integer",
+          "about": "earned all time"
+        },
+        {
+          "name": "rank",
+          "type": "integer",
+          "about": "place on this month's board (0: none)"
+        }
+      ]
+    },
+    {
+      "name": "points.give",
+      "group": "point",
+      "about": "Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new balance.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube, kick or tiktok",
+          "type": "string",
+          "values": [
+            "twitch",
+            "youtube",
+            "kick",
+            "tiktok"
+          ]
+        },
+        {
+          "name": "user",
+          "required": true,
+          "about": "their name",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "required": true,
+          "about": "-1000000 to 1000000",
+          "type": "integer",
+          "min": -1000000,
+          "max": 1000000
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "points.top",
+      "group": "point",
+      "about": "The points board, as !top: earned this month (default), all time, or what viewers have to spend now.",
+      "fields": [
+        {
+          "name": "period",
+          "required": false,
+          "about": "month (default), all or points",
+          "type": "string",
+          "values": [
+            "month",
+            "all",
+            "points"
+          ],
+          "default": "month"
+        },
+        {
+          "name": "count",
+          "required": false,
+          "about": "1 to 50 (10)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10,
+          "min": 1,
+          "max": 50
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "period",
+          "type": "string",
+          "about": "as asked"
+        },
+        {
+          "name": "top",
+          "type": "array",
+          "about": "{user, platform, score, points}, highest first: score is for the period"
+        }
+      ]
+    },
+    {
       "name": "pondcast.book",
       "group": "pondcast",
       "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
@@ -10450,6 +10798,31 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "voice_actions"
+    },
+    {
+      "name": "voice_changer.get",
+      "group": "voice_changer",
+      "about": "Whether the voice changer is on, the voice picked and the mic it is linked to.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Voice Changer"
+    },
+    {
+      "name": "voice_changer.switch",
+      "group": "voice_changer",
+      "about": "Switch the voice changer on or off (on: true or false; left out, it flips). The voice picked is kept.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false (left out: the other way)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Voice Changer"
     },
     {
       "name": "vr.add",

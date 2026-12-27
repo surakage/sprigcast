@@ -233,9 +233,8 @@ class _EmptyChatPage(QWidget):
             if not on:
                 button.ensurePolished()
                 button.setMinimumWidth(button.sizeHint().width())
-        title, hint = self.words
+        title = self.words[0]
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {13 if on else 15}px; font-weight: 600")
-        hint.setStyleSheet(f"color: {theme.MUTED};" + (" font-size: 12px;" if on else ""))
         self.layout().setSpacing(6 if on else 12)
         self.row._refit()
 
@@ -1831,13 +1830,8 @@ class ChatPanel(QWidget):
         title = QLabel(tr("Chat shows up here"))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600")
-        hint = QLabel(tr("Add your channel names, or paste any chat link."))
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {theme.MUTED}")
-        layout.addWidget(title)
-        layout.addWidget(hint)
-        page.words = (title, hint)
+        layout.addWidget(title)  # (user 12-27, Petal) no sentence repeating the two buttons under it
+        page.words = (title,)
         # Side by side, or one under the other when the chat is too narrow for both (Spanish with Linux's fonts).
         from sprigcast.app.wrap_row import WrapRow
 
@@ -2216,7 +2210,7 @@ class ChatPanel(QWidget):
         elif kind == "link":
             self._show_link(value)
         else:
-            self._where(tr("No chat yet"))
+            self._where("")  # (user 12-27) no "No chat yet": the empty page below says it
             self.where.setToolTip("")
             self.pages.setCurrentWidget(self.empty)
         if kind != "chat":

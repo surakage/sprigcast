@@ -122,7 +122,7 @@ def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish):
 
     dialog = _dialog(punishments, "Punishments")
     seen = {}
-    for index, chip in enumerate(dialog.step_pill.group.buttons()):  # its step tabs keep their English names inside
+    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)  # its step tabs keep their English names inside
         chip.click()
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus

@@ -13,6 +13,8 @@ With Starter Critters off, a new chatter gets a Common critter of their own (the
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
     !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
+    !team                 your team of three for team battles; !team Moplet, Cinderpup, Foghare chooses it (the first
+                          one leads, and walks with you)
     !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
@@ -67,10 +69,12 @@ from sprigcast import (
     community,
     critter_battle,
     critter_models,
+    critter_move_fx,
     critter_rig,
     critter_types,
     extension_link,
     partners,
+    phone_viewers,
     walker_arena,
     walker_battle,
     walker_fight,
@@ -84,7 +88,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 84, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -637,6 +641,19 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
                 _WINS_ASKED[mark] = now
                 _say(settings, line)
         return command
+    if command == "team" and settings.get("starters", True):  # (user 2026-12-26) the three that fight in team battles
+        asked = len(words) > 1
+        mark = f"teamed:{key}" if asked else f"team:{key}"
+        answer = (settings.get("chat_replies", True) and now - _WINS_ASKED.get(mark, -1e9) >= (
+            SWAP_SAY_S if asked else walker_arena.WINS_SAY_S))
+        if asked or answer:  # the team itself is always set; only the reply waits
+            line = partners.team_line(key, name, " ".join(words[1:]))
+            if asked:
+                crowd.follow_partners(settings, now)  # the lead walks with them
+            if answer and line:
+                _WINS_ASKED[mark] = now
+                _say(settings, line)
+        return command
     w = crowd.come(key, name, now, settings, rnd)
     if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
         game = BOSS_GAMES.get(command)
@@ -750,7 +767,8 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
     """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out rest."""
     a = walker_arena.ARENA
     walkers = crowd.walkers  # what each fighter is: its critter and its partner's level (walker_battle)
-    walker_battle.CRITTER_OF[0] = lambda key: (walkers[key].num, walkers[key].level) if key in walkers else None
+    walker_battle.CRITTER_OF[0] = lambda key: ((walkers[key].num, walkers[key].level, walkers[key].glimmer)
+                                               if key in walkers else None)
     before = (a.phase, a.round)
     lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner, "winners": a.winners})
     winners = {a.winner, *a.winners}
@@ -880,6 +898,14 @@ def journal_level(key: str, num: int) -> int:
         got = 0
     return got or partners.lowest(num)
 
+
+def in_journal(key: str, num: int, glimmer: bool) -> int | None:
+    """For a team of three (partners.set_team): the level a critter they caught comes at, None when they didn't."""
+    kind = find(str(num))
+    return journal_level(key, num) if kind is not None and JOURNALS.caught(key, kind, glimmer) else None
+
+
+partners.IN_JOURNAL["chat_walkers"] = in_journal
 
 def _say(settings: dict[str, Any], text: str) -> None:
     """A line in chat, only while viewers watch: off air (walkers.test, a test royale) nothing goes to the real chat
@@ -1222,15 +1248,15 @@ class ChatWalkersSource(Source):
         while picks:
             got = picks.pop(0)
             user, kind = str(got.get("user") or ""), find(str(got.get("num") or ""))
-            if not user.isdigit() or kind is None:
+            key = phone_viewers.key_of(user)
+            if not key or kind is None:
                 continue
-            key = f"twitch:{user}"
             glimmer = bool(got.get("glimmer"))
             name = str(got.get("name") or user)[:40]
             if needs_partner(key, self.settings):
                 if got.get("starter"):  # the extension's Pick Your Starter card
                     if kind.num in partners.starters() and not glimmer:
-                        partners.PARTNERS.choose_starter(key, name, kind.num, "extension")
+                        partners.PARTNERS.choose_starter(key, name, kind.num, "phone" if got.get("from") == "phone" else "extension")
                     continue
                 if partners.PARTNERS.partner(key) is None:
                     # a walker from the Field Journal is no way round picking a starter first (the helper's copy of
@@ -1488,6 +1514,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     teams = (fight or {}).get("teams") or {}
     fighting = set((fight or {}).get("fighters") or ())
     battle = {k: f for b in (fight or {}).get("bouts") or () for k, f in (b.get("fighters") or {}).items()}
+    bout_of = {k: b for b in (fight or {}).get("bouts") or () for k in (b.get("fighters") or {})}
+    fight_t = float((fight or {}).get("phase_s") or 0.0)
     up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
     # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
@@ -1534,7 +1562,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
         if act is not None and act["hearts"] is not None and not down:
             y -= _hearts(d, side, x, y, act["hearts"], act["of"])
         elif act is not None and act.get("hp") is not None and w.key in battle and not down:
-            y -= _health(d, side, x, y, *act["hp"], battle[w.key]["types"])
+            y -= _health(d, side, x, y, *act["hp"], battle[w.key]["types"],
+                         walker_battle.effect_at(bout_of[w.key], w.key, fight_t))
         elif wears_crown(w, holder) and not down:
             y -= _crown_picture(side).height() * 0.55
         if settings.get("names", True) and not down:
@@ -1545,7 +1574,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
                 words = f"{w.name[:25]} Lv {battle[w.key]['level']}"
             tag = PICTURES.label(words, max(12, side // 5), False, shade)
             y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
-            d.image(f"walker-name:{words}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+            tx = max(0.0, min(width - tag.width(), x - tag.width() / 2))  # (Alder 12-26: at the edge its name was cut)
+            d.image(f"walker-name:{words}:{side}:{shade}", tag, tx, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
             y -= bubble.height() + 4
@@ -1932,10 +1962,10 @@ def _hearts(d, side: int, x: float, y: float, left: int, of: int) -> float:
     return size * 1.15
 
 
-def _health(d, side: int, x: float, y: float, hp: int, most: int, kinds: str) -> float:
+def _health(d, side: int, x: float, y: float, hp: int, most: int, kinds: str, effect: str = "") -> float:
     """A fighter's Health bar over its head, its type badges at the left end (user 2026-12-25 battle plan: "name,
-    level, type icons and a health bar"). Plain fills and one kept badge a type: no picture is made per frame.
-    How tall the row is."""
+    level, type icons and a health bar") and its status effect's badge at the right (user 2026-12-26). Plain fills
+    and kept badges: no picture is made per frame. How tall the row is."""
     wide, tall = max(40.0, side * 0.95), max(5.0, side * 0.075)
     share = max(0.0, min(1.0, hp / max(1, most)))
     colour = (79, 216, 143, 255) if share > 0.5 else (244, 204, 99, 255) if share > 0.2 else (255, 107, 91, 255)
@@ -1949,6 +1979,10 @@ def _health(d, side: int, x: float, y: float, hp: int, most: int, kinds: str) ->
         icon = _type_picture(kind, badge)
         d.image(f"walker-type:{kind}:{badge}", icon, left - (badge + 2) * (len(kinds_) - i), top + tall / 2 - badge / 2,
                 badge, badge)
+    got = critter_move_fx.badge_picture(effect, badge) if effect else None
+    if got is not None:
+        key, picture = got
+        d.image(key, picture, left + wide + 4, top + tall / 2 - picture.height() / 2, picture.width(), picture.height())
     return badge * 1.05 + 2
 
 
@@ -2151,7 +2185,16 @@ def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: 
     battle = "fighters" in bout
     for i, (at, who, how, *more) in enumerate(bout["blows"][:-1] if not battle or bout["loser"] else bout["blows"]):
         age = t - at
-        if battle and big and more and -0.35 <= age < 0.75:  # the move's name, in its type's colour, over its user
+        if how == "status":  # an effect: landed, its harm, shaken off, or a lost turn (walker_battle)
+            if -0.05 <= age < 0.9 and at < walker_battle.FAR:
+                on = a if who == a.key else b
+                _shout(d, str(more[2]), max(13, int(side * 0.24)), xs[on.key], floor - side * 2.45 - age * side * 0.3,
+                       0.0, age, 0.9, "#ff8a7a" if more[1] else
+                       critter_types.COLORS.get(critter_move_fx.EFFECT_SHADES.get(more[0], ""), "#c9d1cc"))
+            continue
+        if battle and big and more and more[0] and at < walker_battle.FAR:
+            _paint_move(d, more[0], how, t - at, a if who == a.key else b, b if who == a.key else a, xs, side, floor)
+        if battle and big and more and more[0] and -0.35 <= age < 0.75:  # the move's name, in its type's colour, over its user
             user = a if who == a.key else b
             _shout(d, f"{more[0]}!", max(13, int(side * 0.22)), xs[user.key], floor - side * 2.25, 0.0, age + 0.35,
                    1.1, _move_colour(more[0]))
@@ -2166,7 +2209,7 @@ def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: 
             _shout(d, note, max(13, int(side * 0.24)), xs[on.key], floor - side * 1.85 - age * side * 0.3, 0.0, age, 0.9,
                    "#4fd88f" if note.startswith("+") else _move_colour(more[0]) if note != "No effect" else "#c9d1cc")
             continue
-        if how == "hit" and age < 0.22:
+        if how == "hit" and age < 0.22 and not (battle and big and more and more[0]):  # (a battle's move draws its own)
             _burst(d, f"walker-spark:{side}", _spark_picture(side), x, floor - side * 0.5, 0.8 + 2.2 * age, 1 - age / 0.24)
             if battle and more:  # the move's type colour on the hit
                 kind = (critter_battle.moves().get(more[0]) or {}).get("type", "Plain")
@@ -2215,6 +2258,25 @@ def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: 
     if landed > 0:
         back = walker_fight.moves(loser.key, bout, t, 0.0)["dx"]
         _puff(d, side, xs[loser.key] - way * side * (back - 0.45), floor, landed / 0.4)
+
+
+def _paint_move(d, move: str, how: str, since: float, user: Walker, foe: Walker, xs: dict, side: int,
+                floor: float) -> None:
+    """A battle move's own animation (Hickory's critter_move_fx, user 2026-12-26 "animate the different moves to show
+    the difference"), timed so a strike reaches the foe as its blow lands; `since` is from that moment. Kept small
+    pictures, one every STEP_S, so only what moved is drawn again."""
+    if how == "help":
+        start = since + 0.1
+        dx = 0.0
+    else:
+        start = since + critter_move_fx.lands(move)
+        dx = xs[foe.key] - xs[user.key]
+    if not 0 <= start < critter_move_fx.length(move):
+        return
+    got = critter_move_fx.picture(move, int(start / critter_move_fx.STEP_S), side * 0.8, dx, 0.0)
+    if got is not None:
+        key, picture, x, y = got
+        d.image(key, picture, xs[user.key] + x, floor - side * 0.5 + y, picture.width(), picture.height())
 
 
 def _burst(d, key: str, picture, x: float, y: float, k: float, seen: float) -> None:

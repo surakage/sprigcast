@@ -203,6 +203,24 @@ PLUGIN_PATHS = {
                 '<path S_ d="M10.4 12.4v5.2l4.2-2.6z"/>',
     'snap': '<path d="M4 8.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3'
             'M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><circle T_ cx="12" cy="12" r="3.8"/>',
+    'crown': '<path T_ d="M3.6 8.2l4.3 3.7L12 5.2l4.1 6.7 4.3-3.7-1.9 10H5.5z"/><path d="M5.5 20.6h13"/>',
+    'dice': '<rect T_ x="3.6" y="3.6" width="16.8" height="16.8" rx="3.2"/><circle S_ cx="8.4" cy="8.4" r="1.3"/>'
+            '<circle S_ cx="12" cy="12" r="1.3"/><circle S_ cx="15.6" cy="15.6" r="1.3"/>',
+    'wheel': '<circle T_ cx="12" cy="12" r="8.6"/><path d="M12 3.4v17.2M3.4 12h17.2M5.9 5.9l12.2 12.2M18.1 5.9L5.9 18.1"/>'
+             '<circle S_ cx="12" cy="12" r="1.7"/>',
+    'fish': '<path T_ d="M6.4 12c2.4-3.8 5.4-5.4 8.4-5.4 3 0 5.2 2 6.6 5.4-1.4 3.4-3.6 5.4-6.6 5.4-3 0-6-1.6-8.4-5.4z"/>'
+            '<path T_ d="M6.4 12L2.8 8.7v6.6z"/><circle S_ cx="16.6" cy="10.9" r="1.1"/>',
+    'trophy': '<path T_ d="M7.2 3.8h9.6v5.4a4.8 4.8 0 0 1-9.6 0z"/><path d="M7.2 5.6H4.4v1.4a3.2 3.2 0 0 0 3.1 3.2'
+              'M16.8 5.6h2.8v1.4a3.2 3.2 0 0 1-3.1 3.2M12 14v3.6M8.4 20.4h7.2M9.6 17.6h4.8"/>',
+    'grid': '<rect T_ x="3.6" y="3.6" width="16.8" height="16.8" rx="2.6"/><path d="M9.2 3.6v16.8M14.8 3.6v16.8'
+            'M3.6 9.2h16.8M3.6 14.8h16.8"/><circle S_ cx="12" cy="12" r="1.2"/>',
+    'swords': '<path d="M4.4 4.4l10.8 10.8M19.6 4.4L8.8 15.2M4.4 4.4h3l8.6 8.6M19.6 4.4h-3L8 13M13.8 18.4l4.6-4.6'
+              'M10.2 18.4l-4.6-4.6M16.6 16.6l3 3M7.4 16.6l-3 3"/>',
+    'ribbon': '<circle T_ cx="12" cy="9.2" r="5.6"/><path d="M8.8 13.8L7.4 20.6l4.6-2.4 4.6 2.4-1.4-6.8"/>',
+    'quiz': '<path T_ d="M4 5.6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.6v-3.6H6a2 2 0 0 1-2-2z"/>'
+            '<path d="M10 8.2a2.1 2.1 0 1 1 2.9 1.9c-.6.3-.9.8-.9 1.4v.3"/><circle S_ cx="12" cy="13.9" r=".9"/>',
+    'checklist': '<path d="M4 6.6l1.6 1.6 3-3.1M4 12.6l1.6 1.6 3-3.1M4 18.6l1.6 1.6 3-3.1M11.6 7h8.4M11.6 13h8.4'
+                 'M11.6 19h8.4"/>',
     'plugleaf': '<path T_ d="M19.5 4.5C10 4.5 4.5 9 4.5 15.6c0 1.3.3 2.6.8 3.9 7.8.1 14.2-4.6 14.2-15z"/><path d="M5.3 19.5L13 11.8"/>',
 }
 LEAF_PATHS.update(PLUGIN_PATHS)
@@ -226,7 +244,9 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "album": "magenta", "disc": "cocoa", "skull": "slate", "target": "green", "drop": "blue", "captions": "teal",
         "people": "rose", "nametag": "yellow", "pinmsg": "orange", "share": "violet", "star": "amber",
         "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
-        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal"}
+        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal",
+        "crown": "amber", "dice": "violet", "wheel": "magenta", "fish": "blue", "trophy": "amber", "grid": "lime",
+        "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
@@ -238,13 +258,23 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "filters": "funnel", "bug": "bug", "bulb": "bulb", "info": "info", "thirds": "thirds"}
 
 
+# (Petal 12-26) drawings whose line look is a filled shape: in outline mode a single stroke at the same weight, not a
+# double outline of the shape
+OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
+
+
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
-    """The SVG of pack icon `name`: mode "line" in `colour`, or "tile" (white body, `edge` lines)."""
-    body = PATHS[name]
+    """The SVG of pack icon `name`: mode "line" in `colour`, "outline" (the line drawing with no tinted or solid
+    body: menu rows, user 12-26), or "tile" (white body, `edge` lines)."""
+    body = OUTLINE_PATHS.get(name, PATHS[name]) if mode == "outline" else PATHS[name]
     if mode == "tile":
         stroke, width = edge, ("2.0" if bold else "1.7")  # bold: the leaf tiles' darker, firmer outline
         t = f'fill="#ffffff" stroke="{edge}" stroke-width="{"1.7" if bold else "1.3"}"'
         s = f'fill="{edge}" stroke="none"'
+    elif mode == "outline":  # (Petal 12-26) one weight: every part is a plain stroke
+        stroke, width = colour, "1.6"
+        t = f'fill="none" stroke="{colour}"'
+        s = f'fill="none" stroke="{colour}" stroke-width="1.4"'
     else:
         stroke, width = colour, "1.8"
         t = f'fill="{colour}" fill-opacity="0.2" stroke="{colour}"'

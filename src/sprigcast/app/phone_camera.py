@@ -261,6 +261,9 @@ class LiveView(QWidget):
         self.base_ms = max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0))
         self.timer = QTimer(self, interval=self.base_ms)
         self.timer.timeout.connect(self.ask)
+        self._play_at = 0.0  # (user 12-27 "make sure the preview actually works") Test plays the card in
+        self._play_s = 0.0
+        self._play_timer: QTimer | None = None
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -316,6 +319,44 @@ class LiveView(QWidget):
         if wanted != now:
             self.timer.setInterval(wanted)
 
+    PLAY_IN, PLAY_OUT = 0.45, 0.4  # a Test: the card slides and fades in, holds, then fades out
+
+    def play(self, seconds: float = 5.0) -> None:
+        """A Test in the Preview: the card comes in as it does on stream, stays, and goes, then the plain picture is
+        back. Drawn from the one picture it has (about 30 times a second, only for those few seconds)."""
+        self._play_at, self._play_s = time.monotonic(), max(1.0, float(seconds))
+        if self._play_timer is None:
+            self._play_timer = QTimer(self, interval=33)
+            self._play_timer.timeout.connect(self._played)
+        self._play_timer.start()
+        self.ask()  # the simulated event's own picture, straight away
+        self.update()
+
+    def playing(self) -> bool:
+        return self._play_s > 0 and time.monotonic() - self._play_at < self._play_s
+
+    def _played(self) -> None:
+        if not self.playing():
+            self._play_s = 0.0
+            if self._play_timer is not None:
+                self._play_timer.stop()
+            self.ask()
+        self.update()
+
+    def _play_look(self) -> tuple[float, float]:
+        """(opacity, how far below its place, 0..1) now, while a Test plays."""
+        if not self.playing():
+            return 1.0, 0.0
+        t = time.monotonic() - self._play_at
+        if t < self.PLAY_IN:
+            k = t / self.PLAY_IN
+            ease = 1 - (1 - k) ** 3
+            return ease, 1 - ease
+        left = self._play_s - t
+        if left < self.PLAY_OUT:
+            return max(0.0, left / self.PLAY_OUT), 0.0
+        return 1.0, 0.0
+
     def _take(self, image) -> None:
         self._waiting = False
         if image is not None or self.image is not None:
@@ -333,11 +374,12 @@ class LiveView(QWidget):
         p.fillRect(box, QColor(self.stage_fill or (DARK_STAGE if self.dark_stage else theme.CHROME)))
         image = self.image
         if image is not None and not image.isNull():
-            if self.faded:
-                p.setOpacity(0.4)
+            fade, below = self._play_look()
+            p.setOpacity((0.4 if self.faded else 1.0) * fade)
             k = min(box.width() / image.width(), box.height() / image.height())
             w, h = image.width() * k, image.height() * k
-            p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2, w, h), image)
+            drop = below * box.height() * 0.12
+            p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2 + drop, w, h), image)
         else:
             p.setPen(QColor(theme.MUTED))
             p.drawText(box.adjusted(16, 16, -16, -16), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,

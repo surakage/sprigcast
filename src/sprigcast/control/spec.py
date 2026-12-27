@@ -131,6 +131,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "viewer": {"type": "string"},
     "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
     "field": {"type": "string"},
+    "raiseBy": {"type": "integer", "minimum": 0},
     "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
     "draw": {"type": "boolean"},
     "track": {"type": "boolean"},
@@ -201,6 +202,12 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("chatbot.quotes", "number"): {"type": "integer", "accepts": "the quote to change or delete"},
     ("chatbot.quotes", "text"): {"type": "string", "accepts": "its new words"},
     ("chatbot.quotes", "game"): {"type": "string"},
+    ("points.top", "period"): {"type": "string", "values": ["month", "all", "points"], "default": "month"},
+    ("points.top", "count"): {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
+    ("points.bigWins", "count"): {"type": "integer", "minimum": 1, "maximum": 10, "default": 10},
+    ("points.games", "game"): {"type": "string", "values": ["roulette", "slots", "coinflip", "duel", "pot"]},
+    ("points.get", "platform"): {"type": "string", "values": ["twitch", "youtube", "kick", "tiktok"]},
+    ("points.give", "platform"): {"type": "string", "values": ["twitch", "youtube", "kick", "tiktok"]},
     ("chatbot.quotes", "delete"): {"type": "boolean"},
     ("app.broadcast", "data"): {"type": "object"},
     **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
@@ -372,8 +379,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
     "crittercatch.changed": {"group": "plugin", "plugin": "Critter Catch", "about": "Something to read again, at most "
-                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper "
-                             "and .critter).", "fields": ["what"]},
+                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, "
+                             ".critter and .shop).", "fields": ["what"]},
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
     "break.ended": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break ended.",
@@ -618,8 +625,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                             ("glimmers", "integer", "different Glimmers caught"),
                             ("month", "integer", "catches this month"),
                             ("title", "string", "their Keeper title (empty: none yet)"),
-                            ("partner", ["object", "null"], "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt "
-                             "is null when it's full grown; null when they have no partner"),
+                            ("partner", ["object", "null"], "{number, glimmer, level, xp, xpNeeded, growsAt, health, "
+                             "fullHealth, effect}: growsAt is null when it's full grown, health is 0 to 1 of fullHealth, "
+                             "effect is its status effect (empty: none); null when they have no partner"),
+                            ("items", "array", "{id, name, kind, count}: what they carry; every Basket is listed, count "
+                             "0 or more"),
                             ("numbers", "array", "the numbers of the critters caught"),
                             ("glimmerNumbers", "array", "the numbers caught as a Glimmer"),
                             ("levels", "object", "number: the highest level they caught it at")],
@@ -629,7 +639,24 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "crittercatch.guide": [("critters", "array", "{number, name, rarity, types, stage, entry, kind, home, snack, "
                             "strong, weak, growsFrom, growsInto, growsAt}, in number order"),
                            ("pictures", "string", "changes when any crittercatch.picture does")],
+    "crittercatch.shop": [("open", "boolean", "viewers can buy now"),
+                          ("items", "array", "{id, name, kind, does, points}: kind is basket, healing, energy or cure, "
+                           "points is the price of one in Chat Bot Points")],
     "crittercatch.picture": [("webp", "string", "the picture in base64")],
+    "acorns.get": [("paused", "boolean", "viewers' throws are paused"), ("onStream", "boolean", "Acorn Toss is on stream now"),
+                   ("onScreen", "integer", "throws flying or splatted now")],
+    "acorns.pause": [("paused", "boolean", "true")],
+    "acorns.resume": [("paused", "boolean", "false")],
+    "acorns.togglePause": [("paused", "boolean", "paused now")],
+    "points.get": [("user", "string", "their name"), ("platform", "string", "where they chat"),
+                   ("points", "integer", "to spend now"), ("month", "integer", "earned this month"),
+                   ("earned", "integer", "earned all time"), ("rank", "integer", "place on this month's board (0: none)")],
+    "points.top": [("period", "string", "as asked"),
+                   ("top", "array", "{user, platform, score, points}, highest first: score is for the period")],
+    "points.games": [("on", "boolean", "the points games are on"),
+                     ("games", "object", "{roulette, slots, coinflip, duel, pot}: each game's own on")],
+    "points.bigWins": [("wins", "array", "{user, platform, best}: this month's biggest single wins, biggest first"),
+                       ("streak", ["object", "null"], "{user, best}: the longest win streak; null when none")],
     "chatbot.raffle": [("entries", "integer", "how many joined"),
                        ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
     "chatbot.unfollows": [("on", "boolean", "tracking unfollows"), ("login", "string", "the Twitch account"),

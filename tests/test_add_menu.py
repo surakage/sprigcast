@@ -393,20 +393,34 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
 
 
 def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatch):
-    """(Dew, 0.7 build 3 PC) "QAction already deleted" in Tools' draw_tiles each open: the first gone entry stopped
-    the loop, so the rest never got their tiles. A gone one is skipped now, and the list is drawn once."""
+    """(Dew, 0.7 build 3 PC; build 5 again after store plugins updated at start) entries gone before their tiles were
+    drawn left Tools rows bare (user 12-26 "make sure the icons are drawn ... not missing any"). Each open walks the
+    rows Tools really has: every row and every row of its lists gets its 24 px tile, whatever went away."""
     import shiboken6
+
+    from sprigcast.app.menu_look import GROUP
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        tiles = list(w._tools_tiles)
-        gone = tiles[0][0]
-        rest = [a.menuAction() if hasattr(a, "menuAction") else a for a, _ in tiles[1:]]
-        shiboken6.delete(gone)
-        w._tools_menu.aboutToShow.emit()
-        assert all(not a.icon().isNull() for a in rest)
-        assert w._tools_tiles == []
-        w._tools_menu.aboutToShow.emit()  # a second open: nothing left to draw, no error
+        tools = w._tools_menu
+
+        def rows(menu):
+            for action in menu.actions():
+                if action.isSeparator() or action.property(GROUP) or not action.isVisible():
+                    continue
+                yield action
+                if action.menu() is not None:
+                    yield from rows(action.menu())
+
+        before = list(rows(tools))
+        assert len(before) >= 12 and all(a.text() in w._tools_tiles for a in before)  # every row has its tile
+        shiboken6.delete(before[0])  # one entry gone before Tools ever opened
+        tools.aboutToShow.emit()
+        left = list(rows(tools))
+        assert len(left) == len(before) - 1
+        assert all(not a.icon().isNull() and a.property("toolsTile") for a in left), \
+            [a.text() for a in left if a.icon().isNull()]
+        tools.aboutToShow.emit()  # a second open: nothing to draw again, no error
     finally:
         w.close()
 

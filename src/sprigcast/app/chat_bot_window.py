@@ -75,6 +75,21 @@ def _say_places():
 SAY_PLACES = _say_places()
 
 
+def _point_places():
+    """Where points are given: TikTok too where TikFinity works (Windows), off until picked."""
+    from sprigcast.chat import tikfinity
+
+    return (*PLACES, ("tiktok", "TikTok")) if tikfinity.SUPPORTED else PLACES
+
+
+def _tiktok_points_on() -> bool:
+    """Tools › TikFinity is on, so TikTok chat earns points (chat_bot.owners() holds "tiktok" only then)."""
+    try:
+        return "tiktok" in _bot().owners()
+    except Exception:  # noqa: BLE001 (no chat bot yet: greyed)
+        return False
+
+
 def tiktok_waiting() -> bool:
     """Sending is on, but TikFinity hasn't linked yet (it does with the first chat or alert of a LIVE)."""
     from sprigcast.chat import tikfinity_send
@@ -127,7 +142,7 @@ WIDTH = LIST_W + EDIT_W + 16 + FRAME_W
 # screen the list gives up 44 px (its rows' columns sit closer: CommandRow.cols) and the editor 48, so the window
 # stays 972 wide and its body fits inside
 SNUG_W = 426
-SNUG_EDIT_W = 422
+SNUG_EDIT_W = 420  # (es/fr at 1024x768: 422 left the Commands page 1 px wider than the window shows)
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
@@ -627,6 +642,14 @@ def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLa
     return col
 
 
+def _wrap_name(col: QVBoxLayout) -> QVBoxLayout:
+    """A _column whose name goes onto two lines when its row is tight, its box level with the boxes beside it (the
+    command editor is a fixed-width pane: in French "Attente des phrases" and "Aussi" ran past its edge, Poppy 12-27)."""
+    col.itemAt(0).widget().setWordWrap(True)
+    col.insertStretch(0, 1)
+    return col
+
+
 def _form(rows) -> QGridLayout:
     """(user 2026-12-20 "tidy up the settings") short settings as one line each: the name, its box, its unit."""
     grid = QGridLayout()
@@ -638,6 +661,39 @@ def _form(rows) -> QGridLayout:
         if unit:
             grid.addWidget(_unit(unit), r, 2)
     grid.setColumnStretch(3, 1)
+    return grid
+
+
+POINTS_WRAP = 90  # Points' names and units longer than this go onto two lines, so the page is never the Chat
+# window's widest (Windows 1280x800 cut it at 879 px)
+
+
+def _wrap_at(label: QLabel, most: int) -> QLabel:
+    """A label that goes onto two lines rather than run wider than `most` px."""
+    if label.sizeHint().width() > most:
+        label.setWordWrap(True)
+        label.setFixedWidth(most)
+    return label
+
+
+def _snug_form(rows, most: int = 0) -> QGridLayout:
+    """Like _form, but each unit sits right after its own box (boxes of different widths share one column).
+    most: on a narrow screen names and units longer than this go onto two lines."""
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(12)
+    grid.setVerticalSpacing(8)
+    for r, (label, box, unit) in enumerate(rows):
+        name = field_label(label)
+        grid.addWidget(_wrap_at(name, most) if most else name, r, 0)
+        line = QHBoxLayout()
+        line.setSpacing(6)
+        line.addWidget(box)
+        if unit:
+            words = _unit(unit)
+            line.addWidget(_wrap_at(words, most) if most else words)
+        line.addStretch(1)
+        grid.addLayout(line, r, 1)
+    grid.setColumnStretch(1, 1)
     return grid
 
 
@@ -1575,8 +1631,8 @@ class ChatBotWindow(CardDialog):
         self.aliases = _line("e.g. dc, invite")  # (Dew, build 4) an example, not a saved value
         self.aliases.setToolTip(tr("Other names for the same command, split by commas"))
         self.group = _group_box(())
-        pair.addLayout(_column("Command", self.name, fill=True), 1)
-        pair.addLayout(_column("Also", self.aliases, fill=True), 1)
+        pair.addLayout(_wrap_name(_column("Command", self.name, fill=True)), 1)
+        pair.addLayout(_wrap_name(_column("Also", self.aliases, fill=True)), 1)
         box.addLayout(pair)
         # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
         says = QHBoxLayout()
@@ -1585,12 +1641,12 @@ class ChatBotWindow(CardDialog):
         self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
                                 "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
         self.says.textEdited.connect(lambda _text: self._says_changed())
-        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
+        says.addLayout(_wrap_name(_column("Also Answers When Chat Says", self.says, fill=True)), 1)
         self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
         self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
         self.says_wait_col = QWidget()
         self.says_wait_col.setStyleSheet("background: transparent;")
-        wait_col = _column("Phrases Wait", self.says_wait, unit="s")
+        wait_col = _wrap_name(_column("Phrases Wait", self.says_wait, unit="s"))
         wait_col.setContentsMargins(0, 0, 0, 0)
         self.says_wait_col.setLayout(wait_col)
         says.addWidget(self.says_wait_col)
@@ -1617,6 +1673,7 @@ class ChatBotWindow(CardDialog):
         button_line.addWidget(self.write_button)
         button_line.addStretch(1)
         self.answer_as_label = field_label("Answer As")
+        self.answer_as_label.setWordWrap(True)  # (fr "Répondre en tant que") two lines before the pane cuts it
         button_line.addWidget(self.answer_as_label)
         box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
@@ -1671,12 +1728,12 @@ class ChatBotWindow(CardDialog):
         five.setSpacing(12)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Action Waits", self.action_wait, unit="s"))
+        five.addLayout(_wrap_name(_column("Action Waits", self.action_wait, unit="s")))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
-        five.addLayout(_column("Action For", self.action_for, fill=True), 1)
+        five.addLayout(_wrap_name(_column("Action For", self.action_for, fill=True)), 1)
         box.addLayout(five)
         # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
         # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
@@ -1901,65 +1958,99 @@ class ChatBotWindow(CardDialog):
         return page
 
     def _points_page(self) -> QWidget:
+        """(user 2026-12-26 "anyway to improve the point layout") like Levels next door: Points On at the top, then
+        cards that hug what they hold, one line per setting (name, box, unit), and a line that says what viewers get."""
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
-        frame, box = section(tt("Points"), 12)
-        self.points_on = _switch_row(box, "Points On", "Viewers who chat while you're live earn points")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        self.points_on = _switch_row(top_box := QVBoxLayout(), "Points On",
+                                     "Viewers who chat while you're live earn points")
         self.points_on.toggled.connect(self._settings_changed)
-        self.points_name = _line("Leaves", 180)
+        top.addLayout(top_box, 0)
+        top.addStretch(1)
+        col.addLayout(top)
+        row = _WrapCards()  # (Poppy 12-27: three across asked 875 px in Spanish) Places goes under when they don't fit
+        row.setStyleSheet("background: transparent;")
+        col.addWidget(row)
+        col.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
+
+        frame, box = section(tt("Earning"), 12)
+        self.points_name = _line("Leaves", 104)
         self.points_name.setMaxLength(20)
         self.points_name.textChanged.connect(self._settings_changed)
-        box.addLayout(_column("Name", self.points_name))
-        give = QHBoxLayout()
-        give.setSpacing(6)
         self.amount = _number(10, 0, 100000)
         self.amount.valueChanged.connect(self._settings_changed)
         self.give_every = _number(5, 1, 120)
         self.give_every.valueChanged.connect(self._settings_changed)
-        give.addLayout(_column("Give", self.amount))
-        give.addLayout(_column("Every", self.give_every, unit="min"))
-        give.addStretch(1)
-        box.addLayout(give)
         self.active = _number(15, 1, 240)
         self.active.setToolTip(tr("A viewer earns while their last chat line is this recent"))
         self.active.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Counts as Watching", self.active, unit="min since last chat"))
         self.per_message = _number(1, 0, 1000)
         self.per_message.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Per Message", self.per_message, unit="each"))
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+        form = _snug_form((("Name", self.points_name, ""), ("Give", self.amount, "Leaves"),
+                           ("Every", self.give_every, "min"), ("Counts as Watching", self.active, "min since last chat"),
+                           ("Per Message", self.per_message, "Leaves")), POINTS_WRAP)
+        # (Petal) Give's and Per Message's unit: the points name
+        self.points_units = [form.itemAtPosition(r, 1).layout().itemAt(1).widget() for r in (1, 4)]
+        for unit in self.points_units:  # a long points name wraps instead of widening the card
+            unit.setWordWrap(True)
+            unit.setFixedWidth(POINTS_WRAP)
+        box.addLayout(form)
+        self.points_sum = QLabel()
+        self.points_sum.setWordWrap(True)
+        self.points_sum.setStyleSheet(QUIET)
+        box.addWidget(self.points_sum)
+        for edit in (self.points_name,):
+            edit.textChanged.connect(self._say_points)
+        for number in (self.amount, self.give_every, self.active, self.per_message):
+            number.valueChanged.connect(self._say_points)
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
 
         frame, box = section(tt("Chat Words"), 12)
         self.words: dict[str, QLineEdit] = {}
+        rows = []
         for key, words, hint in (("points_word", "Check Points", "points"), ("top_word", "Top List", "top"),
                                  ("give_word", "Give to Someone", "givepoints")):
-            edit = _line(hint, 190)
+            edit = _line(hint, 104)
             edit.setMaxLength(25)
             edit.textChanged.connect(self._settings_changed)
+            word = QWidget()
+            word.setStyleSheet("background: transparent;")
+            line = QHBoxLayout(word)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(4)
             bang = QLabel("!")
             bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
-            box.addLayout(_column(words, bang, edit))
+            line.addWidget(bang)
+            line.addWidget(edit)
+            rows.append((words, word, ""))
             self.words[key] = edit
         self.top_count = _number(5, 1, 10)
         self.top_count.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Top List Shows", self.top_count, unit="viewers"))
+        count = QWidget()
+        count.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(count)
+        line.setContentsMargins(bang.sizeHint().width() + 4, 0, 0, 0)  # its box lines up with the word boxes
+        line.addWidget(self.top_count)
+        rows.append(("Top List Shows", count, "viewers"))
+        box.addLayout(_snug_form(rows, POINTS_WRAP))
         numbers = (self.amount, self.give_every, self.active, self.per_message, self.top_count)
         even = max(max(b.minimumWidth(), b.minimumSizeHint().width(), b.sizeHint().width()) for b in numbers)
         for number in numbers:  # (Petal, One Chat) the page's number boxes one width
             number.setFixedWidth(even)
         tip = QLabel(tr("Give to Someone is for moderators."))
+        tip.setWordWrap(True)
         tip.setStyleSheet(QUIET)
         box.addWidget(tip)
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
 
         frame, box = section(tt("Places"), 12)
         self.point_places: dict[str, Switch] = {}
-        for place, words in PLACES:
+        for place, words in _point_places():
             line = QHBoxLayout()
             line.setSpacing(10)
             mark = QLabel()
@@ -1976,9 +2067,32 @@ class ChatBotWindow(CardDialog):
             line.addWidget(switch)
             box.addLayout(line)
             self.point_places[place] = switch
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+            if place == "tiktok" and not _tiktok_points_on():
+                # (user 12-26, Violet's thread: Baskets for TikTok points) through TikFinity only: kept as picked,
+                # greyed while Tools › TikFinity is off; points wait meanwhile
+                switch.setEnabled(False)
+                name.setStyleSheet(NAME_CSS + f" color: {theme.MUTED};")
+                note = QLabel(tr("Turn on Tools › TikFinity to give points in TikTok chat."))
+                note.setWordWrap(True)
+                note.setStyleSheet(QUIET)
+                box.addWidget(note)
+                self.tiktok_points_note = note
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
+        self._say_points()
         return page
+
+    def _say_points(self, *_args) -> None:
+        """The Earning card's last line: what a viewer gets, in the streamer's own points name."""
+        name = self.points_name.text().strip() or tr("Leaves")
+        for unit in self.points_units:
+            unit.setText(name)
+        words = tr("While you're live, viewers who chatted in the last {active} min get {amount} {name} every "
+                   "{every} min.").format(active=self.active.value(), amount=self.amount.value(), name=name,
+                                          every=self.give_every.value())
+        if self.per_message.value():
+            words += " " + tr("Each message adds {each}.").format(each=self.per_message.value())
+        # numbers stay with their words, so no line ends "the last 15" or starts with a lone "1."
+        self.points_sum.setText(re.sub(r" (?=\d)|(?<=\d) ", "\u00a0", words))
 
     # Levels (0.7, user 2026-12-20) ---------------------------------------------------------------------
 
@@ -2036,15 +2150,9 @@ class ChatBotWindow(CardDialog):
     def _levels_shared(self) -> QWidget:
         from sprigcast import chat_levels
 
-        page = QWidget()
+        page = _WrapCards()  # (Poppy 12-27: three across asked 882 px in French, 875 in Spanish) Titles goes under
         page.setStyleSheet("background: transparent;")
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        outer.addLayout(row)
-        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
+        row = page
         frame, box = section(tt("XP Rates"), 12)
         self.level_rates: dict[str, object] = {}
         rates = []
@@ -3652,3 +3760,62 @@ def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:
     card = ChatBotWindow(window, page=page)
     modal(card)
     return card
+
+
+class _WrapCards(QWidget):
+    """Cards side by side, each with its stretch (addWidget(card, stretch) as an QHBoxLayout takes them), the last
+    one going under the others when the row hasn't room for all of them (Chat Bot › Levels › Shared: XP Rates,
+    Level Curve and Titles). Its smallest width is the narrower layout's, so a window holding it (a QStackedWidget
+    asks for its widest page even while it's hidden) never has to be as wide as three cards in a row."""
+
+    GAP = 16
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self._cards: list[tuple[QWidget, int, object]] = []
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(self.GAP)
+        self._grid.setVerticalSpacing(self.GAP)
+        self._grid.setSizeConstraint(QGridLayout.SizeConstraint.SetNoConstraint)  # its own minimumSizeHint rules
+        self._under: bool | None = None
+
+    def addWidget(self, card: QWidget, stretch: int = 0, alignment=None) -> None:  # noqa: N802 (as a box layout)
+        self._cards.append((card, stretch, alignment))
+        self._place(False, force=True)
+
+    def _need(self) -> int:
+        return sum(card.minimumSizeHint().width() for card, _s, _a in self._cards) + self.GAP * (len(self._cards) - 1)
+
+    def _place(self, under: bool, force: bool = False) -> None:
+        if under == self._under and not force:
+            return
+        self._under = under
+        while self._grid.count():
+            self._grid.takeAt(0)
+        last = len(self._cards) - 1
+        across = last if under and last > 0 else last + 1
+        for column in range(4):
+            self._grid.setColumnStretch(column, 0)
+        for n, (card, stretch, _align) in enumerate(self._cards):
+            if under and n == last and last > 0:
+                self._grid.addWidget(card, 1, 0, 1, across, Qt.AlignmentFlag.AlignTop)
+            else:
+                self._grid.addWidget(card, 0, n, Qt.AlignmentFlag.AlignTop)
+                self._grid.setColumnStretch(n, stretch or 1)
+        self._grid.setRowStretch(2, 1)  # cards sit at the top
+
+    def minimumSizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        hint = super().minimumSizeHint()
+        if len(self._cards) < 2:
+            return hint
+        firsts = sum(c.minimumSizeHint().width() for c, _s, _a in self._cards[:-1]) + self.GAP * (len(self._cards) - 2)
+        return QSize(max(firsts, self._cards[-1][0].minimumSizeHint().width()), hint.height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._place(self.width() < self._need())

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import card as cards
 from sprigcast.app import theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core import convert
 from sprigcast.core.lang import machine_words, tr, tt
 
@@ -177,7 +178,6 @@ class _Row(QPushButton):
 
 def _fact(icon: str, colour: str, name: str, line: str, ticked: bool = True) -> QFrame:
     """A raised row on What Comes Over / Brought In: a tile (or a tick), the count and what it becomes."""
-    from sprigcast.app import icons
 
     box = QFrame()
     box.setObjectName("importFact")
@@ -189,7 +189,7 @@ def _fact(icon: str, colour: str, name: str, line: str, ticked: bool = True) -> 
     row.setSpacing(14)
     mark = QLabel()
     if icon:
-        mark.setPixmap(icons.tile_icon(icon, colour, size=32).pixmap(QSize(32, 32)))
+        line_mark(mark, icon, 26)  # (user 12-26) plain line icons
     else:
         mark.setText("✓")
         mark.setStyleSheet(TICK)

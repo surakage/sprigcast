@@ -1238,6 +1238,11 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 # V1 build 2, 2026-12-04: "scroll bar should be like the original not this misplaced one").
 CLEAR_SCROLL = ("QScrollArea { background: transparent; } QScrollArea > #qt_scrollarea_viewport,"
                 " QScrollArea > #qt_scrollarea_viewport > QWidget { background: transparent; }" + SCROLL_BARS)
+# (user 12-26 "a small scrolling effect that clips the top or bottom") Build's Sound faders: a sideways bar 1 px
+# shorter (bottom margin 3, not 4), so the room left under the strips is exactly what they need. Kept here, with the
+# one shared rule (test_scroll_gap: no widget brings its own scroll bar rule).
+SNUG_SIDEWAYS_BAR = (f" QScrollBar:horizontal {{ height: {6 + SCROLL_GAP + 3}px;"
+                     f" margin: {SCROLL_GAP}px 8px 3px 8px; }}")
 
 
 # (Petal, High contrast) an empty meter or slider track wears a 1 px edge that reads, as the switch track does

@@ -726,3 +726,103 @@ def test_two_youtube_streams_sharing_a_chat_get_a_line_once(monkeypatch):
     monkeypatch.setattr(moderation, "_youtube", lambda call, account="youtube": 1 / 0)  # signed out: nothing is lost
     monkeypatch.setattr(moderation, "_yt_chats", {})
     assert chat_bot._targets("youtube") == [("youtube", "wide"), ("youtube", "tall"), ("youtube", "third")]
+
+
+def test_where_the_points_went_is_kept_and_logged_without_who(sent, monkeypatch, caplog, tmp_path):
+    """(Maple 2026-12-26) A viewer's Leaves dropped 100 and only 50 could be traced: the file held totals only and the
+    log no spends. Each spend is now a log line (amount, what for, place, never who) and one of the viewer's last 10."""
+    import logging
+
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: tmp_path / "chat-bot-points.json")
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["commands"] = [{"name": "hydrate", "reply": "Drink!", "cost": 25, "cooldown_s": 0, "viewer_cooldown_s": 0}]
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 200, "Fernando")
+    assert chat_bot.spends("twitch:f") == []  # earning isn't spending
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot.heard(msg("!hydrate", user="Fernando", user_id="f"), taken={})
+        assert chat_bot.spend("twitch:f", 50, why="Acorn Toss")
+        assert not chat_bot.spend("twitch:f", 5000, why="too much")  # refused: nothing taken, nothing noted
+        chat_bot.add_points("twitch:f", -30, earned=False)  # a lost bet
+        chat_bot.refund("twitch:f", 50)
+    rows = chat_bot.spends("twitch:f")
+    assert [(r["amount"], r["why"]) for r in rows][2:] == [(50, "Acorn Toss"), (25, "!hydrate")]
+    assert [r["amount"] for r in rows[:2]] == [-50, 30] and all(r["at"] > 0 for r in rows)
+    assert chat_bot.points_of("twitch:f") == 200 - 25 - 50 - 30 + 50
+    said = [r.getMessage() for r in caplog.records if "points spent" in r.getMessage() or "given back" in r.getMessage()]
+    assert "chat bot: 50 points spent (Acorn Toss, twitch)" in said and "chat bot: 25 points spent (!hydrate, twitch)" in said
+    assert len(said) == 4 and not any("fernando" in line.lower() or ":f" in line for line in said)
+    for _ in range(30):
+        chat_bot.spend("twitch:f", 1, why="many")
+    assert len(chat_bot.spends("twitch:f")) == chat_bot.SPENT_KEPT
+    chat_bot.save_points()  # and they come back from the file
+    chat_bot._LEDGER.clear()
+    chat_bot._STORE.clear()
+    assert len(chat_bot.spends("twitch:f")) == chat_bot.SPENT_KEPT and chat_bot.spends("twitch:f")[0]["why"] == "many"
+
+
+def test_points_count_on_tiktok_while_tikfinity_is_on(sent, monkeypatch, tmp_path):
+    """(user 2026-12-26 "points for tiktok") TikTok has no sign-in, so its points are kept for the TikTok that
+    TikFinity reads: earned and spent while Tools → TikFinity is on and TikTok is picked, waiting while it's off."""
+    import json
+
+    path = tmp_path / "chat-bot-points.json"
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    on = {"tikfinity": False}
+    monkeypatch.setattr(chat_bot, "_tikfinity_on", lambda: on["tikfinity"])
+
+    def again():  # who's signed in is read again
+        chat_bot._OWNERS.update(at=-1e9, now=None)
+
+    data = chat_bot.defaults()
+    assert "tiktok" not in data["points"]["places"]  # a pick, off until turned on
+    data["points"].update(enabled=True, per_message=5, places=["twitch", "tiktok", "nowhere"])
+    assert chat_bot.save(data, taken={})["points"]["places"] == ["twitch", "tiktok"]
+    fan = msg("hi", user="Juniper", user_id="7001", platform="tiktok")
+    again()
+    chat_bot._chatted(fan, 0.0)
+    assert chat_bot.points_of("tiktok:7001") == 0  # TikFinity is off: nothing to count them under
+    on["tikfinity"] = True
+    again()
+    chat_bot._chatted(fan, 1.0)
+    chat_bot._chatted(fan, 2.0)
+    assert chat_bot.points_of("tiktok:7001") == 10 and chat_bot.owners()["tiktok"] == chat_bot.TIKTOK_OWNER
+    assert chat_bot.spend("tiktok:7001", 4, why="2 Honey Basket") and chat_bot.points_of("tiktok:7001") == 6
+    chat_bot.save_points()
+    assert json.loads(path.read_text())["accounts"]["tiktok:tikfinity"]["tiktok:7001"]["points"] == 6
+    on["tikfinity"] = False  # turned off: they wait, never deleted
+    again()
+    assert chat_bot.points_of("tiktok:7001") == 0 and not chat_bot.spend("tiktok:7001", 1)
+    chat_bot.save_points()
+    assert json.loads(path.read_text())["accounts"]["tiktok:tikfinity"]["tiktok:7001"]["points"] == 6
+    on["tikfinity"] = True
+    again()
+    assert chat_bot.points_of("tiktok:7001") == 6
+
+
+def test_a_send_is_one_log_line_naming_its_places(monkeypatch, caplog):
+    """(Maple 2026-12-26) With two YouTube broadcasts every send was logged twice, 183 lines in one review."""
+    import logging
+
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(chat_bot, "_targets", lambda place: {"twitch": [("twitch", "me")], "kick": [("kick", "me")],
+                                                             "youtube": [("youtube", "wide"), ("youtube", "tall")]}[place])
+    monkeypatch.setattr(chat_bot, "_bot_say", lambda platform, channel, part, as_bot: True)
+    monkeypatch.setattr(chat_bot, "_youtube_may_send", lambda what, parts: "")
+
+    def kick_says_no(platform, channel, part, as_bot):
+        if platform == "kick":
+            raise moderation.ModerationError("Kick said no.")
+        return True
+
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("A wild one wandered in!", ("twitch", "youtube"), True, "", "critter_catch")
+        monkeypatch.setattr(chat_bot, "_bot_say", kick_says_no)
+        chat_bot._send_now("Hello", ("kick", "twitch"), True, "timer:t1")
+    lines = [r.getMessage() for r in caplog.records if "line sent" in r.getMessage()]
+    assert lines == ["chat bot: line sent on twitch, youtube x2 (critter_catch)", "chat bot: line sent on twitch (timer:t1)"]
+    assert "wandered" not in caplog.text and "Hello" not in caplog.text  # never the words

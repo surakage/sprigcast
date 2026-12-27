@@ -88,7 +88,9 @@ def test_apps_and_hotkeys_change_a_goal(gt):
     assert gt._add(api, {"goal": 1, "amount": 4})["goals"][0]["count"] == 4
     assert gt._set(api, {"goal": 1, "count": "7", "target": 8})["goals"][0] == {
         "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False,
-        "real": False, "parts": {}, "unread": []}
+        "real": False, "parts": {}, "unread": [], "raiseBy": 0}
+    assert gt._set(api, {"goal": 1, "raiseBy": 5})["goals"][0]["raiseBy"] == 5  # Raise Target By (deck update)
+    assert source.settings["goal_1_raise"] == 5
     gt._run_hotkey(api, "goal:1:add")
     assert source.settings["goal_1_count"] == 8
     gt._add(api, {"goal": 1, "amount": -20})
@@ -329,3 +331,19 @@ def test_goal_from_lists_only_places_that_can_give_the_number(gt):
     cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
                and "goal_1_real" in c.defaults)
     assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)
+
+
+def test_a_goal_raises_itself_once_it_is_met():
+    """(user 2026-12-26: "yes" to a setting that raises a goal once it's met) Raise Target By 5: 10 / 10 shows met,
+    the next one makes it 11 / 15; a jump past several steps raises as often as it takes; 0 keeps the target."""
+    from sprigcast.store import goal_tracker as gt
+
+    base = {"goal_1": "follows", "goal_1_target": 10, "goal_1_raise": 5, "goal_2": "", "goal_3": ""}
+    shown = lambda count: (lambda g: (g["count"], g["target"], g["done"]))(gt.goals({**base, "goal_1_count": count})[0])
+    assert shown(9) == (9, 10, False)
+    assert shown(10) == (10, 10, True)
+    assert shown(11) == (11, 15, False)
+    assert shown(15) == (15, 15, True)
+    assert shown(27) == (27, 30, False)
+    assert gt.goals({**base, "goal_1_raise": 0, "goal_1_count": 27})[0]["target"] == 10
+    assert gt.goals({**base, "goal_1_count": 3})[0]["target"] == 10  # set back: the target is back too

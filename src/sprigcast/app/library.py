@@ -22,9 +22,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QImage,
     QPainter,
-    QPainterPath,
     QPen,
 )
 from PySide6.QtWidgets import (
@@ -39,10 +37,10 @@ from PySide6.QtWidgets import (
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
-    QWidget,
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import line_icon
 from sprigcast.core.lang import tr, tt
 
 ROLE_ID = Qt.ItemDataRole.UserRole  # a bloom's or sprig's scene id
@@ -53,7 +51,6 @@ ROLE_UNUSED = Qt.ItemDataRole.UserRole + 38  # a sprig no bloom uses yet: drawn 
 ROLE_TAG = Qt.ItemDataRole.UserRole + 32  # on the right: "on Live" (an icon), "⇄"
 ROLE_COLOUR = Qt.ItemDataRole.UserRole + 33  # folder dot, or a bloom's swatch before it has a picture
 ROLE_ON_AIR = Qt.ItemDataRole.UserRole + 34  # a bloom on air gets a pink dot
-ROLE_THUMB = Qt.ItemDataRole.UserRole + 35  # a bloom's last on-air picture (QImage)
 ROLE_SOURCE_KIND = Qt.ItemDataRole.UserRole + 37  # sound rows: the source's kind; sprigs: what they show
 ROLE_NOTE = Qt.ItemDataRole.UserRole + 36  # headings: the quiet words after the title
 PART_ROOT = "~sprigs"
@@ -63,9 +60,7 @@ SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the libra
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
 HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 28, 30  # (Petal's lighter column, user 12-25: 30 px rows, 20 px tiles)
 CARD_PAD = 0  # (V1: the list sits in a card that pads it already)
-SWATCH = (28, 16)
 TILE = 20  # a sprig's kind tile
-SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits
 PLUS = 26  # the round + on a heading
 INDENT = 14
 
@@ -85,13 +80,6 @@ def plus_rect(rect) -> QRectF:
     return QRectF(r.right() - PLUS - 6, r.center().y() - PLUS / 2, PLUS, PLUS)
 
 
-def swatch_fits(row_width: float) -> bool:
-    """Whether bloom rows have room for their small picture. In the narrow library of a small window (a 1024x768
-    screen) they don't: the picture left names cut to "Starting ..." and "Gam..." (Dew row 64), so there the
-    names get its room."""
-    return row_width >= SWATCH_FROM
-
-
 def _row_rect(option) -> QRectF:
     """A row from its card's left padding to its right (the tree indents nothing itself)."""
     width = option.widget.viewport().width() if option.widget else option.rect.right()
@@ -108,7 +96,7 @@ def name_left(tree, item) -> int:
     if row == "folder":
         return int(x + 16 + 14)
     if row == "bloom":
-        return int(x + (SWATCH[0] + 8 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
+        return int(x)  # (user 12-26) no bloom picture
     return int(x + TILE + 8)
 
 
@@ -150,7 +138,7 @@ def _name_x(index, width: float) -> float:
     if row == "folder":
         return x + 16 + 14
     if row == "bloom":
-        return x + (SWATCH[0] + 8 if swatch_fits(width) else 0)
+        return x
     return x + TILE + 8
 
 
@@ -231,10 +219,7 @@ class LibraryDelegate(QStyledItemDelegate):
             font.setWeight(QFont.Weight.DemiBold)
             text_colour = QColor(theme.LABEL if not selected else theme.TEXT_BRIGHT)
         elif row == "bloom":
-            if swatch_fits(full.width()):
-                self._paint_swatch(p, QRectF(x, mid - SWATCH[1] / 2, *SWATCH), index.data(ROLE_COLOUR),
-                                   index.data(ROLE_THUMB))
-                x += SWATCH[0] + 8
+            # (user 12-26 "remove the preview, this draws resources that is not needed or used") no picture
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         elif row == "sound":
@@ -246,10 +231,14 @@ class LibraryDelegate(QStyledItemDelegate):
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         else:  # sprig: an icon for what it shows (camera, chat, game...), in sprig green
-            from sprigcast.app.build_stage import paint_kind_icon
+            # (user 12-26 "these icons too for sprigs") a plain line icon of what it shows, in the row's ink
+            from sprigcast.app.build_stage import kind_tile
 
-            paint_kind_icon(p, QRectF(x, mid - TILE / 2, TILE, TILE), index.data(ROLE_SOURCE_KIND) or "scene",
-                            index.data(ROLE_COLOUR), selected=selected, sprig=True)
+            tile = kind_tile(index.data(ROLE_SOURCE_KIND) or "scene")
+            drawn = tile[0] if tile is not None and tile[0] is not None else "layers"
+            inner = TILE - 2
+            line_icon(drawn, inner, theme.TEXT_BRIGHT if selected else theme.LABEL).paint(
+                p, round(x + 1), round(mid - inner / 2), inner, inner)
             x += TILE + 8
             if selected:
                 font.setWeight(QFont.Weight.Bold)
@@ -323,25 +312,6 @@ class LibraryDelegate(QStyledItemDelegate):
         c = plus.center()
         p.drawLine(int(c.x() - 5), int(c.y()), int(c.x() + 5), int(c.y()))
         p.drawLine(int(c.x()), int(c.y() - 5), int(c.x()), int(c.y() + 5))
-
-    @staticmethod
-    def _paint_swatch(p: QPainter, r: QRectF, colour: str | None, image: QImage | None) -> None:
-        path = QPainterPath()
-        path.addRoundedRect(r, 6, 6)
-        p.save()
-        p.setClipPath(path)
-        base = QColor(theme.STAGE_EMPTY)
-        if colour:  # a quiet wash of the folder's colour, so twenty swatches don't shout
-            tint = QColor(colour)
-            base = QColor(int(base.red() * 0.7 + tint.red() * 0.3), int(base.green() * 0.7 + tint.green() * 0.3),
-                          int(base.blue() * 0.7 + tint.blue() * 0.3))
-        p.fillRect(r, base)
-        if isinstance(image, QImage) and not image.isNull():
-            size = QSize(image.width(), image.height()).scaled(r.size().toSize(),
-                                                                Qt.AspectRatioMode.KeepAspectRatioByExpanding)
-            p.drawImage(QRectF(r.center().x() - size.width() / 2, r.center().y() - size.height() / 2,
-                               size.width(), size.height()), image)
-        p.restore()
 
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
         """The round + on a heading adds a bloom or a sprig."""
@@ -461,16 +431,6 @@ class LibraryTree(QTreeWidget):
         if data is not None and len(sprigs) == 1:
             data.setData(SPRIG_MIME, str(sprigs[0].data(0, ROLE_ID)).encode())
         return data
-
-    def set_thumb(self, scene_id: str, image: QImage) -> None:
-        """A fresh picture for one bloom's swatch, without rebuilding the list."""
-        stack = [self.invisibleRootItem()]
-        while stack:
-            item = stack.pop()
-            if item.data(0, ROLE_ROW) == "bloom" and item.data(0, ROLE_ID) == scene_id:
-                item.setData(0, ROLE_THUMB, image)
-                return
-            stack.extend(item.child(i) for i in range(item.childCount()))
 
     def dropEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().dropEvent(event)

@@ -10,7 +10,7 @@ import logging
 import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -220,11 +221,11 @@ class RailWindow(QDialog):
 
     def _add_rail_row(self, entry: tuple, at: int | None = None) -> None:
         """A page's line in the rail and its empty holder. Its icon: a pack name, or (name, tile colour)."""
-        sw = self._sw
         key, name, icon = entry
         icon, kind = icon if isinstance(icon, tuple) else (icon, None)
-        tile = icons.tile_icon(icon, kind, size=sw.NAV_ICON)
-        tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
+        from sprigcast.app.menu_look import LIST_ICON, line_icon
+
+        tile = line_icon(icon, LIST_ICON)  # (user 12-26) plain line icons; the picked row's in its own ink
         row = QListWidgetItem(tile, tt(name))
         if at is None:
             self.rail.addItem(row)
@@ -281,6 +282,7 @@ class RailWindow(QDialog):
         self.ensure(key)
         self.stack.setCurrentWidget(self._holders[key])
         self.page_shown(key)
+        QTimer.singleShot(0, self, self._fit_page)
 
     def page_shown(self, key: str) -> None:
         """For a window that has something to start or stop with a page."""
@@ -300,6 +302,9 @@ class RailWindow(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27: the Plugins window shrank till it clipped) smallest + largest size
         if self._first:
             first, self._first = self._first, ""
             QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._fill_first(first))
@@ -339,7 +344,43 @@ class RailWindow(QDialog):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._set_compact(event.size().width() < self.COMPACT_BELOW)
+        if event.size().width() < self.COMPACT_BELOW:
+            self._set_compact(True)
+        QTimer.singleShot(0, self, self._fit_page)  # the full rail, or icons when the open page needs the room
+
+    def _page_short(self) -> int:
+        """How many px the open page's rows are wider than its pane: rows that don't scroll sideways are cut at
+        the right edge by that much."""
+        holder = self.stack.currentWidget()
+        if holder is None:
+            return 0
+        short = 0
+        for scroll in holder.findChildren(QScrollArea):
+            inner = scroll.widget()
+            if inner is None or not scroll.isVisible() or scroll.horizontalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
+                continue
+            short = max(short, inner.minimumSizeHint().width() - scroll.viewport().width())
+        return short
+
+    def _fit_page(self) -> None:
+        """(Lichen, 0.7 build 5: Chat > Your AI at 1085 px wide was cut on its right, "This computer has 8 GB", the
+        AI Replies switch, Longest Reply) the window was wide enough for the full rail but not for the rail and
+        that page: the rail goes to icons whenever the open page's rows don't fit beside the full one, and comes
+        back once the window is as wide as that page needed."""
+        if self.width() < self.COMPACT_BELOW or not self.isVisible():
+            return
+        if self.layout() is not None:
+            self.layout().activate()  # measured on the panes as they'll be at this width, not as they were
+        key = self.current_page()
+        needs = self.__dict__.setdefault("_page_needs", {})
+        if not self._compact:
+            short = self._page_short()
+            if short > 0:
+                needs[key] = self.width() + short  # the window width at which this page fits beside the full rail
+                self._set_compact(True)
+        elif self.width() >= needs.get(key, 0):
+            self._set_compact(False)
+            QTimer.singleShot(0, self, self._fit_page)  # (a page never measured beside the full rail: measured now)
 
     def _widest_row(self) -> int:
         """(Lichen b4) the rail is as wide as its longest page name needs, so "Levels & Leaderboards" is never cut

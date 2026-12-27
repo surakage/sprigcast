@@ -22,8 +22,12 @@ def cf(tmp_path, monkeypatch):
     plugin = next(p for p in plugin_store.catalog() if p.id == "critter_faces")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_faces"]
+    monkeypatch.setattr(module, "_file", lambda: tmp_path / "critter-faces.json")  # (never the real settings folder)
+    module._SAVED.clear()
+    module.WEARERS.clear()
+    del module._CAMERAS[:]
     module._SETTINGS.clear()
-    module._SETTINGS.update(module.CritterFacesSource.defaults)
+    module._SETTINGS.update(module.CritterFaces.defaults)
     module.PICK.clear()
     said = []
     monkeypatch.setattr(module.community, "say", said.append)
@@ -33,6 +37,13 @@ def cf(tmp_path, monkeypatch):
     faces.forget()
     yield module
     faces.forget()
+
+
+def worn(cf, now=10.0, found=(), camera="cam-1", size=(1920, 1080), **settings):
+    """The filter drawn on a camera once, as the engine asks for it (core/worn.py): -> (its Wearer, what it drew)."""
+    cf._SETTINGS.update(settings)
+    wearer = cf.WEARERS.setdefault(camera, cf.Wearer(camera))
+    return wearer, wearer.draw([dict(f, time=now) for f in found], *size, now)
 
 
 def face(x=0.5, y=0.42, gap=0.08, roll=0.0, **more):
@@ -115,19 +126,19 @@ def test_props_follow_the_eyes_and_tilt(cf):
 LEAF = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
 
 
-def meshed(turn=0.0, **more):
-    """A face with a rough mesh, turned `turn` degrees to the right of the picture."""
+def meshed(turn=0.0, x=0.5, **more):
+    """A face with a rough mesh, turned `turn` degrees to the right of the picture, its middle at `x`."""
     from sprigcast.store.critter_faces import CHIN, LEFT_EYE, LEFT_SIDE, LIPS, RIGHT_EYE, RIGHT_SIDE, TOP
 
     a, r = math.radians(turn), 0.05
-    mesh = [(0.5, 0.45, 0.0)] * 468
-    mesh[TOP], mesh[CHIN] = (0.5, 0.3, 0.0), (0.5, 0.6, 0.0)
-    mesh[LEFT_SIDE] = (0.5 - r * math.cos(a), 0.45, -r * math.sin(a))
-    mesh[RIGHT_SIDE] = (0.5 + r * math.cos(a), 0.45, r * math.sin(a))
-    for ring, x, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
+    mesh = [(x, 0.45, 0.0)] * 468
+    mesh[TOP], mesh[CHIN] = (x, 0.3, 0.0), (x, 0.6, 0.0)
+    mesh[LEFT_SIDE] = (x - r * math.cos(a), 0.45, -r * math.sin(a))
+    mesh[RIGHT_SIDE] = (x + r * math.cos(a), 0.45, r * math.sin(a))
+    for ring, dx, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
         for i in ring:
-            mesh[i] = (0.5 + x * math.cos(a), y, 0.0)
-    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
+            mesh[i] = (x + dx * math.cos(a), y, 0.0)
+    return face(x=x, mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
 
 
 def drawn_with(cf, monkeypatch, name, one, able=True, background="room"):
@@ -249,15 +260,30 @@ def test_every_filter_has_a_preview(cf):
         assert not image.isNull()
 
 
-def test_the_leaf_waits_for_a_face(cf):
-    from sprigcast.core.source import create_source
+def test_whats_worn_on_the_face_wraps_round_it(cf, monkeypatch):
+    """user 2026-12-27: "a lot of the filters sit weird on my face and does not wrap or form to the face": glasses and
+    the leaf mask are laid out on the face map and stretched over the face's mesh, not put on flat at the eyes. An
+    engine that can't paint faces, and a face with no mesh, still get the flat picture."""
+    info = cf.ARTWORK.info()
+    assert set(cf.ON_FACE) <= set(info["paint"]) and set(cf.ON_FACE) <= set(info["props"])
+    d, look = drawn_with(cf, monkeypatch, "shades", meshed(20))
+    (paint,) = d.faces
+    assert paint.kind == 1 and paint.key == "cf:paint-shades.webp" and np.allclose(paint.points, look.mesh)
+    assert not any("prop-shades" in getattr(p, "key", "") for p in d.places)
+    d, _ = drawn_with(cf, monkeypatch, "shades", meshed(20), able=False)
+    assert not d.faces and any("prop-shades" in p.key for p in d.places)
+    d, _ = drawn_with(cf, monkeypatch, "shades", face())  # (no mesh)
+    assert not d.faces and any("prop-shades" in p.key for p in d.places)
 
-    src = create_source(cf.KIND, "cf1", {"filter": "glasses"})
-    src.video_frame()
-    assert "looking for your face" in src.status
-    faces.publish([face()])
-    out = src.video_frame()
-    assert out is not None and src.status == "showing Round Specs"
+
+def test_the_filter_waits_for_a_face_and_costs_nothing_when_off(cf):
+    wearer, out = worn(cf, filter="glasses")
+    assert isinstance(out, drawn.Drawn) and not out.places and "looking for your face" in wearer.status
+    worn(cf, 10.1, [face()])
+    wearer, out = worn(cf, 10.4, [face()])  # (it fades in)
+    assert out.places and wearer.status == "showing Round Specs"
+    wearer, out = worn(cf, 10.5, [face()], filter="", beauty="")
+    assert out is None and wearer.status == "no filter on" and not wearer.looks  # the camera isn't searched for faces
 
 
 def test_a_beauty_look_goes_under_the_filter_and_never_on_the_fruit(cf, monkeypatch):
@@ -291,11 +317,9 @@ def test_a_beauty_look_goes_under_the_filter_and_never_on_the_fruit(cf, monkeypa
 
 def test_an_engine_without_beauty_says_so(cf, monkeypatch):
     monkeypatch.setattr(drawn, "BEAUTY", False, raising=False)
-    faces.publish([meshed()])
-    leaf = cf.CritterFacesSource("f", {"filter": "glasses", "beauty": "fresh"})
-    assert leaf.video_frame() is not None
-    assert "Round Specs and Fresh" in leaf.status and "newer SprigCast engine" in leaf.status
-    assert faces.DETAIL  # beauty follows the face mesh
+    wearer, out = worn(cf, found=[meshed()], filter="glasses", beauty="fresh")
+    assert out is not None
+    assert "Round Specs and Fresh" in wearer.status and "newer SprigCast engine" in wearer.status
 
 
 def test_every_filter_has_its_pictures(cf):
@@ -349,16 +373,13 @@ def test_reactions_wait_for_the_face_to_do_something(cf, monkeypatch):
 
 def test_a_guest_wears_a_filter_of_their_own(cf, monkeypatch):
     """The biggest face is the streamer's; a second one wears the guest's filter, if one is picked."""
-    from sprigcast.core.source import create_source
-
-    worn = []
-    monkeypatch.setattr(cf, "draw_filter", lambda d, name, look, *a, **k: worn.append((name, round(look.v["tall"]))))
+    seen = []
+    monkeypatch.setattr(cf, "draw_filter", lambda d, name, look, *a, **k: seen.append((name, round(look.v["tall"]))))
     for guest, wants in (("witch", ["crown", "witch"]), ("", ["crown", "crown"]), ("apple", ["crown", "crown"])):
-        worn.clear()
-        src = create_source(cf.KIND, f"cf-{guest}", {"filter": "crown", "guest": guest})
-        faces.publish([face(x=0.2, gap=0.04, id=2, top=(0.2, 0.34), chin=(0.2, 0.56), mouth=(0.2, 0.5)), face()])
-        src.video_frame()
-        assert [name for name, _gap in sorted(worn, key=lambda w: -w[1])] == wants
+        seen.clear()
+        both = [face(x=0.2, gap=0.04, id=2, top=(0.2, 0.34), chin=(0.2, 0.56), mouth=(0.2, 0.5)), face()]
+        worn(cf, found=both, camera=f"cam-{guest}", filter="crown", guest=guest)
+        assert [name for name, _gap in sorted(seen, key=lambda w: -w[1])] == wants
 
 
 def test_face_shapes_move_the_face_and_take_the_touch_up_with_them(cf, monkeypatch):
@@ -427,47 +448,84 @@ def test_each_canvas_keeps_its_own_faces():
     faces.forget()
 
 
-def test_a_vertical_twin_sits_on_the_vertical_canvass_face(cf, monkeypatch):
-    import time
-
-    now = time.monotonic()
-    leader = cf.CritterFacesSource("faces-1", {"filter": "shades"})
-    twin = cf.CritterFacesSource("faces-2", {"follows": "faces-1"})
-    assert cf.CritterFacesSource.tall_twin == (1080, 1920) and twin.size == (1080, 1920) and leader.size == (1920, 1080)
-    cf._SETTINGS.update(filter="shades")
-    faces.publish([face(x=0.5, y=0.4)], now=now, canvas="main")
-    faces.publish([face(x=0.3, y=0.2)], now=now, canvas="tall", tall=True)
-    wide, tall = leader.video_frame(), twin.video_frame()
-    wide = wide if isinstance(wide, drawn.Drawn) else None
-    for d, (w, h), (x, y) in ((leader, (1920, 1080), (0.5, 0.4)), (twin, (1080, 1920), (0.3, 0.2))):
-        look = next(iter(d._looks.values()))
-        assert look.v["mid"][0] == pytest.approx(x * w, abs=w * 0.03)
-        assert look.v["mid"][1] == pytest.approx(y * h, abs=h * 0.06)
-    assert twin.status == leader.status == "showing Sunset Shades"
-    lone = cf.CritterFacesSource("faces-9", {"follows": "gone", "filter": "shades"})  # its leader is on no bloom
-    lone.video_frame()
-    assert lone._looks and lone.size == (1080, 1920)
-    assert cf.CritterFacesSource.sample({"follows": "faces-1"}).size().width() == 1080
+def test_the_filter_is_drawn_in_the_cameras_own_picture(cf):
+    """(user 2026-12-27: "it should be a filter that is placed on the webcam ... instead of the entire screen cause the
+    filter overlaps and covers the overlay") The drawing is the camera's size, whatever the canvas, with the face where
+    it is in the camera's picture: the engine puts it on the camera, in its frame, on every canvas."""
+    for size, (x, y) in (((1280, 720), (0.5, 0.4)), ((640, 480), (0.3, 0.2))):
+        wearer, out = worn(cf, found=[face(x=x, y=y)], camera=f"cam-{size[0]}", size=size, filter="shades")
+        assert (out.width, out.height) == size and wearer.status == "showing Sunset Shades"
+        look = next(iter(wearer.looks.values()))
+        assert look.v["mid"][0] == pytest.approx(x * size[0], abs=size[0] * 0.03)
+        assert look.v["mid"][1] == pytest.approx(y * size[1], abs=size[1] * 0.06)
+    assert not hasattr(cf.CritterFaces, "tall_twin") and cf.PLUGIN["adds"] == "Tool" and cf.TOOL is cf.CritterFaces
 
 
-def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
-    from sprigcast.core.scene import TALL_TWINS, Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig
+def test_it_is_worn_on_the_camera_picked_in_its_settings(cf):
+    """user 2026-12-27: "do not add it as a sprig, if installed it goes into tools, plugin and then we adjust the settings
+    there", "and link it to the webcam from there"."""
+    from sprigcast.core import worn as on_camera
+
+    for one in on_camera.all_on():
+        on_camera.take_off(one.owner)
+    garden = SimpleNamespace(sources=[SimpleNamespace(id="cam-1", kind="camera"), SimpleNamespace(id="pic", kind="image"),
+                                      SimpleNamespace(id="cam-2", kind="camera")])
+    assert cf.cameras_of(garden) == ["cam-1", "cam-2"]
+    assert cf.put_on(cf.cameras_of(garden)) == ["cam-1", "cam-2"]  # "Any Camera"
+    assert sorted(w.camera for w in on_camera.all_on()) == ["cam-1", "cam-2"]
+    cf.CritterFaces.save_settings({**cf.settings(), "camera": "cam-2", "filter": "fox"})
+    assert [w.camera for w in on_camera.all_on()] == ["cam-2"] and cf.settings()["filter"] == "fox"
+    assert cf.CritterFaces.load_settings()["camera"] == "cam-2" and cf._file().exists()
+    cf.change("camera", "gone")  # a camera that isn't in the garden: kept, and worn by nothing
+    assert on_camera.all_on() == [] and cf.settings()["camera"] == "gone"
+    cf.change("camera", "")
+    assert len(on_camera.all_on()) == 2
+    assert cf.put_on([]) == [] and on_camera.all_on() == []  # the garden has no camera any more
+    assert cf.CritterFaces.camera_keys == {"camera"} and cf.CritterFaces.defaults["camera"] == ""
+
+
+def test_a_drawing_that_fails_is_tried_again(cf, monkeypatch, caplog):
+    wearer, _ = worn(cf, filter="glasses")
+    monkeypatch.setattr(cf, "draw_filter", lambda *a, **k: 1 / 0)
+    assert wearer.draw([dict(face(), time=11.0)], 1920, 1080, 11.0) is None  # (the engine would drop one that raised)
+    monkeypatch.undo()
+    assert sum("couldn't be drawn" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_gardens_from_before_it_was_a_tool_lose_the_leaf_and_keep_its_settings(cf):
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 
     c = SceneCollection(canvases=[Canvas(id="main", width=1920, height=1080), Canvas(id="tall", width=1080, height=1920)])
-    c.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox"}))
-    part = Scene(id="part-1", name="Critter Faces", canvas="main", kind="part", items=[SceneItem(source="faces-1")])
-    shape = Scene(id="part-2", name="Critter Faces", canvas="tall", kind="part", shape_of="part-1",
-                  items=[SceneItem(source="faces-1", scale=0.5625, y=656.0, effects=[Filter(id="f1", kind="pixelate", name="Pixelate")])])
-    c.sources[0].filters.append(Filter(id="f2", kind="opacity", name="Opacity"))
-    c.scenes += [part, shape]
-    assert c.tall_twins(TALL_TWINS) == ["Critter Faces (vertical)"]
-    twin = next(s for s in c.sources if s.settings.get("follows") == "faces-1")
-    assert twin.kind == "critter_faces" and twin.settings["filter"] == "fox"
-    assert part.items[0].source == "faces-1"
-    item = shape.items[0]
-    assert item.source == twin.id and (item.x, item.y, item.scale) == (0.0, 0.0, 1.0)  # fills the vertical canvas
-    assert [f.kind for f in item.effects] == ["pixelate"] and [f.kind for f in twin.filters] == ["opacity"]
-    assert c.tall_twins() == [] and len(c.sources) == 2  # once
+    c.sources += [SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox", "size": 120}),
+                  SourceConfig(id="faces-2", kind="critter_faces", name="Critter Faces (vertical)",
+                               settings={"filter": "sloth", "follows": "faces-1"}),
+                  SourceConfig(id="cam", kind="camera", name="Camera"),
+                  SourceConfig(id="own", kind="scene", name="Critter Faces", settings={"scene": "part-1"}),
+                  SourceConfig(id="own-2", kind="scene", name="Critter Faces", settings={"scene": "part-1"})]
+    own = Scene(id="part-1", name="Critter Faces", canvas="main", kind="part", items=[SceneItem(source="faces-1")])
+    tall = Scene(id="part-2", name="Critter Faces", canvas="tall", kind="part", shape_of="part-1", items=[SceneItem(source="faces-2")])
+    mixed = Scene(id="part-3", name="Cameras", canvas="main", kind="part", items=[SceneItem(source="cam"), SceneItem(source="faces-1")])
+    mixed_src = SourceConfig(id="mixed", kind="scene", name="Cameras", settings={"scene": "part-3"})
+    c.sources.append(mixed_src)
+    bloom = Scene(id="show-1", name="Just Chatting", canvas="main", items=[SceneItem(source="mixed"), SceneItem(source="own")])
+    bloom_tall = Scene(id="show-2", name="Just Chatting (Vertical)", canvas="tall", items=[SceneItem(source="own-2")])
+    c.scenes += [own, tall, mixed, bloom, bloom_tall]
+    assert c.retire_leaves() == ["Critter Faces", "Critter Faces (vertical)"]
+    assert not any(s.kind == "critter_faces" for s in c.sources)
+    assert {s.id for s in c.scenes} == {"part-3", "show-1", "show-2"}  # its own sprig went, in both shapes
+    assert [i.source for i in mixed.items] == ["cam"] and [i.source for i in bloom.items] == ["mixed"] and not bloom_tall.items
+    assert not any(s.id in ("own", "own-2") for s in c.sources)
+    assert c.retired == {"critter_faces": {"filter": "fox", "size": 120}}
+    assert c.retire_leaves() == []  # once
+    again = SceneCollection.from_json(c.model_dump_json())
+    assert again.retired == c.retired
+    # the tool carries on with what the leaf had, once: what's saved after that stays
+    cf.read_chat(SimpleNamespace(col=again), 5.0)
+    assert cf.settings()["filter"] == "fox" and cf.settings()["size"] == 120 and cf.settings()["camera"] == ""
+    assert sorted(cf.WEARERS) == ["cam"]
+    cf.change("filter", "bear")
+    cf.read_chat(SimpleNamespace(col=again), 6.0)
+    assert cf.settings()["filter"] == "bear"
 
 
 def test_a_face_that_stops_coming_is_gone_quickly(cf, monkeypatch):
@@ -476,9 +534,67 @@ def test_a_face_that_stops_coming_is_gone_quickly(cf, monkeypatch):
     look = cf.Look()
     for tenth in range(11):
         look.follow(face(), tenth / 10, cf.W, cf.H)
-    assert look.fade(1.1) == 1.0  # one look the finder missed at 10 a second: still on
-    assert 0 < look.fade(1.25) < 1 and look.fade(1.4) == 0.0
-    assert cf.HOLD_S + cf.FADE_S <= 0.4
+    assert look.fade(1.06) == 1.0  # a look or two the finder missed at 30 a second: still on
+    assert 0 < look.fade(1.16) < 1 and look.fade(1.3) == 0.0
+    assert cf.HOLD_S + cf.FADE_S <= 0.25
+
+
+def test_a_face_handed_over_again_is_not_a_new_look(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: the mask stayed up where the face had been) the finder's last
+    # face keeps being handed over for a while after it lost the face: only a new look keeps the filter on
+    monkeypatch.setattr(cf, "HOLD_S", cf.HELD_FOR)
+    look, last = cf.Look(), None
+    for tenth in range(11):
+        last = face(time=tenth / 10)
+        look.follow(last, tenth / 10, cf.W, cf.H)
+    for sixtieth in range(1, 30):
+        look.follow(last, 1.0 + sixtieth / 60, cf.W, cf.H)
+    assert look.seen == 1.0 and look.fade(1.5) == 0.0
+
+
+def test_a_fast_move_never_throws_the_filter_off_the_face(cf):
+    # (the user, 2026-12-27: "if i move too fast it jumps off my face then blows up on the screen") led on as one
+    # piece, by a tenth of the face's width at most, and not at all once the looks stop coming
+    look = cf.Look()
+    x = 0.3
+    for i in range(12):  # 30 looks a second, the head crossing a third of the picture in 0.2 s
+        x = 0.3 + min(1.0, i / 6) * 0.35
+        look.follow(meshed(x=x, time=i / 30), i / 30 + 0.02, cf.W, cf.H)
+    one = meshed(x=0.75, time=12 / 30)
+    look.follow(one, 12 / 30 + 0.02, cf.W, cf.H)
+    wide = float(np.linalg.norm(look.mesh[cf.RIGHT_SIDE] - look.mesh[cf.LEFT_SIDE]))
+    for late in (0.03, 0.06, 0.09, 0.2):  # the same look, drawn again later and later
+        look.follow(one, 12 / 30 + late, cf.W, cf.H)
+        at = float(look.mesh[[cf.LEFT_SIDE, cf.RIGHT_SIDE], 0].mean())
+        assert abs(at - 0.75 * cf.W) <= 0.25 * wide
+        assert abs(float(np.linalg.norm(look.mesh[cf.RIGHT_SIDE] - look.mesh[cf.LEFT_SIDE])) / wide - 1) < 0.02
+
+
+def test_a_look_far_away_is_a_new_start_and_a_freak_one_is_passed_over(cf):
+    look = cf.Look()
+    for i in range(6):
+        look.follow(meshed(time=i / 30), i / 30, cf.W, cf.H)
+    wide = look.v["broad"]
+    big = meshed(time=6 / 30)
+    big["mesh"] = [((px - 0.5) * 1.6 + 0.5, (py - 0.45) * 1.6 + 0.45, pz * 1.6) for px, py, pz in big["mesh"]]
+    look.follow(big, 6 / 30, cf.W, cf.H)  # the finder's slip on a blurred picture: half as big again for one look
+    assert abs(look.v["broad"] / wide - 1) < 0.01
+    look.follow(meshed(x=0.8, time=7 / 30), 7 / 30, cf.W, cf.H)  # found again far away: there at once, no glide
+    assert abs(float(look.mesh[[cf.LEFT_SIDE, cf.RIGHT_SIDE], 0].mean()) - 0.8 * cf.W) < 2
+
+
+def test_a_face_found_again_under_a_new_id_keeps_its_look(cf):
+    # (the user's recording, 2026-12-27: two lion masks, one fading where the head had been)
+    looks = {}
+    for key, one in cf._match(looks, [face(id=4)], cf.W, cf.H):
+        looks.setdefault(key, cf.Look()).follow(one, 0.0, cf.W, cf.H)
+    first = looks[4]
+    for key, one in cf._match(looks, [face(x=0.8, id=9)], cf.W, cf.H):
+        looks.setdefault(key, cf.Look()).follow(one, 0.1, cf.W, cf.H)
+    assert list(looks) == [9] and looks[9] is first
+    for key, one in cf._match(looks, [face(x=0.8, id=9), face(x=0.2, id=11)], cf.W, cf.H):  # a guest: a look of their own
+        looks.setdefault(key, cf.Look()).follow(one, 0.2, cf.W, cf.H)
+    assert set(looks) == {9, 11} and looks[9] is first
 
 
 def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
@@ -505,9 +621,27 @@ def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
     look.yaw, look.bow = 60.0, cf.LEVEL
     cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now + 0.01, extras=False)
     d = drawn.Drawn(cf.W, cf.H)
-    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
-    old, new = [p for p in d.places if "fruit-lemon" in p.key]
-    assert old.key == shown[-1] and old.opacity == pytest.approx(1.0) and new.opacity < 1.0
+    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)
+    # (the user's first real camera test, 2026-12-27: even a short fade showed as a second fruit) the next is there at once
+    (only,) = [p for p in d.places if "fruit-lemon" in p.key]
+    assert only.key != shown[-1] and only.opacity == pytest.approx(1.0)
+
+
+def test_the_face_stays_on_a_thin_fruit_when_the_head_turns_further_than_it(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: the eyes hung off the side of the banana)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    spans = []
+    for turn in (0, 50):
+        look = cf.Look()
+        look.follow(meshed(turn=turn), 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "banana", look, 0.4, extras=False)
+        (parts,) = [f for f in d.faces if f.kind == 2]
+        pts = np.asarray(parts.points)[:, :2]
+        spans.append(float(np.linalg.norm(pts[cf.RIGHT_EYE[0]] - pts[cf.LEFT_EYE[0]])) / max(1e-6, math.cos(math.radians(turn))))
+    assert spans[1] == pytest.approx(spans[0], rel=0.15)  # as big turned as facing the camera, not half as big again
+    assert all(file in cf.ARTWORK.info()["fruit"]["banana"]["rows"] for file in cf.ARTWORK.info()["fruit"]["banana"]["turns"].values())
 
 
 def test_a_face_is_led_on_between_the_finders_looks(cf):
@@ -528,3 +662,93 @@ def test_a_face_is_led_on_between_the_finders_looks(cf):
     for i in range(30):
         still.follow(face(x=0.5, time=1.0 + i / 30), 1.045 + i / 30, cf.W, cf.H)
     assert still.v["mid"][0] == pytest.approx(0.5 * cf.W, abs=0.5)  # a still head stays still
+
+
+def test_the_log_says_when_a_face_is_found_and_when_it_goes(cf, caplog):
+    # (Dew, build 5 on the PC: "the plugin writes no log line when the face finder starts or finds a face, so logs
+    # can't tell whether it worked")
+    import logging
+
+    with caplog.at_level(logging.INFO, logger=cf.log.name):
+        now = 100.0
+        worn(cf, now, filter="glasses")
+        now += 5
+        for _ in range(3):  # drawn again and again: said once
+            worn(cf, now, [face()])
+            now += 0.03
+        now += 5  # the face has stopped coming
+        worn(cf, now)
+        now += 0.5
+        worn(cf, now, [face()])  # back within the wait: nothing more is said yet
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("critter faces:")]
+    assert lines == ["critter faces: Round Specs on, no face in the picture (camera cam-1)",
+                     "critter faces: Round Specs on a face (camera cam-1, 1 followed)",
+                     "critter faces: Round Specs on, no face in the picture (camera cam-1)"]
+
+
+def test_its_page_in_tools_plugins_has_the_camera_and_the_gallery(cf, monkeypatch):
+    from sprigcast.app import plugins_window
+
+    assert plugins_window.tool_class("critter_faces") is cf.CritterFaces
+    assert cf.CritterFaces.page_buttons == (("Filter Gallery", "open_gallery"),)
+    assert cf.CritterFaces.steps[0][1][0] == "camera" and cf.CritterFaces.camera_blank == "Any Camera"
+    opened = []
+    monkeypatch.setattr(cf, "_open_gallery", opened.append)
+    cf.CritterFaces.open_gallery("window")
+    assert opened == ["window"]
+
+
+def test_a_beard_is_hair_on_the_face_and_hangs_from_the_jaw(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: "the beard is just a pic placed over my face it does not lock to
+    # my mouth and move with it")
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    info = cf.ARTWORK.info()
+    assert {"beard", "stache"} <= set(info["paint"]) and "stache" not in info["props"]
+    assert cf.kind_of("beard") == cf.kind_of("stache") == "paint"
+
+    def worn(one):
+        look = cf.Look()
+        look.follow(one, 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "beard", look, 0.4)
+        return look, d
+
+    front = meshed()
+    jaw = list(front["mesh"])
+    jaw[cf.JAW[0]], jaw[cf.JAW[1]] = (0.45, 0.55, 0.0), (0.55, 0.55, 0.0)
+    front["mesh"] = jaw
+    look, d = worn(front)
+    assert [f.kind for f in d.faces] == [1]  # the hair, stretched over the face by the engine
+    assert len(d.places) == 2  # what hangs below the chin, a half each side of it
+    front = sum(p.w * abs(p.transform[0]) for p in d.places)
+    turned = meshed(turn=40)
+    jaw = list(turned["mesh"])
+    jaw[cf.JAW[0]], jaw[cf.JAW[1]] = (0.47, 0.55, 0.0), (0.52, 0.55, 0.0)  # the far side of the jaw looks short
+    turned["mesh"] = jaw
+    _, d = worn(turned)
+    sides = [p.w * abs(p.transform[0]) for p in d.places]
+    assert sum(sides) < front and sides[0] != sides[1]
+
+
+def test_headwear_goes_by_how_the_whole_head_sits(cf):
+    # (user 2026-12-27: "a lot of the filters sit weird on my face": a head tilted 20 degrees read as nearly upright
+    # from the ear-to-ear line alone, so hats and horns stood beside it)
+    import math
+
+    import numpy as np
+
+    model = np.asarray(cf.HEAD_IS, float)
+    for tilt, yaw in ((0.0, 0.0), (-20.0, 0.0), (15.0, 30.0)):
+        a, b = math.radians(tilt), math.radians(yaw)
+        roll = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+        turn = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
+        mesh = np.zeros((468, 3))
+        mesh[list(cf.HEAD_AT)] = (model @ (roll @ turn).T) * 12 + (640, 360, 0)
+        level, middle, (across, tall) = cf.head_fit(mesh)
+        assert abs(math.degrees(level) - tilt) < 0.5
+        assert abs(across - math.cos(b)) < 0.02 and abs(tall - 1) < 0.02  # narrower turned, as the head is
+        top = (np.asarray(cf.HEAD_TOP) @ (roll @ turn).T) * 12 + (640, 360, 0)
+        assert np.abs(middle - top[:2]).max() < 0.5
+    mesh[list(cf.HEAD_AT), 0] = 1280 - mesh[list(cf.HEAD_AT), 0]  # a mirrored camera leans the other way
+    assert abs(math.degrees(cf.head_fit(mesh)[0]) + 15.0) < 0.5

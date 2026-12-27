@@ -1,6 +1,6 @@
 """Live's Sound card: a tile per sound (sound_tiles.py), and behind Edit the list to tune them.
 
-    Sound   7 of 12 Playing    Edit
+    Sound                      Edit
     [Mic ▬▬▬] [Desktop ▬▬] [Alerts ▬]      a tile lights up while its sound plays; a click mutes it
 
     Edit:  Ducking              (  )
@@ -133,6 +133,7 @@ class Sound:
     #                                that can't (only mics and instruments can)
     leaf_files: tuple = ()  # (leaf id, leaf name, goes in) per leaf that records on its own (Leaf Record)
     split: str | None = None  # the App Split channel that sets who hears it (Stream/Both/Me), while Split is on
+    kind: str = ""  # its leaf kind (audio_input, browser, media...): Live's cell shows the type's icon as Build's does
 
 
 def note_text(sound: Sound) -> str:
@@ -306,7 +307,6 @@ class SoundCard(QWidget):
         self._wanted: tuple | None = None  # the sounds there are now; _shape: the ones Edit's list was made for
         self._waiting = 0
         self._tight = False
-        self._counted: tuple | None = None
         self._quick: tuple | None = None
 
         root = QVBoxLayout(self)
@@ -322,9 +322,7 @@ class SoundCard(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(heading(tr("Sound")))
-        self.playing = QLabel("")  # "7 of 12 Playing"
-        self.playing.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700; font-size: 12px;")
-        top.addWidget(self.playing)
+        # (user 12-27 "redundant information ... remove it") no "7 of 12 Playing": the lit level bars show it
         top.addStretch(1)
         self.edit = QPushButton(tt("Edit"))
         self.edit.setStyleSheet(theme.LINK_STYLE)
@@ -350,9 +348,12 @@ class SoundCard(QWidget):
 
         self.tiles = SoundTiles(lambda sid, on: self._mute_all([sid], on),
                                 lambda sid, at: self.on_menu(sid, at) if self.on_menu is not None else None,
-                                lambda: self.set_editing(True))
-        self.tiles.hide()
-        col.addWidget(self.tiles, 1)
+                                lambda: self.set_editing(True), self.open_tune, self._tile_volume)
+        from sprigcast.app.sound_tiles import TilesBox
+
+        self.tiles_box = TilesBox(self.tiles)
+        self.tiles_box.hide()
+        col.addWidget(self.tiles_box, 1)
         self.list_box = QWidget()
         self.list_box.setStyleSheet("background: transparent;")
         lines = self._list_col = QVBoxLayout(self.list_box)
@@ -434,8 +435,8 @@ class SoundCard(QWidget):
         keep = frozenset(s.id for s in self.sounds.values() if s.pinned or type_of(s.group) in kept)
         order = sorted(self.sounds.values(), key=lambda s: (s.id not in keep, s.name.casefold()))
         self.tiles.show_sounds(order, keep, group_dot_colour)
-        self.tiles.setVisible(bool(self.sounds) and not self.editing)
-        self.tiles.updateGeometry()
+        self.tiles_box.setVisible(bool(self.sounds) and not self.editing)
+        self.tiles_box.updateGeometry()
 
     def _build_list(self) -> None:
         """Edit's list for the sounds there are now (made on the first Edit, not with the window)."""
@@ -484,18 +485,13 @@ class SoundCard(QWidget):
         self._light(now, {g: name for g, (_, name) in loudest.items()})
 
     def _light(self, now: float | None = None, playing: dict[str, str] | None = None) -> None:
-        """Which sounds are playing: their tiles light up, and the title counts them. In Edit, each type says it."""
+        """Which sounds are playing: their tiles light up. In Edit, each type says it."""
         now = time.monotonic() if now is None else now
         if self.editing:
             self._light_groups(now, playing or {})
         lit = frozenset(sid for sid, s in self.sounds.items()
                         if not s.muted and now - self.heard.get(sid, -1e9) < LINGER_S)
         self.tiles.set_lit(lit)
-        count = (len(lit), len(self.sounds), self._tight)
-        if count != self._counted:
-            self._counted = count
-            self.playing.setText("" if not self.sounds else tt("{count} playing", count=len(lit)) if self._tight
-                                 else tt("{count} of {total} playing", count=len(lit), total=len(self.sounds)))
 
     # Building -----------------------------------------------------------------------------
 
@@ -837,11 +833,17 @@ class SoundCard(QWidget):
         theme.edit_icon(self.edit, on)
         if on:
             self._build_list()
-            self.tiles.hide()
+            self.tiles_box.hide()
         self.list_box.setVisible(on)
-        self.tiles.setVisible(not on and bool(self.sounds))
+        self.tiles_box.setVisible(not on and bool(self.sounds))
         self.on_fills(not on)
         self._light()
+
+    def _tile_volume(self, sound_id: str, db: float) -> None:
+        """A Live cell's fader: kept here at once, the rest of the window catches up when changes settle."""
+        if sound_id in self.sounds:
+            self.sounds[sound_id].volume_db = db
+        self.on_change(sound_id, {"volume_db": db})
 
     def _mute_all(self, ids: list[str], on: bool) -> None:
         for sound_id in ids:  # shown at once here; the rest of the window catches up when changes settle

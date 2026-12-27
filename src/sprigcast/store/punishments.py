@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 73, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Viewers can trigger punishments from the Twitch extension, for Chat Bot points or Bits."}
+          "new": "A reward's cost is the one it has on Twitch; the tables' Leaves column is only the extension's price."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -776,10 +776,10 @@ class PunishmentsSource(Source):
                     ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
                                           ("freeze", "Freeze Frame"), ("flip", "Hang"))),
                     ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
-                    ("Cost", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE)),
+                    ("Leaves", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE)),
                     ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
         "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
-                      ("Cost", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE)),
+                      ("Leaves", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE)),
                       ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
     }  # (user 2026-12-19: a Situps redeem wasn't counted) each line picks the reward it answers to
     cards = (

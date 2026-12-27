@@ -53,13 +53,12 @@ class AppCard(QFrame):
     def __init__(self, key: str, name: str, icon: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.key, self.app = key, name
-        # (0.8 flat, Petal set12, user OK 12-24) a flat row split from the next by a hairline, not a card
+        # (Soft Panels, Petal) a row that stands on space inside its panel: no hairline, a soft band on hover
         self.setObjectName("appRow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"QFrame#appRow {{ background: transparent; border: none;"
-                           f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}"
+        self.setStyleSheet(f"QFrame#appRow {{ background: transparent; border: 1px solid transparent; border-radius: 8px; }}"
                            f"QFrame#appRow:hover {{ background: {theme.RAISED}; }}"
-                           f"QFrame#appRow:focus {{ border-bottom: 1px solid {theme.TEXT_BRIGHT}; }}")
+                           f"QFrame#appRow:focus {{ border: 1px solid {theme.TEXT_BRIGHT}; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         row = QHBoxLayout(self)

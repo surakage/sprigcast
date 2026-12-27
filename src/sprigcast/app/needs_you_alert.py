@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushBu
 
 from sprigcast import needs_you
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import row_icon
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -352,7 +353,7 @@ class NeedsYouAlert:
         if not many:
             return
         first = popup.actions()[0] if popup.actions() else None
-        entry = popup.addAction(icons.tile_icon("hourglass", "amber", size=24),
+        entry = popup.addAction(row_icon("hourglass"),
                                 tt("Waiting for You") + f" ({many:,})")
         entry.triggered.connect(self.look)
         if first is not None:

@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 MAX_BLOCKS = 8
 PITCH_RANGE = (-24.0, 24.0)
 FORMANT_RANGE = (-12.0, 12.0)  # as the engine takes them (Oak, PR 2396)
-LATENCY_MS = 32  # the shift's own wait (Signalsmith Stretch at 1536/384), shown in the filter's note
+LEVEL_RANGE = (0.25, 4.0)
+LATENCY_MS = 32  # the shift's own wait, shown in the filter's note
 
 
 # Blocks ------------------------------------------------------------------------------------------------------------
@@ -165,6 +166,7 @@ class Voice:
     formant: float = 0.0
     mix: float = 0.0  # how much of the original voice is mixed back in (0: none)
     blocks: list[dict] = field(default_factory=list)
+    level: float = 1.0  # after the blocks, so the voice is as loud as the one that went in (LEVELS)
 
     @property
     def shifts(self) -> bool:
@@ -175,11 +177,14 @@ class Voice:
         out: list[tuple[str, str]] = []
         for block in self.blocks:
             out.extend(block_graph(block))
+        if abs(self.level - 1.0) > 0.005:
+            out.append(("volume", _n(self.level)))
         return out
 
     def to_json(self) -> dict:
         return {"name": self.name, "group": self.group, "icon": self.icon, "color": self.color, "blurb": self.blurb,
-                "pitch": self.pitch, "formant": self.formant, "mix": self.mix, "blocks": self.blocks}
+                "pitch": self.pitch, "formant": self.formant, "mix": self.mix, "blocks": self.blocks,
+                "level": self.level}
 
 
 def from_json(data: Any, voice_id: str = "custom") -> Voice:
@@ -207,7 +212,8 @@ def from_json(data: Any, voice_id: str = "custom") -> Voice:
     return Voice(id=voice_id, name=text("name", "My Voice"), group=text("group", "Mine", 30),
                  icon=text("icon", "mic", 30), color=text("color", "teal", 20), blurb=text("blurb", "", 140),
                  pitch=number("pitch", *PITCH_RANGE), formant=number("formant", *FORMANT_RANGE),
-                 mix=number("mix", 0.0, 1.0), blocks=blocks)
+                 mix=number("mix", 0.0, 1.0), blocks=blocks,
+                 level=number("level", *LEVEL_RANGE) if "level" in data else 1.0)
 
 
 def _b(name: str, **settings) -> dict:
@@ -217,7 +223,25 @@ def _b(name: str, **settings) -> dict:
 
 
 def _v(vid, name, group, icon, color, blurb, pitch=0, formant=0, mix=0.0, blocks=()):
-    return Voice(vid, name, group, icon, color, blurb, float(pitch), float(formant), float(mix), list(blocks))
+    return Voice(vid, name, group, icon, color, blurb, float(pitch), float(formant), float(mix), list(blocks),
+                 LEVELS.get(vid, 1.0))
+
+
+# Each built-in voice's level: measured, so speech comes out as loud as it went in and its tops no higher (the
+# recipes alone ran from 15 dB quieter to 7 dB louder; PC 2026-12-27). tools/voice_levels.py works them out.
+LEVELS: dict[str, float] = {
+    "deep": 1.07, "high": 1.17, "kid": 0.76, "giant": 2.24, "tiny": 3.15, "whisper": 0.85, "female": 1.03,
+    "male": 0.99, "clear": 1.04, "sleepy_sloth": 0.97, "squirrel_rush": 1.36, "wise_owl": 1.9, "frog_croak": 1.08,
+    "busy_bee": 0.82, "bear_rumble": 1.07, "mouse_squeak": 1.28, "raccoon_rascal": 0.9, "parrot": 1.64, "pixie": 3.03,
+    "dragon": 0.97, "troll": 0.55, "wizard": 4.0, "mermaid": 3.3, "forest_spirit": 1.89, "ghost": 1.18, "demon": 2.02,
+    "zombie": 1.32, "haunted_doll": 3.83, "witch": 0.87, "possessed": 4.0, "banshee": 1.56, "shadow_monster": 2.5,
+    "cursed_radio": 2.32, "nightmare": 3.32, "robot": 0.85, "retro_robot": 0.68, "alien": 2.34, "space_helmet": 0.94,
+    "hologram": 2.04, "cyborg": 1.61, "intergalactic": 2.85, "radio": 1.21, "old_phone": 0.51, "walkie_talkie": 1.13,
+    "megaphone": 2.61, "cave": 1.46, "cathedral": 1.22, "in_a_jar": 1.01, "underwater": 0.88, "old_record": 0.83,
+    "arcade": 1.27, "stadium": 2.16, "helium": 1.0, "slow_mo": 1.01, "wobbly": 1.3, "choir": 4.0, "echo_echo": 1.14,
+    "holiday_elf": 1.67, "snowman": 2.83, "jack_o_lantern": 4.0, "vampire": 1.54, "werewolf": 0.83, "skeleton": 2.55,
+    "movie_trailer": 3.92, "superhero": 2.81, "villain": 1.09, "knight": 1.1,
+}
 
 
 GROUPS = ("Basics", "Critters", "Fantasy", "Scary", "Sci-Fi", "Places", "Silly", "Seasonal", "Heroes & Villains")

@@ -21,7 +21,10 @@ import socket
 import ssl
 import sys
 import threading
+import time
 from urllib.parse import urlsplit, urlunsplit
+
+from sprigcast.output.rtmp_pieces import FromServer
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +33,7 @@ CONNECT_S = 10.0  # the TCP connection and TLS handshake to the real server
 SEND_ROOM = 256 * 1024  # bytes the bridge holds for the server, at most (then it stops reading from FFmpeg)
 CHUNK = 64 * 1024
 TICK_S = 0.5
+SERVER_CLOSED = "the server closed"
 FLUSH_S = 2.0  # FFmpeg closed: its last bytes go and the server's goodbye is read, this long at most
 
 
@@ -85,7 +89,12 @@ class Bridge:
                 return
             local.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             server.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.ended = _pump(local, server)
+            words, began = FromServer(self.host), time.monotonic()
+            try:
+                self.ended = _pump(local, server, words)
+            finally:
+                if self.ended in ("", SERVER_CLOSED):  # it closed, or cut the connection
+                    words.closed(time.monotonic() - began)
         except Exception as exc:  # noqa: BLE001 - the link sees its connection close and says so itself
             self.ended = f"stopped: {type(exc).__name__}"
             log.warning("stream link: the rtmps bridge stopped (%s)", type(exc).__name__)
@@ -99,7 +108,7 @@ class Bridge:
             log.debug("stream link: rtmps bridge to %s ended (%s)", self.host, self.ended)
 
 
-def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
+def _pump(local: socket.socket, server: ssl.SSLSocket, words: FromServer) -> str:
     """Bytes both ways on one thread until a side closes: why it ended."""
     local.setblocking(False)
     server.setblocking(False)
@@ -125,7 +134,7 @@ def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
             except BlockingIOError:
                 data = None
             if data == b"":
-                _flush(server, up, local, down)
+                _flush(server, up, local, down, words)
                 return "the stream closed"
             if data:
                 up += data
@@ -134,8 +143,8 @@ def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
                 while True:
                     data = server.recv(CHUNK)
                     if not data:
-                        return "the server closed"
-                    down += data
+                        return SERVER_CLOSED
+                    down += words.feed(data)
                     if not server.pending():
                         break
                 server_wants_write = False
@@ -160,13 +169,11 @@ def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
                 pass
 
 
-def _flush(server: ssl.SSLSocket, up: bytearray, local: socket.socket, down: bytearray) -> None:
+def _flush(server: ssl.SSLSocket, up: bytearray, local: socket.socket, down: bytearray, words: FromServer) -> None:
     """What FFmpeg sent before closing still goes (its goodbye), for a moment at most. Then the bridge says it's
     done sending and hands on what the server still sends until it closes too: closing with the server's words
     unread resets the connection, and the server could lose the last bytes sent (seen in a test on one core).
     FFmpeg may have stopped sending only, so its answer still reaches it if it's listening."""
-    import time
-
     try:
         server.settimeout(FLUSH_S)
         if up:
@@ -184,6 +191,6 @@ def _flush(server: ssl.SSLSocket, up: bytearray, local: socket.socket, down: byt
             data = server.recv(CHUNK)
             if not data:
                 break
-            down += data
-    except (OSError, ssl.SSLError):
+            down += words.feed(data)
+    except (OSError, ValueError):  # (ssl.SSLError is an OSError)
         pass

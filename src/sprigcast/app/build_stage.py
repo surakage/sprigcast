@@ -22,7 +22,7 @@ from PySide6.QtGui import (
     QFontMetrics,
     QIcon,
     QPainter,
-    QPainterPath,
+    
     QPen,
     QPixmap,
 )
@@ -59,13 +59,12 @@ SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 # (0.8, Petal pc-08 at 1280) under MID_UNDER both side panes give the picture room: the lists MID_LEFT wide, the
-# inspector NARROW_RIGHT; the row over the picture puts the path on a line of its own under HEAD_WRAP
-MID_UNDER, MID_LEFT, HEAD_WRAP = 1600, 232, 980
+# inspector NARROW_RIGHT
+MID_UNDER, MID_LEFT = 1600, 232
 FLAT_GAP = 1  # (0.8) the line between panes
 WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
 NARROW_PAD = 8  # its sides in a narrow window
 LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
-PATH_SHARE = 0.42  # Bloom › Sprig › Leaf's most of the row over the picture
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -203,7 +202,7 @@ class BuildStage(QWidget):
         self.narrow = False
         self.right_need = 0  # what the inspector's rows need beside its scroll bar (fit_right), 0: not measured
         self.bar = bar
-        from sprigcast.app.live_stage import FlatPane, Elided
+        from sprigcast.app.live_stage import FlatPane
 
         # Left: both lists in working order (Petal pc-08): Blooms or Sprigs on top, then what's inside the open one
         # under it ("Sprigs in <Bloom>", "Leaves in <Sprig>"). The line between them drags and remembers its spot.
@@ -233,10 +232,8 @@ class BuildStage(QWidget):
         top.setSpacing(8)
         self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
-        # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
-        self.inside_note = Elided("")
-        self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
-        top.addWidget(self.inside_note, 1)
+        # (user 12-27) no "in <bloom>" note beside the heading: you already know what you're working on
+        top.addStretch(1)
         self.add_slot = QHBoxLayout()
         top.addLayout(self.add_slot)
         self.left.addLayout(top)
@@ -258,11 +255,12 @@ class BuildStage(QWidget):
             model = tree.model()
             for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, tree.expanded, tree.collapsed):
                 signal.connect(lambda *_: self._hug_soon.start())
-        # Right of it: the picture with the picked thing beside it, and Sound low under both.
-        work = QVBoxLayout()
+        # Right of it: the picture with Sound low under it, and the picked thing beside both, down to the window's
+        # foot (user 2026-12-26 "bring the inspector down and shorten back the sound area ... not lopsided")
+        work = QHBoxLayout()
         work.setContentsMargins(0, 0, 0, 0)
         work.setSpacing(FLAT_GAP)
-        upper = QHBoxLayout()
+        upper = QVBoxLayout()  # the picture over Sound
         upper.setContentsMargins(0, 0, 0, 0)
         upper.setSpacing(FLAT_GAP)
         self.well = QWidget()  # the work area: the well colour, the bar over the picture on it
@@ -275,14 +273,11 @@ class BuildStage(QWidget):
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
-        from sprigcast.app.build_path import PathBar
-
-        # One row over the picture: Bloom › Sprig › Leaf, the shape tabs, then the zoom and canvas tools.
+        # One row over the picture: the shape tabs, then the zoom and canvas tools. (user 12-26: no Bloom › Sprig ›
+        # Leaf path any more, "it takes up space and no real usage for it")
         head = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(16)
-        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
-        head.addWidget(self.path_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         # The tools never make the window wider: they take what the path leaves and fit themselves to it (the main
         # window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
         self.tools_bar = ToolsBar()
@@ -333,9 +328,9 @@ class BuildStage(QWidget):
         self.sound_slot.setSpacing(12)
         self.right_stack.addWidget(self.right_panel)
         self.right_stack.addWidget(self.sound_page)
-        upper.addWidget(self.right_stack)
         work.addLayout(upper, 1)
-        self.below_card = work  # Sound's pane goes under the picture and the inspector
+        work.addWidget(self.right_stack)
+        self.below_card = upper  # Sound's pane goes under the picture, beside the inspector
         self.sound_beside = False
         body.addLayout(work, 1)
 
@@ -404,7 +399,6 @@ class BuildStage(QWidget):
         self.middle.setSpacing(SHORT_GAP if short else 10)
         self.card_row.setSpacing(SHORT_GAP if short else 12)
         self.tools_bar.set_short(short)
-        self.path_bar.set_short(short)
         self._gaps()
 
     def set_aspect(self, tall_over_wide: float) -> None:
@@ -436,7 +430,7 @@ class BuildStage(QWidget):
     def _sound(self) -> QWidget | None:
         for i in range(self.below_card.count()):
             widget = self.below_card.itemAt(i).widget()
-            if widget is not None:
+            if widget is not None and widget is not self.well:
                 return widget
         return None
 
@@ -459,15 +453,6 @@ class BuildStage(QWidget):
             sound.setMinimumHeight(least)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self.well and event.type() == QEvent.Type.Resize:
-            # the path gets at most this share of the row; the tools fit themselves to the rest
-            wrap = event.size().width() < HEAD_WRAP
-            want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
-            if self.head.direction() != want:
-                self.head.setDirection(want)
-                self.head.setSpacing(8 if wrap else 16)
-            inner = event.size().width() - self.middle.contentsMargins().left() - self.middle.contentsMargins().right()
-            self.path_bar.setMaximumWidth(max(120, inner if wrap else round(event.size().width() * PATH_SHARE)))
         if watched is self.card and event.type() == QEvent.Type.Resize:
             if event.size().width() != event.oldSize().width():
                 self._cap_card()
@@ -539,14 +524,6 @@ KIND_NAMES = {"display_capture": "screen", "window_capture": "window", "game_cap
               "android_screen": "Phone screen"}
 
 
-KIND_TINTS = {  # each kind its own colour, so a list reads at a glance (pink stays for Live and Recording)
-    "game_capture": "#b388ff", "display_capture": "#7fb8ff", "window_capture": "#9aa7ff", "camera": "#4cc9f0",
-    "chat": "#ffd23f", "browser": "#5fe0d0", "image": "#a6e36b", "slideshow": "#c8e86b", "media": "#ff9f5a",
-    "text": "#dfe7e2", "audio_input": "#ffb35c", "audio_output": "#f2c46b", "app_audio": "#ffc98a",
-    "capture_card": "#e08cff", "phone": "#6fd3ff", "android_screen": "#8fe07a", "sound_file": "#ff9f5a", "scene": "#e6e0ff", "nested": "#9aa7ff", "empty": "#9fb3a9",
-}
-
-
 # (V1 mockups 10 and 13) Each kind on the icon pack's coloured tile: (the pack's own glyph, or None to draw ours in
 # white; the tile's colour). Sprigs keep their own pictures (four tiles, stacked layers) and sit on no tile.
 KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles read as one clean set
@@ -562,6 +539,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "countdown_timer": ("hourglass", "yellow"), "stream_timer": ("stopwatch", "teal"), "local_time": ("clock", "blue"),
     "next_stream": ("calendar", "violet"), "cover_art": ("album", "magenta"), "now_playing": ("disc", "cocoa"),
     "playing_now": ("gamepad", "lime"), "death_count": ("skull", "slate"), "goal_tracker": ("target", "green"),
+    "voice_changer": ("mic", "teal"),
     "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
     "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
     "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
@@ -569,7 +547,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
-    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"), "critter_battles": ("gamepad", "rose"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),
@@ -603,209 +581,53 @@ def kind_tile(kind: str) -> tuple | None:
     return PLUGIN_TILE
 
 
-def _mix(top: str | QColor, under: str, amount: float) -> QColor:
-    a, b = QColor(top), QColor(under)
-    return QColor(round(a.red() * amount + b.red() * (1 - amount)), round(a.green() * amount + b.green() * (1 - amount)),
-                  round(a.blue() * amount + b.blue() * (1 - amount)))
-
-
-_KIND_ICONS: dict[tuple, QPixmap] = {}  # each icon drawn once per look and size, then one drawPixmap a paint
 KIND_ICONS_KEPT = 256
 
 
 def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
                     sprig: bool = False) -> None:
-    """The kind icon from a small picture kept for its kind, colour, pick, size and screen sharpness: drawing it
-    line by line was some twenty calls into Qt for every row at every paint, each waiting for Python's lock while
-    live. A list repainting under a right-click menu froze the window 0.4-1.1 s on the 2018 MacBook Pro (Dew,
-    build 38, SC-6L7MSM)."""
-    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
-    w, h = r.width(), r.height()
-    key = (kind, colour, selected, sprig, round(w * 4), round(h * 4), ratio, theme.PANEL, theme.SELECT_BG,
-           theme.mode_in_use)
-    pix = _KIND_ICONS.get(key)
-    if pix is None:
-        pix = QPixmap(max(1, round(w * ratio)), max(1, round(h * ratio)))
-        pix.setDevicePixelRatio(ratio)
-        pix.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pix)
-        _draw_kind_icon(painter, QRectF(0, 0, w, h), kind, colour, selected, sprig)
-        painter.end()
-        if len(_KIND_ICONS) >= KIND_ICONS_KEPT:
-            _KIND_ICONS.pop(next(iter(_KIND_ICONS)))
-        _KIND_ICONS[key] = pix
-    # On whole screen pixels: a tile drawn at a half pixel (a row's centre at 125%) was smudged across two (fuzzy).
-    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
+    """(user 12-27 "update these icons", third time) a kind as the plain line icon everywhere it shows (Library,
+    + Add menus, Add a Leaf, Filters): no coloured tile left. colour/sprig are kept for the callers; the ink is the
+    text's own, brighter on a picked row."""
+    side = min(r.width(), r.height()) * 0.9
+    box = QRectF(r.center().x() - side / 2, r.center().y() - side / 2, side, side)
+    paint_kind_line(p, box, kind, theme.TEXT_BRIGHT if selected else theme.TEXT)
 
 
-def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
-                    sprig: bool = False) -> None:
-    """A small drawn icon on a soft colour chip saying what a source is: screen, window, game, camera,
-    picture... Each kind has its own icon and colour, so you can tell them apart whatever they're named.
-    sprig: a sprig showing that kind (same look, so a webcam sprig reads like a webcam)."""
-    p.save()
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    tint = QColor(str(colour or "#888888")[:7]) if kind == "color" else QColor(KIND_TINTS.get(kind, "#9fb3a9"))
-    under = theme.pick_gray() if selected else theme.PANEL
+LINE_ICON = 18  # a row's line icon, centred where its 20 px tile sat (the Sound rows' and menus' size)
+LINE_FALLBACK = {"scene": "layers", "empty": "add"}  # built-in kinds with no tile of their own
+
+
+def line_name(kind: str) -> str:
+    """The pack drawing a kind shows as a plain line icon: its tile's picture without the tile."""
     tile = kind_tile(kind)
-    if tile is not None:  # (V1) the icon pack's coloured tile, the same in Dark and Light
-        pack, shade = tile
-        if pack is not None:
-            ratio = max(1.0, p.device().devicePixelRatioF())
-            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio, bold=True, glow=False))
-            p.restore()
-            return
-        top, bottom, edge = icon_pack.TILE[shade]
-        icons.paint_bubble_tile(p, r, top, bottom, edge, max(1.0, p.device().devicePixelRatioF()), glow=False)
-        side = r.width()
-        chip = QColor(bottom)
-        ink = QColor("#ffffff")
-        scale = side / 22  # the glyphs below are drawn for a 22 tile; a bigger tile draws them bigger
-        p.translate(r.center())
-        p.scale(min(scale, 1.25), min(scale, 1.25))
-        p.translate(-r.center())
-    else:
-        chip = _mix(tint, under, 0.17)
-        p.setPen(QPen(_mix(tint, under, 0.42), 1))
-        p.setBrush(chip)  # (user 2026-12-04: no glow) the chip's colour evenly
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-        ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
-    pen = QPen(ink, 1.7 if tile is not None else 1.5)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    c = r.center()
-    cx, cy = c.x(), c.y()
-    if kind == "display_capture":
-        p.drawRoundedRect(QRectF(cx - 6.5, cy - 5, 13, 8.5), 1.5, 1.5)
-        p.drawLine(QPointF(cx - 3, cy + 5.5), QPointF(cx + 3, cy + 5.5))
-    elif kind == "window_capture":
-        p.drawRoundedRect(QRectF(cx - 6.5, cy - 5.5, 13, 11), 1.5, 1.5)
-        p.drawLine(QPointF(cx - 6.5, cy - 2), QPointF(cx + 6.5, cy - 2))
-    elif kind == "game_capture":
-        icons.paint_icon(p, QRectF(cx - 7.5, cy - 7.5, 15, 15), "gamepad", ink, 1.4)
-    elif kind == "slideshow":  # pictures in a stack
-        p.drawRoundedRect(QRectF(cx - 4.5, cy - 6.5, 11, 8.5), 1.5, 1.5)
-        p.setBrush(chip)
-        p.drawRoundedRect(QRectF(cx - 6.5, cy - 3.5, 11, 9), 1.5, 1.5)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawLine(QPointF(cx - 4.5, cy + 3.5), QPointF(cx - 2, cy + 0.5))
-        p.drawLine(QPointF(cx - 2, cy + 0.5), QPointF(cx + 2.5, cy + 3.5))
-    elif kind == "camera":
-        p.drawRoundedRect(QRectF(cx - 7, cy - 4.5, 10, 9), 2, 2)
-        path = QPainterPath()
-        path.moveTo(cx + 3, cy - 1.5)
-        path.lineTo(cx + 7, cy - 4)
-        path.lineTo(cx + 7, cy + 4)
-        path.lineTo(cx + 3, cy + 1.5)
-        p.drawPath(path)
-    elif kind == "phone":  # a phone standing up, its camera dot at the top
-        p.drawRoundedRect(QRectF(cx - 4.5, cy - 7, 9, 14), 2.5, 2.5)
-        p.drawLine(QPointF(cx - 1.5, cy + 4.5), QPointF(cx + 1.5, cy + 4.5))
-        p.drawPoint(QPointF(cx, cy - 4.5))
-    elif kind == "android_screen":  # a phone on its side, a play mark on its screen
-        p.drawRoundedRect(QRectF(cx - 7, cy - 4.5, 14, 9), 2.5, 2.5)
-        tri = QPainterPath()
-        tri.moveTo(cx - 1.5, cy - 2)
-        tri.lineTo(cx + 2, cy)
-        tri.lineTo(cx - 1.5, cy + 2)
-        tri.closeSubpath()
-        p.drawPath(tri)
-    elif kind == "capture_card":  # a capture box: its body, a play mark, and the HDMI port on its side
-        p.drawRoundedRect(QRectF(cx - 5, cy - 4.5, 12, 9), 2.5, 2.5)
-        tri = QPainterPath()
-        tri.moveTo(cx - 0.5, cy - 2.2)
-        tri.lineTo(cx + 3, cy)
-        tri.lineTo(cx - 0.5, cy + 2.2)
-        tri.closeSubpath()
-        p.drawPath(tri)
-        p.drawLine(QPointF(cx - 8, cy - 1.5), QPointF(cx - 5, cy - 1.5))
-        p.drawLine(QPointF(cx - 8, cy + 1.5), QPointF(cx - 5, cy + 1.5))
-    elif kind == "color":
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(str(colour or "#888888")[:7]))
-        p.drawRoundedRect(QRectF(cx - 5.5, cy - 5.5, 11, 11), 3, 3)
-    elif kind == "image":
-        p.drawRoundedRect(QRectF(cx - 6.5, cy - 5.5, 13, 11), 2, 2)
-        path = QPainterPath()
-        path.moveTo(cx - 5, cy + 4)
-        path.lineTo(cx - 1.5, cy)
-        path.lineTo(cx + 1, cy + 2.5)
-        path.lineTo(cx + 3, cy + 0.5)
-        path.lineTo(cx + 5, cy + 4)
-        p.drawPath(path)
-        p.drawPoint(QPointF(cx + 2.5, cy - 2.5))
-    elif kind == "text":
-        p.drawLine(QPointF(cx - 5, cy - 5), QPointF(cx + 5, cy - 5))
-        p.drawLine(QPointF(cx, cy - 5), QPointF(cx, cy + 5.5))
-    elif kind == "chat":  # a speech bubble with a tail
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - 6.5, cy - 5.5, 13, 9), 3, 3)
-        p.drawPath(path)
-        p.drawLine(QPointF(cx - 3, cy + 3.5), QPointF(cx - 4.5, cy + 6.5))
-        p.drawLine(QPointF(cx - 4.5, cy + 6.5), QPointF(cx, cy + 3.5))
-    elif kind == "browser":
-        p.drawEllipse(QRectF(cx - 6, cy - 6, 12, 12))
-        p.drawEllipse(QRectF(cx - 2.5, cy - 6, 5, 12))
-        p.drawLine(QPointF(cx - 6, cy), QPointF(cx + 6, cy))
-    elif kind in ("audio_input", "audio_output", "app_audio"):
-        if kind == "audio_input":  # a mic
-            p.drawRoundedRect(QRectF(cx - 2.5, cy - 6.5, 5, 8.5), 2.5, 2.5)
-            p.drawArc(QRectF(cx - 5, cy - 3, 10, 7), 180 * 16, 180 * 16)
-            p.drawLine(QPointF(cx, cy + 4), QPointF(cx, cy + 6.5))
-        elif kind == "audio_output":  # a speaker: everything the PC plays
-            icons.paint_icon(p, QRectF(cx - 7.5, cy - 7.5, 15, 15), "speaker", ink, 1.4)
-        else:  # one app's sound: level bars
-            for i, h in enumerate((4, 9, 6, 11, 5)):
-                x = cx - 6 + i * 3
-                p.drawLine(QPointF(x, cy + h / 2), QPointF(x, cy - h / 2))
-    elif kind == "sound_file":  # a sound file: a note
-        icons.paint_icon(p, QRectF(cx - 7.5, cy - 7.5, 15, 15), "note", ink, 1.4)
-    elif kind == "media":  # a play triangle in a frame
-        p.drawRoundedRect(QRectF(cx - 7, cy - 5.5, 14, 11), 2.5, 2.5)
-        tri = QPainterPath()
-        tri.moveTo(cx - 2, cy - 3)
-        tri.lineTo(cx + 3.5, cy)
-        tri.lineTo(cx - 2, cy + 3)
-        tri.closeSubpath()
-        p.drawPath(tri)
-    elif kind == "scene":  # a sprig mixing things: four little tiles, each a kind's own colour
-        p.setPen(Qt.PenStyle.NoPen)
-        for (dx, dy), tile in zip(((-6.5, -6.5), (0.5, -6.5), (-6.5, 0.5), (0.5, 0.5)),
-                                  ("game_capture", "camera", "chat", "media")):
-            p.setBrush(QColor(KIND_TINTS[tile]))
-            p.drawRoundedRect(QRectF(cx + dx, cy + dy, 6, 6), 1.8, 1.8)
-    elif kind == "empty":  # nothing in it yet: a dashed box with a bright +
-        dash = QPen(ink, 1.3)
-        dash.setDashPattern([2.2, 1.8])
-        p.setPen(dash)
-        p.drawRoundedRect(QRectF(cx - 6.5, cy - 6.5, 13, 13), 3.5, 3.5)
-        plus = QPen(QColor(theme.ACCENT_HOVER), 1.8)
-        plus.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(plus)
-        p.drawLine(QPointF(cx - 3, cy), QPointF(cx + 3, cy))
-        p.drawLine(QPointF(cx, cy - 3), QPointF(cx, cy + 3))
-    elif kind == "nested":  # sprigs inside a sprig: three stacked layers, each its own colour
-        def layer(y: float, fill: str) -> None:
-            path = QPainterPath()
-            path.moveTo(cx, y - 3.6)
-            path.lineTo(cx + 7, y)
-            path.lineTo(cx, y + 3.6)
-            path.lineTo(cx - 7, y)
-            path.closeSubpath()
-            p.setPen(QPen(_mix(fill, under, 0.55), 1))
-            p.setBrush(QColor(fill))
-            p.drawPath(path)
+    name = tile[0] if tile is not None and tile[0] else LINE_FALLBACK.get(kind, "layers")
+    return name if name in icon_pack.PATHS else icon_pack.APP_NAMES.get(name, "layers")  # (camera, speaker: app names)
 
-        layer(cy + 3.6, KIND_TINTS["camera"])
-        layer(cy, KIND_TINTS["game_capture"])
-        layer(cy - 3.6, theme.ACCENT)
-    else:  # plugins and anything new: a little puzzle-ish dot
-        p.drawEllipse(QRectF(cx - 4, cy - 4, 8, 8))
-        p.drawPoint(QPointF(cx + 5.5, cy))
-    p.restore()
 
+_KIND_LINES: dict[tuple, QPixmap] = {}  # one small picture per kind, ink, size and screen scale
+
+
+def paint_kind_line(p: QPainter, r: QRectF, kind: str, ink: str) -> None:
+    """(user 12-27 "Change these too", the Sprigs list) a kind as a plain line icon in one ink, the same simple set
+    as the menus and the Plugins window, in place of the coloured tile. Kept once drawn: one drawPixmap a paint."""
+    _paint_line(p, r, line_name(kind), ink)
+
+
+def _paint_line(p: QPainter, r: QRectF, name: str, ink: str) -> None:
+    """One pack drawing as plain outlines in `ink`, centred in `r`, from the kept pictures, on whole screen pixels."""
+    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
+    side = round(min(r.width(), r.height()))
+    key = (name, ink, side, ratio)
+    pix = _KIND_LINES.get(key)
+    if pix is None:
+        pix = icons.pixmap(f"outline:{name}", ink, side, ratio)
+        if len(_KIND_LINES) >= KIND_ICONS_KEPT:
+            _KIND_LINES.pop(next(iter(_KIND_LINES)))
+        _KIND_LINES[key] = pix
+    x = r.x() + (r.width() - side) / 2
+    y = r.y() + (r.height() - side) / 2
+    p.drawPixmap(QPointF(round(x * ratio) / ratio, round(y * ratio) / ratio), pix)
 
 
 BADGE = 22  # one status tile's room on a row
@@ -818,13 +640,6 @@ _BADGES = {"problem": ("flag", "rose"), "not found": ("flag", "amber"), "lost": 
            "filters": ("funnel", "violet")}
 TOOL_TILE = 22  # a row's lock, settings and remove tiles
 BADGE_TILE = 18  # a row's status tiles
-
-
-def _paint_tile(p: QPainter, r: QRectF, name: str, shade: str) -> None:
-    """One pack icon on its tile, from the kept pictures, on whole screen pixels (crisp at any scale)."""
-    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
-    pix = icons.tile_pixmap(name, shade, round(r.width()), ratio, bold=True)
-    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
 def tag_badges(tag: str) -> list[tuple[str, str]]:
@@ -936,9 +751,9 @@ class InsideDelegate(QStyledItemDelegate):
         x = top.x() + EYE_W
         font = _name_font(option.font)
         kind = index.data(ROLE_KIND) or ("nested" if sprig else "")
-        if kind:
-            paint_kind_icon(p, QRectF(x, top.center().y() - ICON / 2, ICON, ICON), kind, index.data(ROLE_SWATCH),
-                            selected, sprig=sprig)
+        if kind:  # (user 12-27) a plain line icon in the name's own ink, not a coloured tile
+            ink = theme.TEXT_BRIGHT if selected or shown else theme.LABEL
+            paint_kind_line(p, QRectF(x + 1, top.center().y() - LINE_ICON / 2, LINE_ICON, LINE_ICON), kind, ink)
             x += ICON + 8
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         room = row_name_room(r.width(), index)
@@ -948,8 +763,9 @@ class InsideDelegate(QStyledItemDelegate):
         p.drawText(QRectF(x, top.y(), room, top.height()),
                    int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), name)
         bx = x + room + 2  # (room leaves the badges theirs, before the tools)
-        for icon, shade in badges:  # small V1 tiles too (a problem rose, a wait yellow, filters violet)
-            _paint_tile(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, shade)
+        for icon, shade in badges:  # (user 12-27 "update the icon") plain line icons too: a problem red, a wait amber
+            ink = theme.BAD if shade == "rose" else theme.WARN if shade in ("amber", "yellow") else theme.MUTED
+            _paint_line(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, ink)
             bx += BADGE
         locked = bool(index.data(ROLE_LOCKED))
         actions = row_actions(top)
@@ -996,8 +812,8 @@ class InsideDelegate(QStyledItemDelegate):
             tx = indent + 12
             child_kind = look[0] if look else ("nested" if child_sprig else "")
             if child_kind:  # what each thing inside is, at a glance
-                paint_kind_icon(p, QRectF(tx, y + CHILD_H / 2 - 8, 16, 16), child_kind, look[1] if len(look) > 1 else None,
-                                selected, sprig=child_sprig)
+                paint_kind_line(p, QRectF(tx, y + CHILD_H / 2 - 8, 16, 16), child_kind,
+                                theme.TEXT_BRIGHT if selected else theme.MUTED)
                 p.setFont(QFont(option.font))
                 tx += 22
             p.setPen(QColor(theme.MUTED if not selected else theme.TEXT_BRIGHT))

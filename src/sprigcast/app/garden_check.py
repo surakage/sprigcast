@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import pop_look, theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core.lang import tr, tt
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.LABEL}
@@ -191,7 +192,7 @@ CHECK_MARKS = {"ok": ("✓", theme.ACCENT), "warn": ("!", theme.WARN), "quiet": 
 CHECK_COLUMNS = 4
 NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
-CHECK_AREAS = {"Mic heard": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
+CHECK_AREAS = {"Mic heard": "Audio", "Mic quiet": "Audio", "Mic muted": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
                "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
 # Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
 # disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
@@ -468,7 +469,6 @@ class GardenCheckPage(QWidget):
     @staticmethod
     def _need_row(parent: QWidget, area: str, level: str, title: str, fix: str, act, first: bool) -> QFrame:
         """One thing to look at: its area's tile, what's wrong over what to do, and its one-click fix if it has one."""
-        from sprigcast.app import icons
         from sprigcast.core.lang import machine_words
 
         row = QFrame(parent)
@@ -478,7 +478,7 @@ class GardenCheckPage(QWidget):
         line.setContentsMargins(20, 8, 20, 8)
         line.setSpacing(12)
         mark = QLabel(row)
-        mark.setPixmap(icons.tile_icon(*AREA_TILES.get(area, ("health", "amber")), 30).pixmap(30, 30))
+        line_mark(mark, AREA_TILES.get(area, ("health", "amber"))[0], 22)  # (user 12-26) plain line icons
         mark.setFixedSize(30, 30)
         if area:
             mark.setToolTip(machine_words(tr(area)) if area == "PC" else tr(area))
