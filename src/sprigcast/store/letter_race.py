@@ -818,10 +818,10 @@ class LetterRaceSource(Source):
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
               "unique_leaves": (0, 10_000, 1, " leaves"), "shared_leaves": (0, 10_000, 1, " leaves"),
-              "rounds": (0, 50, 1, " rounds"), "winner_leaves": (0, 100_000, 1, " leaves"),
+              "rounds": (0, 50, 1, ""), "winner_leaves": (0, 100_000, 1, " leaves"),
               "fast_bonus": (0, 10_000, 1, " leaves"), "streak_bonus": (0, 10_000, 1, " leaves"),
               "sound_level": (0, 200, 5, "%")}
-    labels = {"categories": "Categories", "answer_s": "Answer Time", "review_s": "Review Time",
+    labels = {"categories": "", "answer_s": "Answer Time", "review_s": "Review Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
               "check_answers": "Check Answers", "hard_letters": "Hard Letters", "mode": "Way to Play",
               "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
@@ -829,7 +829,8 @@ class LetterRaceSource(Source):
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
               "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
-    tables = {"categories": (("Category", "text", "A tree"), ("Right answers, with commas (yours only)", "text", "oak, elm, birch"))}
+    tables = {"categories": (("Category", "text", ""), ("Right Answers", "text", ""))}  # (Petal) no sample words: they read as real
+    zero_words = {"rounds": "Endless"}  # what the number box says at 0 (the pop-up draws it)
     choices = {"mode": MODES}
     shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
@@ -844,12 +845,12 @@ class LetterRaceSource(Source):
              ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
     # (user 2026-12-27, the shared plugin pop-up; Petal's rules) Quick Start is only where chat plays (the game's
     # chat words are fixed, so it has no command row). Then a step for each thing a streamer changes. Say Each Round
-    # falls into More by itself (plugin_steps.plan). No grey lines under rows: a number's meaning is its unit.
+    # sits with the rounds, so there is no More step. No grey lines under rows: a number's meaning is its unit.
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("The Game", ("mode", "rounds", "answer_s", "review_s", "auto_restart", "next_s", "only_live",
-                           "categories", "check_answers", "hard_letters")),
+                           "say_rounds", "categories", "check_answers", "hard_letters")),
              ("Leaves", ("give_leaves", "unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus",
                          "winner_leaves")),
              ("Sounds", ("sounds", "sound_level")),

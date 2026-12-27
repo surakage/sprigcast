@@ -2038,15 +2038,17 @@ def test_letter_race_settings_follow_the_shared_pop_up():
 
     cls = plugin.LetterRaceSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok"]
-    assert steps["More"] == ["say_rounds"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert "say_rounds" in steps["The Game"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
     assert not getattr(cls, "hints", None)
     game = dict(cls.steps)["The Game"]
     assert cls.step_bars == {"mode": "Rounds", "categories": "Categories"} and game[0] == "mode"
-    assert game.index("categories") == game.index("only_live") + 1
+    assert game.index("categories") == game.index("say_rounds") + 1
+    assert cls.zero_words == {"rounds": "Endless"} and not cls.labels["categories"]
+    assert [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words in the boxes
     for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
         assert cls.ranges[key][3] == " leaves"
 
