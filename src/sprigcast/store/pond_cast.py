@@ -64,7 +64,7 @@ PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 109, "adds": "Sourc
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then Casting, The Pond, Fights, Leaves and Shop, Tournaments, Sounds and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then Casting, The Pond, Fights, Tournaments and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -3723,7 +3723,7 @@ class PondCastSource(Source):
               "monster_leaves": "Leaves for Each Monster Helper",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
               "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sound Effects", "sound_level": "Sound Volume", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
-              "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
+              "rare_boost": "Rare Boost", "own_folder": "Your Own Catches"}
     shows_when = {"hide_idle": ("card_size", ("full",)), "sound_level": ("sound", (True,)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
@@ -3747,28 +3747,30 @@ class PondCastSource(Source):
              ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and the command (the Twitch and Kick rewards sit in its Linked To panel, put there by the pop-up).
-    # Then a step for each thing a streamer changes, the long ones as panels (step_bars). Say Each Catch falls into
-    # More by itself (plugin_steps.plan).
+    # Then seven steps in all, a step for each thing a streamer changes, the long ones as cards (step_bars). Nothing
+    # is left for More.
     step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
-                 "Leaves and Shop": "Leaves", "Tournaments": "Tournaments", "Sounds": "Sounds", "Leaderboard": "Board",
-                 "Pick a Look": "Look"}
+                 "Tournaments": "Tournaments", "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "command",
                               "twitch_reward_id", "kick_reward_id")),
              ("Casting", ("cast_cost", "twitch_chat_too", "cast_wait_s", "cast_delay_s", "only_live",
-                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
-             ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from", "weather",
-                           "frenzy_every_min", "rare_boost", "own_folder")),
-             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves",
-                         "monster_leaves")),
-             ("Leaves and Shop", ("give_leaves", "daily_bait", "price_scale", "page_bonus")),
+                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond",
+                          "give_leaves", "daily_bait", "price_scale", "page_bonus")),
+             ("The Pond", ("spot", "spot_minutes", "say_spot", "say_catches", "season", "daytime", "day_from",
+                           "night_from", "weather", "frenzy_every_min", "rare_boost", "own_folder")),
+             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time",
+                         "help_share", "help_leaves", "monster_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish",
                               "tournament_wait_s", "auto_tournament_min")),
-             ("Sounds", ("sound", "sound_level")),
              ("Leaderboard", ("show_book", "monthly_reset", "say_winner")),
              ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color",
-                              "text_color", "card_color", "font")))
-    step_bars = {"cast_cost": "Casts", "sub_casts": "Subs and Bits",  # Casting's two panels
-                 "spot": "Spot", "season": "Sky", "frenzy_every_min": "Fish"}  # The Pond's three
+                              "text_color", "card_color", "font", "sound", "sound_level")))
+    # (Petal 2026-12-27) the long steps as cards, each named by its first key
+    step_bars = {"cast_cost": "Casts", "sub_casts": "Subs and Bits", "give_leaves": "Leaves and Shop",
+                 "spot": "Spot", "season": "Sky", "frenzy_every_min": "Fish",
+                 "fights": "Fights", "help_share": "Helpers",
+                 "card_size": "Pick a Look", "sound": "Sounds"}
+    zero_words = {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}  # what 0 means, in the box
     sleeps = True
     keeps_picture = True
     sharp = True
