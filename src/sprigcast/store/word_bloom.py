@@ -1911,8 +1911,8 @@ class WordBloomSource(Source):
         ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     # (user 2026-12-27, Petal's plugins10 drawing for the shared pop-up) Quick Start is all a new streamer needs:
-    # where chat plays and the command. Then what people do change, a step for each thing it's about. The chat lines
-    # and the how-to-play tip fall into More by themselves (plugin_steps.plan).
+    # where chat plays and the command. Then what people do change, a step for each thing it's about. The chat lines,
+    # the how-to-play tip and the global board are in More.
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves and Hints": "Leaves", "Sounds": "Sounds",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
@@ -1922,9 +1922,11 @@ class WordBloomSource(Source):
              ("Leaves and Hints", ("give_leaves", "buy_hints", "hint_cost", "hint_lock_s", "bits_hint", "duels",
                                    "duel_s", "duel_most")),
              ("Sounds", ("sounds", "sound_level", "music", "music_track", "music_level")),
-             ("Leaderboard", ("global_board", "monthly_reset", "say_winner", "winner_words")),
+             ("Leaderboard", ("monthly_reset",)),  # under the board itself: only what resets it
              ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
-                              "font")))
+                              "font")),
+             ("More", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
+                       "global_board", "say_winner", "winner_words")))
     long_text = ("level_words", "done_words", "winner_words")
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
     step_bars = {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"}  # each panel's name

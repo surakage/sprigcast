@@ -1379,7 +1379,9 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Game", "Leaves and Hints", "Sounds", "Leaderboard", "Pick a Look", "More"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
-    assert set(steps["More"]) == {"say_levels", "level_words", "done_words", "say_finds", "say_milestones", "new_viewer_tip"}
+    assert steps["Leaderboard"] == ["monthly_reset"]  # under the board: only what resets it
+    assert steps["More"] == ["new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
+                             "global_board", "say_winner", "winner_words"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
     plugin.BOOK.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 1200, "words": 31},
