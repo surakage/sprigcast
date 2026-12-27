@@ -858,6 +858,7 @@ SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWind
 
 
 class SettingsWindow(SimplePages, QDialog):
+    LEAST = (960, 560)  # (user 12-27 size limits) Going Live › Quality's preset tiles keep their words whole
     applied = Signal()
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
@@ -1418,6 +1419,9 @@ class SettingsWindow(SimplePages, QDialog):
         from sprigcast.app.card import fit_window
 
         fit_window(self)  # (user 2026-12-03) its words never cut, never bigger than the screen
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27) a smallest and largest size to drag it to
 
     def _fit_page_texts(self) -> None:
         from sprigcast.app.card import fit_texts

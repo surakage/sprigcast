@@ -1116,6 +1116,9 @@ class CardWindow(QDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         fit_window(self)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27) a smallest and largest size to drag it to
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

@@ -16,7 +16,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
-from sprigcast.app import icons, theme
+from sprigcast.app import theme
 from sprigcast.app.rail_window import RULE, RailWindow
 from sprigcast.core.lang import tr, tt
 
@@ -263,7 +263,9 @@ class PluginsWindow(RailWindow):
         h.setContentsMargins(24, 7, 20, 7)  # (flat_section's bar words sit 24 px in)
         h.setSpacing(12)
         tile = QLabel()
-        tile.setPixmap(icons.tile_icon(name, kind, 28).pixmap(QSize(28, 28)))
+        from sprigcast.app.menu_look import line_mark
+
+        line_mark(tile, name, 22)  # (user 12-27 "the simple ones") its plain line icon, not a coloured tile
         tile.setStyleSheet("background: transparent; border: none;")
         label.setStyleSheet("background: transparent; border: none;")
         h.addWidget(tile)
@@ -331,7 +333,10 @@ class PluginsWindow(RailWindow):
         row.setSpacing(16)
         name, kind = tile_of(plugin)
         tile = QLabel()
-        tile.setPixmap(icons.tile_icon(name, kind, TILE).pixmap(QSize(TILE, TILE)))
+        from sprigcast.app.menu_look import line_mark
+
+        tile.setFixedSize(TILE, TILE)
+        line_mark(tile, name, 36)  # (user 12-27 "the simple ones") its plain line icon, not a coloured tile
         tile.setStyleSheet("background: transparent;")
         row.addWidget(tile, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
