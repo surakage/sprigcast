@@ -1595,7 +1595,7 @@ const fr = <String, String>{
   'Waiting for SprigCast…': 'En attente de SprigCast…',
   'Waiting for the streamer…': 'En attente du streamer…',
   'Waiting for {0}…': 'En attente de {0}…',
-  'Walkers Leave': 'Les promeneurs s\'en vont',
+  'Walkers Leave': 'Fin des promeneurs',
   'Warm': 'Tiède',
   'Warmstone': 'Pierre chaude',
   'Watching': 'Chaîne',
