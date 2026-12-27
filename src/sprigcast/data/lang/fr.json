@@ -9196,5 +9196,14 @@
  "No link right now.": "Aucun lien pour le moment.",
  "Added. Find it beside Sprigs: + › Plugins.": "Ajouté. Il est à côté de Sprigs : + › Plugins.",
  "Your mic is muted": "Votre micro est coupé",
- "Desktop sound is muted": "Le son du bureau est coupé"
+ "Desktop sound is muted": "Le son du bureau est coupé",
+ "{names} heard nothing in the last two minutes": "{names} n'a rien entendu ces deux dernières minutes",
+ "A Preview battle in the Plugins window, its critters in the sample picture, and answers in each viewer's own chat.": "Un combat d'aperçu dans la fenêtre Plugins, ses critters dans l'image d'exemple et des réponses dans le chat de chaque spectateur.",
+ "!toss free, price and Bits, for one thing or all; !toss pause and resume.": "!toss gratuit, prix et Bits, pour un élément ou tous ; !toss pause et resume.",
+ "New: the thrower's name shows beside each throw, and Pause Throws stops them without taking anything from viewers": "Nouveau : le nom du lanceur s'affiche à côté de chaque lancer, et Mettre en pause les lancers les arrête sans rien retirer aux spectateurs",
+ "Show Who Threw It": "Afficher qui l'a lancé",
+ "The viewer's name beside where it landed, for a few seconds.": "Le nom du spectateur à côté de l'endroit où il est tombé, pendant quelques secondes.",
+ "Pause Throws": "Mettre en pause les lancers",
+ "Resume Throws": "Reprendre les lancers",
+ "Acorn Toss: Pause or Resume Throws": "Acorn Toss : mettre en pause ou reprendre les lancers"
 }
