@@ -370,20 +370,35 @@ def _finish(results: list[dict], settings: dict[str, Any], teams: list[dict] | N
     if along:
         top += " Best playing along: " + ", ".join(f"{a['name']} {a['score']:,}" for a in along) + "."
     if settings.get("month_board", True):
-        _month_board(results)
+        _month_board(results, _resets(settings))
     log.info("canopy quiz: game over, %d players, %d Leaves paid", len(results), paid)
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), top=top), settings)
 
 
-def _month_board(results: list[dict]) -> None:
-    """Each game's points (never below 0) and its winner go on this month's board."""
+def _resets(settings: dict[str, Any] | None = None) -> bool:
+    """Reset Board Each Month (on unless the streamer turned it off): off, the board keeps counting."""
+    return bool((settings if settings is not None else _STATE.get("settings") or {}).get("monthly_reset", True))
+
+
+def _board_data() -> dict:
+    """The board's file as shown now: an old month's board is empty when it resets each month."""
+    data = community.load_json(community.account_file(WINS_FILE))
+    if _resets() and data.get("month") != community.month_of(time.time()):
+        return {}
+    return data
+
+
+def _month_board(results: list[dict], monthly: bool = True) -> None:
+    """Each game's points (never below 0) and its winner go on the board: this month's, or (monthly off) one that
+    keeps counting."""
     if not results:
         return
     path = community.account_file(WINS_FILE)
     data = community.load_json(path)
     month = community.month_of(time.time())
-    if data.get("month") != month:
+    if data.get("month") != month and monthly:
         data = {"month": month, "rows": {}}
+    data["month"] = month
     rows = data.setdefault("rows", {})
     for i, r in enumerate(results):
         row = rows.setdefault(r["key"], {"name": r["name"], "points": 0, "wins": 0, "first": time.time()})
@@ -460,8 +475,8 @@ def extension_viewers() -> dict[str, list[int]]:
             place, _, uid = p.key.partition(":")
             if place == "twitch" and uid.isdigit():
                 out[uid] = [i, p.score, 0, 0]
-    data = community.load_json(community.account_file(WINS_FILE))
-    if data.get("month") == community.month_of(time.time()):
+    data = _board_data()
+    if data:
         rows = sorted((data.get("rows") or {}).items(), key=lambda kv: (-int(kv[1].get("points", 0)),
                                                                          kv[1].get("first", 0)))
         for i, (key, row) in enumerate(rows, 1):
@@ -1545,7 +1560,7 @@ class CanopyQuizSource(Source):
                 "wrong_cost": "half", "speed_bonus": True, "mod_rulings": True, "autopilot": False,
                 "autopilot_gap_s": 120, "golden_acorns": True, "wager_s": cq.WAGER_S_DEFAULT, "final_bloom": True,
                 "final_wager_s": cq.FINAL_WAGER_S_DEFAULT, "final_answer_s": cq.FINAL_ANSWER_S_DEFAULT,
-                "tiebreaker": True, "month_board": True,
+                "tiebreaker": True, "month_board": True, "monthly_reset": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
@@ -1578,7 +1593,7 @@ class CanopyQuizSource(Source):
               "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
               "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager Time", "final_bloom": "Final Bloom",
               "final_wager_s": "Final Bloom Wager Time", "final_answer_s": "Final Bloom Answer Time", "tiebreaker": "Tiebreaker",
-              "month_board": "Add Games to the Board",
+              "month_board": "Add Games to the Board", "monthly_reset": "Reset Board Each Month",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
               "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
@@ -1614,7 +1629,7 @@ class CanopyQuizSource(Source):
                            "mod_rulings", "autopilot", "autopilot_gap_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES))),
-             ("Leaderboard", ("month_board",)),
+             ("Leaderboard", ("month_board", "monthly_reset")),
              ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                        "reveal_words", "over_words")),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
@@ -1623,6 +1638,7 @@ class CanopyQuizSource(Source):
     step_bars = {"rounds": "Clues", "golden_acorns": "Specials", "mod_rulings": "Hosting",
                  f"sound_{cqs.NAMES[0]}": "Each Sound"}
     step_folds = {"Each Sound"}
+    board_above = ("month_board",)  # (Petal) in the board's card, under the table; Reset Board Each Month in Reset
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True
@@ -1994,9 +2010,7 @@ except Exception:  # noqa: BLE001 (an older SprigCast without plugin tools)
 # "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
 
 def _month_rows() -> list[tuple[str, dict]]:
-    data = community.load_json(community.account_file(WINS_FILE))
-    if data.get("month") != community.month_of(time.time()):
-        return []
+    data = _board_data()
     return sorted((data.get("rows") or {}).items(), key=lambda kv: (-int(kv[1].get("points", 0)), kv[1].get("first", 0)))
 
 

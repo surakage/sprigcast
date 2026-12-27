@@ -926,3 +926,28 @@ def test_the_month_board_can_be_left_off(plugin, monkeypatch, tmp_path):
     plugin._finish([{"key": "twitch:1", "name": "Fern", "score": 500}], {**plugin.CanopyQuizSource.defaults,
                    "give_leaves": False})
     assert plugin.board_rows() == [("Fern", "500", "1")]
+
+
+def test_the_board_resets_each_month_unless_the_streamer_turns_that_off(plugin, monkeypatch, tmp_path):
+    """User 2026-12-27: every plugin that keeps counts lets the streamer choose a monthly reset (on by default)."""
+    from sprigcast import extension_link
+
+    monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
+    month = ["2026-11"]
+    monkeypatch.setattr(plugin.community, "month_of", lambda _t: month[0])
+    game = [{"key": "twitch:1", "name": "Fern", "score": 500}]
+    keep = {**plugin.CanopyQuizSource.defaults, "give_leaves": False, "monthly_reset": False}
+    plugin._finish(game, keep)
+    month[0] = "2026-12"
+    plugin._STATE["settings"] = keep
+    assert plugin.board_rows() == [("Fern", "500", "1")]  # off: November's points still count in December
+    plugin._finish(game, keep)
+    assert plugin.board_rows() == [("Fern", "1,000", "2")]
+    data = plugin.community.load_json(tmp_path / plugin.WINS_FILE)
+    month[0] = "2027-01"
+    assert extension_link.boards({"canopy_quiz"}, {"canopy_quiz": data}, {"canopy_quiz": False})["canopy_quiz"]["rows"]
+    plugin._STATE["settings"] = {**keep, "monthly_reset": True}  # on (the default): a new month starts empty
+    assert plugin.board_rows() == []
+    assert not extension_link.boards({"canopy_quiz"}, {"canopy_quiz": data}, {"canopy_quiz": True})["canopy_quiz"]["rows"]
+    plugin._finish(game, {**keep, "monthly_reset": True})
+    assert plugin.board_rows() == [("Fern", "500", "1")]
