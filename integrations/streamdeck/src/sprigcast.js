@@ -26,7 +26,9 @@ const HELLO_MS = 5000; // SprigCast says hello at once; anything slower isn't Sp
 const PING_MS = 15000;
 const WATCH_FILE_MS = 2000; // how often to look for api.json while SprigCast is closed (a file check: nothing)
 
-export function infoFile(env = process.env) {
+/** Where SprigCast writes api.json (Qt's app config folder): AppData\Local on Windows, Library/Preferences on a Mac. */
+export function infoFile(env = process.env, platform = process.platform) {
+	if (platform === "darwin") return env.HOME ? join(env.HOME, "Library", "Preferences", "Slothbloom", "SprigCast", "api.json") : "";
 	const base = env.LOCALAPPDATA || (env.HOME ? join(env.HOME, "AppData", "Local") : "");
 	return base ? join(base, "Slothbloom", "SprigCast", "api.json") : "";
 }

@@ -1,6 +1,6 @@
 {
   "Name": "SprigCast",
-  "Version": "0.5.0.0",
+  "Version": "0.6.0.0",
   "Author": "SlothBloom",
   "Actions": [
     {
@@ -335,7 +335,7 @@
       "Name": "Media",
       "UUID": "com.slothbloom.sprigcast.media",
       "Icon": "imgs/actions/media/icon",
-      "Tooltip": "Play, pause, restart or stop a video or sound file. Lights while playing.",
+      "Tooltip": "Play, pause, restart or stop a video or sound file, or a playlist's next, previous or shuffle. Lights while playing.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -543,10 +543,10 @@
       ]
     },
     {
-      "Name": "Run action",
+      "Name": "Plugin action",
       "UUID": "com.slothbloom.sprigcast.run",
       "Icon": "imgs/actions/run/icon",
-      "Tooltip": "Run any SprigCast action, with its fields as JSON.",
+      "Tooltip": "Any SprigCast or plugin action, picked from a list by plugin (games like Acorn Toss and Critter Battles too). Fill in its fields if it needs any.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -599,33 +599,10 @@
       "DisableAutomaticStates": true
     },
     {
-      "Name": "Light",
-      "UUID": "com.slothbloom.sprigcast.light",
-      "Icon": "imgs/actions/light/icon",
-      "Tooltip": "Your Wi-Fi lights from SprigCast's Tools > Lights: on or off, brighter, warmer, or a color. Lit while the light is on.",
-      "PropertyInspectorPath": "ui/settings.html",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/actions/light/key0",
-          "Name": "Off",
-          "TitleAlignment": "bottom"
-        },
-        {
-          "Image": "imgs/actions/light/key1",
-          "Name": "On",
-          "TitleAlignment": "bottom"
-        }
-      ],
-      "DisableAutomaticStates": true
-    },
-    {
       "Name": "SprigCast",
       "UUID": "com.slothbloom.sprigcast.app",
       "Icon": "imgs/actions/app/icon",
-      "Tooltip": "Optimize SprigCast for this PC, check for updates, or a plugin's job: breaks, the ending, alerts, Text to Speech, hydration, goals and more.",
+      "Tooltip": "Optimize SprigCast, check for updates, your lights (Tools > Lights), or a plugin's job: breaks, the ending, alerts, Text to Speech, hydration, goals and more.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -634,6 +611,11 @@
         {
           "Image": "imgs/actions/app/key0",
           "Name": "Ready",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Image": "imgs/actions/app/key1",
+          "Name": "Light on",
           "TitleAlignment": "bottom"
         }
       ],
@@ -653,6 +635,10 @@
     {
       "Platform": "windows",
       "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
     }
   ],
   "Nodejs": {
