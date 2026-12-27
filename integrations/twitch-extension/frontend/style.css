@@ -66,7 +66,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   mask-image: linear-gradient(90deg, transparent, #000 14px, #000 86%, transparent); }
 #view { flex: 1; overflow-y: auto; padding: 0; background: var(--panel); }
 /* what sits straight in the pane (a line of words, a form, a grid) keeps the pane's padding */
-#view > :not(.section):not(.card):not(.subtabs):not(.note):not(.share):not(.bingo-go):not(.rows):not(.banner) { margin: 10px 12px; }
+#view > :not(.section):not(.card):not(.subtabs):not(.note):not(.share):not(.bingo-go):not(.rows):not(.banner):not(.say):not(.feats):not(.mine) { margin: 10px 12px; }
 
 /* tabs: plain words on the bar; the pick is the pearl pill (flat) */
 #tabs button, .subtabs button {
@@ -824,3 +824,48 @@ ul.throw-grid.team .throw-cell { padding-top: 22px; }
 .throw-dock .dock-buttons .mark { margin-left: 8px; }
 .throw-dock .dock-buttons .quiet-pill { padding: 9px 16px; }
 .throw-aim .aim-mark { width: 38px; height: 38px; padding: 4px; border-radius: 50%; border: 2px solid var(--bright); }  /* (Petal) reads as "here" */
+
+/* ---- The redesign (user 2026-12-27): three tabs, Me / Play / Ranks, Play as one board of cards ---- */
+#tabs.three { position: relative; gap: 4px; padding: 4px 6px 5px; }
+#tabs.three button { color: var(--quiet); }
+#tabs.three button[aria-selected="true"] { color: #14201a; }
+body.light #tabs.three button[aria-selected="true"] { color: #fffffb; }
+#tabs.three .nav-line svg { display: block; width: 23px; height: 23px; stroke: currentColor; fill: none; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+#tabs.three .orb-tab { flex: 1.1 1 0; background: none; border-color: transparent; box-shadow: none; color: var(--bright); }
+#tabs.three .orb-tab:hover { background: none; border-color: transparent; }
+#tabs.three .orb-tab[aria-selected="true"] { background: none; border-color: transparent; box-shadow: none; color: var(--bright); }
+#tabs.three .orb { position: absolute; left: 50%; top: -22px; margin-left: -27px; width: 54px; height: 54px; border-radius: 50%;
+  display: grid; place-items: center; background: linear-gradient(#7be8ac, #3fc47c); border: 2px solid #2a9c5e;
+  border-bottom-width: 4px; box-shadow: 0 0 0 4px var(--band), inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+#tabs.three .orb svg { width: 28px; height: 28px; stroke: #07130d; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#tabs.three .orb-tab[aria-selected="true"] .orb { box-shadow: 0 0 0 4px var(--band), 0 0 0 6px #eef4ef, inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+body.light #tabs.three .orb-tab[aria-selected="true"] .orb { box-shadow: 0 0 0 4px var(--band), 0 0 0 6px #1b2a22, inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+#tabs.three .orb-label { margin-top: 31px; font-weight: 900; }
+#tabs.three .orb-tab .dot { left: calc(50% + 16px); top: -20px; }
+#top .back { display: grid; place-items: center; padding: 0; }
+#top .back svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+#view > p.say { margin: 0; padding: 7px 12px; text-align: center; font-weight: 900; font-size: 13.5px; color: var(--bright);
+  border-bottom: 1px solid var(--line); background: var(--band); }
+.feats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 9px 12px 12px; }
+#view > .feats { margin: 0; }
+.feat { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 6px 8px;
+  border-radius: 14px; border: 1px solid var(--line); border-bottom-width: 2px; text-align: center; color: var(--text);
+  background: linear-gradient(var(--raised), var(--panel)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.feat:hover { border-color: var(--edge); }
+.feat.live { border: 2px solid var(--live); border-bottom-width: 3px; }
+.feat .live-pill { position: absolute; top: 6px; right: 6px; margin: 0; }
+.feat b { font-size: 13.5px; font-weight: 900; color: var(--bright); line-height: 1.15; }
+.feat small { font-size: 11px; color: var(--quiet); line-height: 1.25; }
+.feat .feat-glyph { width: 40px; height: 40px; border-radius: 12px; margin-bottom: 4px; }
+.feat .feat-glyph svg { width: 24px; height: 24px; }
+.feat .feat-art { width: 44px; height: 44px; object-fit: contain; margin-bottom: 2px; }
+
+.mine { display: flex; margin: 0; border-bottom: 1px solid var(--line); background: var(--band); }
+#view > .mine { margin: 0; }
+.mine div { flex: 1; min-width: 0; text-align: center; padding: 9px 2px; border-right: 1px solid var(--line); }
+.mine div:last-child { border-right: 0; }
+.mine b { display: block; font-size: 17px; font-weight: 900; color: var(--bright); font-variant-numeric: tabular-nums; }
+.mine b.mine-points::before { content: "◆"; margin-right: 4px; font-size: 12px; color: var(--points-text); }
+.mine small { font-size: 11px; font-weight: 800; color: var(--quiet); }
