@@ -1777,8 +1777,11 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
+    lead = (getattr(dialog._cls, "joined", None) or {}).get(key)
+    if lead:  # a row of pills goes by its own name; the switches in it keep theirs
+        name = tt(lead[0])
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    if key not in (getattr(dialog._cls, "joined", None) or {}):  # one place's logo doesn't stand for the whole row
+    if not lead:  # one place's logo doesn't stand for the whole row
         _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
