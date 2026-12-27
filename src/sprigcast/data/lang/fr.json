@@ -9418,5 +9418,15 @@
  "Naps After": "Fait la sieste après",
  "The mouth opens when your voice is louder than this.": "La bouche s'ouvre quand votre voix dépasse ce niveau.",
  "Its Card, Place and Crop": "Sa carte, place et rognage",
- "Pick a leaf and this side shows its own card first: its device or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its size and turn, and its crop.": "Choisissez une feuille : ce côté montre d'abord sa propre carte (son appareil ou fichier, ses filtres comme un détoureur ou des corrections de couleur, et ses réglages), puis où elle se place, sa taille et sa rotation, et son rognage."
+ "Pick a leaf and this side shows its own card first: its device or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its size and turn, and its crop.": "Choisissez une feuille : ce côté montre d'abord sa propre carte (son appareil ou fichier, ses filtres comme un détoureur ou des corrections de couleur, et ses réglages), puis où elle se place, sa taille et sa rotation, et son rognage.",
+ "A leaderboard in its settings: check-ins and last check-in for each viewer, Reset Each Month, Reset Now and past winners.": "Un classement dans ses réglages : pointages et dernier pointage de chaque spectateur, Remettre à zéro chaque mois, Remettre à zéro et anciens gagnants.",
+ "A leaderboard in its settings: points, firsts and claims for each viewer, Reset Each Month, Reset Now and past winners.": "Un classement dans ses réglages : points, premiers et prises de chaque spectateur, Remettre à zéro chaque mois, Remettre à zéro et anciens gagnants.",
+ "A leaderboard in its settings: this month's (or all time) points, captures and longest reign, Reset Now and past winners.": "Un classement dans ses réglages : points de ce mois (ou depuis toujours), captures et plus long règne, Remettre à zéro et anciens gagnants.",
+ "Its first step is Quick Start, the same as every plugin.": "Sa première étape est Démarrage rapide, comme pour tous les plugins.",
+ "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then Casting, The Pond, Fights, Tournaments and Leaderboard, with this month's board, Back Up, Restore and Clear Data.": "Ses réglages s'adaptent à la nouvelle fenêtre des plugins : Démarrage rapide n'a que l'endroit où le chat joue et la commande, puis Lancer, L'étang, Combats, Tournois et Classement, avec le tableau de ce mois, Sauvegarder, Restaurer et Effacer les données.",
+ "New: its own sprig you place on the blooms you want, any size, on horizontal and vertical; Pause Throws": "Nouveau : son propre sprig à placer sur les blooms de votre choix, de n'importe quelle taille, à l'horizontale et à la verticale ; Mettre en pause les lancers",
+ "This Month in its settings: the exercise totals as a leaderboard, Reset Totals Each Month and Reset Now.": "Ce mois-ci dans ses réglages : les totaux d'exercices en classement, Remettre les totaux à zéro chaque mois et Remettre à zéro.",
+ "Your Own Catches": "Vos propres prises",
+ "No Delay": "Aucun",
+ "Helpers": "Assistants"
 }
