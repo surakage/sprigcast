@@ -1025,9 +1025,20 @@ class SettingsDialog(CardDialog):
                 self.choices.setdefault(key, ())
             hidden = set(off_form) | set(getattr(cls, "unshown", None) or ())
             made: dict[str, QWidget] = {}
+            # (Thyme 12-27) an event list's opened pages make their boxes the first time they open (event_list)
+            self.fields = _Lazy(self._build_card_of, self.fields)
+            self.rows = _Lazy(self._build_card_of, self.rows)
+            self._unbuilt, self._card_of_key, self._lazy_values = {}, {}, {}
+            drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
+                       | {w for w, _ in self.shows_when.values()}
+                       | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
+            later = plugin_steps.event_list.lazy_keys(cls) - drivers - hidden
             beside = step_controls.joined_under(cls)
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
+                    continue
+                if key in later:
+                    self._lazy_values[key] = settings.get(key, default)
                     continue
                 widget = self._field(key, default, settings.get(key, default))
                 if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
@@ -1154,7 +1165,8 @@ class SettingsDialog(CardDialog):
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         # (Petal plugins6) the frame's one way to keep what you set: a slate Done (the red × at the top leaves it)
-        self.ok = self.add_buttons(tr("Done"), cancel=None, close=True) if self.stepped else self.add_buttons(tr("Save"))
+        # (user 12-27) the plugin pop-up's foot: Cancel (the head's × moved here) and Save, like every other pop-up
+        self.ok = self.add_buttons(tr("Save"))
         if self.stepped:  # (user 12-27) Back Up, Restore and Clear Data, for a plugin that keeps data
             from sprigcast.app import plugin_data
 
@@ -2596,13 +2608,17 @@ class SettingsDialog(CardDialog):
                 box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
             self.fields[key] = box
+            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
+            if zero and int(least) == 0 and hasattr(box, "setSpecialValueText"):
+                box.setSpecialValueText(tt(zero))  # (Petal 12-27) what 0 means, in the box: "Endless"
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(12)
             layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
-            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
+            fits = box.fontMetrics().horizontalAdvance(tt(zero)) + 40 if zero else 0  # ("No Wait" whole)
+            box.setFixedWidth(max(box.width(), box_w, fits))  # (Dew's sweep 48) every slider's box one width, in line
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
