@@ -103,7 +103,8 @@ class Filter(BaseModel):
 TALL_TWINS: dict[str, tuple[int, int]] = {"acorn_toss": (1080, 1920)}
 # plugins the engine once laid over every bloom by itself (Acorn Toss's Show on Every Bloom and Shows In), now a sprig
 # the streamer places: see SceneCollection.place_by_hand, run once on every garden as it opens
-LAID_OVER: frozenset[str] = frozenset({"acorn_toss"})
+# kind -> its picture's size, kept here so the move needs no plugin loaded (a start in Safe Mode loads none: Alder)
+LAID_OVER: dict[str, tuple[int, int]] = {"acorn_toss": (1920, 1080)}
 # plugins that were a leaf and became a tool (kept in Tools > Plugins, with no leaf): see SceneCollection.retire_leaves,
 # run on every garden as it opens. Critter Faces (user 2026-12-27: "do not add it as a sprig, if installed it goes into
 # tools, plugin"): its filter is drawn on the camera itself now (core/worn.py)
@@ -1860,13 +1861,13 @@ class SceneCollection(BaseModel):
         _BY_ID.pop(id(self), None)
         return sorted((s.name for s in gone), key=str.casefold)
 
-    def place_by_hand(self, kinds: frozenset[str] | set[str] | None = None) -> list[str]:
+    def place_by_hand(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """(user 2026-12-27: "Sprig only ... the user would manually add it to the scenes they want") Once per garden.
         Acorn Toss was laid over every bloom by the engine alone (its Show on Every Bloom, or the blooms ticked under
         Shows In), in no bloom's own list. Now it is a sprig like any other, so in a garden from before, its sprig is
         really put, on top, on each bloom it was being shown on (a bloom that leaves the Overlay out stayed clean of
         it and still does), and those two settings go. The stream looks as it did; the streamer takes the sprig off
-        the blooms where they don't want it, and moves or resizes it. kinds: the plugin kinds (LAID_OVER).
+        the blooms where they don't want it, and moves or resizes it. kinds: plugin kind -> its size (LAID_OVER).
         Returns the blooms' names it was put on."""
         if self.sprigs_by_hand >= 1:
             return []
@@ -1900,12 +1901,7 @@ class SceneCollection(BaseModel):
                 if any(i.source == config.id for i in scene.items) or any(self.contains(scene, h) for h in homes):
                     continue  # it shows there already
                 if home is None:
-                    from sprigcast.core.source import source_class
-
-                    size = getattr(source_class(config.kind), "own_sprig", None)
-                    if not size:
-                        break
-                    home = self.own_sprig(scene, config.id, tuple(size), config.name,
+                    home = self.own_sprig(scene, config.id, tuple(kinds[config.kind]), config.name,
                                           canvases=[c.id for c in self.canvases])
                 placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
                                          settings={"scene": home.id})

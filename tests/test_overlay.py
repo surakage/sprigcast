@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from sprigcast.core.scene import OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import LAID_OVER, OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 
 
 def _garden(**more):
@@ -187,6 +187,7 @@ def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
     for shape in show.shapes(own):
         assert {show.source(i.source).kind for i in shape.items} == {acorns.KIND}
     assert show.part_of(show.source(show.scene("tall").items[-1].source)).id == own.id
+    assert acorns.KIND in LAID_OVER and LAID_OVER[acorns.KIND] == (acorns.W, acorns.H)  # no plugin class is asked
 
     new = _garden()  # a garden made now never had one laid over: nothing is ever put anywhere
     assert new.sprigs_by_hand == 1
