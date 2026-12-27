@@ -32,6 +32,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
+  - **point**: [`points.bigWins`](#pointsbigwins), [`points.games`](#pointsgames), [`points.get`](#pointsget), [`points.give`](#pointsgive), [`points.top`](#pointstop)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
@@ -54,7 +55,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
-  - **[Critter Battles](#critter-battles)**: [`battles.get`](#battlesget), [`battles.test`](#battlestest)
+  - **[Critter Battles](#critter-battles)**: [`battles.clear`](#battlesclear), [`battles.get`](#battlesget), [`battles.test`](#battlestest)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.critter`](#crittercatchcritter), [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.guide`](#crittercatchguide), [`crittercatch.keeper`](#crittercatchkeeper), [`crittercatch.keepers`](#crittercatchkeepers), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.picture`](#crittercatchpicture), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.shop`](#crittercatchshop), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
@@ -1982,6 +1983,97 @@ Where the stream goes (Twitch, YouTube...), each one's shape and if it's on. *(l
 {"id": "1", "do": "places.list"}
 ```
 
+### point
+
+#### `points.bigWins`
+
+The points games' board, as !bigwins: this month's biggest single wins and the longest win streak.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | no | integer, 1 to 10, default `10` | 1 to 10 (10) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `wins` | array | {user, platform, best}: this month's biggest single wins, biggest first |
+| `streak` | ['object', 'null'] | {user, best}: the longest win streak; null when none |
+
+```json
+{"id": "1", "do": "points.bigWins"}
+```
+
+#### `points.games`
+
+Turn the points games on or off (no on: toggle): all of them, or one game. Answers whether the games are on and each game's own on.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `game` | no | `roulette` \| `slots` \| `coinflip` \| `duel` \| `pot` | roulette, slots, coinflip, duel or pot (none: every game) |
+| `on` | no | boolean | true or false |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the points games are on |
+| `games` | object | {roulette, slots, coinflip, duel, pot}: each game's own on |
+
+```json
+{"id": "1", "do": "points.games"}
+```
+
+#### `points.get`
+
+One viewer's Chat Bot Points: what they have, earned this month and all time, and their place on this month's board. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | `twitch` \| `youtube` \| `kick` \| `tiktok` | twitch, youtube, kick or tiktok |
+| `user` | yes | string | their name |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `user` | string | their name |
+| `platform` | string | where they chat |
+| `points` | integer | to spend now |
+| `month` | integer | earned this month |
+| `earned` | integer | earned all time |
+| `rank` | integer | place on this month's board (0: none) |
+
+```json
+{"id": "1", "do": "points.get", "platform": "twitch", "user": "Name"}
+```
+
+#### `points.give`
+
+Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new balance.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | `twitch` \| `youtube` \| `kick` \| `tiktok` | twitch, youtube, kick or tiktok |
+| `user` | yes | string | their name |
+| `amount` | yes | integer, -1000000 to 1000000 | -1000000 to 1000000 |
+
+```json
+{"id": "1", "do": "points.give", "platform": "twitch", "user": "Name", "amount": 1}
+```
+
+#### `points.top`
+
+The points board, as !top: earned this month (default), all time, or what viewers have to spend now.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `period` | no | `month` \| `all` \| `points`, default `"month"` | month (default), all or points |
+| `count` | no | integer, 1 to 50, default `10` | 1 to 50 (10) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `period` | string | as asked |
+| `top` | array | {user, platform, score, points}, highest first: score is for the period |
+
+```json
+{"id": "1", "do": "points.top"}
+```
+
 ### record
 
 #### `record.chapter`
@@ -3202,6 +3294,14 @@ Start the countdown, or pause it if it's going.
 
 ### Critter Battles
 
+#### `battles.clear`
+
+End the Critter Battle on now and drop the ones waiting and the open challenges (nobody wins; nothing is said in chat).
+
+```json
+{"id": "1", "do": "battles.clear"}
+```
+
 #### `battles.get`
 
 The Critter Battle on now, and how many wait. *(looks only)*
@@ -3729,13 +3829,14 @@ Every goal's name, count and target. *(looks only)*
 
 #### `goal.set`
 
-Set a goal's count and/or target.
+Set a goal's count, target and Raise Target By (a met goal moves on by this much; 0: it stays).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `goal` | yes | `1` \| `2` \| `3` | 1, 2 or 3 |
 | `count` | no | integer | the count |
 | `target` | no | integer | the target |
+| `raiseBy` | no | integer | how much the target goes up when met, 0 for never |
 
 ```json
 {"id": "1", "do": "goal.set", "goal": 1}

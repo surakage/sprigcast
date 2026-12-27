@@ -566,6 +566,11 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chatbot.try` | Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers `reply`, `does` (what Also Does would do) and `why` there's no reply. A reply with a Sap in it reads the site, at most 3 seconds. | `text`: the chat line, `platform` (optional): twitch (default), youtube or kick, `who` (optional): everyone (default), subscribers, vips or moderators, `user` (optional): the name it's from |
 | `chatbot.quotes` | The quote book behind !quote and !addquote: a page of `quotes` (`{id, text, addedBy, platform, game, at}`, newest first; `id` is the quote's number and never shifts after a delete), `total` matching and `all` in the book. `add` saves a new quote; `number` with `text` or `game` changes it; `number` with `delete` true deletes it. `changed` is the quote added or changed. | `search` (optional): words, or #n; `offset`, `limit` (optional, 50, up to 200); `add` (optional); `number` (optional); `text` (optional); `game` (optional); `delete` (optional): true |
 | `chatbot.raffle` | The raffle viewers join with !join: how many are in (`entries`), and with `draw` true a `winner` (`{user, platform}`, null when nobody joined), which empties it as !raffle does. Nothing is said in chat. | `draw` (optional): true to pick a winner |
+| `points.get` | One viewer's Chat Bot Points: `points` (to spend), `month` and `earned` (all time), and `rank` on this month's board (0: none). `not_found` when they have none yet. | `platform`: twitch, youtube, kick or tiktok, `user`: their name |
+| `points.top` | The points board, as !top: `top` (`{user, platform, score, points}`), highest first. | `period` (optional): month (default), all or points, `count` (optional): 1 to 50 (10) |
+| `points.give` | Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new `points`. | `platform`, `user`, `amount`: -1000000 to 1000000, not 0 |
+| `points.games` | Turn the points games (!roulette, !slots, !coinflip, !duel, !pot) on or off; no `on` toggles. With `game`, only that one. Answers `on` and each game's own on (`games`). | `game` (optional): roulette, slots, coinflip, duel or pot, `on` (optional): true or false |
+| `points.bigWins` | The games' board, as !bigwins: `wins` (`{user, platform, best}`) and the longest `streak` (`{user, best}`, or null). | `count` (optional): 1 to 10 (10) |
 | `chatbot.saps` | The Chat Bot's Saps (live data from a website, set up in Chat Bot → Sap): `name`, `site`, `style`, `cacheS`, `hasKey`, `preset`. Keys and links are never sent. | none |
 | `chatbot.sap` | One Sap field's value as chat would show it (`{sap: "apex", field: "rp.gained"}`). Answers the last value read at once, never waiting on the site, and reads it again in the background when it's old; empty until read once. | `sap`: the Sap's name, `field` (optional): a field, e.g. `rp` or `rp.high` |
 | `chat.modes.get` | Chat modes where an app may set them (Twitch only for now): `places` → `twitch` → `slow` (seconds, 0 off), `followersOnly` (minutes, -1 off), `subsOnly`, `emoteOnly`, `shield`. A place or key that's missing can't be set there. Answers once Twitch does (a connected app only; others get `places` empty). | none |
@@ -703,9 +708,12 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
-| `goal.get` | Goal tracker | Every goal's name, count and target. | |
+| `goal.get` | Goal tracker | Every goal's name, count, target and `raiseBy` (Raise Target By; 0: it stays). | |
 | `goal.add` | Goal tracker | Add to a goal (below 0 takes off). | `goal` (1, 2 or 3), `amount` (optional, default 1) |
-| `goal.set` | Goal tracker | Set a goal's count and/or target. | `goal` (1, 2 or 3), `count`, `target` (both optional) |
+| `goal.set` | Goal tracker | Set a goal's count, target and Raise Target By (a met goal's target goes up by this much; 0: it stays). | `goal` (1, 2 or 3), `count`, `target`, `raiseBy` (all optional; at least one) |
+| `battles.get` | Critter Battles | The battle on now (`a`, `b`, `left`, `winner`, or null), how many are `waiting` and how many challenges are `asked`. | |
+| `battles.test` | Critter Battles | A made-up battle now (even off air), to see how it looks. | |
+| `battles.clear` | Critter Battles | End the battle on now and drop the waiting ones and open challenges; nobody wins and nothing is said in chat. Answers `ended` and `dropped`. | |
 | `hang.start` | Hang | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
 | `hang.stop` | Hang | Flip it back. | `sprig` or `source`, `in` (optional) |
 | `hang.toggle` | Hang | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |

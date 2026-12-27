@@ -88,7 +88,9 @@ def test_apps_and_hotkeys_change_a_goal(gt):
     assert gt._add(api, {"goal": 1, "amount": 4})["goals"][0]["count"] == 4
     assert gt._set(api, {"goal": 1, "count": "7", "target": 8})["goals"][0] == {
         "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False,
-        "real": False, "parts": {}, "unread": []}
+        "real": False, "parts": {}, "unread": [], "raiseBy": 0}
+    assert gt._set(api, {"goal": 1, "raiseBy": 5})["goals"][0]["raiseBy"] == 5  # Raise Target By (deck update)
+    assert source.settings["goal_1_raise"] == 5
     gt._run_hotkey(api, "goal:1:add")
     assert source.settings["goal_1_count"] == 8
     gt._add(api, {"goal": 1, "amount": -20})
