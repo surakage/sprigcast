@@ -217,6 +217,8 @@ PLUGIN_PATHS = {
     'swords': '<path d="M4.4 4.4l10.8 10.8M19.6 4.4L8.8 15.2M4.4 4.4h3l8.6 8.6M19.6 4.4h-3L8 13M13.8 18.4l4.6-4.6'
               'M10.2 18.4l-4.6-4.6M16.6 16.6l3 3M7.4 16.6l-3 3"/>',
     'ribbon': '<circle T_ cx="12" cy="9.2" r="5.6"/><path d="M8.8 13.8L7.4 20.6l4.6-2.4 4.6 2.4-1.4-6.8"/>',
+    'quiz': '<path T_ d="M4 5.6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.6v-3.6H6a2 2 0 0 1-2-2z"/>'
+            '<path d="M10 8.2a2.1 2.1 0 1 1 2.9 1.9c-.6.3-.9.8-.9 1.4v.3"/><circle S_ cx="12" cy="13.9" r=".9"/>',
     'checklist': '<path d="M4 6.6l1.6 1.6 3-3.1M4 12.6l1.6 1.6 3-3.1M4 18.6l1.6 1.6 3-3.1M11.6 7h8.4M11.6 13h8.4'
                  'M11.6 19h8.4"/>',
     'plugleaf': '<path T_ d="M19.5 4.5C10 4.5 4.5 9 4.5 15.6c0 1.3.3 2.6.8 3.9 7.8.1 14.2-4.6 14.2-15z"/><path d="M5.3 19.5L13 11.8"/>',
@@ -244,7 +246,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
         "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal",
         "crown": "amber", "dice": "violet", "wheel": "magenta", "fish": "blue", "trophy": "amber", "grid": "lime",
-        "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal"}
+        "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

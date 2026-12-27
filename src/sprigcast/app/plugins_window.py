@@ -83,12 +83,18 @@ class PluginsWindow(RailWindow):
         self.search.setFixedWidth(240)
         self.search.textChanged.connect(self._searched)
         row.addWidget(self.search)
+        self._bar_row = row
         self.layout().insertWidget(1, bar)
 
     def page_shown(self, key: str) -> None:
         pick = getattr(self, "pick", None)
         if pick is not None:
             pick.set_value(key)
+        kinds = getattr(self.store, "kinds", None) if self.store is not None else None
+        if kinds is not None:
+            kinds.setVisible(key == "store")
+        if hasattr(self, "search"):  # (Petal plugins4) "Search the Store" there
+            self.search.setPlaceholderText(tt("Search the Store") if key == "store" else tt("Search Plugins"))
         self._searched(self.search.text() if hasattr(self, "search") else "")
 
     def _searched(self, words: str) -> None:
@@ -166,10 +172,13 @@ class PluginsWindow(RailWindow):
         self.store = self._psp.PluginStorePage(
             getattr(w, "plugins_dir", None), getattr(w, "plugin_report", None), folder, getattr(w, "collection", None),
             on_air=getattr(w, "streaming", None) is not None or getattr(w, "recording", None) is not None,
-            known=self._known)
+            known=self._known, cards=True)
         self.store.changed.connect(self._store_changed)
         self.store.sign_in.connect(self._sign_in)
         self.store.search.hide()  # (Petal) the bar's Search Plugins searches the store
+        self.store.kinds.setFixedWidth(170)
+        self._bar_row.insertWidget(self._bar_row.indexOf(self.search), self.store.kinds)  # (Petal) All Kinds
+        self.store.kinds.setVisible(self.current_page() == "store")
         mine = self.store.mine.parentWidget()  # (your own plugins are cards on Your Plugins: not twice)
         if mine is not None and mine is not self.store.browse:
             mine.hide()
@@ -274,7 +283,11 @@ class PluginsWindow(RailWindow):
             settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
         elif leaves:
             settings.clicked.connect(lambda _=False, c=leaves[0]: self._settings(c))
-        else:  # nothing on screen to set up yet (an effect is set up in Filters; an overlay once it's in a bloom)
+        elif plugin.adds == "Source" and plugin_kind(plugin.id):
+            # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: Settings sets it up and puts
+            # it in the bloom you're on, as + Add would, once this window has closed
+            settings.clicked.connect(lambda _=False, p=plugin: self._place(p))
+        else:  # an effect: set up in Filters, where it's used
             settings.setEnabled(False)
         foot.addWidget(settings)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
@@ -311,13 +324,13 @@ class PluginsWindow(RailWindow):
         store = {f"{p.id}.py" for p in (self._known[0] if self._known is not None else [])}
         cards = []
         for name in sorted(n for n in report.loaded if n not in store):
-            card, foot = _card_frame("plugleaf", name.removesuffix(".py"), None, None)
+            card, foot = _card_frame("plugleaf", own_name(name), None, None)
             card.state.setText(tt("Made by You"))
             card.setProperty("words", name.lower())
             foot.addStretch(1)
             cards.append(card)
         for name, error in sorted((n, e) for n, e in report.failed.items() if n not in store):
-            card, foot = _card_frame("plugleaf", name.removesuffix(".py"), None, None)
+            card, foot = _card_frame("plugleaf", own_name(name), None, None)
             card.state.setText(tr("Couldn't load: {error}", error=str(error)))
             card.state.setStyleSheet(f"color: {theme.BAD}; background: transparent;")
             card.state.setToolTip(str(error))
@@ -408,6 +421,16 @@ class PluginsWindow(RailWindow):
             else:
                 parts.append(blooms[0] + (f" +{len(blooms) - 1}" if len(blooms) > 1 else ""))
         return " · ".join(parts)
+
+    def _place(self, plugin) -> None:
+        """Its settings pop-up, then its own sprig in the bloom you're on (Cancel there: nothing is added)."""
+        add = getattr(self.window_, "_add_plugin_to_bloom", None)
+        bloom = current_bloom(getattr(self.window_, "collection", None))
+        if add is None or bloom is None:
+            return
+        self.changed_any = True
+        self._after.append(lambda: add(plugin_kind(plugin.id), tt(plugin.name), bloom))
+        self.accept()
 
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""
@@ -577,10 +600,36 @@ def _foot_button(words: str, name: str = "") -> QPushButton:
     button = QPushButton(words)
     if name:
         button.setObjectName(name)
-    button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS)
+    button.setStyleSheet(theme.button_style(14, "5px 14px"))  # (Petal) the plain raised button: slate means close
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     return button
+
+
+def own_name(file_name: str) -> str:
+    """A plugin you made: its NAME if it gives one, else its file's name in Title Case ("my_counter.py": My Counter)."""
+    import sys
+
+    stem = file_name.removesuffix(".py")
+    given = getattr(sys.modules.get(f"sprigcast_plugin_{stem}"), "NAME", None)
+    return str(given) if isinstance(given, str) and given.strip() else stem.replace("_", " ").replace("-", " ").title()
+
+
+def plugin_kind(plugin_id: str) -> str | None:
+    """The leaf kind a store plugin adds, once it's loaded."""
+    from sprigcast.core.source import known_kinds, source_class
+
+    module = f"sprigcast_plugin_{plugin_id}"
+    return next((k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module), None)
+
+
+def current_bloom(col) -> str | None:
+    """The bloom on air on the main canvas, else the first bloom."""
+    if col is None:
+        return None
+    shows = {s.id for s in col.scenes if s.kind == "show"}
+    on = [i for i in (col.active_scenes or {}).values() if i in shows]
+    return on[0] if on else next(iter(s.id for s in col.scenes if s.kind == "show"), None)
 
 
 def plugin_icon(plugin) -> str:
