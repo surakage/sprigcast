@@ -1022,7 +1022,18 @@ class SettingsDialog(CardDialog):
                 self.choices.setdefault(key, ())
             hidden = set(off_form) | set(getattr(cls, "unshown", None) or ())
             made: dict[str, QWidget] = {}
+            # (Thyme 12-27) an event list's opened pages make their boxes the first time they open (event_list)
+            self.fields = _Lazy(self._build_card_of, self.fields)
+            self.rows = _Lazy(self._build_card_of, self.rows)
+            self._unbuilt, self._card_of_key, self._lazy_values = {}, {}, {}
+            drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
+                       | {w for w, _ in self.shows_when.values()}
+                       | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
+            later = plugin_steps.event_list.lazy_keys(cls) - drivers - hidden
             for key, default in defaults.items():
+                if key in later:
+                    self._lazy_values[key] = settings.get(key, default)
+                    continue
                 widget = self._field(key, default, settings.get(key, default))
                 if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
                     widget.setParent(self)

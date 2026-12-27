@@ -993,7 +993,19 @@ def paint_panel_card(frame) -> None:
         p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), bar), QColor(theme.PANE_TITLE))
         p.fillRect(QRectF(rect.left(), bar, rect.width(), 1), QColor(theme.PANE_LINE))
         p.restore()
+    # (user 12-27 "visual separation ... not blending together n evenly spaced") a hairline between the panel's
+    # rows, inside its 14 px sides; none under the last
+    rows = []
+    for row in getattr(frame, "panel_rows", ()):
+        try:
+            if row.isVisibleTo(frame) and row.height() > 0:
+                rows.append((row.mapTo(frame, row.rect().bottomLeft()).y(), row))
+        except RuntimeError:
+            continue
+    rows.sort(key=lambda r: r[0])
     p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+    for y, _row in rows[:-1]:
+        p.drawLine(14, y + 1, frame.width() - 14, y + 1)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     p.end()
@@ -1052,8 +1064,23 @@ def _panel_cards(dialog) -> None:
     for frame in cards:
         if frame is not None and frame.objectName() == SECTION_NAME:
             panel_card(frame)
-    for row in page.findChildren(QFrame, "setRow"):  # (Petal spec) rows split by space only, no lines
+    for row in page.findChildren(QFrame, "setRow"):  # the panel paints the lines between its rows (one each)
         row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+    panel_rows(page)
+
+
+def panel_rows(root: QWidget) -> None:
+    """Each panel card's own rows (not a row inside a row), for the hairlines it paints between them."""
+    from PySide6.QtWidgets import QFrame
+
+    for row in root.findChildren(QFrame, "setRow"):
+        up = row.parentWidget()
+        while up is not None and not up.property("panelCard") and up.objectName() != "setRow":
+            up = up.parentWidget()
+        if up is not None and up.property("panelCard"):
+            rows = up.__dict__.setdefault("panel_rows", [])
+            if row not in rows:
+                rows.append(row)
 
 
 MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the card's edges (only the middle scrolls)
@@ -1135,6 +1162,9 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
         dialog.left_scroll = side
 
 
+EVEN_ROW_H = 48  # (Petal spec 12-27) every one-line row
+
+
 def _even_rows(page: QWidget) -> None:
     """(Petal 12-27) every one-line row of the page one height (a slider row was 46, a switch row 40), so a long
     page reads in an even rhythm. A row that wraps or stacks keeps the height it needs."""
@@ -1142,9 +1172,9 @@ def _even_rows(page: QWidget) -> None:
     plain = [r for r in rows if r.sizeHint().height() <= settings_parts.ROW_H + 8]
     if not plain:
         return
-    tall = max(r.sizeHint().height() for r in plain)
-    for r in plain:
-        r.setMinimumHeight(tall)
+    tall = max(EVEN_ROW_H, max(r.sizeHint().height() for r in plain))
+    for r in plain:  # (Petal 12-27) exactly one height, the control centred
+        r.setFixedHeight(tall)
 
 
 def _even_units(page: QWidget) -> None:
