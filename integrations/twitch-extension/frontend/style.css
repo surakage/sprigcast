@@ -823,3 +823,4 @@ ul.throw-grid.team .throw-cell { padding-top: 22px; }
 .throw-aim > .pill { align-self: center; margin: 0; }
 .throw-dock .dock-buttons .mark { margin-left: 8px; }
 .throw-dock .dock-buttons .quiet-pill { padding: 9px 16px; }
+.throw-aim .aim-mark { width: 38px; height: 38px; padding: 4px; border-radius: 50%; border: 2px solid var(--bright); }  /* (Petal) reads as "here" */
