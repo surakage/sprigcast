@@ -50,6 +50,12 @@ PATHS = {
     'unlock': '<rect T_ x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 7.7-1.6M12 14.5v2.5"/>',
     # (user 2026-12-06 "chat walkers need a better icon") a critter's paw print
     'walkers': '<path T_ d="M12 11.2c-2.9 0-6 3.7-6 6.4 0 1.9 1.5 2.7 3.2 2.7 1.1 0 1.9-.6 2.8-.6s1.7.6 2.8.6c1.7 0 3.2-.8 3.2-2.7 0-2.7-3.1-6.4-6-6.4z"/><ellipse T_ cx="5.2" cy="10.4" rx="1.9" ry="2.3"/><ellipse T_ cx="9.2" cy="6.2" rx="1.9" ry="2.5"/><ellipse T_ cx="14.8" cy="6.2" rx="1.9" ry="2.5"/><ellipse T_ cx="18.8" cy="10.4" rx="1.9" ry="2.3"/>',
+    # (user 2026-12-27) the motion filters that were the Move plugin: Glide, Slide, Bounce, Pan & Zoom
+    'glide': '<rect T_ x="3" y="13" width="7.5" height="7.5" rx="1.8"/><path d="M8.5 9.5C10 6 13 4.6 18.6 5.4M15.6 2.6l3.4 2.9-2.8 3.4"/>',
+    'slide': '<path d="M3.5 12h17"/><circle T_ cx="14.5" cy="12" r="4"/><path d="M3.5 8.5v7"/>',
+    'bounce': '<circle T_ cx="17" cy="7.5" r="3.6"/><path d="M3.5 20h17M4.5 12.5c1.6 1 2.8 3.6 3.4 7.3.7-4.4 2.4-7.6 5.2-9.4"/>',
+    'panzoom': '<circle T_ cx="12" cy="12" r="3.6"/><path d="M12 5.6V2.8M12 21.2v-2.8M5.6 12H2.8M21.2 12h-2.8M10.3 4.4L12 2.7l1.7 1.7'
+               'M10.3 19.6l1.7 1.7 1.7-1.7M4.4 10.3L2.7 12l1.7 1.7M19.6 10.3l1.7 1.7-1.7 1.7"/>',
     'folder': '<path T_ d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
     'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
@@ -246,7 +252,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
         "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal",
         "crown": "amber", "dice": "violet", "wheel": "magenta", "fish": "blue", "trophy": "amber", "grid": "lime",
-        "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
+        "glide": "blue", "slide": "blue", "bounce": "blue", "panzoom": "blue", "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

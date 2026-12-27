@@ -86,11 +86,11 @@ def test_filter_icons_all_draw():
     _app()
     from PySide6.QtGui import QColor
 
-    from sprigcast.app import icons
+    from sprigcast.app import icon_pack, icons
     from sprigcast.app.filters_dialog import KIND_ICONS
 
     for name in {*KIND_ICONS.values(), "close"}:
-        assert name in icons.NAMES
+        assert name in icons.NAMES or name.removeprefix("pack:") in icon_pack.PATHS
         image = icons.pixmap(name, "#ffffff", 18, 2.0).toImage()
         lit = sum(1 for x in range(image.width()) for y in range(image.height())
                   if QColor(image.pixel(x, y)).alpha() > 0)
