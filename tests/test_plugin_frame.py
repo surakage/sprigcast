@@ -1,5 +1,5 @@
 """The shared plugin settings pop-up (user 2026-12-27, "Preview on the Right"): steps always, Linked To, Shows In by
-Pick Blooms, no channel point cost rows, the head's On and trash, Done in the foot, and the data foot."""
+Pick Blooms, no channel point cost rows, the head's On and trash, Save and Cancel in the foot, and the data foot."""
 
 from __future__ import annotations
 
@@ -45,8 +45,10 @@ def test_a_plugin_with_no_steps_gets_one_quick_start(app):
     assert d.stepped
     assert list(d.step_cards)[0] == "Quick Start"
     assert len(d.step_lines) >= 1  # the Steps list is there even for one page
-    assert d.ok.text() == "Done"
-    assert getattr(d, "frame_close", None) is not None
+    # (user 12-27) Save + Cancel in the foot; the head's × left, the On switch sits at the far right
+    assert d.ok.text() == "Save"
+    assert getattr(d, "has_cancel", False)
+    assert getattr(d, "frame_close", None) is None
 
 
 def test_no_channel_point_cost_row(app):
@@ -66,7 +68,9 @@ def test_shows_in_keeps_main_blooms_and_every_bloom(app):
     assert d.values()["only_blooms"] == ["b2"]  # a bloom that's gone is dropped
     assert d.values()["every_bloom"] is False
     assert "Just Chatting" in box.name.text()
-    assert "only_blooms" in getattr(d, "linked_keys", [])  # Linked To, the first panel of step 1
+    # (user 12-27 "Sprig only") the blooms it shows in are never Linked To; with no reward or camera, no such panel
+    assert "only_blooms" not in getattr(d, "linked_keys", [])
+    assert getattr(d, "linked_panel", None) is None
     d.fields["every_bloom"].setChecked(True)
     assert "Every Bloom" in box.name.text()
 
@@ -105,3 +109,44 @@ def test_data_foot_only_for_a_plugin_that_keeps_data(app, monkeypatch):
     assert plugin_data.clear_now(d, board, ask=False)
     assert calls == [("back_up", "frame_test.json"), ("clear", board)]
     assert getattr(_dialog(_plugin()), "clear_button", None) is None
+
+
+def test_step_bars_make_a_long_step_into_panels(app):
+    cls = _plugin(defaults={"a": True, "b": True, "c": True, "d": True},
+                  steps=(("The Game", ("a", "b", "c", "d")),), step_bars={"a": "Levels", "c": "Extras"})
+    d = _dialog(cls)
+    frame = d.step_cards["The Game"]
+    assert frame.title_words.text() == "Levels"  # the step's own panel takes the first bar's name
+    panels = d.step_panels[frame]
+    assert len(panels) == 1 and panels[0].panel.title_words.text() == "Extras"
+    assert panels[0].isAncestorOf(d.rows["c"]) and not frame.isAncestorOf(d.rows["c"])
+
+
+def test_the_cleared_look_petal_spec(app):
+    """(user 12-27 "check petal for the design I cleared") no Steps bar or count, no ticks, every step numbered,
+    each panel a rounded card, rows with no lines; a colour group a pick hides takes its heading with it; a
+    step_bars panel named in step_folds starts shut; more than two links stay in their own step."""
+    from PySide6.QtWidgets import QFrame, QLabel
+
+    cls = _plugin(defaults={"look": "frame", "words": "Hi", "text_color": "#ffffff", "card_color": "#000000",
+                            "sound_start": 50, "sound_end": 50},
+                  steps=(("Quick Start", ("words", "look")), ("Sounds", ("sound_start", "sound_end")),
+                         ("Pick a Look", ("text_color", "card_color"))),
+                  choices={"look": (("plain", "Plain"), ("frame", "Frame"))},
+                  shows_when={"text_color": ("look", ("plain",)), "card_color": ("look", ("plain",))},
+                  step_bars={"sound_end": "Each Sound"}, step_folds={"Each Sound"})
+    d = _dialog(cls)
+    d.show()
+    app.processEvents()
+    assert not d.steps_count.isVisible()
+    assert all(not tick.isVisible() for _l, tick, _f in d.step_lines)
+    numbers = [w.text() for line, _t, _f in d.step_lines for w in line.findChildren(QLabel) if w.text().isdigit()]
+    assert numbers == [str(i + 1) for i in range(len(d.step_lines))]
+    assert all(card.property("panelCard") for card in d.step_cards.values())
+    for row in d.step_page.findChildren(QFrame, "setRow"):
+        assert "border: none" in row.styleSheet()
+    looks = [r for r in d.step_page.findChildren(QFrame, "setRow") if hasattr(r, "colour_cells")]
+    assert looks and looks[0].isHidden()  # "Frame" hides both colours: the "Colors" heading goes too
+    shut = [h.panel for h in d.step_panels[d.step_cards["Sounds"]]]
+    assert shut and getattr(shut[0], "shut_fold", None) is not None and not shut[0].shut_fold.isChecked()
+    d.close()

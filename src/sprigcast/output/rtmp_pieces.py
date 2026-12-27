@@ -32,6 +32,11 @@ def on() -> bool:
     return os.environ.get("SPRIGCAST_RTMP_SMALL_PIECES", "0") in ("", "0")
 
 
+def left_alone(host: str) -> bool:
+    """This server's next connections go as before: bigger pieces didn't work with it."""
+    return host in _as_before
+
+
 def ask(size: int) -> bytes:
     """The "Set Chunk Size" message."""
     return b"\x02" + bytes(3) + (4).to_bytes(3, "big") + bytes([SET_CHUNK_SIZE]) + bytes(4) + size.to_bytes(4, "big")
