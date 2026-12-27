@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 72, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Each place's cost is the one its reward has (set in Tools › Rewards); First Five no longer changes it."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -313,14 +313,17 @@ class FirstFiveSource(Source):
               "chat_points": (0, 100_000, 10, "")}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made:
+    # Tools > Rewards. The old setting stays saved, unused
+    form_hides = ("cost",)
     cards = (
-        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points", "monthly_reset")),
+        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue waits under More
-    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points",
+    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points",
                              "monthly_reset")),
              ("The Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
              ("What Chat Says", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")))
