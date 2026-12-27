@@ -784,7 +784,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     page_width = TAB_RIGHT + TAB_LEFT - side
-    wide = _go_wide(dialog, room, steps_w + right_w, built)
+    # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
+    # open 1,389 px wide)
+    wide = 0 if getattr(dialog, "_flat", False) else _go_wide(dialog, room, steps_w + right_w, built)
     if wide:
         page_width = wide
     # (Petal 12-27) a tall step is never split into "Part 2" steps on a short screen: the middle scrolls, so the
@@ -1059,6 +1061,9 @@ def _panel_cards(dialog) -> None:
     cards = list(dialog.step_cards.values())
     for held in [h for panels in (getattr(dialog, "step_panels", None) or {}).values() for h in panels]:
         cards.append(getattr(held, "panel", None))
+    linked = getattr(dialog, "linked_panel", None)
+    if linked is not None:  # (Thyme) Linked To is a card like the rest
+        cards.append(linked[0])
     for held, _frame in getattr(dialog, "event_more_panels", None) or []:
         cards.extend(held.findChildren(QFrame, SECTION_NAME))
     for frame in cards:
