@@ -2128,3 +2128,30 @@ def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
     s["tiktok_typed"] = False
     monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
     assert cc.tiktok_typed(s)
+
+
+def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):
+    """(user 2026-12-27 "dont allow plugins to set the reward cost for channel redemption .. only allow it to select
+    the correct reward") Critter Catch only picks a reward: it never sends a name or a cost to Twitch or Kick, and
+    it calls the reward by the name the streamer gave it."""
+    from sprigcast import community, rewards
+
+    changed = []
+    api = type("Api", (), {"plugin_event": lambda self, *a, **k: None})()
+    monkeypatch.setattr(community.OwnReward, "change", lambda self, **new: changed.append(new))
+    kick = getattr(community, "KickReward", None)
+    if kick is not None:
+        monkeypatch.setattr(kick, "change", lambda self, **new: changed.append(new))
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "_picked_cost", lambda platform, picked: 777)
+    monkeypatch.setitem(rewards.LAST, "twitch", [rewards.Reward("twitch", id="r1", title="Basket Time", cost=777)])
+    settings = {"jar_rewards": True, "kick_jars": True, "jar_reward_id": "r1", "kick_jar_reward_id": "k1",
+                "jar_cost": 500, "jar_title": "Throw a Basket"}
+    monkeypatch.setattr(community, "settings_of", lambda api, kind, defaults: {**defaults, **settings})
+    cc.look_now(api)
+    settings.update(jar_cost=900, jar_title="Something Else")  # old settings: saved, not used
+    cc.look_now(api)
+    assert changed and not any("title" in new or "cost" in new for new in changed)  # shown and hidden only
+    assert cc.REWARDS["jar"].id == "r1" and cc.REWARDS["jar"].live_cost == 777
+    assert cc._title(settings, "jar") == "Basket Time"
+    assert cc._title(settings, "honey") == "Throw a Honey Basket"  # none picked: the plain name
