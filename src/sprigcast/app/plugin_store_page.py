@@ -44,6 +44,11 @@ FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_cap
 EFFECT_TILES = {"barrel_roll": ("refresh", "violet"), "freeze": ("pause", "blue"), "hang": ("undo", "teal"),
                 "hide_it": ("hide", "slate"), "move": ("out", "orange"), "prism": ("palette", "magenta"),
                 "tilt": ("redo", "amber")}
+# (Petal 12-27, the Plugins cards) each plugin its own line icon: these shared one with another plugin
+OWN_ICONS = {"fan_crown": ("crown", "amber"), "points_games": ("dice", "violet"), "wheel_puzzle": ("wheel", "magenta"),
+             "pond_cast": ("fish", "blue"), "goal_tracker": ("trophy", "amber"), "critter_bingo": ("grid", "lime"),
+             "critter_battles": ("swords", "rose"), "sponsors": ("ribbon", "orange"),
+             "roll_call": ("checklist", "teal"), "critter_faces": ("smile", "teal")}
 KIND_OF_ID = {"slide_show": "slideshow"}  # a plugin whose leaf kind isn't its id
 
 
@@ -57,6 +62,8 @@ def tile_of(plugin) -> tuple[str, str]:
     """(the pack's icon, its tile colour) for a store plugin, read without loading it."""
     if plugin.id in EFFECT_TILES:
         return EFFECT_TILES[plugin.id]
+    if plugin.id in OWN_ICONS:
+        return OWN_ICONS[plugin.id]
     from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
 
     return KIND_TILES.get(KIND_OF_ID.get(plugin.id, plugin.id), PLUGIN_TILE)
