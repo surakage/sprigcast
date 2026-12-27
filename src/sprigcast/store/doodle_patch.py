@@ -485,8 +485,11 @@ class DoodlePatchSource(Source):
     label = "Doodle Patch"
     defaults = {"corner_cost": 2000, "card_bits": "250", "spotlight_bits": "500", "wait_s": 60,
                 "corner": "bottom_right", "say_chat": True, "sound": True, "sound_level": 100}
-    ranges = {"corner_cost": (0, 20_000, 50, " points"), "wait_s": (0, 600, 5, "s"),  # (a knob that moves)
-              "sound_level": (0, 200, 5, "%")}
+    ranges = {"sound_level": (0, 200, 5, "%")}
+    # (user 2026-12-27 "these sliders are not necessary they can type them in manually") the price and the wait
+    # are typed in their boxes
+    typed = {"corner_cost": (0, 20_000, 50), "wait_s": (0, 600, 5)}
+    units = {"corner_cost": "points", "wait_s": "s"}
     zero_words = {"corner_cost": "Off", "wait_s": "No Wait"}  # (0 in the box reads as words, not a grey line)
     choices = {"card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES, "corner": CORNERS}
     labels = {"corner_cost": "Small Corner Price", "card_bits": "Big Card Price",

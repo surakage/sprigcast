@@ -1553,9 +1553,14 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
         line.addWidget(widget)
-        words = QLabel(tt(unit))
-        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        words = QLabel(tr(unit))  # (as a slider's unit: "points", "s", in the same ink)
+        shown_css = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent;"
+        words.setStyleSheet(shown_css)
         line.addWidget(words)
+        if key in (getattr(dialog._cls, "zero_words", None) or {}) and hasattr(widget, "valueChanged"):
+            gone_css = shown_css.replace(f"color: {theme.TEXT_BRIGHT};", "color: transparent;")  # "Off", not "Off points"
+            widget.valueChanged.connect(lambda v, w=words: w.setStyleSheet(gone_css if v == 0 else shown_css))
+            words.setStyleSheet(gone_css if widget.value() == 0 else shown_css)
         widget = holder
     elif key in (getattr(dialog._cls, "tables", None) or {}):
         widget = _Wide(widget, grow=True)
