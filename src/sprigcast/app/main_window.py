@@ -15075,7 +15075,9 @@ class MainWindow(QMainWindow):
                 ok = any(state == ready.HEARD for _s, state in states)
                 quiet = [s.name for s, state in states if state == ready.QUIET] if ok else []
                 if quiet:
-                    ok_tip = f"{ok_tip}; {', '.join(quiet)} heard nothing in the last two minutes"
+                    # (Poppy) each half its own words, so both are translated; the chip's tr() leaves them as they are
+                    ok_tip = tr(ok_tip) + "; " + tr("{names} heard nothing in the last two minutes",
+                                                    names=", ".join(quiet))
             else:
                 sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
