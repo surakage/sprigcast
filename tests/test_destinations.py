@@ -92,8 +92,8 @@ def test_main_window_modes(app, tmp_path, monkeypatch):
         w.show()
         # Build has its own screen too: the library, the canvas with its twin, Inside and the inspector.
         assert w.mode == "build" and w.build_stage.isVisible()
-        empty = w.source_list.count() == 0  # an empty bloom shows the napping sloth instead of the list
-        assert w.source_list.isVisible() != empty and w.inside_empty.isVisible() == empty
+        # (Petal left-column-final) one list: the open bloom's sprigs sit under it, no second pane
+        assert w.build_stage.inside_card.isHidden()
         assert not w.live_stage.isVisible()
         assert w.library.isVisible()
         blooms = w.scene_tree.topLevelItem(0)

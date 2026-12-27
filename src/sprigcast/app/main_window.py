@@ -6344,8 +6344,7 @@ class MainWindow(QMainWindow):
                 if opened:  # (Petal left-column-final) the bloom being edited lists its sprigs under it
                     self._fill_bloom_kids(child, scene)
                     child.setExpanded(scene.id not in self._shut_blooms)
-                if not opened and scene.id == self.selected_scene_id:
-                    child.setSelected(True)
+                self._light_bloom(child)
                 shown_blooms += 1
         blooms.setExpanded(True)
         self.library.set_count(shown_blooms)
@@ -8257,6 +8256,17 @@ class MainWindow(QMainWindow):
         add.setToolTip(0, tr("Add a sprig or a plugin"))
         bloom_row.addChild(add)
 
+    def _light_bloom(self, row: QTreeWidgetItem) -> None:
+        """The bloom being edited stays picked in the list (Delete, its menu), unless one of its sprigs is."""
+        scene_id = row.data(0, ROLE_ID)
+        mine = scene_id == self.selected_scene_id or (self.in_place is not None and scene_id == self.in_place[1])
+        stack, kid_picked = [row.child(i) for i in range(row.childCount())], False
+        while stack and not kid_picked:
+            kid = stack.pop()
+            kid_picked = kid.isSelected()
+            stack.extend(kid.child(i) for i in range(kid.childCount()))
+        row.setSelected(mine and not kid_picked)
+
     @staticmethod
     def _tree_row_key(row: QTreeWidgetItem) -> tuple:
         """What a tree row stands for, kept as plain values: the rows are made again as the list follows."""
@@ -8315,8 +8325,7 @@ class MainWindow(QMainWindow):
                 self._exit_in_place()
             if self.selected_scene_id != key[1]:
                 self._pick_bloom(key[1])
-            self._plus_pressed()
-            self.add_source_menu.popup(QCursor.pos())
+            self.open_add_leaf()  # (user 12-27) a camera, screen, text or plugin goes in as a sprig of its own
             return
         self._focus_tree_row(key, picks)
 
@@ -8388,6 +8397,7 @@ class MainWindow(QMainWindow):
             target.takeChildren()
             self._fill_bloom_kids(target, bloom)
             target.setExpanded(bloom.id not in self._shut_blooms)
+            self._light_bloom(target)
             self.library.apply_filter()
         finally:
             self._updating = was
@@ -9522,8 +9532,10 @@ class MainWindow(QMainWindow):
         if scene is None:
             msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
-        if scene.kind == "show" and config.kind != PART_KIND:  # blooms hold sprigs only: it goes into the bloom's sprig, opened to edit
-            scene = self._open_bloom_sprig(scene)
+        if scene.kind == "show" and config.kind != PART_KIND:
+            # (user 12-27 "like obs scenes and sources", Root's plan) a thing added to a bloom is a sprig of its own:
+            # a one-thing sprig, shown as that thing in the list
+            scene = self._open_new_thing_sprig(scene, config.name)
         if config.kind in self.CANVAS_SIZED_KINDS:  # (user 2026-12-08) a web page overlay lays out for this canvas
             _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(scene)
             plain = {"width": 800, "height": 600}  # the page's own start size: never picked by the user
@@ -9766,6 +9778,21 @@ class MainWindow(QMainWindow):
             return _store_plugin(source_class(config.kind))
         except Exception:  # noqa: BLE001 (an unknown kind: an ordinary leaf)
             return False
+
+    def _open_new_thing_sprig(self, show: Scene, name: str) -> Scene:
+        """A new sprig for one thing, on top in this bloom, selected to take it (it reads as the thing itself)."""
+        part = Scene(id=self.collection.new_id("part"), name=self.collection.free_name(tr(name), "sprig"),
+                     canvas=show.canvas, kind="part")
+        self.collection.scenes.append(part)
+        placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
+                                 settings={"scene": part.id})
+        self.collection.sources.append(placement)
+        show.items.append(SceneItem(source=placement.id))
+        self.last_bloom_id = show.id
+        self.selected_scene_id = part.id
+        self._refresh_scenes()
+        self._show_part_editor()
+        return part
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""

@@ -248,6 +248,7 @@ def test_a_press_waits_for_the_release_so_a_drag_never_opens_the_row(tmp_path, m
             while stack:
                 item = stack.pop()
                 if item.data(0, ROLE_ID) == scene_id:
+                    tree.scrollToItem(item)  # (the one list is long: the open bloom's sprigs are in it)
                     return tree.visualItemRect(item).center()
                 stack += [item.child(i) for i in range(item.childCount())]
             raise AssertionError(scene_id)
