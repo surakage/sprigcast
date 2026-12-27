@@ -398,7 +398,13 @@ def _leaf_count(tour: Tour) -> int:
 def _grew(count: Callable[[Tour], int], key: str):
     """Done once `count` went up since the stop came up (a bloom made, a leaf added)."""
     def done(tour: Tour) -> bool:
-        return count(tour) > tour.at_start.get(key, 0)
+        now = count(tour)
+        if now is None:  # still loading (Rewards reads its list from Twitch): not counted yet
+            return False
+        if tour.at_start.get(key) is None:  # (Dew, 0.7 build 5) counted once it has loaded, not as 0 before
+            tour.at_start[key] = now
+            return False
+        return now > tour.at_start[key]
 
     done.key, done.count = key, count  # read when the stop comes up
     return done
@@ -420,6 +426,40 @@ def _newest_sprig_in_a_bloom(tour: Tour) -> bool:
 
 
 _newest_sprig_in_a_bloom.key, _newest_sprig_in_a_bloom.count = "sprig in bloom", lambda tour: 0
+
+
+def _into_a_sprig(tour: Tour) -> None:
+    """(Dew, 0.7 build 5: "press the green + beside Leaves" lit the + beside Sprigs) a bloom is open, not a sprig:
+    open its first sprig, so the list says Leaves and its + opens Add a Leaf, as the words say."""
+    window = tour.window
+    scene = window._scene()
+    if scene is None or scene.kind != "show":
+        return
+    rows = list(reversed(scene.items))  # the list's order, top-most first
+    collection = window.collection
+    for row, item in enumerate(rows):
+        source = collection.source(item.source)
+        if source is not None and collection.part_of(source) is not None:
+            window._refresh_sources(keep_row=row)
+            window._open_part_item()
+            return
+
+
+def _into_newest_sprig(tour: Tour) -> None:
+    """Fill your sprig: the sprig made on the last stop open on the canvas (New Sprig may have left a bloom open)."""
+    window = tour.window
+    scene = window._scene()
+    if scene is not None and scene.kind == "part":
+        return
+    sprigs = [s for s in window.collection.scenes if s.kind == "part"]
+    if not sprigs:
+        return
+    if getattr(window, "in_place", None) is not None:
+        window._exit_in_place()
+    window.selected_scene_id = sprigs[-1].id
+    window._refresh_scenes()
+    window._refresh_sources()
+    window._show_part_editor()
 
 
 def _pick_a_leaf(tour: Tour) -> None:
@@ -527,9 +567,12 @@ def _timed_written(tour: Tour) -> int:
                if str(item.get("text") or "").strip() or any(str(t).strip() for t in (item.get("texts") or {}).values()))
 
 
-def _own_rewards(tour: Tour) -> int:
+def _own_rewards(tour: Tour) -> int | None:
+    """Your own rewards, None until the shown place's list has come back from Twitch or Kick."""
     tool = tour.tool_window()
     lists = getattr(tool, "lists", {}) if tool is not None else {}
+    if getattr(tool, "place", None) not in lists:
+        return None
     return sum(1 for rewards in lists.values() for r in rewards if r.ours and r.id)
 
 
@@ -627,7 +670,7 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera"), work=_attr("center")),
+             done=_grew(_leaf_count, "camera"), work=_attr("center"), prepare=_into_a_sprig),
         Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, pick Screen and press Add Screen. Game, "
              "beside it, is for a game.") if systems.has("game_capture") else tr(
              "Try it: press the green + again, pick Screen and press Add Screen. A game shows the same way, or "
@@ -635,14 +678,14 @@ def _stops() -> list[Stop]:
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
              "itself, with a live preview."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "screen"), work=_attr("center")),
+             done=_grew(_leaf_count, "screen"), work=_attr("center"), prepare=_into_a_sprig),
         Stop(tr("Build"), tr("Your phone"), tr("Add a Leaf also has Phone: your phone's camera over Wi-Fi with a code to "
              "scan, or your phone's screen for mobile games, over Wi-Fi from the SprigCast phone app or over its USB "
              "cable.") + " " + tr(
              # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739; on Add a Leaf's top line since PR 2256
              "Streaming with a friend? Co-Stream Bloom…, beside Show Me, sets up two cameras and two screens, on this "
              "{computer} or by link.", computer=_computer()),
-             _attr("add_button"), mode="build"),
+             _attr("add_button"), mode="build", prepare=_into_a_sprig),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
@@ -675,7 +718,8 @@ def _stops() -> list[Stop]:
              opens=_library_plus(True), ring=("New Sprig…",)),
         Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Press the green + beside "
              "Leaves and add something to it from Add a Leaf, like your camera or a Text. Next lights up once it has a leaf."),
-             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center")),
+             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"),
+             prepare=_into_newest_sprig),
         Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add To, then "
              "Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, "
              "in every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in, "
@@ -765,7 +809,7 @@ def _stops() -> list[Stop]:
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Rewards…",)),
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
-             "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
+             "your channel right away."),
              _tool_button("Make a new reward"), inside="rewards", work=_tool_part("main"), done=_grew(_own_rewards, "rewards"),
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings › Going Live › Destinations), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
@@ -1049,7 +1093,31 @@ class _Card(QFrame):
         if stop is not getattr(self, "_shown_stop", None):  # a new stop: placed afresh
             self.dragged = False
             self._shown_stop = stop
+            if stop.done is None:  # (Dew, 0.7 build 5) keys work at once on a stop with nothing to do in the app
+                QTimer.singleShot(0, self, self._take_keys)
         self.fit()
+
+    def _take_keys(self) -> None:
+        if self.isVisible() and self.next.isEnabled():
+            self.next.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        """(Dew, 0.7 build 5: arrows and Enter did nothing) with the card's buttons in focus: Enter or Return
+        presses the one in focus, Right is Next and Left is Back. The buttons keep autoDefault off, so Enter in a
+        Settings field never presses them."""
+        key = event.key()
+        focused = self.focusWidget()
+        buttons = (self.end, self.back, self.skip, self.next)
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused in buttons and focused.isEnabled():
+            focused.click()
+        elif key == Qt.Key.Key_Right and self.next.isVisible() and self.next.isEnabled():
+            self.next.click()
+        elif key == Qt.Key.Key_Left and self.back.isVisible():
+            self.back.click()
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
 
     def fit(self, width: int = CARD_W) -> None:
         """As tall as its words wrap to at its width: adjustSize() went by a width it didn't have, and a stop's
