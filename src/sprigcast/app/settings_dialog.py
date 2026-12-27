@@ -2640,6 +2640,14 @@ class SettingsDialog(CardDialog):
             unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
             unit.setFixedWidth(unit_w)  # the widest unit's room on every row ("min" beside "%" or none)
             layout.addWidget(unit)
+            if zero and int(least) == 0 and suffix.strip():  # (Petal, Mallow) "No Delay", never "No Delay s":
+                shown_css, hidden_css = unit.styleSheet(), unit.styleSheet() + " color: transparent;"
+
+                def fade(v, u=unit, a=shown_css, b=hidden_css) -> None:  # the unit hides at 0, keeping its room
+                    u.setStyleSheet(b if not v else a)
+
+                box.valueChanged.connect(fade)
+                fade(box.value())
             if not unit_w:
                 unit.hide()
             return row

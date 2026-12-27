@@ -81,3 +81,28 @@ def test_every_slider_handle_is_whole(app, mode):
     finally:
         QSettings().remove("general/theme")
         theme.apply_theme(app)
+
+
+def test_zero_word_hides_its_unit(app):
+    """(Petal, Mallow) a box showing its zero word ("No Delay") shows no unit after it; the unit keeps its room."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QLabel
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = type("ZeroTest", (Source,), {"__module__": "sprigcast.store.zero_test", "kind": "zero_test",
+                                       "defaults": {"delay": 0}, "ranges": {"delay": (0, 60, 1, "s")},
+                                       "zero_words": {"delay": "No Delay"}})
+    garden = N(scenes=[], sources=[], bloom_key=lambda i: i)
+    dialog = SettingsDialog("Zero Test", dict(cls.defaults), dict(cls.defaults), None, cls=cls, collection=garden)
+    dialog.show()
+    app.processEvents()
+    box = dialog.fields["delay"]
+    assert isinstance(box, QAbstractSpinBox) and box.text() == "No Delay"
+    unit = next(u for u in box.parentWidget().findChildren(QLabel) if u.text().strip() == "s")
+    width = unit.width()
+    assert unit.styleSheet().rstrip().endswith("color: transparent;")
+    box.setValue(5)
+    app.processEvents()
+    assert not unit.styleSheet().rstrip().endswith("color: transparent;")
+    assert unit.width() == width
+    dialog.close()

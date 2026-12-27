@@ -220,7 +220,7 @@ def _board_top(dialog, board, above: list | None = None) -> QWidget:
     lay.setSpacing(0)
     monthly = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
     month = community.month_name(community.month_of(time.time())).split(" ")[0]
-    lay.addWidget(_board_bar(month if monthly else tr("All Time")))
+    holder.month = month if monthly else tr("All Time")  # (Petal, Mallow) the board card's own bar says it
     try:
         rows = list(board.rows() or [])[:BOARD_MOST]
     except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
@@ -232,11 +232,8 @@ def _board_top(dialog, board, above: list | None = None) -> QWidget:
         empty = _board_label(tt("Nobody Yet"), theme.LABEL)
         empty.setContentsMargins(4, 12, 0, 12)
         lay.addWidget(empty)
-    for row in above or ():  # (Mallow, Petal) a plugin's `board_above` rows sit in the board's panel, over Reset
+    for row in above or ():  # (Mallow, Petal) a plugin's `board_above` rows sit in the board's card, over Reset
         lay.addWidget(row)
-    lay.addSpacing(16)
-    lay.addWidget(_board_bar(tt("Reset")))
-    lay.addSpacing(4)
     dialog.board_rows = rows
     return holder
 
@@ -267,9 +264,18 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(0)
     if board.reset_now is not None:
-        line = QHBoxLayout()
-        line.setContentsMargins(2, 8, 0, 8)
-        line.addWidget(_board_label(tt("Start This Month Over"), theme.TEXT_BRIGHT, 700), 1)
+        from PySide6.QtWidgets import QFrame
+
+        from sprigcast.app.settings_dialog import NAME_CSS
+
+        row = QFrame()  # (Petal) a row like the card's others: the bold name, the hairline above it
+        row.setObjectName("setRow")
+        row.setStyleSheet("QFrame#setRow { border: none; background: transparent; }")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 8, 0, 8)
+        name = QLabel(tt("Start This Month Over"))
+        name.setStyleSheet(NAME_CSS)
+        line.addWidget(name, 1)
         button = QPushButton(tt("Reset Now"))
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -278,7 +284,7 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
                              " border: none; border-radius: 14px; padding: 6px 16px; font-weight: 700; }")
         _ask_twice(button, "Reset Now", board.reset_now)
         line.addWidget(button)
-        lay.addLayout(line)
+        lay.addWidget(row)
     try:
         past = list(board.winners() or []) if board.winners is not None else []
     except Exception:  # noqa: BLE001
@@ -911,7 +917,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
         if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
             above = [k for k in (getattr(cls, "board_above", None) or ()) if k in members and k in made]
-            inner.addWidget(_board_top(dialog, board, [_row(dialog, k, made[k], _label) for k in above]))
+            top_part = _board_top(dialog, board, [_row(dialog, k, made[k], _label) for k in above])
+            inner.addWidget(top_part)
+            if getattr(frame, "title_words", None) is not None:
+                frame.title_words.setText(top_part.month)
+            # (Petal, Mallow) Reset is a rounded card of its own under the board's, as step_bars' cards
+            inner = _next_panel(dialog, column, frame, tt("Reset"))
             board_keys = set(above)
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
         else:
