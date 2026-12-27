@@ -115,19 +115,19 @@ def test_props_follow_the_eyes_and_tilt(cf):
 LEAF = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
 
 
-def meshed(turn=0.0, **more):
-    """A face with a rough mesh, turned `turn` degrees to the right of the picture."""
+def meshed(turn=0.0, x=0.5, **more):
+    """A face with a rough mesh, turned `turn` degrees to the right of the picture, its middle at `x`."""
     from sprigcast.store.critter_faces import CHIN, LEFT_EYE, LEFT_SIDE, LIPS, RIGHT_EYE, RIGHT_SIDE, TOP
 
     a, r = math.radians(turn), 0.05
-    mesh = [(0.5, 0.45, 0.0)] * 468
-    mesh[TOP], mesh[CHIN] = (0.5, 0.3, 0.0), (0.5, 0.6, 0.0)
-    mesh[LEFT_SIDE] = (0.5 - r * math.cos(a), 0.45, -r * math.sin(a))
-    mesh[RIGHT_SIDE] = (0.5 + r * math.cos(a), 0.45, r * math.sin(a))
-    for ring, x, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
+    mesh = [(x, 0.45, 0.0)] * 468
+    mesh[TOP], mesh[CHIN] = (x, 0.3, 0.0), (x, 0.6, 0.0)
+    mesh[LEFT_SIDE] = (x - r * math.cos(a), 0.45, -r * math.sin(a))
+    mesh[RIGHT_SIDE] = (x + r * math.cos(a), 0.45, r * math.sin(a))
+    for ring, dx, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
         for i in ring:
-            mesh[i] = (0.5 + x * math.cos(a), y, 0.0)
-    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
+            mesh[i] = (x + dx * math.cos(a), y, 0.0)
+    return face(x=x, mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
 
 
 def drawn_with(cf, monkeypatch, name, one, able=True, background="room"):
@@ -476,9 +476,67 @@ def test_a_face_that_stops_coming_is_gone_quickly(cf, monkeypatch):
     look = cf.Look()
     for tenth in range(11):
         look.follow(face(), tenth / 10, cf.W, cf.H)
-    assert look.fade(1.1) == 1.0  # one look the finder missed at 10 a second: still on
-    assert 0 < look.fade(1.25) < 1 and look.fade(1.4) == 0.0
-    assert cf.HOLD_S + cf.FADE_S <= 0.4
+    assert look.fade(1.06) == 1.0  # a look or two the finder missed at 30 a second: still on
+    assert 0 < look.fade(1.16) < 1 and look.fade(1.3) == 0.0
+    assert cf.HOLD_S + cf.FADE_S <= 0.25
+
+
+def test_a_face_handed_over_again_is_not_a_new_look(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: the mask stayed up where the face had been) the finder's last
+    # face keeps being handed over for a while after it lost the face: only a new look keeps the filter on
+    monkeypatch.setattr(cf, "HOLD_S", cf.HELD_FOR)
+    look, last = cf.Look(), None
+    for tenth in range(11):
+        last = face(time=tenth / 10)
+        look.follow(last, tenth / 10, cf.W, cf.H)
+    for sixtieth in range(1, 30):
+        look.follow(last, 1.0 + sixtieth / 60, cf.W, cf.H)
+    assert look.seen == 1.0 and look.fade(1.5) == 0.0
+
+
+def test_a_fast_move_never_throws_the_filter_off_the_face(cf):
+    # (the user, 2026-12-27: "if i move too fast it jumps off my face then blows up on the screen") led on as one
+    # piece, by a tenth of the face's width at most, and not at all once the looks stop coming
+    look = cf.Look()
+    x = 0.3
+    for i in range(12):  # 30 looks a second, the head crossing a third of the picture in 0.2 s
+        x = 0.3 + min(1.0, i / 6) * 0.35
+        look.follow(meshed(x=x, time=i / 30), i / 30 + 0.02, cf.W, cf.H)
+    one = meshed(x=0.75, time=12 / 30)
+    look.follow(one, 12 / 30 + 0.02, cf.W, cf.H)
+    wide = float(np.linalg.norm(look.mesh[cf.RIGHT_SIDE] - look.mesh[cf.LEFT_SIDE]))
+    for late in (0.03, 0.06, 0.09, 0.2):  # the same look, drawn again later and later
+        look.follow(one, 12 / 30 + late, cf.W, cf.H)
+        at = float(look.mesh[[cf.LEFT_SIDE, cf.RIGHT_SIDE], 0].mean())
+        assert abs(at - 0.75 * cf.W) <= 0.25 * wide
+        assert abs(float(np.linalg.norm(look.mesh[cf.RIGHT_SIDE] - look.mesh[cf.LEFT_SIDE])) / wide - 1) < 0.02
+
+
+def test_a_look_far_away_is_a_new_start_and_a_freak_one_is_passed_over(cf):
+    look = cf.Look()
+    for i in range(6):
+        look.follow(meshed(time=i / 30), i / 30, cf.W, cf.H)
+    wide = look.v["broad"]
+    big = meshed(time=6 / 30)
+    big["mesh"] = [((px - 0.5) * 1.6 + 0.5, (py - 0.45) * 1.6 + 0.45, pz * 1.6) for px, py, pz in big["mesh"]]
+    look.follow(big, 6 / 30, cf.W, cf.H)  # the finder's slip on a blurred picture: half as big again for one look
+    assert abs(look.v["broad"] / wide - 1) < 0.01
+    look.follow(meshed(x=0.8, time=7 / 30), 7 / 30, cf.W, cf.H)  # found again far away: there at once, no glide
+    assert abs(float(look.mesh[[cf.LEFT_SIDE, cf.RIGHT_SIDE], 0].mean()) - 0.8 * cf.W) < 2
+
+
+def test_a_face_found_again_under_a_new_id_keeps_its_look(cf):
+    # (the user's recording, 2026-12-27: two lion masks, one fading where the head had been)
+    looks = {}
+    for key, one in cf._match(looks, [face(id=4)], cf.W, cf.H):
+        looks.setdefault(key, cf.Look()).follow(one, 0.0, cf.W, cf.H)
+    first = looks[4]
+    for key, one in cf._match(looks, [face(x=0.8, id=9)], cf.W, cf.H):
+        looks.setdefault(key, cf.Look()).follow(one, 0.1, cf.W, cf.H)
+    assert list(looks) == [9] and looks[9] is first
+    for key, one in cf._match(looks, [face(x=0.8, id=9), face(x=0.2, id=11)], cf.W, cf.H):  # a guest: a look of their own
+        looks.setdefault(key, cf.Look()).follow(one, 0.2, cf.W, cf.H)
+    assert set(looks) == {9, 11} and looks[9] is first
 
 
 def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):

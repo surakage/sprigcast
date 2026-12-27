@@ -139,14 +139,22 @@ REACTIONS = tuple(key for key, _ in dict(GALLERY)["Reactions"])  # they need the
 FRUIT = tuple(key for title in ("Fruit", "Characters") for key, _ in dict(GALLERY)[title])
 DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
-HOLD_S, FADE_S = 0.15, 0.2  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
+HOLD_S, FADE_S = 0.1, 0.12  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
 # hands out only faces it sees now, so one that stops coming is gone (the user, 2026-12-25: "leaves a ghost ... a mirage")
 MOST_FACES = 2
 # Following a face: how much each look is steadied (One Euro: slowest cut-off in Hz, how much faster it lets go as
 # the face speeds up, the speed's own cut-off), and how far the face is led on by its speed: this share of the time
 # since the camera saw it, at most LEAD_MOST seconds
 STEADY = (3.0, 0.08, 2.5)
-LEAD, LEAD_MOST = 0.8, 0.1
+LEAD, LEAD_MOST = 0.8, 0.06
+# (the user's first real camera test, 2026-12-27: on a fast move the mask "jumps off my face then blows up on the
+# screen") leading is for a steady move between two looks, never a guess at where a lost face went: the whole face is
+# led as one piece (each point by its own speed swelled it), by no more than LEAD_FAR of its width, and not at all once
+# the finder has stopped sending looks (GONE_S). A look that lands SNAP face widths away is a new place to start from,
+# not a move to glide through; one whose head is suddenly ODD times bigger or smaller is the finder's slip on a blurred
+# picture, and is passed over once.
+LEAD_FAR, GONE_S, SNAP, ODD = 0.1, 0.1, 0.6, 1.35
+OLD_S = 0.2  # a face whose picture is older than this starts no filter
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
 SAY_S = 3.0  # the log hears a change (filter on, face found, face gone) at most this often
@@ -391,6 +399,10 @@ class Look:
         self.started = 0.0
         self.when = 0.0  # when the face last taken was seen by the camera (its "time"), and when it reached here
         self.looked = 0.0
+        self.stamp = None  # the "time" of the look last taken
+        self.at, self.wide = np.zeros(2), 1.0  # where that look's face was and how wide, as the finder gave it
+        self.passed = False  # the look before was passed over as the finder's slip
+        self.skipped: dict | None = None  # ...and which it was
         self.plain: tuple = (1.0, np.zeros(2))  # without a mesh: the head's width and how far back its middle is
         self.blink_at = float("-inf")
         self.roll_speed = 0.0
@@ -404,21 +416,47 @@ class Look:
         comes several times. Each look is steadied once, and between looks (and to make up for the time the finder
         took) the face is led on by its own speed, so the filter doesn't trail a moving head (the user on a real
         webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")."""
-        fresh = not self.v or now - self.seen > HOLD_S + FADE_S
-        if fresh:
-            self.points, self.mesh_f, self.started = OneEuro(*STEADY), OneEuro(*STEADY), now
-        new = fresh or face is not self.face
-        self.face = face
+        stamp = face.get("time")
+        timed = isinstance(stamp, (int, float))
+        # a new look: another face from the finder, or the same one looked at again (its time moved on). The same look
+        # handed over again is never one, however long ago it was: it can't bring a faded filter back.
+        same = bool(self.v) and face is self.face and (not timed or stamp == self.stamp)
+        fresh = not same and (not self.v or now - self.seen > HOLD_S + FADE_S)
+        new = not same
+        if face is self.skipped and not fresh:  # the look passed over, handed over again
+            new = False
         mesh = face.get("mesh")
         meshed = bool(mesh) and len(mesh) == 468
+        raw = np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32) if new and meshed else None
+        if new and not fresh:
+            at, wide = self._measure(face, raw, w, h)
+            far = float(np.linalg.norm(at - self.at)) > SNAP * max(1.0, self.wide)
+            odd = not (1 / ODD < wide / max(1.0, self.wide) < ODD)
+            if odd and not self.passed and now - self.looked < 0.25:
+                self.passed, self.skipped = True, face  # the finder's slip: passed over (a second like it is believed)
+                new, raw = False, None
+            elif far or odd:  # somewhere else: start again from there, with no glide and no fade-in
+                self.points, self.mesh_f, self.v = OneEuro(*STEADY), OneEuro(*STEADY), {}
+        if fresh:
+            self.points, self.mesh_f, self.started = OneEuro(*STEADY), OneEuro(*STEADY), now
+        if not new and not self.v:
+            return
         if new:
-            stamp = face.get("time")
-            self.when = float(stamp) if isinstance(stamp, (int, float)) and 0 <= now - stamp < 0.5 else now
-            if meshed:
-                self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), self.when)
-        lead = max(0.0, min(LEAD_MOST, now - self.when)) * LEAD
+            self.face, self.stamp, self.passed, self.skipped = face, stamp if timed else None, False, None
+            self.at, self.wide = self._measure(face, raw, w, h)
+            self.when = float(stamp) if timed and 0 <= now - stamp < 0.5 else now
+            if raw is not None:
+                self.mesh_f(raw, self.when)
+        face = self.face
+        mesh = face.get("mesh")
+        meshed = bool(mesh) and len(mesh) == 468
+        since = now - self.when
+        lead = 0.0 if since > GONE_S else max(0.0, min(LEAD_MOST, since)) * LEAD
         if meshed:
-            m = self.mesh_f.x + self.mesh_f.dx * lead
+            step = np.median(self.mesh_f.dx, axis=0) * lead  # the whole face as one piece
+            far = float(np.linalg.norm(step[:2]))
+            most = LEAD_FAR * max(1.0, self.wide)
+            m = self.mesh_f.x + (step * (most / far) if far > most else step)
             self.mesh = m
             eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
             top, chin = m[TOP, :2], m[CHIN, :2]
@@ -446,14 +484,14 @@ class Look:
         else:
             self.mesh = None
             if new:
-                raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
-                (lx, ly), (rx, ry) = raw[0], raw[1]
+                got = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
+                (lx, ly), (rx, ry) = got[0], got[1]
                 gap = math.hypot((rx - lx) * w, (ry - ly) * h)
                 mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
                 up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
-                top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
-                chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
-                mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
+                top = np.array(got[2]) * (w, h) if got[2] else mid + up0 * gap * 0.95
+                chin = np.array(got[3]) * (w, h) if got[3] else mid - up0 * gap * 1.75
+                mouth = np.array(got[4]) * (w, h) if got[4] else mid - up0 * gap * 0.95
                 eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
                 yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
                 width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
@@ -461,7 +499,10 @@ class Look:
                 self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), self.when)
             broad, back = self.plain
             level = None
-            flat = self.points.x + self.points.dx * lead
+            step = self.points.dx * lead
+            far = float(np.abs(step[:10]).max()) if len(step) else 0.0
+            most = LEAD_FAR * max(1.0, self.wide)
+            flat = self.points.x + (step * (most / far) if far > most else step)
         eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
         up = top - chin
         tall = float(np.linalg.norm(up)) or 1.0
@@ -489,7 +530,17 @@ class Look:
                   "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * (0.7 if new else 0.0),
                   "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
                   "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.3 if new else 0.0)}
-        self.seen = now
+        if new:  # (2026-12-27) seen when the finder last looked, not when this was last drawn: the same face handed over
+            self.seen = now  # again and again after the finder lost it kept the mask up where the face had been
+
+    @staticmethod
+    def _measure(face: dict, raw, w: int, h: int) -> tuple[np.ndarray, float]:
+        """Where a look's face is and how wide, as the finder gave it (unsteadied): to tell a jump from a move."""
+        if raw is not None:
+            return raw[[LEFT_SIDE, RIGHT_SIDE], :2].mean(0), float(np.linalg.norm(raw[RIGHT_SIDE] - raw[LEFT_SIDE]))
+        (lx, ly), (rx, ry) = face["eyes"]
+        return (np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h]),
+                math.hypot((rx - lx) * w, (ry - ly) * h) * 2.3)
 
     def fade(self, now: float) -> float:
         lost = now - self.seen
@@ -498,19 +549,29 @@ class Look:
         return max(0.0, 1 - (lost - HOLD_S) / FADE_S)
 
 
-def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
-    """Each face to the look that followed it (by the finder's id, else the nearest)."""
-    out = []
-    for face in faces[:MOST_FACES]:
-        if "eyes" not in face:
-            continue
+def _match(looks: dict, faces: list[dict], w: int, h: int, now: float | None = None) -> list:
+    """Each face to the look that followed it (by the finder's id, else the nearest). A face the finder lost on a fast
+    move comes back under a new id: it takes over the look left without a face, wherever that was, instead of starting
+    a second one beside it (the user, 2026-12-27: two lion masks, one fading where the head had been)."""
+    # (a face the finder saw a while ago and still hands over is where someone was, not where they are)
+    faces = [face for face in faces[:MOST_FACES] if "eyes" in face and not (
+        now is not None and isinstance(face.get("time"), (int, float)) and now - face["time"] > OLD_S)]
+    out, taken = [], {face.get("id") for face in faces if face.get("id") in looks}
+    for face in faces:
         key = face.get("id")
         if key is None:
             (lx, ly), (rx, ry) = face["eyes"]
             at = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
-            near = min(((k, float(np.linalg.norm(lk.v["mid"] - at))) for k, lk in looks.items() if lk.v),
-                       key=lambda kv: kv[1], default=None)
-            key = near[0] if near and near[1] < 200 else f"n{len(looks)}"
+            near = min(((k, float(np.linalg.norm(lk.v["mid"] - at))) for k, lk in looks.items()
+                        if lk.v and k not in taken), key=lambda kv: kv[1], default=None)
+            key = near[0] if near and near[1] < 200 else None
+        if key is None or key not in looks:
+            free = max((k for k in looks if k not in taken), key=lambda k: looks[k].seen, default=None)
+            new = key if key is not None else next(f"n{i}" for i in range(len(looks) + 1) if f"n{i}" not in looks)
+            if free is not None:
+                looks[new] = looks.pop(free)
+            key = new
+        taken.add(key)
         out.append((key, face))
     return out
 
@@ -1315,7 +1376,7 @@ class CritterFacesSource(Source):
         # different rule from the Preview's (the user on a real webcam, 2026-12-25: "struggles to align properly
         # compared to how it looks on the preview")
         faces.want(1.5, now, detail=True)
-        for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h):
+        for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h, now):
             self._looks.setdefault(key, Look()).follow(face, now, w, h)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self._looks[key]
