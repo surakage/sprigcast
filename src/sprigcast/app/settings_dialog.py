@@ -1850,7 +1850,8 @@ class SettingsDialog(CardDialog):
             return list(self._list_path)
         path, pages = [], self.tabs
         if pages is None and getattr(self, "step_pill", None) is not None:  # a long step page's tabs (Thyme)
-            return [self.step_tab_titles[self.step_pill.value()]]
+            at = self.step_pill.value()  # (More, its own page at the end, isn't a named tab)
+            return [self.step_tab_titles[at]] if 0 <= at < len(self.step_tab_titles) else ["More"]
         while isinstance(pages, QTabWidget) and pages.count():
             index = pages.currentIndex()
             path.append(pages.tabText(index))

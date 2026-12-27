@@ -49,7 +49,9 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     d._set("before_text", "Stretch break")
     d._set("lead", 90)
     assert d.values()["before_text"] == "Stretch break" and d.values()["lead"] == 90
-    assert d.more_toggle is not None and not d.more_toggle.isChecked()  # More starts folded
+    # (user 12-27) More is its own page from the Steps list: no Show bar on the step pages
+    assert getattr(d, "more_toggle", None) is None
+    assert d.step_stack.indexOf(d.step_cards["More"].parentWidget()) == len(d.step_stack._pages) - 1
     d.close()
 
 
@@ -106,7 +108,7 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
     # (user 2026-12-25 "when it is numbered only show that section") a short numbered page is tabbed too: its
     # Steps list picks the one step shown
-    assert len(d.step_stack._pages) == len([t for t in d.step_cards if t != "More"]) >= 2
+    assert len(d.step_stack._pages) == len(d.step_cards) >= 3  # every step a page, More its own last one
     d.close()
 
 
