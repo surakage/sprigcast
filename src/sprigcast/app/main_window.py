@@ -3515,6 +3515,10 @@ class MainWindow(QMainWindow):
         self.prop_filters_row = leaf.add_row("Filters", self.prop_filters)
         self.prop_extra = go_button(lambda: self._edit_source_settings())
         self.prop_extra_row = leaf.add_row("Settings", self.prop_extra)
+        self.prop_extra_row.label.setMinimumWidth(84)  # "Capture Card Settings" whole, past the label column
+        self.prop_extra_row.label.setMaximumWidth(16777215)
+        self.prop_extra_row.line.setStretch(0, 1)
+        self.prop_extra_row.line.setStretch(1, 0)
         self._filters_stretch = QWidget()  # (Petal inspector2) Only Here fills the line when there's no Open Sprig
         self._filters_stretch.setFixedWidth(0)
         actions.addWidget(self._filters_stretch, 0)
@@ -7273,7 +7277,9 @@ class MainWindow(QMainWindow):
         self.prop_filters.setText(tr("{n} on", n=on) if on else tr("None"))
         # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
         card.show_row(self.prop_extra_row, not sprig)
-        self.prop_extra.setText(config.name if plugin else tr("{kind} Settings", kind=title))
+        # (Petal) "Camera Settings >" as the row's label, nothing repeated on the right; a plugin: Settings, its name
+        self.prop_extra_row.label.setText(tt("Settings") if plugin else tr("{kind} Settings", kind=title))
+        self.prop_extra.setText(config.name if plugin else "")
         rows = card.body
         if plugin:
             rows.removeWidget(self.prop_extra_row)
@@ -7343,6 +7349,8 @@ class MainWindow(QMainWindow):
                 seen = set()
                 others = [s for s in others if not (root(s) in seen or seen.add(root(s)))]  # one line per bloom
                 self.prop_used_in.set_blooms([(s.id, s.name) for s in others])
+                # (Petal inspector2) "Only in this bloom so far." left: the Only Here pick already says it
+                self.prop_sprig.setVisible(bool(others))
         else:
             self.prop_sprig.hide()
             self.prop_open_sprig.hide()

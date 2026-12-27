@@ -45,6 +45,13 @@ class _NumberBox(QDoubleSpinBox):
         super().focusOutEvent(event)
         self._light(False)
 
+    def textFromValue(self, value: float) -> str:  # noqa: N802
+        """(Petal inspector2) decimals only when the value has them: Turn reads 0 or 12.5, not 0.0."""
+        text = super().textFromValue(value)
+        if self.decimals() and "." in text:
+            text = text.rstrip("0").rstrip(".")
+        return text
+
 
 class NumberField(QFrame):
     """(V1 mockup 10) The label on the left, then the number in its own box, an optional unit inside it.
