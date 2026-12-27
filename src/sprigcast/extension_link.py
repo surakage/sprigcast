@@ -1475,7 +1475,7 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         settings = found.get(kind)
         if settings is None:
             out[kind] = [False, "Installed, but not in use yet. Add it to a bloom." if kind in installed else
-                         f"Not installed. Add {name} in Tools → Plugins → Plugin store."]
+                         f"Not installed. Add {name} in Tools → Plugins → Store."]
         elif kind in REDEEMED and not signed_in:
             out[kind] = [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
         else:

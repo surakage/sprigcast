@@ -1,7 +1,7 @@
 {
  "acorn_toss": [
-  94,
-  "a1456e7b37d42a11a37da9f43b8d3f24e30450a6c9aed2356066377301206137"
+  95,
+  "234d80c9162022d9a5ebef4d547c542ebfb8a973661f61d0c39f997f2d16bfaa"
  ],
  "ad_break": [
   72,
@@ -52,12 +52,12 @@
   "1ba1c5b787b51715cb6ad852b23c48c9ad72c13b0542e32d90a6a721994207ae"
  ],
  "critter_catch": [
-  101,
-  "61fddf21c5ed58875613e489289bda69ed69ee48ad2962921cfa61d3aa23a763"
+  102,
+  "51dbe69b625aede2a9cd7bce265bab0d842e7d851e1e350040eb0ded0a3f740c"
  ],
  "critter_faces": [
-  72,
-  "bf08500811fa8eca09fdf8e3f4d33315dee879cf5327bb65f2041c1df056e861"
+  73,
+  "a2ba1e1efcb5edbd5e8495de9a7ee1d5fae37716bc2dcfdf6977c46b2a5c3530"
  ],
  "critter_memes": [
   79,
@@ -222,6 +222,10 @@
  "video_requests": [
   73,
   "3ab0792961c7b9c01cb648bbff9eecf1fbdf24e5795880b5905c7de0a2e34218"
+ ],
+ "voice_changer": [
+  1,
+  "c19fd2de58e1dc93ff07ff8874c8449e7cad9c8489db53d6ef674a2f8f449e3b"
  ],
  "wheel_puzzle": [
   76,

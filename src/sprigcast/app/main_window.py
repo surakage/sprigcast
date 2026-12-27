@@ -4864,14 +4864,9 @@ class MainWindow(QMainWindow):
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
-        self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", None), tt("Plugin store…"), self.open_plugin_store),
-            (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
-        self._plugin_tool_actions: list = []
-        self._plugin_tools_shown = None  # a new list: its plugins' entries are added again when it opens
-        self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
-        tools.aboutToShow.connect(self._name_plugins_entry)
-        self._name_plugins_entry()
+        # (user 12-27 "the cards", Petal pc-08) one row that opens the Plugins window: no sub-menu. A plugin's own
+        # entries (register_tool) are buttons on its card there.
+        self._plugins_entry = one(("plug", None), tt("Plugins"), lambda: self.open_plugins("yours"))
 
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
@@ -4930,44 +4925,6 @@ class MainWindow(QMainWindow):
             if action.menu() is not None:
                 keyed(action.menu())
         bar.setVisible(False)
-
-    def _name_plugins_entry(self) -> None:
-        """Tools → Plugins says "Store · Yours" only when your plugins added entries to its list; with none, the
-        list holds only Plugin store, so it says "Store" (Dew, 0.7 test build 3)."""
-        import shiboken6
-
-        menu = getattr(self, "_plugins_menu", None)
-        if menu is None or not shiboken6.isValid(menu):
-            return
-        from sprigcast.app.menu_look import NOTE
-
-        menu.menuAction().setProperty(NOTE, tt("Store · Yours") if list(plugin_hooks.tools()) else tt("Store"))
-
-    def _fill_plugin_tools(self) -> None:
-        """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
-        when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
-        from sprigcast.app.menu_refresh import announce
-
-        tools = list(plugin_hooks.tools())
-        # what's registered, by label and the plugin's own function (tools() wraps each in a new one every call)
-        shown = [(label, id(fn)) for label, fn in plugin_hooks._TOOLS if label in {t[0] for t in tools}]
-        mine = [a for a in self._plugins_menu.actions() if a.property("pluginTool")]
-        if getattr(self, "_plugin_tools_shown", None) == shown and len(mine) == len(tools):
-            return
-        self._plugin_tools_shown = shown
-        # (Lichen, 0.7 build 5: another "Canopy Quiz" and "Critter Catch" each time Tools opened, ten of each after
-        # ten opens) the plugins' entries are found in the menu itself by their mark, not in a list kept aside, so
-        # none is ever left behind; an entry Qt already deleted isn't in the menu to find (Dew, 0.7 build 4)
-        for action in mine:
-            self._plugins_menu.removeAction(action)
-            action.deleteLater()
-        self._plugin_tool_actions = []
-        for label, fn in tools:
-            action = self._plugins_menu.addAction(row_icon("plugleaf"), tr(label))
-            action.setProperty("pluginTool", True)
-            action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
-            self._plugin_tool_actions.append(action)
-        announce(self._plugins_menu)
 
     def _run_plugin_tool(self, fn) -> None:
         try:
@@ -11761,11 +11718,11 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your leaves to work", value=titles),
-                         detail=tr("Tools → Plugins → Plugin store"), kind="warn", ms=12000)
+                         detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
-        live or recording (Tools → Plugins → Plugin store). Waits while on air, checking every few seconds."""
+        live or recording (Tools → Plugins → Store). Waits while on air, checking every few seconds."""
         from sprigcast import plugin_store
 
         if not plugin_store.updated_at_start and not plugin_store.waiting:
@@ -13670,8 +13627,8 @@ class MainWindow(QMainWindow):
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
 
-    def open_plugins(self, page: str = "store", find: str = "") -> None:
-        """Tools › Plugins: the Store, Your Plugins and a page for each added plugin (app/plugins_window.py)."""
+    def open_plugins(self, page: str = "yours", find: str = "") -> None:
+        """Tools › Plugins: Your Plugins as cards, and the Store (app/plugins_window.py)."""
         from sprigcast.app.plugins_window import PluginsWindow, after_closing
 
         card = PluginsWindow(self, page)
