@@ -10800,6 +10800,31 @@
       "plugin": "voice_actions"
     },
     {
+      "name": "voice_changer.get",
+      "group": "voice_changer",
+      "about": "Whether the voice changer is on, the voice picked and the mic it is linked to.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Voice Changer"
+    },
+    {
+      "name": "voice_changer.switch",
+      "group": "voice_changer",
+      "about": "Switch the voice changer on or off (on: true or false; left out, it flips). The voice picked is kept.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false (left out: the other way)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Voice Changer"
+    },
+    {
       "name": "vr.add",
       "group": "vr",
       "about": "Add a YouTube video to the Video Requests list (checked first).",

@@ -88,6 +88,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
+  - **[Voice Changer](#voice-changer)**: [`voice_changer.get`](#voice_changerget), [`voice_changer.switch`](#voice_changerswitch)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
@@ -4905,6 +4906,28 @@ Skip the video playing; the next one starts.
 
 ```json
 {"id": "1", "do": "vr.skip"}
+```
+
+### Voice Changer
+
+#### `voice_changer.get`
+
+Whether the voice changer is on, the voice picked and the mic it is linked to. *(looks only)*
+
+```json
+{"id": "1", "do": "voice_changer.get"}
+```
+
+#### `voice_changer.switch`
+
+Switch the voice changer on or off (on: true or false; left out, it flips). The voice picked is kept.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true or false (left out: the other way) |
+
+```json
+{"id": "1", "do": "voice_changer.switch"}
 ```
 
 ### Word Bloom
