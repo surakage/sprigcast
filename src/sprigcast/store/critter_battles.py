@@ -791,6 +791,7 @@ class CritterBattlesSource(Source):
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self.reader = Reader()
+        walker_battle.warm_tables()  # the move tables, read on a worker before the first fight
         self._drew_at = 0.0
         self._empty_sent = False
         self.rnd = random.Random()
