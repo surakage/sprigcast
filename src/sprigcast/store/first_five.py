@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 74, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 75, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A leaderboard in its settings: points, firsts and claims for each viewer, Reset Each Month, Reset Now and past winners."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

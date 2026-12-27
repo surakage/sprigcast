@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 75, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "This Month in its settings: the exercise totals as a leaderboard, Reset Totals Each Month and Reset Now."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)

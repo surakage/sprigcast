@@ -9,9 +9,16 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+def _add_box(lib):
+    from PySide6.QtCore import QPoint, QRect
+
+    top_left = lib.add.mapTo(lib, QPoint(0, 0))
+    return QRect(top_left, lib.add.size())
+
+
 def test_blooms_sprigs_add_stays_whole_with_wider_type(qapp):
-    """The green + beside Blooms | Sprigs came out a sliver in the narrow column with Ubuntu's type: the tabs take
-    the small list's padding when the roomy one doesn't fit, so the + keeps its whole 30 px."""
+    """The green + by Blooms came out a sliver in the narrow column with Ubuntu's type. (Left column 12-27: one
+    list, the Blooms bar's quiet + is 24 px.) Wider type never squeezes it or pushes it past the card."""
     from PySide6.QtGui import QFont
 
     from sprigcast.app.library import Library, LibraryTree
@@ -22,21 +29,16 @@ def test_blooms_sprigs_add_stays_whole_with_wider_type(qapp):
     lib.setFont(font)
     lib.resize(208, 500)
     lib.show()
-    qapp.processEvents()
-    assert lib.small
-    qapp.processEvents()
-    add = lib.add.geometry()
-    assert add.width() == 30 and add.right() <= lib.width() - 8
-    lib.setFont(QFont(qapp.font()))
-    lib.resize(290, 500)
-    qapp.processEvents()
-    assert not lib.small  # room again: the roomy tabs come back
+    for _ in range(3):
+        qapp.processEvents()
+    add = _add_box(lib)
+    assert add.width() == 24 and add.height() == 24 and add.right() <= lib.width() - 4
     lib.close()
 
 
 def test_blooms_sprigs_add_keeps_30_px_when_the_buttons_have_wider_type(qapp):
-    """(Lichen, Ubuntu build 15) the + still came out 13 px: the tab buttons had the desktop's wider button font
-    (Cantarell), not the card's. The tabs give way, never the +."""
+    """(Lichen, Ubuntu build 15) the + came out 13 px with the desktop's wider button font (Cantarell). The +
+    keeps its size whatever the button type."""
     from PySide6.QtGui import QFont
 
     from sprigcast.app.library import Library, LibraryTree
@@ -50,15 +52,8 @@ def test_blooms_sprigs_add_keeps_30_px_when_the_buttons_have_wider_type(qapp):
     lib.show()
     for _ in range(3):
         qapp.processEvents()
-    add = lib.add.geometry()
-    assert add.width() == 30 and add.right() <= lib.width() - 8
-    assert lib.tabs_pill.geometry().right() < add.left()
-    from PySide6.QtGui import QFontMetrics
-
-    for button in lib.tab_buttons.values():  # the words whole: smaller type, never cut
-        bold = QFont(button.font())
-        bold.setWeight(QFont.Weight.Bold)
-        assert QFontMetrics(bold).horizontalAdvance(button.text()) <= button.width()
+    add = _add_box(lib)
+    assert add.width() == 24 and add.right() <= lib.width() - 4
     lib.close()
     qapp.setFont(was, "QPushButton")
 

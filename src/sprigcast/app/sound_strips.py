@@ -1257,17 +1257,18 @@ class SoundStrips(QFrame):
 
         from sprigcast.app.library import _bold_plus
 
-        # (user 12-27, Petal) the Blooms card's add: light green, the bold dark plus, no ring
-        self.add.setIcon(QIcon(_bold_plus("#0c2b1a", 15, 3.0)))
+        # (user 12-27 "plus is too bulky") the Blooms bar's quiet green plus, no block; a 30 px spot so the header
+        # keeps its height (Lichen, build 16: the style holds the size, never squashed in a short window)
+        self.add.setIcon(QIcon(_bold_plus(theme.ACCENT, 15, 2.8)))
         self.add.setIconSize(QSize(15, 15))
-        self.add.setFixedSize(26, 24)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
-        # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
-        # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
-        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-width: 26px;"
-                               " max-width: 26px; min-height: 24px; max-height: 24px; }")
+        self.add.setObjectName("soundAdd")
+        self.add.setStyleSheet(f"#soundAdd {{ background: transparent; border: none; border-radius: 8px; padding: 0px;"
+                               " min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }"
+                               f"#soundAdd:hover {{ background: {theme.RAISED}; }}")
+        self.add.setFixedSize(30, 30)  # (after the style)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)

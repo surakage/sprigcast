@@ -32,13 +32,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 72, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "needs": ("The internet, to fetch the profile pictures",),
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "A simpler settings page: one numbered step per card, in the order they play. The raid card keeps "
-                 "showing when its words have a { or a fill-in it doesn't know."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "ending_cards"
 W, H = 1920, 1080
