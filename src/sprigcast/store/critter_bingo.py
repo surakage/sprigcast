@@ -975,7 +975,7 @@ class CritterBingoSource(Source):
               "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
               "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Add Squares", "blocked": "Blocked Words",
               "size": "Card Size", "win": "Way to Win", "pool": "Critters per Game", "call_s": "Calls Every",
-              "prize": "First Prize", "winners": "Winners a Game", "again": "Restart on Its Own",
+              "prize": "First Prize", "winners": "Winners per Game", "again": "Restart on Its Own",
               "again_s": "Break Between Games", "say_chat": "Say It In Chat", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
     cards = (("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "say_chat")),
