@@ -359,6 +359,19 @@ def plugin_strings() -> list[str]:
         found.update(what for what, _where in extension_window.PARTS.values())
     except Exception as exc:  # noqa: BLE001
         print(f"(extension parts left out: {type(exc).__name__})", file=sys.stderr)
+    try:  # a game's right-click entries: ACTIONS {id: (hotkey words, fn, menu label)}, tt()'d by the item menu
+        import importlib
+        import pkgutil
+
+        from sprigcast import store
+
+        for info in pkgutil.iter_modules(store.__path__):
+            actions = getattr(importlib.import_module(f"sprigcast.store.{info.name}"), "ACTIONS", None)
+            if isinstance(actions, dict):
+                found.update(row[2] for row in actions.values()
+                             if isinstance(row, tuple) and len(row) >= 3 and isinstance(row[2], str))
+    except Exception as exc:  # noqa: BLE001
+        print(f"(plugin menu entries left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
         found.add(plugin.new)  # the details page's What's New, and an Update Ready card
