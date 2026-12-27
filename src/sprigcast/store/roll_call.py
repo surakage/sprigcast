@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 71, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "The check-in costs what its reward costs (set in Tools › Rewards); Roll Call no longer changes it."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -232,13 +232,16 @@ class RollCallSource(Source):
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
               "chat_points": (0, 100_000, 10, "")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made:
+    # Tools > Rewards. The old setting stays saved, unused
+    form_hides = ("cost",)
     cards = (
-        ("Check-In", ("reward_id", "title", "cost", "chat_points", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
+        ("Check-In", ("reward_id", "title", "chat_points", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the 3-step page; the queue waits under More
-    steps = (("The Check-In", ("reward_id", "title", "cost", "chat_points", "monthly_reset")),
+    steps = (("The Check-In", ("reward_id", "title", "chat_points", "monthly_reset")),
              ("The Card", ("names_on_card", "on_screen", "card_seconds")),
              ("What Chat Says", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")))
     step_platforms = {"The Check-In": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in

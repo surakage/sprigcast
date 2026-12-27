@@ -244,11 +244,13 @@ class OwnReward:
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
-               picked: str | None = None) -> None:
+               picked: str | None = None, set_cost: bool = False) -> None:
         """Use the reward the streamer picked for this plugin (user 2026-12-08: plugins never make their own rewards;
         you make them in Tools > Rewards and pick one from a drop-down). picked: its id, "" for none, None when the
         plugin's setting was never set (an older setup: the reward this plugin made before stays picked). A title or
-        cost the plugin changes later (Fan Crown's price after a claim) still goes to Twitch."""
+        the plugin changes later still goes to Twitch. A cost goes to Twitch only with set_cost (Fan Crown's price
+        after a claim): (user 2026-12-27) "dont allow plugins to set the reward cost for channel redemption... since
+        when you make it you have to set the cost... only allow it to select the correct reward"."""
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
@@ -263,7 +265,7 @@ class OwnReward:
         if self._asked and title != self._asked:  # the plugin's title changed: on Twitch too
             self._asked = title
             self.change(title=title)
-        if self._cost_given is not None and cost != self._cost_given:
+        if set_cost and self._cost_given is not None and cost != self._cost_given:
             self.change(cost=cost)
 
     def _made_before(self) -> str:
@@ -480,8 +482,10 @@ class KickReward:
         self.manages_on = False  # as OwnReward's
         _REWARDS.append(self)
 
-    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None) -> None:
-        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one."""
+    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None,
+               set_cost: bool = False) -> None:
+        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one;
+        a cost goes to Kick only with set_cost (user 2026-12-27, see OwnReward.ensure)."""
         title, cost = (title or self.title)[:50], cost or self.cost
         if picked is None:
             if self._old is None:
@@ -491,10 +495,13 @@ class KickReward:
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             return
-        if self.id and ((self._asked and title != self._asked)
-                        or (self._cost_given is not None and cost != self._cost_given)):
-            self._asked, self._cost_given = title, cost
-            self.change(title=title, cost=cost)
+        renamed = bool(self._asked and title != self._asked)
+        repriced = set_cost and self._cost_given is not None and cost != self._cost_given
+        if self.id and (renamed or repriced):
+            self._asked = title
+            if repriced:
+                self._cost_given = cost
+            self.change(title=title if renamed else None, cost=cost if repriced else None)
 
     def settle(self, redemption_id: str, keep: bool) -> None:
         from sprigcast import rewards
