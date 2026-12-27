@@ -70,6 +70,9 @@ def test_only_from_and_which_song_shows(np_mod):
     assert np_mod.app_matches("Spotify.exe", "") and np_mod.app_matches("Spotify.exe", "spotify")
     assert np_mod.app_matches("Chrome", "Spotify, Chrome") and not np_mod.app_matches("Chrome", "Spotify")
     assert np_mod.app_matches("YouTubeMusic.exe", "YouTube Music")
+    assert np_mod.app_matches("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "Apple Music")
+    assert np_mod.app_matches("308046B0AF4A39CB", "Firefox") and np_mod.app_matches("firefox.exe", "Firefox")
+    assert np_mod.app_matches("MSEdge", "Edge") and not np_mod.app_matches("308046B0AF4A39CB", "Edge")
     spotify, chrome = T("Song", "Band", app="Spotify.exe"), T("Video", app="Chrome", playing=False)
     assert np_mod.pick([spotify, chrome], "Chrome", "") is spotify  # the current one is paused: the one playing
     assert np_mod.pick([spotify, chrome], "Chrome", "Chrome") is chrome  # only Chrome: shown paused (fades out)
@@ -483,3 +486,19 @@ def test_text_added_through_the_api_is_the_same_share_of_the_canvas():
     api.run("source.new", {"name": "Cam 2", "kind": "color"})
     api.run("item.add", {"bloom": "BRB", "source": "Cam 2"})
     assert all(shape.items[1].scale == 1 and shape.items[1].x == 0 for shape in col.shapes(sprig))  # as in OBS
+
+
+def test_only_from_is_a_pick_and_keeps_words_saved_before(np_mod):
+    from PySide6.QtWidgets import QApplication, QComboBox
+
+    from sprigcast.app import theme
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    theme.apply_theme(app)
+    cls = np_mod.NowPlayingSource
+    for saved, shown in (("", "Any App"), ("Spotify", "Spotify"), ("Spotify, Chrome", "Spotify, Chrome")):
+        d = SettingsDialog("Now Playing", dict(cls.defaults), {**cls.defaults, "only_from": saved}, None, cls=cls)
+        box = d.fields["only_from"]
+        assert isinstance(box, QComboBox) and box.currentText() == shown and d.values()["only_from"] == saved
+        d.deleteLater()
