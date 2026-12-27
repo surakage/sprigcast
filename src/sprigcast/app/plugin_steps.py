@@ -1390,28 +1390,33 @@ def _even_rows(page: QWidget) -> None:
 def _even_units(page: QWidget) -> None:
     """(Petal 12-27) the units after the slider boxes ("s", "leaves", "%") in one column as wide as the widest, so
     every number box stands in one straight line."""
-    from PySide6.QtWidgets import QSlider
+    from PySide6.QtWidgets import QAbstractSpinBox, QSlider
 
-    units = []
-    for slider in page.findChildren(QSlider):
-        line = slider.parentWidget().layout() if slider.parentWidget() is not None else None
-        if not isinstance(line, QHBoxLayout) or line.count() < 3:
+    units, bare, seen = [], [], set()
+    for box in [*page.findChildren(QSlider), *page.findChildren(QAbstractSpinBox)]:
+        holder = box.parentWidget()
+        line = holder.layout() if holder is not None else None
+        if not isinstance(line, QHBoxLayout) or line.count() < 2:
             continue
         last = line.itemAt(line.count() - 1).widget()
-        if isinstance(last, QLabel):
-            units.append(last)
-    groups: dict[int, list] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
-    for u in units:  # push this card's boxes in from the switches' and picks' right edge
+        if isinstance(last, QLabel) and last is not box:
+            if id(last) not in seen:
+                seen.add(id(last))
+                units.append(last)
+        elif last is box and isinstance(box, QAbstractSpinBox) and holder.objectName() == "setRow":
+            bare.append(box)  # (Thyme) a number box with no unit at all: it is padded into the column instead
+    groups: dict[int, tuple] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
+    for u, kind in [*((u, 0) for u in units), *((b, 1) for b in bare)]:
         up = u.parentWidget()
         while up is not None and not up.property("panelCard"):
             up = up.parentWidget()
-        groups.setdefault(id(up), []).append(u)
-    for units in groups.values():
+        groups.setdefault(id(up), ([], []))[kind].append(u)
+    for units, bare in groups.values():
         shown = [u for u in units if u.text().strip()]
         if not shown:
-            for u in units:  # no unit in this card: its boxes end on the right edge
+            for u in units:  # no unit in this card: its boxes end on the right edge (hidden: no gap kept)
                 u.setFixedWidth(0)
-                u.parentWidget().layout().setSpacing(12)
+                u.hide()
             continue
         for u in shown:
             u.ensurePolished()
@@ -1421,6 +1426,15 @@ def _even_units(page: QWidget) -> None:
             u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
             if not u.text().strip():
                 u.show()  # an empty one keeps its room, so its box stays in line
+        gap = shown[0].parentWidget().layout().spacing()
+        for b in bare:
+            line = b.parentWidget().layout()
+            m = line.contentsMargins()
+            base = b.property("unitPadBase")
+            if base is None:
+                base = m.right()
+                b.setProperty("unitPadBase", base)
+            line.setContentsMargins(m.left(), m.top(), base + widest + max(0, gap), m.bottom())
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -2305,7 +2319,7 @@ def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> N
 
     if signed_in_as(platform):
         return
-    from sprigcast.app.card import SMALL_SHAPE
+    from sprigcast.app.card import BAR_BUTTON
 
     name = PLATFORM_NAMES.get(platform, platform.title())
     rows.setEnabled(False)
@@ -2316,7 +2330,7 @@ def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> N
     rows.setGraphicsEffect(fade)
     rows.setToolTip(tr("Sign in to {} to use this step").format(name))
     button = QPushButton(tt("Sign In"))
-    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + SMALL_SHAPE)
+    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + BAR_BUTTON)  # (Thyme) 26 px: clear of the bar's line
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     button.setToolTip(tr("Sign in to {} in Settings › Going Live › Destinations").format(name))
