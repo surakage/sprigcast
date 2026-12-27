@@ -7196,12 +7196,25 @@ class MainWindow(QMainWindow):
             twin = next((s for s in self.collection.linked_with(scene.id) if s.canvas == other), None)
         return other, twin
 
+    def _same_leaf(self, a: str, b: str) -> bool:
+        """The same leaf in both shapes: one source, or two sprig leaves that place the same sprig (Dew, 0.7 build 5:
+        a new Plugin Sprig put its own sprig leaf on the vertical bloom, the inspector still said Only Here, and
+        Also in Vertical added a second one)."""
+        if a == b:
+            return True
+        one, two = self.collection.source(a), self.collection.source(b)
+        if one is None or two is None or one.kind != PART_KIND or two.kind != PART_KIND:
+            return False
+        part_a, part_b = self.collection.part_of(one), self.collection.part_of(two)
+        return (part_a is not None and part_b is not None
+                and self.collection.main_part(part_a).id == self.collection.main_part(part_b).id)
+
     def _show_also(self, item) -> None:
         other, twin = self._also_twin()
         self.prop_also.setVisible(other is not None)
         if other is None:
             return
-        there = twin is not None and any(i.source == item.source for i in twin.items)
+        there = twin is not None and any(self._same_leaf(i.source, item.source) for i in twin.items)
         name = other.capitalize()
         words = tr("Also in {shape}", shape=name) if there else tr("Only Here")
         # (Petal) the 12 px every drop-down has: with its menu in the window, Qt drops this button's own left
@@ -7219,7 +7232,7 @@ class MainWindow(QMainWindow):
         other, twin = self._also_twin()
         if item is None or other is None:
             return
-        there = twin is not None and any(i.source == item.source for i in twin.items)
+        there = twin is not None and any(self._same_leaf(i.source, item.source) for i in twin.items)
         here = menu.addAction(tt("Only Here"))
         here.setCheckable(True)
         here.setChecked(not there)
@@ -7238,7 +7251,7 @@ class MainWindow(QMainWindow):
         other, twin = self._also_twin()
         if item is None or scene is None or twin is None:
             return
-        there = next((i for i in twin.items if i.source == item.source), None)
+        there = next((i for i in twin.items if self._same_leaf(i.source, item.source)), None)
         if on and there is None:
             here_canvas = self.collection.canvas(scene.canvas)
             there_canvas = self.collection.canvas(twin.canvas)

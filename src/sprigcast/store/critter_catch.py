@@ -108,7 +108,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 100, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 101, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -117,7 +117,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 100, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -193,7 +193,11 @@ BAG_ITEM, BAG_GIVEN = "bag-{jar}", "bag-given"
 BUY_MOST = 25  # in one go
 BAG_GIFT = "{name} got {count} starter Baskets! "
 BAG = "{name} carries: {have}. Type !{word} shop for prices."
-BAG_SHOP = "Shop: {prices}. {name} has {points} points. Type !{word} buy honey 2."
+BAG_SHOP = "Shop: {prices}. {name} has {points} points. Type !{word} buy honey 2.{more}"
+# (the shop holds over twenty items: one part a line, so the line stays short in every chat)
+SHOP_PARTS = (("basket", ("", "baskets", "basket")), ("healing", ("heal", "healing", "health")),
+              ("energy", ("moves", "move", "zest", "energy")), ("cure", ("cures", "cure", "remedies", "remedy")))
+BAG_SHOP_MORE = " More: !{word} shop heal, !{word} shop moves, !{word} shop cures."
 BAG_BOUGHT = "{name} bought {count} {jar} for {cost} points. In the bag: {have}."
 BAG_SHORT = "{name}, {count} {jar} costs {cost} points and you have {points}."
 BAG_OUT = "{name}, you're out of Baskets. Type !{word} shop to buy more with your points."
@@ -409,11 +413,13 @@ def extension_use(settings: dict[str, Any], key: str, name: str, item_id: str) -
     if not critter_items.inventory(key).get(row["id"]):
         return f"You have no {row['name']}."
     if row["kind"] == "healing":
-        after = critter_items.heal_with(key, who, row["id"])
+        after = critter_items.heal_with(key, who, row["id"], most=critter_battle.stats_at(got[0], got[2])[0])
         return f"{partner} is at full health." if after is None else f"{partner} is at {round(100 * after)}% health."
     if row["kind"] == "energy":
-        return (f"Every move of {partner} is fresh again." if critter_items.restore_with(key, who, row["id"])
-                else f"{partner}'s moves are all fresh.")
+        if not critter_items.restore_with(key, who, row["id"]):
+            return f"{partner}'s moves are all fresh."
+        return (f"Every move of {partner} is fresh again." if not row.get("adds")
+                else f"{partner}'s moves each got {row['adds']} uses back.")
     ill = critter_items.cure_with(key, who, row["id"])
     return f"{partner} is no longer {ill}." if ill else f"A {row['name']} won't help {partner} right now."
 
@@ -431,8 +437,11 @@ def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]
     _have, gift = bag(key, name)
     lead = community.words(BAG_GIFT, name=name, count=STARTER_BASKETS) if gift else ""
     sub = words[0].lower() if words else ""
-    prices = ", ".join(f"{row['name']} {row['points']}" for row in critter_items.sold())
-    listing = community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key), prices=prices)
+    asked = words[1].lower() if sub in ("shop", "prices", "store") and len(words) > 1 else ""
+    part = next((kind for kind, names in SHOP_PARTS if asked in names), "basket")
+    prices = ", ".join(f"{row['name']} {row['points']}" for row in critter_items.sold() if row["kind"] == part)
+    listing = community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key), prices=prices,
+                              more=community.words(BAG_SHOP_MORE, word=SHOP_WORD) if part == "basket" else "")
     if sub in ("shop", "prices", "store"):
         return lead + listing
     if sub == "buy":
@@ -485,12 +494,16 @@ def heal_command(words: list[str], name: str, key: str) -> str:
         (r for r in critter_items.ITEMS if r["kind"] == "energy" and have.get(r["id"])), None)
     if zest is not None and (named is zest or now_at >= 100):  # its moves: the item named, or nothing else to mend
         if critter_items.restore_with(key, who, zest["id"]):
+            if zest.get("adds"):
+                return community.words(HEAL_MOVES_SOME, name=name, partner=partner, item=zest["name"],
+                                       count=zest["adds"])
             return community.words(HEAL_MOVES, name=name, partner=partner, item=zest["name"])
     if now_at >= 100:
         return community.words(HEAL_WHOLE, name=name, partner=partner)
     row = named if named is not None and named["kind"] == "healing" and have.get(named["id"]) else next(
         (r for r in critter_items.ITEMS if r["kind"] == "healing" and have.get(r["id"])), None)
-    after = critter_items.heal_with(key, who, row["id"]) if row is not None else None
+    after = (critter_items.heal_with(key, who, row["id"], most=critter_battle.stats_at(got[0], got[2])[0])
+             if row is not None else None)
     if after is None:
         return community.words(HEAL_NONE, name=name, partner=partner, health=now_at, word=SHOP_WORD)
     return community.words(HEALED, name=name, partner=partner, item=row["name"], health=round(100 * after))
@@ -554,6 +567,7 @@ HELP_HURT = ("{name}, {partner} is too hurt to fight ({health}% health). It heal
              "healing item.")
 HELP_TIRED = "{name}, {partner} has used up its moves. They come back with time, or type !heal to use a Zestroot."
 HEAL_MOVES = "{name}'s {partner} had a {item}: every move is fresh again."
+HEAL_MOVES_SOME = "{name}'s {partner} had a {item}: each move got {count} uses back."
 HEAL_WORD = "heal"
 HEALED = "{name}'s {partner} had a {item}: it's at {health}% health."
 HEAL_WHOLE = "{name}, {partner} is at full health."

@@ -318,7 +318,8 @@ class PluginsWindow(RailWindow):
         if plugin is None:
             return _scrolled(page)
         box.addWidget(self._head_card(plugin))
-        box.addWidget(self._shows_card(plugin))
+        tool = tool_class(plugin.id) if plugin.adds == "Tool" else None
+        box.addWidget(self._tool_card(plugin, tool) if tool is not None else self._shows_card(plugin))
         box.addStretch(1)
         return _scrolled(page)
 
@@ -409,6 +410,47 @@ class PluginsWindow(RailWindow):
             box.addWidget(SetRow(name, buttons))
         return card
 
+    def _tool_card(self, plugin, tool) -> QGroupBox:
+        """(user 12-27, Critter Faces) a plugin that puts nothing on screen: its settings live here, not on a leaf.
+        Settings opens the same pop-up a leaf's gear does; the plugin's own page_buttons sit beside it."""
+        card = QGroupBox(tt("Settings"))
+        line = QHBoxLayout(card)
+        line.setSpacing(8)
+        settings = QPushButton(tt("Settings"))
+        settings.setObjectName("toolSettings")
+        settings.setStyleSheet(theme.SMALL_PILL_STYLE + theme.APPLY_COLORS)
+        settings.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings.setAutoDefault(False)
+        settings.clicked.connect(lambda _=False: self._tool_settings(plugin, tool))
+        line.addWidget(settings)
+        for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
+            button = QPushButton(tt(words))
+            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=False, m=method: getattr(tool, m)(self.window_))
+            line.addWidget(button)
+        line.addStretch(1)
+        return card
+
+    def _tool_settings(self, plugin, tool) -> bool:
+        """Its pop-up, filled from tool.load_settings() and saved with tool.save_settings(dict) on Save."""
+        from sprigcast.app.modal import modal
+        from sprigcast.app.settings_dialog import SettingsDialog
+
+        defaults = dict(getattr(tool, "defaults", None) or {})
+        try:
+            before = dict(tool.load_settings() or {})
+        except Exception:  # noqa: BLE001 (its saved settings unreadable: it opens on its defaults)
+            before = {}
+        dialog = SettingsDialog(plugin.name, defaults, {**defaults, **before}, self, cls=tool,
+                                collection=getattr(self.window_, "collection", None))
+        if not modal(dialog):
+            return False
+        tool.save_settings(dialog.to_save(before))
+        self.changed_any = True
+        return True
+
     def _preview_button(self, leaf) -> QPushButton | None:
         """Preview ▾: the plugin's own moments (as its right-click Preview), played once this window closes."""
         from sprigcast.app.source_preview import simulations_of
@@ -463,6 +505,18 @@ class PluginsWindow(RailWindow):
         super().done(result)
         for job in after:
             QTimer.singleShot(0, job)
+
+
+def tool_class(plugin_id: str):
+    """A "Tool" plugin's class (its module's TOOL): its defaults, cards and steps as a leaf's class gives them, with
+    load_settings() -> dict and save_settings(dict), and page_buttons ((words, classmethod name taking the window),)."""
+    import sys
+
+    for name in (f"sprigcast_plugin_{plugin_id}", f"sprigcast.store.{plugin_id}"):
+        tool = getattr(sys.modules.get(name), "TOOL", None)
+        if tool is not None:
+            return tool
+    return None
 
 
 def _html(text: str) -> str:

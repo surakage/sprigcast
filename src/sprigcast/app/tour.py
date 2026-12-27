@@ -624,8 +624,9 @@ def _stops() -> list[Stop]:
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
              # (tour rule) Music Mode switch, PR 1657
              "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.") + " " + tr(
-             # (tour 0.6.x) audio file strips, PRs 1965/2077
-             "An audio file's strip has Play and Pause, a line to skip through it, and the time left."),
+             # (PR 2685) Live's Sound card in rows: the slider sets the volume, the gear opens the pop-up
+             "Each row's icon mutes it, its slider sets the volume and its gear opens that pop-up. An audio file's has Play "
+             "and Pause, a line to skip through it, and the time left."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
