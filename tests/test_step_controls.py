@@ -22,7 +22,7 @@ def qapp():
 
 
 @pytest.fixture
-def pop_up(qapp, monkeypatch):
+def pop_up(qapp, monkeypatch, store_imports_undone):
     from sprigcast.app.settings_dialog import SettingsDialog
 
     monkeypatch.setattr(plugins, "_IN_HELPER", True)
