@@ -83,6 +83,7 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, motion, painted
+from sprigcast.core.lang import tr
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers
 
@@ -1095,7 +1096,8 @@ class ChatWalkersSource(Source):
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",
                    "House Walkers": "tab:house", "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
-    notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension " + ("Paired" if extension_card_status()[0] else "Not Paired"))}
+    notes = {"only_caught": (("only_caught",), lambda _values: tr("Twitch Extension Paired") if extension_card_status()[0]
+                                                    else tr("Twitch Extension Not Paired"))}
     note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
                                     lambda _values: not extension_card_status()[0])}
     sleeps = True
