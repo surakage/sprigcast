@@ -18,6 +18,11 @@ OBJ, SRC, OUT = sys.argv[1:4]
 PX = 512
 WHOLE = ("fox", "bear", "sloth", "cat", "lion", "skull")
 PART = ("butterfly",)
+# hair on the face (user 2026-12-27, the first real camera test: "the beard is just a pic placed over my face it does not
+# lock to my mouth and move with it"): only the hair is kept, wherever it darkened the bare face; what hangs below the
+# chin is cut out as a picture of its own, hung from the chin (prop "<name>": chin, jaw, wide)
+HAIR = ("beard", "stache")
+HANGS = ("beard",)
 LE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]
 RE = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466]
 LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
@@ -66,8 +71,10 @@ bare = np.asarray(Image.open(os.path.join(SRC, "bare.png")).convert("RGB")).asty
 bare_mesh = np.array(points["bare"], np.float32)
 plain = flat(bare, bare_mesh)
 info = json.load(open(os.path.join(OUT, "faces.json")))
-for name in (*WHOLE, *PART):
+for name in (*WHOLE, *PART, *HAIR):
     path = os.path.join(SRC, f"f-{name}.png")
+    if os.environ.get("ONLY") and name not in os.environ["ONLY"].split(","):
+        continue
     if not os.path.exists(path):
         print("no picture of", name)
         continue
@@ -80,6 +87,34 @@ for name in (*WHOLE, *PART):
         alpha *= np.clip((cv2.GaussianBlur(changed, (0, 0), 2.5) - 22) / 26, 0, 1)
         # ...and only round the eyes, where the wings are: lower down, skin that merely changed its shade isn't paint
         alpha *= np.clip(shape(LE, 5.4, 9.0, soft=8) + shape(RE, 5.4, 9.0, soft=8), 0, 1)
+    if name in HAIR:
+        picture = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+        mesh = np.array(points.get(f"f-{name}") or points["bare"], np.float32)
+        darker = cv2.GaussianBlur(plain.mean(2) - worn.mean(2), (0, 0), 1.5)
+        alpha = shape(OVAL, 1.0, soft=3) * np.clip((darker - 18) / 30, 0, 1)
+        alpha *= 1 - shape(LIPS, 0.98, 0.9, soft=1.5)  # the streamer's own lips, in the hair
+        alpha[:int(on_map[1][1])] = 0  # nothing above the tip of the nose: a shadow there isn't hair
+        info["props"].pop(name, None)
+        info["props"].pop(f"{name}-nose", None)
+        if name in HANGS:
+            h, w = picture.shape[:2]
+            off = np.abs(picture - bare).max(2)
+            face = np.zeros((h, w), np.uint8)
+            oval = mesh[OVAL, :2]
+            cv2.fillPoly(face, [np.round((oval.mean(0) + (oval - oval.mean(0)) * 0.93) * 16).astype(np.int32)], 255, cv2.LINE_AA, 4)
+            chin, tall = mesh[152, :2], float(np.linalg.norm(mesh[152, :2] - mesh[10, :2]))
+            jaw = float(np.linalg.norm(mesh[397, :2] - mesh[172, :2]))
+            hang = np.clip((cv2.GaussianBlur(off, (0, 0), 2) - 26) / 30, 0, 1) * (1 - cv2.GaussianBlur(face, (0, 0), 6) / 255.0)
+            yy, xx = np.mgrid[0:h, 0:w]
+            hang *= np.clip((yy - (chin[1] - tall * 0.3)) / 12, 0, 1)                   # from the jaw down...
+            hang *= np.clip(1 - (np.abs(xx - chin[0]) - jaw * 0.62) / 14, 0, 1)         # ...no wider than the jaw
+            ys, xs = np.nonzero(hang > 0.04)
+            x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+            cut = np.dstack([picture, hang * 255])[y0:y1, x0:x1].clip(0, 255).astype(np.uint8)
+            Image.fromarray(cut, "RGBA").save(os.path.join(OUT, f"prop-{name}.webp"), "WEBP", quality=88, method=6)
+            info["props"][name] = {"file": f"prop-{name}.webp", "box": [int(x0), int(y0), int(x1 - x0), int(y1 - y0)],
+                                   "chin": [round(float(chin[0] - x0), 1), round(float(chin[1] - y0), 1)], "jaw": round(jaw, 1),
+                                   "wide": round(float(np.linalg.norm(mesh[454] - mesh[234])), 1)}
     Image.fromarray(np.dstack([worn, np.clip(alpha, 0, 1) * 255]).clip(0, 255).astype(np.uint8), "RGBA").save(
         os.path.join(OUT, f"paint-{name}.webp"), "WEBP", quality=88, method=6)
     info["paint"][name] = f"paint-{name}.webp"

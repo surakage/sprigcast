@@ -629,3 +629,36 @@ def test_settings_has_a_button_to_the_gallery(cf, monkeypatch):
     button.click()
     assert pressed == [dialog]
     dialog.close()
+
+
+def test_a_beard_is_hair_on_the_face_and_hangs_from_the_jaw(cf, monkeypatch):
+    # (the user's first real camera test, 2026-12-27: "the beard is just a pic placed over my face it does not lock to
+    # my mouth and move with it")
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    info = cf.ARTWORK.info()
+    assert {"beard", "stache"} <= set(info["paint"]) and "stache" not in info["props"]
+    assert cf.kind_of("beard") == cf.kind_of("stache") == "paint"
+
+    def worn(one):
+        look = cf.Look()
+        look.follow(one, 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "beard", look, 0.4)
+        return look, d
+
+    front = meshed()
+    jaw = list(front["mesh"])
+    jaw[cf.JAW[0]], jaw[cf.JAW[1]] = (0.45, 0.55, 0.0), (0.55, 0.55, 0.0)
+    front["mesh"] = jaw
+    look, d = worn(front)
+    assert [f.kind for f in d.faces] == [1]  # the hair, stretched over the face by the engine
+    assert len(d.places) == 2  # what hangs below the chin, a half each side of it
+    front = sum(p.w * abs(p.transform[0]) for p in d.places)
+    turned = meshed(turn=40)
+    jaw = list(turned["mesh"])
+    jaw[cf.JAW[0]], jaw[cf.JAW[1]] = (0.47, 0.55, 0.0), (0.52, 0.55, 0.0)  # the far side of the jaw looks short
+    turned["mesh"] = jaw
+    _, d = worn(turned)
+    sides = [p.w * abs(p.transform[0]) for p in d.places]
+    assert sum(sides) < front and sides[0] != sides[1]

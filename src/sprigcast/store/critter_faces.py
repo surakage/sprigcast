@@ -90,13 +90,13 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 72, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "A Gallery button in the settings, and the log says when a face is found."}
+          "new": "The filter stays on your face on fast moves, and the beard and mustache are fitted to your face and move with your mouth."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -586,7 +586,11 @@ def _match(looks: dict, faces: list[dict], w: int, h: int, now: float | None = N
 # Paint and fruit are the engine's (drawn.FACES). Without it, paint filters show their ears only and fruit waits (the
 # leaf's status says so).
 
-PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love")
+PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love", "beard", "stache")
+# (the user's first real camera test, 2026-12-27: "the beard is just a pic placed over my face it does not lock to my
+# mouth and move with it") a beard and a mustache are hair on the face map, stretched over the face like the fur: they
+# turn with the head and the lips move in them. What hangs below the chin is a picture hung from the jaw's own points.
+JAW = (172, 397)  # the jaw's corners, left and right in the picture
 BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
 EAR_BOUNCE = {"bunny": 5.0}  # degrees (3 for the others)
 
@@ -681,8 +685,11 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
         touch_up(d, beauty, look, amount, name)
     if kind == "paint":
         _ears(d, name, look, t, size, extras)
+        if name in ("beard",):  # what hangs from the chin goes under the hair on the face
+            _prop(d, name, look, size, info)
         _paint(d, name, look)
-        _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
+        if name not in ("beard",):
+            _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
     elif kind == "fruit":
         _fruit(d, name, look, t if extras else 0.0, size, info, preview, t)
     else:
@@ -770,9 +777,30 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
         k = v["broad"] / prop["wide"]
         _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), _on_head(look, prop["deep"]),
                   prop["top"], k * (1 + (size - 1) * 0.5), _head_axes(look)[2])
-    elif "mouth" in prop:  # a beard: hung from the mouth, tilted as the head is
-        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mouth"], prop["mouth"],
-                  v["broad"] / prop["wide"] * 1.15 * (1 + (size - 1) * 0.5), _head_axes(look)[2])
+    elif "chin" in prop:  # what hangs from the chin, on the jaw's own line. Each half is as wide as that side of the
+        # jaw looks now, so on a turned head the near side stays full and the far side narrows, as a real beard does
+        image = ARTWORK.image(prop["file"])
+        if image is None:
+            return
+        k = v["broad"] / prop["wide"] * (1 + (size - 1) * 0.5)
+        half = max(1.0, prop["jaw"] * k / 2)
+        if look.mesh is not None:
+            left, right, chin = look.mesh[JAW[0], :2], look.mesh[JAW[1], :2], look.mesh[CHIN, :2]
+        else:  # (the Preview's stand-in, facing the camera)
+            chin = v["chin"]
+            left, right = chin - _head_axes(look)[0] * half, chin + _head_axes(look)[0] * half
+        across = right - left
+        along = across / max(1.0, float(np.linalg.norm(across)))
+        px, py = prop["chin"]
+        d.save()
+        d.translate(float(chin[0]), float(chin[1]))
+        d.rotate(math.degrees(math.atan2(float(along[1]), float(along[0]))))
+        for x0, wide, side in ((0.0, px, float((chin - left) @ along)), (px, image.width() - px, float((right - chin) @ along))):
+            d.save()
+            d.scale(k * max(0.3, min(1.0, side / half)), k)
+            d.image(f"cf:{prop['file']}", image, x0 - px, -py, wide, image.height(), (x0, 0, wide, image.height()))
+            d.restore()
+        d.restore()
     else:
         _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"],
                   v["gap"] / turn * size / prop["gap"], math.degrees(v["roll"]), turn)

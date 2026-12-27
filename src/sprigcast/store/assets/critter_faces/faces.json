@@ -23,7 +23,9 @@
   "groomed": "paint-groomed.webp",
   "groomed@deep": "paint-groomed@deep.webp",
   "stubble": "paint-stubble.webp",
-  "stubble@deep": "paint-stubble@deep.webp"
+  "stubble@deep": "paint-stubble@deep.webp",
+  "beard": "paint-beard.webp",
+  "stache": "paint-stache.webp"
  },
  "ears": {
   "bunny": [
@@ -478,20 +480,6 @@
    ],
    "gap": 151.0
   },
-  "stache": {
-   "file": "prop-stache.webp",
-   "box": [
-    272,
-    375,
-    223,
-    76
-   ],
-   "eyes": [
-    110.9,
-    -102.9
-   ],
-   "gap": 142.9
-  },
   "mask": {
    "file": "prop-mask.webp",
    "box": [
@@ -523,21 +511,17 @@
   "beard": {
    "file": "prop-beard.webp",
    "box": [
-    239,
-    322,
-    295,
-    316
+    176,
+    499,
+    421,
+    269
    ],
-   "eyes": [
-    146.0,
-    -56.0
+   "chin": [
+    209.7,
+    152.7
    ],
-   "gap": 134.0,
-   "mouth": [
-    147,
-    106
-   ],
-   "wide": 288.0
+   "jaw": 329.8,
+   "wide": 427.5
   }
  },
  "fruit": {
@@ -1356,6 +1340,20 @@
     "at": [
      654,
      309
+    ]
+   },
+   "beard": {
+    "file": "stand-in-beard.webp",
+    "at": [
+     657,
+     399
+    ]
+   },
+   "stache": {
+    "file": "stand-in-stache.webp",
+    "at": [
+     670,
+     419
     ]
    },
    "soft": {
