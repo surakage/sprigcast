@@ -2766,6 +2766,12 @@ Wipe every splat and sticky mess off the stream.
 
 Acorn Toss now: {paused, onStream, onScreen}. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | viewers' throws are paused |
+| `onStream` | boolean | Acorn Toss is on stream now |
+| `onScreen` | integer | throws flying or splatted now |
+
 ```json
 {"id": "1", "do": "acorns.get"}
 ```
@@ -2774,6 +2780,10 @@ Acorn Toss now: {paused, onStream, onScreen}. *(looks only)*
 
 Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhile.
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | true |
+
 ```json
 {"id": "1", "do": "acorns.pause"}
 ```
@@ -2781,6 +2791,10 @@ Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhi
 #### `acorns.resume`
 
 Take viewers' throws again.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | false |
 
 ```json
 {"id": "1", "do": "acorns.resume"}
@@ -2803,6 +2817,10 @@ Throw something at the stream with Acorn Toss.
 #### `acorns.togglePause`
 
 Pause viewers' throws, or take them again.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | paused now |
 
 ```json
 {"id": "1", "do": "acorns.togglePause"}
