@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import event_list, settings_parts, theme
+from sprigcast.app import event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
 
@@ -112,7 +112,7 @@ def _step_card(n: int | None, title: str):
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                         " background: transparent;")
     head.addWidget(words, 1)
-    frame.title_words = words
+    frame.title_words, frame.title_head = words, head
     box.addLayout(head)
     return frame, box, head
 
@@ -308,6 +308,7 @@ def _set_keys(dialog, frame: QWidget) -> bool:
 
 def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     """A click on a step: its tab when the steps are tabs, else the right side scrolls to it (More opens)."""
+    step_cards.close(dialog)
     listed = getattr(frame, "event_list", None)
     if listed is not None and listed.shown is not None:  # (Petal plugins10) a step's line goes back to its list
         listed.back()
@@ -942,6 +943,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             grouped |= {k for pair in row_spec["rows"] for k in pair}
         bars = dict(getattr(cls, "step_bars", None) or {})
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
+        cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
+        cards_here.start(inner)
+        panel_words = frame.title_words.text()
         for key in members:
             if heads.get(key) is not None:  # (Petal 12-27) each goal's own panel, named after what it counts
                 inner = heads[key]
@@ -953,8 +957,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                         frame.title_words.setText(tt(bars[key]))
                 else:
                     inner = _next_panel(dialog, column, frame, bars[key], key)
+                panel_words = tt(bars[key])
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
+                continue
+            if cards_here.put(key, inner, panel_words):
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
@@ -964,6 +971,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 return _next_panel(dialog, column, frame, words), dialog.step_panels[frame][-1]
 
             _board_reset(dialog, board, made, inner, new_panel)
+        cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:

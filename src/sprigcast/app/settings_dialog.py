@@ -1003,7 +1003,7 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        from sprigcast.app import plugin_steps, step_controls
+        from sprigcast.app import plugin_steps, step_cards, step_controls
 
         self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
         if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
@@ -1055,6 +1055,7 @@ class SettingsDialog(CardDialog):
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
             self._watch_drivers()
             self._show_rows()
+            step_cards.follow_fills(self)
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -2465,6 +2466,10 @@ class SettingsDialog(CardDialog):
                 parked[frame] = want  # shown (or not) when its tab first opens
             else:
                 frame.setVisible(want)
+        if getattr(self, "stepped", False):
+            from sprigcast.app import step_cards
+
+            step_cards.sync(self)
         self._sync_tabs()
         if getattr(self, "_listed_sync", None) is not None:
             self._listed_sync()
