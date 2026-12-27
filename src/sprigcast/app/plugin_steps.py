@@ -807,6 +807,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         on_board = board is not None and title == board.step
         if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
             inner.addWidget(_board_top(dialog, board))
+            rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
