@@ -284,7 +284,7 @@ def _with_play(dialog, key: str, widget: QWidget, event: dict) -> QWidget:
     return holder
 
 
-FILE_KEYS = ("media", "_picture", "_video", "file", "path")  # a file row: its path box and Browse…
+FILE_KEYS = ("media", "_sound", "_picture", "_video", "file", "path")  # a file row: its path box and Browse…
 
 
 def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
@@ -426,7 +426,7 @@ class EventList:
             if key in made:
                 widget = made[key]
                 if key == event.get("sound"):
-                    widget = _with_play(dialog, key, widget, event)
+                    widget = _with_play(dialog, key, choose_file(key, widget) or widget, event)
                 elif key != event.get("text"):
                     widget = choose_file(key, widget) or widget
                 lay.addWidget(plugin_steps._row(dialog, key, widget, self._label))
@@ -610,7 +610,7 @@ def show_copy(dialog) -> None:
 
 
 def copy_look(dialog) -> None:
-    """The open event's fonts and colours onto every other one (kept with Done)."""
+    """The open event's fonts and colours onto every other one (kept with Save)."""
     event = open_event(dialog)
     if event is None:
         return

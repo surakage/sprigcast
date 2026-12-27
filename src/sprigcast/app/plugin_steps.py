@@ -2227,6 +2227,7 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
         pick.currentIndexChanged.connect(lambda _i: show())
     add = QPushButton(tt(listed.get("add", "+ Add")))
     add.setObjectName("listAdd")
+    add.setStyleSheet(theme.button_style(16, "6px 14px"))  # (Petal) a raised pill, as every button
     add.setAutoDefault(False)
     add.setCursor(Qt.CursorShape.PointingHandCursor)
     add_line = QHBoxLayout()
