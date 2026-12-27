@@ -1881,8 +1881,10 @@ function drawThrow(view) {
   const extras = state.snapshot.acorn || {};
   if (!items.some(([id]) => id === state.item)) state.item = items.length ? items[0][0] : "";
   // (Peony: "on" is false while the stream isn't drawing Acorn Toss; said before anyone presses)
-  if (extras.on === false && !state.away) view.append(el("p", { class: "away" },
-    "Acorn Toss isn't on stream right now. No points are taken, and anything thrown with Bits is saved in your Pouch for later."));
+  // (Peony, Acorn Toss v94: "paused" comes with "on": false while the streamer has Pause Throws on)
+  if (extras.on === false && !state.away) view.append(el("p", { class: "away" }, extras.paused
+    ? "The streamer paused throws for now. No points are taken, and anything thrown with Bits is saved in your Pouch for later."
+    : "Acorn Toss isn't on stream right now. No points are taken, and anything thrown with Bits is saved in your Pouch for later."));
   const storm = state.snapshot.storm;
   if (storm && storm.until) view.append(card(ticking("Acorn Storm! Free for ", storm.until), "Every throw is free", "live"));
   else if (storm && (storm.goal || storm.bits_goal)) {
