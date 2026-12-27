@@ -1377,11 +1377,15 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
 
     cls = plugin.WordBloomSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves and Hints", "Sounds", "Leaderboard", "Pick a Look", "More"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command", "difficulty"]
-    assert steps["Leaderboard"] == ["monthly_reset"]  # under the board: only what resets it
-    assert steps["More"] == ["new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
-                             "global_board", "say_winner", "winner_words"]
+    # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
+    assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"] == ["difficulty", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
+    assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
+    assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick") and cls.pick_pills == ("difficulty",)
+    assert all(k in cls.defaults and all(w in cls.long_text for w in ws) for k, ws in cls.edit_words.items())
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
     plugin.BOOK.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 1200, "words": 31},
@@ -1393,14 +1397,15 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     assert not plugin.BOOK.rows and plugin.BOOK.best and plugin.BOOK.winners
 
 
-def test_the_game_step_is_two_panels_and_no_row_has_a_grey_line(plugin):
-    """Petal 2026-12-27: The Game is two panels (Levels, Extras; the pop-up draws them from step_bars, tested in
-    test_plugin_frame); no hint lines under rows."""
+def test_every_step_is_small_named_cards_and_no_row_has_a_grey_line(plugin):
+    """Petal 2026-12-27: each step is cards of a few rows with a plain title (the pop-up draws them from step_bars,
+    tested in test_plugin_frame); no hint lines under rows."""
     cls = plugin.WordBloomSource
     assert not getattr(cls, "hints", None)
-    game = dict(cls.steps)["The Game"]
-    assert cls.step_bars == {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"} and game[0] == "level_s"
-    assert game.index("daily_bloom") == game.index("idle_s") + 1
+    firsts = {keys[0] for _name, keys in cls.steps}
+    placed = [k for _name, keys in cls.steps for k in keys]
+    assert set(cls.step_bars) <= set(placed) and {"difficulty", "level_s", "daily_bloom", "give_leaves", "sounds"} <= firsts
+    assert cls.step_bars["level_s"] == "Clock" and cls.step_bars["when_failed"] == "Levels"
 
 
 def test_a_trick_petal_is_in_no_word_and_never_counts():
