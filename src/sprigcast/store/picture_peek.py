@@ -45,11 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 72, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "New: a wooden picture frame look, and 347 new photos to guess: wild animals, plants and fruit, and famous people."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays, then The Game, Leaves and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -711,7 +711,7 @@ class PicturePeekSource(Source):
     defaults = {"pictures": "all", "folder": "", "look": "frame", "reveal": "mix", "round_s": 60, "hide_idle": False, "auto_restart": True, "next_s": 8, "only_live": True,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "most_leaves": 50, "monthly_reset": True,
                 "say_rounds": False, "say_winner": True, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
-    ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, "")}
+    ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, " leaves")}
     choices = {"pictures": [("all", "Everything"), *PACKS.items(), ("both", "Critters and Fish"),
                             ("critters", "Village Critters"), ("fish", "Real Fish and Sea Creatures"),
                             ("folder", "My Own Pictures")],
@@ -727,15 +727,21 @@ class PicturePeekSource(Source):
     shows_when = {"folder": ("pictures", ("folder",)), "accent_color": ("look", ("plain",)),
                   "text_color": ("look", ("plain",)), "card_color": ("look", ("plain",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
     cards = (("Game", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "only_live")),
-             ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "most_leaves", "say_rounds")),
+             ("Chat", (*sg.PLACE_DEFAULTS, "give_leaves", "most_leaves", "say_rounds")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "most_leaves")),
-             ("The Pictures", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "say_rounds",
-                               "monthly_reset", "say_winner")),
+    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
+    # chat plays (there is no command: viewers just type what they see). Then a step for each thing people change.
+    # Say Each Round, a chat line, falls into More by itself (plugin_steps.plan).
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Leaderboard": "Board",
+                 "Pick a Look": "Look"}
+    steps = (("Quick Start", tuple(sg.PLACE_DEFAULTS)),
+             ("The Game", ("pictures", "folder", "reveal", "round_s", "only_live", "auto_restart", "next_s")),
+             ("Leaves", ("give_leaves", "most_leaves")),
+             ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    hints = {"give_leaves": "Chat Bot Points", "folder": "File Names Are the Answers",
-             "only_live": "Start It by Hand to Try It", "most_leaves": "Less as It Clears"}
+    # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
+    step_bars = {"pictures": "Pictures", "only_live": "Rounds"}  # The Game's two panels
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -772,3 +778,31 @@ class PicturePeekSource(Source):
 
 
 sg.controls(KIND, "Picture Peek", ACTIONS, PicturePeekSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, the Leaves they won, the pictures they named and their best round."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}",
+             f"{int(BOARD.best.get(key, {}).get('best', 0)):,}") for key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Leaves")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; best rounds and past winners
+    stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+    GAME.version += 1  # the card's own board is drawn again
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    PicturePeekSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Pictures", "Best Round"),
+                                                          board_rows, past_winners, reset_month_now,
+                                                          files=("picture_peek.json",))
