@@ -94,6 +94,8 @@ class SetRow(QFrame):
         box.setSpacing(6 if under else 12)
         if under:
             box.addWidget(self.label)
+            if not self.label.text().strip():  # (Petal 12-27) an unnamed table: no empty line over its heads
+                self.label.hide()
             # a control that asks to grow (a folder's box with its buttons) fills the line; others keep their width
             grows = self.control.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
             box.addWidget(self.control, 0, Qt.AlignmentFlag(0) if grows else Qt.AlignmentFlag.AlignLeft)
