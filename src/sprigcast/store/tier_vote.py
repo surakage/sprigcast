@@ -1887,7 +1887,10 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 line.setSpacing(8)
                 letter = QLabel(tier)
                 letter.setFixedWidth(14)
-                letter.setStyleSheet(f"color: {TIER_COLORS[i]}; font-weight: 800; background: transparent;")
+                # a light theme writes the letters in its dark text: yellow on cream can't be read
+                pale = QColor(theme.TEXT_BRIGHT).lightness() < 128
+                letter.setStyleSheet(f"color: {theme.TEXT_BRIGHT if pale else TIER_COLORS[i]}; font-weight: 800;"
+                                     " background: transparent;")
                 bar = _Bar(TIER_COLORS[i])
                 share = QLabel("0%")
                 share.setFixedWidth(38)
