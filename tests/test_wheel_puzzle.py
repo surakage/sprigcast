@@ -405,7 +405,7 @@ def plugin(monkeypatch):
 
 def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
     mod, said, paid = plugin
-    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
     assert mod.command("!wheel start", "Viewer", "twitch:9", "twitch", False, s, 0.0) == ""  # not a mod
     assert mod.GAME.state == "stopped"
     assert mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0) == "start"
@@ -422,7 +422,7 @@ def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
 def test_chat_hears_the_opening_toss_up_and_the_free_letter(plugin):
     mod, said, _paid = plugin
     s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "bonus_round": False, "stuck_after": 1,
-         "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH", "only_own": True}
+         "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH", "builtin_pack": False, "online_sayings": False}
     mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
     g = mod.GAME
     assert g.state == "tossup" and g.opening and len(g.puzzles) == 1
@@ -483,7 +483,7 @@ def test_a_finished_game_goes_on_this_months_board_with_games_and_wins(plugin):
 
 def test_a_whole_game_in_chat_lands_on_the_board(plugin):
     mod, _said, _paid = plugin
-    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
     mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
     mod.command("!solve alarm clock", "Viewer", "twitch:9", "twitch", False, s, 2.0)
     mod.tick(s, mod.GAME.until)
@@ -495,50 +495,87 @@ def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
     s = {**mod.WheelPuzzleSource.defaults, "own_puzzles": "Mine | SLOTH VILLAGE"}
     both = mod.pack(s)
     assert both[0].answer == "SLOTH VILLAGE" and len(both) > 1000 and mod.pack(s) is both
-    assert len(mod.pack({**s, "only_own": True})) == 1
+    assert len(mod.pack({**s, "builtin_pack": False, "online_sayings": False})) == 1
 
 
-def test_its_settings_follow_the_shared_pop_up(plugin):
-    """User 2026-12-27 (Petal's drawing for the shared plugin pop-up): Quick Start holds only where chat plays and the
-    command; then The Game, Wheel and Puzzles, Leaves and Sounds; the colors go to Pick a Look and the chat lines fall
-    to their own Chat step. Every setting has one place and none is lost."""
+def test_its_settings_are_eight_short_steps_of_cards(plugin):
+    """User 2026-12-27 "looks good" on Petal's card drawing (petal/pc-08/LEAF-WHEEL-SPEC.md): eight short steps, each
+    about one thing; the clocks fill their own; sounds and chat lines share one. Every setting has one place and
+    none is lost."""
     from sprigcast.app import plugin_steps
 
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Leaderboard", "Chat",
-                           "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "mode", "command"]
-    assert steps["Chat"] == ["say_in_chat", "say_rounds", "say_winner", "start_words", "solved_words", "over_words"]  # no More
+    assert list(steps) == ["Quick Start", "The Game", "Clocks", "Wheel and Puzzles", "Leaves", "Sound and Chat",
+                           "Leaderboard", "Pick a Look"]  # no More
+    assert steps["Quick Start"] == ["mode", "seats", "seat_by", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert all(key.endswith("_s") or key == "bonus_round" for key in steps["Clocks"])  # every time in one place
+    assert not [key for key in cls.defaults if key.endswith("_s") and key not in steps["Clocks"]]
     assert cls.shows_when["team_leaves"] == ("teams", (True,))  # the teammates' Leaves only while teams play
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
     known = {"text_color", "card_color", "accent_color", "font"}
     assert not [k for k in cls.defaults if k not in cls.labels and k not in known]
-    assert set(cls.step_tabs) == set(steps)
+    assert set(cls.step_tabs) == set(steps) and not getattr(cls, "hints", None)
     assert sorted(k for _title, keys in cls.cards for k in keys) == sorted(cls.defaults)  # the old page loses none
 
 
-def test_the_game_step_is_four_panels_and_each_sound_is_folded_away(plugin):
-    """Petal 2026-12-27: a long step is split into panels (the pop-up draws them from step_bars), each starting at a
-    row that always shows; no hint lines under rows, so a number says what it counts in its unit."""
+def test_each_step_is_cards_that_always_have_a_head(plugin):
+    """Petal: a step is cards of a few rows with a plain title, each starting at a row whose card can show; on/off
+    extras, the packs, the places, the setups, the wedges and the long lists are the shared pop-up's cards."""
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
-    assert not getattr(cls, "hints", None)
-    game = list(dict(cls.steps)["The Game"])
-    in_game = [key for key in cls.step_bars if key in game]
-    assert [cls.step_bars[key] for key in in_game] == ["Play||game", "Clocks", "Solving", "Bonus Round"] and game[0] == "rounds"
-    starts = [game.index(key) for key in in_game]
-    assert starts == sorted(starts) and not [key for key in in_game if key in cls.shows_when]
-    sounds = list(dict(cls.steps)["Sounds"])  # the switch and the level, then each sound's volume, shut until asked for
-    each = sounds[2]
-    assert sounds[:2] == ["sounds", "sound_level"] and cls.step_bars["sounds"] == "Sounds"
-    assert cls.step_bars[each] == "Each Sound" and cls.step_shut == (each,)
-    for key in ("solve_bonus", "tossup_value", "vowel_cost"):
-        assert cls.ranges[key][3] == " points"
-    for key in ("top1_leaves", "acorn_leaves", "bonus_leaves", "team_leaves"):
-        assert cls.ranges[key][3] == " leaves"
+    order = [key for _title, keys in cls.steps for key in keys]
+    heads = sorted(cls.step_bars, key=order.index)
+    assert [cls.step_bars[key] for key in heads] == [
+        "Quick Start", "Chat Plays", "Game", "Extras", "Letters and Answers", "Bonus Round", "Wedges", "Puzzles",
+        "Leaves", "Winners", "Sounds", "Each Sound", "Chat Lines"]
+    for title in ("The Game", "Clocks", "Quick Start", "Wheel and Puzzles"):  # these cards' heads never hide
+        assert not [key for key in dict(cls.steps)[title] if key in cls.step_bars and key in cls.shows_when]
+    assert cls.step_shut == ("sound_start",) and cls.step_bars["sound_start"] == "Each Sound"
+    cards = [key for group in cls.switch_cards.values() for key, *_rest in group]
+    assert cards == ["teams", "auto_spin", "speed_final", "opener", "solve_lock", "builtin_pack", "online_sayings",
+                     "own_pack"] and all(cls.defaults[key] in (True, False) for key in cards)
+    assert all(head in cls.step_bars and head == group[0][0] for head, group in cls.switch_cards.items())
+    assert cls.place_cards == {"play_twitch": ("play_twitch", "play_youtube", "play_kick")}
+    assert cls.opens["say_in_chat"] == ("Edit Words", ("start_words", "solved_words", "over_words"))
+    assert len(cls.opens["sound_start"][1]) == 9 and set(cls.tile_grid) == {"wedges"}
+    grid = cls.tile_grid["wedges"]
+    assert grid["count"] == 24 and len(grid["colors"](grid["start"])) == 24 and cls.defaults["wedges"] == grid["start"]
+    assert grid["colors"]("wilt, 500, 2500, free")[:4] == ("#221915", "#2fae5a", "#c9a227", "#3fd6c4")
+
+
+def test_a_ready_made_setup_fills_the_game_in_and_lets_go_when_changed(plugin):
+    """User 2026-12-27 (All four): Quick Game, Full Show and Marathon on Quick Start."""
+    mod, _said, _paid = plugin
+    cls = mod.WheelPuzzleSource
+    assert [(title, line) for title, line, _icon, _values in cls.setups["cards"]] == [
+        ("Quick Game", "1 puzzle"), ("Full Show", "3 puzzles"), ("Marathon", "8 puzzles")]
+    assert cls.setups["step"] == "Quick Start" and mod.setup_of(dict(cls.defaults)) == "full"  # as it comes
+    quick = mod.use_setup(dict(cls.defaults), "quick")
+    assert (quick["rounds"], quick["opener"], quick["bonus_round"]) == (1, False, False)
+    assert mod.setup_of(quick) == "quick" and mod.setup_of({**quick, "rounds": 2}) == ""
+    assert mod.setup_of(mod.use_setup(quick, "marathon")) == "marathon" and mod.use_setup(quick, "nope") == quick
+    assert all(key in cls.defaults for _t, _l, _i, values in cls.setups["cards"] for key in values)
+    mod.start_game({**quick, "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH"}, 0.0)
+    assert mod.GAME.round == 1 and not mod.GAME.opening and mod.GAME.bonus_puzzle is None  # one puzzle, straight in
+
+
+def test_the_three_puzzle_packs_switch_on_their_own_and_one_always_plays(plugin):
+    """Petal's drawing: Built-In, Sayings and Yours are cards with a switch; Built-In off is what Only My Puzzles
+    was; at least one pack stays on."""
+    mod, _said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "own_puzzles": "Mine | SLOTH VILLAGE"}
+    assert mod.packs_on(s) == (True, True, True)
+    assert mod.packs_on({**s, "builtin_pack": False}) == (False, True, True)
+    sayings = mod.pack({**s, "builtin_pack": False, "own_pack": False})
+    assert len(sayings) > 500 and all(p.source for p in sayings[:5]) if hasattr(sayings[0], "source") else sayings
+    assert mod.packs_on({**s, "builtin_pack": False, "online_sayings": False, "own_pack": False}) == (True, False, False)
+    assert mod.packs_on({**s, "builtin_pack": False, "online_sayings": False, "own_puzzles": ""}) == (True, False, False)
+    assert mod.packs_on({**s, "only_own": True}) == (False, False, True)  # saved before the packs were cards
+    assert [p.answer for p in mod.pack({**s, "only_own": True})] == ["SLOTH VILLAGE"]
+    assert "only_own" not in mod.WheelPuzzleSource.defaults
 
 
 def test_the_card_paints_in_every_state(plugin):
@@ -548,7 +585,7 @@ def test_the_card_paints_in_every_state(plugin):
     mod, _said, _paid = plugin
     s = dict(mod.WheelPuzzleSource.defaults)
     assert mod.paint(mod.view(0.0), s, 0.5).width() == 640  # nothing on
-    mod.start_game({**s, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True, "rounds": 1}, 0.0)
+    mod.start_game({**s, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False, "rounds": 1}, 0.0)
     spinning = mod.view(1.0)
     assert spinning["state"] == "spinning" and spinning["wheel"] != mod.view(2.0)["wheel"]
     for state in ("calling", "solved"):
@@ -595,7 +632,7 @@ def test_the_leaf_plays_each_moment_once_and_a_spin_peg_by_peg(plugin, monkeypat
     wps.wait()
     source = mod.WheelPuzzleSource("w1", {})
     assert not source.read_block(480).any()
-    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
     monkeypatch.setattr(mod.time, "monotonic", lambda: 0.0)
     mod.start_game(s, 0.0)  # cues: start, spin
     heard = np.concatenate([source.read_block(4800) for _ in range(50)])  # 5 seconds
