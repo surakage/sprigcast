@@ -1457,7 +1457,7 @@ class TierVoteSource(Source):
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
-    step_bars = {"lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
+    step_bars = {"play_twitch": "Chat Plays", "lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
     sleeps = True
     keeps_picture = True
     sharp = True
