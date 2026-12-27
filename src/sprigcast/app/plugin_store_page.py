@@ -29,9 +29,10 @@ log = logging.getLogger(__name__)
 
 HOLD_ON_AIR = "plugins/hold_on_air"
 
-# The store's shelves: (value, label) as the category picks show them; "added" is what you've added already
+# The store's shelves: (value, label) as the category picks show them; "added" is what you've added already.
+# (user 2026-12-27) no Effects shelf: the filter plugins are built in, in every leaf's Filters list
 CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
-              ("effects", "Effects"), ("added", "Added"))
+              ("added", "Added"))
 COMMUNITY = {"acorn_toss", "alerts", "chat_walkers", "critter_battles", "critter_catch", "emote_wall", "fan_crown", "first_five",
              "roll_call", "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count",
              "wheel_puzzle"}
@@ -40,10 +41,6 @@ NARROW_WINDOW = 1180  # (Petal set 5) under it the Chat & Community pick says "C
 # (a few the store shows first in its banner, one a day; an update waiting always goes first)
 FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_captions", "video_requests",
             "text_to_speech", "first_five")
-# Effects have no leaf tile of their own: each its own picture from the pack
-EFFECT_TILES = {"barrel_roll": ("refresh", "violet"), "freeze": ("pause", "blue"), "hang": ("undo", "teal"),
-                "hide_it": ("hide", "slate"), "move": ("out", "orange"), "prism": ("palette", "magenta"),
-                "tilt": ("redo", "amber")}
 # (Petal 12-27, the Plugins cards) each plugin its own line icon: these shared one with another plugin
 OWN_ICONS = {"fan_crown": ("crown", "amber"), "points_games": ("dice", "violet"), "wheel_puzzle": ("wheel", "magenta"),
              "pond_cast": ("fish", "blue"), "goal_tracker": ("trophy", "amber"), "critter_bingo": ("grid", "lime"),
@@ -54,15 +51,11 @@ KIND_OF_ID = {"slide_show": "slideshow"}  # a plugin whose leaf kind isn't its i
 
 
 def category(plugin) -> str:
-    if plugin.adds == "Effect":
-        return "effects"
     return "community" if plugin.id in COMMUNITY else "clips" if plugin.id in CLIPS else "overlays"
 
 
 def tile_of(plugin) -> tuple[str, str]:
     """(the pack's icon, its tile colour) for a store plugin, read without loading it."""
-    if plugin.id in EFFECT_TILES:
-        return EFFECT_TILES[plugin.id]
     if plugin.id in OWN_ICONS:
         return OWN_ICONS[plugin.id]
     from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE

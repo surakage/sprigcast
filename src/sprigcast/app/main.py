@@ -102,6 +102,13 @@ def load_collection(path: Path) -> SceneCollection:
                 collection.save(path)
                 logging.info("garden: plugin cards grown to their start size on a vertical canvas: %s",
                              ", ".join(grown))
+            from sprigcast.plugin_store import adopt_built_in
+
+            if adopt_built_in(collection):  # (user 2026-12-27) filters built in: ones that never drew stay off
+                backup = path.with_suffix(".before-built-in-filters.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
             return collection
     text = resources.files("sprigcast.data").joinpath("default_scenes.json").read_text(encoding="utf-8")
     collection = SceneCollection.from_json(text)

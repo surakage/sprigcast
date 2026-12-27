@@ -14,7 +14,7 @@ bloom or sprig (without "in", the source everywhere it shows):
     {"do": "hide.toggle", "source": "Facecam", "how": "blackout"} (until toggled back)
     {"do": "hide.show", "source": "Facecam"}
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations

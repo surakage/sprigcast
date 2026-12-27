@@ -43,6 +43,10 @@ def load_plugins(folder: Path | None) -> PluginReport:
     import sprigcast.sources  # noqa: F401  built-in kinds first, so a plugin can't silently replace them unnoticed
 
     report = PluginReport()
+    from sprigcast import effects  # (user 2026-12-27) the filters that were plugins, built in: before your own
+
+    for plugin_id, error in effects.load_all().items():
+        report.failed[f"{plugin_id}.py"] = error
     if folder is not None and folder.is_dir():
         for path in _store_last(sorted(folder.glob("*.py"))):
             if path.name.startswith("_"):

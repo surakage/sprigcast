@@ -14,7 +14,7 @@ settings show up as sliders, switches and colours under it. Edit the file and it
 
 Not carried over from such files: their own vertex shader (the picture's corners stay put) and extra pictures.
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def own_fields(settings: dict) -> list[Field]:
     return out
 
 
-register_filter("shader", "Prism", "video", [
+register_filter("shader", "Shader", "video", [
     Field("look", "Look", shader_files.LOOKS[0][0],
           choices=tuple(sorted(shader_files.LOOKS, key=lambda look: look[1])) + ((FROM_FILE, "From a shader file…"),)),
     Field("file", "Shader File", "", file_types=shader_files.FILE_TYPES, show_when=("look", (FROM_FILE,))),

@@ -768,8 +768,11 @@ register_actions()
 quick_looks.register_actions()
 from sprigcast import voice_actions
 voice_actions.register_actions()
+from sprigcast import effects
+effects.load_all()  # (user 2026-12-27) the filters that were plugins: built in, so no "plugin" on their actions
+built = {"sprigcast_plugin_" + pid for pid in effects.BUILT_IN}
 names = native._store_action_plugins()
-json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
+json.dump([[a.name, a.about, a.fields, None if a.module in built else names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)
 """
 

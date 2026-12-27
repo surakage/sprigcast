@@ -6,7 +6,7 @@ look is (0 = none). Spin keeps it turning by itself, that many turns a second.
 
 A camera leaned a little with a Shape and a Shadow reads as a card standing in the scene.
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations

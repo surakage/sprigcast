@@ -398,6 +398,9 @@ class Shelf:
             collection.fit_cards()  # plugin cards too small on a vertical canvas, once (user 2026-12-25)
         except Exception:  # noqa: BLE001 (only cards' sizes: the garden still opens)
             logging.warning("could not fit plugin cards to the vertical canvas", exc_info=True)
+        from sprigcast.plugin_store import adopt_built_in
+
+        adopt_built_in(collection)  # (user 2026-12-27) filters built in: ones that never drew stay off
         return collection
 
     def new_garden(self, name: str, collection: SceneCollection, copy: Entry | None = None) -> Entry:

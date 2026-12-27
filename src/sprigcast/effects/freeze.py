@@ -16,7 +16,7 @@ one in a bloom or sprig (without "in", everywhere it shows):
     {"do": "freeze.start", "sprig": "Elgato", "in": "Gameplay"}  (a sprig placed in there)
 Freezing again while it's frozen restarts the time and keeps the same picture.
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations

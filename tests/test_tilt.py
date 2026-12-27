@@ -14,10 +14,11 @@ pytest.importorskip("PySide6.QtWidgets")
 @pytest.fixture
 def tilt(tmp_path):
     plugins = tmp_path / "plugins"
-    store = next(p for p in plugin_store.catalog() if p.id == "tilt")
-    assert plugin_store.install(plugins, store) is None
+    from sprigcast import effects
+
+    assert effects.load("tilt") is None  # built in now (user 2026-12-27)
     yield
-    plugin_store.remove(plugins, "tilt")
+    effects.unload("tilt")
 
 
 def _filter(**settings) -> Filter:
