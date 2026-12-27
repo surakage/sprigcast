@@ -12507,6 +12507,11 @@ class MainWindow(QMainWindow):
         if not parts:
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
             return
+        # The recording asks on every poll, 30 times a second, and the clock only ticks once: written each time, it
+        # restyled and measured the clock and laid out the whole window about 60 times a second (4 now).
+        same = (dict(parts), theme.LIVE_TEXT, theme.WARN, theme.MUTED, tr("LIVE"), getattr(self, "_header_level", 0))
+        if (*same, self.mode_clock.text()) == getattr(self, "_side_said", None):
+            return
         shown = [parts[k] for k in ("live", "rec") if k in parts]
         top = max(p[0] for p in shown)
         clock = f"{top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
@@ -12528,6 +12533,7 @@ class MainWindow(QMainWindow):
         self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
+        self._side_said = (*same, self.mode_clock.text())
 
     def _show_clock(self) -> None:
         brief = getattr(self, "_header_level", 0) >= 1
