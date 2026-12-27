@@ -127,6 +127,7 @@ class FakeNative:
         self.outputs, self.python_served, self.clock = {}, [], 0.0
         self.attached = {}
         self.lost = 0
+        self.worn_parts, self.lists = set(), []
 
     def rest(self, source_id):
         pass
@@ -147,12 +148,16 @@ class FakeNative:
     def media_size(self, source_id, size):
         self.media_sizes = {**getattr(self, "media_sizes", {}), source_id: size}
 
+    def draw_list(self, name, drawing):
+        self.lists.append(name)
+
     def forget_gone(self, ids):
         pass
 
     def sync(self, collection, effects, state_view, fading, transitions=None, wipe_picture=None, views=None,
-             held=None, move_pieces=None, holds=None, split=frozenset()):
+             held=None, move_pieces=None, holds=None, split=frozenset(), worn=None):
         self.synced += 1
+        self.worn = dict(worn or {})
         self.holds = dict(holds or {})
         self.move_pieces = move_pieces
         self.transitions = dict(transitions or {})
