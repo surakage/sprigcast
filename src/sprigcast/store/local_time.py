@@ -27,11 +27,10 @@ import numpy as np
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "local_time", "name": "Local Time", "version": 71, "adds": "Source",
+PLUGIN = {"id": "local_time", "name": "Local Time", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your local time, and the date if you like, in a small card on stream.",
-          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
-                 "it."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "local_time"
 H = cards.H
@@ -104,7 +103,8 @@ class LocalTimeSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("What It Shows", ("show_date", "hour_24", "seconds", "time_zone")),)
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("hour_24", "seconds", "time_zone")),)
     labels = {"hour_24": "24-Hour Clock"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Clock", ("hour_24", "seconds", "time_zone")),)

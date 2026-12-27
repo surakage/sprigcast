@@ -27,7 +27,7 @@ def test_break_guard_opens_on_numbered_steps(store_imports_undone):
     # (user 2026-12-22, Petal's step pages) numbered steps; (user 2026-12-10 "remove tiktok from the list") its
     # settings on no row, kept as saved
     # (Petal rule B) a small screen may split a tall step: "Ending", "Ending, Part 2"
-    assert [t for t in dialog.step_cards if ", Part " not in t] == ["Breaks", "Ending", "Twitch Ads and Raids", "Pick a Look", "More"]
+    assert [t for t in dialog.step_cards if ", Part " not in t] == ["Quick Start", "Breaks", "Ending", "Raid", "Pick a Look", "More"]
     assert not [key for key in dialog.rows if "tiktok" in key or key == "start_bloom"]
     assert dialog.values()["tiktok_off_at_ending"] is True
     picker = dialog.fields["break_bloom"]

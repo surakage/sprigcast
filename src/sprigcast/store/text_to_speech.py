@@ -60,12 +60,12 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 73, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 74, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "needs": ("Your Own Key voices: a key from your own account", "Piper voices: Piper and a voice file (both free)",),
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -803,7 +803,7 @@ class TextToSpeechSource(Source):
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
     form_hides = ("reward_cost",)
     labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward",
-              "reward": "Reward Title", "chat_on": "Read Chat", "chat_who": "Who Can", "chat_mode": "Which Messages",
+              "reward": "Reward Title", "chat_on": "Read", "chat_who": "Who Can", "chat_mode": "Which Messages",
               "chat_command": "Command", "say_name": "Say Their Name", "reward_on": "Read a Reward",
               "alerts_on": "Read Alert Messages", "min_bits": "Fewest Bits", "skip_links": "Skip Links",
               "max_letters": "Longest Message", "viewer_wait": "Wait per Viewer", "blocked_words": "Never Read",
@@ -814,16 +814,16 @@ class TextToSpeechSource(Source):
     # (user 2026-12-22 "with this style") the step page; the key boxes show only for the voice picked, the queue
     # waits under More
     # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
-    step_tabs = {"Pick a Voice": "Voice", "What Gets Read": "Reading", "Keep It Clean": "Filters", "Pick a Look": "Look"}
-    steps = (("Pick a Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed",
-                               "elevenlabs_key", "polly_key_id", "polly_secret", "polly_region", "azure_key",
-                               "azure_region", "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email",
-                               "acapela_password", "cereproc_account", "cereproc_password", "ttsmonster_key",
-                               "backup_on", "backup_voice")),
-             ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on",
-                                 "make_reward", "reward_id", "reward", "alerts_on", "min_bits")),
-             ("Keep It Clean", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
-             ("Pick a Look", ("show_card",)))
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}  # both can be on
+    number_only = ("speed",)
+    steps = (("Quick Start", ("chat_on", "engine", "voice", "speed")),
+             ("Who and What", ("chat_who", "chat_mode", "chat_command", "say_name", "make_reward", "reward_id",
+                               "reward", "alerts_on", "min_bits")),
+             ("Voice", ("piper_program", "piper_voice_file", "elevenlabs_key", "polly_key_id", "polly_secret",
+                        "polly_region", "azure_key", "azure_region", "google_key", "watson_key", "watson_url",
+                        "gemini_key", "acapela_email", "acapela_password", "cereproc_account", "cereproc_password",
+                        "ttsmonster_key", "backup_on", "backup_voice")))
     hints = {"viewer_wait": "Time Before the Same Viewer Is Read Again", "min_bits": "Twitch Cheers Only"}
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
     sleeps = True

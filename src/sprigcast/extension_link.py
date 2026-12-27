@@ -145,7 +145,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         data = files.get("chat_walkers", {})
         month = str(data.get("month") or "")
         # the file only starts a new month on a win, so last month's counts never show as this month's
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0))))
         board("chat_walkers", _rows([(r.get("name", ""), r.get("month", 0)) for r in rows]), month)
     if "word_bloom" in on:
@@ -156,7 +157,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
     if "canopy_quiz" in on:  # Canopy Quiz: points won this month (never below 0 a game), every platform's players
         data = files.get("canopy_quiz", {})
         month = str(data.get("month") or "")
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("points", 0)), r.get("first", 0)))
         board("canopy_quiz", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]), month)
     for kind in GAME_BOARDS:

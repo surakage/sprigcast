@@ -16,6 +16,9 @@ class Grab:
     focus = None
     cls = None
 
+    def show(self, _settings):
+        """The Preview asks for a picture now and then."""
+
 
 def test_tab_samples_follow_the_open_tab(app, monkeypatch):
     from sprigcast.app.settings_dialog import SettingsDialog

@@ -167,10 +167,12 @@ def test_an_open_pop_ups_choices_show_on_the_canvas_and_cancel_puts_them_back(wi
     dialog.deleteLater()
 
 
-def test_no_preview_card_in_a_plugins_settings(window):
+def test_alerts_previews_on_the_right_too(window):
+    """(Petal's plugins10) Alerts has the same pop-up as every plugin now, so its sample plays beside it."""
+    from sprigcast.app.source_preview import SampleGrab
     from sprigcast.core.source import source_class
 
-    assert window._form_grab(source_class("alerts"), "alerts") is None  # Alerts' one list keeps its own layout
+    assert isinstance(window._form_grab(source_class("alerts"), "alerts"), SampleGrab)
 
 
 def test_a_stepped_plugin_previews_on_the_right(window):
@@ -200,7 +202,11 @@ def test_a_plugin_with_one_card_keeps_its_settings():
     dialog = SettingsDialog("Snap", dict(cls.defaults), {}, None, cls=cls)
     dialog.show()
     try:
-        assert all(dialog.fields[key].isVisible() for key in ("flash", "freeze_screen", "save_polaroid_copy"))
+        assert dialog.fields["flash"].isVisible()  # (12-27) Quick Start; the rest folded under More
+        rest = [frame for frame in dialog.step_cards.values() if "freeze_screen" in frame.step_keys]
+        assert rest and {"freeze_screen", "save_polaroid_copy"} <= set(rest[0].step_keys)
+        for key in ("freeze_screen", "save_polaroid_copy"):
+            assert dialog.rows[key].isVisibleTo(dialog.rows[key].parentWidget()), key
     finally:
         dialog.hide()
         dialog.deleteLater()

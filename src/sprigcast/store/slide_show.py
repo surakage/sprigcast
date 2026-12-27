@@ -26,10 +26,10 @@ import numpy as np
 from sprigcast.core.source import Source, register
 from sprigcast.sources.image import load_rgba
 
-PLUGIN = {"id": "slide_show", "name": "Slide Show", "version": 71, "adds": "Source",
+PLUGIN = {"id": "slide_show", "name": "Slide Show", "version": 72, "adds": "Source",
           "works_with": "A folder of pictures",
           "about": "Plays every picture in a folder, one after another: seconds per picture, shuffle and loop.",
-          "new": "A simpler settings page in steps: your pictures, then the size."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +104,9 @@ class SlideShowSource(Source):
     units = {"seconds": "s", "width": "px", "height": "px"}
     ranges = {"seconds": (0.5, 60.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
-    steps = (("Your Pictures", ("folder", "seconds", "shuffle", "loop")), ("The Size", ("width", "height")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    number_only = ("seconds",)
+    steps = (("Quick Start", ("folder", "seconds", "shuffle")),)
     labels = {"folder": "Picture Folder", "seconds": "Each Picture For", "loop": "Start Over at the End"}
     sleeps = True
     # Asleep, its texture stays: back on screen it shows the slide it had (no decode, no upload) and moves on

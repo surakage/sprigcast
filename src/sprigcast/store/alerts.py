@@ -58,12 +58,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 80, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -885,6 +885,23 @@ STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": 
 PER_ALERT = PER_ALERT + STAGE_PARTS
 
 
+def _event(p: str, k: str) -> dict:
+    """(Petal plugins10, user OK 2026-12-27) one alert on its place's list: its switch, Big Message and sound on the
+    line; opened, the everyday rows (Volume, picture, how it comes in), and More folds the rest of its own."""
+    key = lambda part: place_key(p, k, part)  # noqa: E731
+    everyday = (key("volume"), key("media"), key("comes"))
+    mine = place_key(p, k, "")
+    shown = {key("on"), key("text"), key("sound"), *everyday}
+    more = tuple(x for x in AlertsSource.defaults if x.startswith(mine) and x not in shown)
+    more += tuple(_EXTRA.get(k, ())) if p == "twitch" else ()
+    if (p, k) == ("twitch", "cheer"):  # its own words, picture and sound for exact amounts of Bits
+        more += tuple(exact_key(n, part) for n in range(1, EXACT_SLOTS + 1) for part in EXACT_PARTS
+                      if exact_key(n, part) in AlertsSource.defaults)
+    return {"name": ALERT_NAMES[p][k], "on": key("on"), "text": key("text"), "sound": key("sound"), "keys": everyday,
+            "more": more, "volume": key("volume"), "more_words": "Layout, text style, shadow, position",
+            "sample": f"{p}:{k}"}
+
+
 def _card(p: str, k: str) -> str:
     return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
 
@@ -1162,7 +1179,9 @@ class AlertsSource(Source):
                   for n in range(1, EXACT_SLOTS + 1)}}
     cards = CARDS
     tabs = TABS
-    listed = LISTED
+    # (Petal plugins10, user OK 2026-12-27 "Looks good") the shared pop-up: Quick Start, then a step per place, its
+    # alerts one list (on, Big Message, sound; the arrow opens one). The old list page (LISTED) is left unused.
+    listed = None  # (event_lists and steps are set under the class: they're made from its defaults)
     tab_names = TAB_NAMES
     tab_samples = TAB_SAMPLES
     card_switches = CARD_SWITCHES
@@ -1644,3 +1663,11 @@ register_action("alerts.test", "Show a made-up alert (follow, sub, resub, gift, 
 register_action("alerts.skip", "End the alert showing now.", {}, _skip)
 register_action("alerts.pause", "Hold the alerts waiting (the one showing finishes).", {}, _pause)
 register_action("alerts.resume", "Let the waiting alerts show again.", {}, _resume)
+
+
+# (Petal plugins10, user OK 2026-12-27) the shared pop-up's steps: Quick Start, then one per place with its alerts
+AlertsSource.event_lists = {PLACE_NAMES[p]: (f"{PLACE_NAMES[p]} Alerts", tuple(_event(p, k) for k in PLACE_KINDS[p]))
+                            for p in PLACE_KINDS}
+AlertsSource.steps = (("Quick Start", ("show_for", "sound_level")),
+                      *((title, tuple(k for e in events for k in (e["on"], e["text"], e["sound"], *e["keys"], *e["more"])))
+                        for title, (_bar, events) in AlertsSource.event_lists.items()))

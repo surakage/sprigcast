@@ -5301,6 +5301,26 @@ class MainWindow(QMainWindow):
 
         workers.run(look, name="gpu-hog")
 
+    def _keep_up(self, cpu: float | None) -> None:
+        """Live to several places on a PC that can't make every frame for them: say it once, with what helps
+        (app/keep_up.py, report SC-QEEB52). Only words: a live stream is never changed by itself."""
+        from sprigcast.app import keep_up
+
+        watch = getattr(self, "_keep_up_watch", None)
+        if watch is None:
+            watch = self._keep_up_watch = keep_up.KeepUpWatch()
+        session = self.streaming
+        if session is None:
+            watch.reset()
+            return
+        said = watch.feed(list(getattr(session, "streamers", []) or []), cpu)
+        if said is None:
+            return
+        title, detail = said
+        log.warning("%s: %s", title, detail)
+        self._saved_note(title, detail=detail, kind="warn", link="Places",
+                         on_click=lambda: self._set_mode("live"), ms=20000)
+
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
         from sprigcast.app import busy_pc
@@ -5317,6 +5337,7 @@ class MainWindow(QMainWindow):
         except Exception:
             cpu = None
         gpu = self.meter.gpu_pct
+        self._keep_up(cpu)
         self._ease_previews(gpu, self._undrawn_share())
         self._watch_gpu_hogs()
         watch = getattr(self, "_busy_watch", None)
@@ -8681,6 +8702,8 @@ class MainWindow(QMainWindow):
         label = str(getattr(cls, "label", kind))
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=plugin_leaf_name(kind, label),
                               settings=dict(getattr(cls, "defaults", {}) or {}))
+        if callable(getattr(cls, "starts_with", None)):
+            config.settings.update(cls.starts_with(self.collection))
         self.collection.sources.append(config)
         part = self.collection.own_sprig(bloom, config.id, tuple(cls.own_sprig), config.name,
                                          getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
@@ -10325,6 +10348,9 @@ class MainWindow(QMainWindow):
             return
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
+        starts = getattr(cls, "starts_with", None)  # (Petal 12-27) a new one comes filled in from this garden
+        if callable(starts):
+            defaults.update(starts(self.collection))
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
         canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
         # (user 2026-12-16) a new web page starts at the canvas's size, not 800 x 600; its Resolution stays theirs
@@ -13017,6 +13043,11 @@ class MainWindow(QMainWindow):
         if not parts:
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
             return
+        # The recording asks on every poll, 30 times a second, and the clock only ticks once: written each time, it
+        # restyled and measured the clock and laid out the whole window about 60 times a second (4 now).
+        same = (dict(parts), theme.LIVE_TEXT, theme.WARN, theme.MUTED, tr("LIVE"), getattr(self, "_header_level", 0))
+        if (*same, self.mode_clock.text()) == getattr(self, "_side_said", None):
+            return
         shown = [parts[k] for k in ("live", "rec") if k in parts]
         top = max(p[0] for p in shown)
         clock = f"{top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
@@ -13038,6 +13069,7 @@ class MainWindow(QMainWindow):
         self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
+        self._side_said = (*same, self.mode_clock.text())
 
     def _show_clock(self) -> None:
         brief = getattr(self, "_header_level", 0) >= 1
