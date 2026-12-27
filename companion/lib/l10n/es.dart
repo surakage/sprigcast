@@ -1258,7 +1258,7 @@ const es = <String, String>{
   'Stop Picture Peek': 'Parar Picture Peek',
   'Stop Recording': 'Detener grabación',
   'Stop Recording?': '¿Detener la grabación?',
-  'Stop Replay': 'Parar repetición',
+  'Stop Replay': 'Detener repetición',
   'Stop Tier Vote': 'Parar Tier Vote',
   'Stop Waiting': 'Dejar de esperar',
   'Stopped': 'Detenido',
