@@ -54,11 +54,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 71, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
-                 "it."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -364,10 +363,9 @@ class CountdownSource(Source):
     placeholders = {"label": "Starting In", "at_zero_bloom": "Stay on This Bloom"}
     hints = {"label": "Leave Empty to Show Only the Time"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("How Long", ("seconds", "live_only", "restart_on_show", "hide_when_stopped")),
-             ("What It Says", ("label", "done_text")),
-             ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
-             ("Pick a Look", ("vine",)))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("seconds",)),
+             ("The Words", ("label", "done_text")))
     bloom_keys = ("at_zero_bloom",)
     shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
