@@ -6,7 +6,7 @@ way (plugins.load_plugin_file, module "sprigcast_plugin_<id>"), so saved gardens
 keep working. They are loaded at start with the other plugins; a copy someone added from the store before is
 deleted at start (plugin_store.refresh_installed), so there is only ever one.
 
-Their drawing was always the engine's: loading all seven costs about 3 ms and 0.7 MB of Python (Oak, 2026-12-27).
+Their drawing was always the engine's: loading all seven takes about 6 ms and 1 MB of Python (2026-12-27).
 """
 
 from __future__ import annotations
