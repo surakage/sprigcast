@@ -535,6 +535,8 @@ class Game:
         else:
             self.tray.append(item)
             self.landed = None
+            if self.state == "waiting":
+                self.state = "ranking"  # a finished list with an item taken back out is being sorted again
         self.version += 1
         return True
 
@@ -875,6 +877,8 @@ def move(settings: dict[str, Any], now: float, data: dict | None = None) -> None
     at = data.get("at")
     GAME.move(str(data.get("item") or ""), str(data.get("tier") or "").strip().upper(),
               int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None, now)
+    if GAME.mine and GAME.state == "ranking" and not GAME.tray:
+        finish(settings, now)  # the last one is in: the list is done
 
 
 def finish(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
@@ -1439,6 +1443,520 @@ class TierVoteSource(Source):
 
 
 sg.controls(KIND, "Tier Vote", ACTIONS, TierVoteSource.defaults)
+
+# The Tier Board ----------------------------------------------------------------------------------------------------
+# (user 2026-12-27: "a mode we can drag and drop ourselves", "more control of tier vote also voting mode"; Petal's
+# drawing tiervote-board, which the user called "a lot better") One window for both ways. I Drag: every item waits in
+# "Not Ranked Yet" and is dragged into a row (or pressed, then S, A, B, C, D or F). Chat Votes: the same board fills
+# as chat votes, with the vote on now beside it, and a placed item can still be dragged to another row.
+
+BOARD_ROW, BOARD_LETTER, BOARD_TILE, BOARD_GAP = 72, 54, (78.0, 60.0), 6.0
+_TOOL: dict[str, Any] = {"window": None}
+
+
+def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float) -> dict[str, Any]:
+    """Where everything on the Tier Board is, for its painter and its pointer: {"rows": {tier: (x, y, w, h)},
+    "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height"}. A row with more
+    than fits shrinks its tiles, never cuts one; the tray wraps onto more lines."""
+    rows, tiles, y = {}, [], 0.0
+    tw, th = BOARD_TILE
+    room = width - BOARD_LETTER - 2 * BOARD_GAP
+    for tier in TIERS:
+        rows[tier] = (0.0, y, width, float(BOARD_ROW))
+        items = placed.get(tier, [])
+        k = min(1.0, room / max(1.0, len(items) * (tw + BOARD_GAP) - BOARD_GAP)) if items else 1.0
+        for n, item in enumerate(items):
+            tiles.append((item, tier, n, (BOARD_LETTER + BOARD_GAP + n * (tw + BOARD_GAP) * k,
+                                         y + (BOARD_ROW - th * k) / 2, tw * k, th * k)))
+        y += BOARD_ROW + BOARD_GAP
+    box = None
+    if tray is not None:
+        across = max(1, int((width - 28 + BOARD_GAP) // (tw + BOARD_GAP)))
+        down = max(1, -(-len(tray) // across))
+        top = y + 6
+        box = (0.0, top, width, 36 + 14 + down * (th + BOARD_GAP) - BOARD_GAP + 14)
+        for n, item in enumerate(tray):
+            tiles.append((item, "", n, (14 + (n % across) * (tw + BOARD_GAP),
+                                       top + 50 + (n // across) * (th + BOARD_GAP), tw, th)))
+        y = top + box[3]
+    else:
+        y -= BOARD_GAP
+    return {"rows": rows, "tray": box, "tiles": tiles, "height": y}
+
+
+def board_drop(spots: dict[str, Any], x: float, y: float, moving: str = "") -> tuple[str, int] | None:
+    """Where an item let go at (x, y) lands: (tier, its place in the row), ("", 0) for the tray, None for nowhere."""
+    for tier, (rx, ry, rw, rh) in spots["rows"].items():
+        if rx <= x < rx + rw and ry - BOARD_GAP / 2 <= y < ry + rh + BOARD_GAP / 2:
+            here = [(n, box) for item, t, n, box in spots["tiles"] if t == tier]
+            return tier, sum(1 for _n, (bx, _by, bw, _bh) in here if x > bx + bw / 2)
+    box = spots["tray"]
+    if box is not None and box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]:
+        return "", 0
+    return None
+
+
+def _tool_settings(api) -> dict[str, Any] | None:
+    return community.settings_of(api, KIND, TierVoteSource.defaults)
+
+
+def _set_setting(api, key: str, value: Any) -> None:
+    """One of Tier Vote's settings changed from the Tier Board (Who Ranks): kept on its sprig like the pop-up does."""
+    for source in getattr(getattr(api, "col", None), "sources", ()) or ():
+        if source.kind == KIND:
+            source.settings[key] = value
+            changed = getattr(api, "settings_changed", None) or getattr(api, "changed", None)
+            if callable(changed):
+                try:
+                    changed()
+                except Exception:  # noqa: BLE001 (an API of another version)
+                    log.debug("tier vote: the change wasn't announced", exc_info=True)
+            return
+
+
+def open_board(api) -> None:
+    """Show the Tier Board (one at a time; it raises the one already open)."""
+    window = _TOOL.get("window")
+    if window is not None:
+        try:
+            window.show()
+            window.raise_()
+            window.activateWindow()
+            return
+        except RuntimeError:  # its Qt side was deleted
+            _TOOL["window"] = None
+    window = _TOOL["window"] = BoardWindow(api)
+    window.show()
+
+
+def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt at import)
+    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+    from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+    from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+
+    from sprigcast.app import build_stage, card, pop_look, theme
+    from sprigcast.app.segmented import Segmented
+    from sprigcast.core.lang import tr
+
+    def rect(box) -> QRectF:
+        return QRectF(*box)
+
+    class _Rows(QWidget):
+        """The rows S to F and the tray, painted, with the dragging done here."""
+
+        def __init__(self, owner) -> None:
+            super().__init__()
+            self.owner = owner
+            self.picked = ""  # the tile pressed last: S, A, B, C, D or F sends it to that row
+            self.drag: tuple[str, QPointF, QPointF] | None = None  # (item, where it was pressed, where it is)
+            self.setMouseTracking(True)
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.setAccessibleName("Tier Board")
+
+        def spots(self) -> dict[str, Any]:
+            tray = [i for i in GAME.tray if i != self._moving()] if GAME.mine and GAME.state != "stopped" else None
+            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()))
+
+        def _moving(self) -> str:
+            """The item being dragged, once the pointer has really moved."""
+            drag = self.drag
+            return drag[0] if drag is not None and (drag[2] - drag[1]).manhattanLength() > 6 else ""
+
+        def fit(self) -> None:
+            if not self._moving():  # never a jump in size under the pointer
+                self.setFixedHeight(int(self.spots()["height"]) + 2)
+
+        def _movable(self, item: str, tier: str) -> bool:
+            return GAME.mine or bool(tier)
+
+        def _tile_at(self, pos) -> tuple[str, str] | None:
+            for item, tier, _n, box in reversed(self.spots()["tiles"]):
+                if rect(box).contains(pos):
+                    return item, tier
+            return None
+
+        def mousePressEvent(self, event) -> None:  # noqa: N802
+            hit = self._tile_at(event.position()) if event.button() == Qt.MouseButton.LeftButton else None
+            if hit is not None and self._movable(*hit):
+                self.picked = hit[0]
+                self.drag = (hit[0], event.position(), event.position())
+                self.setFocus()
+            else:
+                self.picked = ""
+            self.update()
+            event.accept()  # never the window's own drag
+
+        def mouseMoveEvent(self, event) -> None:  # noqa: N802
+            if self.drag is not None:
+                self.drag = (self.drag[0], self.drag[1], event.position())
+                self.update()
+            else:
+                hit = self._tile_at(event.position())
+                self.setCursor(Qt.CursorShape.OpenHandCursor if hit and self._movable(*hit)
+                               else Qt.CursorShape.ArrowCursor)
+            event.accept()
+
+        def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+            drag, self.drag = self.drag, None
+            if drag is not None and (drag[2] - drag[1]).manhattanLength() > 6:  # a press alone only picks it
+                to = board_drop(self.spots(), drag[2].x(), drag[2].y())
+                if to is not None:
+                    self.owner.move_item(drag[0], to[0], to[1] if to[0] else None)
+            self.update()
+            event.accept()
+
+        def keyPressEvent(self, event) -> None:  # noqa: N802
+            letter = event.text().upper()
+            if self.picked and letter in TIERS:  # without dragging: press a tile, then its tier's letter
+                self.owner.move_item(self.picked, letter, None)
+            elif self.picked and GAME.mine and event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
+                self.owner.move_item(self.picked, "", None)
+            else:
+                super().keyPressEvent(event)
+
+        def _tile(self, p, box: QRectF, item: str, lit: bool = False, lifted: bool = False) -> None:
+            path = QPainterPath()
+            path.addRoundedRect(box, 9, 9)
+            p.fillPath(path, QColor(theme.RAISED))
+            file = self.owner.art.get(item)
+            band = min(20.0, box.height() * 0.34)
+            if file:
+                try:
+                    picture = _picture(file, int(box.width() * 2), int(box.height() * 2))
+                except Exception:  # noqa: BLE001 (a file that went away)
+                    picture = None
+                if picture is not None:
+                    p.save()
+                    p.setClipPath(path)
+                    p.drawImage(box, picture)
+                    p.fillRect(QRectF(box.x(), box.bottom() - band, box.width(), band), QColor(10, 14, 12, 190))
+                    p.restore()
+            font = QFont(self.font())
+            font.setPixelSize(max(9, int(min(12.0, box.height() * 0.2))))
+            font.setWeight(QFont.Weight.DemiBold)
+            p.setFont(font)
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            words = p.fontMetrics().elidedText(item, Qt.TextElideMode.ElideRight, int(box.width() - 8))
+            where = QRectF(box.x() + 4, box.bottom() - band, box.width() - 8, band) if file else box
+            p.drawText(where, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap if not file
+                       else Qt.AlignmentFlag.AlignCenter, item if not file and " " in item else words)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(theme.ACCENT), 2) if lit or lifted else QPen(QColor(theme.EDGE_STRONG), 1))
+            p.drawPath(path)
+
+        def paintEvent(self, event) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            spots = self.spots()
+            moving = self._moving()
+            to = board_drop(spots, self.drag[2].x(), self.drag[2].y()) if moving else None
+            bold = QFont(self.font())
+            bold.setPixelSize(24)
+            bold.setWeight(QFont.Weight.Black)
+            for i, tier in enumerate(TIERS):
+                row = rect(spots["rows"][tier])
+                path = QPainterPath()
+                path.addRoundedRect(row, 10, 10)
+                p.fillPath(path, QColor(theme.BG))
+                p.save()
+                p.setClipPath(path)
+                p.fillRect(QRectF(row.x(), row.y(), BOARD_LETTER, row.height()), QColor(TIER_COLORS[i]))
+                p.restore()
+                p.setFont(bold)
+                p.setPen(QColor("#1b1b12"))
+                p.drawText(QRectF(row.x(), row.y(), BOARD_LETTER, row.height()), Qt.AlignmentFlag.AlignCenter, tier)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                if to is not None and to[0] == tier:  # the row the item would land in
+                    p.setPen(QPen(QColor(theme.ACCENT), 2))
+                    p.drawRoundedRect(row.adjusted(1, 1, -1, -1), 10, 10)
+                else:
+                    p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+                    p.drawPath(path)
+            box = spots["tray"]
+            if box is not None:
+                tray = rect(box)
+                path = QPainterPath()
+                path.addRoundedRect(tray, 10, 10)
+                p.fillPath(path, QColor(theme.BG))
+                p.setPen(QPen(QColor(theme.ACCENT if to is not None and to[0] == "" else theme.PANE_LINE),
+                              2 if to is not None and to[0] == "" else 1))
+                p.drawPath(path)
+                title = QFont(self.font())
+                title.setPixelSize(13)
+                title.setWeight(QFont.Weight.ExtraBold)
+                p.setFont(title)
+                p.setPen(QColor(theme.TEXT_BRIGHT))
+                p.drawText(QRectF(tray.x() + 14, tray.y(), tray.width() - 28, 36),
+                           Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                           tr("Not Ranked Yet"))
+                p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+                p.drawLine(QPointF(tray.x() + 1, tray.y() + 36), QPointF(tray.right() - 1, tray.y() + 36))
+            gap_at = None
+            for item, tier, n, tile in spots["tiles"]:
+                spot = rect(tile)
+                if moving and to is not None and to[0] == tier and tier and n >= to[1] and item != moving:
+                    spot.translate(spot.width() + BOARD_GAP, 0)  # the others make room where it will land
+                if item == moving:
+                    continue
+                self._tile(p, spot, item, lit=item == self.picked and not moving)
+            if moving and to is not None and to[0]:
+                here = [rect(t) for _i, tr_, _n, t in spots["tiles"] if tr_ == to[0] and _i != moving]
+                w, h = (here[0].width(), here[0].height()) if here else BOARD_TILE
+                row = rect(spots["rows"][to[0]])
+                x = BOARD_LETTER + BOARD_GAP + to[1] * (w + BOARD_GAP)
+                gap_at = QRectF(min(x, row.right() - w - BOARD_GAP), row.y() + (row.height() - h) / 2, w, h)
+                pen = QPen(QColor(theme.ACCENT), 1.5, Qt.PenStyle.DashLine)
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(gap_at, 9, 9)
+            if moving:
+                at = self.drag[2]
+                self._tile(p, QRectF(at.x() - BOARD_TILE[0] / 2, at.y() - BOARD_TILE[1] / 2, *BOARD_TILE), moving,
+                           lifted=True)
+            p.end()
+
+    class _Board(card.CardDialog):
+        def __init__(self) -> None:
+            super().__init__("Tier Board", None, width=width)
+            self.setModal(False)
+            self.api = api
+            self.art: dict[str, str] = {}
+            self._seen = None
+            self.flat_shell(build_stage.kind_tile(KIND) or ("layers", "amber"))
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.body.setSpacing(0)
+            head = self._head.layout()
+            self.lists = QComboBox()
+            self.lists.setMinimumWidth(160)
+            self.lists.setAccessibleName("List")
+            self.lists.activated.connect(lambda _i: self._start(self.lists.currentText()))
+            head.setStretchFactor(self.heading, 0)  # the list pick sits beside the title
+            head.addWidget(self.lists)
+            head.addStretch(1)
+            self.mode = Segmented([("chat", "Chat Votes"), ("mine", "I Drag")], "chat")
+            self.mode.picked.connect(self._mode)
+            head.addWidget(self.mode)
+
+            middle = QHBoxLayout()
+            middle.setContentsMargins(14, 14, 14, 14)
+            middle.setSpacing(12)
+            self.rows = _Rows(self)
+            left = QVBoxLayout()
+            left.setSpacing(0)
+            left.addWidget(self.rows)
+            left.addStretch(1)
+            middle.addLayout(left, 1)
+
+            # Voting Now: the item chat votes on, how it's going, Place Now and Skip
+            self.voting = QWidget()
+            self.voting.setObjectName("votingNow")
+            self.voting.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            self.voting.setFixedWidth(320)
+            self.voting.setStyleSheet(f"#votingNow {{ background: {theme.BG}; border: 1px solid {theme.PANE_LINE};"
+                                      " border-radius: 10px; }")
+            side = QVBoxLayout(self.voting)
+            side.setContentsMargins(14, 8, 14, 14)
+            side.setSpacing(8)
+            top = QHBoxLayout()
+            top.addWidget(pop_look.text("Voting Now", pop_look.NAME, wrap=False))
+            top.addStretch(1)
+            self.left = pop_look.text("", pop_look.NOTE, wrap=False)
+            top.addWidget(self.left)
+            side.addLayout(top)
+            what = QHBoxLayout()
+            what.setSpacing(12)
+            self.thumb = QLabel()  # the item's picture, when it has one
+            self.thumb.setFixedSize(int(BOARD_TILE[0]), int(BOARD_TILE[1]))
+            self.thumb.setStyleSheet("background: transparent;")
+            what.addWidget(self.thumb)
+            names = QVBoxLayout()
+            names.setSpacing(2)
+            self.item = pop_look.text("", f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 800;"
+                                          " background: transparent;")
+            names.addStretch(1)
+            names.addWidget(self.item)
+            self.count = pop_look.text("", pop_look.NOTE, wrap=False)
+            names.addWidget(self.count)
+            names.addStretch(1)
+            what.addLayout(names, 1)
+            side.addLayout(what)
+            self.bars: dict[str, tuple[QProgressBar, QLabel]] = {}
+            for i, tier in enumerate(TIERS):
+                line = QHBoxLayout()
+                line.setSpacing(8)
+                letter = QLabel(tier)
+                letter.setFixedWidth(14)
+                letter.setStyleSheet(f"color: {TIER_COLORS[i]}; font-weight: 800; background: transparent;")
+                bar = QProgressBar()
+                bar.setRange(0, 100)
+                bar.setTextVisible(False)
+                bar.setFixedHeight(10)
+                bar.setStyleSheet(f"QProgressBar {{ background: {theme.PANEL}; border: none; border-radius: 5px; }}"
+                                  f" QProgressBar::chunk {{ background: {TIER_COLORS[i]}; border-radius: 5px; }}")
+                share = QLabel("0%")
+                share.setFixedWidth(38)
+                share.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                share.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+                line.addWidget(letter)
+                line.addWidget(bar, 1)
+                line.addWidget(share)
+                side.addLayout(line)
+                self.bars[tier] = (bar, share)
+            acts = QHBoxLayout()
+            acts.setSpacing(8)
+            small = theme.button_style(16, "7px 14px") + \
+                "QPushButton { border-radius: 16px; padding: 7px 14px; font-size: 14px; font-weight: 800; }"  # three in a narrow card
+            self.b_place = self._button(acts, "Place Now", small + theme.INFO_COLORS, lambda: self._do(next_item))
+            self.b_hold = self._button(acts, "Pause", small,
+                                       lambda: self._do(resume if GAME.held_left is not None else pause))
+            self.b_skip = self._button(acts, "Skip", small, lambda: self._do(skip_item))
+            acts.addStretch(1)
+            side.addLayout(acts)
+            side.addStretch(1)
+            wrap = QVBoxLayout()
+            wrap.addWidget(self.voting)
+            wrap.addStretch(1)
+            middle.addLayout(wrap)
+            self.body.addLayout(middle)
+
+            done = self.add_buttons("Done", None, close=True)
+            row = self.button_row
+            self.b_vote = pop_look.button("Start Voting", pop_look.GO_PILL)
+            self.b_vote.clicked.connect(self._vote)
+            self.b_over = pop_look.button("Start Over", pop_look.PLAIN_PILL)
+            self.b_over.clicked.connect(lambda: self._start(GAME.topic))
+            self.b_save = pop_look.button("Save Picture", pop_look.PLAIN_PILL)
+            self.b_save.clicked.connect(self._save)
+            for n, button in enumerate((self.b_vote, self.b_over, self.b_save)):
+                button.setAutoDefault(False)
+                row.insertWidget(n, button)
+            self.foot_edge(14)
+            done.setAutoDefault(False)
+            self._timer = QTimer(self)
+            self._timer.setInterval(250)
+            self._timer.timeout.connect(self.refresh)
+            self.refresh()
+
+        def _button(self, row, words, style, run) -> QPushButton:
+            button = pop_look.button(words, style)
+            button.setAutoDefault(False)
+            button.clicked.connect(run)
+            row.addWidget(button)
+            return button
+
+        def showEvent(self, event) -> None:  # noqa: N802
+            super().showEvent(event)
+            self._timer.start()  # it looks again only while it's open
+            self.refresh()
+
+        def hideEvent(self, event) -> None:  # noqa: N802
+            self._timer.stop()
+            super().hideEvent(event)
+
+        # What its buttons do ---------------------------------------------------------------------------------------
+
+        def _do(self, fn, data: dict | None = None) -> None:
+            settings = _tool_settings(self.api)
+            if settings is not None:
+                fn(settings, time.monotonic(), data)
+                self.refresh()
+
+        def move_item(self, item: str, tier: str, at: int | None) -> None:
+            self._do(move, {"item": item, "tier": tier, **({} if at is None else {"at": at})})
+            self.rows.picked = item if any(item in GAME.placed[t] for t in TIERS) or item in GAME.tray else ""
+
+        def _start(self, topic: str) -> None:
+            self._do(start_now, {"list": topic})
+
+        def _mode(self, value: str) -> None:
+            _set_setting(self.api, "mode", value)
+            topic = GAME.topic if GAME.state != "stopped" else self.lists.currentText()
+            self._start(topic)  # the same list, the other way
+
+        def _vote(self) -> None:
+            self._do(stop if GAME.state == "voting" else start_now,
+                     None if GAME.state == "voting" else {"list": self.lists.currentText()})
+
+        def _save(self) -> None:
+            settings = _tool_settings(self.api)
+            if settings is not None:
+                save_picture(settings, _folder(self.api))
+
+        # What it shows ---------------------------------------------------------------------------------------------
+
+        def refresh(self) -> None:
+            settings = _tool_settings(self.api)
+            added = settings is not None
+            settings = settings or dict(TierVoteSource.defaults)
+            mine = settings.get("mode") == "mine"
+            votes = Counter(GAME.votes.values())
+            seen = (added, mine, GAME.version, GAME.state, GAME.held_left is not None, tuple(sorted(votes.items())),
+                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())))
+            now = time.monotonic()
+            if GAME.state == "voting":
+                left = GAME.held_left if GAME.held_left is not None else GAME.ends - now
+                self.left.setText("Paused" if GAME.held_left is not None else f"{max(0, int(left + 0.999))} s")
+            if seen == self._seen:
+                return
+            self._seen = seen
+            self.art = dict(GAME.art) if settings.get("pictures", True) else {}
+            topics = [topic for topic, _items in _lists(settings)]
+            if [self.lists.itemText(i) for i in range(self.lists.count())] != topics:
+                self.lists.clear()
+                self.lists.addItems(topics)
+            if GAME.topic in topics and GAME.state != "stopped":
+                self.lists.setCurrentIndex(topics.index(GAME.topic))
+            self.mode.set_value("mine" if mine else "chat")
+            for widget in (self.lists, self.mode, self.rows):
+                widget.setEnabled(added)
+            voting = GAME.state == "voting"
+            self.voting.setVisible(not mine)
+            total = sum(votes.values())
+            self.item.setText(GAME.items[GAME.at] if voting else "")
+            file = self.art.get(GAME.items[GAME.at]) if voting else None
+            self.thumb.setVisible(bool(file))
+            if file:
+                from PySide6.QtGui import QPixmap
+
+                ratio = self.devicePixelRatioF()
+                w, h = self.thumb.width(), self.thumb.height()
+                try:
+                    shot = QPixmap.fromImage(_picture(file, int(w * ratio), int(h * ratio)))
+                    shot.setDevicePixelRatio(ratio)
+                    self.thumb.setPixmap(theme.round_pixmap(shot, 9) if hasattr(theme, "round_pixmap") else shot)
+                except Exception:  # noqa: BLE001 (a file that went away)
+                    self.thumb.hide()
+            self.count.setText(f"{GAME.at + 1} of {len(GAME.items)} · {total} " + ("vote" if total == 1 else "votes")
+                               if voting else "No vote is on")
+            if not voting:
+                self.left.setText("")
+            for tier, (bar, share) in self.bars.items():
+                part = round(100 * votes.get(tier, 0) / total) if voting and total else 0
+                bar.setValue(part)
+                share.setText(f"{part}%")
+            for button in (self.b_place, self.b_hold, self.b_skip):
+                button.setEnabled(voting)
+            self.b_hold.setText("Resume" if GAME.held_left is not None else "Pause")
+            self.b_vote.setVisible(not mine)
+            self.b_vote.setEnabled(added)
+            self.b_vote.setText("Stop Voting" if voting else "Start Voting")
+            self.b_vote.setStyleSheet(pop_look.REMOVE_PILL if voting else pop_look.GO_PILL)
+            self.b_over.setEnabled(added and GAME.state != "stopped")
+            self.b_save.setEnabled(added and any(GAME.placed.values()))
+            self.rows.fit()
+            self.rows.update()
+
+    return _Board()
+
+
+try:
+    from sprigcast.plugin_hooks import register_tool
+
+    register_tool("Tier Vote", open_board)
+except Exception:  # noqa: BLE001 (an older SprigCast without plugin tools)
+    log.debug("tier vote: no Tools entry", exc_info=True)
+
 
 
 # The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
