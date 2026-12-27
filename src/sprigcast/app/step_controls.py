@@ -1,0 +1,294 @@
+"""Controls a plugin can ask for in its settings pop-up (Petal's plugins11 and plugins12, user 2026-12-27 "Looks good").
+
+A plugin names them on its Source class; the setting keeps the same saved value either way:
+  pick_pills = ("mode",)                         a short fixed list as one pill, not a drop-down
+  day_pills = ("week",)                          days of the week as pills, kept as "Wed, Sat"
+  day_time = ("when",)                           a day to pick and a time to type, kept as "Friday 7 PM"
+  line_rows = {"messages": "Add a Message"}      one line each: a box and a bin per line, and an Add button
+  joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}
+                                                 on/offs side by side on one row, each its own setting
+
+The text ones have text(), setText() and textChanged, so the form reads them like a text box.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from sprigcast.app import theme
+from sprigcast.core.lang import tr, tt
+
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _pill_style() -> str:
+    return (f"QCheckBox {{ background: transparent; color: {theme.LABEL}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 14px; padding: 5px 11px; font-weight: 700; spacing: 0px; }}"
+            f"QCheckBox:checked {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT};"
+            f" border: 1px solid {theme.ACCENT}; }}"
+            f"QCheckBox:hover {{ color: {theme.TEXT_BRIGHT}; }}"
+            "QCheckBox::indicator { width: 0px; height: 0px; border: none; image: none; }")
+
+
+class PillCheck(QCheckBox):
+    """An on/off as a pill with its word in it: lit and ringed in green while it's on."""
+
+    def __init__(self, words: str, on: bool = False):
+        super().__init__(tt(words))
+        self.setStyleSheet(_pill_style())
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setChecked(on)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def hitButton(self, pos) -> bool:  # noqa: N802 (the whole pill, not only where the tick would be)
+        return self.rect().contains(pos)
+
+
+def _line(*widgets: QWidget, spacing: int = 6) -> QWidget:
+    holder = QWidget()
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(spacing)
+    for widget in widgets:
+        row.addWidget(widget)
+    return holder
+
+
+def joined_row(pills: list[PillCheck]) -> QWidget:
+    return _line(*pills)
+
+
+def _day_of(text: str) -> int | None:
+    """0 for Monday to 6 for Sunday when the text starts with a day ("Wed", "wednesday 8 PM"), else None."""
+    word = str(text or "").strip().split(" ")[0].rstrip(".").lower()
+    return next((i for i, day in enumerate(DAYS) if len(word) >= 3 and day.lower().startswith(word)), None)
+
+
+class DayPills(QWidget):
+    """Seven day pills. A day typed before with a time of its own ("Sat 2 PM") keeps it while its pill stays on, and
+    anything that isn't a day stays as it was typed."""
+
+    textChanged = Signal(str)  # noqa: N815 (Qt's name)
+
+    def __init__(self, text: str = ""):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        self.pills = [PillCheck(day[:3]) for day in DAYS]
+        for day, pill in zip(DAYS, self.pills, strict=True):
+            pill.setStyleSheet(_pill_style().replace("5px 11px", "5px 8px"))
+            pill.setToolTip(tt(day))
+            pill.setAccessibleName(tt(day))
+            pill.toggled.connect(lambda _on: self._changed())
+            row.addWidget(pill)
+        self._typed: dict[int, list[str]] = {}
+        self._other: list[str] = []
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._kept = str(text or "")
+        self._typed, self._other = {}, []
+        for part in (p.strip() for p in self._kept.replace(";", ",").split(",")):
+            day = _day_of(part)
+            if day is not None:
+                self._typed.setdefault(day, []).append(part)
+            elif part:
+                self._other.append(part)
+        for i, pill in enumerate(self.pills):
+            pill.blockSignals(True)
+            pill.setChecked(i in self._typed)
+            pill.blockSignals(False)
+
+    def _changed(self) -> None:
+        days = [part for i, pill in enumerate(self.pills) if pill.isChecked()
+                for part in self._typed.get(i, [DAYS[i][:3]])]
+        self._kept = ", ".join(days + self._other)
+        self.textChanged.emit(self._kept)
+
+    def text(self) -> str:
+        return self._kept
+
+
+class DayTime(QWidget):
+    """A day and a time, kept as "Friday 7 PM" ("7 PM" for any day). Reads back what was saved until it's changed."""
+
+    textChanged = Signal(str)  # noqa: N815
+
+    def __init__(self, text: str = "", field_style: str = "", placeholder: str = "7:00 PM"):
+        super().__init__()
+        from sprigcast.app.card import combo
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.day = combo()
+        self.day.addItem(tt("Any Day"), -1)
+        for i, day in enumerate(DAYS):
+            self.day.addItem(tt(day), i)
+        self.day.setAccessibleName(tt("Day"))
+        self.time = QLineEdit()
+        self.time.setStyleSheet(field_style)
+        self.time.setPlaceholderText(tr(placeholder))
+        self.time.setAccessibleName(tt("Time"))
+        self.time.setFixedWidth(104)
+        row.addWidget(self.day)
+        row.addWidget(self.time)
+        self._kept = ""
+        self.setText(text)
+        self.day.currentIndexChanged.connect(lambda _i: self._changed())
+        self.time.textChanged.connect(lambda _t: self._changed())
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        text = str(text or "")
+        day = _day_of(text)
+        for box in (self.day, self.time):
+            box.blockSignals(True)
+        self.day.setCurrentIndex(0 if day is None else day + 1)
+        self.time.setText(text.strip() if day is None else text.strip().partition(" ")[2].strip())
+        self.time.setCursorPosition(0)
+        for box in (self.day, self.time):
+            box.blockSignals(False)
+        self._kept = text
+
+    def _changed(self) -> None:
+        day, time = self.day.currentData(), self.time.text().strip()
+        self._kept = f"{DAYS[day]} {time}" if day >= 0 and time else time
+        self.textChanged.emit(self._kept)
+
+    def text(self) -> str:
+        return self._kept
+
+
+def bin_button() -> QPushButton:
+    from sprigcast.app import icons
+
+    trash = QPushButton()
+    trash.setIcon(QIcon(icons.pixmap("pack:trash", theme.BAD, 17, 2.0)))
+    trash.setIconSize(QSize(17, 17))
+    trash.setFixedSize(30, 30)
+    trash.setStyleSheet(theme.BARE_ICON_STYLE)
+    trash.setToolTip(tt("Remove"))
+    trash.setAccessibleName(tt("Remove"))
+    trash.setCursor(Qt.CursorShape.PointingHandCursor)
+    trash.setAutoDefault(False)
+    return trash
+
+
+def add_button(words: str) -> QPushButton:
+    """The raised "+ Add a …" pill under a list of rows."""
+    add = QPushButton(f"+ {tt(words)}")
+    add.setStyleSheet(theme.button_style(16, "6px 14px"))
+    add.setAccessibleName(tt(words))
+    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add.setAutoDefault(False)
+    return add
+
+
+def refit(widget: QWidget) -> None:
+    """The pop-up takes its new height once a row came or went."""
+    top = widget.window()
+    if top is not None and top is not widget and top.isVisible():
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, top, top.adjustSize)
+
+
+class LineRows(QWidget):
+    """A list kept as one line each: a box and a bin per line, then its Add button."""
+
+    textChanged = Signal(str)  # noqa: N815
+    own_row = True  # (Petal's spec) a list takes the row's whole width, with no name beside it
+
+    def __init__(self, text: str, add: str, field_style: str = "", placeholder: str = ""):
+        super().__init__()
+        self.field_style, self.placeholder = field_style, placeholder
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(2, 7, 2, 7)
+        box.setSpacing(8)
+        self.rows_box = QVBoxLayout()
+        self.rows_box.setSpacing(8)
+        box.addLayout(self.rows_box)
+        self.add = add_button(add)
+        self.add.clicked.connect(lambda: self._add("", focus=True))
+        box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self.rows: list[tuple[QWidget, QLineEdit]] = []
+        self._kept = ""
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        for row, _edit in self.rows:
+            row.setParent(None)
+            row.deleteLater()
+        self.rows = []
+        self._kept = str(text or "")
+        for words in [line for line in self._kept.splitlines() if line.strip()] or [""]:
+            self._add(words)
+
+    def _add(self, words: str, focus: bool = False) -> None:
+        edit = QLineEdit(words)
+        edit.setStyleSheet(self.field_style)
+        edit.setPlaceholderText(tr(self.placeholder))
+        edit.setCursorPosition(0)
+        edit.textChanged.connect(lambda _t: self._changed())
+        trash = bin_button()
+        row = _line(edit, trash, spacing=8)
+        trash.clicked.connect(lambda: self._remove(row))
+        self.rows.append((row, edit))
+        self.rows_box.addWidget(row)
+        if focus:
+            edit.setFocus()
+            refit(self)
+
+    def _remove(self, row: QWidget) -> None:
+        self.rows = [r for r in self.rows if r[0] is not row]
+        row.setParent(None)
+        row.deleteLater()
+        if not self.rows:
+            self._add("")
+        self._changed()
+        refit(self)
+
+    def _changed(self) -> None:
+        self._kept = "\n".join(edit.text().strip() for _row, edit in self.rows if edit.text().strip())
+        self.textChanged.emit(self._kept)
+
+    def text(self) -> str:
+        return self._kept
+
+
+def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | None:
+    """The plugin's own kind of control for this setting (its fields put on the form), or None for the usual one."""
+    cls = dialog._cls
+    if cls is None:
+        return None
+    joined = dict(getattr(cls, "joined", None) or {})
+    if key in joined:
+        pills = []
+        for k, words in joined[key][1]:
+            pill = PillCheck(words, bool(dialog._opened_with.get(k, dialog.defaults.get(k))))
+            dialog.fields[k] = pill
+            pills.append(pill)
+        return joined_row(pills)
+    if key in tuple(getattr(cls, "pick_pills", None) or ()):
+        from sprigcast.app.leaf_pops import crisp_pill
+        from sprigcast.app.media_dialog import Choice
+
+        dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False))
+    elif key in tuple(getattr(cls, "day_pills", None) or ()):
+        dialog.fields[key] = DayPills(str(value or ""))
+    elif key in tuple(getattr(cls, "day_time", None) or ()):
+        dialog.fields[key] = DayTime(str(value or ""), field_style)
+    elif key in dict(getattr(cls, "line_rows", None) or {}):
+        dialog.fields[key] = LineRows(str(value or ""), cls.line_rows[key], field_style)
+    else:
+        return None
+    return dialog.fields[key]
+
+
+def joined_under(cls) -> set[str]:
+    """The settings shown on another one's row (`joined`), which get no row of their own."""
+    return {k for lead, (_name, pairs) in dict(getattr(cls, "joined", None) or {}).items() for k, _w in pairs if k != lead}

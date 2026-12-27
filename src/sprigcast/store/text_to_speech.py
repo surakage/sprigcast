@@ -803,7 +803,7 @@ class TextToSpeechSource(Source):
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
     form_hides = ("reward_cost",)
     labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward",
-              "reward": "Reward Title", "chat_on": "Read Chat", "chat_who": "Who Can", "chat_mode": "Which Messages",
+              "reward": "Reward Title", "chat_on": "Read", "chat_who": "Who Can", "chat_mode": "Which Messages",
               "chat_command": "Command", "say_name": "Say Their Name", "reward_on": "Read a Reward",
               "alerts_on": "Read Alert Messages", "min_bits": "Fewest Bits", "skip_links": "Skip Links",
               "max_letters": "Longest Message", "viewer_wait": "Wait per Viewer", "blocked_words": "Never Read",
@@ -815,7 +815,8 @@ class TextToSpeechSource(Source):
     # waits under More
     # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("chat_on", "reward_on", "engine", "voice", "speed")),
+    joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}  # both can be on
+    steps = (("Quick Start", ("chat_on", "engine", "voice", "speed")),
              ("Who and What", ("chat_who", "chat_mode", "chat_command", "say_name", "make_reward", "reward_id",
                                "reward", "alerts_on", "min_bits")),
              ("Voice", ("piper_program", "piper_voice_file", "elevenlabs_key", "polly_key_id", "polly_secret",

@@ -378,6 +378,7 @@ class TickerSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-22, Petal's step pages) numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    line_rows = {"messages": "Add a Message"}
     steps = (("Quick Start", ("messages", "label", "speed")),)
     labels = {"label": "Label at the Start", "show_label": "Show the Label", "bar_height": "Bar Height"}
     cards = (("Messages", ("messages", "label", "separator")), ("Motion", ("speed", "bar_height")))

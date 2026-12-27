@@ -38,6 +38,12 @@ DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 GRACE = timedelta(minutes=30)  # "today" a little past the start (you might be running late)
 
 
+def _day(word: str) -> int | None:
+    """0 for Monday to 6 for Sunday ("Wed", "wednesday"), or None."""
+    word = str(word or "").strip().rstrip(".").lower()
+    return next((i for i, d in enumerate(DAYS) if len(word) >= 3 and d.startswith(word)), None)
+
+
 def parse(text: str, now: datetime) -> datetime | None:
     """The next moment When means: "Friday 7 PM" (this Friday, or next week's once it's over), or "7 PM"."""
     text = str(text or "").strip()
@@ -45,7 +51,7 @@ def parse(text: str, now: datetime) -> datetime | None:
     day = None
     if m:
         word = m[1].lower()
-        day = next((i for i, d in enumerate(DAYS) if len(word) >= 3 and d.startswith(word)), None)
+        day = _day(word)
         if day is not None:
             text = m[2]
         elif word in ("today", "tonight"):
@@ -63,7 +69,13 @@ def parse(text: str, now: datetime) -> datetime | None:
 
 def all_times(settings: dict[str, Any], now: datetime) -> list[datetime]:
     """When and each of Other Days, soonest first (the ones that make sense)."""
-    texts = [settings.get("when", "")] + [t for t in str(settings.get("week", "") or "").replace(";", ",").split(",")]
+    when = str(settings.get("when", "") or "").strip()
+    first, _, rest = when.partition(" ")
+    clock = rest if _day(first) is not None or first.lower() in ("today", "tonight") else when
+    texts = [when]
+    for part in str(settings.get("week", "") or "").replace(";", ",").split(","):
+        part = part.strip()
+        texts.append(f"{part} {clock}" if _day(part) is not None else part)  # a day by itself: at When's time
     found = {parse(t, now) for t in texts if str(t).strip()}
     return sorted(t for t in found if t is not None)
 
@@ -122,7 +134,7 @@ class NextStreamSource(Source):
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     steps = (("Quick Start", ("when", "week", "label")),)
     labels = {"week": "Other Days"}
-    placeholders = {"week": "Wed, Sat"}
+    day_time, day_pills = ("when",), ("week",)  # a day and its time; the other days as pills
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Next Stream", ("when", "week", "label")),)
     sleeps = True

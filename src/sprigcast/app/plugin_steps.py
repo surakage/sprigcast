@@ -1115,6 +1115,9 @@ def _fit_step_lines(dialog) -> None:
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
+    if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
+        dialog.rows[key] = widget
+        return widget
     unit = (getattr(dialog._cls, "units", None) or {}).get(key)
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
         holder = QWidget()
@@ -1141,7 +1144,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    _logo(row, key)
+    if key not in (getattr(dialog._cls, "joined", None) or {}):  # one place's logo doesn't stand for the whole row
+        _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal) a short grey line under a box that needs one: inside a stacked row, else just under it
         words = QLabel(tr(hint))  # (Petal 12-25) a hint is a sentence: sentence case, not Title Case

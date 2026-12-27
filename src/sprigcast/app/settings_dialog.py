@@ -946,6 +946,8 @@ class SettingsDialog(CardDialog):
                          if callable(getattr(cls, "sample", None)) else None)
         self.look_tiles = None
         off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
+        # (Petal's plugins12) a plugin that names the tiles' setting in a step has it there too (Audio Visualizer's Style)
+        off_form -= {k for _title, keys in (getattr(cls, "steps", None) or ()) for k in keys or ()}
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
@@ -1001,7 +1003,7 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        from sprigcast.app import plugin_steps
+        from sprigcast.app import plugin_steps, step_controls
 
         self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
         if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
@@ -1023,7 +1025,10 @@ class SettingsDialog(CardDialog):
                 self.choices.setdefault(key, ())
             hidden = set(off_form) | set(getattr(cls, "unshown", None) or ())
             made: dict[str, QWidget] = {}
+            beside = step_controls.joined_under(cls)
             for key, default in defaults.items():
+                if key in beside:  # on another setting's row
+                    continue
                 widget = self._field(key, default, settings.get(key, default))
                 if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
                     widget.setParent(self)
@@ -2125,6 +2130,8 @@ class SettingsDialog(CardDialog):
                     widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
+            elif isinstance(widget, Choice):  # a pick laid out as one pill (`pick_pills`)
+                widget.group.idToggled.connect(lambda _id, on: self._follow() if on else None)
             elif isinstance(widget, QLineEdit):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
                 if getattr(self, "_typed_follow", None) is None:  # (it showed them only on reopening)
                     self._typed_follow = QTimer(self, singleShot=True, interval=150)
@@ -2460,6 +2467,12 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
+        if getattr(self, "stepped", False):  # (Petal's plugins11) a plugin's own kind of control
+            from sprigcast.app import step_controls
+
+            own = step_controls.field_for(self, key, default, value, FIELD_STYLE)
+            if own is not None:
+                return own
         if key in self.camera_keys and isinstance(default, str):  # (Marigold 12-27, Critter Faces as a tool) a camera
             box = combo()  # leaf of the garden by name; its id is what's kept
             box.addItem(tt(str(getattr(self._cls, "camera_blank", "") or "No Camera")), "")  # (Marigold: "Any Camera")
@@ -2601,7 +2614,7 @@ class SettingsDialog(CardDialog):
             return row
         if isinstance(default, int):
             box = QSpinBox()
-            box.setRange(-100000, 100000)
+            box.setRange(*(getattr(self._cls, "limits", None) or {}).get(key, (-100000, 100000)))  # `limits`: a plugin's
             box.setValue(int(value))
             _snug_number(box, str(box.value()))
             self.fields[key] = box

@@ -65,7 +65,7 @@ OLD_W = 640  # the box before version 3, with the card at its left
 MOST_MINUTES = 24 * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
 
-MODES = (("uptime", "Time Live"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
+MODES = (("uptime", "Uptime"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
 COUNT_FROM = (("stream", "Going Live"), ("record", "Recording"), ("either", "Live or Recording"))
 
 
@@ -341,6 +341,7 @@ class StreamTimerSource(Source):
     units = {"minutes": "min"}
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    pick_pills = ("mode",)
     steps = (("Quick Start", ("mode",)),
              ("Counting", ("count_from", "minutes", "until")))
     labels = {"mode": "Timer", "count_from": "Count From", "minutes": "Count Down From", "until": "Or Until",

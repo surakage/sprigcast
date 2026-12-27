@@ -203,8 +203,9 @@ class LiveCountSource(Source):
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("twitch", "youtube", "kick", "label")),)
-    labels = {"label": "Words After the Number", "other_apps": "Other Apps", "each_platform": "Each Place on Its Own"}
+    joined = {"twitch": ("Count From", (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")))}
+    steps = (("Quick Start", ("twitch", "label")),)
+    labels = {"twitch": "Count From", "label": "Words After the Number", "other_apps": "Other Apps", "each_platform": "Each Place on Its Own"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Count", ("label", "hide_when_offline", "blink")),
