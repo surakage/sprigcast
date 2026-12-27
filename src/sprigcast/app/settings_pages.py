@@ -535,7 +535,7 @@ class SimplePages:
         self.birth_month = QComboBox()
         self.birth_month.addItem("—", 0)
         for number, name in enumerate(MONTHS, 1):
-            self.birth_month.addItem(tr(name), number)
+            self.birth_month.addItem(tr(name + "||month"), number)  # ("May" alone is the short month name)
         self.birth_month.setCurrentIndex(born[0] if born else 0)
         _snug(self.birth_month)
         self.birth_day = QComboBox()
