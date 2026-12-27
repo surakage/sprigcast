@@ -892,24 +892,25 @@ def test_the_extension_answer_act_reaches_the_quiz():
 
 
 def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
-    """User 2026-12-27 (Petal's drawing for the shared pop-up): Quick Start holds only where chat plays and the
-    command, with Way to Play on it (Petal); then The Game (three panels), Leaves, Sounds (each sound's volume
-    folded shut), Leaderboard and Chat.
-    Every setting has one place, none is lost, and no row has a grey line."""
+    """User 2026-12-27 "looks better" (Petal's card drawing): Quick Start has Way to Play as cards, the chat command
+    and where chat plays; then The Game, Clocks, Leaves, Sound and Chat, Leaderboard and Pick a Look. Every setting
+    has one place, none is lost, and no row has a grey line."""
     from sprigcast.app import plugin_steps
 
     cls = plugin.CanopyQuizSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Chat", "Pick a Look"]
-    assert steps["Quick Start"][:4] == ["play_twitch", "play_youtube", "play_kick", "mode"]
-    assert steps["Quick Start"][-1] == "command"  # the mode's own rows show only for that mode, between them
-    assert set(steps["Chat"]) == {"say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
-                                  "reveal_words", "over_words"}
+    assert list(steps) == ["Quick Start", "The Game", "Clocks", "Leaves", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"][0] == "mode" and steps["Quick Start"][-3:] == list(cls.place_cards)
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
-    assert not getattr(cls, "hints", None) and set(cls.step_bars) <= set(steps["The Game"]) | set(steps["Sounds"])
-    assert cls.step_folds == {"Each Sound"} and steps["Sounds"][2] == next(k for k, v in cls.step_bars.items()
-                                                                          if v == "Each Sound")
+    assert not getattr(cls, "hints", None)
+    every = {k for keys in steps.values() for k in keys}
+    assert set(cls.step_bars) <= every and set(cls.switch_cards) <= set(steps["The Game"])
+    assert set(cls.pick_cards["mode"]) == {v for v, _ in cls.choices["mode"]}
+    worded = {w for words in cls.edit_words.values() for w in words}
+    assert worded == set(cls.long_text) and set(cls.edit_words) <= set(steps["Sound and Chat"])
+    assert set(next(iter(cls.opens.values()))[2]) == {f"sound_{n}" for n in plugin.cqs.NAMES}
     monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
     plugin._month_board([{"key": "twitch:1", "name": "Fern", "score": 1200}, {"key": "kick:2", "name": "Moss",
                          "score": 300}, {"key": "youtube:3", "name": "Yew", "score": -50}])
