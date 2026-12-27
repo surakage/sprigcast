@@ -395,7 +395,7 @@ def store_imports_undone():
     for name, was in kept[2].items():
         getattr(plugin_hooks, name)[:] = was
     for name in set(sys.modules) - kept[3]:
-        if name.startswith("sprigcast.store."):
+        if name.startswith(("sprigcast.store.", "sprigcast_plugin_")):
             del sys.modules[name]
 
 

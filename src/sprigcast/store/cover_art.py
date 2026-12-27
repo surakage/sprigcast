@@ -28,12 +28,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 71, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 72, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "needs": ("The internet, to fetch the category's cover",),
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "A simpler settings page in steps: where it reads your category, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it
@@ -234,7 +234,8 @@ class CoverArtSource(Source):
     cards = (("Cover Art", ("follow",)), ("Border", ("border_width", "border_color", "corner_radius")))
     card_switches = {"Border": "border"}
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("Where It Reads", ("follow",)),
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("follow",)),
              ("Pick a Look", ("border", "border_width", "border_color", "corner_radius")))
     labels = {"follow": "Category From", "border_width": "Border Width", "border_color": "Border Color",
               "corner_radius": "Corners"}

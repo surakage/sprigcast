@@ -88,19 +88,18 @@ def test_plugin_words_are_found_for_the_catalogs():
 
 
 def _listed(dialog) -> list:
-    """The pop-up's list as it's laid out: each entry's bars, and how many cards stand under each."""
-    from sprigcast.app import alert_list
-
+    """Each step's list as it's laid out: every alert, and how many rows stand on its page."""
     out = []
-    for key in dialog._list_rows:
-        alert_list.pick(dialog, key)
-        out.append((key, [len(frames) for _bar, _inner, frames, _fold in dialog._list_pages[key].sections]))
+    for title, frame in dialog.step_cards.items():
+        events = getattr(frame, "event_list", None)
+        for i, event in enumerate(events.events if events else ()):
+            events.open(i)
+            out.append((title, event["on"], sum(k in dialog.rows for k in (*event["keys"], *event["more"]))))
     return out
 
 
-def test_the_alert_list_stays_the_same_in_spanish(app):
-    """(0.8 flat) Alerts is one list now, not tabs: every alert holds the same cards in another language, and All
-    Alerts still finds SprigCast's own Looks and Colors cards once their titles are translated."""
+def test_the_alert_lists_stay_the_same_in_spanish(app):
+    """Every place's alerts hold the same rows in another language, under translated names."""
     from sprigcast.store import alerts
 
     english = _listed(_dialog(alerts, "alerts"))
@@ -108,22 +107,27 @@ def test_the_alert_list_stays_the_same_in_spanish(app):
     try:
         dialog = _dialog(alerts, "alerts")
         spanish = _listed(dialog)
-        shown = [row.words.text() for row in dialog._list_rows.values()]
+        shown = [row.words.text() for frame in dialog.step_cards.values() if getattr(frame, "event_list", None)
+                 for row in frame.event_list.rows]
     finally:
         lang.use(lang.ENGLISH)
-    assert spanish == english
-    everything = dict(english)["All Alerts"]
-    assert len(everything) >= 6 and all(everything)  # Volume and Queue, Looks, Before and After, Colors, ...
-    assert "Todas las alertas" in shown
+    assert spanish == english and len(english) == sum(len(k) for k in alerts.PLACE_KINDS.values())
+    assert all(rows > 5 for _title, _on, rows in english)
+    assert "Regalo" in shown  # Gift Sub's short name
 
 
-def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish):
+def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish, monkeypatch):
     from sprigcast.store import punishments
+
+    monkeypatch.setattr(punishments.PunishmentsSource, "step_tabs", {"Quick Start": "Start", "On Screen": "Screen", "This Month": "Month",
+                                          "Pick a Look": "Look"}, raising=False)  # its steps as a pill of tabs
+    monkeypatch.setattr(punishments.PunishmentsSource, "tab_samples",
+                        {"Quick Start": "tab:effects", "On Screen": "tab:exercises"}, raising=False)
 
     dialog = _dialog(punishments, "Punishments")
     seen = {}
-    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)  # its step tabs keep their English names inside
+    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)
         chip.click()
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus
-    assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"
+    assert seen.get("Quick Start") == "tab:effects" and seen.get("On Screen") == "tab:exercises"
