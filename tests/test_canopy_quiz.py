@@ -910,6 +910,9 @@ def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
     assert set(cls.pick_cards["mode"]) == {v for v, _ in cls.choices["mode"]}
     worded = {w for words in cls.edit_words.values() for w in words}
     assert worded == set(cls.long_text) and set(cls.edit_words) <= set(steps["Sound and Chat"])
+    contest = ("join_s", "buzz_s", "contest_answer_s")  # Petal: Contestants clocks live on Clocks, Quick Start stays short
+    assert set(contest) <= set(steps["Clocks"]) and cls.step_bars["join_s"] == "Contestants"
+    assert dict(cls.choices["mode"])["teams"] == "Teams"
     assert set(next(iter(cls.opens.values()))[2]) == {f"sound_{n}" for n in plugin.cqs.NAMES}
     monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
     plugin._month_board([{"key": "twitch:1", "name": "Fern", "score": 1200}, {"key": "kick:2", "name": "Moss",

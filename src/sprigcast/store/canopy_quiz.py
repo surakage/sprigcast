@@ -1570,7 +1570,7 @@ class CanopyQuizSource(Source):
                 "over_words": OVER_WORDS,
                 "title": "Canopy Quiz", "text_color": "#f2f7f3", "card_color": "#0f1814f0", "accent_color": "#4fd88f",
                 "tile_color": "#1f3a2e", "value_color": "#f2c14e", "font": ""}
-    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Platform Teams")],
+    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Teams")],
                "team_score": [("total", "Total of Its Players"), ("average", "Average per Player")],
                "rounds": [("2", "Two Rounds"), ("1", "One Round")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
@@ -1619,12 +1619,12 @@ class CanopyQuizSource(Source):
     # switch cards, the clocks in one step, each chat line with its own Edit Words, each sound's volume behind Choose
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Clocks": "Clocks", "Leaves": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("mode", "contestants", "join_s", "buzz_s", "contest_answer_s", "play_along",
-                              "team_score", "team_leaves", "command", "play_twitch", "play_youtube", "play_kick")),
+    steps = (("Quick Start", ("mode", "contestants", "play_along", "team_score", "team_leaves", "command",
+                              "play_twitch", "play_youtube", "play_kick")),
              ("The Game", ("rounds", "columns", "wrong_cost", "speed_bonus", "golden_acorns", "final_bloom",
                            "tiebreaker", "mod_rulings", "autopilot", "autopilot_gap_s")),
              ("Clocks", ("fair_start_s", "answer_s", "youtube_extra_s", "reveal_s", "auto_pick", "pick_s",
-                         "wager_s", "final_wager_s", "final_answer_s")),
+                         "join_s", "buzz_s", "contest_answer_s", "wager_s", "final_wager_s", "final_answer_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Sound and Chat", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES), "say_in_chat",
                                  "start_words", "over_words", "say_clues", "open_words", "say_answers",
@@ -1633,7 +1633,7 @@ class CanopyQuizSource(Source):
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
     step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "rounds": "Board", "speed_bonus": "Extras",
-                 "autopilot": "Hosting", "fair_start_s": "Answers", "wager_s": "Wagers", "give_leaves": "Leaves",
+                 "autopilot": "Hosting", "fair_start_s": "Answers", "join_s": "Contestants", "wager_s": "Wagers", "give_leaves": "Leaves",
                  "top1_leaves": "Winners", "sounds": "Sound", "say_in_chat": "Chat Lines"}
     pick_cards = {"mode": {"everyone": ("people", "All of Chat Plays"), "contestants": ("mic", "A Few Buzz In"),
                            "teams": ("flag", "Chats Compete")}}
