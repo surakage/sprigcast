@@ -1,6 +1,6 @@
 """The birthday surprise (user 2026-12-27): on the streamer's birthday, once, a few fireworks go up over SprigCast's
 window, which dims like a night sky, and their sparks gather into the words Happy Birthday, hold a moment, then fall and fade. About six seconds,
-then the overlay deletes itself. It lets every click through and never shows on stream.
+then the overlay deletes itself. A click or Esc ends it sooner (clicks go through to what's under it), and it never shows on stream.
 
 Light: only while it plays (once a year), 25 ticks a second, and each tick repaints just the box the sparks are in.
 It doesn't start while live or recording (holiday_effect checks before it makes one).
@@ -10,9 +10,9 @@ from __future__ import annotations
 import math
 import random
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from sprigcast.core.lang import tr
 
@@ -21,7 +21,7 @@ RISE_S, GATHER_S, HOLD_S, FALL_S = 0.9, 1.3, 2.4, 1.2
 LENGTH_S = RISE_S + GATHER_S + HOLD_S + FALL_S
 COLORS = ("#f2d16b", "#ff7aa2", "#5fd3b0", "#8fb8ff", "#ffffff", "#ffb347")
 MOST_SPARKS = 2000
-NIGHT = 175  # how dark the window gets behind the sparks, out of 255
+NIGHT, NIGHT_LIGHT = 175, 90  # how dark the window gets behind the sparks (Dark and Light themes), out of 255
 HALO = 0.95  # the dark ring's radius, in spark sizes
 
 
@@ -78,6 +78,9 @@ class BirthdayFireworks(QWidget):
         self._rockets: list[tuple[float, float, str]] = []  # (x, burst y, colour)
         self._box = QRect()
         self._dark = 0
+        from sprigcast.app import theme
+
+        self._deepest = NIGHT_LIGHT if theme.mode_of(theme.chosen_theme()) == "light" else NIGHT
         self._dots: dict[tuple[str, float], QPixmap] = {}
 
     def start(self) -> None:
@@ -86,7 +89,20 @@ class BirthdayFireworks(QWidget):
         self.raise_()
         self._make()
         self.show()
+        QApplication.instance().installEventFilter(self)
         self._timer.start()
+
+    def eventFilter(self, _watched, event) -> bool:
+        """A click or Esc ends it; both still reach what they were meant for."""
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress or (kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape):
+            self.close()
+        return False
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        QApplication.instance().removeEventFilter(self)
+        super().closeEvent(event)
 
     def _make(self) -> None:
         w, h = self.width(), self.height()
@@ -209,7 +225,7 @@ class BirthdayFireworks(QWidget):
         picture or a Light theme, and is clear again as they fall."""
         dusk = min(1.0, self._clock / RISE_S)
         dawn = min(1.0, max(0.0, (LENGTH_S - self._clock) / FALL_S))
-        return round(NIGHT * min(dusk, dawn))
+        return round(self._deepest * min(dusk, dawn))
 
     def _area(self) -> QRect:
         xs, ys = [], []

@@ -529,11 +529,12 @@ class SimplePages:
         picked = str(QSettings().value(holiday_effect.KEY, holiday_effect.AUTO) or holiday_effect.AUTO)
         self.holiday_effect.setCurrentIndex(max(0, self.holiday_effect.findData(picked)))
         _snug(self.holiday_effect)
-        self.holiday_effect.setEnabled(self.holiday_on.isChecked())
-        self.holiday_on.toggled.connect(self.holiday_effect.setEnabled)
+        effect_row = SetRow("Effect", self.holiday_effect)
+        effect_row.setVisible(self.holiday_on.isChecked())  # (Petal: nothing to pick while it's off)
+        self.holiday_on.toggled.connect(effect_row.setVisible)
         born = holiday_effect.birthday()
         self.birth_month = QComboBox()
-        self.birth_month.addItem("—", 0)
+        self.birth_month.addItem(tr("None"), 0)
         for number, name in enumerate(MONTHS, 1):
             self.birth_month.addItem(tr(name + "||month"), number)  # ("May" alone is the short month name)
         self.birth_month.setCurrentIndex(born[0] if born else 0)
@@ -551,17 +552,19 @@ class SimplePages:
                 self.birth_day.view().setRowHidden(i, i >= days)
             if self.birth_day.currentIndex() >= days:
                 self.birth_day.setCurrentIndex(days - 1)
-            self.birth_day.setEnabled(bool(month))
+            self.birth_day.setVisible(bool(month))
+            rows.setFixedWidth(date.sizeHint().width())  # (the month keeps to the right edge on its own)
 
-        fit_days()
-        self.birth_month.currentIndexChanged.connect(lambda _i: fit_days())
-        date = QHBoxLayout()
+        rows = QWidget()
+        date = QHBoxLayout(rows)
         date.setContentsMargins(0, 0, 0, 0)
         date.setSpacing(8)
         date.addWidget(self.birth_month)
         date.addWidget(self.birth_day)
-        return rows_card("Holiday Effects", SetRow("Show Effects", self.holiday_on), SetRow("Effect", self.holiday_effect),
-                         SetRow("Your Birthday", date,
+        fit_days()  # (once the day box has its place: shown before that, it would be a window of its own)
+        self.birth_month.currentIndexChanged.connect(lambda _i: fit_days())
+        return rows_card("Holiday Effects", SetRow("Show Effects", self.holiday_on), effect_row,
+                         SetRow("Your Birthday", rows,
                                 tr("On this day SprigCast plays a little surprise when it opens. Never on stream.")))
 
     def _look_preview_part(self) -> QWidget:

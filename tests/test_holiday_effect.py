@@ -167,3 +167,46 @@ def test_going_live_ends_the_birthday_surprise(app):
     effect.refresh()
     assert not isValid(show) or not show.isVisible()
     window.close()
+
+
+@pytest.mark.parametrize("how", ["click", "esc"])
+def test_a_click_or_esc_ends_the_fireworks(app, how):
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.birthday_fireworks import BirthdayFireworks
+
+    window = QWidget()
+    window.resize(800, 600)
+    window.show()
+    show = BirthdayFireworks(window, seed=1)
+    show.start()
+    if how == "click":
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton)
+    else:
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert not isValid(show) or not show.isVisible()
+    window.close()
+
+
+def test_settings_saves_the_birthday_and_hides_the_day_without_a_month(app):
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection
+
+    w = SettingsWindow(SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)]),
+                       default_recordings_folder="C:/Videos", encoder="NVENC")
+    w.show()
+    w.open_tab("Look/Theme")
+    assert w.birth_day.isHidden() and not w.holiday_effect.parentWidget().isHidden()
+    w.birth_month.setCurrentIndex(w.birth_month.findData(2))
+    assert not w.birth_day.isHidden()
+    w.birth_day.setCurrentIndex(28)
+    w.holiday_on.setChecked(False)
+    assert w.holiday_effect.parentWidget().isHidden()  # nothing to pick while they're off
+    w._save_look()
+    assert he.birthday() == (2, 29) and he.chosen() == he.OFF
+    w.birth_month.setCurrentIndex(0)
+    w._save_look()
+    assert he.birthday() is None and w.birth_day.isHidden()
+    app.processEvents()
+    assert w.birth_month.geometry().right() == w.birth_month.parentWidget().rect().right()  # no gap where the day was
+    w.close()
