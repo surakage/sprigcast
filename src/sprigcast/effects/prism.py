@@ -24,7 +24,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.core.looks import FROM_FILE
 
 PLUGIN = {"id": "prism", "name": "Prism", "version": 70, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "about": "Shader looks for any source: old TV tube, worn tape, big pixels, color split and more. "
                    "Or load the shader files you already use.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}

@@ -15,10 +15,6 @@
   72,
   "fe72a337800189b586958b5c2fb8d926d0afc54f0dad17b98cdc443b2633970d"
  ],
- "barrel_roll": [
-  70,
-  "6ebf69297d1571c686bbad79c5333843e97a1ebb63450a6fd1f3d2b2493c5cb7"
- ],
  "break_guard": [
   74,
   "2c2e414baa276ca9ab136b974884b30d2e29c5d862a08d6da54286fa2741340a"
@@ -56,8 +52,8 @@
   "c127322cbaf609666223c45ee2a327930db22562db11023c3f240f4bab65d5b8"
  ],
  "critter_faces": [
-  74,
-  "5cb3898c00d81175339b76492654ec1da6a92ae298abc5e3839f6a15feb0848d"
+  75,
+  "38836c5519aaa01bea6ce6d5a532fe263bbd557d6bb11e1f56d91bd7af15da05"
  ],
  "critter_memes": [
   79,
@@ -87,10 +83,6 @@
   75,
   "1b769f5f3ab1fea495c65f814273a2dda13194b1d43137e58e162a7e51386356"
  ],
- "freeze": [
-  70,
-  "68a523854aae1eb0808a2de65898c98b13f76257f5e20dab7eccbab71c5adc5b"
- ],
  "goal_tracker": [
   76,
   "d35105067b380cd00d3ca3fa95dda0cd0b68356e8d2f6a5689411fcf3f0440f7"
@@ -98,14 +90,6 @@
  "gradient": [
   70,
   "9cb830823d14248c339eb5931952a5d33cfcc4b5700d4eed609d821402e890ae"
- ],
- "hang": [
-  70,
-  "1c37f04a284ad46f59a65e90e459967747cb11ffbb9a0655d3636bf0de98c891"
- ],
- "hide_it": [
-  71,
-  "97a97de0f560c1b5afc9d1efe0a602503237d773444c7fda4bba2832afb0f747"
  ],
  "hydration": [
   71,
@@ -130,10 +114,6 @@
  "local_time": [
   72,
   "9450b79841d2c996ccf0ec087b7293eac5507611bbab324486e12cdd6df88b05"
- ],
- "move": [
-  72,
-  "eb5921997c6fbaca91890ef5b24fe3cbfe91964bfe5fd6742d72d6dc2c03d129"
  ],
  "name_tag": [
   72,
@@ -171,13 +151,9 @@
   109,
   "b1bee90ecfad6bae7626cad13918e012a84489964e27c4911a7bac916eee8d33"
  ],
- "prism": [
-  70,
-  "4d32970a9726866ea2dde26ecb5d3a3beb40994a54dc400cc4cf12eaad089952"
- ],
  "punishments": [
-  76,
-  "35fd1f91fe1b8e171fef1137aaccff0b586974cdaddd241fbb735bc5775aa07d"
+  77,
+  "57bdf360b662568e65780a382ced6eec92fbfa6d33c8c260253bdd38336aa506"
  ],
  "roll_call": [
   73,
@@ -214,10 +190,6 @@
  "tier_vote": [
   78,
   "4ff1688ef66faea96650bb34adb015fecf09c1791b3c6277d2b481692d7f59e8"
- ],
- "tilt": [
-  70,
-  "bb345f7c76909075c4b687e8a713111a61cb9b1f4802be16c82908d4debfed77"
  ],
  "video_requests": [
   74,

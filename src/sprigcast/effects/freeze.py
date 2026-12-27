@@ -29,7 +29,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "freeze", "name": "Freeze", "version": 70, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "about": "Freeze a sprig, game or camera on one frame for a set time, then it's live again. Great for redeems.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 

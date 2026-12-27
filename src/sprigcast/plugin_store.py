@@ -39,7 +39,7 @@ class StorePlugin:
     adds: str
     file: Path
     new: str = ""  # what changed in this version, said when it updates
-    works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Leaf or sprig"), shown on its card
+    works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Sprig"), shown on its card
     platforms: tuple[str, ...] = ()  # it needs a sign-in on one of these ("twitch", "youtube", "kick"); () none
     # (user 2026-12-24 "for each plugin list system requirements in the plugin store") rows of (label, words) for
     # its page's System Requirements: Systems always, then Sign-In, Needs and Download when it has them

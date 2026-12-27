@@ -651,7 +651,7 @@ PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tik
 
 def short_works(plugin) -> str:
     """(Petal) a card's "Works With": just the platforms ("Twitch, YouTube, Kick, TikTok"), or its own words when
-    they're short ("Any Leaf or sprig"); the long version is on the plugin's page."""
+    they're short ("Any Sprig"); the long version is on the plugin's page."""
     names = [PLATFORM_NAMES.get(p, p.title()) for p in (getattr(plugin, "platforms", ()) or ())]
     works = tr(plugin.works_with) if plugin.works_with else ""
     if names:

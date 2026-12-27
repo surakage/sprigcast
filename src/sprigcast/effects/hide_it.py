@@ -25,7 +25,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "hide_it", "name": "Hide It", "version": 71, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "about": "Pixelate a camera, game or screen, or black it out, for a set time. Great for redeems.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 

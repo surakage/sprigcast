@@ -37,7 +37,7 @@ from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, out
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
 PLUGIN = {"id": "move", "name": "Move", "version": 72, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "needs": ("Camera move: a webcam with its own pan, tilt and zoom (on a Mac, a USB webcam)",),
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
                    "webcam, when you press a key, a Stream Deck button, an app asks or something happens.",
@@ -85,7 +85,7 @@ register_filter("move", "Glide", "video", [
     Field("also", "Also", "none", choices=ALSO),
     # The facecam box goes left to right and the camera faces the other way to match (user 2026-12-04).
     Field("flip", "Also Flip It Sideways", False),
-    Field("flip_leaf", "Flip Only This Leaf in It", "", show_when=("flip", (True,))),
+    Field("flip_leaf", "Flip Only This Sprig in It", "", show_when=("flip", (True,))),
 ])(None)
 
 register_filter("move_value", "Slide", "video", [
