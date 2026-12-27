@@ -35,10 +35,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 71, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
-          "new": "A simpler settings page in steps: your handles, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "socials"
 H = cards.H
@@ -128,7 +128,9 @@ class SocialsSource(Source):
     cards = (("Socials", ("socials", "every", "brand_colors")),)
     units = {"every": "s"}
     # (user 2026-12-22 "with this style") the step page
-    steps = (("Your Handles", ("socials", "every")), ("Pick a Look", ("brand_colors",)))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("socials", "every")),
+             ("Pick a Look", ("brand_colors",)))
     labels = {"socials": "Handles", "every": "Next One Every", "brand_colors": "Platform Colors"}
     sleeps = True
     keeps_picture = True
