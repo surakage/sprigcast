@@ -378,3 +378,22 @@ def test_each_goal_has_its_own_details_panel_named_after_what_it_counts(gt):
         assert not frame.isVisible() and second.isVisible()
     finally:
         d.close()
+
+
+def test_raising_the_target_is_a_switch(gt):
+    """(user 2026-12-27) no 0 for off: a switch, and the number under it only while it's on."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = gt.GoalTrackerSource
+    saved = {**cls.defaults, "goal_1_raise": 0, "goal_2_raise": 25}
+    dialog = SettingsDialog("Goals", dict(cls.defaults), saved, None, cls=cls,
+                            collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    first, second = (dialog.rows[f"goal_{n}_raise"].switch for n in (1, 2))
+    assert not first.isChecked() and second.isChecked()
+    assert dialog.values()["goal_1_raise"] == 0 and dialog.values()["goal_2_raise"] == 25
+    first.setChecked(True)
+    second.setChecked(False)
+    assert dialog.values()["goal_1_raise"] == 5 and dialog.values()["goal_2_raise"] == 0
+    dialog.close()

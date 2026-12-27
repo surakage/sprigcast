@@ -473,7 +473,8 @@ class GoalTrackerSource(Source):
               **{_key(n, part): words for n in GOALS for part, words in
                  (("", "What It Counts"), ("from", "From"), ("name", "Name on the Card"), ("count", "Count Now"),
                   ("target", "Target"), ("raise", "Raise Target By"))}}
-    hints = {_key(n, "raise"): "Once It's Met, the Target Goes Up by This Much (0: It Stays)" for n in GOALS}
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
+    off_at_zero = {_key(n, "raise"): ("Raise the Target Once It's Met", 5) for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_real", "goal_1_count",
