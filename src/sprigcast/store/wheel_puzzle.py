@@ -49,6 +49,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast import community
+from sprigcast import stream_games as sg
 from sprigcast import wheel_puzzle as wp
 from sprigcast import wheel_puzzle_sound as wps
 from sprigcast.chat.feed import CHAT_READERS, FEED
@@ -60,12 +61,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 78, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet. Its settings fit the new plugin pop-up."}
+          "new": "A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -82,6 +83,9 @@ SOLVED_WORDS = "{who} solved it: {answer}! +{bonus} points."
 OVER_WORDS = "{name} is over! {top}"
 
 GAME = wp.Game()
+# This month's board, kept between games per Twitch account (user 2026-12-27: wins and points that last): each
+# viewer's points and games this month, with their wins; the month's winner is kept when the month turns
+BOARD = sg.account_board("wheel_puzzle.json")
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -305,11 +309,55 @@ def _finish(results: list[dict], settings: dict[str, Any]) -> None:
         row["leaves"] = given
         paid += given
     log.info("wheel: game over, %d players, %d Leaves paid", len(results), paid)
+    _keep(results, settings, time.time())
     best = ", ".join(f"{i}. {r['name']} {r['score']:,}" for i, r in enumerate(results[:3], 1))
     if team:
         best = f"Team {PLACE_NAMES[team]} wins! " + best
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), name=_title(settings),
                          top=(f"{best}. Leaves are paid out." if best else "Nobody scored this time.")), settings)
+
+
+def _keep(results: list[dict], settings: dict[str, Any], now_wall: float) -> None:
+    """A finished game onto this month's board: every scorer's points and one more game, and a win for the top
+    scorer. A new month starts the board again first (Reset Board Each Month), keeping last month's winner."""
+    sg.turn_month(BOARD, settings, _title(settings), now_wall)
+    scored = [row for row in results if row.get("score", 0) > 0]
+    for row in scored:
+        BOARD.add(row["key"], row["name"], int(row["score"]), now_wall)
+    if scored:
+        won = BOARD.rows[scored[0]["key"]]
+        won["wins"] = int(won.get("wins", 0)) + 1
+        BOARD.save()
+
+
+def board_rows() -> list[tuple]:
+    """This month's board for its settings, best first: who, their points, games played and games won."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", str(int(row.get("plays", 0))),
+             str(int(row.get("wins", 0)))) for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    from sprigcast.core.lang import tt
+
+    return [(community.month_name(w.get("month", "")), w.get("name", ""),
+             tt("{points} points", points=f"{int(w.get('score', 0)):,}")) for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now in its settings: this month's board starts again (nobody is made the month's winner; each
+    viewer's best game stays)."""
+    BOARD.rows = {}
+    BOARD.save()
+
+
+def _stats(key: str, name: str) -> str:
+    row, rank = BOARD.rows.get(key), BOARD.rank(key)
+    if not row or not rank:
+        return f"@{name} you aren't on this month's board yet. Score in a game to get on it."
+    games, wins = int(row.get("plays", 0)), int(row.get("wins", 0))
+    best = int((BOARD.best.get(key) or {}).get("best", 0))
+    return (f"@{name} this month: #{rank} with {int(row.get('score', 0)):,} points in {games} game"
+            f"{'' if games == 1 else 's'}, {wins} win{'' if wins == 1 else 's'}. Your best game: {best:,}.")
 
 
 def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
@@ -347,6 +395,14 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         _say(f"@{name} " + (f"you have {player.total:,} points, #{rank} this game." if player
                             else "you haven't scored yet this game."), settings, here)
         return "score"
+    if sub == "stats":
+        _say(_stats(key, name), settings, here)
+        return "stats"
+    if sub == "top":
+        top = " · ".join(f"{i}. {row['name']} {row['score']:,}" for i, row in enumerate(BOARD.top(5), 1))
+        _say(f"{_title(settings)}, this month: {top}." if top else "Nobody is on this month's board yet.",
+             settings, here)
+        return "top"
     if not sub:
         _say(f"@{name} {_title(settings)}: when the wheel stops, type one letter. Everyone who typed the letter "
              "chat picks scores. Know the answer? Type !solve, then the whole thing.", settings, here)
@@ -1157,6 +1213,7 @@ class WheelPuzzleSource(Source):
     label = NAME
     defaults = {"mode": "everyone", "rounds": 3, "command": "wheel", "speed_final": True, "auto_spin": True,
                 "opener": True, "stuck_help": True, "stuck_after": wp.STUCK_AFTER_DEFAULT,
+                "monthly_reset": True, "say_winner": True,
                 "call_s": wp.CALL_S_DEFAULT, "fair_start_s": wp.FAIR_START_S_DEFAULT,
                 "solve_bonus": wp.SOLVE_BONUS_DEFAULT, "solve_wait_s": wp.SOLVE_WAIT_S_DEFAULT,
                 "solve_lock": True, "solve_lock_s": wp.SOLVE_LOCK_S_DEFAULT,
@@ -1191,6 +1248,7 @@ class WheelPuzzleSource(Source):
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
               "opener": "Opening Toss-Up", "stuck_help": "Free Letter When Chat Is Quiet",
               "stuck_after": "After Quiet Turns",
+              "monthly_reset": "Reset Board Each Month", "say_winner": "Say the Month's Winner",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
               "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
               "solve_lock_s": "Time to Type the Answer", "bonus_round": "Bonus Round for the Top Scorer",
@@ -1229,9 +1287,9 @@ class WheelPuzzleSource(Source):
     long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and the command. Then a step for each thing people do change; the chat lines are their own step,
-    # Chat (Petal: a More that holds only chat settings is called Chat). The game keeps no scores between games, so it has no Leaderboard step.
+    # Chat (Petal: a More that holds only chat settings is called Chat). The Leaderboard step heads this month's board (see BOARD).
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Wheel and Puzzles": "Wheel", "Leaves": "Leaves",
-                 "Sounds": "Sounds", "Chat": "Chat", "Pick a Look": "Look"}
+                 "Sounds": "Sounds", "Leaderboard": "Board", "Chat": "Chat", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "command")),
              ("The Game", ("rounds", "opener", "auto_spin", "speed_final", "teams", "seats", "seat_by", "join_s",
                            "turn_s", "vowel_cost", "tossup_value",
@@ -1242,7 +1300,8 @@ class WheelPuzzleSource(Source):
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves",
                         "bonus_leaves", "team_leaves")),
              ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
-             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
+             ("Leaderboard", ("monthly_reset",)),
+             ("Chat", ("say_in_chat", "say_rounds", "say_winner", "start_words", "solved_words", "over_words")),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
     # The Game's four panels, each from a row that always shows (the pop-up draws them, tinted bar edge to edge)
     # Sounds is two: the switch and the level, then each sound's own volume, shut until asked for (Petal 12-27)
@@ -1338,3 +1397,8 @@ class WheelPuzzleSource(Source):
 moments.add(WheelPuzzleSource, (("letters", "Calling a Letter"), ("solved", "A Puzzle Solved")),
             lambda settings, moment, _gone, detail, _size: paint(
                 _sample("solved" if moment == "solved" else "calling"), settings, detail))
+
+
+# The Leaderboard step in its settings, with Back Up, Restore and Clear Data (the shared plugin pop-up draws them)
+WheelPuzzleSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Games", "Wins"), board_rows,
+                                                      past_winners, reset_month_now, files=("wheel_puzzle.json",))

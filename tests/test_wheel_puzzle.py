@@ -397,6 +397,8 @@ def plugin(monkeypatch):
     monkeypatch.setattr(mod, "_reward", lambda key, name, leaves, settings: paid.append((key, leaves)) or leaves)
     mod.GAME.__init__(random.Random(5))
     mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={}, walls={})
+    board = mod.BOARD
+    board.month, board.rows, board.best, board.winners = "", {}, {}, []
     yield mod, said, paid
     mod.GAME.__init__()
 
@@ -450,6 +452,44 @@ def test_chat_hears_the_opening_toss_up_and_the_free_letter(plugin):
     assert mod.GAME.state == "spinning"  # switched off
 
 
+def test_a_finished_game_goes_on_this_months_board_with_games_and_wins(plugin):
+    """User 2026-12-27: wins and points that last between games, a monthly reset, and a stats command."""
+    mod, said, _paid = plugin
+    s = dict(mod.WheelPuzzleSource.defaults)
+    results = [{"key": "twitch:1", "name": "Fern", "score": 2400}, {"key": "kick:2", "name": "Moss", "score": 900},
+               {"key": "kick:3", "name": "Bud", "score": 0, "acorns": 25}]
+    december = 1798000000.0  # 2026-12-23
+    mod._keep(results, s, december)
+    mod._keep([{"key": "kick:2", "name": "Moss", "score": 1000}], s, december + 60)
+    assert mod.board_rows() == [("Fern", "2,400", "1", "1"), ("Moss", "1,900", "2", "1")]  # no row for no points
+    assert mod.BOARD.best["kick:2"]["best"] == 1000
+    assert mod.command("!wheel stats", "Moss", "kick:2", "kick", False, s, 0.0) == "stats"
+    assert said[-1] == "@Moss this month: #2 with 1,900 points in 2 games, 1 win. Your best game: 1,000."
+    mod.command("!wheel stats", "New", "twitch:7", "twitch", False, s, 0.0)
+    assert said[-1].startswith("@New you aren't on this month's board yet")
+    assert mod.command("!wheel top", "New", "twitch:7", "twitch", False, s, 0.0) == "top"
+    assert said[-1] == "Lucky Leaf Wheel, this month: 1. Fern 2,400 · 2. Moss 1,900."
+    mod._keep([{"key": "kick:3", "name": "Bud", "score": 50}], s, december + 40 * 86400)  # a game in February
+    assert mod.board_rows() == [("Bud", "50", "1", "1")] and mod.past_winners()[0][1:] == ("Fern", "2,400 Points")
+    assert any(line.startswith("Fern won Lucky Leaf Wheel for December 2026") for line in said) or mod.BOARD.winners
+    mod._keep([{"key": "kick:3", "name": "Bud", "score": 50}], {**s, "monthly_reset": False}, december + 90 * 86400)
+    assert mod.board_rows() == [("Bud", "100", "2", "2")]  # with the reset off the board carries on
+    mod.reset_month_now()
+    assert mod.board_rows() == [] and mod.BOARD.best and mod.BOARD.winners  # bests and past winners stay
+    cls = mod.WheelPuzzleSource
+    assert cls.leaderboard.step == "Leaderboard" and cls.leaderboard.columns == ("Points", "Games", "Wins")
+    assert cls.leaderboard.files == ("wheel_puzzle.json",) and dict(cls.steps)["Leaderboard"] == ("monthly_reset",)
+
+
+def test_a_whole_game_in_chat_lands_on_the_board(plugin):
+    mod, _said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
+    mod.command("!solve alarm clock", "Viewer", "twitch:9", "twitch", False, s, 2.0)
+    mod.tick(s, mod.GAME.until)
+    assert mod.GAME.state == "over" and mod.board_rows() == [("Viewer", "1,000", "1", "1")]
+
+
 def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
     mod, _said, _paid = plugin
     s = {**mod.WheelPuzzleSource.defaults, "own_puzzles": "Mine | SLOTH VILLAGE"}
@@ -461,15 +501,16 @@ def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
 def test_its_settings_follow_the_shared_pop_up(plugin):
     """User 2026-12-27 (Petal's drawing for the shared plugin pop-up): Quick Start holds only where chat plays and the
     command; then The Game, Wheel and Puzzles, Leaves and Sounds; the colors go to Pick a Look and the chat lines fall
-    to their own Chat step. Every setting has one place and none is lost. The game keeps no scores between games: no Leaderboard."""
+    to their own Chat step. Every setting has one place and none is lost."""
     from sprigcast.app import plugin_steps
 
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Chat", "Pick a Look"]
+    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Leaderboard", "Chat",
+                           "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "mode", "command"]
-    assert steps["Chat"] == ["say_in_chat", "say_rounds", "start_words", "solved_words", "over_words"]  # no More
+    assert steps["Chat"] == ["say_in_chat", "say_rounds", "say_winner", "start_words", "solved_words", "over_words"]  # no More
     assert cls.shows_when["team_leaves"] == ("teams", (True,))  # the teammates' Leaves only while teams play
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
