@@ -202,7 +202,11 @@ def test_a_plugin_with_one_card_keeps_its_settings():
     dialog = SettingsDialog("Snap", dict(cls.defaults), {}, None, cls=cls)
     dialog.show()
     try:
-        assert all(dialog.fields[key].isVisible() for key in ("flash", "freeze_screen", "save_polaroid_copy"))
+        assert dialog.fields["flash"].isVisible()  # (12-27) Quick Start; the rest folded under More
+        rest = [frame for frame in dialog.step_cards.values() if "freeze_screen" in frame.step_keys]
+        assert rest and {"freeze_screen", "save_polaroid_copy"} <= set(rest[0].step_keys)
+        for key in ("freeze_screen", "save_polaroid_copy"):
+            assert dialog.rows[key].isVisibleTo(dialog.rows[key].parentWidget()), key
     finally:
         dialog.hide()
         dialog.deleteLater()

@@ -1765,6 +1765,9 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
+    if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
+        dialog.rows[key] = widget
+        return widget
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
     unit = (getattr(dialog._cls, "units", None) or {}).get(key)
@@ -1795,11 +1798,16 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    _logo(row, key)
+    if key not in (getattr(dialog._cls, "joined", None) or {}):  # one place's logo doesn't stand for the whole row
+        _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))
         row.label.setToolTip(tr(hint))
+    if key in (getattr(dialog._cls, "off_at_zero", None) or {}):
+        from sprigcast.app import step_controls
+
+        row = step_controls.off_switch(dialog, key, row)
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()
