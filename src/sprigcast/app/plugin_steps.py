@@ -690,6 +690,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             link_inner.setContentsMargins(0, 0, 0, 0)
             link_inner.setSpacing(settings_parts.ROW_GAP)
             link_box.addWidget(link_rows)
+            m = link_frame.layout().contentsMargins()  # (the 12 px gap under it is the space between the panels)
+            link_frame.layout().setContentsMargins(m.left(), m.top(), m.right(), 4)
             for key in linked:
                 link_inner.addWidget(_row(dialog, key, made[key], _label))
             dialog.linked_panel = (link_frame, frame)
@@ -763,20 +765,24 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     wide = _go_wide(dialog, room, steps_w + right_w, built)
     if wide:
         page_width = wide
-    if not wide and room is not None:
-        _split_tall(dialog, column, built, tabbed, tab_names, room.height() - STEP_CHROME)
+    # (Petal 12-27) a tall step is never split into "Part 2" steps on a short screen: the middle scrolls, so the
+    # Steps list is the same at every size
     if getattr(dialog, "_slider_boxes", None):
         by_tab = [m for _t, m in steps]
         _snug_boxes(dialog, by_tab if tabbed else [[k for m in by_tab for k in m]])
     if tabbed:
         _step_tabs(dialog, column, tabbed, tab_names)
     panel = getattr(dialog, "linked_panel", None)
+    if panel is not None and not tabbed:  # one page: the gap between the two panels on it
+        column.insertSpacing(column.indexOf(panel[1]), LINKED_GAP)
     if panel is not None and tabbed:  # on step 1's tab, over its panel
         link_frame, first_frame = panel
         holder_lay = first_frame.parentWidget().layout() if first_frame.parentWidget() is not None else None
         if holder_lay is not None and holder_lay is not column:
             column.removeWidget(link_frame)
-            holder_lay.insertWidget(holder_lay.indexOf(first_frame), link_frame)
+            at = holder_lay.indexOf(first_frame)
+            holder_lay.insertWidget(at, link_frame)
+            holder_lay.insertSpacing(at + 1, LINKED_GAP)  # (Petal plugins6) a 12 px gap between the two panels
             link_frame.setVisible(True)
     column.addStretch(1)
 
@@ -1345,12 +1351,12 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         else:
             room = width // 2 - 32 - value
             tall = {lead: max(1, lines_in(c, room)) for lead, c in cells.items()}
-        # a two-line name makes its own row taller, the rest stay one line (the app's button style sets a
-        # min-height, so it goes in each cell's style)
+        # (Petal 12-27) every row one height, none stretched to fill: two lines' height for all when any name
+        # needs two (the app's button style sets a min-height, so it goes in each cell's style)
+        two = any(n > 1 for n in tall.values())
         for lead, cell in cells.items():
-            two = tall.get(lead, 1) > 1
             cell.setStyleSheet(f"QPushButton#thingCell {{ min-height: {40 if two else 18}px; }}")
-            cell.setMinimumHeight(44 if two else 30)
+            cell.setFixedHeight(48 if two else 38)
         for n, lead in enumerate(leads):
             grid.removeWidget(cells[lead])
         for n, lead in enumerate(leads):
@@ -1458,6 +1464,7 @@ def _snug_boxes(dialog, groups: list[list[str]]) -> None:
 
 
 SHORT_TEXT_W = 260
+LINKED_GAP = 12
 
 
 class _Wide(QWidget):
