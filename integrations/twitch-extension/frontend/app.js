@@ -1723,10 +1723,61 @@ function throwDock(row, both) {
   const line = left ? `${left.toLocaleString()} In Your Pouch` : way === "bits" && !(cost >= 0) ? "Thrown With Bits Only" : group ? group[1] : "Lands on the stream";
   return el("div", { class: "throw-dock" },
     el("div", { class: "throw-picked" },
-      el("button", { type: "button", class: "throw-more", "aria-label": `More about ${name}: pick the spot, or fill your Pouch`, onclick: more },
+      el("button", { type: "button", class: "throw-more", "aria-label": `More about ${name}: fill your Pouch`, onclick: more },
         el("img", { src: itemPicture(id), alt: "" }), el("span", {}, el("b", {}, name), el("small", { class: "quiet" }, line))),
       both && way ? paySwitch(row) : ""),
+    way && tag !== "note" ? el("div", { class: "throw-where" },
+      el("small", { class: "quiet" }, "Throw lands at a random spot"),
+      el("button", { type: "button", class: "pill", onclick: () => { state.aiming = true; $("view").scrollTop = 0; draw(); } }, "Pick The Spot")) : "",
     button);
+}
+
+// Pick The Spot: the stream's shape to tap. A tap only places a mark (and moves it); the price is still the one
+// button, Throw Here, in the bar, so a stray tap or a scroll that starts on the box never takes points (Petal).
+// The mark stays after a throw, so the button throws there again.
+function throwAim(row) {
+  const [id, name, cost, , tag] = row;
+  const way = throwWay(row);
+  const sku = bitsFor(`throw-${row[3]}`);
+  const at = Array.isArray(state.aimAt) ? state.aimAt : null;
+  const mark = el("img", { class: "aim-mark", src: itemPicture(id), alt: "" });
+  const place = (x, y) => { mark.style.left = `${x * 100}%`; mark.style.top = `${y * 100}%`; mark.hidden = false; };
+  mark.hidden = true;
+  const aim = el("div", { class: "aim big", role: "button", tabindex: "0", "aria-label": `Tap where ${name} lands on the stream` },
+    el("i", { class: "aim-corner" }, "The Stream"), at ? "" : el("span", { class: "quiet" }, aimWords(tag)), mark);
+  if (at) place(at[0], at[1]);
+  const set = (x, y) => {
+    const first = !state.aimAt;
+    state.aimAt = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+    if (first) draw(); else place(state.aimAt[0], state.aimAt[1]);
+  };
+  aim.addEventListener("click", (event) => {
+    const box = aim.getBoundingClientRect();
+    set((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+  });
+  aim.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") set(0.5, 0.5); });
+  const done = () => { state.aiming = false; state.aimAt = null; draw(); };
+  const go = () => { state.pay = way; throwAt(state.aimAt[0], state.aimAt[1]); };
+  const off = at ? {} : { disabled: "" };
+  const words = "Throw Here";
+  const waiting = way === "points" && cost === 0 && resting();
+  const button = waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
+    : way === "pouch" ? el("button", { type: "button", class: "primary wide", ...off, "aria-label": `Throw ${name} here from your Pouch`, onclick: go }, words)
+      : way === "bits" ? el("button", { type: "button", class: "bits-button", ...off, "aria-label": `Throw ${name} here: use ${Number(sku).toLocaleString()} Bits`, onclick: go },
+        el("span", {}, words), el("b", { class: "bits" }, Number(sku).toLocaleString()))
+        : cost > 0 ? el("button", { type: "button", class: "primary gold wide", ...off, "aria-label": `Throw ${name} here for ${Number(cost).toLocaleString()} ${pointsUnit()}`, onclick: go },
+          el("span", {}, words), el("b", { class: "mark" }, Number(cost).toLocaleString()))
+          : el("button", { type: "button", class: "primary wide", ...off, onclick: go }, words);
+  const line = at ? "Tap again to move the spot" : way === "pouch" ? `${pouchOf(id).toLocaleString()} In Your Pouch` : "Tap the box to pick the spot";
+  const view = document.createDocumentFragment();
+  view.append(el("div", { class: "throw-aim" }, aim,
+    $("open") ? el("button", { type: "button", class: "pill", onclick: aimOnVideo }, "Aim On The Video") : ""));
+  view.append(el("div", { class: "throw-dock" },
+    el("div", { class: "throw-picked" },
+      el("div", { class: "throw-more" }, el("img", { src: itemPicture(id), alt: "" }),
+        el("span", {}, el("b", {}, name), el("small", { class: "quiet" }, line)))),
+    el("div", { class: "dock-buttons" }, el("button", { type: "button", class: "pill quiet-pill", onclick: done }, "Done"), button)));
+  return view;
 }
 
 // Why a thing can't be thrown right now, in words (the user's Air Horn and Rain Shower, 2026-12-26: Bits-only things
@@ -1864,6 +1915,12 @@ function drawThrow(view) {
   const groupOf = (row) => (row[4] === "note" ? "special" : row[4]) || "plain";
   const kinds = [["plain", "Throwables"], ...GROUPS].filter(([g]) => items.some((row) => groupOf(row) === g));
   if (!kinds.some(([g]) => g === state.throwGroup)) state.throwGroup = "";
+  // (user 2026-12-27: "acorn toss i cant throw it a specific location": the box to tap was a page deeper, behind
+  // the picked thing's name) Pick The Spot is in the bar now: it swaps the pictures for the stream's shape, and
+  // every tap in it throws the picked thing there, until Done
+  const aimed = items.find(([id]) => id === state.item);
+  if (state.aiming && aimed && aimed[4] !== "note" && throwWay(aimed)) return view.append(throwAim(aimed));
+  state.aiming = false;
   if (kinds.length > 3) {  // (more kinds than one line of chips holds: one line that opens them, like Boards)
     const now = (kinds.find(([g]) => g === state.throwGroup) || ["", "All"])[1];
     view.append(el("button", { type: "button", class: "board-pick", "aria-expanded": state.kindsOpen ? "true" : "false",
@@ -1898,8 +1955,8 @@ const GROUPS = [
 ];
 
 function aimWords(tag) {
-  if (tag === "meme") return "Tap the streamer's face";
-  return tag ? "Tap where it happens" : "Tap where it lands";
+  if (tag === "meme") return "Tap The Streamer's Face";
+  return tag ? "Tap Where It Happens" : "Tap Where It Lands";
 }
 
 function drawPouch(view) {

@@ -808,3 +808,18 @@ ul.throw-grid.team { padding: 10px 10px 8px; }
 .throw-dock .dock-buttons .quiet-pill { flex: none; margin: 0; }
 .throw-dock .dock-buttons .quiet-pill + .primary { flex: 1; }
 ul.throw-grid.team .throw-cell { padding-top: 22px; }
+
+/* Acorn Toss, Pick The Spot (user 2026-12-27: couldn't throw at a specific place): one line in the bar, and the
+   stream's shape to tap in place of the pictures */
+.throw-where { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.throw-where small { font-size: 11.5px; }
+.throw-where .pill { flex: none; margin: 0; padding: 4px 14px; font-size: 12px; }
+.throw-aim { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 10px 12px 12px; flex: 1 0 auto !important; }
+.throw-aim .aim-mark { position: absolute; width: 30px; height: 30px; object-fit: contain; transform: translate(-50%, -50%); pointer-events: none; }
+.throw-aim .aim-mark[hidden] { display: none; }
+.throw-aim .aim.big { position: relative; width: 100%; margin: 0; border-width: 2px; }
+.throw-aim .aim-corner { position: absolute; top: 6px; left: 8px; font-style: normal; font-size: 10px; font-weight: 900; letter-spacing: 0.4px;
+  color: var(--quiet); }
+.throw-aim > .pill { align-self: center; margin: 0; }
+.throw-dock .dock-buttons .mark { margin-left: 8px; }
+.throw-dock .dock-buttons .quiet-pill { padding: 9px 16px; }
