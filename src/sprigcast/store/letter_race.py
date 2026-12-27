@@ -846,7 +846,9 @@ class LetterRaceSource(Source):
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "A Unique Answer",
               "shared_leaves": "A Shared Answer", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Each Round", "say_winner": "The Month's Winner", "title": "Title"}
-    tables = {"categories": (("Category", "text", ""), ("Right Answers", "text", ""))}  # (Petal) no sample words: they read as real
+    long_text = ("categories",)
+    # (Petal's games drawing) categories as small tiles; a press edits one in a card under them (app/word_tiles.py)
+    word_tiles = {"categories": {"across": 3, "columns": ("Category", "Right Answers"), "least": 1}}
     choices = {"mode": MODES}
     shows_when = {"rounds": ("endless", (False,)), "next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),

@@ -2088,7 +2088,9 @@ def test_letter_race_settings_are_short_steps_of_cards():
         assert first in cls.step_bars and first in steps[step]  # each panel starts inside its step
     for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
         assert cls.ranges[key][3] == " leaves"
-    assert not cls.labels["categories"] and [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words
+    # categories are tiles with a card under them, not a table (and so no sample words in a box)
+    assert cls.word_tiles["categories"]["columns"] == ("Category", "Right Answers") and "categories" in cls.long_text
+    assert not cls.labels["categories"] and "categories" not in (getattr(cls, "tables", None) or {})
     # (user 2026-12-27 "it ask for numbers") a number box holds numbers only: endless is a switch, rounds start at 1
     rounds = steps["Rounds"]
     assert cls.defaults["endless"] is True and cls.ranges["rounds"][0] == 1
@@ -2115,16 +2117,13 @@ def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
     d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     d.show()
     app.processEvents()
-    opened = d.values()
-    assert {k: opened[k] for k in cls.defaults if k != "categories"} == {k: v for k, v in cls.defaults.items()
-                                                                         if k != "categories"}
-    assert plugin.categories_of(opened["categories"]) == plugin.categories_of(cls.defaults["categories"])
+    assert {k: d.values()[k] for k in cls.defaults} == cls.defaults
     d.rows["hard_letters"].pressed.emit()
     d.rows["play_tiktok"].pressed.emit()
     next(g for g in d.card_grids if g.kind == "pick").cards[3].pressed.emit()
     after = d.values()
     assert (after["hard_letters"], after["play_tiktok"], after["mode"]) == (True, True, "longest")
-    assert {k for k, v in after.items() if k in cls.defaults and k != "categories" and v != cls.defaults[k]} == {
+    assert {k for k, v in after.items() if k in cls.defaults and v != cls.defaults[k]} == {
         "hard_letters", "play_tiktok", "mode"}
     d.close()
 
