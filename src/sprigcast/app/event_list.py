@@ -349,9 +349,10 @@ class EventList:
         self.back_link.setAutoDefault(False)
         self.back_link.setToolTip(tr("Back to {list}").replace("{list}", tt(title)))
         self.back_link.setStyleSheet(
-            f"#eventBack {{ background: transparent; border: none; padding: 0px; text-align: left;"
-            f" color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px; }}"
+            f"#eventBack {{ background: transparent; border: none; padding: 3px 0px 0px 0px; text-align: left;"
+            f" color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px; }}"
             f"#eventBack:hover {{ color: {theme.ACCENT}; }}")
+        self.back_link.setFixedHeight(26)  # (Thyme) the panel title's own box (plugin_steps.panel_card), same line
         from sprigcast.app import icons
 
         self.back_link.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, BACK_ICON))  # (Petal) reads as a button
