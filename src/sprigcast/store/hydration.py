@@ -39,10 +39,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 70, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "A simpler settings page in steps: when it reminds you, what it says, then Pick a Look."}
+          "new": "Its first step is Quick Start, the same as every plugin."}
 
 KIND = "hydration"
 H = cards.H
@@ -151,7 +151,7 @@ class HydrationSource(Source):
     cards = (("Reminder", ("every", "text", "label", "count_sips", "on_screen", "show_for")),)
     choices = {"on_screen": showing.CHOICES}
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("When", ("every", "on_screen", "show_for", "count_sips")), ("What It Says", ("text", "label")))
+    steps = (("Quick Start", ("every", "on_screen", "show_for", "count_sips")), ("What It Says", ("text", "label")))
     labels = {"every": "Remind Every", "text": "Reminder Words", "label": "Small Words Above", "count_sips": "Count Sips"}
     shows_when = {"show_for": (showing.KEY, (showing.HIDE,))}
     units = {"every": "min", "show_for": "s"}

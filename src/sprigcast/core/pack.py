@@ -220,7 +220,7 @@ def read_pack(source: Path, media: Path, progress: Progress | None = None) -> Sc
         raise PackError(f"{source.name} isn't a SprigCast garden pack.") from exc
     with zf:
         try:
-            garden = SceneCollection.model_validate_json(zf.read("garden.json"))
+            garden = SceneCollection.from_json(zf.read("garden.json"))  # (an older pack: see from_json)
         except (KeyError, ValueError, zipfile.BadZipFile) as exc:
             raise PackError(f"{source.name} isn't a SprigCast garden pack.") from exc
         members = [(info, _member_path(info.filename)) for info in zf.infolist() if not info.is_dir()]

@@ -385,6 +385,25 @@ class Shelf:
         collection = SceneCollection.load(path)
         collection.wrap_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
+        retired = collection.retire_leaves()  # a plugin that became a tool: its leaves go, its settings are kept
+        if retired:
+            log.info("garden %s: now a tool in Tools > Plugins, so its leaves were removed: %s", entry.name, ", ".join(retired))
+            try:
+                backup = path.with_suffix(".before-tools.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its leaves became tools (%s)", entry.name, exc)
+        put = collection.place_by_hand()  # (user 2026-12-27 "Sprig only") no plugin is laid over every bloom
+        if put:
+            log.info("garden %s: Acorn Toss is a sprig you place now; it was put on the blooms it showed on: %s",
+                     entry.name, ", ".join(put))
+            try:
+                backup = path.with_suffix(".before-sprig-only.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before Acorn Toss became a sprig you place (%s)", entry.name, exc)
         twins = collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 build 4)
         if twins:  # said in the log, with the garden as it was kept beside it (Dew, build 5: neither happened here)
             log.info("garden %s: on a vertical canvas, swapped for a vertical twin: %s", entry.name, ", ".join(twins))
