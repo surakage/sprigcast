@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 73, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Each place's cost is the one its reward has (set in Tools › Rewards); First Five no longer changes it."}
+          "new": "A leaderboard in its settings: points, firsts and claims for each viewer, Reset Each Month, Reset Now and past winners."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -323,9 +323,9 @@ class FirstFiveSource(Source):
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue waits under More
-    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points",
-                             "monthly_reset")),
+    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points")),
              ("The Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
+             ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27) its table, Reset, Past Winners
              ("What Chat Says", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")))
     step_platforms = {"The Places": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
     long_text = ("claimed_words", "refund_words", "winner_words")
@@ -479,3 +479,20 @@ register_action("firstfive.get", "This stream's First Five places, the month's l
 register_action("firstfive.resetMonth", "Start this month's First Five scores again (no winner is said).", {},
                 _reset_month)
 register_action("firstfive.reset", "Clear this stream's First Five places (1st opens again while live).", {}, _reset)
+
+
+def board_rows() -> list[tuple]:
+    """(user 2026-12-27) First Five's leaderboard: points (5 for 1st ... 1 for 5th), how often 1st, all claims."""
+    return [(r["name"], f"{int(r['points']):,}", str(r["firsts"]), str(r["claims"])) for r in BOARD.leaders()]
+
+
+def past_winners() -> list[tuple]:
+    from sprigcast.core.lang import tt
+
+    return [(community.month_name(w.get("month", "")), w.get("name", ""),
+             tt("{points} points", points=f"{int(w.get('points', 0)):,}")) for w in reversed(BOARD.winners)]
+
+
+FirstFiveSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Firsts", "Claims"), board_rows,
+                                                    past_winners, lambda: BOARD.reset_month(time.time()),
+                                                    files=("first_five.json",))

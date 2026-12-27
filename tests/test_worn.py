@@ -16,7 +16,8 @@ from sprigcast.core.scene import Scene, SceneItem, Transition
 from sprigcast.render import move, native_bridge, native_faces, native_snapshot
 from sprigcast.render.worn_feed import WornFeed, list_id
 import test_native_bridge as bridge_tests
-from test_native_face_draw import face, faces_on, grey, mesh, needs_engine, on_list, picture  # noqa: F401
+from test_native_face_draw import (EYE, LIPS, face, faces_on, grey, mesh, needs_engine, on_list, person,  # noqa: F401
+                                   picture, skin_with_grain, slope)
 from test_native_faces import _Lib, _Reader, astronaut  # noqa: F401 (the fixture)
 
 W, H = 320, 180
@@ -209,10 +210,13 @@ def hats() -> drawn.Drawn:
 CANVAS = (640, 360)
 
 
-def show(items, effects=None, d=None, camera=None, parts=False, settle=0.0) -> np.ndarray:
+def show(items, effects=None, d=None, camera=None, settle=0.0, size=(W, H)) -> np.ndarray:
     """What the engine draws of a bloom whose camera has `d` on."""
-    layers = {"cam": ((W, H), ((HAT, W, H),))}
-    draws = [native_snapshot.SceneDraw("b", Scene(id="b", name="b", canvas="h", items=items), CANVAS)]
+    layers = {"cam": (size, ((HAT, *size),))}
+    key = native_bridge.canvas_key("b")
+    draws = [native_snapshot.SceneDraw(key, Scene(id="b", name="b", canvas="h", items=items), CANVAS)]
+    if (lib := native_faces.library()) is not None:  # as WornFeed asks: the engine then keeps where the camera is
+        lib.sc_faces_want(sprigcore.key("cam"), 10.0, 1, 1, 0)
     with sprigcore.Device(warp=True) as device:
         device.upload("cam", grey(128) if camera is None else camera)
         device.upload("over", np.full((40, 40, 4), (20, 60, 220, 255), np.uint8))
@@ -227,7 +231,7 @@ def show(items, effects=None, d=None, camera=None, parts=False, settle=0.0) -> n
             ends = time.monotonic() + settle
             while True:
                 bridge.draw_list(HAT, d or hats())
-                canvas.render("b")
+                canvas.render(key)
                 if time.monotonic() >= ends:
                     break
                 time.sleep(1 / 60)
@@ -334,3 +338,116 @@ def test_the_engine_finds_the_face_in_the_whole_picture_of_a_cropped_camera(astr
         on = faces.latest(canvas="h")[0]  # and on the canvas, for whatever follows it there
         x, y = truth["nose"]
         assert on["nose"] == pytest.approx(((40 + x * w - w // 8) / 640, (30 + y * h) / 640), abs=0.02)
+
+
+# ---- every face call, through a worn camera ----------------------------------------------------------------------
+
+def wearing(d, camera, settle=0.0, size=(W, H)):
+    """A camera filling the canvas, wearing `d`, against the same camera plain."""
+    return show([SceneItem(source="cam")], d=d, camera=camera, settle=settle, size=size)
+
+
+@needs_engine
+@pytest.mark.parametrize("crop", [(0, 0, 0, 0), (60, 10, 40, 0)], ids=["whole", "cropped"])
+def test_eyes_shapes_and_touch_ups_draw_on_a_worn_camera(monkeypatch, crop):
+    monkeypatch.setattr(drawn, "BEAUTY", True)
+    monkeypatch.setattr(drawn, "WARP", True)
+    at = on_list(mesh())
+    left, top = crop[:2]
+
+    def seen(d, camera):
+        got = show([SceneItem(source="cam", crop=crop)], d=d, camera=camera, settle=0.1)  # (its place is known from the first)
+        return got[:H - top - crop[3], :W - left - crop[2]]
+
+    def plain(camera):
+        return camera[top:H - crop[3], left:W - crop[2], :3].astype(int)
+
+    d = drawn.Drawn(W, H)
+    d.fill((250, 250, 250, 255), 0, 0, W, H)
+    d.face_parts(face(), at, tint=(226, 72, 58))
+    camera = slope()
+    got = seen(d, camera)
+    for part in (EYE, LIPS):  # the camera's own eye and lips, on the white that covers it
+        x, y = (int(v) for v in at[list(part), :2].mean(0))
+        assert np.abs(got[y - top, x - left] - camera[y, x, :3]).max() <= 4, part
+    assert np.abs(got[2, 2] - 250).max() <= 1
+
+    d = drawn.Drawn(W, H)
+    moved = at.copy()
+    moved[:, 0] += 12
+    d.face_warp(face(), at, moved)
+    camera = grey(60)
+    camera[:, int(0.45 * W):, :3] = 200  # an edge down the middle of the face: it moves with the face
+    got = seen(d, camera)
+    y = int(H * 0.5) - top
+    x = int(0.45 * W) + 5 - left
+    assert plain(camera)[y, x][0] == 200 and got[y, x][0] < 90, got[y, x]
+
+    tone = (150, 98, 70)
+    d = drawn.Drawn(W, H)
+    d.face_beauty(face(skin=float(np.dot(tone, (0.2126, 0.7152, 0.0722)) / 255)), at, smooth=1.0)
+    camera = skin_with_grain(tone)
+    got = seen(d, camera)
+    cx, cy = (int(v) for v in at[205, :2])
+    spot = slice(cy - top - 6, cy - top + 6), slice(cx - left - 6, cx - left + 6)
+    assert got[spot].std(axis=(0, 1)).max() < plain(camera)[spot].std(axis=(0, 1)).max() * 0.75
+
+
+@needs_engine
+def test_the_person_is_hidden_on_a_worn_camera():
+    camera = person()
+    h, w = camera.shape[:2]
+    d = drawn.Drawn(w, h)
+    d.hide_person(face())
+    d.image("fruit", picture((226, 72, 58, 255)), 118, 40, 20, 20)
+    got = wearing(d, camera, settle=1.5, size=(w, h))
+    assert np.abs(got[50, 128] - (226, 72, 58)).max() <= 2  # the fruit is on top
+    assert np.abs(got[25, 128] - np.array((70, 90, 120))).max() <= 25, got[25, 128]  # the wall, not the hair
+    assert np.abs(got[10, 10] - camera[10, 10, :3]).max() <= 2
+
+
+@needs_engine
+@pytest.mark.parametrize("on", [False, True], ids=["plain", "worn"])
+def test_both_canvases_have_the_face(astronaut, on):  # noqa: F811
+    """A worn camera is drawn once for both canvases: the second one's faces come from that one look, placed there."""
+    lib = native_faces.library()
+    if lib is None:
+        pytest.skip("no face finder here")
+    h, w = astronaut.shape[:2]
+    canvases = [SimpleNamespace(id="h", enabled=True, width=640, height=360),
+                SimpleNamespace(id="v", enabled=True, width=360, height=640)]
+    collection = SimpleNamespace(canvases=canvases, sources=[
+        SimpleNamespace(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam"})])
+    spots = {"h": (20, 10, 1.0), "v": (40, 300, 0.5)}
+    draws = [native_snapshot.SceneDraw(
+        native_bridge.canvas_key(c.id),
+        Scene(id=c.id, name=c.id, canvas=c.id,
+              items=[SceneItem(source="cam", x=spots[c.id][0], y=spots[c.id][1], scale=spots[c.id][2])]),
+        (c.width, c.height)) for c in canvases]
+    lib.sc_faces_stop()
+    faces.want(60, detail=True)
+    feed = native_faces.FaceFeed(lib)
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("cam", astronaut, keep=True)
+        eng.upload(HAT, np.zeros((4, 4, 4), np.uint8), keep=True)
+        eng.draws(HAT, w, h, [], [])
+        built = native_snapshot.build(draws, {}, worn={"cam": ((w, h), ((HAT, w, h),))} if on else None)
+        feed.wear(built.worn, {"cam"} if on else (), time.monotonic())
+        feed.tick(collection)
+        native_snapshot.hand_over(eng, built, native_snapshot.Resources())
+        for i, c in enumerate(canvases):
+            eng.set_canvas(i, c.width, c.height)
+            eng.show(i, native_bridge.canvas_key(c.id))
+        ends, looks = time.monotonic() + 15, 0
+        while time.monotonic() < ends and looks < 10:
+            eng.upload("cam", astronaut, keep=True)
+            eng.read_bgra(0)
+            eng.read_bgra(1)
+            time.sleep(0.05)
+            feed.tick(collection)
+            looks += bool(faces.latest(canvas="h") and faces.latest(canvas="v"))
+        assert looks == 10, native_faces.status(lib)
+    wide, tall = faces.latest(canvas="h")[0], faces.latest(canvas="v")[0]
+    x, y = wide["nose"][0] * 640 - 20, wide["nose"][1] * 360 - 10  # on the camera's picture
+    assert tall["nose"] == pytest.approx(((40 + x / 2) / 360, (300 + y / 2) / 640), abs=0.01)
+    assert (wide["canvas"], tall["canvas"]) == ("h", "v") and len(tall["mesh"]) == 468
