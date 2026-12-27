@@ -317,18 +317,19 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     # so the Steps list (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)
     stack = _ShownStack()
     stack.setStyleSheet("background: transparent;")
-    at = column.indexOf(tabbed[0][1])
+    # (Dew, 0.7 build 5) the stack and its holders go into the page empty, and each card moves inside the page:
+    # a filled card taken out of the page and put back was restyled twice (Acorn Toss froze the window 4 s)
+    column.insertWidget(column.indexOf(tabbed[0][1]), stack)
     for _t, frame in tabbed:
-        column.removeWidget(frame)
-        frame.setVisible(True)
         holder = QWidget()  # each tab's card as tall as its rows, at the top: never stretched to the tallest tab
         holder.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(holder)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(frame)
         lay.addStretch(1)
         stack.addWidget(holder)
-    column.insertWidget(at, stack)
+        column.removeWidget(frame)
+        lay.insertWidget(0, frame)
+        frame.setVisible(True)
 
     stack.currentChanged.connect(lambda _i: (stack.updateGeometry(), _fit_height(dialog)))
 
@@ -492,17 +493,22 @@ def _split_tall(dialog, column: QVBoxLayout, built: list, tabbed: list, tab_name
         for n, chunk in enumerate(chunks[1:], start=2):
             name = tr("{title}, Part {n}").format(title=tt(title), n=n)
             card, box, _head = _step_card(0, name)
+            if getattr(dialog, "_flat", False):  # flat and in place while empty (Dew, 0.7 build 5)
+                from sprigcast.app.card import flatten_section
+
+                card.setProperty("flatDone", True)
+                flatten_section(card)
+            column.insertWidget(column.indexOf(after) + 1, card)
             more = QWidget()
             lay = QVBoxLayout(more)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(inner.spacing())
+            box.addWidget(more)
             for part in chunk:
                 inner.removeWidget(part)
                 lay.addWidget(part)
-            box.addWidget(more)
             card.step_keys = owned(chunk)
             dialog.step_parent = {**getattr(dialog, "step_parent", {}), name: title}
-            column.insertWidget(column.indexOf(after) + 1, card)
             order = list(dialog.step_cards.items())
             at = [f for _t, f in order].index(after) + 1
             dialog.step_cards = dict(order[:at] + [(name, card)] + order[at:])
@@ -558,7 +564,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     _Wide.WIDTH = TAB_RIGHT + TAB_LEFT - side - 70  # a row's inside: the page less the cards' and rows' padding
     keys = [k for k in made if k not in off_form]
     steps = plan(cls, keys)
-    page = QWidget()
+    # (Dew, 0.7 build 5) made where it will sit, so the filled page isn't moved under the pop-up's style at the end
+    page = QWidget(dialog.body.parentWidget())
     page.setObjectName("settingsWindow")  # settings_parts' rows are styled under this name
     page.setStyleSheet(settings_parts.style())
     column = QVBoxLayout(page)
@@ -578,10 +585,19 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if not more:
             n += 1
         frame, box, head = _step_card(None if more else n, title)
+        # (Dew, 0.7 build 5: adding Acorn Toss froze the window 4 s) the card and its rows go into the page while
+        # they're still empty: moving a filled card under the page's style sheet restyled every box in it again
+        if getattr(dialog, "_flat", False):  # flat while it's empty: restyling a filled card cost 20 ms a card
+            from sprigcast.app.card import flatten_section
+
+            frame.setProperty("flatDone", True)
+            flatten_section(frame)
+        column.addWidget(frame)
         rows = QWidget()
         inner = QVBoxLayout(rows)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(settings_parts.ROW_GAP)
+        box.addWidget(rows)
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
@@ -591,7 +607,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         grouped = {k for lead, under in groups.items() if lead in members for k in under}
         things = [k for k in members if k in groups]
         if len(things) >= GRID_LEAST:  # (Petal pc-08 rule A) many of the same thing: one grid, one editor
-            inner.addWidget(_thing_grid(dialog, things, groups, made, _label, head))
+            _thing_grid(dialog, things, groups, made, _label, head, into=inner)
             grouped |= set(things)
             if any(k not in grouped and k not in colours for k in members):
                 # (Petal) what covers the whole step sits under its own bar, not under the picked thing's
@@ -607,7 +623,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in colours or key in grouped:
                 continue
             if key in groups:
-                inner.addWidget(_group_row(dialog, key, [k for k in groups[key] if k in made], made, _label))
+                _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
@@ -640,14 +656,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         platform = (getattr(cls, "step_platforms", None) or {}).get(title)
         if platform and not more:
             _needs_sign_in(dialog, platform, rows, head)
-        box.addWidget(rows)
         if not more:
             built.append((title, frame, rows, inner, len(things) >= GRID_LEAST))
         frame.step_keys = tuple(members)
         dialog.step_cards[title] = frame
         if tab_names and not more:
             tabbed.append((title, frame))
-        column.addWidget(frame)
     _short_screen_rows(dialog, page)
     page_width = TAB_RIGHT + TAB_LEFT - side
     wide = _go_wide(dialog, room, side, built)
@@ -813,7 +827,14 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     return row
 
 
-def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], label) -> QWidget:
+def _restyle(widget: QWidget) -> None:
+    """Styled again by its new name: a box renamed once it's in the pop-up keeps the look of its old name."""
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
+
+
+def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], label, into=None) -> QWidget:
     """`row_groups` {lead: (key, ...)} (Petal 2026-12-23, Acorn Toss): one raised row per thing: the lead's name and
     switch on top, its other boxes under it on plain lines. Each line is still the pop-up's own row, so shows_when
     and greys_when work on it as before; the whole row follows the lead's shows_when."""
@@ -824,6 +845,8 @@ def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], la
     box = QVBoxLayout(group)
     box.setContentsMargins(0, 0, 0, 4)
     box.setSpacing(0)
+    if into is not None:  # in its place before its lines come: each line is styled once (Dew, 0.7 build 5)
+        into.addWidget(group)
     for key in (lead, *under):
         line = _row(dialog, key, made[key], label)
         short = (getattr(dialog._cls, "row_labels", None) or {}).get(key)  # under its heading: "Paid With"
@@ -832,7 +855,7 @@ def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], la
                 row.setObjectName("setSubRow")  # no edge of its own: the group's raised row holds it
                 if short and isinstance(getattr(row, "label", None), QLabel):
                     row.label.setText(tt(short))
-        box.addWidget(line)
+        box.addWidget(line)  # named first: the style sheet styles it by its name as it comes in
     dialog.rows[lead] = group
     return group
 
@@ -884,7 +907,7 @@ class _Cell(QPushButton):
         self.value.setStyleSheet(f"color: {theme.LABEL if on else theme.MUTED}; background: transparent;")
 
 
-def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head) -> QWidget:
+def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head, into=None) -> QWidget:
     """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") every thing of a step in one
     grid of flat cells (name and price, or "Off"); under it ONE set of rows edits the picked thing. The other
     things' rows are made the same way and kept hidden, so saving, shows_when and greys_when work as before."""
@@ -910,6 +933,11 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     holder.setStyleSheet(f"QFrame#thingBar {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid"
                          f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}"
                          " QFrame#thingRows { background: transparent; border: none; }")
+    # (Dew, 0.7 build 5: Acorn Toss froze the window 4 s) the grid and its boxes go in empty, so each row is styled
+    # once as it comes in, not again with everything around it when the filled grid is put in its card
+    if into is not None:
+        into.addWidget(holder)
+    box.addWidget(sheet)
     picks = QButtonGroup(holder)
     picks.setExclusive(True)
     cells: dict[str, _Cell] = {}
@@ -918,19 +946,21 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         cell = _Cell(dialog._name(lead))
         cells[lead] = cell
         picks.addButton(cell, n)
-        rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label)
+        wrap = QWidget()  # its own box: shows_when shows and hides the rows inside, the grid picks the box
+        wrap_box = QVBoxLayout(wrap)
+        wrap_box.setContentsMargins(0, 8, 0, 0)
+        wrap_box.setSpacing(0)
+        wrap.setVisible(n == 0)
+        box.addWidget(wrap)
+        rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label, into=wrap_box)
         first = rows.layout().itemAt(0).widget() if rows.layout().count() else None
         if first is not None:  # the picked thing's name and switch on a tinted bar (Petal)
             for bar in (first, *first.findChildren(QFrame, "setSubRow")):
                 if bar.objectName() == "setSubRow":
                     bar.setObjectName("thingBar")
+                    _restyle(bar)
         rows.setObjectName("thingRows")
-        wrap = QWidget()  # its own box: shows_when shows and hides the rows inside, the grid picks the box
-        wrap_box = QVBoxLayout(wrap)
-        wrap_box.setContentsMargins(0, 8, 0, 0)
-        wrap_box.setSpacing(0)
-        wrap_box.addWidget(rows)
-        wrap.setVisible(n == 0)
+        _restyle(rows)
         editors[lead] = wrap
     def lines_in(cell: "_Cell", room: int) -> int:
         """How many lines the name takes in `room` px, wrapping between words (0: a word doesn't fit)."""
@@ -976,9 +1006,6 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
 
     holder.setObjectName("thingHolder")
     holder.fit_across = fit_across
-    box.addWidget(sheet)
-    for wrap in editors.values():
-        box.addWidget(wrap)
     count = QLabel()
     count.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     if head is not None:

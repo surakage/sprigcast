@@ -227,11 +227,16 @@ def connections_facts(server) -> list[tuple[str, str]]:
 
     apps = [name for name, how in connected_apps(server) if how != "Paired device" and name != "TikFinity"]
     pairing = getattr(server, "pairing", None)
-    paired = len(pairing.devices) if pairing is not None else 0
+    # (Dew, 0.7 build 5 PC: "Paired Devices 2" here, "1 Paired" on Phone & Guests, which counts phones only) what
+    # they are, so the two agree: "Companion App · Stream Deck"
+    from sprigcast.app.phone_chat_window import PHONE_NAMES
+
+    kinds = [tr(PHONE_NAMES.get(d.name, d.name)) for d in (pairing.devices if pairing is not None else [])]
+    paired = (f"{len(kinds)}: " + _names(kinds, 2)) if kinds else ""
     remote = QSettings().value(ENABLED, True, type=bool)  # the one switch, not the password in the keyring
     return [(tt("Remote control"), _off(remote)),
             (tt("Connected now"), _names([tr(a) for a in apps], 2) if apps else tt("None yet")),
-            (tt("Paired devices"), str(paired) if paired else tt("None yet")),
+            (tt("Paired devices"), paired or tt("None yet")),
             ("TikFinity", tr("Linked") if tikfinity.linked() else tr("Not Linked"))]
 
 
