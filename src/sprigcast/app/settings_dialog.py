@@ -921,7 +921,15 @@ class SettingsDialog(CardDialog):
             # (0.8 flat, Petal pc-08 set 14) one list of alerts, flat: head and foot bars, no red x
             from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
 
-            self.flat_shell(KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE))
+            tile = KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE)
+            self.flat_shell(None if not self.listed else tile)
+            if not self.listed:  # (user 12-27 "Preview on the Right") its line icon, On, trash and the red ×
+                from types import SimpleNamespace
+
+                from sprigcast.app.plugin_store_page import tile_of
+
+                stem = str(getattr(cls, "__module__", "")).rsplit(".", 1)[-1].removeprefix("sprigcast_plugin_")
+                _steps.frame_head(self, tile_of(SimpleNamespace(id=stem))[0])  # the same icon as its card
         else:
             self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
@@ -956,9 +964,13 @@ class SettingsDialog(CardDialog):
         self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
         self.camera_keys = set(getattr(cls, "camera_keys", None) or ())  # a garden camera leaf, saved by its id
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
+        if "every_bloom" in defaults:  # (Peony 12-27, Shows In) its list of blooms: none saved yet is none picked
+            defaults = {**defaults, **{k: [] for k in self.bloom_keys if k not in defaults}}
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
         hides = set(getattr(cls, "form_hides", None) or ()) - set(getattr(cls, "form_shows", None) or ())
+        if _store_plugin(cls):  # (user 12-27) a plugin never sets a channel point reward's cost, it only picks one
+            hides |= {k for k in defaults if k == "reward_cost" or k.endswith("_reward_cost")}
         card_plugin = "custom_look" in defaults and _store_plugin(cls)
         if card_plugin:  # (user 2026-12-04) cards have no icon now; a font file has its own row on Style
             hides |= {"show_badge", "font_file"}
@@ -1135,7 +1147,12 @@ class SettingsDialog(CardDialog):
                 self._tabify(cls, grab is not None and wants_preview(cls))
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
-        self.ok = self.add_buttons(tr("Save"))
+        # (Petal plugins6) the frame's one way to keep what you set: a slate Done (the red × at the top leaves it)
+        self.ok = self.add_buttons(tr("Done"), cancel=None, close=True) if self.stepped else self.add_buttons(tr("Save"))
+        if self.stepped:  # (user 12-27) Back Up, Restore and Clear Data, for a plugin that keeps data
+            from sprigcast.app import plugin_data
+
+            plugin_data.data_foot(self, cls)
         if uses_ignore_list(cls):  # (mockup "Ignore List") one shared list replaces each plugin's Hide box
             self.button_row.insertWidget(0, self._ignore_link())
         from sprigcast.app.source_preview import wants_preview
@@ -1146,6 +1163,7 @@ class SettingsDialog(CardDialog):
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self)
+                plugin_steps.place_test(self)  # (Petal plugins6) a sky Test under it, its play menu
         if self.listed:
             alert_list.finish(self)
         if self.stepped and getattr(self, "preview", None) is None:
@@ -2447,6 +2465,12 @@ class SettingsDialog(CardDialog):
             box.setCurrentIndex(max(0, index))
             self.fields[key] = box
             return box
+        if key in self.bloom_keys and isinstance(default, list):  # (user 12-27 "Pick Button") Shows In: many blooms
+            from sprigcast.app.shows_in import ShowsIn
+
+            box = ShowsIn(self.collection, value, lambda: self.fields.get("every_bloom"))
+            self.fields[key] = box
+            return box
         if key in self.bloom_keys and isinstance(default, str):  # (user 2026-12-05) a bloom picker, not a text box
             box = combo()
             box.setEditable(True)
@@ -2792,6 +2816,8 @@ class SettingsDialog(CardDialog):
                 out[key] = widget.value()
             elif isinstance(widget, QPlainTextEdit):
                 out[key] = widget.toPlainText()
+            elif hasattr(widget, "pick_value"):  # Shows In: the ticked blooms' keys
+                out[key] = widget.pick_value()
             else:
                 out[key] = widget.text()
         for key, value in getattr(self, "_lazy_values", {}).items():  # a card not made yet: as it was
