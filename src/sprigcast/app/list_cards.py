@@ -399,15 +399,11 @@ def _field(text: str, most: int, name: str) -> QLineEdit:
 
 
 def _line(name: str, control: QWidget) -> QWidget:
-    """A row of the opened list: its name at the left, its control at the right edge."""
-    row = QWidget()
+    """A row of the opened list: the pop-up's own row (its bold name at the left, its control at the right edge)."""
+    from sprigcast.app.settings_parts import SetRow
+
+    row = SetRow(name, control)
     row.setMinimumHeight(48)
-    line = QHBoxLayout(row)
-    line.setContentsMargins(0, 0, 0, 0)
-    label = QLabel(tt(name))
-    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px; background: transparent;")
-    line.addWidget(label, 1)
-    line.addWidget(control, 0, Qt.AlignmentFlag.AlignRight)
     return row
 
 
@@ -448,6 +444,8 @@ class ListCards(QWidget):
             self.grid.setColumnStretch(col, 1)
         self.cards: list[QWidget] = []
         box.addWidget(self.cards_page)
+        self.under = _rule()  # the line over the row that follows the cards
+        box.addWidget(self.under)
 
         # An opened list
         from sprigcast.app.event_list import BACK_ICON
@@ -689,8 +687,7 @@ class ListCards(QWidget):
             self._title()
 
     def _title(self) -> None:
-        name = self.opened.name if self.opened is not None else ""
-        self.back_link.setText(f"{self.title} · {name}" if name else self.title)
+        self.back_link.setText(tr(str(self.spec.get("all") or "All Lists")))
 
     def _file(self, item: str) -> str:
         picture = self.spec.get("picture")
@@ -850,9 +847,36 @@ class ListCards(QWidget):
 
     # The pages ---------------------------------------------------------------------------------------------------
 
+    def _others(self, editing: bool) -> None:
+        """While a list is open, the rows and panels about every list (`hides`: their settings' keys) step aside,
+        so the opened list fits without scrolling. They come back as the pop-up's own rules show them."""
+        dialog = self.window()
+        rows = getattr(dialog, "rows", None) or {}
+
+        def panel_of(widget):
+            up = widget
+            while up is not None and not up.property("panelCard"):
+                up = up.parentWidget()
+            return up
+
+        mine = panel_of(self)
+        for key in self.spec.get("hides") or ():
+            row = rows.get(key)
+            if row is None:
+                continue
+            panel = panel_of(row)
+            if panel is not None and panel is not mine:
+                panel.setVisible(not editing)
+            elif editing:
+                row.setVisible(False)
+        if not editing and callable(getattr(dialog, "_show_rows", None)) and rows:
+            dialog._show_rows()
+
     def _turn(self, editing: bool) -> None:
         self.cards_page.setVisible(not editing)
+        self.under.setVisible(not editing)
         self.edit_page.setVisible(editing)
+        self._others(editing)
         self._title()
         self.foot()
         self._refit()

@@ -89,19 +89,19 @@ TIER_COLORS = ("#ff6b6b", "#f2b84b", "#f5e06b", "#8fd16a", "#6bc5f2", "#b18cf2")
 MOST_ITEMS = 12
 SLIDE_S, FLY_S = 0.45, 0.75  # a vote bar growing, and an item flying to its tier
 BAR_RATE, SLIDE_RATE = 5, 20  # pictures a second while only the time bar moves, and while vote bars grow
-LISTS = ("Snacks | chips, popcorn, cookies, pretzels, fruit, ice cream, candy, cheese\n"
-         "Pets | dog, cat, rabbit, hamster, fish, parrot, turtle, snake\n"
-         "Seasons and weather | spring, summer, autumn, winter, rain, snow, thunder, fog\n"
-         "Breakfast | pancakes, waffles, cereal, toast, eggs, bagel, oatmeal, smoothie\n"
-         "Fruit | apple, banana, orange, strawberry, grapes, watermelon, pineapple, mango\n"
-         "Fast food | burger, pizza, hot dog, fries, taco, sushi, fried chicken, burrito\n"
+LISTS = ("Snacks | Chips, Popcorn, Cookies, Pretzels, Fruit, Ice Cream, Candy, Cheese\n"
+         "Pets | Dog, Cat, Rabbit, Hamster, Fish, Parrot, Turtle, Snake\n"
+         "Seasons and Weather | Spring, Summer, Autumn, Winter, Rain, Snow, Thunder, Fog\n"
+         "Breakfast | Pancakes, Waffles, Cereal, Toast, Eggs, Bagel, Oatmeal, Smoothie\n"
+         "Fruit | Apple, Banana, Orange, Strawberry, Grapes, Watermelon, Pineapple, Mango\n"
+         "Fast Food | Burger, Pizza, Hot Dog, Fries, Taco, Sushi, Fried Chicken, Burrito\n"
          "Movies | Titanic, Jaws, Shrek, The Matrix, Toy Story, Jurassic Park, Frozen, Star Wars\n"
-         "TV shows | The Office, Friends, Breaking Bad, Stranger Things, The Simpsons, Game of Thrones, "
+         "TV Shows | The Office, Friends, Breaking Bad, Stranger Things, The Simpsons, Game of Thrones, "
          "SpongeBob SquarePants, Seinfeld\n"
          "Anime | Naruto, One Piece, Dragon Ball Z, Attack on Titan, Pokémon, Sailor Moon, Death Note, "
          "My Hero Academia\n"
-         "Video game characters | Mario, Sonic, Pikachu, Link, Kirby, Donkey Kong, Pac-Man, Lara Croft\n"
-         "Game genres | platformer, puzzle, racing, shooter, farming, horror, rhythm, strategy")
+         "Video Game Characters | Mario, Sonic, Pikachu, Link, Kirby, Donkey Kong, Pac-Man, Lara Croft\n"
+         "Game Genres | Platformer, Puzzle, Racing, Shooter, Farming, Horror, Rhythm, Strategy")
 PICTURE_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 ART = Path(__file__).resolve().parent / "assets" / "tier_vote"
 STREAMER = {"broadcaster", "owner"}
@@ -860,7 +860,7 @@ def look_now(api) -> None:
     if not _STATE.get("listed"):  # the ideas that wait count toward SprigCast's "waiting for you"
         needs_you.add_list(KIND, "Tier Vote ideas", lambda: len(IDEAS.waiting), None, "an idea")
         _STATE["listed"] = True
-    _STATE["folder"] = _folder(api)
+    _STATE["folder"], _STATE["api"] = _folder(api), api
     tick(settings, time.monotonic())
 
 
@@ -1106,6 +1106,16 @@ def picture_layout(pen, items: list[str], art: dict[str, str], room: float,
 
 
 ROWS = (146.0, 72.0, 78.0)  # the first tier's top, a tier's height, from one tier to the next
+OWN_ROWS = (146.0, 86.0, 92.0)  # I Drag: no "Type S, A..." line under the tiers, so they take its room (Petal)
+ROW_W = (696.0, 1096.0)  # a tier's width beside the right panel, and with nothing beside it
+
+
+def rows_of(v: dict[str, Any]) -> tuple[tuple[float, float, float], float]:
+    """((top, height, step), width) of the tiers in this view. The streamer's own list has taller tiers, and the
+    whole card's width once nothing is left to rank (the finished list and its saved picture look complete)."""
+    if not v.get("mine"):
+        return ROWS, ROW_W[0]
+    return OWN_ROWS, ROW_W[0] if v.get("tray") else ROW_W[1]
 
 
 _BASE: list = [None]  # (key, picture) of the card's still part, kept so a moving bar doesn't draw the list again
@@ -1123,7 +1133,7 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
                    f"Type {how} in chat" if v.get("item") else "")
     if v.get("topic"):
         pen.text(QRectF(48, 94, 780, 44), v["topic"], 30, pen.text_color, weight=QFont.Weight.DemiBold)
-    top, row_h, step = ROWS
+    (top, row_h, step), wide = rows_of(v)
     landed = v.get("landed")
     art, picks = v.get("art") or {}, v.get("picks") or {}
     flying = None
@@ -1139,10 +1149,10 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
         wash = QColor(color)
         wash.setAlpha(int(30 + 110 * glow))
         p.setBrush(wash)
-        p.drawRoundedRect(QRectF(140, y, 696, row_h), 18, 18)
+        p.drawRoundedRect(QRectF(140, y, wide, row_h), 18, 18)
         items = v["placed"].get(tier, [])
-        spots = picture_layout(pen, items, art, 676, row_h) if any(i in art for i in items) \
-            else layout(pen, items, 676, row_h)
+        spots = picture_layout(pen, items, art, wide - 20, row_h) if any(i in art for i in items) \
+            else layout(pen, items, wide - 20, row_h)
         for n, (words, size, x, dy, w, h) in enumerate(spots):
             spot = QRectF(150 + x, y + dy, w, h)
             if landed is not None and landed[1] == tier and n == len(items) - 1 and landed[2] < FLY_S:
@@ -1152,7 +1162,7 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
             if words in picks:
                 _mark(p, pen, spot, picks[words], tier)
     if v.get("credit"):
-        pen.text(QRectF(140, top + step * len(TIERS) - 4, 696, 22), "Pictures: Wikipedia", 14, pen.dim,
+        pen.text(QRectF(140, top + step * len(TIERS) - 6, wide, 20), "Pictures: Wikipedia", 14, pen.dim,
                  Qt.AlignmentFlag.AlignRight, fit=False)
     return pen, flying
 
@@ -1165,7 +1175,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     right = (f"{v['number']} of {v['of']} · " + ("Paused" if v.get("held") else v["left"]) if v.get("item") else
              f"{v['of'] - len(v['tray'])} of {v['of']} ranked" if "tray" in v else
              f"Next list in {v['next']}" if v.get("next") else "")
-    top, _row_h, step = ROWS
+    (top, _row_h, step), wide = rows_of(v)
     art = v.get("art") or {}
     if "landed" in v:  # an item in flight and its row's glow: the list changes every picture
         pen, flying = _list(p, v, settings, detail)
@@ -1173,7 +1183,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         # The list is drawn once and kept (Maple, Intel Mac, 0.7 test build 4: the whole card was drawn again for
         # every step of the time bar and every vote, 5 ms a frame). Only the vote panel is drawn over it.
         key = (detail, repr(sorted(settings.items())), v.get("topic"), repr(v["placed"]), repr(sorted(art.items())),
-               repr(sorted((v.get("picks") or {}).items())), bool(v.get("item")), bool(v.get("credit")))
+               repr(sorted((v.get("picks") or {}).items())), bool(v.get("item")), bool(v.get("credit")),
+               rows_of(v))
         kept = _BASE[0]
         if kept is None or kept[0] != key:
             base, q = painted.canvas(W, H, detail)
@@ -1188,11 +1199,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         pen.text(QRectF(W * 0.5, 36, W * 0.5 - 48, 60), right, 28, align=Qt.AlignmentFlag.AlignRight)
     if v.get("item"):
         _votes(p, pen, v, detail)
-    elif "tray" in v:
+    elif v.get("tray"):
         _tray(p, pen, v, detail)
-    elif v.get("state") in ("done", "waiting") and v.get("mine"):
-        sg.panel(p, pen, QRectF(864, 250, 372, 220),
-                 [("The list is done!", 32, pen.gold), (str(v.get("topic") or ""), 24, pen.text_color)])
+    elif v.get("mine") and v.get("state") in ("ranking", "done", "waiting"):
+        pass  # every item is ranked: the tiers have the whole card
     elif v.get("state") in ("done", "waiting"):
         lines = [("Chat's list is done!", 32, pen.gold)]
         if v.get("best"):
@@ -1234,7 +1244,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
         _chip(p, pen, at, words, 40 + (size - 40) * k, color, solid=1 - k * 0.7, file=file, detail=detail, moving=True)
     if "party" in v:
-        sg.confetti(p, QRectF(140, top, 696, step * len(TIERS)), v["party"])
+        sg.confetti(p, QRectF(140, top, wide, step * len(TIERS)), v["party"])
     p.end()
     return image
 
@@ -1258,10 +1268,8 @@ def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(pen.gold, 2))
     p.drawPath(path)
-    pen.text(QRectF(box.x() + 20, box.y() + 12, box.width() - 40, 36), "Not Ranked Yet" if items else "All Ranked",
-             24, pen.gold, Qt.AlignmentFlag.AlignCenter)
-    if not items:
-        return
+    pen.text(QRectF(box.x() + 20, box.y() + 12, box.width() - 40, 36), "Not Ranked Yet", 24, pen.gold,
+             Qt.AlignmentFlag.AlignCenter)
     top = box.y() + 58
     for n, words in enumerate(items):
         spot = QRectF(box.x() + 16 + (n % across) * (w + gap), top + (n // across) * (h + gap), w, h)
@@ -1417,7 +1425,8 @@ class TierVoteSource(Source):
     # the cards still shows the table.
     tables = {"lists": (("Topic", "text", "Snacks"), ("Items, with commas", "text", "chips, popcorn, cookies"))}
     list_cards = {"lists": {"title": "Lists", "icon": "pack:layers", "new": "New List", "most": MOST_ITEMS,
-                            "count": ("{n} items", "1 item"), "picture": picture_of, "keep": keep_picture}}
+                            "count": ("{n} items", "1 item"), "picture": picture_of, "keep": keep_picture,
+                            "hides": ("order", "pictures", "folder", "find_online")}}
     shows_when = {**{key: ("mode", ("chat",)) for key in (  # what only chat's votes use hides in I Drag
         "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how", "vote_s", "score", "my_pick",
         "give_leaves", "ideas")},
@@ -1567,14 +1576,42 @@ def open_board(api) -> None:
 def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt at import)
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-    from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-    from sprigcast.app import build_stage, card, pop_look, theme
+    from sprigcast.app import card, plugin_steps, pop_look, theme
     from sprigcast.app.segmented import Segmented
     from sprigcast.core.lang import tr
 
     def rect(box) -> QRectF:
         return QRectF(*box)
+
+    class _Bar(QWidget):
+        """A tier's share of the vote: rounded at both ends, and with any votes at all at least a dot."""
+
+        def __init__(self, color: str) -> None:
+            super().__init__()
+            self.color, self.share = color, 0
+            self.setFixedHeight(10)
+
+        def value(self) -> int:
+            return self.share
+
+        def setValue(self, share: int) -> None:  # noqa: N802
+            if share != self.share:
+                self.share = share
+                self.update()
+
+        def paintEvent(self, event) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            h = float(self.height())
+            p.setBrush(QColor(theme.BG))
+            p.drawRoundedRect(QRectF(0, 0, self.width(), h), h / 2, h / 2)
+            if self.share > 0:
+                p.setBrush(QColor(self.color))
+                p.drawRoundedRect(QRectF(0, 0, max(h, self.width() * self.share / 100), h), h / 2, h / 2)
+            p.end()
 
     class _Rows(QWidget):
         """The rows S to F and the tray, painted, with the dragging done here."""
@@ -1693,7 +1730,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 row = rect(spots["rows"][tier])
                 path = QPainterPath()
                 path.addRoundedRect(row, 10, 10)
-                p.fillPath(path, QColor(theme.BG))
+                p.fillPath(path, QColor(theme.PANE_FILL))
                 p.save()
                 p.setClipPath(path)
                 p.fillRect(QRectF(row.x(), row.y(), BOARD_LETTER, row.height()), QColor(TIER_COLORS[i]))
@@ -1713,7 +1750,11 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 tray = rect(box)
                 path = QPainterPath()
                 path.addRoundedRect(tray, 10, 10)
-                p.fillPath(path, QColor(theme.BG))
+                p.fillPath(path, QColor(theme.PANE_FILL))
+                p.save()
+                p.setClipPath(path)
+                p.fillRect(QRectF(tray.x(), tray.y(), tray.width(), 36), QColor(theme.PANE_TITLE))  # its title bar
+                p.restore()
                 p.setPen(QPen(QColor(theme.ACCENT if to is not None and to[0] == "" else theme.PANE_LINE),
                               2 if to is not None and to[0] == "" else 1))
                 p.drawPath(path)
@@ -1758,12 +1799,13 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             self.api = api
             self.art: dict[str, str] = {}
             self._seen = None
-            self.flat_shell(build_stage.kind_tile(KIND) or ("layers", "amber"))
+            self.flat_shell(None)
+            plugin_steps.frame_head(self, "pack:layers")  # the settings pop-up's head: line icon, 48 high, its band
             self.body.setContentsMargins(0, 0, 0, 0)
             self.body.setSpacing(0)
             head = self._head.layout()
-            self.lists = QComboBox()
-            self.lists.setMinimumWidth(160)
+            self.lists = card.combo(14)  # the app's own drop-down: thin arrow, its whole border
+            self.lists.setFixedWidth(200)
             self.lists.setAccessibleName("List")
             self.lists.activated.connect(lambda _i: self._start(self.lists.currentText()))
             head.setStretchFactor(self.heading, 0)  # the list pick sits beside the title
@@ -1773,7 +1815,11 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             self.mode.picked.connect(self._mode)
             head.addWidget(self.mode)
 
-            middle = QHBoxLayout()
+            well = QWidget()  # the darkest: the rows, the tray and Voting Now are cards on it
+            well.setObjectName("boardWell")
+            well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            well.setStyleSheet(f"#boardWell {{ background: {theme.BG}; border: none; }}")
+            middle = QHBoxLayout(well)
             middle.setContentsMargins(14, 14, 14, 14)
             middle.setSpacing(12)
             self.rows = _Rows(self)
@@ -1788,17 +1834,30 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             self.voting.setObjectName("votingNow")
             self.voting.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             self.voting.setFixedWidth(320)
-            self.voting.setStyleSheet(f"#votingNow {{ background: {theme.BG}; border: 1px solid {theme.PANE_LINE};"
-                                      " border-radius: 10px; }")
-            side = QVBoxLayout(self.voting)
-            side.setContentsMargins(14, 8, 14, 14)
-            side.setSpacing(8)
-            top = QHBoxLayout()
-            top.addWidget(pop_look.text("Voting Now", pop_look.NAME, wrap=False))
+            self.voting.setStyleSheet(f"#votingNow {{ background: {theme.PANE_FILL}; border: 1px solid"
+                                      f" {theme.PANE_LINE}; border-radius: 10px; }}")
+            card_box = QVBoxLayout(self.voting)
+            card_box.setContentsMargins(1, 1, 1, 0)
+            card_box.setSpacing(0)
+            bar_top = QWidget()  # its title bar, as Not Ranked Yet's: 36 high on the band colour, a line under it
+            bar_top.setObjectName("votingBar")
+            bar_top.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            bar_top.setFixedHeight(36)
+            bar_top.setStyleSheet(f"#votingBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid"
+                                  f" {theme.PANE_LINE}; border-top-left-radius: 9px; border-top-right-radius: 9px; }}")
+            top = QHBoxLayout(bar_top)
+            top.setContentsMargins(13, 0, 13, 0)
+            name = pop_look.text("Voting Now", f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800;"
+                                               " background: transparent;", wrap=False)
+            top.addWidget(name)
             top.addStretch(1)
             self.left = pop_look.text("", pop_look.NOTE, wrap=False)
             top.addWidget(self.left)
-            side.addLayout(top)
+            card_box.addWidget(bar_top)
+            side = QVBoxLayout()
+            side.setContentsMargins(13, 10, 13, 14)
+            side.setSpacing(8)
+            card_box.addLayout(side)
             what = QHBoxLayout()
             what.setSpacing(12)
             self.thumb = QLabel()  # the item's picture, when it has one
@@ -1816,19 +1875,14 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             names.addStretch(1)
             what.addLayout(names, 1)
             side.addLayout(what)
-            self.bars: dict[str, tuple[QProgressBar, QLabel]] = {}
+            self.bars: dict[str, tuple[_Bar, QLabel]] = {}
             for i, tier in enumerate(TIERS):
                 line = QHBoxLayout()
                 line.setSpacing(8)
                 letter = QLabel(tier)
                 letter.setFixedWidth(14)
                 letter.setStyleSheet(f"color: {TIER_COLORS[i]}; font-weight: 800; background: transparent;")
-                bar = QProgressBar()
-                bar.setRange(0, 100)
-                bar.setTextVisible(False)
-                bar.setFixedHeight(10)
-                bar.setStyleSheet(f"QProgressBar {{ background: {theme.PANEL}; border: none; border-radius: 5px; }}"
-                                  f" QProgressBar::chunk {{ background: {TIER_COLORS[i]}; border-radius: 5px; }}")
+                bar = _Bar(TIER_COLORS[i])
                 share = QLabel("0%")
                 share.setFixedWidth(38)
                 share.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -1842,7 +1896,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             acts.setSpacing(8)
             small = theme.button_style(16, "7px 14px") + \
                 "QPushButton { border-radius: 16px; padding: 7px 14px; font-size: 14px; font-weight: 800; }"  # three in a narrow card
-            self.b_place = self._button(acts, "Place Now", small + theme.INFO_COLORS, lambda: self._do(next_item))
+            self.b_place = self._button(acts, "Place Now", small + theme.APPLY_COLORS, lambda: self._do(next_item))
             self.b_hold = self._button(acts, "Pause", small,
                                        lambda: self._do(resume if GAME.held_left is not None else pause))
             self.b_skip = self._button(acts, "Skip", small, lambda: self._do(skip_item))
@@ -1853,19 +1907,25 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             wrap.addWidget(self.voting)
             wrap.addStretch(1)
             middle.addLayout(wrap)
-            self.body.addLayout(middle)
+            self.body.addWidget(well)
 
             done = self.add_buttons("Done", None, close=True)
             row = self.button_row
-            self.b_vote = pop_look.button("Start Voting", pop_look.GO_PILL)
+            self.foot_plain = theme.button_style(15, "4px 16px") + \
+                "QPushButton { font-size: 14px; font-weight: 800; min-height: 20px; }"  # the pop-up's foot: 30 high
+            self.b_vote = pop_look.button("Start Voting", self.foot_plain + theme.SAVE_COLORS)
             self.b_vote.clicked.connect(self._vote)
-            self.b_over = pop_look.button("Start Over", pop_look.PLAIN_PILL)
+            self.b_over = pop_look.button("Start Over", self.foot_plain)
             self.b_over.clicked.connect(lambda: self._start(GAME.topic))
-            self.b_save = pop_look.button("Save Picture", pop_look.PLAIN_PILL)
+            self.b_save = pop_look.button("Save Picture", self.foot_plain)
             self.b_save.clicked.connect(self._save)
             for n, button in enumerate((self.b_vote, self.b_over, self.b_save)):
                 button.setAutoDefault(False)
+                button.setFixedHeight(30)
                 row.insertWidget(n, button)
+            done.setStyleSheet(done.styleSheet() + "QPushButton { padding: 4px 26px; font-size: 14px; min-height: 20px;"
+                               " border-radius: 16px; }")
+            done.setFixedHeight(34)
             self.foot_edge(14)
             done.setAutoDefault(False)
             self._timer = QTimer(self)
@@ -1957,9 +2017,17 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 ratio = self.devicePixelRatioF()
                 w, h = self.thumb.width(), self.thumb.height()
                 try:
-                    shot = QPixmap.fromImage(_picture(file, int(w * ratio), int(h * ratio)))
+                    shot = QPixmap(int(w * ratio), int(h * ratio))
+                    shot.fill(Qt.GlobalColor.transparent)
+                    q = QPainter(shot)
+                    q.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    clip = QPainterPath()
+                    clip.addRoundedRect(QRectF(0, 0, w * ratio, h * ratio), 8 * ratio, 8 * ratio)
+                    q.setClipPath(clip)  # rounded like the tiles
+                    q.drawImage(0, 0, _picture(file, int(w * ratio), int(h * ratio)))
+                    q.end()
                     shot.setDevicePixelRatio(ratio)
-                    self.thumb.setPixmap(theme.round_pixmap(shot, 9) if hasattr(theme, "round_pixmap") else shot)
+                    self.thumb.setPixmap(shot)
                 except Exception:  # noqa: BLE001 (a file that went away)
                     self.thumb.hide()
             self.count.setText(f"{GAME.at + 1} of {len(GAME.items)} · {total} " + ("vote" if total == 1 else "votes")
@@ -1976,7 +2044,8 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             self.b_vote.setVisible(not mine)
             self.b_vote.setEnabled(added)
             self.b_vote.setText("Stop Voting" if voting else "Start Voting")
-            self.b_vote.setStyleSheet(pop_look.REMOVE_PILL if voting else pop_look.GO_PILL)
+            self.b_vote.setStyleSheet(theme.REMOVE_PILL + "QPushButton { font-size: 14px; }" if voting
+                                      else self.foot_plain + theme.SAVE_COLORS)
             self.b_over.setEnabled(added and GAME.state != "stopped")
             self.b_save.setEnabled(added and any(GAME.placed.values()))
             self.rows.fit()
