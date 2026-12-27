@@ -231,31 +231,120 @@ def test_each_list_is_a_line_that_opens(pu, qapp_lists):
     editor.close()
 
 
-def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
-    """Dew, V1 build 11: Barrel Roll listed 150 points while its Twitch reward cost 1000. The list takes Twitch's cost
-    (saved), and only a cost changed in SprigCast afterwards goes to Twitch."""
+def test_a_rewards_price_and_the_points_price_stay_apart(pu):
+    """(user 2026-12-27) a reward is only picked: its price on Twitch never lands on the line, and the line's points
+    price (chat and the extension) never goes to Twitch."""
     from sprigcast.core.scene import SourceConfig
 
-    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150 | r1",
-                "exercises": "Pushups | 10 | 1000 | 10 Pushups"}
-    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
-    commits = []
-    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=commits.append),
+    line = "Barrel Roll | roll | Game | 10 | 150 | r1"
+    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments",
+                          settings={**pu.PunishmentsSource.defaults, "effects": line, "exercises": ""})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=lambda *_: None),
                           run=lambda *a: {"onAir": {}})
     roll = community.OwnReward("Barrel Roll", 150)
-    roll.id, roll.live_cost, roll._cost_given = "r1", 1000, 150  # as found on Twitch
+    roll.id, roll.live_cost, roll._cost_given = "r1", 1000, 150
     pu.REWARDS["Barrel Roll"] = roll
-    pushups = pu.REWARDS["10 Pushups"]
-    pushups.live_cost, pushups._cost_given = 1000, 1000
     pu.look_now(api)
-    assert source.settings["effects"] == "Barrel Roll | roll | Game | 10 | 1000 | r1"
-    assert source.settings["exercises"] == "Pushups | 10 | 1000 | 10 Pushups" and commits == ["sources"]
-    assert not [c for c in pu.calls if c[0] == "change_reward"]  # 150 never went to Twitch
-    source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800 | r1"}
+    assert source.settings["effects"] == line
+    source.settings = {**source.settings, "effects": line.replace("150", "800")}
     pu.look_now(api)
-    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made: a
-    # Leaves price changed here never goes to Twitch
     assert not [c for c in pu.calls if c[0] == "change_reward"]
+
+
+class Garden(Api):
+    """One leaf, Camera, with a Blur filter."""
+
+    def __init__(self, on=False):
+        super().__init__()
+        self.blur = {"id": "f1", "name": "My Blur", "kind": "blur", "on": on, "settings": {"amount": 7}}
+
+    def run(self, name, data):
+        if name.startswith("filter"):
+            if data.get("source") != "cam":
+                raise ApiError("not_found", "No such thing.")
+            if name == "filter.set":
+                assert set(data) == {"source", "filter", "on"}  # never its settings
+                self.blur["on"] = data["on"]
+            return {"filters": [self.blur]}
+        return super().run(name, data)
+
+
+FILTER = "Foggy | filter | cam | 10 | 300 | none | both | chat | f1 | blur"
+
+
+def test_a_filter_on_a_leaf_goes_on_then_off(pu):
+    """(user 2026-12-27) "you select the leaf, then it list the filters on it ... triggers the filter for a period of
+    time then deactivates it"."""
+    pu._SETTINGS["effects"] = FILTER
+    effect = pu.parse_effects(FILTER)[0]
+    api = Garden()
+    pu.TRACK.effects.append((effect, "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert api.blur["on"] and api.blur["settings"] == {"amount": 7}
+    assert pu.community.load_json(pu.TRACK.path)["lit"]["filter"] == "f1"
+    pu.tick(api, pu._SETTINGS, 109.0)
+    assert api.blur["on"]
+    pu.tick(api, pu._SETTINGS, 110.0)
+    assert not api.blur["on"] and pu.TRACK.lit is None
+    assert pu.parse_effects("Foggy | filter | cam | 10 | 300") == []  # no filter picked yet
+
+
+def test_a_filter_left_on_by_a_closed_app_goes_off(pu):
+    api = Garden()
+    pu.TRACK.effects.append((pu.parse_effects(FILTER)[0], "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    pu.TRACK = pu.Tracker(pu.TRACK.path)  # started again
+    pu.tick(api, pu._SETTINGS, 1.0)
+    assert not api.blur["on"]
+
+
+def test_a_filter_already_on_or_gone_gives_the_points_back(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    back = []
+    monkeypatch.setattr(viewer_requests, "give_back", lambda *a: back.append(a))
+    effect = pu.parse_effects(FILTER)[0]
+    api = Garden(on=True)
+    pu.TRACK.effects.append((effect, "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert back == [("twitch:1", 300, "Fern")] and pu.TRACK.lit is None and api.blur["on"]  # the streamer's: left on
+    assert pu._run_effect(api, pu.replace(effect, filter="gone"), 0.0) == "its filter isn't on that leaf anymore"
+    assert pu._run_effect(api, pu.replace(effect, target="nope"), 0.0) == "its leaf is gone"
+
+
+def test_viewers_buy_with_points_in_chat(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    paid, purse = [], {"twitch:7": 500}
+
+    def charge(key, cost, place="twitch"):
+        if purse.get(key, 0) < cost:
+            return "That takes more."
+        purse[key] -= cost
+        paid.append((key, cost))
+        return ""
+
+    monkeypatch.setattr(viewer_requests, "charge", charge)
+    pu._SETTINGS.update(effects=FILTER, exercises="Pushups | 10 | 100 | none | off | chat\nSquats | 20 | 100")
+    fern = ChatMessage("twitch", "Fern", "", user_id="7")
+    assert pu.command("!punish Foggy", False, pu._SETTINGS, None, fern) == "bought"
+    assert pu.TRACK.effects[0][0].name == "Foggy" and paid == [("twitch:7", 300)]
+    assert pu.command("!punish 10 pushups", False, pu._SETTINGS, None, fern) == "bought"
+    assert pu.TRACK.now["name"] == "Pushups"
+    assert pu.command("!punish squats", False, pu._SETTINGS, None, fern) == ""  # not switched on for chat
+    purse.clear()
+    assert pu.command("!punish pushups", False, pu._SETTINGS, None, fern) == "no points"
+    assert pu.command("!punish clear", False, pu._SETTINGS, None, fern) == ""  # a mod's word
+    assert pu.command("!punish clear", True, pu._SETTINGS, None, fern) == "clear"
+
+
+def test_a_filter_for_bits_goes_by_its_own_name(pu):
+    """Twitch doesn't let Bits go to things a streamer names."""
+    pu._SETTINGS.update(effects=FILTER, exercises="", ext_effect_bits=100)
+    from sprigcast.core.filters import filter_kind
+
+    assert pu.extension_boosts() == [["f-blur", f"{filter_kind('blur').label} · 10s", 100]]
+    assert pu.extension_boost("twitch:1", "Fern", "f-blur")[0] and pu.TRACK.effects[0][0].filter == "f1"
 
 
 def test_rewards_show_only_while_a_bloom_on_air_holds_it(pu):

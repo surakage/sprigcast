@@ -4,15 +4,20 @@ Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Tw
 point reward for each line of Screen effects and Exercises in Tools → Rewards (SprigCast's own, so it may refund them)
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
-    Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward
+    Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward | extension | chat | filter | kind
+        effect "filter" (user 2026-12-27): a filter already on that leaf (its id, and its kind) is switched on for the
+        seconds, then off again; its own settings are never touched. The older effects:
         effect: blackout, pixelate (Hide it), roll (Barrel roll), freeze (Freeze), flip (Hang). Add that plugin too.
         e.g.  Blackout | blackout | Game | 10 | 500 | <reward id>
-    Exercises, one a line:        Name | reps | cost | reward     e.g.  Pushups | 10 | 1000 | <reward id>
+    Exercises, one a line:        Name | reps | cost | reward | extension | chat     e.g.  Pushups | 10 | 1000 | <reward id>
     reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
     made for that line before rewards were picked, written in once it's found.
 
 A screen effect runs at once on that leaf or sprig for its seconds, one at a time (Gap between effects, 1 s); more
 than Effects that can wait (5) are refunded, and so is one that can't run (its plugin isn't added, no such leaf).
+
+The cost is in the Chat Bot's points, for the extension and, on a line with "chat", for a viewer's !punish <name>.
+A reward's own price is set where the reward is made and never touched here.
 
 An exercise joins the owed list. When none is in progress the first one starts: a card counts down Grace (30 s) so
 you can get somewhere safe in your game, then SprigCast switches to your Bloom for exercises (empty: stay put) and
@@ -49,7 +54,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -79,7 +84,7 @@ CHAT_READERS.add(KIND)  # the moderators' !done comes from chat
 H = cards.H
 W = 900
 EFFECTS = {"blackout": "hide.blackout", "pixelate": "hide.pixelate", "roll": "roll.spin", "freeze": "freeze.start",
-           "flip": "hang.start"}
+           "flip": "hang.start", "filter": ""}
 SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500 |  | points\nFreeze Frame | freeze | Game | 10 | 500 |  | bits"
 SAMPLE_EXERCISES = ("Pushups | 10 | 1000 |  | points\nSquats | 20 | 1000 |  | points\n"
                     "Jumping Jacks | 20 | 800 |  | both\nBurpees | 5 | 1500 |  | bits")
@@ -119,6 +124,9 @@ class Effect:
     cost: int
     reward: str = ""  # the Twitch reward picked for this line (its id), NONE for none, "" never picked (older lines)
     ext: str = "off"  # how the Twitch extension's viewers trigger it: one of EXT
+    chat: bool = False  # viewers may type !punish <name> for its cost in points
+    filter: str = ""  # effect "filter": the filter on the target it switches on, then off (its id)
+    kind: str = ""  # and that filter's kind, for SprigCast's own name for it
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,7 @@ class Exercise:
     cost: int
     reward: str = ""  # as Effect.reward
     ext: str = "off"  # as Effect.ext
+    chat: bool = False  # as Effect.chat
 
     @property
     def title(self) -> str:
@@ -145,16 +154,24 @@ def _ext(parts: list[str], at: int) -> str:
     return parts[at].lower() if len(parts) > at and parts[at].lower() in EXT else "off"
 
 
+def _chat(parts: list[str], at: int) -> bool:
+    return len(parts) > at and parts[at].lower() == "chat"
+
+
 def parse_effects(text: str) -> list[Effect]:
     out = []
     for line in str(text or "").splitlines():
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 3 or not parts[0] or parts[1].lower() not in EFFECTS or not parts[2]:
             continue
+        picked = parts[8] if len(parts) > 8 else ""
+        if parts[1].lower() == "filter" and not picked:
+            continue  # no filter picked yet
         seconds = _int(parts[3] if len(parts) > 3 else "", 10, 1, 600)
         out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
                           _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
-                          parts[5] if len(parts) > 5 else "", _ext(parts, 6)))
+                          parts[5] if len(parts) > 5 else "", _ext(parts, 6), _chat(parts, 7), picked,
+                          parts[9] if len(parts) > 9 else ""))
     return out
 
 
@@ -166,7 +183,7 @@ def parse_exercises(text: str) -> list[Exercise]:
             continue
         out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
                             _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000),
-                            parts[3] if len(parts) > 3 else "", _ext(parts, 4)))
+                            parts[3] if len(parts) > 3 else "", _ext(parts, 4), _chat(parts, 5)))
     return out
 
 
@@ -182,12 +199,17 @@ class Tracker:
         self.effects: deque[tuple[Effect, str, str]] = deque()  # (effect, viewer, redemption id)
         self.effect_until = 0.0  # time.monotonic(): the next effect may start then
         self.now: dict | None = None  # the exercise in progress: {..., "phase": "grace" | "doing", "at", "back"}
+        # the filter a punishment switched on, still to switch off: {"key", "target", "filter", "until"}. Saved, so one
+        # left on by a closed app goes off again at the next start (until 0: at once)
+        lit = data.get("lit")
+        self.lit: dict | None = {**lit, "until": 0.0} if isinstance(lit, dict) else None
         self.used = 0  # exercises bought this stream
         self.live = False
         self.card: tuple[str, str] = ("", "")  # what the leaf shows, read by the render thread
 
     def save(self) -> None:
-        community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals})
+        community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals,
+                                        "lit": self.lit})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -370,8 +392,49 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
     return current
 
 
-def _run_effect(api, effect: Effect) -> str:
+def _filter_on(row: dict) -> bool:
+    """On and doing something: a Freeze whose time ran out counts as off."""
+    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") == "freeze" else 0
+    return bool(row.get("on")) and (not until or time.time() < until)
+
+
+def _light(api, effect: Effect, now: float) -> str:
+    """(user 2026-12-27) a filter already on the leaf is switched on for the punishment's seconds; its settings are
+    never touched. "" when it's on, else why not."""
+    for key in ("source", "sprig"):
+        try:
+            rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
+            row = next((f for f in rows if f.get("id") == effect.filter), None)
+            if row is None:
+                return "its filter isn't on that leaf anymore"
+            if _filter_on(row):
+                return "it's on already"
+            TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
+            TRACK.save()
+            api.run("filter.set", {key: effect.target, "filter": effect.filter, "on": True})
+            return ""
+        except ApiError as exc:
+            if exc.code != "not_found":
+                TRACK.lit = None
+                TRACK.save()
+                return exc.message
+    return "its leaf is gone"
+
+
+def _unlight(api) -> None:
+    """The filter the last punishment switched on goes off again (gone since: nothing to do)."""
+    lit, TRACK.lit = TRACK.lit, None
+    TRACK.save()
+    try:
+        api.run("filter.set", {lit["key"]: lit["target"], "filter": lit["filter"], "on": False})
+    except (ApiError, KeyError) as exc:
+        log.info("punishments: a filter couldn't be switched off (%s)", exc)
+
+
+def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     """"" when it runs, else why not."""
+    if effect.effect == "filter":
+        return _light(api, effect, now)
     action = EFFECTS[effect.effect]
     data = {"seconds": effect.seconds}
     for key in ("source", "sprig"):
@@ -388,12 +451,14 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(live_for_viewers() is not None, settings)
     open_rewards(api)
+    if TRACK.lit is not None and api is not None and now >= TRACK.lit["until"]:
+        _unlight(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
         ours = isinstance(ref, tuple)  # from the Twitch extension: ("points", key, cost) or ("bits", key, item)
         reward = None if ours else REWARDS.get(effect.name)
-        why = _run_effect(api, effect)
+        why = _run_effect(api, effect, now)
         if why:
             if ours:
                 _undo(settings, ref, viewer, effect.name, why)
@@ -455,6 +520,16 @@ def extension_menu(settings: dict[str, Any]) -> list[list]:
                for x in parse_exercises(settings.get("exercises", ""))])
 
 
+def _own_name(effect: Effect) -> tuple[str, str]:
+    """(id, SprigCast's own name) of an effect: a filter goes by its kind's name, never the streamer's."""
+    if effect.effect != "filter":
+        return effect.effect, EFFECT_NAMES[effect.effect]
+    from sprigcast.core.filters import filter_kind
+
+    info = filter_kind(effect.kind)
+    return f"f-{effect.kind}"[:20], info.label if info is not None else ""
+
+
 def _bits(settings: dict[str, Any], key: str) -> int:
     asked = int(number(settings, key, 0, 0, 100000))
     return min(BOOST_BITS, key=lambda bits: abs(bits - asked)) if asked > 0 else 0
@@ -466,7 +541,9 @@ def _bits_lines(settings: dict[str, Any]) -> dict[str, tuple[Any, str, int]]:
     out: dict[str, tuple[Any, str, int]] = {}
     if bits := _bits(settings, "ext_effect_bits"):
         for effect in (e for e in parse_effects(settings.get("effects", "")) if e.ext in ("bits", "both")):
-            out.setdefault(effect.effect, (effect, f"{EFFECT_NAMES[effect.effect]} · {int(effect.seconds)}s", bits))
+            own_id, own = _own_name(effect)
+            if own:
+                out.setdefault(own_id, (effect, f"{own} · {int(effect.seconds)}s", bits))
     if bits := _bits(settings, "ext_exercise_bits"):
         for exercise in parse_exercises(settings.get("exercises", "")):
             if exercise.ext in ("bits", "both") and (plain := _plain(exercise.name)) in BUILT_IN:
@@ -481,13 +558,13 @@ def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
 
 
 def _take(settings: dict[str, Any], line, viewer: str, ref: tuple, name: str) -> tuple[bool, str]:
-    """A punishment from the extension joins the same lists a redeem does: (it went, words for the viewer)."""
+    """A punishment from the extension or chat joins the same lists a redeem does: (it went, words for the viewer)."""
     if isinstance(line, Effect):
         if any(who == viewer for _effect, who, _ref in TRACK.effects):
             return False, "Yours is still waiting."
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return False, "Too many effects are waiting."
-        TRACK.effects.append((Effect(name, line.effect, line.target, line.seconds, line.cost, NONE), viewer, ref))
+        TRACK.effects.append((replace(line, name=name, reward=NONE), viewer, ref))
         return True, f"{name} is on its way!"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
@@ -524,6 +601,27 @@ def extension_buy(key: str, name: str, index: int, cost: int) -> str:
     return text
 
 
+def chat_buy(key: str, viewer: str, wanted: str, settings: dict[str, Any]) -> str:
+    """(user 2026-12-27) a viewer typed !punish <name>: paid with the Chat Bot's points. What it did ("" when no
+    punishment for chat has that name)."""
+    wanted = " ".join(wanted.lower().split())
+    lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
+    line = next((x for x in lines if x.chat and wanted in (x.name.lower(), getattr(x, "title", x.name).lower())), None)
+    if line is None:
+        return ""
+    from sprigcast import viewer_requests
+
+    if why := viewer_requests.charge(key, line.cost):
+        _say(settings, f"{viewer}, {why[0].lower()}{why[1:]}")
+        return "no points"
+    went, text = _take(settings, line, viewer, ("points", key, line.cost), line.name)
+    if not went:
+        viewer_requests.give_back(key, line.cost, viewer)
+        _say(settings, f"{viewer}, {text[0].lower()}{text[1:]} Your {viewer_requests._points('twitch')[1]} are back.")
+        return "back"
+    return "bought"
+
+
 def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
     """A viewer used Bits in the extension for `boost`: (played, words for the viewer). One that can't run isn't
     played, and the extension keeps it for them to use later with no more Bits."""
@@ -534,7 +632,7 @@ def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
     from sprigcast import extension_perks
 
     line, label, _bits_ = found
-    own = EFFECT_NAMES[line.effect] if isinstance(line, Effect) else BUILT_IN[_plain(line.name)]
+    own = _own_name(line)[1] if isinstance(line, Effect) else BUILT_IN[_plain(line.name)]
     return _take(settings, line, name, ("bits", key, extension_perks.boost_item(KIND, boost)), own)
 
 
@@ -554,12 +652,13 @@ def read_chat(api, settings: dict[str, Any]) -> None:
         message = line.message
         if message.platform != "twitch" or message.notice or getattr(message, "ignored", "") not in ("", "own"):
             continue  # an Ignore List account's commands do nothing (your own still work)
-        command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api)
+        command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api,
+                message)
     _SEEN[1] = newest
 
 
-def command(text: str, boss: bool, settings: dict[str, Any], api=None) -> str:
-    """A chat command: what it did ("" for none)."""
+def command(text: str, boss: bool, settings: dict[str, Any], api=None, message=None) -> str:
+    """A chat command: what it did ("" for none). message: who typed it, for !punish <name>."""
     words = text.strip().lower().split()
     if not words:
         return ""
@@ -568,6 +667,10 @@ def command(text: str, boss: bool, settings: dict[str, Any], api=None) -> str:
         month = ", ".join(f"{name} {reps}" for name, reps in TRACK.totals.items()) or "none yet"
         _say(settings, f"Owed: {owed}. This month: {month}.")
         return "told"
+    if words[0] == "!punish" and message is not None and not (boss and words[1:] in (["next"], ["off"], ["clear"])):
+        from sprigcast.chat_bot import viewer_key
+
+        return chat_buy(viewer_key(message), str(message.user), " ".join(words[1:]), settings) if words[1:] else ""
     if not boss:
         return ""
     if words[0] == "!done":
@@ -609,6 +712,8 @@ def look_now(api) -> None:
     settings = community.settings_of(api, KIND, PunishmentsSource.defaults)
     _SETTINGS.clear()
     if settings is None:
+        if TRACK.lit is not None and api is not None:
+            _unlight(api)  # its last leaf removed while a filter was on
         open_rewards(api)  # its last leaf removed: its rewards hide too
         return
     _SETTINGS.update(settings)
@@ -624,7 +729,6 @@ def look_now(api) -> None:
         REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
                                        picked=_pick(exercise.reward, old, exercise.title))
     _fill_rewards(api, settings)
-    _take_twitch_costs(api, settings)
     tick(api, settings, time.monotonic())
 
 
@@ -682,34 +786,6 @@ def _fill_rewards(api, settings: dict[str, Any]) -> None:
     host = getattr(api, "host", None)
     if host is not None:
         host.commit("sources")
-
-
-def _take_twitch_costs(api, settings: dict[str, Any]) -> None:
-    """A reward found on Twitch with another cost than the list says (set there by hand, or by StreamBridge): the
-    list takes Twitch's cost, so it shows what viewers pay (Dew, V1 build 11: Barrel Roll listed 150, Twitch 1000)."""
-    effects = {e.name: REWARDS[e.name] for e in parse_effects(settings.get("effects", "")) if e.name in REWARDS}
-    exercises = {x.title: REWARDS[x.title] for x in parse_exercises(settings.get("exercises", "")) if x.title in REWARDS}
-    shown = {e.name: e.cost for e in parse_effects(settings.get("effects", ""))}
-    shown.update({x.title: x.cost for x in parse_exercises(settings.get("exercises", ""))})
-    take = {name: r.live_cost for name, r in {**effects, **exercises}.items()
-            if r.live_cost and r.live_cost != shown.get(name) and r._cost_given == shown.get(name)}
-    if not take or api is None:
-        return
-    for reward in (REWARDS[name] for name in take):
-        reward._cost_given = reward.live_cost  # taken, not a change to send back
-    source = next((s for s in api.col.sources if s.kind == KIND), None)
-    if source is None:
-        return
-    new = dict(source.settings)
-    new["effects"] = with_costs(settings.get("effects", ""), {k: v for k, v in take.items() if k in effects},
-                                _effect_name, 4)
-    new["exercises"] = with_costs(settings.get("exercises", ""), {k: v for k, v in take.items() if k in exercises},
-                                  _exercise_title, 2)
-    source.settings = new
-    log.info("punishments: %d costs taken from Twitch", len(take))
-    host = getattr(api, "host", None)
-    if host is not None:
-        host.commit("sources")  # saved, and an open settings window shows it next time
 
 
 _TIMER = community.every(1000, look_now)
