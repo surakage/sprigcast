@@ -654,7 +654,8 @@ def _letter_round(lr, monkeypatch, feed, category="An animal", letter="B", **mor
     monkeypatch.setattr(lr, "GAME", game)
     monkeypatch.setattr(lr, "_blocked", lambda: None)
     monkeypatch.setattr(lr.lw, "letters", lambda allowed, among, enough=lr.lw.ENOUGH: letter)
-    settings = {**lr.LetterRaceSource.defaults, "categories": category, "answer_s": 20, "review_s": 5, **more}
+    settings = {**lr.LetterRaceSource.defaults, "categories": category, "answer_s": 20, "review_s": 5,
+                "endless": "rounds" not in more, **more}  # a test that names its rounds has the switch off
     lr.tick(settings, 0.0)
     assert (game.state, game.letter, game.category) == ("answering", letter, category.partition("|")[0].strip())
     return game, settings
@@ -2047,7 +2048,16 @@ def test_letter_race_settings_follow_the_shared_pop_up():
     game = dict(cls.steps)["The Game"]
     assert cls.step_bars == {"mode": "Rounds", "categories": "Categories"} and game[0] == "mode"
     assert game.index("categories") == game.index("say_rounds") + 1
-    assert cls.zero_words == {"rounds": "∞"} and not cls.labels["categories"]
+    assert not cls.labels["categories"] and not getattr(cls, "zero_words", None)
+    # (user 2026-12-27 "it ask for numbers") a number box holds numbers only: endless is a switch, rounds start at 1
+    assert cls.defaults["endless"] is True and cls.ranges["rounds"][0] == 1
+    assert cls.shows_when["rounds"] == ("endless", (False,)) and game[game.index("endless") + 1] == "rounds"
+    assert plugin.rounds_of(cls.defaults) == 0 and plugin.rounds_of({**cls.defaults, "endless": False}) == 5
+    assert plugin.rounds_of({"rounds": 3}) == 3 and plugin.rounds_of({"rounds": 0}) == 0
+    old = [SimpleNamespace(kind=plugin.KIND, settings={"rounds": 0}), SimpleNamespace(kind=plugin.KIND, settings={"rounds": 4}),
+           SimpleNamespace(kind=plugin.KIND, settings={})]
+    plugin._carry_endless(SimpleNamespace(col=SimpleNamespace(sources=old)))  # gardens saved before the switch
+    assert [s.settings for s in old] == [{"rounds": 5, "endless": True}, {"rounds": 4, "endless": False}, {}]
     assert [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words in the boxes
     for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
         assert cls.ranges[key][3] == " leaves"

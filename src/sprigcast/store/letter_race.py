@@ -157,7 +157,7 @@ class Game:
         self.letter = self.rng.choice(fresh or letters)
         self.answers, self.refused, self.thrown, self.scores, self.next_at = {}, {}, set(), [], None
         self.mode = str(settings.get("mode") or "classic")
-        rounds = int(settings.get("rounds", 0) or 0)
+        rounds = rounds_of(settings)
         if self.state == "over" or not self.round or (rounds and self.round >= rounds):  # a new game
             self.totals, self.podium, self.round = {}, [], 0
         self.round += 1
@@ -301,7 +301,7 @@ class Game:
             self.next_at = now + max(3, int(settings.get("next_s", 8) or 8)) if auto else None
             self.version += 1
             return "scored"
-        rounds = int(settings.get("rounds", 0) or 0)
+        rounds = rounds_of(settings)
         if self.state == "done" and self.next_at is not None and now >= self.next_at:
             if rounds and self.round >= rounds:  # the game's last round is scored: its winners, then a new game
                 self.state, self.podium, self.changed_at = "over", self.winners(), now
@@ -426,7 +426,24 @@ def _let_in(text: str) -> None:
             BOARD.save()
 
 
+def rounds_of(settings: dict[str, Any]) -> int:
+    """Rounds in a game, 0 when it never ends (Endless Rounds on, or a garden saved with 0 rounds)."""
+    rounds = int(settings.get("rounds", 0) or 0)
+    return 0 if rounds <= 0 or settings.get("endless", False) else rounds
+
+
+def _carry_endless(api) -> None:
+    """A garden saved before Endless Rounds was a switch: 0 rounds opens with it on, a number with it off."""
+    for source in (api.col.sources if api is not None else ()):
+        if source.kind == KIND and "endless" not in source.settings and "rounds" in source.settings:
+            rounds = int(source.settings.get("rounds", 0) or 0)
+            source.settings["endless"] = rounds <= 0
+            if rounds <= 0:
+                source.settings["rounds"] = LetterRaceSource.defaults["rounds"]
+
+
 def look_now(api) -> None:
+    _carry_endless(api)
     settings = community.settings_of(api, KIND, LetterRaceSource.defaults)
     if settings is None:
         if GAME.state != "stopped":
@@ -487,7 +504,7 @@ def view(now: float) -> dict[str, Any]:
     state = GAME.state
     everyone = list(GAME.answers.values())
     settings = _STATE.get("settings") or LetterRaceSource.defaults
-    rounds = int(settings.get("rounds", 0) or 0)
+    rounds = rounds_of(settings)
     out: dict[str, Any] = {"state": "paused" if _STATE["held"] else state, "letter": GAME.letter,
                            "category": GAME.category, "count": len(everyone), "mode": GAME.mode,
                            "round": (GAME.round, rounds) if rounds and GAME.round else None,
@@ -811,32 +828,31 @@ class LetterRaceSource(Source):
     label = "Letter Race"
     defaults = {"categories": CATEGORIES, "answer_s": 40, "review_s": 10, "auto_restart": True, "next_s": 8,
                 "check_answers": True, "hard_letters": False,
-                "mode": "classic", "rounds": 0, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
+                "mode": "classic", "endless": True, "rounds": 5, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
                 "sounds": True, "sound_level": 80,
                 "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
                 "monthly_reset": True, "say_rounds": True, "say_winner": True, "title": "Letter Race",
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
               "unique_leaves": (0, 10_000, 1, " leaves"), "shared_leaves": (0, 10_000, 1, " leaves"),
-              "rounds": (0, 50, 1, ""), "winner_leaves": (0, 100_000, 1, " leaves"),
+              "rounds": (1, 50, 1, " rounds"), "winner_leaves": (0, 100_000, 1, " leaves"),
               "fast_bonus": (0, 10_000, 1, " leaves"), "streak_bonus": (0, 10_000, 1, " leaves"),
               "sound_level": (0, 200, 5, "%")}
     labels = {"categories": "", "answer_s": "Answer Time", "review_s": "Review Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
               "check_answers": "Check Answers", "hard_letters": "Hard Letters", "mode": "Way to Play",
-              "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
+              "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
               "streak_bonus": "Streak Bonus", "sounds": "Sounds", "sound_level": "Sound Level",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
               "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
     tables = {"categories": (("Category", "text", ""), ("Right Answers", "text", ""))}  # (Petal) no sample words: they read as real
-    zero_words = {"rounds": "∞"}  # what the number box says at 0 (the pop-up draws it)
     choices = {"mode": MODES}
-    shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
+    shows_when = {"rounds": ("endless", (False,)), "next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
                   "streak_bonus": ("give_leaves", (True,)), "winner_leaves": ("give_leaves", (True,)),
                   "sound_level": ("sounds", (True,))}
-    cards = (("Game", ("mode", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s",
+    cards = (("Game", ("mode", "endless", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s",
                        "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "unique_leaves", "shared_leaves",
                        "fast_bonus", "streak_bonus", "winner_leaves", "say_rounds")),
@@ -849,7 +865,7 @@ class LetterRaceSource(Source):
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
-             ("The Game", ("mode", "rounds", "answer_s", "review_s", "auto_restart", "next_s", "only_live",
+             ("The Game", ("mode", "endless", "rounds", "answer_s", "review_s", "auto_restart", "next_s", "only_live",
                            "say_rounds", "categories", "check_answers", "hard_letters")),
              ("Leaves", ("give_leaves", "unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus",
                          "winner_leaves")),
