@@ -5247,6 +5247,26 @@ class MainWindow(QMainWindow):
 
         workers.run(look, name="gpu-hog")
 
+    def _keep_up(self, cpu: float | None) -> None:
+        """Live to several places on a PC that can't make every frame for them: say it once, with what helps
+        (app/keep_up.py, report SC-QEEB52). Only words: a live stream is never changed by itself."""
+        from sprigcast.app import keep_up
+
+        watch = getattr(self, "_keep_up_watch", None)
+        if watch is None:
+            watch = self._keep_up_watch = keep_up.KeepUpWatch()
+        session = self.streaming
+        if session is None:
+            watch.reset()
+            return
+        said = watch.feed(list(getattr(session, "streamers", []) or []), cpu)
+        if said is None:
+            return
+        title, detail = said
+        log.warning("%s: %s", title, detail)
+        self._saved_note(title, detail=detail, kind="warn", link="Places",
+                         on_click=lambda: self._set_mode("live"), ms=20000)
+
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
         from sprigcast.app import busy_pc
@@ -5263,6 +5283,7 @@ class MainWindow(QMainWindow):
         except Exception:
             cpu = None
         gpu = self.meter.gpu_pct
+        self._keep_up(cpu)
         self._ease_previews(gpu, self._undrawn_share())
         self._watch_gpu_hogs()
         watch = getattr(self, "_busy_watch", None)
