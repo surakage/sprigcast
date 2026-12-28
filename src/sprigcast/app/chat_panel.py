@@ -71,16 +71,8 @@ MOVING_MS = 100  # how often animated emotes in the panel move on (only while on
 MOVING_FRAMES = 30  # pictures kept of one animated emote (a longer one skips pictures evenly)
 MOVING_KEEP = 40  # animated emotes kept moving; the ones used longest ago go back to their first picture
 MOD_LOG_KEEP = 200  # mod log lines kept this run
-MOD_BAR = "chat/mod_bar"  # the Mod chip's on/off
-MOD_MODES = (("slow_mode", "Slow", "One message every 30 seconds"),
-             ("follower_mode", "Followers", "Only followers can chat"),
-             ("subscriber_mode", "Subs", "Only subscribers can chat"),
-             ("emote_mode", "Emotes", "Emotes only"),
-             ("shield", "Shield", "Shield Mode: Twitch's stricter settings for a raid or a flood"))
-MODE_ICONS = {"slow_mode": "hourglass", "follower_mode": "people", "subscriber_mode": "star", "emote_mode": "smile",
-              "shield": "shield"}  # (user 2026-12-20) the Mod chips as icons on a short chat card
 ICONS_UNDER = 430  # (user 2026-12-20 "utilize icons where needed to save space on smaller screens") a chat panel this
-# short or shorter: Mod's chips and the empty card's two buttons are icons (their words in tooltips)
+# short or shorter: the empty card's two buttons are icons (their words in tooltips)
 USER_LINK = "chatuser:"  # a name's link: opens the chatter's card, never a page
 MARK_SIZE = 16  # the platform logo that starts each line when several chats are mixed
 
@@ -1165,25 +1157,20 @@ class ChatPanel(QWidget):
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
         QTimer.singleShot(MENU_READY_MS, self, lambda: self._ready_menu() if self.isVisible() else None)
-        self.mod_toggle = QPushButton(tt("Mod"))
-        self.mod_toggle.setCheckable(True)
-        self.mod_toggle.setToolTip(tr("Show the mod bar: chat modes, Shield Mode and Clear chat (Twitch)"))
-        self.mod_toggle.setAccessibleName(tr("Mod bar"))
-        # (user 2026-12-04) a pearl pill like Build's Fit; on, it wears the silver "where you are" pick
-        pearl = theme.pearl_fill(theme.PEARL, depth=2.2)
-        self.mod_toggle.setStyleSheet(
-            f"QPushButton {{ background: {pearl}; border: 1px solid #6f6c63; border-radius: 13px; padding: 0 12px;"
-            f" min-height: 24px; max-height: 24px; color: {theme.PEARL_INK}; font-weight: 800; }}"
-            f"QPushButton:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
-            + theme.pick_checked("QPushButton"))
-        self.mod_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mod_toggle.setChecked(QSettings().value(MOD_BAR, False, type=bool))
+        # (Petal pc-08 "Shield button") the shield, the protection level and Home's count, in place of the Mod pill:
+        # it opens Moderation's card beside chat
+        from sprigcast.app.mod_shield import ShieldButton
+
+        self.mod_toggle = ShieldButton()
         self.mod_toggle.toggled.connect(self._mod_toggled)
         self.mod_toggle.hide()
+        self._shield_card = None
+        self._shield_tick = QTimer(self, interval=5000)  # the count while the pill shows (reads, no web calls)
+        self._shield_tick.timeout.connect(lambda: self.mod_toggle.show_state())
+        self.cleared.connect(self._chat_cleared)
         top.addWidget(self.mod_toggle)
         top.addWidget(self.more)
         root.addWidget(strip)
-        root.addWidget(self._mod_row())
 
         self.pages = QStackedWidget()
         self.pages.setObjectName("chatWell")
@@ -1261,47 +1248,7 @@ class ChatPanel(QWidget):
 
     # The mod bar (Twitch) ---------------------------------------------------------------
 
-    modes_read = Signal(dict, str)  # Twitch's chat modes ({} when unread) and "" or why not (from the worker)
-    mode_set = Signal(str, bool, str)  # a mode, on, "" or why not (from the worker)
-
-    def _mod_row(self) -> QWidget:
-        """Slow, Followers, Subs, Emotes and Shield switch Twitch's chat modes; Clear empties the chat (it asks
-        "Sure?" once). Shown with the Mod chip, while you read your Twitch chat signed in."""
-        from sprigcast.app.live_panel import FlowLayout
-
-        row = QWidget()
-        row.setObjectName("chatModRow")
-        # Wraps to a second line in a narrow panel: in one row the chips were squeezed until their names were
-        # cut ("low", "Subs" as "Sub:") on the Mac's 2026-11-30 test.
-        layout = FlowLayout(row, spacing=6)
-        chip = self._mod_chip = CHIP_STYLE.replace("padding: 7px 16px", "padding: 4px 12px").replace(
-            "border-radius: 15px", "border-radius: 12px")
-        self.mode_buttons: dict[str, QPushButton] = {}
-        for mode, label, tip in MOD_MODES:
-            button = QPushButton(tt(label))
-            button.setCheckable(True)
-            button.setEnabled(False)  # until Twitch says how they are
-            button.setToolTip(tr(tip))
-            button.setStyleSheet(chip)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda on, m=mode: self._set_mode(m, on))
-            layout.addWidget(button)
-            self.mode_buttons[mode] = button
-        self.clear_button = QPushButton(tt("Clear"))
-        self.clear_button.setToolTip(tr("Remove every message in your Twitch chat"))
-        self.clear_button.setStyleSheet(chip)
-        self.clear_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clear_button.clicked.connect(self._clear_pressed)
-        layout.addWidget(self.clear_button)
-        self._clear_sure = QTimer(self)
-        self._clear_sure.setSingleShot(True)
-        self._clear_sure.setInterval(3000)
-        self._clear_sure.timeout.connect(lambda: self._clear_face(False))
-        self.modes_read.connect(self._modes_read)
-        self.mode_set.connect(self._mode_set)
-        self.mod_row = row
-        row.hide()
-        return row
+    cleared = Signal(str)  # "" once Twitch emptied your chat, else why not (from the worker)
 
     def _mod_channel(self) -> str:
         """Your Twitch chat, when the panel reads it and you're signed in there; else ""."""
@@ -1312,10 +1259,13 @@ class ChatPanel(QWidget):
     def _show_mod_bar(self) -> None:
         channel = self._mod_channel()
         self.mod_toggle.setVisible(bool(channel))
-        shown = bool(channel) and self.mod_toggle.isChecked()
-        if shown and not self.mod_row.isVisible():
-            self._read_modes(channel)
-        self.mod_row.setVisible(shown)
+        if channel:
+            self.mod_toggle.show_state()
+            self._shield_tick.start()
+        else:
+            self._shield_tick.stop()
+            if self.mod_toggle.isChecked():
+                self.mod_toggle.setChecked(False)
 
     icons_on = False
 
@@ -1325,115 +1275,46 @@ class ChatPanel(QWidget):
 
     def set_icons(self, on: bool) -> None:
         """(user 2026-12-20: "scale properly and utilize icons where needed to save space on smaller screens") on a
-        short chat card the Mod chips are icons on one line and the empty card's buttons are icons, their words in
-        tooltips and for screen readers: the second Mod line and Paste a Link were cut in half at 1083 x 644."""
-        if on == self.icons_on or not hasattr(self, "mode_buttons"):
+        short chat card the empty card's buttons are icons, their words in tooltips and for screen readers: Paste a
+        Link was cut in half at 1083 x 644."""
+        if on == self.icons_on:
             return
         self.icons_on = on
-        from PySide6.QtCore import QSize
-
-        from sprigcast.app import icons
-
-        # (user 2026-12-20 "color them on brand ... the brand style and color for buttons") the app's own tiles: a
-        # mode's tile green while it's on (green = on), grey while off; Clear's red (red = remove)
-        for (mode, label, _tip), button in zip(MOD_MODES, self.mode_buttons.values()):
-            button.setText("" if on else tt(label))
-            button.setIcon(icons.toggle_tile_icon(MODE_ICONS[mode], "green", TILE_PX) if on else QIcon())
-            button.setIconSize(QSize(TILE_PX, TILE_PX))
-            button.setAccessibleName(tt(label))
-            _icon_only(button, on, self._mod_chip)
-        self.clear_button.setAccessibleName(tt("Clear"))
-        self._clear_face(self._clear_sure.isActive())
         empty = getattr(self, "empty", None)
         if empty is not None:
             empty.set_icons(on)
-        self.mod_row.updateGeometry()
-
-    def _clear_face(self, sure: bool) -> None:
-        """Clear, or "Sure?" while it waits for the second press (words even on a short card: it asks)."""
-        from PySide6.QtCore import QSize
-
-        from sprigcast.app import icons
-
-        icon_only = self.icons_on and not sure
-        _icon_only(self.clear_button, icon_only, self._mod_chip)
-        if icon_only:
-            self.clear_button.setText("")
-            self.clear_button.setIcon(icons.press_tile_icon("trash", "red", TILE_PX))
-            self.clear_button.setIconSize(QSize(TILE_PX, TILE_PX))
-        else:
-            self.clear_button.setIcon(QIcon())
-            self.clear_button.setText(tr("Sure?") if sure else tt("Clear"))
 
     def _mod_toggled(self, on: bool) -> None:
-        QSettings().setValue(MOD_BAR, on)
-        self._show_mod_bar()
+        """The shield pressed: its card beside chat, or away again."""
+        if not on:
+            if self._shield_card is not None and self._shield_card.isVisible():
+                self._shield_card.close()
+            return
+        import time
 
-    def _read_modes(self, channel: str) -> None:
+        if self._shield_card is not None and time.monotonic() - self._shield_card.closed_at < 0.3:
+            self.mod_toggle.setChecked(False)  # (the press that closed the card: it stays closed)
+            return
+        if self._shield_card is None:
+            from sprigcast.app.mod_shield import ShieldCard
+
+            self._shield_card = ShieldCard(self._open_moderation, clear_chat=self._clear_chat,
+                                           channel=self._mod_channel, parent=self)
+            self._shield_card.closed.connect(lambda: self.mod_toggle.setChecked(False))
+            self._shield_card.changed.connect(lambda: self.mod_toggle.show_state())
+        self._shield_card.place_beside(self)
+
+    def _open_moderation(self) -> None:
+        main = self.window()
+        go = getattr(main, "open_moderation", None)
+        if go is not None:
+            go()
+
+    def _clear_chat(self) -> None:
+        """The shield card's Clear Chat (it asked "Sure?" already): empties your Twitch chat on a worker."""
         from sprigcast.core import workers
         from sprigcast.output import twitch_auth
 
-        def work():
-            try:
-                self.modes_read.emit(twitch_auth.chat_modes(channel), "")
-            except Exception as exc:  # worded for you, or a surprise
-                self.modes_read.emit({}, str(exc) or "Couldn't read Twitch's chat modes")
-
-        workers.run(work, name="chat-modes")
-
-    def _modes_read(self, modes: dict, problem: str) -> None:
-        for mode, button in self.mode_buttons.items():
-            button.setEnabled(not problem)
-            button.setChecked(bool(modes.get(mode)))
-        if problem:
-            self._say_so(problem, bad=True)
-
-    def _set_mode(self, mode: str, on: bool) -> None:
-        from sprigcast.core import workers
-        from sprigcast.output import twitch_auth
-
-        channel = self._mod_channel()
-        if not channel:
-            return
-        self.mode_buttons[mode].setEnabled(False)  # until Twitch answers
-
-        def work():
-            try:
-                twitch_auth.set_chat_mode(channel, mode, on)
-                self.mode_set.emit(mode, on, "")
-            except Exception as exc:  # worded for you, or a surprise
-                self.mode_set.emit(mode, on, str(exc) or "That didn't work")
-
-        workers.run(work, name="chat-mode")
-
-    def _mode_set(self, mode: str, on: bool, problem: str) -> None:
-        if mode == "clear":
-            self._say_so(problem or "Chat cleared", bad=bool(problem))
-            if not problem:
-                self._logged("Twitch: chat cleared")
-            return
-        button = self.mode_buttons[mode]
-        button.setEnabled(True)
-        if problem:
-            button.setChecked(not on)
-            self._say_so(problem, bad=True)
-            if "again" in problem.lower():
-                self._connect()  # an older sign-in: sign in once more to allow the mod bar
-            return
-        label = next(lbl for m, lbl, _tip in MOD_MODES if m == mode)
-        self._say_so(f"{label} {'on' if on else 'off'}")
-        self._logged(f"Twitch: {label} {'on' if on else 'off'}")
-
-    def _clear_pressed(self) -> None:
-        from sprigcast.core import workers
-        from sprigcast.output import twitch_auth
-
-        if not self._clear_sure.isActive():
-            self._clear_face(True)
-            self._clear_sure.start()
-            return
-        self._clear_sure.stop()
-        self._clear_face(False)
         channel = self._mod_channel()
         if not channel:
             return
@@ -1441,11 +1322,16 @@ class ChatPanel(QWidget):
         def work():
             try:
                 twitch_auth.clear_chat(channel)
-                self.mode_set.emit("clear", True, "")
+                self.cleared.emit("")
             except Exception as exc:  # worded for you, or a surprise
-                self.mode_set.emit("clear", True, str(exc) or "That didn't work")
+                self.cleared.emit(str(exc) or "That didn't work")
 
         workers.run(work, name="chat-clear")
+
+    def _chat_cleared(self, problem: str) -> None:
+        self._say_so(problem or "Chat cleared", bad=bool(problem))
+        if not problem:
+            self._logged("Twitch: chat cleared")
 
     # Chatting back -----------------------------------------------------------------------
 
