@@ -52,6 +52,7 @@ from typing import Any, Callable
 from sprigcast import (
     chat_ai,
     chat_counters,
+    chat_draws,
     chat_extras,
     chat_games,
     chat_levels,
@@ -2714,6 +2715,28 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
     return None
 
 
+def _draws_wallet(data: dict) -> chat_draws.Wallet:
+    """The Chat Bot's points for the ticket giveaway and bets: points won or given back aren't earned again."""
+    return chat_draws.Wallet(spend, lambda key, amount, name="": add_points(key, amount, name, earned=False),
+                             data["points"]["name"])
+
+
+def _draws_command(word: str, args: list[str], message, data: dict) -> str | None:
+    """The ticket giveaway and bets (chat_draws), where points are on: the answer, or None when the word isn't one."""
+    points = data["points"]
+    if word not in chat_draws.WORDS or not points["enabled"] or message.platform not in points["places"]:
+        return None
+    if _TRYING.on:  # Test Chat changes nothing
+        return {"bet": "Bets: !bet open Will we win? | Yes | No, then viewers type !bet 1 100."}.get(
+            word, "Ticket giveaway: !giveaway open, then viewers type !ticket.")
+    key, badges = viewer_key(message), set(message.badges or ())
+    if not _owned(key):
+        return ""  # signed out there: no points to put in
+    who = {"key": key, "name": _named(message, data), "place": message.platform, "boss": bool(badges & MODS),
+           "sub": bool(badges & SUBS), "vip": bool(badges & VIPS)}
+    return chat_draws.command(word, args, who, _draws_wallet(data))
+
+
 def _queue_command(word: str, args: list[str], message, data: dict) -> str | None:
     """The viewer queue's words (chat_queue.WORDS), while it's turned on: the answer ("" for none), or None when the
     word isn't one. Joining can cost Chat Bot points, given back to whoever leaves or is cleared before their turn."""
@@ -2900,6 +2923,8 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
             answer = chat_counters.command(parts[0].lower(), parts[1:], bool(set(message.badges or ()) & MODS))
             if answer is None:
                 answer = _queue_command(parts[0].lower(), parts[1:], message, data)
+            if answer is None:
+                answer = _draws_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
