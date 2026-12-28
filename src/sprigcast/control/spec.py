@@ -188,6 +188,9 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
     ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
     ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
+    ("tiervote.move", "item"): {"type": "string", "accepts": "one item's name"},
+    ("tiervote.move", "tier"): {"type": "string", "accepts": "S, A, B, C, D or F; left out, the item goes back to the tray"},
+    ("tiervote.move", "at"): {"type": "integer", "accepts": "its place in the tier, counted from 0; the end when left out"},
     ("tiervote.ask", "topic"): {"type": "string", "accepts": "what the ideas are for"},
     ("tiervote.approve", "item"): {"type": "string", "accepts": "one idea's words; every idea when left out"},
     ("crittercatch.keepers", "search"): {"type": "string"},
@@ -771,8 +774,11 @@ register_actions()
 quick_looks.register_actions()
 from sprigcast import voice_actions
 voice_actions.register_actions()
+from sprigcast import effects
+effects.load_all()  # (user 2026-12-27) the filters that were plugins: built in, so no "plugin" on their actions
+built = {"sprigcast_plugin_" + pid for pid in effects.BUILT_IN}
 names = native._store_action_plugins()
-json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
+json.dump([[a.name, a.about, a.fields, None if a.module in built else names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)
 """
 

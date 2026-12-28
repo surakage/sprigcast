@@ -35,6 +35,10 @@ log = logging.getLogger(__name__)
 HOTKEY_KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
 
 
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+
+
 def _switch(on: bool, tip: str = "") -> Switch:
     switch = Switch()
     switch.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -509,9 +513,59 @@ class SimplePages:
         page.add(look, wide=True)
         page.add(text)
         page.add(colors)
+        page.add(self._holiday_card())
         page.add(self._language_card())  # (0.8) from General › Startup
         self._saves["Look", "Theme"] = self._save_look
         return page
+
+    def _holiday_card(self) -> QWidget:
+        """(user 2026-12-27) the small effect in the top bar, and the streamer's birthday (fireworks that day)."""
+        from sprigcast.app import holiday_effect
+
+        self.holiday_on = _switch(holiday_effect.chosen() != holiday_effect.OFF)
+        self.holiday_effect = QComboBox()
+        for key, label in holiday_effect.CHOICES.items():
+            self.holiday_effect.addItem(tr(label), key)
+        picked = str(QSettings().value(holiday_effect.KEY, holiday_effect.AUTO) or holiday_effect.AUTO)
+        self.holiday_effect.setCurrentIndex(max(0, self.holiday_effect.findData(picked)))
+        _snug(self.holiday_effect)
+        effect_row = SetRow("Effect", self.holiday_effect)
+        effect_row.setVisible(self.holiday_on.isChecked())  # (Petal: nothing to pick while it's off)
+        self.holiday_on.toggled.connect(effect_row.setVisible)
+        born = holiday_effect.birthday()
+        self.birth_month = QComboBox()
+        self.birth_month.addItem(tr("None"), 0)
+        for number, name in enumerate(MONTHS, 1):
+            self.birth_month.addItem(tr(name + "||month"), number)  # ("May" alone is the short month name)
+        self.birth_month.setCurrentIndex(born[0] if born else 0)
+        _snug(self.birth_month)
+        self.birth_day = QComboBox()
+        for number in range(1, 32):
+            self.birth_day.addItem(str(number), number)
+        self.birth_day.setCurrentIndex(born[1] - 1 if born else 0)
+        _snug(self.birth_day)
+
+        def fit_days() -> None:  # only the days that month has (29 for February)
+            month = self.birth_month.currentData() or 0
+            days = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1] if month else 31
+            for i in range(31):
+                self.birth_day.view().setRowHidden(i, i >= days)
+            if self.birth_day.currentIndex() >= days:
+                self.birth_day.setCurrentIndex(days - 1)
+            self.birth_day.setVisible(bool(month))
+            rows.setFixedWidth(date.sizeHint().width())  # (the month keeps to the right edge on its own)
+
+        rows = QWidget()
+        date = QHBoxLayout(rows)
+        date.setContentsMargins(0, 0, 0, 0)
+        date.setSpacing(8)
+        date.addWidget(self.birth_month)
+        date.addWidget(self.birth_day)
+        fit_days()  # (once the day box has its place: shown before that, it would be a window of its own)
+        self.birth_month.currentIndexChanged.connect(lambda _i: fit_days())
+        return rows_card("Holiday Effects", SetRow("Show Effects", self.holiday_on), effect_row,
+                         SetRow("Your Birthday", rows,
+                                tr("On this day SprigCast plays a little surprise when it opens. Never on stream.")))
 
     def _look_preview_part(self) -> QWidget:
         from sprigcast.app.look_preview import LookPreview
@@ -545,7 +599,20 @@ class SimplePages:
         settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
         settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
         settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
+        from sprigcast.app import holiday_effect
+
+        effect_before = holiday_effect.chosen()
+        settings.setValue(holiday_effect.KEY, self.holiday_effect.currentData() or holiday_effect.AUTO)
+        settings.setValue(holiday_effect.ON_KEY, self.holiday_on.isChecked())
+        month = self.birth_month.currentData() or 0
+        born_before = holiday_effect.birthday()
+        settings.setValue(holiday_effect.BIRTHDAY_KEY, f"{month:02d}-{self.birth_day.currentData():02d}" if month else "")
+        if holiday_effect.birthday() != born_before:
+            settings.remove(holiday_effect.SHOWN_KEY)  # (a new date: its surprise can play)
         after = looks()
+        if holiday_effect.chosen() != effect_before or holiday_effect.birthday() != born_before \
+                or after[0] != before[0]:  # (a new theme: the effect's colours for Dark or Light)
+            holiday_effect.setting_changed()
         # (user 2026-12-04) a new theme or colors only: painted in place on Apply (restyle.py), live or not; text
         # size and spacing are measured into every layout, so those still reopen SprigCast
         self._looks_live = after != before and after[1:3] == before[1:3]

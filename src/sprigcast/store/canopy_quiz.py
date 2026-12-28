@@ -56,16 +56,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 76, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then "
-                 "Way to Play, The Game, Leaves, Sounds and Leaderboard, with this month's board, Back Up, Restore and "
-                 "Clear Data."}
+          "new": "Its settings are short steps of cards: Way to Play as three cards, the extras as switch cards, "
+                 "the clocks together, and each chat line with its own Edit Words."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -1571,7 +1570,7 @@ class CanopyQuizSource(Source):
                 "over_words": OVER_WORDS,
                 "title": "Canopy Quiz", "text_color": "#f2f7f3", "card_color": "#0f1814f0", "accent_color": "#4fd88f",
                 "tile_color": "#1f3a2e", "value_color": "#f2c14e", "font": ""}
-    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Platform Teams")],
+    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Teams")],
                "team_score": [("total", "Total of Its Players"), ("average", "Average per Player")],
                "rounds": [("2", "Two Rounds"), ("1", "One Round")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
@@ -1588,16 +1587,16 @@ class CanopyQuizSource(Source):
               "play_along": "Chat Plays Along", "team_score": "Team Score", "team_leaves": "Winning Team Bonus",
               "command": "Chat Command", "rounds": "Rounds", "columns": "Categories per Round", "answer_s": "Answer Time",
               "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
-              "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
+              "pick_s": "Time to Pick", "auto_pick": "Pick When Nobody Does",
               "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
-              "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
-              "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager Time", "final_bloom": "Final Bloom",
-              "final_wager_s": "Final Bloom Wager Time", "final_answer_s": "Final Bloom Answer Time", "tiebreaker": "Tiebreaker",
+              "mod_rulings": "Mods Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
+              "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager", "final_bloom": "Final Bloom",
+              "final_wager_s": "Final Bloom Wager", "final_answer_s": "Final Bloom Answer", "tiebreaker": "Tiebreaker",
               "month_board": "Add Games to the Board", "monthly_reset": "Reset Board Each Month",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
-              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
-              "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
-              "say_answers": "Say the Answer", "say_picks": "Say Who Picks", "start_words": "Start Words",
+              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "First Place", "top2_leaves": "Second Place",
+              "top3_leaves": "Third Place", "say_in_chat": "Talk in Chat", "say_clues": "When a Clue Opens",
+              "say_answers": "The Answer", "say_picks": "Who Picks", "start_words": "Start Words",
               "open_words": "Clue Words", "reveal_words": "Answer Words", "over_words": "End Words",
               "title": "Title", "tile_color": "Tile Color", "value_color": "Value Color",
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": cqs.LABELS[n] for n in cqs.NAMES}}
@@ -1615,29 +1614,36 @@ class CanopyQuizSource(Source):
                   "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in cqs.NAMES}}
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
-    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
-    # chat plays and the command. Then a step for each thing it's about; the long Game step is three tinted panels
-    # (step_bars). Chat holds the chat lines (Petal: More held only those).
-    # (Petal) Way to Play rides on Quick Start: one pick, and its Contestants or Teams rows show under it
-    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
-                 "Leaderboard": "Board", "Chat": "Chat", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "contestants", "join_s", "buzz_s",
-                              "contest_answer_s", "play_along", "team_score", "team_leaves", "command")),
-             ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
-                           "speed_bonus", "reveal_s", "auto_pick", "pick_s",
-                           "golden_acorns", "wager_s", "final_bloom", "final_wager_s", "final_answer_s", "tiebreaker",
-                           "mod_rulings", "autopilot", "autopilot_gap_s")),
+    # (user 2026-12-27 "looks better", Petal's card drawing pc-08/quiz-settings) short steps of cards, Thyme's
+    # shared pieces (app/step_cards.py): Way to Play as three cards, where chat plays as logo cards, the extras as
+    # switch cards, the clocks in one step, each chat line with its own Edit Words, each sound's volume behind Choose
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Clocks": "Clocks", "Leaves": "Leaves",
+                 "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("mode", "contestants", "play_along", "team_score", "team_leaves", "command",
+                              "play_twitch", "play_youtube", "play_kick")),
+             ("The Game", ("rounds", "columns", "wrong_cost", "speed_bonus", "golden_acorns", "final_bloom",
+                           "tiebreaker", "mod_rulings", "autopilot", "autopilot_gap_s")),
+             ("Clocks", ("fair_start_s", "answer_s", "youtube_extra_s", "reveal_s", "auto_pick", "pick_s",
+                         "join_s", "buzz_s", "contest_answer_s", "wager_s", "final_wager_s", "final_answer_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
-             ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES))),
+             ("Sound and Chat", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES), "say_in_chat",
+                                 "start_words", "over_words", "say_clues", "open_words", "say_answers",
+                                 "reveal_words", "say_picks")),
              ("Leaderboard", ("month_board", "monthly_reset")),
-             ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
-                       "reveal_words", "over_words")),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
-    # The Game's panels, and Sounds' second panel with each sound's own volume, folded shut (Petal)
-    step_bars = {"rounds": "Clues", "golden_acorns": "Specials", "mod_rulings": "Hosting",
-                 f"sound_{cqs.NAMES[0]}": "Each Sound"}
-    step_folds = {"Each Sound"}
+    step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "rounds": "Board", "speed_bonus": "Extras",
+                 "autopilot": "Hosting", "fair_start_s": "Answers", "join_s": "Contestants", "wager_s": "Wagers", "give_leaves": "Leaves",
+                 "top1_leaves": "Winners", "sounds": "Sound", "say_in_chat": "Chat Lines"}
+    pick_cards = {"mode": {"everyone": ("people", "All of Chat Plays"), "contestants": ("mic", "A Few Buzz In"),
+                           "teams": ("flag", "Chats Compete")}}
+    place_cards = ("play_twitch", "play_youtube", "play_kick")
+    row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
+    switch_cards = {"speed_bonus": "stopwatch", "golden_acorns": "star", "final_bloom": "bloom",
+                    "tiebreaker": "trophy", "mod_rulings": "lock"}
+    opens = {f"sound_{cqs.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in cqs.NAMES))}
+    edit_words = {"say_in_chat": ("start_words", "over_words"), "say_clues": ("open_words",),
+                  "say_answers": ("reveal_words",)}
     board_above = ("month_board",)  # (Petal) in the board's card, under the table; Reset Board Each Month in Reset
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True

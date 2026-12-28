@@ -132,6 +132,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
     ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
     ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
+    ("Holiday effects", "Look/Theme", False), ("Birthday", "Look/Theme", False),
     ("Language", "Look", False), ("Open SprigCast", "App/Startup", False),
     ("Start with Windows", "App/Startup", False), ("Start minimized", "App/Startup", False),
     ("System tray", "App/Startup", False), ("Keep running in the tray", "App/Startup", False),
