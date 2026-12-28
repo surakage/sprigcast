@@ -62,7 +62,7 @@ DECORATE = (
     Kind("media:video", "Video", "A video file, with its own sound", "Video File", "media"),
     Kind("browser", "Web Page", "Alerts, widgets and overlays", "Web Pages", "browser"),
     Kind("chat", "Chat", "Your Twitch, YouTube and Kick chat", "Chat", "chat", picks=False),
-    Kind("color", "Color", "A block of color", "Color", "color"),
+    Kind("color", "Color", "A solid color or a gradient", "Color", "color"),
 )
 # Phone's three ways in (all three were + Add entries): its camera, its screen over Wi-Fi, its screen over USB
 PHONES = (("browser:phone", "Camera", "Phone Camera"), ("browser:phone_screen", "Screen Over Wi-Fi", "Phone Screen (Wi-Fi)"),

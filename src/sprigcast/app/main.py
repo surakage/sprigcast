@@ -119,8 +119,8 @@ def load_collection(path: Path) -> SceneCollection:
                              ", ".join(grown))
             from sprigcast.plugin_store import adopt_built_in
 
-            if adopt_built_in(collection):  # (user 2026-12-27) filters built in: ones that never drew stay off
-                backup = path.with_suffix(".before-built-in-filters.json")
+            if adopt_built_in(collection):  # (user 2026-12-27) filters built in, and Gradient a part of Color
+                backup = path.with_suffix(".before-built-in-plugins.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)

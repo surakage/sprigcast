@@ -199,8 +199,6 @@ PLUGIN_PATHS = {
     'counter': '<rect T_ x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M9.6 7.8l-1.2 8.4M15.6 7.8l-1.2 8.4M6.6 10.4h11M6 13.6h11"/>',
     'bars': '<rect T_ x="3.6" y="11" width="3.4" height="9" rx="1.2"/><rect T_ x="8.6" y="5" width="3.4" height="15" rx="1.2"/>'
             '<rect T_ x="13.6" y="8.5" width="3.4" height="11.5" rx="1.2"/><rect T_ x="18.6" y="13" width="2.4" height="7" rx="1"/>',
-    'gradient': '<rect T_ x="3" y="3" width="18" height="18" rx="2.6"/><path S_ d="M21 9.5V18.4a2.6 2.6 0 0 1-2.6 2.6H9.5z"/>'
-                '<path d="M15 3.5L3.5 15M21 9.5L9.5 21"/>',
     'avatar': '<circle T_ cx="12" cy="12" r="8.6"/><circle S_ cx="9.2" cy="10.6" r="1.2"/><circle S_ cx="14.8" cy="10.6" r="1.2"/>'
               '<path d="M8.6 14.4a4 4 0 0 0 6.8 0"/>',
     'replay': '<path d="M5 12a7 7 0 1 0 2.1-5"/><path d="M6.6 3.6v3.8h3.8"/><path S_ d="M10.6 9.4v5.2l4.2-2.6z"/>',
@@ -249,7 +247,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "cup": "amber", "adbreak": "rose", "hourglass": "yellow", "stopwatch": "teal", "calendar": "violet",
         "album": "magenta", "disc": "cocoa", "skull": "slate", "target": "green", "drop": "blue", "captions": "teal",
         "people": "rose", "nametag": "yellow", "pinmsg": "orange", "share": "violet", "star": "amber",
-        "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
+        "ticker": "blue", "counter": "lime", "bars": "orange", "avatar": "teal",
         "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal",
         "crown": "amber", "dice": "violet", "wheel": "magenta", "fish": "blue", "trophy": "amber", "grid": "lime",
         "glide": "blue", "slide": "blue", "bounce": "blue", "panzoom": "blue", "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
