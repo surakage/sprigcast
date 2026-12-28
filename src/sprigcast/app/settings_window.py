@@ -174,7 +174,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Repot as MP4", "Recording/What to Record", False),
     ("Space", "Recording/What to Record", False), ("Keep screenshots", "Recording/What to Record", False),
     ("File names", "Recording/What to Record", True), ("Sound only", "Recording/What to Record", False),
-    ("Leaf record", "Recording/What to Record", False),
+    ("Sprig record", "Recording/What to Record", False),
     ("Recording size", "Recording/Picture and Encoder", False), ("Recording bitrate", "Recording/Picture and Encoder", False),
     ("Same as stream", "Recording/Picture and Encoder", False), ("Record with the stream's settings", "Recording/Picture and Encoder", False),
     ("While you're live", "Recording/Picture and Encoder", False), ("Encoding", "Recording/Picture and Encoder", False),

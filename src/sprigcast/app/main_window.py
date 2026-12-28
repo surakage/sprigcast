@@ -627,13 +627,13 @@ def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple
 ADD_ICON_KINDS = {"camera:camera": "camera", "camera:card": "capture_card", "media:video": "media", "media:sound": "sound_file", "browser:phone": "phone", "browser:phone_screen": "phone"}  # + Add's chips for the two file entries
 BLANK_TIPS = {
     "Application Audio": "The sound of the apps you pick: games, music, voice chat…",
-    "Audio File": "Music or a sound clip from your PC: a leaf that plays while its bloom is on air, with its strip in Sound",
+    "Audio File": "Music or a sound clip from your PC: a sprig that plays while its bloom is on air, with its strip in Sound",
     "Audio Input": "A mic: plays in every bloom unless you pick some",
     "Audio Output": "Everything a speaker or headset plays",
     "Web Pages": "A web page: alerts, widgets, overlays",
     "Display Capture": "A whole screen",
     "Game Capture": "A game: the full-screen one in front, or a game's window. Its sound comes with it",
-    "Mirror": "Show a leaf from another bloom here too. It's the same leaf: change one, both change",
+    "Mirror": "Show a sprig from another bloom here too. It's the same sprig: change one, both change",
     "Phone Camera": "Your phone's camera over Wi-Fi: scan a code, nothing to install",
     # One entry for every phone (user 2026-11-29): Android everywhere, iPhones and iPads too on a Mac
     "Phone Screen (Wi-Fi)": "Your phone's screen over Wi-Fi, sent from the SprigCast phone app's Screen tab",
@@ -1729,7 +1729,7 @@ class MainWindow(QMainWindow):
         # (Petal left-column-final, user 12-27) one list: the open bloom's sprigs are under it in the Blooms card,
         # so the second pane goes (its list stays, hidden, doing the work behind those rows)
         self.build_stage.inside_card.hide()
-        self.no_match = QLabel(tr("No leaf here matches. Clear the search to see them all."))
+        self.no_match = QLabel(tr("No sprig here matches. Clear the search to see them all."))
         self.no_match.setWordWrap(True)
         self.no_match.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; background: transparent;")
         self.no_match.hide()
@@ -1745,7 +1745,7 @@ class MainWindow(QMainWindow):
             lambda *_: QTimer.singleShot(0, self, self._stack_words))
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState(tr("Add a camera, screen, text or sprig."), tt("Add a Leaf"),
+        self.inside_empty = EmptyState(tr("Add a camera, screen, text or sprig."), tt("Add a Sprig"),
                                        lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True,
                                        title=tt("Nothing Here Yet"))
         self.inside_empty.hide()
@@ -2088,7 +2088,7 @@ class MainWindow(QMainWindow):
             # (PC 2026-12-08: right-click on the open sprig in Build showed only Snapping, so no Projector.)
             menu = V1Menu("", self)
             if self.mode != "live":  # (Petal README 13) the empty canvas offers Add a Leaf first
-                menu.addAction(row_icon("add"), tt("Add a Leaf…")).triggered.connect(
+                menu.addAction(row_icon("add"), tt("Add a Sprig…")).triggered.connect(
                     lambda: QTimer.singleShot(0, self, self.open_add_leaf))
                 menu.addSeparator()
             self._projector_menu(menu, "bloom", canvas_id[5:])
@@ -2137,7 +2137,7 @@ class MainWindow(QMainWindow):
         hangs = menu.addAction(tt("Show What Hangs Off"))
         hangs.setCheckable(True)
         hangs.setChecked(show_overflow_setting())
-        hangs.setToolTip(tr("Show the parts of leaves that hang off the canvas"))
+        hangs.setToolTip(tr("Show the parts of sprigs that hang off the canvas"))
         hangs.toggled.connect(lambda on: (QSettings().setValue(OVERFLOW_KEY, bool(on)), self._apply_preview_settings()))
         menu.addSeparator()
 
@@ -2166,7 +2166,7 @@ class MainWindow(QMainWindow):
         tick("To the center", "editing/snap_center", now["center"])
         tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
         tick("Keep Away From Edges", "editing/snap_margin", now["margin"],
-             "Leaves also snap a little in from each edge, so nothing sits right on it")
+             "Sprigs also snap a little in from each edge, so nothing sits right on it")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
@@ -3489,7 +3489,7 @@ class MainWindow(QMainWindow):
         info.addStretch(1)
         from sprigcast.app.empty import EmptyState
 
-        self.prop_empty = EmptyState(tr("Click something on the canvas or in Leaves to move it, change its look, "
+        self.prop_empty = EmptyState(tr("Click something on the canvas or in Sprigs to move it, change its look, "
                                      "or see which shapes show it."), scale=0.8)
         top.addWidget(self.prop_empty)
         col.addLayout(top)
@@ -5126,9 +5126,9 @@ class MainWindow(QMainWindow):
         lines += [("Ctrl+1", "Live"), ("Ctrl+2", "Build"), ("Ctrl+K", "Search"), ("Ctrl+,", "Settings"),
                   ("Ctrl + wheel", "Zoom the canvas"), ("Space + drag, middle drag", "Pan the canvas"),
                   ("Ctrl+0", "Fit the canvas"), ("Alt + drag a side", "Crop"),
-                  ("Ctrl+C", "Copy leaves"), ("Ctrl+V", "Paste leaves"), ("Ctrl+D", "Duplicate leaves"),
-                  ("Ctrl+Shift+V", "Paste as separate leaves"),
-                  ("Ctrl+Alt+C", "Copy a leaf's filters"), ("Ctrl+Alt+V", "Paste filters onto a leaf"),
+                  ("Ctrl+C", "Copy sprigs"), ("Ctrl+V", "Paste sprigs"), ("Ctrl+D", "Duplicate sprigs"),
+                  ("Ctrl+Shift+V", "Paste as separate sprigs"),
+                  ("Ctrl+Alt+C", "Copy a sprig's filters"), ("Ctrl+Alt+V", "Paste filters onto a sprig"),
                   ("Shift + drag a corner", "Free shape (or keep it, if Keep Its Shape is off)")]
         seen, unique = set(), []
         for keys, text in lines:
@@ -6354,7 +6354,7 @@ class MainWindow(QMainWindow):
             scene.items.append(item)
             self.collection.place_from(item, scene, placed, other, self.source_sizes.get(placed.source))
             done += 1
-        self.statusBar().showMessage(tr("{n} leaves placed as on {canvas}. Move them freely from here.", n=done,
+        self.statusBar().showMessage(tr("{n} sprigs placed as on {canvas}. Move them freely from here.", n=done,
                                         canvas=other.canvas.capitalize()), 5000)
         self._changed()
         self._refresh_all()
@@ -6527,26 +6527,22 @@ class MainWindow(QMainWindow):
         self._refresh_build_bar()
 
     def _name_inside(self, bloom: bool) -> None:
-        """(user 2026-12-22 "when on blooms change leaves to sprigs, and when you on sprigs keep it leaves since leaves
-        are the actual sources that go into sprigs") The list on the right, by what it holds."""
+        """The list on the right, by what it holds. (User 2026-12-27: "leaf" left the screen; it says Sprigs in a bloom
+        and in a group alike, replacing 2026-12-22's Sprigs/Leaves split.)"""
         if getattr(self, "_inside_bloom", None) is bloom:
             return
         self._inside_bloom = bloom
         title = self.build_stage.inside_title
-        title.setText(tr("Sprigs") if bloom else tr("Leaves"))
-        title.setToolTip(tr("The sprigs in this bloom. Leaves (camera, screen, text) go inside a sprig.") if bloom else
-                         tr("The leaves in this sprig: camera, screen, text..."))
+        title.setText(tr("Sprigs"))  # (user 2026-12-27 "just blooms and sprigs") in a bloom and in a group alike
+        title.setToolTip(tr("What this bloom shows: sprigs and groups.") if bloom else
+                         tr("The sprigs in this group: camera, screen, text..."))
         self.add_button.setToolTip(tr("Add a sprig or a plugin") if bloom else
                                    tr("Add a camera, screen, window, image, text, sound or sprig"))
-        self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
-        self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
-                              tr("No leaf here matches. Clear the search to see them all."))
+        self.leaf_finder.field.setPlaceholderText(tr("Find a sprig"))
+        self.no_match.setText(tr("No sprig here matches. Clear the search to see them all."))
         self.inside_empty.set_text(tr("Add a sprig to this bloom.") if bloom else
-                                   tr("Add a camera, screen, text or sprig."),
-                                   tt("Add a Sprig") if bloom else tt("Add a Leaf"))
+                                   tr("Add a camera, screen, text or sprig."), tt("Add a Sprig"))
         self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
-                                    "which shapes show it.") if bloom else
-                                 tr("Click something on the canvas or in Leaves to move it, change its look, or see "
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
@@ -7335,7 +7331,7 @@ class MainWindow(QMainWindow):
         # padding, so an em space stands in for it; the name read out stays the plain words
         self.prop_also.setText("\u2003" + words)
         self.prop_also.setAccessibleName(words)
-        self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
+        self.prop_also.setToolTip(tr("Whether this sprig shows in the {shape} shape too", shape=name) if twin is not None
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
         self.prop_name_row.refit()
 
@@ -10166,7 +10162,7 @@ class MainWindow(QMainWindow):
             set_capture_sound(self.collection, config, APP)  # like OBS's Capture audio: the game's own sound
             self._changed()
             self._refresh_audio()
-        self.statusBar().showMessage(tr("{label} added. Double-click it in Leaves to choose what it shows.", label=label), 6000)
+        self.statusBar().showMessage(tr("{label} added. Double-click it in Sprigs to choose what it shows.", label=label), 6000)
 
     def _name_after_pick(self, config, label: str) -> None:
         """A leaf added from + Add keeps its entry's name until you first pick what it shows: then it's named
@@ -11041,7 +11037,7 @@ class MainWindow(QMainWindow):
                 preview.update()
             return
         if item.locked:  # said, not silent: Fit and Fill on a locked leaf looked broken (Mike, 12-16)
-            self.statusBar().showMessage(tr("This leaf is locked. Unlock it (the lock in the quick bar) to move it."), 5000)
+            self.statusBar().showMessage(tr("This sprig is locked. Unlock it (the lock in the quick bar) to move it."), 5000)
             return
         # (user 2026-12-21 "fit and fill grows the leaf, center does nothing and align does nothing"; "the toolbar
         # works normally just not for this") a plugin's card fills its own sprig, cut to hug it, so these worked in
@@ -11234,7 +11230,7 @@ class MainWindow(QMainWindow):
         if scene is None or not others:
             return
         done = self.collection.layout_from(scene, others[0], self.source_sizes)
-        self.statusBar().showMessage(tr("{n} leaves placed as on the other canvas. Adjust them from here.", n=done)
+        self.statusBar().showMessage(tr("{n} sprigs placed as on the other canvas. Adjust them from here.", n=done)
                                      if done else tr("Nothing here is on the other canvas yet."), 5000)
         if done:
             self._changed()
@@ -11331,7 +11327,7 @@ class MainWindow(QMainWindow):
         if not leaf_record.can_record(config):
             return
         on = leaf_record.is_on(config)
-        toggle = menu.addAction(tt("Leaf Record"))
+        toggle = menu.addAction(tt("Sprig Record"))
         toggle.setCheckable(True)
         toggle.setChecked(on)
         recording = getattr(self, "recording", None) is not None
@@ -11340,10 +11336,10 @@ class MainWindow(QMainWindow):
             toggle.setToolTip(tr("Stop the recording to change this."))
         elif not on and not leaf_record.room_for_one_more(self.collection):
             toggle.setEnabled(False)
-            toggle.setToolTip(tr("{count} leaves record on their own already, the most this PC's encoder takes.",
+            toggle.setToolTip(tr("{count} sprigs record on their own already, the most this PC's encoder takes.",
                                  count=leaf_record.most(self.collection.recording.encoder)))
         else:
-            toggle.setToolTip(tr("Records this leaf on its own, next to the recording, for editing. Send a sound to "
+            toggle.setToolTip(tr("Records this sprig on its own, next to the recording, for editing. Send a sound to "
                                  "it from that sound's Goes To. It records while it's in a bloom."))
         toggle.toggled.connect(lambda now, sid=config.id: self._set_leaf_record(sid, now))
 
@@ -11403,7 +11399,7 @@ class MainWindow(QMainWindow):
             ("rename", "Rename…", "F2", self._rename_selected),
             ("copy", "Copy", "Ctrl+C", self._copy_leaves),
             ("paste", "Paste", "Ctrl+V", lambda: self._paste_leaves()),
-            ("paste_own", "Paste as separate leaves", "Ctrl+Shift+V", lambda: self._paste_leaves(own=True)),
+            ("paste_own", "Paste as separate sprigs", "Ctrl+Shift+V", lambda: self._paste_leaves(own=True)),
             ("duplicate", "Duplicate", "Ctrl+D", self._duplicate_leaves),
             ("copy_filters", "Copy filters", "Ctrl+Alt+C", self._copy_leaf_filters),
             ("paste_filters", "Paste filters", "Ctrl+Alt+V", self._paste_leaf_filters),
@@ -11540,7 +11536,7 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self._refresh_sources(keep_row=0)
         self._refresh_previews()
-        self.statusBar().showMessage((tr("Pasted {pasted} leaves.", pasted=pasted) if pasted > 1 else tr("Pasted.")), 3000)
+        self.statusBar().showMessage((tr("Pasted {pasted} sprigs.", pasted=pasted) if pasted > 1 else tr("Pasted.")), 3000)
 
     def _remove_item(self, ask: bool = False) -> None:
         """ask: the Remove pop-up first, as a bloom or sprig gets (user 2026-12-09: the Delete key and right-click
@@ -11555,10 +11551,10 @@ class MainWindow(QMainWindow):
             names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
             sprigs = scene.kind == "show"
             question = (tr("Remove these {count} sprigs?", count=len(names)) if sprigs else
-                        tr("Remove these {count} leaves?", count=len(names))) + "\n\n" + \
+                        tr("Remove these {count} sprigs?", count=len(names))) + "\n\n" + \
                 "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
             if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)) if sprigs else
-                               tr("Remove {count} Leaves", count=len(names)), question) \
+                               tr("Remove {count} Sprigs", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
@@ -11582,7 +11578,7 @@ class MainWindow(QMainWindow):
             if elsewhere:
                 question += "\n\n" + tr("It stays on {canvas}: remove it there too to take it away.",
                                           canvas=" and ".join(elsewhere))
-            if msgbox.question(self, tt("Remove Leaf"), question) != QMessageBox.StandardButton.Yes:
+            if msgbox.question(self, tt("Remove Sprig"), question) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
@@ -12301,7 +12297,7 @@ class MainWindow(QMainWindow):
         for plugin, names in plugins:
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
-        self._saved_note(tr("Add {value} for your leaves to work", value=titles),
+        self._saved_note(tr("Add {value} for your sprigs to work", value=titles),
                          detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
@@ -12560,10 +12556,10 @@ class MainWindow(QMainWindow):
                                           encoder=settings.encoder, container=settings.container)
         except Exception as exc:
             log.exception("leaf record failed to start")
-            self.statusBar().showMessage(tr("Recording, but Leaf Record could not start: {exc}", exc=exc), 10000)
+            self.statusBar().showMessage(tr("Recording, but Sprig Record could not start: {exc}", exc=exc), 10000)
             return
         if extra.skipped:
-            self.statusBar().showMessage(tr("Leaf Record: {names} not recorded on their own (this PC keeps it to "
+            self.statusBar().showMessage(tr("Sprig Record: {names} not recorded on their own (this PC keeps it to "
                                             "{count} at once).", names=", ".join(extra.skipped),
                                             count=len(extra.files) or 1), 10000)
         if extra.files:
@@ -12574,7 +12570,7 @@ class MainWindow(QMainWindow):
         streaming = self.streaming
         names, why = session.shed(int(getattr(streaming, "dropped", 0) or 0) if streaming is not None else None)
         if names:
-            self._warn_note(tr("Leaf Record stopped for {names}: {why}, so they were let go first to keep "
+            self._warn_note(tr("Sprig Record stopped for {names}: {why}, so they were let go first to keep "
                                "the recording and stream smooth.", names=", ".join(names), why=tr(why)), 12000)
 
     def _clip_key(self) -> tuple:

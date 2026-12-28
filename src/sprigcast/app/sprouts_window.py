@@ -75,7 +75,7 @@ FIELD_WORDS = {"platform": "Place", "reward": "Reward", "word": "Command", "plac
                "who": "Who Can Use It", "cost": "Costs Points", "least": "At Least", "most": "At Most",
                "gift": "Gift", "bloom": "Bloom", "state": "When It", "minutes": "Every", "what": "Which",
                "on": "Change", "in": "Only In", "for_s": "For", "soft": "Softer Flashes", "size": "Size",
-               "speed": "Speed", "how": "Which Way", "strength": "Strength", "color": "Color", "item": "Leaf",
+               "speed": "Speed", "how": "Which Way", "strength": "Strength", "color": "Color", "item": "Sprig",
                "words": "Words", "show": "Show It", "sound": "Sound", "muted": "Muted", "db": "Volume",
                "mode": "Mode", "turn_on": "Turn It On", "amount": "Amount", "go": "Do", "name": "Punishment",
                "seconds": "Wait"}
@@ -189,7 +189,7 @@ def summary(row: dict[str, Any], garden: Garden, step: bool = True) -> tuple[str
             label = garden.name(str(value or ""))
             if not label:
                 missing = True
-                label = tr("Pick a {what}", what=tr(FIELD_WORDS.get(name, name) if name != "on" else "Leaf"))
+                label = tr("Pick a {what}", what=tr(FIELD_WORDS.get(name, name) if name != "on" else "Sprig"))
             parts.append(label)
         elif name == "in":
             if value:
@@ -480,7 +480,7 @@ class EditCard(CardDialog):
             at = box.findData((self.row.get("on_kind", "source"), value))
             box.setCurrentIndex(max(0, at))
             if box.count() == 0:
-                box.addItem(tr("No leaves in this garden yet"), ("source", ""))
+                box.addItem(tr("No sprigs in this garden yet"), ("source", ""))
 
             def read_on() -> None:
                 kind_and_id = box.currentData() or ("source", "")

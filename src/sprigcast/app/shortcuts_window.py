@@ -21,8 +21,8 @@ GROUPS = (
     ("Moving around", ("Live", "Build", "Search", "Settings")),
     ("Canvas", ("Zoom the canvas", "Pan the canvas", "Fit the canvas", "Crop",
                 "Free shape (or keep it, if Keep Its Shape is off)")),
-    ("Leaves", ("Copy leaves", "Paste leaves", "Duplicate leaves", "Paste as separate leaves",
-                "Copy a leaf's filters", "Paste filters onto a leaf")),
+    ("Sprigs", ("Copy sprigs", "Paste sprigs", "Duplicate sprigs", "Paste as separate sprigs",
+                "Copy a sprig's filters", "Paste filters onto a sprig")),
 )
 
 

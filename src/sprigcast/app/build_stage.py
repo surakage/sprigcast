@@ -230,7 +230,7 @@ class BuildStage(QWidget):
         top = QHBoxLayout()
         top.setContentsMargins(12, 0, 10, 0)
         top.setSpacing(8)
-        self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
+        self.inside_title = heading(tr("Sprigs"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
         # (user 12-27) no "in <bloom>" note beside the heading: you already know what you're working on
         top.addStretch(1)

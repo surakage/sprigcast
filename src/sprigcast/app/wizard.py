@@ -634,7 +634,7 @@ class OptimizeWizard(CardWindow):
         from sprigcast.app import card as cards
 
         uses, uses_box = cards.section("What Do You Use SprigCast For?", spacing=6)
-        uses_box.addWidget(_label(tr("Tap a leaf to turn it on or off."), theme.MUTED_STYLE))
+        uses_box.addWidget(_label(tr("Tap a sprig to turn it on or off."), theme.MUTED_STYLE))
         box.addWidget(uses)
         self.wants_stream = LeafChoice(
             "Stream", "Go live on Twitch, YouTube and the rest. Picks a size, frame rate and bitrate each site "

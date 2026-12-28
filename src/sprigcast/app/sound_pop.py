@@ -904,7 +904,7 @@ class SoundPop(CardDialog):
         leaf_box = QVBoxLayout(self.leaf_row)
         leaf_box.setContentsMargins(0, 4, 0, 0)
         leaf_box.setSpacing(6)
-        leaf_box.addWidget(_label("Leaf Record", None))
+        leaf_box.addWidget(_label("Sprig Record", None))
         from sprigcast.app.live_panel import FlowLayout
 
         self.leaf_holder = QWidget()
@@ -1228,7 +1228,7 @@ class SoundPop(CardDialog):
             pill.setAutoDefault(False)
             pill.setStyleSheet(goes_pill())
             pill.setCursor(Qt.CursorShape.PointingHandCursor)
-            pill.setToolTip(tr("Lit: {sound} is heard in {leaf}'s own file. With nothing sent to it, a leaf's own "
+            pill.setToolTip(tr("Lit: {sound} is heard in {leaf}'s own file. With nothing sent to it, a sprig's own "
                                "sound goes in.", sound=sound.name, leaf=name))
             pill.clicked.connect(self._leaf_files_clicked)
             self.leaf_pills.addWidget(pill)

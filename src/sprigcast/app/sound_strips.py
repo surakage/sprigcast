@@ -1472,7 +1472,7 @@ class SoundStrips(QFrame):
         if sprig:
             self.where.setText(tr("In {sprig}", sprig=bloom) if bloom else "")
             self.chips["here"].setText(tt("This Sprig"))
-            self.chips["here"].setToolTip(tr("Only the sounds of the leaves in {sprig}", sprig=bloom) if bloom else "")
+            self.chips["here"].setToolTip(tr("Only the sounds of the sprigs in {sprig}", sprig=bloom) if bloom else "")
         else:
             self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
             self.chips["here"].setText(tt("This Bloom"))
