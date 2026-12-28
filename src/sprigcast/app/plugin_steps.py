@@ -559,6 +559,7 @@ def _fit_height(dialog) -> None:
 
         if shiboken6.isValid(dialog) and dialog.isVisible() and dialog.pos() != kept:
             dialog.move(kept)
+            keep_on_screen(dialog)  # (it may have grown since: never back to where its foot is off the screen)
 
     for wait in (0, 80):
         QTimer.singleShot(wait, dialog, put_back)
@@ -1335,6 +1336,8 @@ def panel_card(frame: QWidget) -> None:
         box.setContentsMargins(14, 5, 14, 8)
         for i in range(box.count()):
             item = box.itemAt(i)
+            if item.layout() is not None:  # a step not shown yet keeps the title's old height otherwise
+                item.layout().invalidate()
             if item.spacerItem() is not None:  # the gap under the bar: rows start 4 px under it
                 item.spacerItem().changeSize(0, max(0, PANEL_BAR + 4 - 5 - 26 - 2 * box.spacing()))
                 box.invalidate()
@@ -1384,12 +1387,16 @@ MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the c
 
 
 class _MidScroll(QScrollArea):
-    """(Petal 12-27) only the middle pane scrolls: the Steps list and the Preview stay put. As tall as the step,
-    up to what the screen has room for."""
+    """(Petal 12-27) only the middle pane scrolls: the Steps list and the Preview stay put. As tall as the page,
+    up to what the screen has room for. With steps (`stack`), as tall as the tallest of them on every one (Dew, 0.7
+    build 6: the pop-up changed height on each step, so the Steps list moved under the mouse and Save ran off the
+    screen); a step that grows while it's open (a setting that shows more) is kept room for too."""
 
-    def __init__(self, page: QWidget, cap: int):
+    def __init__(self, page: QWidget, cap: int, stack: QWidget | None = None):
         super().__init__()
         self.cap = cap
+        self.stack = stack
+        self.steady = 0
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1397,8 +1404,26 @@ class _MidScroll(QScrollArea):
         self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         self.viewport().setStyleSheet("background: transparent;")
         self.viewport().setAutoFillBackground(False)
-        self.setWidget(page)
-        page.installEventFilter(self)
+        self.page = page
+
+    def fill(self) -> None:
+        """Takes its page, once it's styled and in its place: a filled page was styled again for each of those
+        steps (a quarter of the time a pop-up took to open)."""
+        self.setWidget(self.page)
+        self.page.installEventFilter(self)
+        self.verticalScrollBar().rangeChanged.connect(lambda *_range: self._bar_room())
+
+    def _bar_room(self) -> None:
+        """(Petal 12-28) where one step scrolls, the scroll bar's room is kept on the others too, so the panels'
+        right edge doesn't shift from step to step."""
+        bar = self.verticalScrollBar()
+        spare = bar.sizeHint().width() if self.steady >= self.cap and bar.maximum() == 0 else 0
+        if self.viewportMargins().right() != spare:
+            self.setViewportMargins(0, 0, spare, 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._bar_room()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         from PySide6.QtCore import QEvent
@@ -1410,8 +1435,11 @@ class _MidScroll(QScrollArea):
     def sizeHint(self):  # noqa: N802
         from PySide6.QtCore import QSize
 
-        page = self.widget()
+        page = self.page
         tall = page.sizeHint().height() if page is not None else 0
+        if self.stack is not None and self.stack.count():
+            heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
+            tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
         return QSize(page.minimumWidth() if page is not None else 0, min(tall, self.cap))
 
     def minimumSizeHint(self):  # noqa: N802
@@ -1435,7 +1463,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     bar = dialog._scroll.verticalScrollBar().sizeHint().width() if getattr(dialog, "_scroll", None) else 12
     least = page.minimumWidth()
     page.setMinimumWidth(max(0, least - bar))  # room for its own scroll bar when it shows
-    mid = _MidScroll(page, cap)
+    mid = _MidScroll(page, cap, getattr(dialog, "step_stack", None))
     mid.setMinimumWidth(least)
     # (Petal spec) the middle is a darker well under its panel cards
     mid.setObjectName("midWell")  # (by name: a bare "background" reached every box inside, Thyme's dark block)
@@ -1443,6 +1471,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     mid.setStyleSheet(f"#midWell {{ background: {theme.BG}; border: none; }}")
     mid.viewport().setStyleSheet(f"#midWellView {{ background: {theme.BG}; }}")
     row.insertWidget(at, mid, 1)
+    mid.fill()
     dialog.mid_scroll = mid
     _even_rows(page)
     _even_units(page)
@@ -1458,6 +1487,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
         side.setFixedWidth(wide)
         side.setStyleSheet(side.styleSheet() + f" QScrollArea {{ background: {theme.PANE_FILL}; }}")
         row.insertWidget(at, side, 0)
+        side.fill()
         dialog.left_scroll = side
 
 
