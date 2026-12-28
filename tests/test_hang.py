@@ -1,4 +1,4 @@
-"""Hang (store/hang.py): flip a game sideways or hang it upside down, for a while or until let go."""
+"""Hang (effects/hang.py): flip a game sideways or hang it upside down, for a while or until let go."""
 
 import time
 
@@ -25,7 +25,10 @@ def _corners(fx):
     return [(round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y, _w in tilted(square, (50, 50), 100, fx.tilt, 0.0)]
 
 
-def test_without_the_plugin_a_saved_hang_does_nothing():
+def test_unloaded_a_saved_hang_does_nothing():
+    from sprigcast import effects
+
+    effects.unload("hang")  # a window opened by an earlier test loads every built-in filter
     assert filter_kind("hang") is None
     assert not video_effects([_hang()]).active
 
