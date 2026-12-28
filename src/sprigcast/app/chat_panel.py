@@ -2260,7 +2260,8 @@ class ChatPanel(QWidget):
         from sprigcast.chat import youtube
 
         words = state.split(":", 1)[1].strip()
-        return words if words == youtube.SIGN_IN or words.startswith("YouTube's daily limit") else ""
+        paused = tr("YouTube's daily limit is used up. YouTube chat is paused until {time}.", time="\0").split("\0")[0]
+        return words if words == tr(youtube.SIGN_IN) or words.startswith(paused) else ""
 
     def _show_states(self) -> None:
         parts, tips = [], []

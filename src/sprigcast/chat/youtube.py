@@ -30,6 +30,7 @@ import urllib.request
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from sprigcast.chat import ChatMessage
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ def next_youtube_day(now: float | None = None) -> float:
 def paused_words(until: float) -> str:
     """'YouTube's daily limit is used up. YouTube chat is paused until 2:00 AM.' in this computer's own time."""
     when = _dt.datetime.fromtimestamp(until).strftime("%I:%M %p").lstrip("0")
-    return f"YouTube's daily limit is used up. YouTube chat is paused until {when}."
+    return tr("YouTube's daily limit is used up. YouTube chat is paused until {time}.", time=when)
 
 
 def quota_paused() -> float:
@@ -311,7 +312,7 @@ class YouTubeChat(QObject):
 
         if reading_off():
             self._stop_rooms()
-            self.status.emit("offline: " + OFF_WORDS)
+            self.status.emit("offline: " + tr(OFF_WORDS))
             self._timer.start(LIVE_CHECK_S * 1000)
             return
         until = quota_paused()
@@ -322,12 +323,12 @@ class YouTubeChat(QObject):
             return
         if not stream_details.account("youtube"):
             self._stop_rooms()
-            self.status.emit("offline: " + SIGN_IN)
+            self.status.emit("offline: " + tr(SIGN_IN))
             self._timer.start(LIVE_CHECK_S * 1000)
             return
         if not _live():
             self._stop_rooms()
-            self.status.emit("waiting: not live yet")
+            self.status.emit("waiting: " + tr("not live yet"))
             self._timer.start(LIVE_CHECK_S * 1000)
             return
         self._finding = True
@@ -354,7 +355,7 @@ class YouTubeChat(QObject):
             self._tries += 1
             log.info("youtube chat: couldn't look for your live stream (%s); trying again in %d s",
                      why.split(".")[0][:120], wait)
-            self.status.emit("offline: " + (SIGN_IN if "sign in" in why.lower() else "couldn't reach YouTube"))
+            self.status.emit("offline: " + (tr(SIGN_IN) if "sign in" in why.lower() else tr("couldn't reach YouTube")))
             self._timer.start(wait * 1000)
             return
         self._tries = 0
@@ -371,7 +372,7 @@ class YouTubeChat(QObject):
             self.status.emit("live")
             self._timer.start(REFIND_S * 1000)
         else:
-            self.status.emit("waiting: YouTube stream not started")
+            self.status.emit("waiting: " + tr("YouTube stream not started"))
             self._timer.start(FIND_EVERY_S * 1000)
 
     # Reading one chat ------------------------------------------------------------------------------
@@ -500,7 +501,7 @@ class YouTubeChat(QObject):
         if why == "quota":
             _quota_out()
         elif why == "sign in":
-            self.status.emit("offline: " + SIGN_IN)
+            self.status.emit("offline: " + tr(SIGN_IN))
         if self._wanted and not self._finding:
             self._timer.start(0 if why in ("quota", "ended") and not self.chats else 5000)
 

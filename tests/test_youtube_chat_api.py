@@ -157,3 +157,15 @@ def test_a_quiet_chat_waits_between_streams_and_a_busy_one_does_not(app, monkeyp
     monkeypatch.setattr(reader, "_one_stream", lambda video, chat, page, fresh, stop: next(answers))
     reader._read("AAAAAAAAAAA", "chat-1", Stop())
     assert waits == [youtube.QUIET_PAUSE_S, youtube.QUIET_PAUSE_S]  # after the 3rd and 4th empty streams only
+
+
+def test_the_panel_says_sign_in_and_the_pause_above_chat(app):
+    from types import SimpleNamespace
+
+    from sprigcast.app.chat_panel import ChatPanel
+
+    for state, shown in (("offline: " + youtube.SIGN_IN, youtube.SIGN_IN),
+                         ("offline: " + youtube.paused_words(youtube.next_youtube_day()), "YouTube's daily limit"),
+                         ("offline: couldn't reach YouTube", ""), ("live", "")):
+        fake = SimpleNamespace(hub=SimpleNamespace(states={"youtube": state}, readers={"youtube": object()}))
+        assert ChatPanel._youtube_note(fake).startswith(shown) and bool(ChatPanel._youtube_note(fake)) == bool(shown)
