@@ -127,6 +127,19 @@ class SourceConfig(BaseModel):
     # was on. An app that names the copy reaches this source there only (show, hide, filters).
     canvas_names: dict[str, str] = Field(default_factory=dict)  # copy's name -> canvas id
     former_ids: dict[str, str] = Field(default_factory=dict)  # copy's id -> canvas id
+    _was_gradient: bool = PrivateAttr(default=False)  # it was read as a Gradient plugin's (see adopt_gradients)
+
+    @model_validator(mode="after")
+    def _gradient_is_color(self) -> "SourceConfig":
+        """(user 2026-12-28) the Gradient plugin is part of Color now: one saved, pasted or imported from before
+        becomes a Color with the same picture, keeping its id, name, places and filters."""
+        if self.kind == "gradient":
+            from sprigcast.sources.color import from_gradient
+
+            self.settings = from_gradient(self.settings)
+            self.kind = "color"
+            self._was_gradient = True
+        return self
 
     @field_validator("filters", mode="before")
     @classmethod
@@ -1640,6 +1653,20 @@ class SceneCollection(BaseModel):
                     off.append(f.name)
         self.filters_built_in = 1
         return off
+
+    def adopt_gradients(self, had: bool) -> list[str]:
+        """A garden opened that still had the Gradient plugin's sources (they're Colors now, SourceConfig). `had`:
+        this PC had added the plugin. When it hadn't, they showed nothing, so they're hidden where they're placed
+        rather than starting to cover what's under them. Returns their names."""
+        old = {c.id: c.name for c in self.sources if c._was_gradient}
+        if old and not had:
+            for scene in self.scenes:
+                for item in scene.items:
+                    if item.source in old:
+                        item.visible = False
+        for config in self.sources:
+            config._was_gradient = False
+        return list(old.values())
 
     def fit_cards(self) -> list[str]:
         """Once per garden (user 2026-12-25, 0.7 test build 4: "on vertical it seem the overlays are sized too

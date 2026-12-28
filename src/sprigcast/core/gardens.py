@@ -419,7 +419,13 @@ class Shelf:
             logging.warning("could not fit plugin cards to the vertical canvas", exc_info=True)
         from sprigcast.plugin_store import adopt_built_in
 
-        adopt_built_in(collection)  # (user 2026-12-27) filters built in: ones that never drew stay off
+        if adopt_built_in(collection):  # (user 2026-12-27) filters built in, and Gradient a part of Color
+            try:
+                backup = path.with_suffix(".before-built-in-plugins.bak")
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its built-in plugins (%s)", entry.name, exc)
         return collection
 
     def new_garden(self, name: str, collection: SceneCollection, copy: Entry | None = None) -> Entry:

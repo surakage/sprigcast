@@ -274,7 +274,7 @@ class LeafGrab:
 # settings alone and that start nothing else: a draft of one in the engine is safe while the form is open. One that
 # acts on the stream (Break & End Guard ends it), listens to chat or opens a device never gets a draft: it shows
 # its sample (Source.sample) instead, painted here, with no engine at all.
-DRAFT_KINDS = frozenset({"gradient", "local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
+DRAFT_KINDS = frozenset({"local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
                          "next_stream", "name_tag"})
 
 

@@ -57,7 +57,7 @@ def name_label(text: str) -> QLabel:
 
 
 TITLE_TINTS = {"image": ("picture", "ACCENT"), "media": ("film", "#e8873a"), "browser": ("globe", "#3aa0d8"),
-               "chat": ("chat", "#a77bf3"), "gradient": ("stripes", "#f0609e"),
+               "chat": ("chat", "#a77bf3"),
                "pngtuber": ("face", "#f2b83a")}  # (mockup 49)
 
 
@@ -411,15 +411,15 @@ def bloom_list(collection) -> list[tuple[str, str]]:
 
 
 class PictureCard:
-    """An image's or colour's settings as one card: its file or colour, then File (Color) per bloom."""
+    """An image's settings as one card: its file, then File per bloom. (A colour's is color_leaf.ColorCard.)"""
 
-    def __new__(cls, kind: str, title: str, settings: dict[str, Any], blooms: list[tuple[str, str]],
+    def __new__(cls, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
         from sprigcast.app.leaf_shell import LeafShell, leaf_name
 
-        dialog = CardDialog(tt("Color") if kind == "color" else tt("Picture"), parent, width=600)
+        dialog = CardDialog(tt("Picture"), parent, width=600)
         # (0.8 flat, Petal set 11) the one leaf shape: what it shows in the well, its rows, the per-bloom ones in More
-        shell = LeafShell(dialog, kind)
+        shell = LeafShell(dialog, "image")
         look = QLabel()
         look.setFixedHeight(104)
         look.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -427,9 +427,6 @@ class PictureCard:
         shell.picture(look)
 
         def show_look(value: str) -> None:
-            if kind == "color":
-                look.setStyleSheet(f"background: {value[:7] if len(value) >= 7 else value}; border-radius: 8px;")
-                return
             from PySide6.QtGui import QPixmap
 
             pic = QPixmap(value) if value else QPixmap()
@@ -439,75 +436,55 @@ class PictureCard:
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        if kind == "color":
-            held = [str(settings.get("color", "#000000ff"))]
-            swatch = QPushButton()
-            swatch.setStyleSheet(swatch_style(held[0]))
-            swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+        path = dialog.line_edit("Pick an image")
+        path.setText(str(settings.get("path", "") or ""))
+        path.setCursorPosition(0)
+        from sprigcast.app.card import browse_look
 
-            def choose() -> None:
-                picked = pick_colour(dialog, held[0])
-                if picked:
-                    held[0] = picked
-                    swatch.setStyleSheet(swatch_style(picked))
-                    show_look(picked)
+        button = browse_look(QPushButton(tt("Choose…")))
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
 
-            swatch.clicked.connect(choose)
-            swatch.setFixedWidth(160)
-            row.addWidget(swatch)
-            show_look(held[0])
-            read = lambda: {"color": held[0]}  # noqa: E731
-        else:
-            path = dialog.line_edit("Pick an image")
-            path.setText(str(settings.get("path", "") or ""))
-            path.setCursorPosition(0)
-            from sprigcast.app.card import browse_look
+        def choose() -> None:
+            picked, _ = QFileDialog.getOpenFileName(dialog, tr("Choose image"), pick_start(path.text(), "image"),
+                                                    tr(IMAGE_FILTER))
+            if picked:
+                path.setText(picked)
+                path.setCursorPosition(0)
 
-            button = browse_look(QPushButton(tt("Choose…")))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(choose)
+        button.hide()
+        path.hide()
+        row.addWidget(path)
+        # (Petal set 11) the file's name and Change; the picture itself is in the well
+        import os
 
-            def choose() -> None:
-                picked, _ = QFileDialog.getOpenFileName(dialog, tr("Choose image"), pick_start(path.text(), "image"),
-                                                        tr(IMAGE_FILTER))
-                if picked:
-                    path.setText(picked)
-                    path.setCursorPosition(0)
+        file_name = QLabel()
+        file_name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        file_name.setMaximumWidth(220)
 
-            button.clicked.connect(choose)
-            button.hide()
-            path.hide()
-            row.addWidget(path)
-            # (Petal set 11) the file's name and Change; the picture itself is in the well
-            import os
+        def show_name(value: str) -> None:
+            words = os.path.basename(value) if value else tr("No picture yet")
+            file_name.setText(file_name.fontMetrics().elidedText(words, Qt.TextElideMode.ElideMiddle, 220))
+            file_name.setToolTip(value)
 
-            file_name = QLabel()
-            file_name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
-            file_name.setMaximumWidth(220)
-
-            def show_name(value: str) -> None:
-                words = os.path.basename(value) if value else tr("No picture yet")
-                file_name.setText(file_name.fontMetrics().elidedText(words, Qt.TextElideMode.ElideMiddle, 220))
-                file_name.setToolTip(value)
-
-            row.addWidget(file_name)
-            button.setText(tt("Change") if path.text().strip() else tt("Choose…"))
-            button.show()
-            row.addWidget(button)
-            path.textChanged.connect(show_name)
-            path.textChanged.connect(lambda *_: button.setText(tt("Change")))
-            show_name(path.text())
-            path.textChanged.connect(show_look)
-            show_look(path.text())
-            read = lambda: {"path": path.text().strip()}  # noqa: E731
-        shell.row(tt("Color") if kind == "color" else tt("File"), row)
-        if kind == "image":
-            shell.filter_rows(backdrop=False)  # Shape: the picture's Frame filter
-        per = ByBloom(kind, blooms, settings)
+        row.addWidget(file_name)
+        button.setText(tt("Change") if path.text().strip() else tt("Choose…"))
+        button.show()
+        row.addWidget(button)
+        path.textChanged.connect(show_name)
+        path.textChanged.connect(lambda *_: button.setText(tt("Change")))
+        show_name(path.text())
+        path.textChanged.connect(show_look)
+        show_look(path.text())
+        read = lambda: {"path": path.text().strip()}  # noqa: E731
+        shell.row(tt("File"), row)
+        shell.filter_rows(backdrop=False)  # Shape: the picture's Frame filter
+        per = ByBloom("image", blooms, settings)
         per.setStyleSheet(f"#{per.objectName()} {{ background: transparent; border: none; }}")  # flat under More
         per.layout().setContentsMargins(0, 0, 0, 0)
         shell.more_layout().addWidget(per)
-        shell.name(leaf_name() or (tt("Color") if kind == "color" else tt("Picture")))
-        shell.finish(["Another Color in Some Blooms" if kind == "color" else "Another Picture in Some Blooms"])
+        shell.name(leaf_name() or tt("Picture"))
+        shell.finish(["Another Picture in Some Blooms"])
         dialog.yes = dialog.add_buttons(tr("Save"))
         dialog.foot_edge(16)
         dialog.values = lambda: {**read(), **per.values()}

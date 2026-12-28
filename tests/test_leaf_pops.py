@@ -1,12 +1,13 @@
-"""V1 Chat Box and Gradient pop-ups (mockups 49, 50, 53) keep every setting their leaves read."""
+"""The Chat Box and Color pop-ups keep every setting their leaves read."""
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from sprigcast.app.leaf_pops import ChatBoxDialog, GradientDialog  # noqa: E402
+from sprigcast.app.color_leaf import ColorCard  # noqa: E402
+from sprigcast.app.leaf_pops import ChatBoxDialog  # noqa: E402
 from sprigcast.sources.chat import DEFAULTS as CHAT  # noqa: E402
-from sprigcast.store.gradient import GradientSource  # noqa: E402
+from sprigcast.sources.color import LOOKS  # noqa: E402
 
 
 @pytest.fixture
@@ -33,15 +34,33 @@ def test_chat_box_keeps_a_font_file_of_your_own(qapp):
     assert dialog.values()["font"] == "C:/fonts/mine.ttf"
 
 
-def test_gradient_round_hides_the_angle_and_looks_light_up(qapp):
-    dialog = GradientDialog("Gradient", dict(GradientSource.defaults))
-    assert dialog.values() == GradientSource.defaults
-    assert dialog.look_tiles["Canopy"].isChecked()
-    dialog._use_look(GradientSource.looks["Spotlight"])
-    assert dialog.values()["shape"] == "round" and dialog.angle_row.isHidden()
+def test_color_solid_shows_its_color_alone_and_keeps_it_as_a_gradients_start(qapp):
+    dialog = ColorCard({"color": "#112233ff", "width": 800, "height": 600}, [("a", "Gameplay")])
+    out = dialog.values()
+    assert (out["fill"], out["color"], out["width"], out["height"]) == ("solid", "#112233ff", 800, 600)
+    assert not dialog.solid_row.isHidden() and dialog.looks_row.isHidden() and dialog.angle_row.isHidden()
+    dialog.fill._clicked("straight")
+    assert dialog.values()["color"] == "#112233ff" and dialog.solid_row.isHidden()
+    assert not dialog.angle_row.isHidden() and not dialog.looks_row.isHidden()
+    dialog.start.set_value("#445566ff")
+    dialog.fill._clicked("solid")
+    assert dialog.values()["color"] == "#445566ff"
+
+
+def test_color_round_hides_the_angle_and_looks_light_up(qapp):
+    dialog = ColorCard({**LOOKS["Canopy"], "width": 1920, "height": 1080}, [])
+    assert dialog.look_tiles["Canopy"].isChecked() and dialog.middle.isHidden()
+    dialog._use_look(LOOKS["Spotlight"])
+    assert dialog.values()["fill"] == "round" and dialog.angle_row.isHidden()
     assert dialog.look_tiles["Spotlight"].isChecked() and not dialog.look_tiles["Canopy"].isChecked()
-    dialog.middle._clear()
+    dialog.middle_on.setChecked(False)
     assert dialog.values()["middle_color"] == "" and not dialog.look_tiles["Spotlight"].isChecked()
+
+
+def test_color_keeps_another_color_in_some_blooms(qapp):
+    per = {"per_bloom_on": True, "per_bloom": {"a": {"color": "#ff0000ff"}}}
+    out = ColorCard({"color": "#112233ff", **per}, [("a", "Gameplay")]).values()
+    assert {k: out[k] for k in per} == per
 
 
 def test_chat_look_pictures_are_drawn_off_the_window_thread(qapp, monkeypatch):
