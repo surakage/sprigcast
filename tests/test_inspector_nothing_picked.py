@@ -31,7 +31,7 @@ def test_size_line_goes_when_nothing_is_picked(qapp, tmp_path, monkeypatch):
     try:
         w.source_sizes["t"] = (1920, 96)
         w.source_list.setCurrentRow(0)
-        assert w.prop_status.text() == "1920×96"
+        assert w.prop_status.text() == "" and w.prop_status.isHidden()  # (user 12-27) a bare size repeats W and H
         w.source_list.clearSelection()  # Ctrl+click on the picked row: it stays current, picked no more
         assert w._item() is None and w.prop_status.text() == ""
         # nothing picked: no greyed Filters floating over the sloth (user's Mac, 2026-12-02)

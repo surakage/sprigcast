@@ -222,6 +222,9 @@ OLD_LABELS = {
     "color_correction": "Color Correction", "color_key": "Color Key", "lut": "Color look (LUT)",
     "luma_key": "Luma Key", "pixelate": "Pixelate", "scroll": "Scroll", "shape": "Shape", "sharpen": "Sharpen",
     "stroke": "Stroke",
+    # (user 2026-12-27 "Filter renames are good") the filter plugins, built in under new names
+    "hang": "Hang", "move": "Move", "move_value": "Move Value", "move_sound": "Sound Move",
+    "move_camera": "Camera Move", "shader": "Prism",
 }
 
 

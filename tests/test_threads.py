@@ -534,3 +534,37 @@ def test_an_hour_of_kept_aside_objects_says_which_kinds_piled_up(monkeypatch):
     line = pacing._note_kept([(2,)] * 5, now=3700.0)
     assert line.startswith("python objects kept aside grew 49,000 in 62 min to 50,000; 18 went aside, most of them "
                            "tuple 15, dict 3")
+
+
+def test_a_slow_pile_of_kept_aside_objects_is_said_once_it_is_big(monkeypatch):
+    """The 24/7 show, build 5: 71,000 more in 19 hours, about 4,000 an hour, and no line."""
+    import gc
+
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing, "_kept_since", None)
+    monkeypatch.setattr(pacing, "_kept_kinds", {})
+    count = [150_000]
+    monkeypatch.setattr(gc, "get_freeze_count", lambda: count[0])
+    said = []
+    for hour in range(13):
+        said.append(pacing._note_kept([{}], now=3601.0 * hour))
+        count[0] += 4000
+    lines = [line for line in said if line]
+    assert len(lines) == 2 and lines[0].startswith("python objects kept aside grew 20,000 in 300 min to 170,000; 6 went")
+
+
+def test_the_full_look_says_how_much_was_only_cycles(caplog):
+    from sprigcast.core import pacing
+
+    class Knot:
+        def __init__(self):
+            self.me = self
+
+    knots = [Knot() for _ in range(3000)]
+    pacing.settle()  # put aside while in use...
+    knots.clear()  # ...and left in cycles since, which only a full look frees
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        pacing.settle()
+    assert "were left in cycles and are freed" in caplog.text

@@ -11,6 +11,7 @@ No Qt, no pictures, no clock: numbers in, numbers out.
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any
 
 from sprigcast import critter_types
@@ -28,18 +29,34 @@ _SHAKE = [0.005, 0.75]  # effects.json: more shake-off odds per point of bond, a
 _CRITTERS: dict[int, dict[str, Any]] = {}
 
 
+_READING = threading.Lock()
+_READ = [False]
+
+
 def _read() -> None:
-    if _MOVES:
+    """The three data files, read once. (report SC-QEEB52: on a slow disk the first read held the window for 0.9 s at
+    a spawn) Safe from any thread, so a game can call warm() on a worker when it starts; the tables are filled
+    aside and put in place whole, so nobody sees them half read."""
+    if _READ[0]:
         return
-    folder = critter_types.FOLDER
-    for move in json.loads((folder / "moves.json").read_text("utf-8"))["moves"]:
-        _MOVES[move["name"]] = move
-    for num, row in json.loads((folder / "battle.json").read_text("utf-8"))["critters"].items():
-        _CRITTERS[int(num)] = row
-    file = json.loads((folder / "effects.json").read_text("utf-8"))
-    _SHAKE[:] = [float(file.get("bond_shake", 0.005)), float(file.get("most_shake", 0.75))]
-    for effect in file["effects"]:
-        _EFFECTS[effect["name"]] = effect
+    with _READING:
+        if _READ[0]:
+            return
+        folder = critter_types.FOLDER
+        moves_read = {move["name"]: move for move in json.loads((folder / "moves.json").read_text("utf-8"))["moves"]}
+        critters = {int(num): row
+                    for num, row in json.loads((folder / "battle.json").read_text("utf-8"))["critters"].items()}
+        file = json.loads((folder / "effects.json").read_text("utf-8"))
+        _SHAKE[:] = [float(file.get("bond_shake", 0.005)), float(file.get("most_shake", 0.75))]
+        _MOVES.update(moves_read)
+        _CRITTERS.update(critters)
+        _EFFECTS.update({effect["name"]: effect for effect in file["effects"]})
+        _READ[0] = True
+
+
+def warm() -> None:
+    """Read the data files now (call it on a worker thread at start, so the first fight or spawn doesn't wait)."""
+    _read()
 
 
 def moves() -> dict[str, dict[str, Any]]:

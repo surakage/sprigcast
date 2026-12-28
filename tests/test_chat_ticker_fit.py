@@ -65,3 +65,31 @@ def test_at_the_top_its_box_flips_to_hang_from_the_top_edge():
         corners[edge] = (int(alpha[0, -1]), int(alpha[-1, -1]))  # the right end's top and bottom corner
     assert corners["top"][0] > 0 and corners["top"][1] == 0  # flat on the top edge, round below
     assert corners["bottom"][0] == 0 and corners["bottom"][1] > 0
+
+
+def test_a_big_garden_is_walked_once():
+    """Dew, build 6: fitting a Bottom Ticker held the window 2.2 s in a big garden (a walk for each place)."""
+    import time
+
+    from sprigcast.core.scene import PART_KIND
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080)])
+    parts = []
+    for i in range(60):
+        part = Scene(id=f"p{i}", name=f"P{i}", canvas="h", kind="part")
+        col.scenes.append(part)
+        parts.append(part)
+        col.sources.append(SourceConfig(id=f"ps{i}", name=f"PS{i}", kind=PART_KIND, settings={"scene": part.id}))
+    col.sources.append(SourceConfig(id="t", name="T", kind="chat", settings={"chat_look": "ticker"}))
+    for part in parts[:30]:
+        part.items.append(SceneItem(source="t"))
+    for j in range(30):
+        parts[j + 30].items.append(SceneItem(source=f"ps{j}"))
+    for i in range(90):
+        col.scenes.append(Scene(id=f"b{i}", name=f"B{i}", canvas="h", kind="show",
+                                items=[SceneItem(source=f"ps{(i * 8 + j) % 60}") for j in range(8)]))
+    shown = col.shown_all("h")
+    assert all(col.view_region(p) == col.view_region(p, shown) for p in parts)
+    start = time.perf_counter()
+    col.fit_tickers()
+    assert time.perf_counter() - start < 0.25  # 0.5 s before, 0.01 s now

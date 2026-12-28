@@ -375,6 +375,10 @@ class SapPage(QWidget):
         self.remove.clicked.connect(self._remove)
         buttons.addWidget(self.remove)
         buttons.addStretch(1)
+        # (Fir) how it asks: POST and its body, extra headers, keep only the words between two marks
+        self.advanced = plain_pill("Advanced", "How the Sap asks the website, and which part of the answer it keeps")
+        self.advanced.clicked.connect(self._advanced)
+        buttons.addWidget(self.advanced)
         from sprigcast.app.card import PILL_SHAPE
 
         self.apply = QPushButton(tt("Apply"))
@@ -611,6 +615,40 @@ class SapPage(QWidget):
         self.picked = name
         self.fill()
         self.bot_window._say(tr("Kept {name}.", name=name))
+
+    def _advanced(self) -> None:
+        """Method, body, headers (one "Name: value" a line) and the words to keep between, in the shared frame."""
+        from sprigcast.app.mod_filter_settings import keys_popup
+
+        sap = self._sap_named(self.picked)
+        if sap is None:
+            return
+        values = {"method": sap.get("method", "GET"), "body": sap.get("body", ""),
+                  "headers": "\n".join(f"{k}: {v}" for k, v in (sap.get("headers") or {}).items()),
+                  "after": sap.get("after", ""), "before": sap.get("before", "")}
+        got = keys_popup(self, tr("{name} Advanced", name=sap["name"]), "pack:link", values,
+                         (("How It Asks", ("method", "body", "headers")), ("What It Keeps", ("after", "before"))),
+                         {"method": "Method", "body": "Body", "headers": "Headers", "after": "Starts After",
+                          "before": "Stops Before"},
+                         choices={"method": tuple((m, m) for m in _sap().METHODS)},
+                         extra={"pick_pills": ("method",), "long_text": ("body", "headers"),
+                                "shows_when": {"body": ("method", ("POST",))},
+                                "longest": {"after": 100, "before": 100},
+                                "placeholders": {"headers": "Accept: application/json", "body": '{"user": "{user}"}',
+                                                 "after": "Words before the part you want",
+                                                 "before": "Words after it"}})
+        if got is None:
+            return
+        v, _on = got
+        headers = {}
+        for line in str(v["headers"]).splitlines():
+            name, sep, value = line.partition(":")
+            if sep and name.strip() and value.strip():
+                headers[name.strip()] = value.strip()
+        new = dict(sap, method=v["method"], body=str(v["body"]), headers=headers, after=str(v["after"]),
+                   before=str(v["before"]))
+        if self._save([new if s["name"] == sap["name"] else s for s in self.saps()]):
+            self.bot_window._say(tr("Kept {name}.", name=sap["name"]))
 
     def _remove(self) -> None:
         name = self.picked

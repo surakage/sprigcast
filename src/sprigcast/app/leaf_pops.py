@@ -1,14 +1,10 @@
-"""V1 pop-ups for the Chat Box and Gradient leaves (Petal's mockups 49, 50 and 53).
+"""V1 pop-up for the Chat Box leaf (Petal's mockups 49 and 50), and the pieces other pop-ups share.
 
 Chat Box: Settings | Style as one pill. Settings has the Look tiles (2 x 2, each a small drawing of the look) and
 Box (Size W x H, Hide After, Platform Colors, Animated Emotes). Style has Colors (Text, Bubble, Background as
 colour pills), Text and Shape (Font, Text Size, Corners) and Style Rules, folded, with a reset beside it.
 
-Gradient: the gradient itself as a strip on top, Looks (six ready-made ones as tiles), Colors (Start, Middle, End
-as colour pills; Middle may be none) and Shape (Round | Straight; Angle only for Straight, as round ignores it;
-Size W x H).
-
-values() gives the same keys as sources/chat.py DEFAULTS and store/gradient.py GradientSource.defaults.
+values() gives the same keys as sources/chat.py DEFAULTS.
 """
 
 from __future__ import annotations
@@ -28,7 +24,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -427,95 +422,6 @@ def _draw_chat_look(key: str):
     return draw
 
 
-def _gradient():
-    """The Gradient plugin's module as the plugin loader loaded it (the class registered for its kind), never a
-    second import of sprigcast.store.gradient: that re-registered the kind from another copy (Hemlock, S6)."""
-    import sys
-
-    from sprigcast.core.source import source_class
-
-    cls = source_class("gradient")
-    return sys.modules.get(cls.__module__) if cls is not None else None
-
-
-def gradient_image(settings: dict[str, Any], width: int, height: int) -> QImage:
-    """The gradient as store/gradient.py draws it, in the shape of width x height."""
-    plugin = _gradient()
-    if plugin is None:  # the plugin is off: nothing to draw
-        img = QImage(max(1, width), max(1, height), QImage.Format.Format_RGBA8888)
-        img.fill(0)
-        return img
-    frame = plugin.picture({**settings, "width": max(1, width), "height": max(1, height)})
-    h, w = frame.shape[:2]
-    return QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
-
-
-class GradientStrip(QWidget):
-    """(mockup 49) The gradient on top of its pop-up, a wide rounded strip, redrawn when a setting changes."""
-
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setFixedHeight(128)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.settings: dict[str, Any] = {}
-
-    def show_settings(self, settings: dict[str, Any]) -> None:
-        self.settings = dict(settings)
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(r, 14, 14)
-        p.setClipPath(path)
-        _checker(p, r, 8)
-        if self.settings:
-            p.drawImage(r, gradient_image(self.settings, round(r.width()), round(r.height())))
-        p.end()
-
-
-class GradientTile(_Tile):
-    """(mockup 49) A ready-made gradient: a rounded swatch of it, its name under; the picked one's name is green."""
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        on = self.isChecked()
-        side = min(self.width() - 2, 52)
-        swatch = QRectF((self.width() - side) / 2, 2, side, self.picture_height)
-        path = QPainterPath()
-        path.addRoundedRect(swatch, 10, 10)
-        p.save()
-        p.setClipPath(path)
-        self.draw(p, swatch)
-        p.restore()
-        if on:
-            p.setPen(QPen(QColor(theme.ACCENT), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(swatch.adjusted(-1, -1, 1, 1), 11, 11)
-        font = QFont(self.font())
-        font.setPixelSize(12)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
-        p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(QRectF(0, swatch.bottom() + 4, self.width(), self.height() - swatch.bottom() - 4),
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, tt(self.name))
-        p.end()
-
-
-def _same(a: Any, b: Any) -> bool:
-    if isinstance(a, str) and isinstance(b, str):
-        return a.strip().lower() == b.strip().lower()
-    try:
-        return float(a) == float(b)
-    except (TypeError, ValueError):
-        return a == b
-
-
 # Chat Box -------------------------------------------------------------------------------------------------------
 
 def _font_name(file_name: str) -> str:
@@ -785,136 +691,4 @@ class ChatBoxDialog(CardDialog):
     def accept(self) -> None:
         changed = sorted(k for k, v in self.values().items() if v != self._opened_with.get(k))
         log.info("chat box %r: Save, changed %s", self.windowTitle(), ", ".join(changed) or "nothing")
-        super().accept()
-
-
-# Gradient -------------------------------------------------------------------------------------------------------
-
-class GradientDialog(CardDialog):
-    """(mockups 49, 53) The Gradient leaf. values() gives store/gradient.py's keys."""
-
-    def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save"):
-        plugin = _gradient()
-        super().__init__(title, parent, width=440)
-        from sprigcast.app.by_bloom import title_icon
-
-        self.add_close(*title_icon("gradient"))
-        defaults = plugin.GradientSource.defaults if plugin is not None else {}
-        s = {**defaults, **{k: v for k, v in settings.items() if k in defaults}}
-        self._opened_with = dict(s)
-        self.looks: dict[str, dict] = dict(plugin.GradientSource.looks if plugin is not None else {})
-
-        self.strip = GradientStrip()
-        self.body.addWidget(self.strip)
-
-        card, box = _card("Looks")
-        row = QHBoxLayout()
-        row.setSpacing(4)
-        self.look_tiles: dict[str, GradientTile] = {}
-        for name, look in self.looks.items():
-            def draw(p: QPainter, r: QRectF, look=look) -> None:
-                _checker(p, r, 5)
-                p.drawImage(r, gradient_image(look, 160, 112))
-
-            tile = GradientTile(name, draw, QSize(46, 64), 36)
-            tile.setCheckable(True)
-            tile.clicked.connect(lambda _=False, v=look: self._use_look(v))
-            self.look_tiles[name] = tile
-            row.addWidget(tile, 1)
-        box.addLayout(row)
-        self.body.addWidget(card)
-
-        card, box = _card("Colors")
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(6)
-        self.start = ColorPill(s["start_color"], self._changed)
-        self.middle = ColorPill(s["middle_color"], self._changed, optional=True)
-        self.end = ColorPill(s["end_color"], self._changed)
-        self.middle.setToolTip(tr("Pick a color for the middle, or right-click for none (two colors)."))
-        for i, (name, pill) in enumerate((("Start", self.start), ("Middle", self.middle), ("End", self.end))):
-            pill.setAccessibleName(tt(name))
-            grid.addWidget(field_label(name), 0, i)
-            grid.addWidget(pill, 1, i)
-        box.addLayout(grid)
-        self.body.addWidget(card)
-
-        card, box = _card("Shape")
-        SHAPES = getattr(plugin, "SHAPES", (("round", "Round"), ("straight", "Straight")))
-        self.shape = Choice(SHAPES, s["shape"] if s["shape"] in dict(SHAPES) else "straight", pill=True)
-        crisp_pill(self.shape)
-        for chip in self.shape.group.buttons():
-            chip.setMinimumHeight(30)
-        self.shape.group.idClicked.connect(lambda _i: self._changed())
-        box.addWidget(self.shape)
-        self.angle_row = QWidget()
-        self.angle_row.setStyleSheet("background: transparent;")
-        angle_col = QVBoxLayout(self.angle_row)
-        angle_col.setContentsMargins(0, 2, 0, 0)
-        angle_col.setSpacing(6)
-        angle_col.addWidget(field_label("Angle"))
-        line = QHBoxLayout()
-        line.setSpacing(12)
-        self.angle_slider = QSlider(Qt.Orientation.Horizontal)
-        self.angle_slider.setRange(0, 360)
-        self.angle_slider.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.angle_slider.setAccessibleName(tt("Angle"))
-        self.angle = _number(s["angle"], 0, 360, "°")
-        # (user 2026-12-03 "not centered") the digits in the middle and the ° hanging after them, as a reader sees it
-        self.angle.setStyleSheet(NUMBER_STYLE.replace("padding: 6px 4px", "padding: 6px 4px 6px 12px"))
-        self.angle.setAccessibleName(tt("Angle"))
-        self.angle_slider.setValue(self.angle.value())
-        self.angle_slider.valueChanged.connect(self.angle.setValue)
-        self.angle.valueChanged.connect(self.angle_slider.setValue)
-        self.angle.valueChanged.connect(lambda _v: self._changed())
-        line.addWidget(self.angle_slider, 1)
-        line.addWidget(self.angle)
-        angle_col.addLayout(line)
-        box.addWidget(self.angle_row)
-        size, self.width_box, self.height_box = _size_row(s["width"], s["height"])
-        size.addStretch(1)
-        box.addLayout(_labelled("Size", layout=size))
-        for number in (self.width_box, self.height_box):
-            number.valueChanged.connect(lambda _v: self._changed())
-        self.body.addWidget(card)
-
-        self.ok = self.add_buttons(tr(primary))
-        self._changed(fit=False)
-
-    def _use_look(self, look: dict) -> None:
-        self.shape.set_value(look.get("shape", "straight"))
-        self.start.set_value(look.get("start_color", ""))
-        self.middle.set_value(look.get("middle_color", ""))
-        self.end.set_value(look.get("end_color", ""))
-        if "angle" in look:
-            self.angle.setValue(int(look["angle"]))
-        self._changed()
-
-    def _changed(self, fit: bool = True) -> None:
-        values = self.values()
-        round_shape = values["shape"] == "round"
-        if self.angle_row.isVisible() == round_shape or not self.isVisible():
-            self.angle_row.setVisible(not round_shape)  # (mockup 53) round ignores the angle
-            if fit and self.isVisible():
-                QTimer.singleShot(0, self, self.adjustSize)
-        self.strip.show_settings(values)
-        for name, tile in self.look_tiles.items():
-            look = self.looks[name]
-            keys = [k for k in look if not (k == "angle" and look.get("shape") == "round")]
-            tile.setChecked(all(_same(values.get(k), look[k]) for k in keys))
-
-    def values(self) -> dict[str, Any]:
-        return {
-            "shape": self.shape.value(),
-            "start_color": self.start.value() or "#00000000",
-            "middle_color": self.middle.value(),
-            "end_color": self.end.value() or "#00000000",
-            "angle": self.angle.value(),
-            "width": self.width_box.value(),
-            "height": self.height_box.value(),
-        }
-
-    def accept(self) -> None:
-        changed = sorted(k for k, v in self.values().items() if v != self._opened_with.get(k))
-        log.info("gradient %r: Save, changed %s", self.windowTitle(), ", ".join(changed) or "nothing")
         super().accept()

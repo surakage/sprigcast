@@ -110,9 +110,9 @@ def test_chat_and_the_phone_name_a_viewer_the_same_way(kept):
     line = kick.message_from_event("chat.message.sent", {"message_id": "a", "content": "hi",
                                                          "sender": {"user_id": 678, "username": "Fern"}})
     assert viewer_key(line) == "kick:678" == phone_viewers.key_of("kick:678") == phone_viewers.uid_of(viewer_key(line))
-    line = youtube.message_from_item({"liveChatTextMessageRenderer": {
-        "id": "m", "authorName": {"simpleText": "@Fern"}, "authorExternalChannelId": YT.partition(":")[2],
-        "message": {"runs": [{"text": "hi"}]}}})
+    line = youtube.message_from_api({"id": "m", "snippet": {"type": "textMessageEvent",
+                                                            "textMessageDetails": {"messageText": "hi"}},
+                                     "authorDetails": {"displayName": "Fern", "channelId": YT.partition(":")[2]}})
     assert viewer_key(line) == YT == phone_viewers.uid_of(viewer_key(line))
     line = twitch.message_from_line("@display-name=Fern;id=x;user-id=42 :fern!fern@fern.tmi.twitch.tv PRIVMSG #moss :hi")
     assert viewer_key(line) == "twitch:42" and phone_viewers.uid_of(viewer_key(line)) == "42"

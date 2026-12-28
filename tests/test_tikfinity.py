@@ -428,3 +428,19 @@ def test_a_closed_tikfinity_is_logged_once_not_every_retry(caplog):
         hub._state("tiktok", "offline: TikFinity closed the link")
     words = [r.getMessage() for r in caplog.records]
     assert any("closed the link" in w for w in words)  # a real change is still written every time
+
+
+def test_tiktok_emotes_come_in_as_pictures_in_chat_and_alone():
+    """(user 2026-12-27 "allow emote wall to pull from tiktok too") subscriber emotes inside a line and sent alone."""
+    from sprigcast.chat.tikfinity import EMOTE_WORD, message_from
+
+    url = "https://p19-webcast.tiktokcdn.com/emote/a.image"
+    line = message_from("chat", {"uniqueId": "moss", "comment": "hi there 🔥",
+                                 "emotes": [{"emoteId": "7", "emoteImageUrl": url, "placeInComment": 2}]})
+    assert line.text == f"hi {EMOTE_WORD} there 🔥"
+    start, end, key = line.emotes[0]
+    assert line.text[start:end + 1] == EMOTE_WORD and line.images[key] == url
+    alone = message_from("emote", {"uniqueId": "moss", "emoteId": "9", "emoteImageUrl": url})
+    assert alone.text.strip() == EMOTE_WORD and alone.images == {"tt9": url}
+    assert message_from("emote", {"uniqueId": "moss", "emoteImageUrl": "http://not-safe"}) is None
+    assert message_from("chat", {"uniqueId": "moss", "comment": "plain"}).emotes == []

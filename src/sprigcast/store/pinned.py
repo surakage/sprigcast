@@ -30,11 +30,11 @@ from sprigcast.plugin_hooks import register_chat_menu, register_hotkeys, registe
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pinned", "name": "Pinned Message", "version": 70, "adds": "Source",
+PLUGIN = {"id": "pinned", "name": "Pinned Message", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat from Twitch, YouTube and Kick",
           "about": "A chat message you pick (right-click it in the Chat panel), on stream until you unpin it.",
-          "new": "A simpler settings page in steps, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "pinned"
 H = cards.H
@@ -78,8 +78,11 @@ class PinnedSource(Source):
     defaults = {"unpin_after": 0, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f",
                 "font": "", "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("How Long It Stays", ("unpin_after",)),)
-    hints = {"unpin_after": "0 Keeps It Pinned Until You Unpin It"}
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("unpin_after",)),)
+    ranges, number_only = {"unpin_after": (0, 9999, 1, "min")}, ("unpin_after",)
+    off_at_zero = {"unpin_after": ("Unpin on Its Own", 5)}
+    labels = {"unpin_after": "Unpin After"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Pinned Message", ("unpin_after",)),)
     units = {"unpin_after": "min"}

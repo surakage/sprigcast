@@ -145,7 +145,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         data = files.get("chat_walkers", {})
         month = str(data.get("month") or "")
         # the file only starts a new month on a win, so last month's counts never show as this month's
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0))))
         board("chat_walkers", _rows([(r.get("name", ""), r.get("month", 0)) for r in rows]), month)
     if "word_bloom" in on:
@@ -156,7 +157,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
     if "canopy_quiz" in on:  # Canopy Quiz: points won this month (never below 0 a game), every platform's players
         data = files.get("canopy_quiz", {})
         month = str(data.get("month") or "")
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("points", 0)), r.get("first", 0)))
         board("canopy_quiz", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]), month)
     for kind in GAME_BOARDS:
@@ -1435,7 +1437,7 @@ def extras_now(found: dict[str, dict]) -> dict:
     pictures, the Chat Bot's latest quotes."""
     from sprigcast import viewer_requests
 
-    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items()] or None}
+    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items("twitch")] or None}
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
         out["throws"] = a.menu(found["acorn_toss"])
     if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
@@ -1475,7 +1477,7 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         settings = found.get(kind)
         if settings is None:
             out[kind] = [False, "Installed, but not in use yet. Add it to a bloom." if kind in installed else
-                         f"Not installed. Add {name} in Tools → Plugins → Plugin store."]
+                         f"Not installed. Add {name} in Tools → Plugins → Store."]
         elif kind in REDEEMED and not signed_in:
             out[kind] = [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
         else:

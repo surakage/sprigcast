@@ -60,10 +60,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 75, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 76, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Raise Target By can be set from the Stream Deck and other apps (goal.set raiseBy)."}
+          "new": "Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -460,7 +460,6 @@ class GoalTrackerSource(Source):
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
-    placeholders = {_key(n, "name"): "Follows, Subs… (Empty: the Kind)" for n in GOALS}
     longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
     # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
     greys_when = {_key(n, "count"): ((_key(n, ""), _key(n, "real")),
@@ -474,7 +473,8 @@ class GoalTrackerSource(Source):
               **{_key(n, part): words for n in GOALS for part, words in
                  (("", "What It Counts"), ("from", "From"), ("name", "Name on the Card"), ("count", "Count Now"),
                   ("target", "Target"), ("raise", "Raise Target By"))}}
-    hints = {_key(n, "raise"): "Once It's Met, the Target Goes Up by This Much (0: It Stays)" for n in GOALS}
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
+    off_at_zero = {_key(n, "raise"): ("Raise the Target Once It's Met", 5) for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_real", "goal_1_count",
@@ -484,9 +484,15 @@ class GoalTrackerSource(Source):
         ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_real", "goal_3_count",
                     "goal_3_target", "goal_3_raise")),
     )
-    # (user 2026-12-22, Petal's step pages) one step per goal
-    steps = tuple((f"Goal {n}", tuple(k for k in (_key(n, ""), _key(n, "from"), _key(n, "name"), _key(n, "real"),
-                                                  _key(n, "count"), _key(n, "target"), _key(n, "raise")))) for n in GOALS)
+    # (Petal plugins10, user OK 2026-12-27 "Looks good") each goal one line in Quick Start (what it counts, its
+    # target, a bin; "+ Add a Goal"), the rest of each goal in Goal Details
+    steps = (("Quick Start", tuple(k for n in GOALS for k in (_key(n, ""), _key(n, "target")))),
+             ("Goal Details", tuple(k for n in GOALS for k in (_key(n, "from"), _key(n, "name"), _key(n, "real"),
+                                                               _key(n, "count"), _key(n, "raise")))))
+    panel_titles = {"Quick Start": "Goals"}
+    row_list = {"step": "Quick Start", "details": "Goal Details", "rows": tuple((_key(n, ""), _key(n, "target")) for n in GOALS),
+                "detail_rows": tuple(tuple(_key(n, p) for p in ("from", "name", "real", "count", "raise")) for n in GOALS),
+                "named": tuple(_key(n, "name") for n in GOALS), "joiner": "to", "add": "+ Add a Goal", "remove": "Remove This Goal", "off": ""}
     shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_real": ("goal_1", REAL_TRACKS),

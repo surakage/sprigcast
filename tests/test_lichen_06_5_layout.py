@@ -100,7 +100,8 @@ w.source_list.setCurrentRow(0)
 app.processEvents()
 assert w._item() is not None and w.build_stage.narrow
 bar = 6 + theme.SCROLL_GAP + 4  # the app's scroll bar (theme.SCROLL_BARS)
-room = w.build_stage.right_panel.width() - 2 - 16 - 8 - bar  # its edges, margins and the scroll bar
+room = w.prop_scroll.width() - bar  # the inspector's scroll area, less the scroll bar once it shows
+# (measured: guessing the card's edges as 2 + 16 + 8 took 6 px more than it has, and only a status line's width hid it)
 need = w.prop_scroll.widget().minimumSizeHint().width()
 print(need, room)
 sys.exit(0 if need <= room else 1)

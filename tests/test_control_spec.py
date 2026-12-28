@@ -200,7 +200,9 @@ def test_looking_actions_answer_what_they_say():
 def test_store_plugins_are_in_the_written_protocol():
     written = json.loads((spec.DOCS / "protocol.json").read_text(encoding="utf-8"))
     store = {a["name"]: a for a in written["actions"] if "plugin" in a}
-    assert store["roll.spin"]["plugin"] == "Barrel Roll" and store["break.start"]["plugin"] == "Break & End Guard"
+    assert store["break.start"]["plugin"] == "Break & End Guard"
+    roll = next(a for a in written["actions"] if a["name"] == "roll.spin")
+    assert "plugin" not in roll  # (user 2026-12-27) Spin is built in now
     assert all(f["type"] != "any" for a in store.values() for f in a["fields"]), "type the field in spec.FIELD_TYPES"
     assert all(t != "any" for e in written["events"] for t in e["fieldTypes"].values()), \
         "type the field in spec.EVENT_FIELD_TYPES"

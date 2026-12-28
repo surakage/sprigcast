@@ -1,3 +1,14 @@
+Word Bloom's Spanish and French word lists (words-es.txt.gz, words-fr.txt.gz) are built by
+tools/word_bloom_words/build.py: the words that are in both a spelling dictionary and a frequency list, 3 to 8 letters,
+with rude words taken out.
+  Spanish dictionary: RLA-ES (Recursos Linguisticos Abiertos del Espanol), hunspell es, GPL-3.0-or-later / LGPL-3.0-or-later /
+    MPL-1.1, from github.com/wooorm/dictionaries (dictionaries/es).
+  French dictionary: Dicollecte / Grammalecte "classique", hunspell fr, MPL-2.0, from github.com/wooorm/dictionaries
+    (dictionaries/fr).
+  Frequency ranks (which words are everyday ones): wordfreq by Robyn Speer, data CC BY-SA 4.0,
+    github.com/rspeer/wordfreq.
+  Words never asked: started from "List of Dirty, Naughty, Obscene, and Otherwise Bad Words" (LDNOOBW), CC BY 4.0.
+
 Word Bloom's word list is made from SCOWL (Spell Checker Oriented Word Lists), version 2020.12.07, sizes 10-60 (10-35 for the words a level asks for, 40-60 only for bonus words),
 English and American words of 3 to 8 letters, with rude words taken out. http://wordlist.aspell.net/
 

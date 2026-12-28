@@ -7,7 +7,9 @@ keywords: twitch chat, youtube chat, kick chat, chat overlay
 opens: screen:live
 ---
 
-The **Chat** panel mixes Twitch, YouTube and Kick in one place. The channel name is all it needs: reading chat doesn't need a sign-in.
+The **Chat** panel mixes Twitch, YouTube and Kick in one place. Twitch and Kick need only the channel name.
+
+YouTube chat is read with YouTube's own API, so it needs your YouTube sign-in (Settings › Going Live › Destinations), and it is read only while you're live. Every SprigCast shares one daily YouTube limit. When it runs out, the panel says so and YouTube chat comes back at midnight Pacific time. A quiet chat is read a little less often, so a line there can show up to 20 seconds late.
 
 ![The Chat panel with messages from several platforms](placeholder)
 
@@ -36,6 +38,31 @@ Add a **chat** source to a bloom (or better, to a sprig you reuse) to show chat 
 ## Gifts, follows and alerts
 
 SprigCast shows chat messages. For alerts, redeems and gifts, let a tool such as Streamer.bot handle them and call SprigCast's [API](https://sprigcast.slothbloom.com/api/streamerbot).
+
+## Auto Mod's ladder and moderator commands
+
+With **Warn First, Then Time Out** on (Auto Mod → Repeat Offenders), a chatter's first match is warned, the next is timed out for 1 minute, then 10 minutes, then banned, and the line is deleted each time. A day without a match starts them over. Spam bots are still banned at once.
+
+**Scam Links** checks every link in chat against a free list of phishing sites (Phishing.Database). SprigCast downloads the list about once a day, only while this filter is on, and checks links on your computer, so nothing from your chat is sent anywhere. Big everyday sites such as YouTube, Twitch and Discord are never flagged.
+
+A filter can have its own action instead (Hide on Stream, Warn, Delete, Timeout or Ban) and its own warning words. A filter with its own action always does that, and its matches don't climb the ladder.
+
+Your moderators can type these in chat on any place SprigCast reads:
+
+- `!permit name` lets that chatter past every Auto Mod rule for 60 seconds, so they can post a link.
+- `!nuke word` counts the lines of the last few minutes with that word and asks the moderator to type it once more. Then everyone who typed it is timed out for 1 minute and those lines leave chat.
+- `!warn name reason` warns that chatter.
+- `!lock` makes Twitch chat followers-only for 10 minutes. `!unlock` ends it early.
+
+Every action by SprigCast, you or a moderator is kept in the moderation log on your computer.
+
+## Hate raids, Offline Lock and Mod Notes
+
+**Hate Raids** (off until you turn it on): when the same line comes from 5 different first-time chatters within a minute, SprigCast turns Twitch's Shield Mode on, keeps those lines off your stream and bans the accounts the platform says are new. Older accounts are left alone, and so is everyone on Kick, which doesn't say how old an account is. Shield Mode goes off again 10 minutes after the last one. Each ban can be undone in Recent Bans. Real newcomers typing together are left alone: nothing counts for 5 minutes after a raid lands, a `!command` never counts, and neither does a line you or a moderator just said.
+
+**Offline Lock** (off until you turn it on): 5 minutes after your stream ends, SprigCast turns Twitch's Shield Mode on, and off again when you go live. It works while SprigCast is open.
+
+**Mod Notes** are your own notes on a chatter, one per place. They stay on your computer.
 
 ## Follow floods
 

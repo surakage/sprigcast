@@ -55,15 +55,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 79, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
                     "The Chat Bot with Points on, for !meme in chat (optional)",
                     "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
-          "new": "New: all 151 critters in funny poses and faces, your webcam, three looks, a pop sound, the Meme "
-                 "Wall, a wait between each viewer's memes, and !meme on YouTube and Kick."}
+          "new": "Its settings are three short steps now, and what viewers caption is a row of cards."}
 
 KIND = "critter_memes"
 W, H = 1920, 1080
@@ -152,36 +151,14 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
     return found[:CUSTOM_MOST]
 
 
-def your_folder() -> Path:
-    """Where Open makes a folder for your own pictures and GIFs, when none is picked yet."""
-    return _pictures_dir() / "SprigCast Meme Pictures"
-
-
 def _folder_words(values: dict[str, Any]) -> str:
     folder = str(values.get("folder") or "").strip().strip('"')
     if not folder:
-        return "Open Makes One in Your Pictures Folder"
+        return ""
     if not Path(folder).is_dir():
         return "That Folder Isn't There Now"
     many = len(custom_pictures(values))
-    return f"{many} Picture{'' if many == 1 else 's'} Ready" if many else "Drop Pictures and GIFs in It, Named as Viewers See Them"
-
-
-def _open_folder(dialog) -> None:
-    """Open, beside Your Pictures: the folder in the computer's own file window (made and picked if there was none)."""
-    from PySide6.QtCore import QUrl
-    from PySide6.QtGui import QDesktopServices
-
-    edit = dialog.fields["folder"]
-    folder = Path(edit.text().strip().strip('"') or your_folder())
-    try:
-        if not edit.text().strip():
-            folder.mkdir(parents=True, exist_ok=True)
-            edit.setText(str(folder))
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
-    except OSError:
-        log.info("critter memes: the pictures folder couldn't be made")
-    dialog._show_rows()
+    return f"{many} Picture{'' if many == 1 else 's'} Ready" if many else "No Pictures Yet"
 
 
 def _custom_id(path: Path) -> str:
@@ -961,28 +938,33 @@ class CritterMemesSource(Source):
                 "size": 100, "blocked": "", "say_chat": True, "wait_s": 60, "poses": True, "webcam": False,
                 "look": "classic", "sound": True, "sound_level": 100, "wall": False, "wall_folder": "",
                 "chat": True, "snap_bits": "100", "templates": True, "animate": True}
-    ranges = {"cost": (0, 10_000_000, 50, ""), "show_s": (3, 60, 1, "s"), "size": (40, 200, 5, "%"),
+    ranges = {"cost": (0, 10_000_000, 50, " leaves"), "show_s": (3, 60, 1, "s"), "size": (40, 200, 5, "%"),
               "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"where": WHERE, "look": LOOKS, "snap_bits": SNAP_PRICES}
     labels = {"ask_first": "Ask Me First", "cost": "Each Meme Costs", "critters": "Village Critters",
-              "folder": "Your Own Pictures and GIFs", "show_s": "Each Shows For", "where": "Where", "size": "Size",
-              "blocked": "Blocked Words (commas between)", "say_chat": "Say Each Meme In Chat",
-              "wait_s": "Each Viewer Waits", "poses": "Funny Poses And Faces", "webcam": "Viewers Can Snap My Webcam",
-              "snap_bits": "Snap Price On Twitch",
-              "templates": "Free Meme Templates", "animate": "Moving Pictures (GIFs Play)",
-              "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall (save each meme)",
-              "wall_folder": "Meme Wall Folder (empty: Pictures)", "chat": "!meme In Chat (YouTube, Kick, Twitch)"}
+              "folder": "Your Own Pictures", "show_s": "Shows For", "where": "Where", "size": "Size",
+              "blocked": "Blocked Words", "say_chat": "Say Each Meme in Chat",
+              "wait_s": "Each Viewer Waits", "poses": "Poses and Faces", "webcam": "Viewers Can Snap My Webcam",
+              "snap_bits": "A Snap Costs",
+              "templates": "Free Templates", "animate": "GIFs Play",
+              "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall",
+              "wall_folder": "Meme Wall Folder", "chat": "Chat Can Send Memes"}
     cards = (("Memes", ("ask_first", "cost", "wait_s", "chat", "say_chat")),
              ("Pictures", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level")),
              ("Meme Wall", ("wall", "wall_folder")), ("Safety", ("blocked",)))
-    steps = (("How Viewers Send Them", ("ask_first", "cost", "wait_s", "chat", "blocked", "say_chat")),
-             ("What They Caption", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
-             ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
+    # (user 2026-12-27 "looks better", Petal's card drawing pc-08/memes-settings) three short steps: Quick Start gets
+    # memes going, Pictures has what viewers caption as cards, On Screen is how a meme looks and sounds.
+    steps = (("Quick Start", ("chat", "ask_first", "cost", "wait_s", "blocked")),
+             ("Pictures", ("critters", "poses", "templates", "animate", "folder", "webcam", "snap_bits")),
+             ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "say_chat", "wall",
+                            "wall_folder")))
+    step_tabs = {"Quick Start": "Start", "Pictures": "Pictures", "On Screen": "Screen"}
+    step_bars = {"chat": "Quick Start", "critters": "What Viewers Caption", "webcam": "Snap the Streamer",
+                 "look": "Each Meme", "sound": "Sound and Chat", "wall": "Meme Wall"}
+    switch_cards = {"critters": "bug", "poses": "smile", "templates": "picture", "animate": "clipplay"}
     shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
     notes = {"folder": (("folder",), _folder_words)}
-    note_buttons = {"folder": ("Open", "Open the folder to add your own memes and GIFs", _open_folder,
-                               lambda values: not values.get("folder") or Path(str(values["folder"]).strip().strip('"')).is_dir())}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order

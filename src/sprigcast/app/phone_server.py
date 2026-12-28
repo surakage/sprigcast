@@ -765,6 +765,17 @@ class PhoneServer:
         if not self.running or time.monotonic() - self._address_at < ADDRESS_S:
             return
         self._address_at = time.monotonic()
+        if self.address and threading.current_thread() is threading.main_thread():
+            # (Mike SC-QEEB52) listing the network adapters took 1.3 s on a busy PC, on the window's thread while a
+            # place's pop-up opened: look on a worker, and the address it finds is used from the next ask on. With
+            # no address yet there is no QR code to show at all, so that one look stays here.
+            from sprigcast.core import workers
+
+            workers.run(self._take_address, name="phone address")
+            return
+        self._take_address()
+
+    def _take_address(self) -> None:
         now = lan_address()
         if now != self.address:
             log.info("phone camera: %s", "the home network is gone" if not now else

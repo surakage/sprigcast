@@ -94,7 +94,8 @@ def test_obs_blooms_sprigs_folders_and_vertical_twins():
     sprigs = {s.name for s in col.parts()}
     assert {"Overlay", "Spare overlay", "Overlay (Vertical)", "Corner"} <= sprigs  # spare ones follow their folder
     folders = {(f.name, f.holds) for f in col.folders}
-    assert ("Main Scenes", "show") in folders and ("Overlays", "part") in folders
+    assert ("Overlays", "part") in folders and not any(holds == "show" for _, holds in folders)  # blooms: one list
+    assert all(s.show_on_live and s.folder is None for s in shows.values())
     assert all(i.source and col.source(i.source).kind == PART_KIND for s in shows.values() for i in s.items)
     assert col.scene(col.active_scenes["horizontal"]).name == "BRB"
     rule = col.transition_rules[0]
@@ -286,7 +287,7 @@ def test_scenes_without_dividers_are_sorted_by_what_they_hold():
     # An audio-only scene isn't a sprig: its sound lives in the Sound area, playing in the same blooms.
     assert "Music" not in where and any(c.kind == "audio_input" for c in col.sources)
     shows = [s for s in col.scenes if s.kind == "show" and s.shape_of is None]
-    assert all(col.folder(s.folder).name == "Main Scenes" for s in shows)
+    assert shows and all(s.folder is None and s.show_on_live for s in shows)  # blooms are one list, all on Live
 
 
 def test_sounds_are_not_doubled_and_play_in_their_blooms():
@@ -472,7 +473,7 @@ def test_obs_scene_filters_and_monitoring():
     assert not any(f.kind == "barrel_roll" for f in page.filters)
     assert page.settings["monitor"] is True
     assert "Overlay: the Sparkle filter has no match yet." in notes
-    assert any(n.startswith("Roll: now a Barrel roll on Chat in Overlay") for n in notes)
+    assert any(n.startswith("Roll: now a Spin on Chat in Overlay") for n in notes)
 
 
 def test_obs_scene_transitions_on_sprigs_and_vertical_blooms():

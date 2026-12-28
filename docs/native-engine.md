@@ -666,6 +666,15 @@ join up and fades out 1.7 face sizes from its middle, stopping at the leaf's edg
 `src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
 Checked by `tests/test_native_face_draw.py`.
 
+**Something worn on a camera** (`core/worn.py`; Critter Faces): a plugin with no leaf hands over a drawing for a camera,
+and the camera is then drawn as a small sprig of its own at the camera's size, the drawing on top (`render/worn_feed.py`,
+`native_snapshot.build`'s `worn`). The leaf shows that sprig in the camera's place, so its crop, place, shape and colour
+filters work on both, what is over the camera stays over it, and one drawing serves every canvas. Background and the
+keys stay on the camera underneath (`worn_split`). The face finder then looks at the whole camera picture, not the
+leaf's crop. The engine has no calls of its own for it. Limits: Python's compositor draws the camera plain; faces are
+looked for while the camera shows on a canvas; one camera item frozen on its own keeps the plain picture. Checked by
+`tests/test_worn.py`.
+
 **One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
 pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.
 `SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1` brings the old way back.

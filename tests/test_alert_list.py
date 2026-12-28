@@ -1,4 +1,5 @@
-"""(0.8 flat, Petal pc-08 set 14) Alerts' settings as one list of alerts (app/alert_list.py)."""
+"""(Petal plugins10, user "Looks good" 2026-12-27) Alerts' settings: a step per place, its alerts one list, each opening
+to its own rows (app/event_list.py)."""
 import pytest
 from PySide6.QtWidgets import QApplication
 
@@ -18,58 +19,58 @@ def form():
     app.processEvents()
 
 
-def test_every_alert_is_in_one_list_and_nothing_is_lost(form):
-    from sprigcast.app import alert_list
+def _lists(dialog):
+    return {title: frame.event_list for title, frame in dialog.step_cards.items() if getattr(frame, "event_list", None)}
+
+
+def test_every_alert_is_on_its_places_list_and_nothing_is_lost(form):
     from sprigcast.store import alerts
 
     d = form
-    assert d.tabs is None and d._unbuilt  # no tabs; most cards wait for their alert
-    keys = list(d._list_rows)
-    assert keys[0] == "All Alerts" and "follow_on" in keys and "youtube_cheer_on" in keys
-    assert d._list_key == "follow_on" and d._list_rows["follow_on"].isChecked()  # the first alert opens
-    assert d.preview_focus == "twitch:follow"
+    lists = _lists(d)
+    assert {alerts.PLACE_NAMES[p] for p in alerts.PLACE_KINDS} == set(lists)
+    assert sum(len(el.rows) for el in lists.values()) == sum(len(kinds) for kinds in alerts.PLACE_KINDS.values())
     before = d.values()
-    for key in keys:
-        alert_list.pick(d, key)
-    hidden = {t for t in d._list_cards if t.startswith("TikTok ")} if "TikTok" in d.unregistered else set()
-    # every card of every alert shown was placed, and says the same (TikTok has no rows off Windows, as it had no tab)
-    assert set(d._unbuilt) <= hidden and d.values() == before
-    assert set(d._list_cards) - d._list_placed == hidden  # none left without a home
-    bars = [bar.text() for bar, _i, _f, _fold in d._list_pages["cheer_on"].sections]
-    assert bars == ["Picture", "Words", "Sound and Motion", "Fonts and Colors", "Exact Bits"]
-    assert len(alerts.LISTED) == 1 + len(alerts.PLACE_KINDS)
+    # the font's own file goes with Font; the old badge switch has had no box since the medallion
+    assert set(before) - {"font_file"} == set(alerts.AlertsSource.defaults) - {"show_badge"}
+    made = len(dict.keys(d.fields))
+    assert made < len(before) / 2  # an alert's own page waits until it's opened
+    for el in lists.values():
+        for i in range(len(el.events)):
+            el.open(i)
+    assert len(dict.keys(d.fields)) > made and d.values() == before
+    bits = next(e for e in lists["Twitch"].events if e["on"] == "cheer_on")
+    assert {k for k in before if k.startswith("cheer_")} <= {bits["on"], bits["text"], bits["sound"], *bits["keys"],
+                                                             *bits["more"]}
 
 
 def test_the_list_switch_is_the_alerts_own(form):
-    from sprigcast.app import alert_list
-
     d = form
-    row = d._list_rows["raid_on"]
-    row.switch.setChecked(False)
+    twitch = _lists(d)["Twitch"]
+    at = next(i for i, e in enumerate(twitch.events) if e["on"] == "raid_on")
+    assert twitch.rows[at].switch is d.fields["raid_on"]
+    twitch.rows[at].switch.setChecked(False)
     assert d.values()["raid_on"] is False
-    alert_list.pick(d, "raid_on")
-    QApplication.processEvents()
-    # off: the Preview still shows the picked alert, faint, and there's nothing to play
-    assert d.preview_focus == "twitch:raid" and d.preview.faded and not d.play.isEnabled()
-    assert not d._list_pages["raid_on"].off_note.isHidden()
-    d.fields["raid_on"].setChecked(True)
-    d._show_rows()
-    assert row.switch.isChecked() and d.preview_focus == "twitch:raid" and d.play.isEnabled()
-    assert not d.preview.faded
-    alert_list.pick(d, "All Alerts")  # the Preview keeps the last alert
+    twitch.open(at)
     assert d.preview_focus == "twitch:raid"
 
 
-def test_copy_look_copies_fonts_and_colors_without_making_every_card(form):
-    from sprigcast.app import alert_list
-
+def test_copy_look_copies_fonts_and_colors_without_making_every_page(form):
     d = form
-    waiting = len(d._unbuilt)
-    alert_list._copy_look(d)
+    twitch = _lists(d)["Twitch"]
+    d.step_stack.setCurrentIndex(next(i for i, t in enumerate(d.step_cards) if t == "Twitch"))
+    assert d.copy_look.isHidden()  # only while an alert is open
+    twitch.open(next(i for i, e in enumerate(twitch.events) if e["on"] == "follow_on"))
+    assert not d.copy_look.isHidden()
+    made = len(dict.keys(d.fields))
+    d.copy_look.click()
     values = d.values()
     assert values["kick_sub_text_fill_color"] == "#ff8800" and values["youtube_resub_own_look"] is True
     assert values["youtube_resub_card_color"] == "#3b1d5ae6"
     assert values["raid_text"] == "{name} is here!"  # words, pictures and sounds stay each alert's own
-    assert len(d._unbuilt) == waiting and not d.copied.isHidden()
-    alert_list.pick(d, "kick_sub_on")  # made now: its boxes show what was copied
+    assert len(dict.keys(d.fields)) == made and not d.copied.isHidden()
+    kick = _lists(d)["Kick"]
+    kick.open(next(i for i, e in enumerate(kick.events) if e["on"] == "kick_sub_on"))  # its boxes show the copy
     assert d.fields["kick_sub_text_fill_color"].text() == "#ff8800" and d.values() == values
+    twitch.back()
+    assert d.copy_look.isHidden()

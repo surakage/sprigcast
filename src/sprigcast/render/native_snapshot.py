@@ -11,9 +11,11 @@ drawn once to its own picture, which the scenes that place it then show, as rend
 from __future__ import annotations
 
 import ctypes
+import dataclasses
+import logging
 import os
 import sys
-import logging
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -48,6 +50,7 @@ class Built:
     masks: set[str] = field(default_factory=set)
     backdrops: set[str] = field(default_factory=set)  # the Background filter's pictures
     shaders: set[str] = field(default_factory=set)    # items' own shaders (the Prism plugin)
+    worn: set[str] = field(default_factory=set)       # the sprigs made for cameras with something on (worn_part)
 
 
 def _shaders_off() -> bool:
@@ -118,6 +121,24 @@ def effects_struct(fx: VideoEffects) -> sprigcore.Effects:
     return e
 
 
+UNDER = ("key_mode", "key_color", "similarity", "smoothness", "spill", "luma", "bg_mode", "bg_blur", "bg_edge",
+         "bg_picture", "bg_edge_size", "bg_steady", "bg_gamma", "bg_light", "bg_room_light")
+
+
+def worn_split(camera: str, fx: VideoEffects | None) -> tuple[str, VideoEffects | None, VideoEffects | None]:
+    """A camera's filters while something is drawn on it (core/worn.py): (the sprig made of the two, the filters the
+    camera has in there, the leaf's others). What cuts the camera out (Background, the keys) works on the camera
+    alone, or a hat would go with the room; the rest works on both together."""
+    name = f"worn:{camera}"
+    if fx is None:
+        return name, None, None
+    under = {k: getattr(fx, k) for k in UNDER if getattr(fx, k) != getattr(NO_EFFECTS, k)}
+    if not (fx.key_mode or fx.bg_mode):
+        return name, None, fx
+    over = dataclasses.replace(fx, **{k: getattr(NO_EFFECTS, k) for k in UNDER})
+    return f"{name}:{zlib.crc32(repr(sorted(under.items())).encode()):08x}", VideoEffects(**under), over
+
+
 def item_struct(item: SceneItem, fade: float, effects: int, part: str | None) -> sprigcore.Item:
     it = sprigcore.Item()
     it.source = sprigcore.key(item.source)
@@ -155,14 +176,19 @@ def _moved_in(inner: SceneItem, placed: SceneItem) -> SceneItem:
 
 def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
           parts: dict[tuple[str, str], str] | None = None, holds: dict[str, str] | None = None,
-          split: frozenset = frozenset(), hugs: dict[str, tuple[int, int, int, int]] | None = None) -> Built:
+          split: frozenset = frozenset(), hugs: dict[str, tuple[int, int, int, int]] | None = None,
+          worn: dict[str, tuple] | None = None) -> Built:
     """The snapshot of `scenes`. effects: source id -> its filters. parts: (source id, scene key) -> the key of
     the sprig drawing that placement shows (a sprig placed in a bloom). holds: item key -> the still copy that
     item is drawn from (an item frozen on its own, render/native_bridge.py): a plain picture in the item's place,
     whether it shows a source or a sprig. hugs: a plugin card's sprig placement -> the crop that hugs its card
     (scene.hug_cards): while its crop is that one, the crop cuts nothing, so its items are drawn straight onto
     the bloom, moved and scaled with the placement, instead of to a whole-canvas picture of the sprig each frame
-    (the engine's laid_over does the same for an uncropped sprig)."""
+    (the engine's laid_over does the same for an uncropped sprig). worn: camera -> (its size, what is drawn on it as
+    (engine source, width, height)): the camera is drawn with those as a sprig of its own (render/worn_feed.py)."""
+    worn = worn or {}
+    dressed: dict[str, tuple[str, VideoEffects | None]] = {}  # the sprigs made for `worn` -> camera, its filters there
+    split_fx: dict[tuple[str, int], tuple] = {}  # (kept while building: fx_index goes by id)
     parts = parts or {}
     hugs = hugs or {}
     by_key = {d.key: d for d in scenes}
@@ -170,32 +196,42 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
     entries, items, fx_list, fx_index = [], [], [], {}
     used_looks, used_masks, used_backdrops, used_shaders = set(), set(), set(), set()
 
+    def effects_index(fx: VideoEffects | None) -> int:
+        if fx is None or fx == NO_EFFECTS:
+            return -1
+        index = fx_index.get(id(fx))
+        if index is None:
+            index = fx_index[id(fx)] = len(fx_list)
+            fx_list.append(effects_struct(fx))
+            if fx.lut:
+                used_looks.add(fx.lut)
+            if fx.mask:
+                used_masks.add(fx.mask)
+            if fx.bg_mode and fx.bg_picture:
+                used_backdrops.add(fx.bg_picture)
+            if fx.shader and not _shaders_off():
+                used_shaders.add(fx.shader)
+        return index
+
     def add(item: SceneItem, draw: SceneDraw, depth: int) -> None:
         own = item.effects or item.flip_x or item.flip_y or item.source in split  # its own effects, or its canvas's own filters
         fx = (effects.get(item_key(draw.scene.id, item.source)) if own else None) or \
             effects.get(item.source)  # an item's own effects, else its source's
-        index = -1
-        if fx is not None and fx != NO_EFFECTS:
-            index = fx_index.get(id(fx))
-            if index is None:
-                index = fx_index[id(fx)] = len(fx_list)
-                fx_list.append(effects_struct(fx))
-                if fx.lut:
-                    used_looks.add(fx.lut)
-                if fx.mask:
-                    used_masks.add(fx.mask)
-                if fx.bg_mode and fx.bg_picture:
-                    used_backdrops.add(fx.bg_picture)
-                if fx.shader and not _shaders_off():
-                    used_shaders.add(fx.shader)
-        fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
         held = holds.get(item_key(draw.scene.id, item.source)) if holds else None
+        part = parts.get((item.source, draw.key))
+        if held is None and item.source in worn:
+            made = split_fx.get((item.source, id(fx)))
+            if made is None:
+                made = split_fx[item.source, id(fx)] = worn_split(item.source, fx)
+            part, under, fx = made
+            dressed.setdefault(part, (item.source, under))
+        index = effects_index(fx)
+        fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
         if held is not None:
             struct = item_struct(item, fade, index, None)
             struct.source = sprigcore.key(held)
             items.append(struct)
             return
-        part = parts.get((item.source, draw.key))
         inner = by_key.get(part) if part and index == -1 and fade >= 1.0 and depth < 16 else None
         if inner is not None and _hugs(item, hugs.get(item.source)) and \
                 (item.scale_y is None or not any(i.rotation for i in inner.scene.items)):  # turned + stretched: whole
@@ -212,11 +248,18 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
                 add(item, draw, 0)
         entries.append(sprigcore.SceneEntry(sprigcore.key(draw.key), int(draw.size[0]), int(draw.size[1]),
                                             first, len(items) - first))
+    for name, (camera, under) in dressed.items():
+        (width, height), lists = worn[camera]
+        first = len(items)
+        items.append(item_struct(SceneItem(source=camera), 1.0, effects_index(under), None))
+        for drawing, w, h in lists:
+            items.append(item_struct(SceneItem(source=drawing, scale=width / w, scale_y=height / h), 1.0, -1, None))
+        entries.append(sprigcore.SceneEntry(sprigcore.key(name), int(width), int(height), first, len(items) - first))
     scene_arr = (sprigcore.SceneEntry * max(1, len(entries)))(*entries)
     item_arr = (sprigcore.Item * max(1, len(items)))(*items)
     fx_arr = (sprigcore.Effects * max(1, len(fx_list)))(*fx_list)
     struct = sprigcore.Snapshot(scene_arr, len(entries), item_arr, len(items), fx_arr, len(fx_list))
-    return Built(struct, [scene_arr, item_arr, fx_arr], used_looks, used_masks, used_backdrops, used_shaders)
+    return Built(struct, [scene_arr, item_arr, fx_arr], used_looks, used_masks, used_backdrops, used_shaders, set(dressed))
 
 
 class Resources:

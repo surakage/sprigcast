@@ -311,6 +311,9 @@ class LeafShell:
         self.name_box = QLineEdit(text)
         self._name_was = text
         self.name_box.setAccessibleName(tr("Name"))
+        from sprigcast.app.card import FIELD_STYLE
+
+        self.name_box.setStyleSheet(FIELD_STYLE)  # (Petal, 12-28) white in Light, not the well's tan
         self.left_box.addWidget(self.name_box)
         return self.name_box
 
@@ -341,8 +344,20 @@ class LeafShell:
         return row
 
     # the right column ----------------------------------------------------------------------------------------
-    def row(self, label: str, widget: QWidget | QLayout | None = None, at: int | None = None) -> QWidget:
+    def lined_more(self) -> QVBoxLayout:
+        """More's rows with the same lines between them as the everyday ones: row(..., into=this)."""
+        rows = _Lined()
+        box = QVBoxLayout(rows)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        self.more_box.setContentsMargins(0, 0, 0, 0)
+        self.more_box.addWidget(rows)
+        return box
+
+    def row(self, label: str, widget: QWidget | QLayout | None = None, at: int | None = None,
+            into: QVBoxLayout | None = None) -> QWidget:
         """One everyday setting: its name at the left, the control at the right, a line under it."""
+        rows = into if into is not None else self.rows_box
         line = QWidget()
         line.setMinimumHeight(ROW_H)
         box = QHBoxLayout(line)
@@ -355,9 +370,9 @@ class LeafShell:
         elif widget is not None:
             box.addWidget(widget)
         if at is None:
-            self.rows_box.addWidget(line)
+            rows.addWidget(line)
         else:
-            self.rows_box.insertWidget(at, line)
+            rows.insertWidget(at, line)
         return line
 
     def filter_rows(self, shape: bool = True, backdrop: bool = True) -> None:
@@ -369,11 +384,11 @@ class LeafShell:
             return
         if shape:
             self.shape = Segmented([(k, w) for k, w in SHAPES], shape_now(filters))
-            self.shape.setToolTip(tr("The leaf's Frame filter: its other shapes are in Filters"))
+            self.shape.setToolTip(tr("The sprig's Frame filter: its other shapes are in Filters"))
             self.row(tt("Shape"), self.shape)
         if backdrop and backdrop_here():
             self.backdrop = Segmented([(k, w) for k, w in BACKDROPS], backdrop_now(filters))
-            self.backdrop.setToolTip(tr("The leaf's Backdrop filter: its picture and edges are in Filters"))
+            self.backdrop.setToolTip(tr("The sprig's Backdrop filter: its picture and edges are in Filters"))
             self.row(tt("Backdrop"), self.backdrop)
 
     def more_layout(self) -> QVBoxLayout:

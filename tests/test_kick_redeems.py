@@ -91,7 +91,9 @@ def test_the_picked_reward_is_used_and_redemptions_settled(inline, monkeypatch):
     assert "k-1" in community.kick_reward_ids()
     jar.settle("r-9", False)
     assert settled == [(["r-9"], False)]
-    jar.ensure(cost=500)  # the cost setting changed: changed on Kick too
+    jar.ensure(cost=500)  # (user 2026-12-27) a plugin never sets a reward's cost: Kick keeps its own
+    assert saved == []
+    jar.ensure(cost=500, set_cost=True)  # only Fan Crown's rising price asks for it
     assert saved[-1].id == "k-1" and saved[-1].cost == 500
 
     community._remember("spawn", "k-old", "Spawn a Critter", account="kick")

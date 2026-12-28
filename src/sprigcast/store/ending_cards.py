@@ -32,13 +32,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 72, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "needs": ("The internet, to fetch the profile pictures",),
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "A simpler settings page: one numbered step per card, in the order they play. The raid card keeps "
-                 "showing when its words have a { or a fill-in it doesn't know."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "ending_cards"
 W, H = 1920, 1080
@@ -298,15 +297,12 @@ class EndingCardsSource(Source):
         ("See You Soon", ("offline_big", "offline_small")),
     )
     # (user 2026-12-22, Petal's step pages) one step per card, in the order they play
-    steps = (("Wrapping Up", ("start_big", "start_small")),
-             ("Ad Break", ("ad_big", "ad_small", "wait_big", "wait_small")),
-             ("Next Stop", ("raid_small", "sent_big", "sent_small")),
-             ("See You Soon", ("offline_big", "offline_small")),
-             ("Pick a Look", ("dim",)))
-    labels = {"dim": "Dim the Stream", "start_big": "Big Words", "start_small": "Small Words", "ad_big": "Big Words",
-              "ad_small": "Small Words", "wait_big": "After the Ad", "wait_small": "After the Ad, Small",
-              "raid_small": "Under the Name", "sent_big": "As the Raid Goes", "sent_small": "As the Raid Goes, Small",
-              "offline_big": "Big Words", "offline_small": "Small Words"}
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("start_big", "ad_big", "sent_big", "offline_big")),)
+    labels = {"dim": "Dim the Stream", "start_big": "Wrapping Up", "start_small": "Wrapping Up, Small",
+              "ad_big": "Ad Break", "ad_small": "Ad Break, Small", "wait_big": "After the Ad",
+              "wait_small": "After the Ad, Small", "raid_small": "Under the Name", "sent_big": "Next Stop",
+              "sent_small": "Next Stop, Small", "offline_big": "See You Soon", "offline_small": "See You Soon, Small"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -326,7 +322,7 @@ class EndingCardsSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
-        self._show = showing.Showing()
+        self._show = showing.Showing(owner=self.id)
         self._hidden = True
         self.status = "waits for an ending"
         _LEAVES[source_id] = self
@@ -354,7 +350,7 @@ class EndingCardsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         look, clock = self._look, time.monotonic()
         card = shown(NOW, clock, look)
-        if card is None and showing.EDITING:  # in Build: the card shows, so you can place and check it
+        if card is None and showing.editing(self.id):  # in Build: the card shows, so you can place and check it
             card = shown({"step": "raid", "since": clock - 30, "seconds": 90.0, "raid": "Your Raid",
                           "game": "Their Game", "viewers": 42}, clock, look)
         self._show.step(card is not None)

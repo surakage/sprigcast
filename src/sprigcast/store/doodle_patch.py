@@ -46,14 +46,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 1, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 2, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "New: viewers draw in the Twitch extension. Small Corner for points, Big Card and Spotlight for Bits."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start turns each way to show on or off with its price (points typed in, Bits picked from 25 to 5,000), then On Stream with its Sounds."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -61,8 +61,11 @@ W, H = 1920, 1080
 STYLES = {"corner": (10, "Small Corner", 500, False), "card": (20, "Big Card", 760, True),
           "spotlight": (30, "Spotlight", 1240, True)}
 BITS_STYLES = ("card", "spotlight")  # (user 12-24) Small Corner is points only; the other two Bits only
-BITS_PRICES = (("0", "Off"), ("25", "25 Bits"), ("50", "50 Bits"), ("100", "100 Bits"), ("250", "250 Bits"),
-               ("500", "500 Bits"), ("1000", "1000 Bits"))
+# (user 2026-12-27, card "Pick from your set list") Bits only work for amounts with a draw-<n> product in the
+# extension's console, which only SprigCast's owner can add: streamers pick from these, each one a product
+BITS_AMOUNTS = (25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 5000)
+BITS_PRICES = tuple((str(n), f"{n:,} Bits") for n in BITS_AMOUNTS)
+CORNER_MOST = 1_000_000  # points, as the Chat Bot's numbers
 CORNERS = (("bottom_right", "Bottom Right"), ("bottom_left", "Bottom Left"), ("top_right", "Top Right"),
            ("top_left", "Top Left"))
 DRAWING_W, DRAWING_H = 480, 270  # the extension's pad, in its own pixels (16:9)
@@ -97,19 +100,27 @@ def _all(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def price(settings: dict[str, Any], style: str) -> int:
-    """What a style costs: points for a Small Corner, Bits for the others (0: that style is off)."""
+    """What a style costs: points for a Small Corner, Bits for the others (0: that style is off). (user 2026-12-27
+    "prices should be editable to add your own") each is typed in; its switch turns the style on and off. A Bits
+    price is picked from BITS_AMOUNTS, each a draw-<n> product in the extension's console."""
     s = _all(settings)
+    if not s.get(f"{style}_on", True):
+        return 0
+    # (before 2026-12-27 a style was off at price 0; that still reads as off)
     if style == "corner":
-        return int(_n(s, "corner_cost", 2000, 0, 10_000_000))
-    value = str(s.get(f"{style}_bits", "0"))
-    return int(value) if value in {v for v, _n in BITS_PRICES} else 0
+        return int(_n(s, "corner_cost", 2000, 0, CORNER_MOST))
+    try:
+        bits = int(str(s.get(f"{style}_bits", "0")).strip() or 0)
+    except ValueError:
+        return 0
+    return bits if bits in BITS_AMOUNTS else 0
 
 
 def extension_view(settings: dict[str, Any]) -> dict[str, Any]:
     """For the extension's Draw page (in the snapshot, a few bytes): {"corner": points, "card": Bits, "spotlight":
     Bits, "wait": s}; a style at 0 is off."""
     s = _all(settings)
-    return {**{style: price(s, style) for style in STYLES}, "wait": int(_n(s, "wait_s", 60, 0, 3600))}
+    return {**{style: price(s, style) for style in STYLES}, "wait": int(_n(s, "wait_s", 60, 0, 600))}
 
 
 def saved_item(style: str) -> str:
@@ -204,7 +215,7 @@ def from_viewer(key: str, name: str, style: str, picture: str, bits: int = 0, sa
         return refuse("Drawings can't be sent from this account.")
     now = time.monotonic() if now is None else now
     if style == "corner":
-        left = _n(settings, "wait_s", 60, 0, 3600) - (now - _LAST.get(key, -1e9))
+        left = _n(settings, "wait_s", 60, 0, 600) - (now - _LAST.get(key, -1e9))
         if left > 0:
             return f"You can send another Small Corner in {int(left) + 1} s."
     image = read_drawing(picture)
@@ -483,19 +494,33 @@ def sample_drawing():
 @register(KIND)
 class DoodlePatchSource(Source):
     label = "Doodle Patch"
-    defaults = {"corner_cost": 2000, "card_bits": "250", "spotlight_bits": "500", "wait_s": 60,
-                "corner": "bottom_right", "say_chat": True, "sound": True, "sound_level": 100}
-    ranges = {"corner_cost": (0, 10_000_000, 50, ""), "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
-    choices = {"card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES, "corner": CORNERS}
-    labels = {"corner_cost": "Small Corner Costs (0: Off)", "card_bits": "Big Card Price",
-              "spotlight_bits": "Spotlight Price", "wait_s": "Each Viewer Waits (Small Corner)",
-              "corner": "Corner", "say_chat": "Say Each Drawing In Chat", "sound": "Chime (Big Card, Spotlight)",
+    defaults = {"corner_on": True, "corner_cost": 2000, "card_on": True, "card_bits": "250", "spotlight_on": True,
+                "spotlight_bits": "500", "wait_s": 60, "corner": "bottom_right", "say_chat": True, "sound": True,
+                "sound_level": 100}
+    # (user 2026-12-27 "these sliders are not necessary they can type them in manually", "prices should be editable
+    # to add your own ... having off makes no sense") every number is typed in its box; a switch turns a style off
+    typed = {"corner_cost": (1, CORNER_MOST, 50), "wait_s": (0, 600, 5), "sound_level": (0, 200, 5)}
+    units = {"corner_cost": "points", "wait_s": "s", "sound_level": "%"}
+    choices = {"corner": CORNERS, "card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES}
+    labels = {"corner_on": "Small Corner", "corner_cost": "Small Corner Price", "card_on": "Big Card",
+              "card_bits": "Big Card Price", "spotlight_on": "Spotlight", "spotlight_bits": "Spotlight Price",
+              "wait_s": "Small Corner Wait Per Viewer", "corner": "Small Corner Spot",
+              "say_chat": "Say Each Drawing in Chat", "sound": "Big Card and Spotlight Chime",
               "sound_level": "Chime Volume"}
-    cards = (("Prices", ("corner_cost", "card_bits", "spotlight_bits", "wait_s")),
-             ("On Screen", ("corner", "say_chat", "sound", "sound_level")))
-    steps = (("How Viewers Send Them", ("corner_cost", "card_bits", "spotlight_bits", "wait_s")),
-             ("On Screen", ("corner", "say_chat", "sound", "sound_level")))
-    shows_when = {"sound_level": ("sound", (True,))}
+    cards = (("Prices", ("corner_on", "corner_cost", "card_on", "card_bits", "spotlight_on", "spotlight_bits")),
+             ("On Stream", ("corner", "wait_s", "say_chat")),
+             ("Sounds", ("sound", "sound_level")))
+    # (user 2026-12-27, the shared plugin pop-up; Petal's rules) Quick Start is what a new streamer needs: Doodle
+    # Patch has no chat places or command (viewers draw in the Twitch extension), so it's the three prices. Then
+    # where and how a drawing shows, and its chime. Nothing is counted, so no Leaderboard; drawings aren't kept, so
+    # no Back Up or Clear Data.
+    # (Petal 2026-12-27) a two-row Sounds step is too small for a step: it's On Stream's second panel
+    step_tabs = {"Quick Start": "Start", "On Stream": "Stream"}
+    steps = (("Quick Start", ("corner_on", "corner_cost", "card_on", "card_bits", "spotlight_on", "spotlight_bits")),
+             ("On Stream", ("corner", "wait_s", "say_chat", "sound", "sound_level")))
+    step_bars = {"corner": "Drawings", "sound": "Sounds"}  # On Stream's two panels
+    shows_when = {"sound_level": ("sound", (True,)), "corner_cost": ("corner_on", (True,)),
+                  "card_bits": ("card_on", (True,)), "spotlight_bits": ("spotlight_on", (True,))}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order
