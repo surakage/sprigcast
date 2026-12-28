@@ -67,8 +67,6 @@ HOSTED = {
     "levels": ("bot", (("levels", "Levels"), ("leaders", "Leaderboards"))),
     "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
-    "people": ("bot", (("ignore", "Ignore List"),)),
-    "bots": ("bot", (("unfollows", "Unfollows"),)),
 }
 # The old pages' names, as Tools, links, help pages and the tour still ask for them
 OLD_PAGES = {"account": "setup", "games": "points", "quotes": "commands", "leaders": "levels", "unfollows": "bots",
@@ -242,13 +240,22 @@ class ChatWindow(RailWindow):
                 widget.hide()
             self._foot_owned["log"] = page.foot_widgets
             return page
-        page = mp.ModPage(dict((p[0], p[1]) for p in PAGES if isinstance(p, tuple) and len(p) == 3)[key],
-                          with_channel=key in ("people", "bots"))
-        spot = QVBoxLayout()
-        spot.setContentsMargins(0, 0, 0, 0)
-        page.well.addLayout(spot, 1)
-        self._spots[key] = spot
-        return page
+        from sprigcast.app import mod_people
+
+        if key == "people":
+            page = mod_people.PeoplePage()
+            page.open_log = self._open_log
+            return page
+        return mod_people.BotsPage()
+
+    def _open_log(self, action: str = "") -> None:
+        """People's See All: the Log, picked to that action."""
+        self.open_page("log")
+        page = self._built.get("log")
+        pick = getattr(page, "picks", {}).get("action") if page is not None else None
+        if pick is not None:
+            at = pick.findData(action)
+            pick.setCurrentIndex(max(0, at))
 
     def _run_back(self, job, done=None) -> None:
         """A web call for a Moderation page on a worker; done(result, error) on that worker."""
