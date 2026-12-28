@@ -62,6 +62,7 @@ from sprigcast import (
     chat_queue,
     chat_sap,
     chat_unfollows,
+    youtube_names,
 )
 from sprigcast.chat import moderation as _moderation
 
@@ -3772,6 +3773,7 @@ def tick(now: float | None = None) -> None:
     _games_tick(now)
     chat_aids.one().tick(now)  # moderators' timers, raid shoutouts, ad notices
     chat_unfollows.tick(now)
+    youtube_names.tick(now)  # once a day: YouTube viewers' names read again (YouTube's 30-day rule)
 
 
 WALK_ONS_MAX = 200

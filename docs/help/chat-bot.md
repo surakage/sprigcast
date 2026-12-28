@@ -145,6 +145,7 @@ A partner fights as it is: its Health, each move's uses and any status effect (S
 Turn on **Levels** and viewers earn XP beside their points, and level up in chat. XP comes from chatting (once a minute at most, so spamming doesn't help), from watching (each time Points pay out to the people who chatted lately), from playing points games and from plugin thank-yous like First Five and Roll Call. Each amount can be changed or set to 0.
 
 - Twitch, YouTube and Kick each keep their own levels, under the account you're signed in with there, just like points.
+- **YouTube viewers' names stay up to date:** YouTube lets apps keep a viewer's name for 30 days, so SprigCast looks up older ones once a day. If a channel is closed, that viewer's points, level and game progress are deleted. If you don't sign in to YouTube for 30 days, viewers who haven't chatted show as "YouTube Viewer" until they chat again, and their points stay.
 - Bots, your own bot and your own account never earn XP.
 - When someone levels up, the bot says so in their chat. At set levels they get a **title** (Seedling, Sprout, Bloom, Grove Keeper and Ancient Sloth to start; change them as you like), and the bot then puts it before their name wherever it names them: "Hello Sprout Fern!".
 - `!level` shows their level and how far they are to the next one. `!level @name` shows someone else's. A command of your own called `!level` wins.
