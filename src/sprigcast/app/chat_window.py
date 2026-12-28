@@ -16,61 +16,65 @@ import logging
 from typing import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QLabel, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import placed_in
 from sprigcast.app import size_limits
-from sprigcast.app.rail_window import RailWindow, heading
+from sprigcast.app.rail_window import RULE, RailWindow, heading
 from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-START, BOT, AI, VIEWERS, SAFETY = "lime", "green", "teal", "amber", "slate"  # each group's tile colour
+MOD, BOT, AI, VIEWERS, START = "slate", "green", "teal", "amber", "lime"  # (kept for the tile colour slot)
 
+# (user 2026-12-28 "Build", Petal pc-08 MODERATION-SPEC) sixteen pages: Moderation first, then Chat Bot, Viewers, AI,
+# and Bot Account alone under a line. Plain line icons; every row shows with no scrolling at 1280 x 800.
 PAGES = (
-    heading("Start"),
-    ("setup", "Setup", ("target", START)),
-    ("messages", "Messages", ("chat", START)),
+    heading("Moderation"),
+    ("home", "Home", ("home", MOD)),
+    ("filters", "Filters", ("funnel", MOD)),
+    ("people", "People", ("people", MOD)),
+    ("bots", "Bot Defense", ("outline:shield", MOD)),
+    ("log", "Log", ("checklist", MOD)),
     heading("Chat Bot"),
     ("commands", "Commands", ("info", BOT)),
-    ("timed", "Timed Actions", ("clock", BOT)),
+    ("timed", "Timed Messages", ("clock", BOT)),
+    ("messages", "Messages", ("chat", BOT)),
     ("sap", "Sap", ("refresh", BOT)),
+    heading("Viewers"),
+    ("points", "Points & Games", ("gamepad", VIEWERS)),
+    ("levels", "Levels & Leaderboards", ("bars", VIEWERS)),
+    ("walkons", "Walk-Ons", ("note", VIEWERS)),
+    ("rewards", "Rewards", ("cup", VIEWERS)),
     heading("AI"),
     ("ai", "Your AI", ("star", AI)),
-    ("replies", "AI Replies", ("reply", AI)),
-    ("summary", "Chat Summary", ("captions", AI)),
-    ("memory", "Memory", ("target", AI)),
-    heading("Viewers"),
-    ("points", "Points & Games", ("star", VIEWERS)),
-    ("levels", "Levels & Leaderboards", ("bars", VIEWERS)),
-    ("walkons", "Walk-Ons & Quotes", ("note", VIEWERS)),
-    ("rewards", "Rewards", ("cup", VIEWERS)),
-    heading("Safety"),
-    ("automod", "Auto Mod", ("health", SAFETY)),
-    ("ignore", "Ignore & Unfollows", ("block", SAFETY)),
+    ("memory", "Summary & Memory", ("captions", AI)),
+    RULE,
+    ("setup", "Bot Account", ("smile", START)),
 )
+MODERATION = ("home", "filters", "people", "bots", "log")  # made here, not by an old window
 
 # Each page: the window that makes it, then its own pages (two: a pick at the top of the page switches them)
 HOSTED = {
     "setup": ("bot", (("account", "Bot Account"),)),
-    "commands": ("bot", (("commands", "Commands"),)),
-    "timed": ("bot", (("timed", "Timed Actions"),)),
+    "commands": ("bot", (("commands", "Commands"), ("quotes", "Quotes"))),
+    "timed": ("bot", (("timed", "Timed Messages"),)),
     "sap": ("bot", (("sap", "Sap"),)),
-    "ai": ("ai", (("replies", "Your AI"),)),
-    "replies": ("ai", (("bot", "With Your Chat Bot"), ("join", "Join In"))),
-    "summary": ("ai", (("summary", "Chat Summary"),)),
-    "memory": ("ai", (("memory", "Memory"),)),
+    "ai": ("ai", (("replies", "Your AI"), ("join", "Join In"))),
+    "memory": ("ai", (("summary", "Chat Summary"), ("memory", "Memory"))),
     "points": ("bot", (("points", "Points"), ("games", "Games"))),
     "levels": ("bot", (("levels", "Levels"), ("leaders", "Leaderboards"))),
-    "walkons": ("bot", (("walkons", "Walk-Ons"), ("quotes", "Quotes"))),
+    "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
-    "automod": ("bot", (("automod", "Auto Mod"),)),
-    "ignore": ("bot", (("ignore", "Ignore List"), ("unfollows", "Unfollows"))),
+    "filters": ("bot", (("automod", "Auto Mod"),)),
+    "people": ("bot", (("ignore", "Ignore List"),)),
+    "bots": ("bot", (("unfollows", "Unfollows"),)),
 }
-# The old windows' page names, as Tools, links and help pages still ask for them
-OLD_PAGES = {"account": "setup", "games": "points", "quotes": "walkons", "leaders": "levels", "unfollows": "ignore",
-             "join": "replies", "bot": "replies", "replies_ai": "ai"}
+# The old pages' names, as Tools, links, help pages and the tour still ask for them
+OLD_PAGES = {"account": "setup", "games": "points", "quotes": "commands", "leaders": "levels", "unfollows": "bots",
+             "join": "ai", "bot": "ai", "replies": "ai", "replies_ai": "ai", "summary": "memory",
+             "automod": "filters", "ignore": "people", "moderation": "home"}
 SUB_KEY = "chat_window/sub/"  # + page: which of its two parts was open last
 
 
@@ -81,27 +85,53 @@ class ChatWindow(RailWindow):
     TITLE = "Chat"
     ICON = ("chat", START)
     PAGES = PAGES
-    ROW_H = 40  # fifteen pages and five group names: the whole rail fits with no scrolling
+    ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
+    EDGE_PAGES = frozenset(MODERATION)
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
-    def __init__(self, page: str = "messages", parent: QWidget | None = None, run: Callable | None = None):
+    def __init__(self, page: str = "home", parent: QWidget | None = None, run: Callable | None = None):
         self._run = run
         self._hosts: dict[str, QDialog] = {}  # the old windows made so far, by name ("bot", "ai", "rewards")
         self._spots: dict[str, QVBoxLayout] = {}  # each page's place for a card
         self._subs: dict[str, object] = {}
+        self._foot_owned: dict[str, list] = {}  # a page's own controls in the window's foot
         page = OLD_PAGES.get(page, page)
         super().__init__(page, parent)
         # The first page now, as the Chat Bot window made Commands: Pip's tour points at its + as the window shows
         first, self._first = self._first, ""
-        self._show(first)
-        if self._short:  # (Petal) at 1024 x 768 the rows are 31 px, so all twenty lines still fit
-            from PySide6.QtCore import QSize
+        self.rail.setItemDelegate(_BadgeRows(self.rail))
+        self.rail.setStyleSheet("#settingsNav::item { padding: 2px 10px; margin: 1px 0px; }")  # (rows of 28-38 px)
+        from PySide6.QtCore import QSize
 
-            for i in range(self.rail.count()):
-                row = self.rail.item(i)
-                if row.data(Qt.ItemDataRole.UserRole):
-                    row.setSizeHint(QSize(0, 31))
+        for i in range(self.rail.count()):  # the line before Bot Account: 1 px in the middle of its row
+            row = self.rail.item(i)
+            if self.rail.itemWidget(row) is not None:
+                self.rail.setItemWidget(row, _MiddleRule())
+                row.setSizeHint(QSize(0, 20))
+        self._show(first)
+        self._show_badge()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_rail()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._fit_rail()
+
+    def _fit_rail(self) -> None:
+        """(Petal) every row shows with no scrolling: the page rows share the rail's height, 28 to 40 px each."""
+        from PySide6.QtCore import QSize
+
+        rows = [self.rail.item(i) for i in range(self.rail.count())]
+        pages = [r for r in rows if r.data(Qt.ItemDataRole.UserRole)]
+        fixed = sum(r.sizeHint().height() for r in rows if not r.data(Qt.ItemDataRole.UserRole))
+        room = self.rail.viewport().height() - fixed - 2
+        height = max(28, min(self.ROW_H, room // max(1, len(pages))))
+        if pages and pages[0].sizeHint().height() != height:
+            for row in pages:
+                row.setSizeHint(QSize(0, height))
 
     # The old windows, made when first needed ----------------------------------------------------------------
 
@@ -160,6 +190,8 @@ class ChatWindow(RailWindow):
     # Pages ---------------------------------------------------------------------------------------------------
 
     def make_page(self, key: str) -> QWidget:
+        if key in MODERATION:
+            return self._moderation_page(key)
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         box = QVBoxLayout(page)
@@ -192,6 +224,44 @@ class ChatWindow(RailWindow):
         self._spots[key] = spot
         return page
 
+    def _moderation_page(self, key: str) -> QWidget:
+        """(Petal pc-08) Moderation's pages: a head bar and cards on the well, to the pane's edges."""
+        from sprigcast.app import moderation_pages as mp
+
+        if key == "home":
+            page = mp.HomePage(run=self._run_back, open_page=self.open_page)
+            page.changed.connect(self._show_badge)
+            return page
+        if key == "log":
+            page = mp.LogPage(run=self._run_back)
+            for at, widget in enumerate(page.foot_widgets):  # (Petal) the foot's left while Log shows
+                self.foot.insertWidget(at, widget)
+                widget.hide()
+            self._foot_owned["log"] = page.foot_widgets
+            return page
+        page = mp.ModPage(dict((p[0], p[1]) for p in PAGES if isinstance(p, tuple) and len(p) == 3)[key],
+                          with_channel=key in ("people", "bots"))
+        spot = QVBoxLayout()
+        spot.setContentsMargins(0, 0, 0, 0)
+        page.well.addLayout(spot, 1)
+        self._spots[key] = spot
+        return page
+
+    def _run_back(self, job, done=None) -> None:
+        """A web call for a Moderation page on a worker; done(result, error) on that worker."""
+        from sprigcast.app import moderation_pages as mp
+
+        mp._thread_run(job, done)
+
+    def _show_badge(self) -> None:
+        """(Petal) Home's amber count in the rail while something waits on you; never a 0."""
+        from sprigcast.app import moderation_pages as mp
+
+        row = self._row_of("home")
+        if row is None:
+            return
+        row.setData(BADGE_ROLE, mp.needs_count())
+
     def _sub_picked(self, key: str, part: str) -> None:
         from PySide6.QtCore import QSettings
 
@@ -199,6 +269,9 @@ class ChatWindow(RailWindow):
         self._put(key)
 
     def page_shown(self, key: str) -> None:
+        for owner, widgets in self._foot_owned.items():
+            for widget in widgets:
+                widget.setVisible(owner == key)
         if key in HOSTED:
             self._put(key)
 
@@ -248,7 +321,56 @@ class ChatWindow(RailWindow):
         super().done(result)
 
 
-AI_PAGES = {"replies": "ai", "bot": "replies", "join": "replies", "summary": "summary", "memory": "memory"}
+class _MiddleRule(QWidget):
+    """The rail's thin line, 1 px across the middle of its row (this rail's rows have little padding)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QColor, QPainter
+
+        painter = QPainter(self)
+        painter.fillRect(0, self.height() // 2, self.width(), 1, QColor(theme.PANE_LINE))
+        painter.end()
+
+
+BADGE_ROLE = Qt.ItemDataRole.UserRole + 40  # a rail row's waiting count (Home's Needs You)
+
+
+class _BadgeRows(QStyledItemDelegate):
+    """The rail's rows as Qt draws them, plus (Petal) an amber disc with the count at the right of a row whose
+    BADGE_ROLE is above 0."""
+
+    def paint(self, painter, option, index) -> None:
+        super().paint(painter, option, index)
+        waiting = int(index.data(BADGE_ROLE) or 0)
+        if waiting <= 0:
+            return
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        side = 20
+        rect = option.rect
+        disc = QRectF(rect.right() - side - 12, rect.center().y() - side / 2 + 1, side, side)
+        painter.setPen(Qt.PenStyle.NoPen)
+        from sprigcast.app.moderation_pages import AMBER, AMBER_TEXT
+
+        painter.setBrush(QColor(AMBER))
+        painter.drawEllipse(disc)
+        font = QFont(option.font)
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.Black)
+        painter.setFont(font)
+        painter.setPen(QColor(AMBER_TEXT))
+        painter.drawText(disc, Qt.AlignmentFlag.AlignCenter, str(waiting) if waiting < 100 else "99+")
+        painter.restore()
+
+
+AI_PAGES = {"replies": "ai", "bot": "ai", "join": "ai", "summary": "memory", "memory": "memory"}
 
 
 def flatten_cards(root: QWidget) -> None:
@@ -269,7 +391,7 @@ def page_for(old: str, ai: bool = False) -> tuple[str, str]:
     return page, old if old in parts else ""
 
 
-def open_chat(window, page: str = "messages", part: str = "") -> ChatWindow:
+def open_chat(window, page: str = "home", part: str = "") -> ChatWindow:
     """part: which of a page's two parts shows ("games" on Points & Games)."""
     from PySide6.QtCore import QSettings
 

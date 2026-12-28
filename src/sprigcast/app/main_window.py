@@ -4919,9 +4919,10 @@ class MainWindow(QMainWindow):
         chat = [(("star", None), tt("AI…"), self.open_ai), (("star", None), tt("Rewards…"), self.open_rewards)]
         if has_chat_bot():
             chat.insert(0, (("chat", None), tt("Chat Bot…"), self.open_chat_bot))
+        chat.insert(0, (("outline:shield", None), tt("Moderation…"), self.open_moderation))  # (user 12-28) first
         if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
             chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
-        several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+        several(("chat", None), tt("Chat"), tt("Moderation · Bot · AI · Rewards"), chat)
         # (0.8) Sprouts: When something happens (a reward, a !command, going live...), Do these steps
         one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
@@ -14264,6 +14265,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.brand_kit_window import open_brand_kit
 
         open_brand_kit(self, "brand")
+
+    def open_moderation(self, page: str = "home") -> None:
+        """Tools → Chat → Moderation: the Chat window on Moderation's Home (user 2026-12-28, Petal pc-08)."""
+        from sprigcast.app.chat_window import open_chat
+
+        open_chat(self, page)
 
     def open_rewards(self) -> None:
         """Tools → Chat → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
