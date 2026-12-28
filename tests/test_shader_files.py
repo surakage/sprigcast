@@ -227,6 +227,8 @@ def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(c
     path = tmp_path / "slow.shader"
     path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 1.0, 0.0, 1.0); }\n")
     fx = VideoEffects(shader=str(path), active=True)
+    # (a busy CI runner timed the first draw past the real limit) "quick" here means under any limit
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 60.0)
     assert tuple(_draw(compositor, fx)[4, 8]) == (0, 255, 0, 255)  # quick: drawn
     assert str(path) not in compositor.load_errors
     path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 0.0, 1.0, 1.0); }\n")
@@ -234,7 +236,7 @@ def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(c
     monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", -1.0)  # every frame counts as too slow
     assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # the picture as it is
     assert "too slow" in compositor.load_errors[str(path)]
-    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 1.0)
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 60.0)
     assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # stays off: not tried again every frame
     os.utime(path, (2, 2))
     assert tuple(_draw(compositor, fx)[4, 8]) == (0, 0, 255, 255)  # changed again: tried again, and quick

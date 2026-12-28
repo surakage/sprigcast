@@ -11,6 +11,12 @@ A plugin names it on its Source class (step_cards.Step.put draws it):
 a line, named like its first part; Add Pictures (in the panel's bar) makes a line of each picture picked, Change
 Picture gives the open line one. `home()` is the folder made when that setting is still empty.
 
+`title` / `under` (Lucky Leaf Wheel's "Category | ANSWER" puzzles): which part a tile shows big (0, the first) and
+which it shows small under it (none). `notes`: a mark ("#") for lines that aren't tiles: a line that starts with it, or
+that holds no `split`, stays where it is, untouched, and what follows the mark on a tile's line is kept behind it.
+`paste`: a button for the panel's bar ("Paste Many") that opens the whole text in a box. `fits`: fn(line) -> bool; a
+line it turns down has a warning edge and `unfit` ("Won't be played") as its tip.
+
 The setting's own box (hidden) keeps the text, so Save and Reset find it where they always did.
 """
 
@@ -21,7 +27,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from sprigcast.app import settings_parts, theme
 from sprigcast.app.settings_dialog import FIELD_STYLE
@@ -63,7 +79,9 @@ class _Word(_Tile):
         shape.addRoundedRect(QRectF(self.rect()).adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2), 9, 9)
         painter.fillPath(shape, QColor(theme.RAISED))
         lit = self.picked or self.hasFocus() or self.underMouse()
-        painter.setPen(QPen(QColor(theme.ACCENT if lit else theme.EDGE_STRONG), wide))
+        unfit = getattr(self, "unfit", False)
+        edge = theme.ACCENT if lit else theme.CLOSE_RED if unfit else theme.EDGE_STRONG
+        painter.setPen(QPen(QColor(edge), wide))
         painter.drawPath(shape)
         font = self.font()
         font.setPixelSize(13)
@@ -71,6 +89,19 @@ class _Word(_Tile):
         painter.setFont(font)
         painter.setPen(QColor(theme.TEXT_BRIGHT))
         room = self.rect().adjusted(12, 0, -8, 0)
+        under = getattr(self, "under", "")
+        if under:  # two parts: the big one above, the small one under it, each on one line
+            half = room.height() // 2
+            top = room.adjusted(0, 4, 0, -half + 2)
+            painter.drawText(top, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
+                             painter.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+            font.setPixelSize(11)
+            font.setBold(False)
+            painter.setFont(font)
+            painter.setPen(QColor(theme.LABEL))
+            painter.drawText(room.adjusted(0, half + 1, 0, -4), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+                             painter.fontMetrics().elidedText(under, Qt.TextElideMode.ElideRight, room.width()))
+            return
         lines = self.lines_in(painter.fontMetrics(), room.width())
         if len(lines) > 1:  # a longer name takes two lines, a size smaller, before any of it is cut
             font.setPixelSize(12)
@@ -108,8 +139,13 @@ class WordTiles(QFrame):
         self.columns = tuple(spec.get("columns") or ())
         self.split = str(spec.get("split") or " | ")
         self.across = int(spec.get("across", 3))
+        self.title = min(int(spec.get("title", 0)), max(0, len(self.columns) - 1))  # the part a tile is named by
+        self.under = spec.get("under")
+        self.mark = str(spec.get("notes") or "")
         self.at, self.busy = -1, False
         self.items: list[list[str]] = []
+        self.rows: list = []  # every line in order: a tile's parts (the same list as in items), or a kept line's text
+        self.notes: dict[int, str] = {}  # what stood behind the mark on a tile's line, by its parts' id
         self.tiles: list[_Tile] = []
         self.bar_button: QPushButton | None = None
         lay = QVBoxLayout(self)
@@ -159,7 +195,7 @@ class WordTiles(QFrame):
             edit = QLineEdit()
             edit.setStyleSheet(FIELD_STYLE)  # (Petal) the same fill as any other box of the step
             edit.setMinimumWidth(220)
-            if n == 0 and spec.get("length"):
+            if n == self.title and spec.get("length"):
                 edit.setMaxLength(int(spec["length"]))
             edit.textEdited.connect(self._typed)
             self.edits.append(edit)
@@ -180,6 +216,9 @@ class WordTiles(QFrame):
             inside.addWidget(settings_parts.SetRow("Picture", holder))
             self.bar_button = _small(spec.get("add_pictures", "Add Pictures"))
             self.bar_button.clicked.connect(self.add_pictures)
+        elif spec.get("paste"):
+            self.bar_button = _small(spec["paste"])
+            self.bar_button.clicked.connect(self.paste_many)
         lay.addWidget(self.card)
         changes(box).connect(self.load)
         self.load()
@@ -216,12 +255,37 @@ class WordTiles(QFrame):
         """The box's text was changed (opened, Reset): its lines again."""
         if self.busy:
             return
-        self.items = [self._parts(line) for line in self._text().splitlines() if line.strip()]
+        self.items, self.rows, self.notes = [], [], {}
+        for line in self._text().splitlines():
+            if not line.strip():
+                continue
+            if self._kept(line):
+                self.rows.append(line)
+                continue
+            words, note = line, ""
+            if self.mark and self.mark in line:
+                at = line.index(self.mark)
+                words, note = line[:at].rstrip(), line[len(line[:at].rstrip()):]
+            parts = self._parts(words)
+            self.items.append(parts)
+            self.rows.append(parts)
+            if note:
+                self.notes[id(parts)] = note
         self.at = -1
         self.show_all()
 
+    def _kept(self, line: str) -> bool:
+        """With `notes`: a line that isn't a tile (a note, or one without the split) and is saved as it stands."""
+        if not self.mark:
+            return False
+        return line.lstrip().startswith(self.mark) or (len(self.columns) > 1 and self.split.strip() not in line)
+
+    def _whole(self, parts: list[str]) -> str:
+        return self._line(parts) + self.notes.get(id(parts), "")
+
     def _save(self) -> None:
-        text = "\n".join(self._line(parts) for parts in self.items if parts[0])
+        text = "\n".join(row if isinstance(row, str) else self._whole(row) for row in self.rows
+                         if isinstance(row, str) or row[self.title])
         self.busy = True
         if hasattr(self.box, "setPlainText"):
             self.box.setPlainText(text)
@@ -230,7 +294,7 @@ class WordTiles(QFrame):
         self.busy = False
 
     def lines(self) -> list[str]:
-        return [parts[0] for parts in self.items]
+        return [parts[self.title] for parts in self.items]
 
     # the tiles
     def show_all(self) -> None:
@@ -243,10 +307,10 @@ class WordTiles(QFrame):
             shown = n < len(self.items)
             tile.setVisible(shown)
             if shown:
-                words = self.items[n][0] or tt(self.spec.get("blank", "New"))
+                words = self.items[n][self.title] or tt(self.spec.get("blank", "New"))
                 tile.setText(words)
                 tile.setAccessibleName(words)
-                tile.setToolTip(words)
+                self._dress(tile, self.items[n])
                 tile.picked = n == self.at
                 self.grid.addWidget(tile, *divmod(n, self.across))
                 tile.update()
@@ -257,13 +321,21 @@ class WordTiles(QFrame):
             self.grid.addWidget(self.add, *divmod(len(self.items), self.across))
         self._show_card()
 
+    def _dress(self, tile: _Tile, parts: list[str]) -> None:
+        """A tile's small line, and its warning when the plugin can't use the line."""
+        words = parts[self.title] or tt(self.spec.get("blank", "New"))
+        tile.under = parts[self.under] if self.under is not None and self.under < len(parts) else ""
+        fits = self.spec.get("fits")
+        tile.unfit = bool(fits and parts[self.title] and not fits(self._line(parts)))
+        tile.setToolTip(tt(self.spec.get("unfit", "Won't be played")) if tile.unfit else words)
+
     def _show_card(self) -> None:
         open_ = 0 <= self.at < len(self.items)
         self.card.setVisible(open_)
         if not open_:
             return
         parts = self.items[self.at]
-        self.name.setText(parts[0] or tt(self.spec.get("blank", "New")))
+        self.name.setText(parts[self.title] or tt(self.spec.get("blank", "New")))
         for edit, words in zip(self.edits, parts):
             if edit.text() != words:
                 edit.setText(words)
@@ -281,7 +353,8 @@ class WordTiles(QFrame):
     def _drop_blank(self, keep: int = -1) -> None:
         """A line added and left without words goes when another is opened."""
         for n in range(len(self.items) - 1, -1, -1):
-            if not self.items[n][0] and n != keep:
+            if not self.items[n][self.title] and n != keep:
+                self._forget(self.items[n])
                 del self.items[n]
                 if self.at > n:
                     self.at -= 1
@@ -289,13 +362,19 @@ class WordTiles(QFrame):
     def add_one(self) -> None:
         self._drop_blank()
         self.items.append([""] * max(1, len(self.columns)))
+        self.rows.append(self.items[-1])
         self.at = len(self.items) - 1
         self.show_all()
-        self.edits[0].setFocus()
+        self.edits[self.title].setFocus()
+
+    def _forget(self, parts: list[str]) -> None:
+        self.rows = [row for row in self.rows if row is not parts]
+        self.notes.pop(id(parts), None)
 
     def remove(self) -> None:
         if not 0 <= self.at < len(self.items) or len(self.items) <= int(self.spec.get("least", 0)):
             return
+        self._forget(self.items[self.at])
         del self.items[self.at]
         self.at = -1
         self._save()
@@ -304,14 +383,37 @@ class WordTiles(QFrame):
     def _typed(self, *_args) -> None:
         if not 0 <= self.at < len(self.items):
             return
-        self.items[self.at] = [edit.text().strip() if n else edit.text().lstrip() for n, edit in enumerate(self.edits)]
+        self.items[self.at][:] = [edit.text().strip() if n else edit.text().lstrip()
+                                  for n, edit in enumerate(self.edits)]  # (in place: rows holds the same list)
         self._save()
-        words = self.items[self.at][0] or tt(self.spec.get("blank", "New"))
+        words = self.items[self.at][self.title] or tt(self.spec.get("blank", "New"))
         self.name.setText(words)
         tile = self.tiles[self.at]
         tile.setText(words)
         tile.setAccessibleName(words)
+        self._dress(tile, self.items[self.at])
         tile.update()
+
+    def paste_many(self, _on: bool = False, text: str | None = None) -> None:
+        """The whole text in one box, for pasting a batch (`paste`); Save reads it back into tiles."""
+        if text is None:
+            from sprigcast.app.card import CardDialog
+            from sprigcast.app.modal import modal
+
+            dialog = CardDialog(self.spec.get("paste", "Paste Many"), self.window(), width=620)
+            box = QPlainTextEdit(self._text())
+            box.setStyleSheet(FIELD_STYLE)
+            box.setMinimumHeight(320)
+            box.setPlaceholderText(tt(self.spec.get("paste_hint", "One a line")))
+            dialog.body.addWidget(box)
+            dialog.add_buttons("Save")
+            if not modal(dialog):
+                return
+            text = box.toPlainText()
+        if hasattr(self.box, "setPlainText"):
+            self.box.setPlainText(text)
+        else:
+            self.box.setText(text)
         if self.folder is not None:
             self.change.setEnabled(bool(self.items[self.at][0]))
 
@@ -381,6 +483,7 @@ class WordTiles(QFrame):
             if self.take(path, words) and fresh:
                 have.add(self._slug(words))
                 self.items.append([words] + [""] * (max(1, len(self.columns)) - 1))
+                self.rows.append(self.items[-1])
         self.at = -1
         self._save()
         self.show_all()

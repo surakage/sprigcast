@@ -60,12 +60,12 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 73, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 74, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "needs": ("Your Own Key voices: a key from your own account", "Piper voices: Piper and a voice file (both free)",),
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -855,7 +855,7 @@ class TextToSpeechSource(Source):
         self.status = "waiting for something to read"
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
-        self._show = showing.Showing()
+        self._show = showing.Showing(owner=self.id)
         self._hidden_key: tuple | None = None
         _SOURCES.add(self)
 

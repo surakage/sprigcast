@@ -72,11 +72,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 77, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 78, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, chat commands and the Twitch extension",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -948,7 +948,7 @@ class PunishmentsSource(Source):
             big, small = "", ""
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
-        if not big and on_screen.EDITING and not chat_only:  # Build, nothing going out: the sample shows where it sits
+        if not big and on_screen.editing(self.id) and not chat_only:  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

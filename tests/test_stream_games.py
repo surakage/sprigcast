@@ -327,8 +327,11 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
 
     cls = tv.TierVoteSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
+    assert list(steps) == ["Quick Start", "The Lists", "The Tiers", "The Game", "Leaves and Ideas", "Leaderboard",
+                           "Pick a Look"]
+    # (the Tier Board's row is a button, not a setting: it sits after First List, in the first panel)
+    assert steps["Quick Start"] == ["mode", "first_list", "play_twitch", "play_youtube", "play_kick", "play_tiktok",
+                                    "vote_how"]
     for key in ("play_twitch", "vote_how", "vote_s", "score", "my_pick", "give_leaves", "ideas"):
         assert cls.shows_when[key] == ("mode", ("chat",)), key  # only chat's votes use it: hidden in I Drag
     assert steps["The Game"][-1] == "say_rounds" and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
@@ -2251,36 +2254,69 @@ def test_the_pond_monster_is_reeled_in_by_everyone_and_every_helper_is_paid(monk
     assert pc.POND.now["lost"] == "away" and not quiet.given and "got away" in quiet.said[-1]
 
 
-def test_letter_race_settings_follow_the_shared_pop_up():
-    """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds only where chat plays; then The
-    Game in two panels, Leaves, Sounds and Leaderboard; no grey lines under rows; every setting has one place."""
+def test_letter_race_settings_are_short_steps_of_cards():
+    """User 2026-12-27 "looks better" (Petal's games drawing): the way to play as four cards and where chat plays on
+    Quick Start, then Rounds, Categories, Leaves, Sound and Chat, Leaderboard and Pick a Look; every setting has one
+    place; no grey lines under rows; a number box holds numbers only."""
     from sprigcast.app import plugin_steps
     from sprigcast.store import letter_race as plugin
 
     cls = plugin.LetterRaceSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok"]
-    assert "say_rounds" in steps["The Game"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert list(steps) == ["Quick Start", "Rounds", "Categories", "Leaves", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"] == ["mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Categories"] == ["categories"] and steps["Leaderboard"] == ["monthly_reset"]
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
-    assert not getattr(cls, "hints", None)
-    game = dict(cls.steps)["The Game"]
-    assert cls.step_bars == {"mode": "Rounds", "categories": "Categories"} and game[0] == "mode"
-    assert game.index("categories") == game.index("say_rounds") + 1
-    assert not cls.labels["categories"] and not getattr(cls, "zero_words", None)
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
+    assert not getattr(cls, "hints", None) and not getattr(cls, "zero_words", None)
+    # the cards the pop-up draws: a card for each way to play, a logo card for each place, two switch cards
+    assert set(cls.pick_cards["mode"]) == {value for value, _name in plugin.MODES}
+    assert cls.place_cards == tuple(plugin.sg.PLACE_DEFAULTS) and set(cls.switch_cards) == {"check_answers", "hard_letters"}
+    for first, step in (("mode", "Quick Start"), ("play_twitch", "Quick Start"), ("answer_s", "Rounds"),
+                        ("check_answers", "Rounds"), ("give_leaves", "Leaves"), ("fast_bonus", "Leaves"),
+                        ("sounds", "Sound and Chat"), ("say_rounds", "Sound and Chat")):
+        assert first in cls.step_bars and first in steps[step]  # each panel starts inside its step
+    for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
+        assert cls.ranges[key][3] == " leaves"
+    # categories are tiles with a card under them, not a table (and so no sample words in a box)
+    assert cls.word_tiles["categories"]["columns"] == ("Category", "Right Answers") and "categories" in cls.long_text
+    assert not cls.labels["categories"] and "categories" not in (getattr(cls, "tables", None) or {})
     # (user 2026-12-27 "it ask for numbers") a number box holds numbers only: endless is a switch, rounds start at 1
+    rounds = steps["Rounds"]
     assert cls.defaults["endless"] is True and cls.ranges["rounds"][0] == 1
-    assert cls.shows_when["rounds"] == ("endless", (False,)) and game[game.index("endless") + 1] == "rounds"
+    assert cls.shows_when["rounds"] == ("endless", (False,)) and rounds[rounds.index("endless") + 1] == "rounds"
     assert plugin.rounds_of(cls.defaults) == 0 and plugin.rounds_of({**cls.defaults, "endless": False}) == 5
     assert plugin.rounds_of({"rounds": 3}) == 3 and plugin.rounds_of({"rounds": 0}) == 0
     old = [SimpleNamespace(kind=plugin.KIND, settings={"rounds": 0}), SimpleNamespace(kind=plugin.KIND, settings={"rounds": 4}),
            SimpleNamespace(kind=plugin.KIND, settings={})]
     plugin._carry_endless(SimpleNamespace(col=SimpleNamespace(sources=old)))  # gardens saved before the switch
     assert [s.settings for s in old] == [{"rounds": 5, "endless": True}, {"rounds": 4, "endless": False}, {}]
-    assert [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words in the boxes
-    for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
-        assert cls.ranges[key][3] == " leaves"
+
+
+def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
+    """Opening and saving changes nothing, and a press on a card turns its own setting."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import letter_race as plugin
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
+    cls = plugin.LetterRaceSource
+    d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    app.processEvents()
+    assert {k: d.values()[k] for k in cls.defaults} == cls.defaults
+    d.rows["hard_letters"].pressed.emit()
+    d.rows["play_tiktok"].pressed.emit()
+    next(g for g in d.card_grids if g.kind == "pick").cards[3].pressed.emit()
+    after = d.values()
+    assert (after["hard_letters"], after["play_tiktok"], after["mode"]) == (True, True, "longest")
+    assert {k for k, v in after.items() if k in cls.defaults and v != cls.defaults[k]} == {
+        "hard_letters", "play_tiktok", "mode"}
+    d.close()
 
 
 def test_letter_race_names_its_leaderboard(monkeypatch):
@@ -2384,3 +2420,162 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     board.add("twitch:1", "Fern", 10, 4.0)
     shown.clear()  # Clear Data: the boards start again; what viewers own and found stays
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
+
+
+def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypatch):
+    """Petal's Tier Vote spec: in I Drag, Quick Start asks which list comes first (from the lists as they are now)
+    and has a Tier Board row with Open Board; Open Board shows in Chat Votes too. The first list plays once, then
+    the lists go on in order; a new pick counts again."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    cls = tv.TierVoteSource
+    assert cls.shows_when["first_list"] == ("mode", ("mine",)) and "board" not in cls.shows_when
+    assert cls.labels["first_list"] == "First List" and cls.row_buttons["board"][:2] == ("Tier Board", "Open Board")
+    lists = "Snacks: Chips, Cookies\nGames: Chess, Tag\nPets: Cat, Dog"
+    assert tv.first_lists({"lists": lists, "pictures": False}) == [("Snacks", "Snacks"), ("Games", "Games"),
+                                                                   ("Pets", "Pets")]
+    game = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    settings = {**cls.defaults, "lists": lists, "pictures": False, "mode": "mine", "first_list": "Games"}
+    tv.start_now(settings, 0.0)
+    assert game.topic == "Games"
+    tv.start_now(settings, 1.0)
+    assert game.topic == "Pets"  # once: then on in order
+    tv.start_now({**settings, "first_list": "Snacks"}, 2.0)
+    assert game.topic == "Snacks"  # a new pick counts again
+    tv.start_now({**settings, "first_list": "Gone"}, 3.0)
+    assert game.topic == "Games"  # a list that isn't there any more: the next in order
+    game2 = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game2)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    tv.start_now({**settings, "mode": "chat"}, 4.0)
+    assert game2.topic == "Snacks"  # chat's votes start at the top, whatever First List holds
+
+    opened = []
+    monkeypatch.setattr(tv, "open_board", lambda api: opened.append(api))
+    d = SettingsDialog("Tier Vote", dict(cls.defaults), {**cls.defaults, "lists": lists, "pictures": False,
+                                                         "mode": "mine", "first_list": "Games"}, None, cls=cls)
+    pick = d.fields["first_list"]
+    assert [pick.itemText(i) for i in range(pick.count())] == ["Snacks", "Games", "Pets"]
+    assert pick.currentData() == "Games" and d.values()["first_list"] == "Games"
+    assert "board" in d.rows and "board" not in d.values()
+    from PySide6.QtWidgets import QPushButton
+
+    d.rows["board"].findChild(QPushButton).click()
+    assert len(opened) == 1
+    d.close()
+
+
+def test_tier_vote_tiers_can_be_renamed_recolored_added_and_removed():
+    """User 2026-12-28 (the designer's The Tiers drawing, "looks good"): 2 to 10 tiers with their own names (12
+    letters, no two alike) and colors; chat votes by a tier's name or its row's number, and a tier named with a
+    number wins over a row; a list keeps the tiers it started with."""
+    from sprigcast.store import tier_vote as tv
+
+    assert tv.tiers_of("") == tv.START_TIERS and tv.tiers_of("Only One | #ffffff") == tv.START_TIERS
+    own = tv.tiers_of("Love It | #FF7EB6\nGreat | #f2b84b\nlove it | #000000\nOkay\nNo Thanks and more | #3d5a99")
+    assert tv.names_of(own) == ("Love It", "Great", "Okay", "No Thanks an")
+    assert own[0][1] == "#ff7eb6" and own[2][1] not in {c for n, c in own if n != "Okay"}  # no color given: a free one
+    assert len(tv.tiers_of("\n".join(f"T{i} | #101010" for i in range(14)))) == 10
+    assert tv.tiers_of(tv.tier_text(own)) == own
+    names = tv.names_of(own)
+    assert tv.vote_of("love it", "letters", names) == "Love It" and tv.vote_of("!tier GREAT", "command", names) == "Great"
+    assert tv.vote_of("3", "letters", names) == "Okay" and tv.vote_of("5", "letters", names) == ""
+    assert tv.vote_of("great", "command", names) == "" and tv.vote_of("s", "letters", names) == ""
+    assert tv.vote_of("2", "letters", ("1", "2", "3")) == "2" and tv.vote_of("1", "letters", ("3", "2", "1")) == "1"
+    assert tv.winner_of({"a": "Great", "b": "Great", "c": "Okay"}, names) == "Great"
+    assert tv.average_of({"a": "Love It", "b": "Okay"}, names) == "Great"
+    assert tv.dark_words("#f5e06b") and not tv.dark_words("#3d5a99")
+
+    settings = {**tv.TierVoteSource.defaults, "tiers": tv.tier_text(own)}
+    game = tv.Game()
+    game.play("Snacks", ["Chips", "Popcorn"], 0.0, settings)
+    assert game.rows == names and list(game.placed) == list(names)
+    game.vote("k1", "Ann", "twitch", tv.vote_of("2", "letters", game.rows))
+    item, tier, _matched = game.place(20.0, settings)
+    assert (item, tier) == ("Chips", "Great") and game.placed["Great"] == ["Chips"]
+
+
+def test_tier_vote_my_own_list_takes_a_changed_tier_at_once():
+    """The designer's rules: on the streamer's own list a renamed tier keeps its items, and a removed tier's items
+    go back to Not Ranked Yet."""
+    from sprigcast.store import tier_vote as tv
+
+    settings = {**tv.TierVoteSource.defaults, "mode": "mine"}
+    game = tv.Game()
+    game.play("Snacks", ["Chips", "Popcorn", "Candy"], 0.0, settings)
+    assert game.move("Chips", "S") and game.move("Popcorn", "F") and game.tray == ["Candy"]
+    renamed = [("Best", "#ff6b6b"), *tv.START_TIERS[1:]]
+    assert game.retier(renamed) and game.placed["Best"] == ["Chips"] and "S" not in game.placed
+    assert not game.retier(renamed)
+    fewer = renamed[:3]
+    assert game.retier(fewer) and game.placed == {"Best": ["Chips"], "A": [], "B": []}
+    assert game.tray == ["Candy", "Popcorn"] and game.move("Popcorn", "B") and not game.move("Candy", "F")
+
+
+def test_tier_board_and_card_share_the_room_among_the_tiers():
+    """Ten tiers fit where six did, on the Tier Board and on the stream card; a long name widens every name block."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    six = tv.board_spots({}, None, 900.0)
+    ten_tiers = [(f"Tier {i}", "#3d5a99") for i in range(1, 11)]
+    ten = tv.board_spots({"Tier 3": ["a", "b"]}, None, 900.0, ten_tiers)
+    assert len(ten["rows"]) == 10 and abs(ten["height"] - six["height"]) < 1
+    row = ten["rows"]["Tier 3"]
+    for _item, _tier, _n, (x, y, w, h) in ten["tiles"]:
+        assert x >= ten["name"] and row[1] <= y and y + h <= row[1] + row[3]
+    assert six["name"] == 54 and 54 < ten["name"] <= 112
+    assert tv.board_name([("No Thanks and", "#000000"), ("S", "#ffffff")]) == 112
+    for tiers in (ten_tiers, [("Love It", "#ff7eb6"), ("No Thanks", "#3d5a99")]):
+        view = tv.sample_view(False, tiers)
+        (top, tall, step), wide = tv.rows_of(view)
+        assert top + step * len(tiers) <= tv.ROWS[0] + tv.ROWS[2] * 6 + 0.01 and tall > 20 and wide > 500
+        assert not tv.paint(view, dict(tv.TierVoteSource.defaults)).isNull()
+        assert not tv.paint(tv.sample_view(True, tiers), dict(tv.TierVoteSource.defaults)).isNull()
+    assert app is not None
+
+
+def test_the_tiers_step_edits_the_tiers_as_tiles(monkeypatch):
+    """The Tiers step: a tile each, Add makes "New Tier" with an unused color, a name another tier has is not taken,
+    the trash stops at two, Reset Tiers brings back S to F."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
+    cls = tv.TierVoteSource
+    dialog = SettingsDialog("Tier Vote", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.show()
+    app.processEvents()
+    try:
+        tiles = dialog.fields["tiers"]
+        assert tiles.text() == tv.TIER_TEXT and tiles.card.isHidden()
+        tiles.pick(0)
+        tiles.name.setText("Best")
+        tiles.name.textEdited.emit("Best")
+        tiles.name.setText("a")
+        tiles.name.textEdited.emit("a")  # another tier's name (capitals ignored): not taken
+        assert tv.names_of(tv.tiers_of(tiles.text()))[:2] == ("Best", "A")
+        tiles.color.setText("#3d5a99")
+        tiles.move(1)
+        assert tv.tiers_of(tiles.text())[:2] == [("A", "#f2b84b"), ("Best", "#3d5a99")]
+        tiles.add_one()
+        added = tv.tiers_of(tiles.text())
+        assert len(added) == 7 and added[-1][0] == "New Tier" and added[-1][1] not in {c for _n, c in added[:-1]}
+        for _ in range(8):
+            tiles.pick(0)
+            tiles.remove()
+        assert len(tv.tiers_of(tiles.text())) == 2
+        tiles.reset_tiers(sure=True)
+        assert tiles.text() == tv.TIER_TEXT
+    finally:
+        dialog.close()

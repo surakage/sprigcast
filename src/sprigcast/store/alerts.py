@@ -58,12 +58,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 80, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -1494,7 +1494,7 @@ class AlertsSource(Source):
             for wall in list(_WALLS):
                 wall.offer(event)
         showing = self._next(time.monotonic())
-        if showing is None and on_screen.EDITING and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
+        if showing is None and on_screen.editing(self.id) and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

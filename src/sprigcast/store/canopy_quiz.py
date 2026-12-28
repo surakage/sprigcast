@@ -1841,7 +1841,7 @@ class CanopyQuizSource(Source):
                     "tiebreaker": "trophy", "mod_rulings": "lock"}
     number_pairs = {"vote_options": ("vote_s", "for")}  # (Petal: a short step) "4 for 20 s" on one row
     units = {"vote_options": "s"}
-    own_editors = {"my_packs": lambda text: _pack_editor(text)}  # (plan step 6) packs as cards, CSV in and out
+    own_fields = {"my_packs": lambda text, dialog: _pack_editor(text)}  # (plan step 6) packs as cards, CSV in and out
     opens = {f"sound_{cqs.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in cqs.NAMES))}
     edit_words = {"say_in_chat": ("start_words", "over_words"), "say_clues": ("open_words",),
                   "say_answers": ("reveal_words",)}
