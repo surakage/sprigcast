@@ -10233,5 +10233,10 @@
  "{n} lines": "{n} lignes",
  "{n} phrases": "{n} phrases",
  "{n} sites": "{n} sites",
- "{n} words": "{n} mots"
+ "{n} words": "{n} mots",
+ "Name this group": "Nommez ce groupe",
+ "Group {n}": "Groupe {n}",
+ "Tick two or more sprigs": "Cochez deux sprigs ou plus",
+ "Show on Live": "Afficher dans Live",
+ "A button for this {SHOW} in Live": "Un bouton pour ce {SHOW} dans Live"
 }
