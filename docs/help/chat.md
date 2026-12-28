@@ -50,6 +50,14 @@ Your moderators can type these in chat on any place SprigCast reads:
 
 Every action by SprigCast, you or a moderator is kept in the moderation log on your computer.
 
+## Hate raids, Offline Lock and Mod Notes
+
+**Hate Raids** (off until you turn it on): when the same line comes from 5 different first-time chatters within a minute, SprigCast turns Twitch's Shield Mode on, keeps those lines off your stream and bans the accounts the platform says are new. Older accounts are left alone, and so is everyone on Kick, which doesn't say how old an account is. Shield Mode goes off again 10 minutes after the last one. Each ban can be undone in Recent Bans.
+
+**Offline Lock** (off until you turn it on): 5 minutes after your stream ends, SprigCast turns Twitch's Shield Mode on, and off again when you go live. It works while SprigCast is open.
+
+**Mod Notes** are your own notes on a chatter, one per place. They stay on your computer.
+
 ## Follow floods
 
 Follow bots sometimes follow a channel by the dozen in a few seconds. SprigCast spots this on its own: when 15 follows come from one place within 30 seconds, the follows after that play no alerts, add nothing to follow goals and get no Chat Bot thank-you. The few that came before the flood was spotted still go through. A flood ends after 5 minutes with no more fast follows. Follows that come one at a time in between are real viewers, so they go through as usual.

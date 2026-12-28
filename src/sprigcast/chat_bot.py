@@ -3300,6 +3300,9 @@ def tick(now: float | None = None) -> None:
         from sprigcast.chat import follow_flood
 
         follow_flood.one().tick()  # a quiet flood ends (Shield Mode off again)
+    from sprigcast.chat import bot_defense
+
+    bot_defense.one().tick(_live_since() is not None)  # a hate raid gone quiet ends; Offline Lock follows the stream
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()

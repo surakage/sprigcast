@@ -29,6 +29,7 @@ never a name or the words.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import re
@@ -39,7 +40,7 @@ from collections import deque
 from typing import Any
 
 from sprigcast import community
-from sprigcast.chat import word_filter
+from sprigcast.chat import bot_defense, word_filter
 from sprigcast.core.quiet import Every
 
 log = logging.getLogger(__name__)
@@ -48,14 +49,20 @@ FILE = "auto-mod.json"
 PLACES = ("twitch", "youtube", "kick")
 ACTIONS = ("observe", "warn", "delete", "timeout", "ban")
 # Rule keys, the order they're checked in (the first that matches is the one acted on).
-RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "emotes", "symbols", "long",
-         "repeat")
+RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "emotes", "symbols", "language",
+         "long", "repeat")
 RULE_WORDS = {
     "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
     "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "emotes": "too many emotes",
-    "symbols": "too many symbols", "long": "long message",
+    "symbols": "too many symbols", "language": "another alphabet", "long": "long message",
     "repeat": "same message again",
+    "raid": "hate raid",  # (Bot Defense's, chat/bot_defense.py: not a rule of RULES)
 }
+# The Language rule: a line mostly in an alphabet you didn't pick. Yours to choose, so no level turns it on.
+ALPHABETS = ("latin", "cyrillic", "greek", "arabic", "hebrew", "cjk", "hangul", "thai", "devanagari")
+_ALPHABET_NAMES = (("LATIN", "latin"), ("CYRILLIC", "cyrillic"), ("GREEK", "greek"), ("ARABIC", "arabic"),
+                   ("HEBREW", "hebrew"), ("CJK", "cjk"), ("HIRAGANA", "cjk"), ("KATAKANA", "cjk"),
+                   ("HANGUL", "hangul"), ("THAI", "thai"), ("DEVANAGARI", "devanagari"))
 TRUSTED = ("broadcaster", "moderator", "vip", "owner")
 SUBS = ("subscriber", "member", "founder")
 MOST_WORDS = 500
@@ -120,7 +127,8 @@ DEFAULTS: dict[str, Any] = {
     "timeout_s": 60,
     "warning": "Please keep chat friendly and follow the channel rules.",
     "rules": {"bot": True, "sales": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
-              "letters": False, "emotes": False, "symbols": False, "long": False, "repeat": False},
+              "letters": False, "emotes": False, "symbols": False, "language": False, "long": False,
+              "repeat": False},
     "bot_ban": True,  # spam-bot phrases ban at once
     "bot_phrases": list(SPAM_BOT_PHRASES),
     "bot_sales": list(SPAM_SALES),
@@ -133,6 +141,9 @@ DEFAULTS: dict[str, Any] = {
     "max_emotes": 12,  # emotes (each place's own, 7TV, BetterTTV, FrankerFaceZ) and emoji in one line
     "symbols_percent": 50,  # this much of the line is symbols (not letters, numbers, spaces or emotes)...
     "symbols_min": 8,  # ...counted from this many symbols
+    "languages": ["latin"],  # the alphabets chat may use (ALPHABETS), for the Language rule
+    "language_percent": 60,  # this much of a line's letters are in another alphabet...
+    "language_min": 6,  # ...counted from this many letters
     "max_length": 400,
     "repeat_count": 3,  # the same words this many times...
     "repeat_window_s": 60,  # ...within this long
@@ -152,6 +163,7 @@ LIMITS = {  # number keys: (lowest, highest)
     "timeout_s": (10, 1209600), "max_links": (0, 20), "caps_percent": (30, 100), "caps_min_letters": (4, 200),
     "max_repeat_letters": (4, 200), "max_length": (50, 2000), "repeat_count": (2, 20), "repeat_window_s": (10, 3600),
     "max_emotes": (1, 100), "symbols_percent": (20, 100), "symbols_min": (3, 200),
+    "language_percent": (20, 100), "language_min": (2, 200),
     "ladder_reset_s": (600, 2592000), "permit_s": (10, 600),
     "per_minute": (1, 30), "cooldown_s": (10, 3600), "regular_streams": (2, 50),
 }
@@ -159,12 +171,13 @@ LIMITS = {  # number keys: (lowest, highest)
 _NUMBERS = ("max_links", "caps_percent", "caps_min_letters", "max_repeat_letters", "max_emotes", "symbols_percent",
             "symbols_min", "max_length", "repeat_count", "repeat_window_s")
 LEVELS = ("light", "balanced", "strict")
+_LEVEL_RULES = {rule: on for rule, on in DEFAULTS["rules"].items() if rule != "language"}  # (Language is yours)
 LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
-    "light": {"rules": dict(DEFAULTS["rules"]), **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "balanced": {"rules": {**DEFAULTS["rules"], "first_link": True, "links": True, "caps": True, "letters": True,
+    "light": {"rules": dict(_LEVEL_RULES), **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "balanced": {"rules": {**_LEVEL_RULES, "first_link": True, "links": True, "caps": True, "letters": True,
                            "emotes": True, "symbols": True, "repeat": True},
                  **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "strict": {"rules": dict.fromkeys(DEFAULTS["rules"], True),
+    "strict": {"rules": dict.fromkeys(_LEVEL_RULES, True),
                **{key: DEFAULTS[key] for key in _NUMBERS}, "max_links": 1, "caps_percent": 60, "caps_min_letters": 8,
                "max_repeat_letters": 8, "max_emotes": 8, "symbols_percent": 40, "symbols_min": 6, "max_length": 300,
                "repeat_count": 2, "repeat_window_s": 120},
@@ -174,7 +187,9 @@ LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
 def level_of(settings: dict[str, Any]) -> str:
     """The level these settings are ("custom" when they match none): worked out, never kept on its own."""
     for level, wanted in LEVEL_SETTINGS.items():
-        if all(settings.get(key) == value for key, value in wanted.items()):
+        rules = settings.get("rules") or {}
+        if all(rules.get(rule) == on for rule, on in wanted["rules"].items()) and all(
+                settings.get(key) == value for key, value in wanted.items() if key != "rules"):
             return level
     return "custom"
 
@@ -215,6 +230,16 @@ _JOINERS = frozenset("\u200d\ufe0e\ufe0f")  # what holds an emoji together: neit
 def _emoji(char: str) -> bool:
     code = ord(char)
     return code >= 0x1F000 or 0x2600 <= code <= 0x27BF or 0x2B00 <= code <= 0x2BFF or code in (0x00A9, 0x00AE)
+
+
+@functools.lru_cache(maxsize=4096)
+def _alphabet(char: str) -> str:
+    """The alphabet a letter belongs to (one of ALPHABETS, "other" for one not listed), "" for what isn't a
+    letter."""
+    if not char.isalpha():
+        return ""
+    name = unicodedata.name(char, "")
+    return next((alphabet for start, alphabet in _ALPHABET_NAMES if name.startswith(start)), "other")
 
 
 def emotes_and_symbols(text: str, spans: Any = ()) -> tuple[int, int, int]:
@@ -300,6 +325,9 @@ def tidy(data: Any) -> dict[str, Any]:
         elif key == "rules":
             given = value if isinstance(value, dict) else {}
             value = {rule: bool(given.get(rule, on)) for rule, on in default.items()}
+        elif key == "languages":
+            given = value if isinstance(value, (list, tuple)) else default
+            value = [a for a in ALPHABETS if a in given] or list(default)
         elif key == "ladder_steps":
             value = _steps(value, default)
         elif key in ("bot_phrases", "bot_sales", "words"):
@@ -410,7 +438,7 @@ class AutoMod:
                 # a level that's picked sets every rule and number; one that only comes back with the page's
                 # other settings (it was the level already) changes nothing, so a rule changed beside it wins
                 wanted = LEVEL_SETTINGS[level]
-                merged.update({**wanted, "rules": dict(wanted["rules"])})
+                merged.update({**wanted, "rules": {**merged.get("rules", {}), **wanted["rules"]}})
             self.settings = s = tidy(merged)
             self._bot = _phrases(s["bot_phrases"])
             self._sales = _phrases(s["bot_sales"])
@@ -430,7 +458,7 @@ class AutoMod:
             s = self.settings
             out = {**s, "places": list(s["places"]), "rules": dict(s["rules"]), "bot_phrases": list(s["bot_phrases"]),
                    "bot_sales": list(s["bot_sales"]), "words": list(s["words"]), "sites": list(s["sites"]),
-                   "ladder_steps": [dict(step) for step in s["ladder_steps"]]}
+                   "ladder_steps": [dict(step) for step in s["ladder_steps"]], "languages": list(s["languages"])}
             out.pop("defaults_seen", None)
             return out
 
@@ -491,6 +519,11 @@ class AutoMod:
                 out.append("emotes")
             if rules["symbols"] and symbols >= s["symbols_min"] and symbols * 100 >= s["symbols_percent"] * counted:
                 out.append("symbols")
+        if rules["language"]:
+            known = [a for a in map(_alphabet, unicodedata.normalize("NFKC", text)) if a]
+            other = sum(1 for a in known if a not in s["languages"])
+            if len(known) >= s["language_min"] and other * 100 >= s["language_percent"] * len(known):
+                out.append("language")
         if rules["long"] and len(text) > s["max_length"]:
             out.append("long")
         if user and remember:
@@ -509,6 +542,34 @@ class AutoMod:
                 if len(self._seen) > 5000:
                     self._seen.clear()
         return out
+
+    def _hate_raid(self, message: Any) -> bool:
+        """Bot Defense's Hate Raids (chat/bot_defense.py): True when this first-time chatter's line is part of one,
+        and the line is marked to stay off your stream. Never raises."""
+        defense = bot_defense.one()
+        if not defense.settings["hate_raid"] or getattr(message, "platform", "") not in PLACES \
+                or getattr(message, "notice", False) or not getattr(message, "user", ""):
+            return False
+        try:
+            first = self.first_time(message)
+            self._chatted.add((message.platform, message.user.lower()))
+            if not first or self.trusted(message) or not defense.line(message, clean(message.text)):
+                return False
+        except Exception:  # noqa: BLE001  (never stops chat)
+            log.debug("auto mod: a line couldn't be checked for a hate raid", exc_info=True)
+            return False
+        self.counts["matched"] += 1
+        self.by_rule["raid"] = self.by_rule.get("raid", 0) + 1
+        if not getattr(message, "ignored", ""):
+            message.ignored = "auto mod"
+        return True
+
+    def first_time(self, message: Any) -> bool:
+        """A first-time chatter: Twitch's own mark, or (elsewhere) someone not seen while chat was read."""
+        if "first" in (getattr(message, "badges", ()) or ()):
+            return True
+        return message.platform != "twitch" and bool(message.user) and (
+            message.platform, message.user.lower()) not in self._chatted
 
     def trusted(self, message: Any) -> bool:
         badges = set(getattr(message, "badges", ()) or ())
@@ -641,6 +702,8 @@ class AutoMod:
         s = self.settings
         if s["mod_commands"] and not getattr(message, "notice", False) and getattr(message, "id", ""):
             self._lines.append((self._clock(), message))  # for !nuke, whether Auto Mod is on or not
+        if self._hate_raid(message):  # Bot Defense's, with its own switch: whether Auto Mod is on or not
+            return "raid"
         if not s["on"] or getattr(message, "platform", "") not in s["places"]:
             return ""
         try:
