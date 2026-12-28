@@ -56,7 +56,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 78, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
@@ -1953,6 +1953,9 @@ def open_host(api) -> None:
             _HOST["window"] = None
     window = HostWindow(api)
     _HOST["window"] = window
+    from sprigcast.app.modal import over_popup
+
+    over_popup(window)  # (opened from its settings pop-up: takes clicks while that is open)
     window.show()
 
 

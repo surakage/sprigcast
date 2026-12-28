@@ -15705,6 +15705,9 @@ class MainWindow(QMainWindow):
         pop.setWindowModality(Qt.WindowModality.NonModal)
         pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self._garden_pop = pop
+        from sprigcast.app.modal import over_popup
+
+        over_popup(pop)  # (Help's Go There, or a pop-up's own link: takes clicks while that pop-up is open)
         pop.show()
         return pop
 
