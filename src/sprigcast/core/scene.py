@@ -8,6 +8,7 @@ import math
 import operator
 import re
 import threading
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -731,10 +732,10 @@ class TransitionRule(BaseModel):
 
 
 # SceneCollection._by_id's answers, by id(collection): (the sources and scenes they were made from, sources by id,
-# scenes by id). Kept here, not on the model: a field or private attribute would count when two collections are
+# scenes by id, a weak link that takes the entry out as the collection goes). Without the link, up to 17 whole gardens
+# no one used any more stayed (each edit sends the engine a copy, and its answers held on to it). Kept here, not on the model: a field or private attribute would count when two collections are
 # compared.
 _BY_ID: dict[int, tuple] = {}
-
 
 
 # (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
@@ -1499,15 +1500,15 @@ class SceneCollection(BaseModel):
         sources, scenes = self.sources, self.scenes
         kept = _BY_ID.get(id(self))
         if kept is not None:
-            (old_sources, old_scenes), by_source, by_scene = kept
+            (old_sources, old_scenes), by_source, by_scene, _link = kept
             if (len(old_sources) == len(sources) and len(old_scenes) == len(scenes)
                     and all(map(operator.is_, old_sources, sources)) and all(map(operator.is_, old_scenes, scenes))):
                 return by_source, by_scene
         by_source = {s.id: s for s in reversed(sources)}
         by_scene = {s.id: s for s in reversed(scenes)}
-        if len(_BY_ID) > 16:  # collections come and go (undo steps, copies for a save): no need to keep theirs
-            _BY_ID.clear()
-        _BY_ID[id(self)] = ((list(sources), list(scenes)), by_source, by_scene)
+        key = id(self)
+        link = weakref.ref(self, lambda _gone: _BY_ID.pop(key, None))
+        _BY_ID[key] = ((list(sources), list(scenes)), by_source, by_scene, link)
         return by_source, by_scene
 
     def parts_inside(self, scene: Scene) -> list[Scene]:
