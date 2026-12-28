@@ -2580,3 +2580,64 @@ def test_the_tiers_step_edits_the_tiers_as_tiles(monkeypatch):
         assert tiles.text() == tv.TIER_TEXT
     finally:
         dialog.close()
+
+
+def test_pond_cast_previews_play_on_the_card_and_change_nothing(monkeypatch, quiet, tmp_path):
+    """(Dew, build 6) right-click > Preview: a catch, a fight and a Bits event, played by the leaf, nothing counted."""
+    from sprigcast.store import pond_cast as pc
+
+    _fresh(pc, monkeypatch, Feed())
+    _own_pouch(pc, monkeypatch, tmp_path)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
+    monkeypatch.setattr(pc, "_STATE", {})
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])  # words are drawn
+    leaf = pc.PondCastSource("p1", dict(pc.PondCastSource.defaults))
+    sims = leaf.simulations(leaf.settings)
+    assert [s[0] for s in sims] == ["twitch:catch", "twitch:fight", "twitch:bits"]
+    assert not leaf.simulate("twitch:nothing")
+    for fish in (pc.DEMO_CATCH, pc.DEMO_BIG):  # real rows, at sizes they grow to
+        row = pc.ROW_BY_ID[fish["id"]]
+        assert (row["name"], pc.FISH_BY_ID[fish["id"]][2]) == (fish["name"], fish["rarity"])
+        assert row["cm"][0] <= fish["cm"] <= row["cm"][1]
+
+    def phases(kind, now):
+        assert pc.preview(kind, now)
+        assert not pc.preview("catch", now + 0.1)  # one at a time
+        seen, sounds, t = [], [], now
+        while t < now + 30:
+            shown = pc.view(t)
+            sounds += [name for name, _gain in pc.sound_cues(t, False)]
+            if not seen or seen[-1] != shown["phase"]:
+                seen.append(shown["phase"])
+                assert pc.paint(shown, leaf.settings) is not None
+            t += 0.1
+        return seen, sounds
+
+    seen, sounds = phases("catch", 1000.0)
+    assert seen == ["cast", "wait", "bite", "leap", "idle"]
+    assert {"cast", "plop", "bite", "splash", "catch"} <= set(sounds)
+    seen, sounds = phases("fight", 2000.0)
+    assert seen == ["cast", "wait", "fight", "leap", "idle"]
+    assert {"reel", "rare"} <= set(sounds)
+    assert pc.preview("bits", 3000.0) and pc.view(3001.0)["prank"][0] == "fish"
+    assert pc.bits_event("twitch:9", "Ann", "prank_splash", leaf.settings, 3002.0)[0]  # a viewer's own takes its place
+    assert pc.view(3002.5)["prank"][0] == "splash" and not pc.preview("bits", 3003.0)
+    assert not quiet.said and not quiet.given and not pc.BOARD.ranked() and pc.POND.now is None and not pc.POND.line
+    assert pc.preview("fight", 4000.0)
+    monkeypatch.setattr(pc.POND, "now", {"name": "Ann", "place": "twitch", "key": "twitch:9", "start": 4001.0, "bite_at": 4009.0})
+    assert pc.view(4001.2)["name"] == "Ann" and pc._STATE["demo"] is None  # a real cast always comes first
+    assert not pc.preview("catch", 4002.0)
+    for sid, _label, _place in sims:
+        assert leaf.sample(leaf.settings, simulation=sid) is not None
+    pc.POND.now = None
+    pc._STATE.clear()
+    quiet_leaf = pc.PondCastSource("p2", {**leaf.settings, "hide_idle": True})
+    quiet_leaf.video_frame()
+    assert quiet_leaf._card.landed[0] == "hidden"
+    assert quiet_leaf.simulate("twitch:bits")
+    quiet_leaf.video_frame()
+    assert pc._STATE.get("busy_at")  # a Bits event brings a hidden pond back
+    strip = {**leaf.settings, "card_size": "small"}
+    assert [s[0] for s in leaf.simulations(strip)] == ["twitch:catch", "twitch:fight"]  # the strip shows no pranks

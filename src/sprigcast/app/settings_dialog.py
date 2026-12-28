@@ -854,11 +854,25 @@ def _store_plugin(cls) -> bool:
     if not module.startswith("sprigcast_plugin_"):
         return False
     try:
-        from sprigcast.plugin_store import catalog
-
-        return module[len("sprigcast_plugin_"):] in {p.id for p in catalog()}
+        return module[len("sprigcast_plugin_"):] in _store_ids()
     except Exception:  # noqa: BLE001
         return False
+
+
+_ids_made: tuple | None = None  # (the store headers they came from, the ids)
+
+
+def _store_ids() -> frozenset:
+    """The store's plugin ids, made once per read of the store folder. (Dew, build 6 log 2026-12-28) the window
+    asks for each plugin card on the canvas, and catalog() made every plugin's requirements again each time: a
+    right-click held the window 1.5 to 3 s."""
+    global _ids_made
+    from sprigcast import plugin_store
+
+    if _ids_made is None or _ids_made[0] is not plugin_store._shipped or plugin_store._shipped is None:
+        ids = frozenset(p.id for p in plugin_store.catalog())
+        _ids_made = (plugin_store._shipped, ids)
+    return _ids_made[1]
 
 
 def _bloom_names(collection) -> list[str]:

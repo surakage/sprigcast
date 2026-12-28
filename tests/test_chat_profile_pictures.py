@@ -34,10 +34,9 @@ def test_the_chatter_s_picture_replaces_the_critter(monkeypatch):
 def test_youtube_and_kick_chat_bring_the_picture_url():
     from sprigcast.chat import kick, youtube
 
-    item = {"liveChatTextMessageRenderer": {"id": "1", "authorName": {"simpleText": "Fern"},
-                                            "message": {"runs": [{"text": "hi"}]},
-                                            "authorPhoto": {"thumbnails": [{"url": "//yt3.example/a.jpg"}]}}}
-    assert youtube.message_from_item(item).picture == "https://yt3.example/a.jpg"
+    item = {"id": "1", "snippet": {"type": "textMessageEvent", "textMessageDetails": {"messageText": "hi"}},
+            "authorDetails": {"displayName": "Fern", "channelId": "UCfern", "profileImageUrl": "https://yt3.example/a.jpg"}}
+    assert youtube.message_from_api(item).picture == "https://yt3.example/a.jpg"
     sent = kick.message_from_event("chat.message.sent", {"content": "hi", "message_id": "m",
                                                          "sender": {"username": "Fern", "user_id": 7,
                                                                     "profile_picture": "https://kick.example/p.png"}})

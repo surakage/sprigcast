@@ -5,7 +5,7 @@ skip, pause or remove from the list, and it places it in a source automatically 
 manually".)
 
 Asking: a channel point reward you pick (made in Tools > Rewards) on Twitch or Kick, or `!sr` (and your own word, `!vr`)
-in Twitch, YouTube and Kick chat, with a YouTube link or a song's name (Find by Name: YouTube's first match). It's
+in Twitch, YouTube and Kick chat, with a YouTube link (YouTube's rules allow no search by name for an app). It's
 checked first, on a helper thread: it must be a YouTube video that may play outside YouTube, not a live stream, no
 longer than Longest Video, not already in the list (or played this stream, with No Repeats), and the viewer may have
 only Per Viewer waiting. A refused one is refunded, and chat is told why (Say in Chat). A redemption is kept once its
@@ -34,7 +34,6 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
-import html
 import json
 import logging
 import random
@@ -60,14 +59,14 @@ from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotk
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 75, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat, Twitch and Kick channel rewards",
           "needs": ("The internet, to play YouTube videos",),
           "about": "Viewers ask for songs and videos from YouTube, and they play on stream one after another. You play, "
                    "pause, skip and reorder the list.",
-          "new": "Song requests: !sr with a song's name or a link on Twitch, YouTube and Kick, !wrongsong to take one "
-                 "back, a backup playlist while nobody asks, and requests can cost Chat Bot points."}
+          "new": "Requests by YouTube link only (YouTube's rules don't allow searching by a song's name), and a video's "
+                 "length and backup playlists read through your YouTube sign-in."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -81,7 +80,7 @@ LINK = re.compile(r"(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch
 TIMEOUT = 10
 MOST_PLAYED = 200  # video ids remembered for No Repeats (this stream)
 KEEP_ERRORS = 3  # a video the player can't play is skipped after this many tries in a row
-MOST_BACKUP = 300  # videos kept from the Backup Playlist (YouTube's page of a playlist holds its first 100)
+MOST_BACKUP = 300  # videos kept from the Backup Playlist
 BACKUP_AGAIN_S = 600.0  # a Backup Playlist that couldn't be read is tried again after this long
 SONG_WORD, TAKE_BACK = "sr", "wrongsong"  # always heard, beside your own Chat Command
 ASK_PLACES = {"twitch": "chat_twitch", "youtube": "chat_requests", "kick": "chat_kick"}  # place -> its switch
@@ -89,8 +88,7 @@ PAGE_STALE_S = 6.0  # the player page hasn't asked for this long: it isn't runni
 
 # Why a request is refused: what chat is told ({name} is the viewer).
 REFUSED = {
-    "no link": "{name}, that isn't a YouTube video link. Your points are back.",
-    "no match": "{name}, I couldn't find a song or video by that name. Your points are back.",
+    "no link": "{name}, send a YouTube video link: songs can't be found by name. Your points are back.",
     "not found": "{name}, I couldn't find that video. Your points are back.",
     "not embeddable": "{name}, that video can't play outside YouTube. Your points are back.",
     "player broke": "{name}, YouTube's player couldn't play that video here. Your points are back.",
@@ -107,7 +105,6 @@ ADDED = "{name} added {title} (#{place} in the list)."
 TAKEN_BACK = "{name}, {title} is off the list. Your points are back."
 NOTHING_TO_TAKE = "{name}, you have nothing waiting in the list."
 HOW_TO = "{name}, type !{word} and a YouTube link."
-HOW_TO_NAMES = "{name}, type !{word} and a song's name or a YouTube link."
 BACKUP_WORDS = "From the Playlist"
 NOW_WORDS = "Requested by {name}"
 
@@ -216,8 +213,9 @@ def _get(url: str, most: int = 1_500_000) -> tuple[int, str]:
 
 def look_up(video: str) -> dict:
     """What YouTube says about a video: {"ok", "why", "title", "channel", "seconds", "live"}. Its title and whether it
-    may be embedded come from YouTube's oEmbed answer (401: it may not; 400/404: no such video); its length from
-    its page, when YouTube answers with one (else 0: the player checks it when it starts)."""
+    may be embedded come from YouTube's oEmbed answer (401: it may not; 400/404: no such video). Its length, whether
+    it's live now and may play outside YouTube come from videos.list (1 unit of the shared daily limit) with your
+    YouTube sign-in; signed out (or YouTube not answering), the length is 0 and the player checks it when it starts."""
     status, body = _get("https://www.youtube.com/oembed?format=json&url="
                         + urllib.parse.quote(f"https://www.youtube.com/watch?v={video}", safe=""))
     if status == 401 or status == 403:
@@ -231,82 +229,82 @@ def look_up(video: str) -> dict:
     out = {"ok": True, "why": "", "title": str(about.get("title") or "A video")[:120],
            "channel": str(about.get("author_name") or "")[:60], "seconds": 0, "live": False}
     try:
-        status, page = _get(f"https://www.youtube.com/watch?v={video}&hl=en")
-    except Exception:  # noqa: BLE001  (no length: the player checks it)
+        item = _video_details(video)
+    except Exception:  # noqa: BLE001  (signed out, offline, the day's limit used up: the player checks it)
         return out
-    if status == 200:
-        length = re.search(r'"lengthSeconds":"(\d+)"', page)
-        out["seconds"] = int(length.group(1)) if length else 0
-        out["live"] = '"isLiveNow":true' in page or '"isLive":true' in page  # live now (a past stream is fine)
-        if re.search(r'"playableInEmbed":false', page):
+    if item:
+        out["seconds"] = iso_seconds(str((item.get("contentDetails") or {}).get("duration") or ""))
+        out["live"] = (item.get("snippet") or {}).get("liveBroadcastContent") == "live"  # a past stream is fine
+        if (item.get("status") or {}).get("embeddable") is False:
             out.update(ok=False, why="not embeddable")
     return out
 
 
-def _said(text: str) -> str:
-    """A string as YouTube's page writes it, read."""
-    try:
-        return str(json.loads(f'"{text}"'))
-    except ValueError:
-        return ""
+def _signed_in() -> bool:
+    from sprigcast.output import stream_details
+
+    return bool(stream_details.account("youtube"))
 
 
-def _seconds(length: str) -> int:
-    """"1:02:03" -> 3723."""
-    total = 0
-    for part in length.split(":"):
-        total = total * 60 + int(part)
-    return total
+def _video_details(video: str) -> dict | None:
+    """videos.list for one video with your YouTube sign-in (1 unit), or None when you aren't signed in."""
+    if not _signed_in():
+        return None
+    from sprigcast.output import stream_details as sd
+
+    found = sd._with_token("youtube", lambda token: sd._yt(
+        token, "GET", f"videos?part=contentDetails,snippet,status&id={urllib.parse.quote(video)}"))
+    items = [i for i in found.get("items") or [] if isinstance(i, dict)]
+    return items[0] if items else None
 
 
-def matches(page: str) -> list[tuple[str, int]]:
-    """The videos on a YouTube search page, best first: [(video id, its seconds)]. A live stream has no length, so it's
-    left out."""
-    found = []
-    for part in page.split('"videoRenderer":{')[1:]:
-        video = re.match(r'"videoId":"([A-Za-z0-9_-]{11})"', part)
-        length = re.search(r'"lengthText":\{.{0,300}?"simpleText":"([\d:]+)"', part)
-        if video and length:
-            found.append((video.group(1), _seconds(length.group(1))))
-    return found
+def iso_seconds(length: str) -> int:
+    """YouTube's ISO 8601 length ("PT1H2M3S", "P1DT2H") -> seconds; 0 for anything else."""
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", length or "")
+    if not m or not length.strip("PT"):
+        return 0
+    days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
 
 
-def find_video(words: str, longest: float) -> tuple[str, int]:
-    """YouTube's first match for a song's name that's no longer than `longest` seconds, else its first match, with its
-    seconds; ("", 0) when there's none."""
-    status, page = _get("https://www.youtube.com/results?hl=en&search_query=" + urllib.parse.quote_plus(words), 3_000_000)
-    found = matches(page)[:8] if status == 200 else []
-    return next((match for match in found if match[1] <= longest), found[0] if found else ("", 0))
+def playlist_videos(playlist: str, most: int) -> list[dict]:
+    """A playlist's videos in its order, [{"video", "title"}], from playlistItems.list (1 unit for each 50) with your
+    YouTube sign-in; [] when you aren't signed in."""
+    if not _signed_in():
+        return []
+    from sprigcast.output import stream_details as sd
 
-
-def playlist_videos(page: str) -> list[dict]:
-    """The videos on a YouTube playlist's page, in its order: [{"video", "title"}]."""
-    found: dict[str, str] = {}
-    for part in page.split('"lockupViewModel":{')[1:]:
-        video = re.search(r'"contentId":"([A-Za-z0-9_-]{11})","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"', part)
-        title = re.search(r'"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"', part)
-        if video:
-            found.setdefault(video.group(1), _said(title.group(1)) if title else "")
-    if not found:  # (a page laid out another way still links each video with its place in the playlist)
-        for video in re.findall(r'"watchEndpoint":\{"videoId":"([A-Za-z0-9_-]{11})","playlistId"', page):
-            found.setdefault(video, "")
-    return [{"video": video, "title": title[:120]} for video, title in found.items()]
+    out: list[dict] = []
+    page = ""
+    while len(out) < most:
+        query = f"playlistItems?part=snippet&maxResults=50&playlistId={urllib.parse.quote(playlist)}"
+        if page:
+            query += f"&pageToken={urllib.parse.quote(page)}"
+        found = sd._with_token("youtube", lambda token, q=query: sd._yt(token, "GET", q))
+        for item in found.get("items") or []:
+            snippet = (item or {}).get("snippet") or {}
+            video = str((snippet.get("resourceId") or {}).get("videoId") or "")
+            if VIDEO_ID.match(video):
+                out.append({"video": video, "title": str(snippet.get("title") or "")[:120]})
+        page = str(found.get("nextPageToken") or "")
+        if not page:
+            break
+    return out[:most]
 
 
 PLAYLIST = re.compile(r"youtube\.com/\S*[?&]list=([A-Za-z0-9_-]{10,})")
 
 
 def read_backup(text: str) -> list[dict]:
-    """The Backup Playlist's lines as videos (helper thread): a video's link is that video, a playlist's link all of its
-    page's. YouTube's own endless mixes (RD…) have no page, so their link is the video in it."""
+    """The Backup Playlist's lines as videos (helper thread): a video's link is that video, a playlist's link its videos
+    (with your YouTube sign-in). YouTube's own endless mixes (RD…) can't be listed, so their link is the video in it."""
     out: list[dict] = []
     for line in text.replace(",", "\n").splitlines():
         playlist, video = PLAYLIST.search(line), video_id(line)
         if playlist and not playlist.group(1).startswith("RD"):
-            status, page = _get(f"https://www.youtube.com/playlist?list={playlist.group(1)}&hl=en", 6_000_000)
-            videos = playlist_videos(page) if status == 200 else []
+            videos = playlist_videos(playlist.group(1), MOST_BACKUP)
             log.info("video requests: a backup playlist read (%d videos)", len(videos))
-            out += videos
+            out += videos or ([{"video": video, "title": ""}] if video else [])
         elif video:
             out.append({"video": video, "title": ""})
     seen: set[str] = set()
@@ -314,11 +312,10 @@ def read_backup(text: str) -> list[dict]:
 
 
 def rules_refuse(video: str, settings: dict[str, Any], platform: str = "", user_id: str = "", name: str = "",
-                 about: dict | None = None, mine: bool = False, named: bool = False) -> str:
+                 about: dict | None = None, mine: bool = False) -> str:
     """Why this request can't go in the list ("" it can). about: what look_up said (None: not looked up yet). mine:
-    you added it yourself (the window, the API): only the list's own rules apply. named: asked by a song's name, not
-    looked for yet."""
-    if not named and not VIDEO_ID.match(video or ""):
+    you added it yourself (the window, the API): only the list's own rules apply."""
+    if not VIDEO_ID.match(video or ""):
         return "no link"
     if about is not None:
         if not about.get("ok"):
@@ -392,43 +389,28 @@ def _refuse(why: str, request: dict, settings: dict[str, Any], points: bool | No
     log.info("video requests: a request refused (%s)", why)
 
 
-def song_name(text: str) -> str:
-    """The words to look for when what was typed holds no YouTube link; "" for another site's link or nothing much."""
-    words = " ".join(str(text or "").split())[:100]
-    return "" if len(words) < 2 or re.search(r"://|\bwww\.|\.com/", words, re.IGNORECASE) else words
-
-
 def request(text: str, by: str, platform: str = "", user_id: str = "", ref: str = "", reward_id: str = "",
             mine: bool = False, settings: dict[str, Any] | None = None, key: str = "", cost: int = 0) -> str:
-    """Someone asked for a video, by its link or its name (UI thread). Checked here by the list's rules, then by YouTube
+    """Someone asked for a video by its link (UI thread). Checked here by the list's rules, then by YouTube
     on a helper thread; added (or refused) back on the UI thread. "" while it's being checked, else why it was refused
     at once. key, cost: the Chat Bot points it takes from them once it's in the list."""
     settings = _setting(settings)
     asked = {"by": str(by or "Someone")[:40], "platform": platform, "user_id": user_id, "ref": ref,
              "reward_id": reward_id, "key": key, "cost": max(0, int(cost)) if key else 0}
     video = video_id(text)
-    name = song_name(text) if settings.get("find_names", True) else ""
     why = "" if mine or _open(settings) else "closed"
-    why = why or rules_refuse(video, settings, platform, user_id, asked["by"], mine=mine,
-                              named=bool(name and not video))
+    why = why or rules_refuse(video, settings, platform, user_id, asked["by"], mine=mine)
     if why:
         _refuse(why, asked, settings)
         return why
-    longest = float("inf") if mine else number(settings, "max_minutes", 10, 1, 600) * 60
 
     def check() -> None:
         found = video
         try:
-            about = look_up(video) if video else None
-            if about is None or (name and VIDEO_ID.match(name) and about.get("why") == "not found"):
-                found, seconds = find_video(name, longest)  # (an 11-letter song name reads like a video's id)
-                about = look_up(found) if found else {"ok": False, "why": "no match"}
-                if about.get("ok") and not about.get("seconds"):
-                    about = {**about, "seconds": seconds}  # (the video's own page didn't say)
+            about = look_up(video)
         except Exception as exc:  # noqa: BLE001  (YouTube didn't answer: a link goes in, the player checks it)
             log.info("video requests: YouTube didn't answer (%s)", type(exc).__name__)
-            about = {"ok": True, "title": "A video", "channel": "", "seconds": 0, "live": False} if found else \
-                {"ok": False, "why": "no match"}
+            about = {"ok": True, "title": "A video", "channel": "", "seconds": 0, "live": False}
         with _later_lock:
             _later.append(lambda: _checked(found, about, asked, mine))
 
@@ -440,8 +422,7 @@ def _checked(video: str, about: dict, asked: dict, mine: bool) -> str:
     """Back on the UI thread with YouTube's answer: in the list, or refused."""
     settings = _setting()
     _CHECKING.discard(asked.get("key", ""))
-    why = rules_refuse(video, settings, asked["platform"], asked["user_id"], asked["by"], about, mine,
-                       named=not about.get("ok"))
+    why = rules_refuse(video, settings, asked["platform"], asked["user_id"], asked["by"], about, mine)
     if why:
         _refuse(why, asked, settings)
         return why
@@ -516,15 +497,14 @@ def viewer_view(most: int = 5) -> dict:
     settings = _setting()
     now = current()
     return {"open": _open(settings), "cost": int(number(settings, "points_cost", 0, 0, 1_000_000)),
-            "names": bool(settings.get("find_names", True)), "waiting": len(QUEUE.items),
+            "names": False, "waiting": len(QUEUE.items),
             "now": {k: now[k] for k in ("title", "by", "length", "backup")} if now else None,
             "next": [{k: e[k] for k in ("title", "by", "length")} for e in queue()[:most]]}
 
 
 def _how_to(message, settings: dict[str, Any]) -> None:
     """`!sr` on its own: how to ask."""
-    text = HOW_TO_NAMES if settings.get("find_names", True) else HOW_TO
-    _reply(message.platform, community.words(text, name=message.user, word=SONG_WORD), settings)
+    _reply(message.platform, community.words(HOW_TO, name=message.user, word=SONG_WORD), settings)
 
 
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
@@ -1041,7 +1021,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class VideoRequestsSource(Source):
     label = "Video Requests"
     defaults = {"only_live": True, "chat_twitch": False, "chat_requests": True, "chat_kick": False,
-                "chat_command": "!vr", "find_names": True, "max_minutes": 10, "per_viewer": 2, "list_max": 30,
+                "chat_command": "!vr", "max_minutes": 10, "per_viewer": 2, "list_max": 30,
                 "no_repeats": True, "refund_removed": True, "mods_skip": True, "say_replies": True, "points_cost": 0,
                 "backup_on": False, "backup_list": "", "backup_shuffle": True,
                 "volume": 60, "show_for": 8, "now_words": NOW_WORDS,
@@ -1050,11 +1030,11 @@ class VideoRequestsSource(Source):
     ranges = {"max_minutes": (1, 600, 1, "min"), "per_viewer": (1, 50, 1, "videos"), "list_max": (1, 500, 1, "videos"),
               "volume": (0, 100, 5, "%"), "show_for": (0, 600, 1, "s"), "points_cost": (0, 1_000_000, 10, "points")}
     cards = (("Requests", ("only_live", "max_minutes", "per_viewer", "list_max", "no_repeats", "refund_removed")),
-             ("Chat", (*ASK_PLACES.values(), "chat_command", "find_names", "points_cost", "mods_skip", "say_replies")),
+             ("Chat", (*ASK_PLACES.values(), "chat_command", "points_cost", "mods_skip", "say_replies")),
              ("Backup Playlist", ("backup_on", "backup_list", "backup_shuffle")),
              ("Playing", ("volume", "show_for", "now_words")))
     labels = {"only_live": "Only While Live", "chat_twitch": "Twitch", "chat_requests": "YouTube", "chat_kick": "Kick",
-              "chat_command": "Also Answers To", "find_names": "Find by Name", "max_minutes": "Longest Video",
+              "chat_command": "Also Answers To", "max_minutes": "Longest Video",
               "per_viewer": "Most per Viewer", "list_max": "Longest List", "no_repeats": "No Repeats",
               "refund_removed": "Points Back If Removed", "mods_skip": "Mods Can Skip", "say_replies": "Say in Chat",
               "points_cost": "Points Each", "reward_id": "Twitch Reward", "kick_reward_id": "Kick Reward",
@@ -1066,8 +1046,7 @@ class VideoRequestsSource(Source):
                  "Playing": "Playing"}
     steps = (("Quick Start", ("reward_id", "kick_reward_id", *ASK_PLACES.values(), "chat_command", "only_live",
                               "open_list")),
-             ("The List", ("max_minutes", "per_viewer", "list_max", "no_repeats", "find_names", "mods_skip",
-                           "say_replies")),
+             ("The List", ("max_minutes", "per_viewer", "list_max", "no_repeats", "mods_skip", "say_replies")),
              ("Points Cost", ("points_cost", "refund_removed")),
              ("Backup Playlist", ("backup_on", "backup_shuffle", "backup_list")),
              ("Playing", ("volume", "show_for", "now_words")))
@@ -1075,14 +1054,14 @@ class VideoRequestsSource(Source):
                  "points_cost": "Chat Bot Points"}
     place_cards = tuple(ASK_PLACES.values())
     row_places = {"chat_twitch": "twitch", "chat_requests": "youtube", "chat_kick": "kick"}
-    switch_cards = {"no_repeats": "refresh", "find_names": "search", "mods_skip": "people", "say_replies": "chat"}
+    switch_cards = {"no_repeats": "refresh", "mods_skip": "people", "say_replies": "chat"}
     number_only = ("max_minutes", "per_viewer", "list_max", "show_for", "points_cost")
     long_text = ("now_words", "backup_list")
     placeholders = {"backup_list": "https://www.youtube.com/playlist?list=…"}
     off_at_zero = {"show_for": ("Hide the Card After a While", 8), "points_cost": ("Chat Requests Cost Points", 100)}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}
     row_buttons = {"open_list": ("Song and Video List", "Open", lambda _values, dialog: _open_from_settings(dialog))}
-    hints = {"backup_list": "A Playlist or One Video per Line. A Playlist Gives Its First 100"}
+    hints = {"backup_list": "A Playlist or One Video per Line. Playlists Need Your YouTube Sign-in"}
     sleeps = True
     keeps_picture = True
     sharp = True

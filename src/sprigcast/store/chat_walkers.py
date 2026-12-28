@@ -88,16 +88,15 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 89, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Its settings fit the new plugin pop-up, in cards: Quick Start has the command and where chat "
-                 "walks (Twitch, YouTube, Kick, TikTok), then Walkers, Fights, House Walkers and a Leaderboard of "
-                 "wins, with Reset Each Month, past winners, Back Up, Restore and Clear Data."}
+          "new": "The settings' Preview and the sample on Build paint again until every critter is in (at first "
+                 "they could show only one)."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1105,6 +1104,7 @@ class ChatWalkersSource(Source):
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """A few critters walking with their names, one saying something (the pop-up's Preview): no chat read."""
+        _MISSED[0] = False
         from sprigcast.community import SAMPLE_NAMES
 
         s = {**cls.defaults, **settings}
@@ -1152,10 +1152,17 @@ class ChatWalkersSource(Source):
         return draw_walkers(walkers, s, now, W, H, fight=fight).paint().copy((W - wide) // 2, H - band, wide, band)
 
     @classmethod
+    def sample_waiting(cls) -> bool:
+        """(Lichen, 0.7-6: the Preview showed the names and only one critter) the last sample was drawn while a
+        critter's moves were still being painted on their thread: the Preview and Build paint it again."""
+        return _MISSED[0]
+
+    @classmethod
     def canvas_sample(cls, settings: dict[str, Any]):
         """Build's canvas: the whole leaf with the walkers TRUE TO SIZE along its bottom, spread out as they walk live
         (user 2026-12-10 "do they actually look like this live so big?": the pop-up's close-up strip, fitted to
         the leaf, drew them about 3x too big)."""
+        _MISSED[0] = False
         from sprigcast.community import SAMPLE_NAMES
 
         s = {**cls.defaults, **settings}
@@ -1452,6 +1459,9 @@ def _crown_picture(side: int):
     return image
 
 
+_MISSED = [False]  # a critter's moves weren't painted yet when the last picture was drawn
+
+
 def _strip(num: int, glimmer: bool, side: int, right: bool, action: str):
     """An action's frames, or None while they're still being painted (only the engine's own frames don't wait)."""
     kind = find(str(num))
@@ -1465,6 +1475,8 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
     """Draw a critter doing something, its shadow under it. Where the top of its head is, and its height standing.
     at: how far through the action's poses; thin: how much of its width shows (turning round)."""
     made = _strip(num, glimmer, side, right, action)
+    if made is None:
+        _MISSED[0] = True  # (a sample painted now would keep a critter missing: sample_waiting)
     if made is None and action != "idle":  # its moves are still being painted (a moment): standing, meanwhile
         made, at = _strip(num, glimmer, side, right, "idle"), 0.0
     if made is None:
