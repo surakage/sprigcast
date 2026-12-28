@@ -655,5 +655,12 @@ def test_a_plugin_that_follows_the_sound_keeps_the_full_pace_whenever_it_is_adde
         plugin_hooks._LEVEL_WATCHERS.clear()
         w._poll_engine()
         assert w.timer.interval() == w.POLL_WEAK_MS
+        follows = []
+        plugin_hooks.register_level_watcher(lambda api, levels: None, needed=lambda: bool(follows))
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS  # there, but following nothing
+        follows.append(1)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_SHOWN_MS
     finally:
         w.close()

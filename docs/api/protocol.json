@@ -2929,7 +2929,7 @@
         {
           "name": "blooms",
           "type": "array",
-          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"
+          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)}"
         },
         {
           "name": "onAir",

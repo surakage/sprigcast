@@ -62,7 +62,7 @@ REWARD_PLACES = (("twitch", "Twitch", "reward_id"), ("kick", "Kick", "kick_rewar
 SMALL_PILL = ("QPushButton { border-radius: 14px; padding: 4px 14px; font-size: 13px; font-weight: 800;"
               " min-height: 18px; }")
 # the round buttons' colours: Play the leaf green (Save's), Skip the slate (Cancel's), as the pills
-MINE_REFUSED = {"no link": "that isn't a YouTube video link", "no match": "YouTube has no song or video by that name", "in list": "it's already in the list",
+MINE_REFUSED = {"no link": "that isn't a YouTube video link", "in list": "it's already in the list",
                 "played": "it already played this stream", "full": "the list is full", "too long": "it's too long",
                 "not embeddable": "it can't play outside YouTube", "live": "live streams can't be requested",
                 "not found": "YouTube couldn't find it", "player broke": "YouTube's player couldn't play it",
@@ -626,7 +626,7 @@ class VideoRequestsWindow(CardDialog):
         self.link = QLineEdit()
         self.link.setStyleSheet(FIELD_STYLE)
         self.link.setFixedHeight(36)
-        self.link.setPlaceholderText(tt("Type a Song or Paste a YouTube Link"))
+        self.link.setPlaceholderText(tt("Paste a YouTube Link"))
         self.link.textChanged.connect(self._link_changed)
         self.link.returnPressed.connect(self.add_link)
         self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list")  # Add is green, in words
@@ -900,11 +900,8 @@ class VideoRequestsWindow(CardDialog):
         self.add.setEnabled(self._can_add())
 
     def _can_add(self) -> bool:
-        """A YouTube link, or a song's name to look for (Find by Name)."""
-        if self.vr is None:
-            return False
-        text = self.link.text()
-        return bool(self.vr.video_id(text) or (self.settings().get("find_names", True) and self.vr.song_name(text)))
+        """A YouTube link (YouTube's rules allow no search by name)."""
+        return self.vr is not None and bool(self.vr.video_id(self.link.text()))
 
     def add_link(self) -> None:
         if not self._can_add():

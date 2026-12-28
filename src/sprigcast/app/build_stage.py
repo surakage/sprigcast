@@ -543,7 +543,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
     "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
     "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
-    "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
+    "audio_visualizer": ("bars", "orange"), "pngtuber": ("avatar", "teal"),
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),

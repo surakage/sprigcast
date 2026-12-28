@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDialog, QLabel, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
@@ -82,6 +82,7 @@ class ChatWindow(RailWindow):
     EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons", "rewards", "messages"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
+    _noted = Signal()  # (Petal seven-golive) the go-live check found or dropped a mode: Home's badge again
 
     def __init__(self, page: str = "home", parent: QWidget | None = None, run: Callable | None = None):
         self._run = run
@@ -104,6 +105,18 @@ class ChatWindow(RailWindow):
                 row.setSizeHint(QSize(0, 20))
         self._show(first)
         self._show_badge()
+        self._noted.connect(self._show_badge)
+        from sprigcast.app import moderation_pages as mp
+
+        aids = mp.helpers()
+        if aids is not None:
+            aids.on_note(self._go_live_noted)
+
+    def _go_live_noted(self, _words: str) -> None:  # (any thread)
+        try:
+            self._noted.emit()
+        except RuntimeError:  # this window is gone
+            pass
 
     def _rule_widget(self) -> QWidget:
         return _MiddleRule()  # (the old full-row block left grey patches over the icons-only rail)

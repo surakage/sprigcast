@@ -178,6 +178,7 @@ class HealthPage(QWidget):
             }.get(label, ""))
             # five tiles: three, then two, every tile the same size (user 2026-12-08: the last one stretched wide
             # was "way too long, too much space")
+            tile.setMinimumHeight(max(tile.minimumHeight(), tile.sizeHint().height()))  # never squashed: the page scrolls
             self.tiles.addWidget(tile, i // 3, i % 3)
         if self.more is not None:
             self.tiles.addWidget(self.more, len(tiles) // 3, len(tiles) % 3, Qt.AlignmentFlag.AlignCenter)

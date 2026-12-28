@@ -636,6 +636,22 @@ def _sprout_shouts(place: str, amount: int) -> bool:
     return False
 
 
+def sprout_shouts_raiders(place: str = "") -> bool:
+    """For the page: is a Sprout that's on set to shout raiders out (a Raid trigger with a Shoutout step), on
+    `place` or, with "", anywhere? Raid Shoutouts stays quiet for the raids such a Sprout answers."""
+    try:
+        from sprigcast import sprouts
+
+        return any(
+            sprout.get("on") and any(s.get("kind") == "shoutout" for s in sprout.get("do") or ())
+            and any(w.get("kind") == "raid" and (not place or place in (w.get("places") or ()))
+                    for w in sprout.get("when") or ())
+            for sprout in sprouts.all_sprouts())
+    except Exception:
+        log.debug("chat bot helpers: Sprouts couldn't be looked at", exc_info=True)
+        return False
+
+
 _ONE: dict[str, Helpers] = {}
 _ONE_LOCK = threading.Lock()
 

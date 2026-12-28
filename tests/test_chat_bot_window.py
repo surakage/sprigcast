@@ -307,14 +307,16 @@ def test_commands_sit_in_groups_that_fold_and_ready_made_ones_join_them(window, 
 def test_the_ready_made_pop_up_marks_what_you_have():
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.chat_bot_window import PresetsDialog
+    from sprigcast.app.ready_made import ReadyMadeDialog
 
     QApplication.instance() or QApplication([])
-    pop = PresetsDialog(None, {"lurk"})
-    assert not pop.ticks["lurk"].isEnabled() and pop.chosen() == []
+    pop = ReadyMadeDialog(None, {"lurk"})
+    pop.show_group("Chat Basics")
+    assert not pop.cards["lurk"].isEnabled() and pop.chosen() == []
     assert not pop.add_button.isEnabled()
-    pop.ticks["hug"].setChecked(True)
-    pop.ticks["love"].setChecked(True)
+    pop.show_group("Fun")
+    pop.cards["hug"].setChecked(True)
+    pop.cards["love"].setChecked(True)
     assert pop.chosen() == ["hug", "love"] and pop.add_button.text() == "Add 2"
     pop.deleteLater()
 

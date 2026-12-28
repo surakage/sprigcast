@@ -5,7 +5,7 @@ viewers never see it, and it never touches the preview or chat.
 Light on purpose (user rule: looks never cost PC speed):
 - every piece is drawn once into a small pixmap; a tick only moves them and repaints the few small boxes they
   left and entered, never the whole bar;
-- 15 ticks a second, and only while SprigCast is the window in front: the timer stops when another window is in
+- 15 ticks a second (half that on a weak PC, just as fast across the bar), and only while SprigCast is the window in front: the timer stops when another window is in
   front, when SprigCast is minimized or hidden, and while live or recording, so the stream gets the PC's power;
 - Settings > Look (Appearance) > Holiday Effects: a switch, then Auto (by the calendar, core/seasons.py) or one
   effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day.
@@ -37,6 +37,7 @@ CHOICES = {AUTO: "Auto", **EFFECTS}
 BY_SEASON = {"christmas": "snow", "winter": "snow", "new-year": "confetti", "valentines": "hearts",
              "spring": "petals", "easter": "eggs", "fall": "leaves", "thanksgiving": "leaves", "halloween": "bats"}
 TICK_MS = 66  # 15 a second: pieces move about a pixel a tick, so it still looks smooth
+WEAK_TICK_MS = 133  # half as often on a weak PC: what lies over a piece is painted again with it, the main cost
 HOW_MANY = {"snow": 22, "hearts": 12, "eggs": 9, "petals": 16, "leaves": 12, "bats": 6, "confetti": 22}
 TURNS = 12  # each turning piece is drawn at this many angles once
 
@@ -336,6 +337,9 @@ class HolidayEffect(QWidget):
                 and not self._busy():
             self._maybe_birthday(window)
         if wanted and not self._timer.isActive():
+            from sprigcast.app import lowend
+
+            self._timer.setInterval(WEAK_TICK_MS if lowend.weak_now() else TICK_MS)
             self._timer.start()
         elif not wanted and self._timer.isActive():
             self._timer.stop()
@@ -397,7 +401,7 @@ class HolidayEffect(QWidget):
         return 0
 
     def _tick(self) -> None:
-        step = TICK_MS / 1000
+        step = self._timer.interval() / 1000
         self._clock += step
         width, height = self.width(), self.height()
         dirty = QRegion()

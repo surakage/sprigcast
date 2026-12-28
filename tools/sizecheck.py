@@ -94,7 +94,7 @@ WINDOWS = {
     "chat-bot-sap": "w.open_chat_bot('sap')",
     "chat-bot-add-sap": ("__import__('sprigcast.app.sap_page', fromlist=['x']).AddSapDialog(w, "
                          "lambda job, back: None).exec()"),
-    "chat-bot-presets": ("__import__('sprigcast.app.chat_bot_window', fromlist=['x']).PresetsDialog(w, "
+    "chat-bot-presets": ("__import__('sprigcast.app.ready_made', fromlist=['x']).ReadyMadeDialog(w, "
                          "{'lurk'}).exec()"),
     "chat-bot-replies": ("__import__('sprigcast.app.chat_bot_window', fromlist=['x']).RepliesDialog(w, "
                          "{'twitch': 'Go show {target} some love! They were last seen playing {targetgame}. ' * 4}, "

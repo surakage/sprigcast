@@ -98,6 +98,13 @@ def load_collection(path: Path) -> SceneCollection:
                 collection.save(path)
                 logging.info("garden: Acorn Toss is a sprig you place now; it was put on the blooms it showed on: %s",
                              ", ".join(put))
+            flat = collection.flatten_bloom_folders()  # blooms are one list now (user 2026-12-28)
+            if flat:
+                backup = path.with_suffix(".before-one-list.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d bloom folder%s became one list of blooms", flat, "" if flat == 1 else "s")
             twins = collection.tall_twins()
             if twins:
                 backup = path.with_suffix(".before-vertical-twins.json")
@@ -119,8 +126,8 @@ def load_collection(path: Path) -> SceneCollection:
                              ", ".join(grown))
             from sprigcast.plugin_store import adopt_built_in
 
-            if adopt_built_in(collection):  # (user 2026-12-27) filters built in: ones that never drew stay off
-                backup = path.with_suffix(".before-built-in-filters.json")
+            if adopt_built_in(collection):  # (user 2026-12-27) filters built in, and Gradient a part of Color
+                backup = path.with_suffix(".before-built-in-plugins.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
