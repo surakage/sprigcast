@@ -482,7 +482,7 @@ test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for upd
 	const { existsSync } = await import("node:fs");
 	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
 	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1], ["move", 2], ["vodsafe", 2], ["hang", 1], ["hide", 1], ["break", 1],
-		["end", 1], ["alerts", 1], ["tts", 1], ["hydrate", 1], ["clipnext", 1], ["nametag", 1], ["emotes", 1], ["goal", 1], ["chat", 1], ["reward", 1], ["points", 1], ["battles", 1], ["acorns", 1]]) {
+		["end", 1], ["alerts", 1], ["tts", 1], ["hydrate", 1], ["clipnext", 1], ["nametag", 1], ["emotes", 1], ["goal", 1], ["chat", 1], ["reward", 1], ["points", 1], ["battles", 1], ["acorns", 1], ["poll", 1], ["prediction", 1]]) {
 		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
 		for (let n = 0; n < states; n++) {
 			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
