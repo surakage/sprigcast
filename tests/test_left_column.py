@@ -217,6 +217,8 @@ def test_a_double_click_on_a_sprig_renames_it(window, monkeypatch):
     from sprigcast.app.library import ROLE_GROUP, ROLE_NAME, ROLE_ROW
 
     col, w, app = window
+    w.show()  # (the rename starts once the press is over, if the list is still on screen)
+    app.processEvents()
     renamed = []
     monkeypatch.setattr(w, "_rename_tree_thing", lambda row: renamed.append(row.data(0, ROLE_NAME)))
     _bloom, kids = _kids(w)
