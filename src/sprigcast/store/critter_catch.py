@@ -3597,7 +3597,7 @@ class CritterCatchSource(Source):
     # second line names the one that's picked. (A plugin only picks a reward: its name and cost stay the streamer's.)
     page_cards = {"jar_reward_id": tuple(
         (JARS[jar][0], str(_assets() / "baskets" / f"{jar}.webp"), (f"{jar}_reward_id", f"kick_{jar}_reward_id"),
-         "Pick a Reward") for jar in JARS)}
+         "Pick a Reward||card") for jar in JARS)}
     switch_cards = {"jar_rewards": "star", "kick_jars": "star", "basket_bag": "folder", "paid_baskets": "ribbon",
                     "partner_help": "people", "first_catch_only": "flag", "catch_again": "refresh",
                     "rarer_pays_more": "trophy", "milestones": "nametag", "follow_chat": "chat",
