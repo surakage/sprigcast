@@ -2662,6 +2662,10 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
+        if answer is None and _find(parts[0].lower(), data) is None:  # the Points Shop (a command of yours wins)
+            from sprigcast import viewer_requests
+
+            answer = viewer_requests.chat_command(parts[0].lower(), parts[1:], message)
         if answer is not None:
             if answer:
                 say(answer, (reply_place(message),))

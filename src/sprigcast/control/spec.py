@@ -127,6 +127,10 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "reason": {"type": "string"},
     "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
     "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
+    "sayInChat": {"type": "boolean"},
+    "shopItems": {"type": "array", "items": "object"},
+    "waitingId": {"type": "integer"},
+    "yes": {"type": "boolean"},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -621,6 +625,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                        "winners} or null"),
                     ("prediction", "object", "{id, title, outcomes [{id, title, users, points}], window, started, "
                                              "state, winner} or null")],
+    "shop.get": [("on", "boolean", "the shop is open"), ("sayInChat", "boolean", "yes and no are said in chat"),
+                 ("items", "array", "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"),
+                 ("waiting", "array", "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK")],
     "blockedWords.sync": [("toTwitch", "integer", "words added to Twitch"),
                           ("fromTwitch", "integer", "words added to Auto Mod"),
                           ("failed", "integer", "words Twitch turned down")],

@@ -46,6 +46,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **roll**: [`roll.spin`](#rollspin)
   - **screenshot**: [`screenshot.take`](#screenshottake)
+  - **shop**: [`shop.answer`](#shopanswer), [`shop.get`](#shopget), [`shop.set`](#shopset)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
@@ -2687,6 +2688,50 @@ A picture of what's on air in each shape, or of one source or bloom.
 
 ```json
 {"id": "1", "do": "screenshot.take"}
+```
+
+### shop
+
+#### `shop.answer`
+
+Say yes or no to a bought item waiting for your OK (a no gives the points back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `waitingId` | yes | integer | its n from shop.get's waiting |
+| `yes` | yes | boolean | true: yes |
+
+```json
+{"id": "1", "do": "shop.answer", "waitingId": 1, "yes": true}
+```
+
+#### `shop.get`
+
+The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock (-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the shop is open |
+| `sayInChat` | boolean | yes and no are said in chat |
+| `items` | array | {id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on} |
+| `waiting` | array | {n, kind, key, name, what, cost, at, id, note}: waiting for your OK |
+
+```json
+{"id": "1", "do": "shop.get"}
+```
+
+#### `shop.set`
+
+Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | yes | boolean | optional: the shop is open |
+| `sayInChat` | yes | boolean | optional: yes and no are said in chat |
+| `shopItems` | yes | array | optional: every item (replaces the list) |
+
+```json
+{"id": "1", "do": "shop.set", "on": true, "sayInChat": true, "shopItems": []}
 ```
 
 ### sound

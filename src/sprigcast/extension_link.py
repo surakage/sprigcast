@@ -1437,7 +1437,7 @@ def extras_now(found: dict[str, dict]) -> dict:
     pictures, the Chat Bot's latest quotes."""
     from sprigcast import viewer_requests
 
-    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items()] or None}
+    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items("twitch")] or None}
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
         out["throws"] = a.menu(found["acorn_toss"])
     if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
