@@ -25,7 +25,9 @@ log = logging.getLogger(__name__)
 COLUMNS = (("Play Alone", "pack:smile", (("roulette", "pack:target"), ("slots", "pack:star"),
                                           ("coinflip", "pack:refresh"))),
            ("With Others", "pack:people", (("duel", "pack:swords"), ("pot", "pack:cup"), ("heist", "pack:lock"))),
-           ("Whole Chat", "pack:chat", (("bingo", "pack:smile"),)))
+           ("Whole Chat", "pack:chat", (("bingo", "pack:smile"), ("combo", "pack:ribbon"), ("pyramid", "pack:shapes"))))
+# (Fir, chat_emote_games) played with emotes, so no chat word: a switch, how many it takes, and the prize
+EMOTE_GAMES = {"combo": ("Emote Combo", "Lines", (3, 100, 1)), "pyramid": ("Emote Pyramid", "Wide", (2, 10, 1))}
 ITEMS = (("give", "pack:share"), ("trade", "pack:undo"), ("wins", "pack:bars"))
 EVERY = (("min_bet", "Smallest Bet", ""), ("max_bet", "Biggest Bet", ""), ("cooldown_s", "Wait Between Plays", "s"),
          ("loss_limit", "Loss Limit per Stream", ""))
@@ -38,6 +40,20 @@ LABELS = {"word": "Chat Word", "win_chance": "Win Chance", "pot_join_s": "Pot Op
 UNITS = {"win_chance": "%", "pot_join_s": "s", "heist_join_s": "s", "heist_chance": "%", "bingo_s": "s"}
 TYPED = {"win_chance": (1, 99, 1), "pot_join_s": (15, 600, 5), "heist_join_s": (15, 600, 5),
          "heist_chance": (1, 90, 1), "bingo_prize": (1, 10 ** 6, 10), "bingo_s": (15, 900, 5)}
+
+
+def game_name(game: str) -> str:
+    if game in EMOTE_GAMES:
+        return EMOTE_GAMES[game][0]
+    from sprigcast import chat_games
+
+    return chat_games.GAME_NAMES[game]
+
+
+def emote_games() -> dict[str, dict[str, Any]]:
+    from sprigcast import chat_emote_games
+
+    return chat_emote_games.one().get()
 
 
 def games() -> dict[str, Any]:
@@ -96,9 +112,7 @@ class GameCard(QFrame):
         self.mark = QLabel()
         self.mark.setStyleSheet("background: transparent;")
         line.addWidget(self.mark)
-        from sprigcast import chat_games
-
-        line.addWidget(words(tt(chat_games.GAME_NAMES[game]), 15, 800, theme.TEXT_BRIGHT))
+        line.addWidget(words(tt(game_name(game)), 15, 800, theme.TEXT_BRIGHT))
         self.word = words("", 13, 600, theme.MUTED)
         self.word.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.word.setMinimumWidth(40)
@@ -116,7 +130,7 @@ class GameCard(QFrame):
             pencil.clicked.connect(lambda: page.open_settings(game))
             line.addWidget(pencil)
         self.switch = Switch()
-        self.switch.setAccessibleName(tt(chat_games.GAME_NAMES[game]))
+        self.switch.setAccessibleName(tt(game_name(game)))
         self.switch.toggled.connect(lambda on: page.switched(game, bool(on)))
         line.addWidget(self.switch)
         box.addWidget(top)
@@ -136,14 +150,22 @@ class GameCard(QFrame):
     def show_game(self, g: dict[str, Any]) -> None:
         from sprigcast.app import icons
 
-        on = bool(g["on"].get(self.game, True))
+        if self.game in EMOTE_GAMES:
+            row = g["emote"][self.game]
+            on = bool(row["enabled"])
+            self.word.setText("")
+            number = tr("{n} {what} · Wins {prize}", n=row["min"], what=tt(EMOTE_GAMES[self.game][1]),
+                        prize=f"{row['prize']:,}")
+        else:
+            on = bool(g["on"].get(self.game, True))
+            self.word.setText("!" + str(g["words"].get(self.game, self.game)))
+            number = line_for(self.game, g)
         self.switch.blockSignals(True)
         self.switch.setChecked(on)
         self.switch.blockSignals(False)
         self.mark.setPixmap(icons.pixmap(self.icon, theme.TEXT_BRIGHT if on else theme.MUTED, 18))
-        self.word.setText("!" + str(g["words"].get(self.game, self.game)))
         if self.number is not None:
-            self.number.setText(line_for(self.game, g))
+            self.number.setText(number)
             self.number.setStyleSheet(f"color: {theme.TEXT_BRIGHT if on else theme.MUTED}; font-size: 14px;"
                                       " font-weight: 800; background: transparent;")
 
@@ -251,7 +273,7 @@ class GamesPage(QWidget):
         return card
 
     def refresh(self) -> None:
-        g = games()
+        g = {**games(), "emote": emote_games()}
         for card in self.cards.values():
             card.show_game(g)
         self.live_only.blockSignals(True)
@@ -281,6 +303,12 @@ class GamesPage(QWidget):
         return kept
 
     def switched(self, game: str, on: bool) -> None:
+        if game in EMOTE_GAMES:
+            from sprigcast import chat_emote_games
+
+            chat_emote_games.one().apply({game: {"enabled": bool(on)}})
+            self.refresh()
+            return
         self._keep(on={**games()["on"], game: on})
 
     def set_all(self, on: bool) -> None:
@@ -290,6 +318,9 @@ class GamesPage(QWidget):
         from sprigcast import chat_games
         from sprigcast.app.mod_filter_settings import WordCards, keys_popup
 
+        if game in EMOTE_GAMES:
+            self._emote_settings(game)
+            return
         g = games()
         own = OWN_KEYS.get(game, ())
         values: dict[str, Any] = {"word": str(g["words"].get(game, game)), **{k: g[k] for k in own}}
@@ -313,6 +344,23 @@ class GamesPage(QWidget):
         changes["words"] = {**g["words"], game: word or g["words"].get(game, game)}
         changes["on"] = {**g["on"], game: bool(on)}
         self._keep(**changes)
+
+    def _emote_settings(self, game: str) -> None:
+        from sprigcast import chat_emote_games
+        from sprigcast.app.mod_filter_settings import keys_popup
+
+        name, what, limits = EMOTE_GAMES[game]
+        row = emote_games()[game]
+        icon = next(i for _t, _c, listed in COLUMNS for k, i in listed if k == game)
+        labels = {"min": "Lines Needed" if game == "combo" else "Widest Line Needed", "prize": "Prize"}
+        got = keys_popup(self, name, icon, {"min": row["min"], "prize": row["prize"]}, (("Quick Start", ("min", "prize")),),
+                         labels, {"min": tt(what).lower()}, {"min": limits, "prize": (0, 10 ** 6, 10)},
+                         on=bool(row["enabled"]), panel_titles={"Quick Start": name})
+        if got is None:
+            return
+        new, on = got
+        chat_emote_games.one().apply({game: {"enabled": bool(on), "min": int(new["min"]), "prize": int(new["prize"])}})
+        self.refresh()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
