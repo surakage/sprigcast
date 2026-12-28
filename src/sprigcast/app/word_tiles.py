@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from sprigcast.app import settings_parts, theme
+from sprigcast.app.settings_dialog import FIELD_STYLE
 from sprigcast.app.step_cards import _Tile, changes
 from sprigcast.core.lang import tr, tt
 
@@ -128,15 +129,13 @@ class WordTiles(QFrame):
         self.card = QFrame()
         self.card.setObjectName("wordCard")
         self.card.setStyleSheet(
-            f"#wordCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 10px; }}"
-            f" #wordCard QLabel#wordCardName {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;"
-            " border: none; }")
+            f"#wordCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 10px; }}")
         inside = QVBoxLayout(self.card)
         inside.setContentsMargins(12, 6, 12, 6)
         inside.setSpacing(0)
         bar = QHBoxLayout()
         self.name = QLabel()
-        self.name.setObjectName("wordCardName")
+        self.name.setObjectName("setRowName")  # (Petal) the bold label style
         bar.addWidget(self.name, 1)
         self.bin = QPushButton()
         self.bin.setObjectName("listBin")
@@ -158,11 +157,14 @@ class WordTiles(QFrame):
         self.edits: list[QLineEdit] = []
         for n, words in enumerate(self.columns or (spec.get("edit", "Words"),)):
             edit = QLineEdit()
+            edit.setStyleSheet(FIELD_STYLE)  # (Petal) the same fill as any other box of the step
             edit.setMinimumWidth(220)
             if n == 0 and spec.get("length"):
                 edit.setMaxLength(int(spec["length"]))
             edit.textEdited.connect(self._typed)
             self.edits.append(edit)
+            if n:
+                inside.addWidget(self._rule())
             inside.addWidget(settings_parts.SetRow(words, edit))
         if folder is not None:
             self.change = _small("Change Picture")
@@ -174,12 +176,21 @@ class WordTiles(QFrame):
             holder.setSpacing(10)
             holder.addWidget(self.picture)
             holder.addWidget(self.change)
+            inside.addWidget(self._rule())
             inside.addWidget(settings_parts.SetRow("Picture", holder))
             self.bar_button = _small(spec.get("add_pictures", "Add Pictures"))
             self.bar_button.clicked.connect(self.add_pictures)
         lay.addWidget(self.card)
         changes(box).connect(self.load)
         self.load()
+
+    @staticmethod
+    def _rule() -> QFrame:
+        """A thin line between two rows of the card (the panel paints them only between its own rows)."""
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        return line
 
     def setVisible(self, on: bool) -> None:  # noqa: N802 (its button in the panel's bar goes with it)
         super().setVisible(on)
