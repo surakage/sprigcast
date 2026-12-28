@@ -31,6 +31,7 @@ The Saps are in chat-bot.json:
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -38,7 +39,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ NAME_RE = re.compile(r"^[a-z0-9_]{1,20}$")
 MODS = ("gained", "start", "high", "low")
 SAP_MAX = 20
 FIELDS_MAX = 200  # fields shown in the picker; a huge reply doesn't flood the window
+USER_AGENT = "SprigCast (https://sprigcast.slothbloom.com) Chat Bot Sap"
 KEY_PREFIX = "chatbot-sap-"  # the credential store entry: chatbot-sap-<name>
 
 # Ready-made Saps (free; a free key from the site where needed). "asks": what the window asks you for, put into
@@ -253,7 +256,8 @@ class SapError(Exception):
 
 
 def _with_key(url: str, sap: dict | None, key: str | None = None) -> tuple[str, dict[str, str]]:
-    headers = {"User-Agent": "SprigCast Chat Bot", "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    # (Wikimedia and others turn away a user agent that doesn't say who it is and where to find them)
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
     if not sap or not sap.get("key_in"):
         return url, headers
     key = _key(sap["name"]) if key is None else key
@@ -474,13 +478,37 @@ def _hinted(sap: dict, parsed: Any, path: str) -> str:
     return hint.get(path, path)
 
 
-def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None) -> str:
+_TAG = re.compile(r"<[^>]{0,300}>")
+
+
+def plain(text: str) -> str:
+    """What a site sent, as chat words: tags out, &amp; and friends as their characters, one line."""
+    return " ".join(html.unescape(_TAG.sub("", text)).split())
+
+
+def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None,
+         ok: Callable[[str], bool] | None = None) -> str:
+    """One {sap:...}'s words. ok: the Chat Bot's check of anything a site sent (Auto Mod's blocked words); words
+    that fail it are swapped for the fallback, so a site can't make the bot say them."""
+    said = _read_one(inside, fill_link, fetch, now)
+    if ok is None or not said or ok(said):
+        return said
+    log.info("chat bot: a Sap's answer held a blocked word, so the fallback was said instead")
+    fallback = _split_fallback(inside)[1]
+    return "" if fallback is None else fallback.strip()
+
+
+def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None) -> str:
     ref, fallback = _split_fallback(inside)
     ref = ref.strip()
     fallback = "" if fallback is None else fallback.strip()
     try:
         if _is_link(ref) or ref.lower().startswith("http://"):  # the quick way
+            ref, _, field = ref.partition("#")  # link#field: one field of a link that sends JSON back
             parsed, _ = read(fill_link(ref), None, now, fetch)
+            if field:
+                value = _field(parsed, field) if isinstance(parsed, (dict, list)) else None
+                return plain(value)[:QUICK_MAX] if value else fallback
             text = parsed if isinstance(parsed, str) else json.dumps(parsed, ensure_ascii=False)
             line = text.strip().splitlines()[0] if text.strip() else ""
             return line[:QUICK_MAX] or fallback
@@ -520,7 +548,8 @@ def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float |
         return fallback
 
 
-def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now: float | None = None) -> str:
+def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now: float | None = None,
+         ok: Callable[[str], bool] | None = None) -> str:
     """template with each {sap:...} filled. fill_link fills a quick link's own fill-ins ({user}...) link-safe.
     fetch False (the UI thread): only answers already read; never waits."""
     found = spans(template)
@@ -529,7 +558,7 @@ def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now
     out, at = [], 0
     for start, end, inside in found:
         out.append(template[at:start])
-        out.append(_one(inside, fill_link, fetch, now))
+        out.append(_one(inside, fill_link, fetch, now, ok))
         at = end
     out.append(template[at:])
     return "".join(out)
