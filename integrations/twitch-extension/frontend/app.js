@@ -39,6 +39,9 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
 const $ = (id) => document.getElementById(id);
 
 // A choice kept between visits (points or Bits), where the browser allows it
+// Big numbers show short (user 2026-12-27): 98,765,432 shows as 98.7M; the exact number is still what is charged and kept.
+const SHORT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1, roundingMode: "trunc" });
+function num(n) { n = Number(n) || 0; return Math.abs(n) >= 100000 ? SHORT.format(n) : n.toLocaleString(); }
 function keep(key, value) {
   try { window.localStorage.setItem(`sprigcast-${key}`, value); } catch (error) { /* (blocked: kept for this visit only) */ }
 }
@@ -191,6 +194,8 @@ function freshen() {
 function openTab(tab, board) {
   if (board) state.board = board;
   if (tab !== "throw") state.throwOpen = "";  // (a thing's own page closes with Acorn Toss)
+  state.shopOpen = "";
+  state.bagOpen = "";
   if (tab === "spend") tab = "play";  // (the old Shop group is inside Play now)
   if (tab === "boards") tab = "rank";  // (the boards are the Ranks tab itself)
   if (NAVS.some(([id]) => id === tab)) {
@@ -798,8 +803,8 @@ function drawPunish(view) {
     ? el("ul", { class: "menu" }, menu.map(([name, cost, kind, here], id) => el("li", {},
         el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen Effect" : "Exercise")),
         here ? el("button", { type: "button", class: "points points-button", "aria-label": `${name}: use ${cost.toLocaleString()} ${unit}`,
-                              onclick: () => act({ kind: "punish", id, cost }, "Sending…") }, `${cost.toLocaleString()}`)
-             : el("b", { class: "points" }, `${cost.toLocaleString()}`))))
+                              onclick: () => act({ kind: "punish", id, cost }, "Sending…") }, `${num(cost)}`)
+             : el("b", { class: "points" }, `${num(cost)}`))))
     : el("p", { class: "quiet" }, "Nothing to trigger yet."),
     menu.length ? el("p", { class: "quiet small" }, any
       ? (state.linked ? `Tap a raised price to use your ${unit}, or redeem with channel points under the chat.`
@@ -835,7 +840,7 @@ function drawStream(view) {
     view.append(section(`Raid Suggestions · ${picks.length}`,
       picks.length ? el("ul", { class: "menu" }, picks.map((name) => el("li", {}, el("span", {}, name)))) : "",
       el("p", { class: "quiet small" }, "Redeem ", el("b", {}, "Suggest a raid"), " ",
-         el("b", { class: "points" }, `${st.pick_cost.toLocaleString()}`),
+         el("b", { class: "points" }, `${num(st.pick_cost)}`),
          " under the chat and type a channel. At the end, the stream raids whoever's live with the fewest viewers.")));
   }
 }
@@ -1357,7 +1362,7 @@ function drawDoodle(view) {
       el("button", { type: "button", class: "points points-button",
                      "aria-label": `Use ${prices.corner.toLocaleString()} ${pointsUnit()} for a Small Corner`,
                      onclick: () => { const body = send("corner"); if (body) act(body, "Sending your drawing…"); } },
-         prices.corner.toLocaleString())));
+         num(prices.corner))));
   }
   for (const style of ["card", "spotlight"]) {
     const sku = `draw-${prices[style] || 0}`;
@@ -1371,7 +1376,7 @@ function drawDoodle(view) {
       rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, words)),
         el("button", { type: "button", class: "bits-button small", "aria-label": `Use ${bitsFor(sku)} Bits for a ${title}`,
                        onclick: () => { const body = send(style); if (body) buy(sku, body); } },
-           el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString()))));
+           el("b", { class: "bits" }, num(bitsFor(sku))))));
     }
   }
   view.append(section("Show It on Stream", rows.length ? el("ul", { class: "menu prices" }, rows)
@@ -1423,10 +1428,10 @@ function drawShop(view, shop, out, pickFirst, dock) {
   const get = now === "bits"
     ? el("button", { type: "button", class: "bits-button", "aria-label": `Get ${pack[2]} ${title(kind)} with ${pack[0]} Bits`,
                      onclick: () => buy(`catch-${pack[0]}`, { kind: "catch", buy: kind }) },
-        el("span", {}, `Get ${pack[2]}`), el("b", { class: "bits" }, Number(pack[0]).toLocaleString()))
+        el("span", {}, `Get ${pack[2]}`), el("b", { class: "bits" }, num(pack[0])))
     : el("button", { type: "button", class: "primary gold", "aria-label": `Get one ${title(kind)} for ${Number(cost).toLocaleString()} ${unit}`,
                      onclick: () => act({ kind: "catch", buy: kind, n: 1 }, `Getting a ${title(kind)}…`) },
-        el("span", {}, "Get 1"), el("b", { class: "mark" }, Number(cost).toLocaleString()));
+        el("span", {}, "Get 1"), el("b", { class: "mark" }, num(cost)));
   const bar = el("div", { class: `throw-dock${dock ? "" : " inline"}` },
     el("div", { class: "throw-picked" },
       el("div", { class: "throw-more" }, picture(kind), el("span", {}, el("b", {}, title(kind)),
@@ -1437,6 +1442,166 @@ function drawShop(view, shop, out, pickFirst, dock) {
         act({ kind: "catch", jar: kind }, `Throwing your ${title(kind)}…`) }, "Throw") : "", get));
   view.append(el("div", { class: "rows" }, el("h2", { class: "rows-title gold" }, "Basket Shop"),
     el("ul", { class: "throw-grid bag" }, cells)), bar);
+}
+
+// The Shop and the Bag under Me (user 2026-12-27: "keep the shop unified dont switch to a list", "create simple
+// icons for each with the basic style within the color background"). Critter Catch's items, by kind.
+const ITEM_ICONS = {
+  dewdrop: ["#a6eec6", '<path d="M12 3.500c3.200 4.200 5.500 7.300 5.500 10.300a5.500 5.500 0 0 1-11 0c0-3 2.300-6.100 5.500-10.300z"/><path d="M9.500 14.500a2.600 2.600 0 0 0 2.300 2.600"/>'],
+  dewberry: ["#6fe3a4", '<circle cx="9" cy="12" r="3"/><circle cx="15" cy="12" r="3"/><circle cx="12" cy="16.500" r="3"/><path d="M12 9V5.500M12 6.500c1.500-1.500 3.500-1.500 4.500-1"/>'],
+  honeyberry: ["#3fcf86", '<circle cx="12" cy="14" r="5.500"/><path d="M12 8.500V5M12 5.500c-2-1.800-4.500-1.500-5.500-.500 1.500 1.800 3.800 1.800 5.500.500z"/><path d="M9.500 13.500h.01M14.500 13.500h.01M12 16.500h.01"/>'],
+  sunpetal: ["#25b46c", '<path d="M10 3.500h4M10.500 3.500v3.500L7 12.500V19a1.500 1.500 0 0 0 1.500 1.500h7A1.500 1.500 0 0 0 17 19v-6.500L13.500 7V3.500"/><circle cx="12" cy="15.500" r="2"/>'],
+  zestseed: ["#f7dc8f", '<path d="M12 4c3.500 2.500 4.500 6.500 3.500 10-1 3.500-3.500 5.500-3.500 5.500S9.500 17.500 8.500 14C7.500 10.500 8.500 6.500 12 4z"/><path d="M12 8v8"/>'],
+  zestsprig: ["#f2c94e", '<path d="M12 20V7"/><path d="M12 13c-3 0-5-2-5-5 3 0 5 2 5 5zM12 10c0-3 2-5 5-5 0 3-2 5-5 5z"/>'],
+  zestroot: ["#e9ad2a", '<path d="M12 3v5M9 4.500c1 1.500 2 2.500 3 3.500M15 4.500c-1 1.500-2 2.500-3 3.500"/><path d="M8 9h8l-2 6-2 5.500L10 15z"/>'],
+  zestbloom: ["#d98c12", '<circle cx="12" cy="12" r="2.500"/><path d="M12 9.500c-1.500-2.500-1.500-5 0-6 1.500 1 1.500 3.500 0 6zM12 14.500c-1.500 2.500-1.500 5 0 6 1.500-1 1.500-3.500 0-6zM9.500 12c-2.500-1.500-5-1.500-6 0 1 1.500 3.500 1.500 6 0zM14.500 12c2.500-1.500 5-1.500 6 0-1 1.500-3.500 1.500-6 0z"/>'],
+  coolmint: ["#9fd2f5", '<path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z"/><path d="M5 19l9-9M9.500 14.500h3M12 12v-3"/>'],
+  warmstone: ["#f0a35e", '<path d="M5 17c0-3 3-5 7-5s7 2 7 5c0 1.500-2 2.500-7 2.500S5 18.500 5 17z"/><path d="M9 9c-1-1.500 1-2 0-4M12 9c-1-1.500 1-2 0-4M15 9c-1-1.500 1-2 0-4"/>'],
+  drymoss: ["#8fb4d9", '<path d="M4 19h16"/><path d="M6 19c0-3 1.500-5 3-6M10 19c0-4 1-7 2.500-8.500M14 19c0-3 1.500-5 3.500-6M17.500 19c0-2 .500-3 1.500-4"/><circle cx="17" cy="6" r="2"/>'],
+  shears: ["#7fcf8f", '<circle cx="7" cy="17" r="2.800"/><circle cx="17" cy="17" r="2.800"/><path d="M9 15L17 4M15 15L7 4"/>'],
+  clearbell: ["#c9a0f0", '<path d="M6.500 16V11a5.500 5.500 0 0 1 11 0v5l1.500 2H5z"/><path d="M10.500 20.500a1.800 1.800 0 0 0 3 0M12 4v1.500"/>'],
+  wakepepper: ["#f07f7f", '<path d="M9 8c-2 3-3 7-1 10.500 1.500 2 4 1.500 6-1 3-3.500 4-7 2.500-9.500C15 6 11 5.500 9 8z"/><path d="M12 6.500c0-1.500 1-2.500 2.500-3"/>'],
+  bravenut: ["#d8a985", '<path d="M6 10h12c0 6-2.500 10-6 10s-6-4-6-10z"/><path d="M5 10c0-3 3-5 7-5s7 2 7 5zM12 5V3"/>'],
+  balm: ["#f0477f", '<rect x="6" y="9" width="12" height="11" rx="3"/><path d="M8 9V6h8v3M12 12v5M9.500 14.500h5"/>'],
+};
+const SHOP_KINDS = [["basket", "Baskets"], ["healing", "Healing"], ["energy", "Moves"], ["cure", "Cures"]];
+const BAG_MARKERS = new Set(["bag-given", "bag-day", "bait-day", "basket", "snap", "snap_bits"]);
+
+function shopNow() {
+  const shop = state.snapshot.shop || (state.snapshot.catch || {}).shop;
+  return shop && shop.open && Array.isArray(shop.items) ? shop : null;
+}
+
+function itemTile(id, big = false) {
+  const icon = ITEM_ICONS[id];
+  if (!icon) {
+    const image = el("img", { src: `baskets/${id}.png`, alt: "", class: big ? "item-big" : "" });
+    image.addEventListener("error", () => { if (!image.src.endsWith("/jar.png")) image.src = "baskets/jar.png"; });
+    return image;
+  }
+  return el("span", { class: big ? "item-tile big" : "item-tile", style: `background:${icon[0]}`, "aria-hidden": "true",
+                      html: `<svg viewBox="0 0 24 24">${icon[1]}</svg>` });
+}
+
+function itemRow(id) {
+  const shop = shopNow();
+  return shop ? shop.items.find((row) => row.id === id) : null;
+}
+
+function drawShopPage(view) {
+  const shop = shopNow();
+  if (!shop || !state.linked) return view.append(el("p", { class: "quiet" }, "The Shop opens when the streamer has Critter Catch's shop on."));
+  if (!state.partner && Array.isArray(state.snapshot.starters) && state.snapshot.starters.length) {
+    return view.append(section("Shop", el("p", { class: "quiet small" }, "Pick your starter critter first. Your first Baskets are free."),
+      el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter")));
+  }
+  const open = shop.items.find((row) => row.id === state.shopOpen);
+  if (open) return drawShopItem(view, shop, open);
+  state.shopOpen = "";
+  const kinds = SHOP_KINDS.filter(([kind]) => shop.items.some((row) => row.kind === kind));
+  if (!kinds.some(([kind]) => kind === state.shopKind)) state.shopKind = kinds.length ? kinds[0][0] : "";
+  view.append(el("p", { class: "say" }, "Stock up for later"));
+  if (kinds.length > 1) {
+    view.append(el("nav", { class: "chips", role: "tablist", "aria-label": "Kinds" }, kinds.map(([kind, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": kind === state.shopKind ? "true" : "false",
+                     onclick: () => { state.shopKind = kind; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  view.append(el("div", { class: "shop-cards" }, shop.items.filter((row) => row.kind === state.shopKind).map((row) =>
+    el("button", { type: "button", class: "shop-card", onclick: () => { state.shopOpen = row.id; state.many = 1; $("view").scrollTop = 0; draw(); } },
+      el("b", {}, row.name), itemTile(row.id), el("b", { class: "price-mark" }, num(row.points)), el("small", {}, row.does)))));
+}
+
+function drawShopItem(view, shop, row) {
+  const have = pouchOf(row.kind === "basket" ? `bag-${row.id}` : `item-${row.id}`);
+  view.append(el("div", { class: "item-hero" }, itemTile(row.id, true), el("b", {}, row.name),
+    el("small", {}, `${row.does}${have ? ` · You have ${have.toLocaleString()}` : ""}`)));
+  if (![1, 5, 10].includes(state.many)) state.many = 1;
+  const n = state.many;
+  view.append(el("div", { class: "amounts", role: "radiogroup", "aria-label": "How many" }, [1, 5, 10].map((k) => el("button", {
+    type: "button", role: "radio", "aria-checked": n === k ? "true" : "false", onclick: () => { state.many = k; draw(); },
+  }, el("b", {}, String(k)), el("small", { class: "price-mark" }, num(row.points * k))))),
+  el("button", { type: "button", class: "primary gold wide go", "aria-label": `Get ${n} ${row.name} for ${(row.points * n).toLocaleString()} ${pointsUnit()}`,
+                 onclick: () => act({ kind: "catch", buy: row.id, n }, `Getting ${n} ${row.name}…`) },
+    el("span", {}, `Get ${n}`), el("b", { class: "mark" }, num(row.points * n))));
+  const pack = row.kind === "basket" && (shop.packs || []).find((p) => p[1] === row.id && bitsFor(`catch-${p[0]}`) === p[0]);
+  if (pack) {
+    view.append(el("button", { type: "button", class: "bits-button go", "aria-label": `Get ${pack[2]} ${row.name} with ${pack[0]} Bits`,
+                               onclick: () => buy(`catch-${pack[0]}`, { kind: "catch", buy: row.id }) },
+      el("span", {}, `Or ${pack[2]} With Bits`), el("b", { class: "bits" }, num(pack[0]))));
+  }
+  view.append(el("p", { class: "quiet small center" }, row.kind === "basket" ? "Goes in your Bag. Throw it from Critter Catch." : "Goes in your Bag. Use it on your partner any time."));
+}
+
+// What's saved in the Bag: [pouch id, name, picture, kind, line under it]
+function bagRows() {
+  const out = [];
+  for (const [id, n] of (state.acorn || {}).p || []) {
+    if (!n || BAG_MARKERS.has(id)) continue;
+    if (id.startsWith("bag-")) {
+      const kind = id.slice(4);
+      const row = itemRow(kind);
+      out.push([id, n, row ? row.name : BASKETS[kind] || "Basket", itemTile(kind), "catch", "Critter Catch", kind]);
+    } else if (id.startsWith("item-")) {
+      const item = id.slice(5);
+      const row = itemRow(item);
+      out.push([id, n, row ? row.name : item, itemTile(item), "battle", row ? row.does : "", item]);
+    } else if (id.startsWith("bait-")) {
+      out.push([id, n, `${id.slice(5)[0].toUpperCase()}${id.slice(6)} Bait`, glyph("pond", "glyph item-glyph"), "other", "Pond Cast", ""]);
+    } else if (id.startsWith("draw:")) {
+      const [name] = STYLE_NAMES[id.slice(5)] || ["Doodle Patch"];
+      out.push([id, n, `${name} Pass`, glyph("draw", "glyph item-glyph"), "other", "Doodle Patch", ""]);
+    } else if (id.startsWith("boost:")) {
+      out.push([id, n, "Saved Bits", glyph("bag", "glyph item-glyph"), "other", id.split(":")[1].replace(/_/g, " "), ""]);
+    } else {
+      out.push([id, n, nameOf(id), el("img", { src: itemPicture(id), alt: "" }), "throws", "Acorn Toss", ""]);
+    }
+  }
+  return out;
+}
+
+function drawBag(view) {
+  const rows = bagRows();
+  const open = rows.find(([id]) => id === state.bagOpen);
+  if (open) return drawBagItem(view, open);
+  state.bagOpen = "";
+  if (!rows.length) {
+    view.append(el("div", { class: "empty-bag" }, el("span", { class: "empty-icon", html: BAG_ICON }), el("b", {}, "Your Bag is empty"),
+      el("small", {}, "Get more than one of anything and the rest waits here.")));
+    if (shopNow()) view.append(el("button", { type: "button", class: "primary gold wide go", onclick: () => openTab("bag") }, "Go To Shop"));
+    return;
+  }
+  const kinds = [["", "All"], ["throws", "Throws"], ["catch", "Catch"], ["battle", "Battle"], ["other", "Other"]]
+    .filter(([kind]) => !kind || rows.some((row) => row[4] === kind));
+  if (!kinds.some(([kind]) => kind === state.bagKind)) state.bagKind = "";
+  view.append(el("p", { class: "say" }, "Everything you own, saved for later"));
+  if (kinds.length > 2) {
+    view.append(el("nav", { class: "chips", role: "tablist", "aria-label": "Kinds" }, kinds.map(([kind, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": kind === state.bagKind ? "true" : "false",
+                     onclick: () => { state.bagKind = kind; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  view.append(el("div", { class: "shop-cards" }, rows.filter((row) => !state.bagKind || row[4] === state.bagKind).map(([id, n, name, pic, kind, line]) =>
+    el("button", { type: "button", class: "shop-card", onclick: () => {
+      if (kind === "throws") { state.item = id; state.throwOpen = id; openTab("throw"); return; }
+      state.bagOpen = id; $("view").scrollTop = 0; draw();
+    } }, el("b", {}, name), pic, bagMark(n), el("small", {}, line)))));
+}
+
+function drawBagItem(view, [id, n, name, pic, kind, line, item]) {
+  view.append(el("div", { class: "item-hero" }, kind === "battle" || kind === "catch" ? itemTile(item, true) : pic, el("b", {}, name),
+    el("small", {}, `${line ? `${line} · ` : ""}You have ${n.toLocaleString()}`)));
+  if (kind === "battle") {
+    const critter = state.partner && state.village.find((c) => c.num === state.partner.num);
+    if (critter) view.append(el("div", { class: "row plain" }, portrait(critter, state.partner.glimmer, { alt: "", class: "row-art" }, true),
+      el("span", { class: "row-words" }, el("b", {}, critter.name), el("small", {}, "Your partner"))));
+    view.append(el("button", { type: "button", class: "primary wide go", onclick: () => act({ kind: "catch", use: item }, `Using a ${name}…`) },
+      critter ? `Use On ${critter.name} · ${n.toLocaleString()} left` : `Use · ${n.toLocaleString()} left`),
+    el("p", { class: "quiet small center" }, n > 1 ? `${(n - 1).toLocaleString()} left after this. Nothing is charged.` : "Your last one. Nothing is charged."));
+  } else if (kind === "catch") {
+    view.append(el("p", { class: "quiet small center" }, state.snapshot.catch ? "A critter is out now." : "Throw it from Critter Catch when a critter is out."));
+    if (state.snapshot.catch) view.append(el("button", { type: "button", class: "primary wide go", onclick: () => openTab("catch") }, "Go To Critter Catch"));
+  } else {
+    view.append(el("div", { class: "bag-note", html: BAG_ICON }, el("span", {}, "Saved for you. Using it costs nothing again.")));
+  }
 }
 
 function drawCatch(view) {
@@ -1480,7 +1645,7 @@ function drawCatch(view) {
     pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
     pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
     bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
-      el("span", {}, `Throw A ${jar}`), el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())) : "",
+      el("span", {}, `Throw A ${jar}`), el("b", { class: "bits" }, num(bitsFor(sku)))) : "",
     state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
@@ -1492,7 +1657,7 @@ function drawCatch(view) {
   const rewards = c.rewards || [];
   if (rewards.length) {
     view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},
-      el("span", {}, title), el("b", { class: "channel-points" }, Number(cost).toLocaleString())))),
+      el("span", {}, title), el("b", { class: "channel-points" }, num(cost))))),
       el("p", { class: "quiet small" }, "Redeem one under the chat.")));
   } else if (!bitsFor(sku)) {
     view.append(el("p", { class: "quiet" }, "Redeem a Basket with channel points under the chat."));
@@ -1607,16 +1772,16 @@ function switchOf(can, now) {
 const BAG_ICON = '<svg viewBox="0 0 24 24"><path d="M6 9h12l1 11H5zM9 9V7a3 3 0 0 1 6 0v2"/></svg>';
 
 function bagMark(n) {
-  return el("b", { class: "bag-count", html: BAG_ICON }, el("span", {}, Number(n).toLocaleString()));
+  return el("b", { class: "bag-count", html: BAG_ICON }, el("span", {}, num(n)));
 }
 
 function priceMark(row) {
   const [id, , cost, bits] = row;
   const left = pouchOf(id);
   if (left) return bagMark(left);
-  if (cost >= 0) return el("b", { class: "price-mark" }, cost ? Number(cost).toLocaleString() : "Free");
+  if (cost >= 0) return el("b", { class: "price-mark" }, cost ? num(cost) : "Free");
   const sku = bitsFor(`throw-${bits}`);
-  return sku ? el("b", { class: "price-mark gem" }, Number(sku).toLocaleString()) : el("small", { class: "quiet" }, "Bits only");
+  return sku ? el("b", { class: "price-mark gem" }, num(sku)) : el("small", { class: "quiet" }, "Bits only");
 }
 
 function throwCard(row) {
@@ -1676,25 +1841,25 @@ function drawThrowItem(view, items, extras) {
     if (![1, 10, 25].includes(state.many)) state.many = 1;
     view.append(el("div", { class: "amounts", role: "radiogroup", "aria-label": "How many" }, [1, 10, 25].map((n) => el("button", {
       type: "button", role: "radio", "aria-checked": state.many === n ? "true" : "false", onclick: () => { state.many = n; draw(); },
-    }, el("b", {}, String(n)), el("small", { class: "price-mark" }, price(n).toLocaleString())))));
+    }, el("b", {}, String(n)), el("small", { class: "price-mark" }, num(price(n)))))));
     const n = state.many;
     view.append(n === 1
       ? (waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
         : el("button", { type: "button", class: "primary gold wide go", "aria-label": `Throw ${name} for ${cost.toLocaleString()} ${pointsUnit()}`, onclick: () => go("points") },
-          el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, cost.toLocaleString())))
+          el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, num(cost))))
       : el("button", { type: "button", class: "primary gold wide go", "aria-label": `${n} into your Bag for ${price(n).toLocaleString()} ${pointsUnit()}`,
                        onclick: () => act({ kind: "throw", id, n, x: 0, y: 0 }, "Putting them in your Bag…") },
-        el("span", {}, `Get ${n} For Your Bag`), el("b", { class: "mark" }, price(n).toLocaleString())),
+        el("span", {}, `Get ${n} For Your Bag`), el("b", { class: "mark" }, num(price(n)))),
       el("p", { class: "quiet small center" }, n === 1 ? "None in your Bag. Get 10 or 25 to save some for later."
         : "They go in your Bag, then you throw them one at a time for nothing more."));
   } else if (cost >= 0) {
     view.append(waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
-      : cost > 0 ? el("button", { type: "button", class: "primary gold wide go", onclick: () => go("points") }, el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, cost.toLocaleString()))
+      : cost > 0 ? el("button", { type: "button", class: "primary gold wide go", onclick: () => go("points") }, el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, num(cost)))
         : el("button", { type: "button", class: "primary wide go", onclick: () => go("points") }, "Throw Free"));
   }
   if (sku) {  // Bits: Twitch's words are "use", never pay, buy or spend (6.5)
     view.append(el("button", { type: "button", class: "bits-button go", "aria-label": `${at ? "Throw here" : "Throw"}: use ${Number(sku).toLocaleString()} Bits`, onclick: () => go("bits") },
-      el("span", {}, cost >= 0 ? "Or Use Bits" : at ? "Throw Here" : "Throw"), el("b", { class: "bits" }, Number(sku).toLocaleString())));
+      el("span", {}, cost >= 0 ? "Or Use Bits" : at ? "Throw Here" : "Throw"), el("b", { class: "bits" }, num(sku))));
   }
   if (cost < 0 && !sku) view.append(el("p", { class: "away" }, noWay(row)));
 }
@@ -1785,7 +1950,7 @@ function drawStamps(view, stamps) {
     Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
   const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
     ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
-        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, Number(stamps.bits).toLocaleString())) : "";
+        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, num(stamps.bits))) : "";
   view.append(section("Stamp Card", dots,
     today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
       : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
@@ -1883,9 +2048,9 @@ function drawBoosts(view, part, boosts, title = "") {
         : forPoints ? el("button", { type: "button", class: `primary small${points ? " gold" : ""}`,
                                      "aria-label": points ? `${label} for ${points.toLocaleString()} ${pointsUnit()}` : `${label}, free`,
                                      onclick: () => act({ ...body, points: true }, "Sending…") },
-          points ? el("b", { class: "mark" }, points.toLocaleString()) : "Free")
+          points ? el("b", { class: "mark" }, num(points)) : "Free")
           : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
-                           onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
+                           onclick: () => buy(sku, body) }, el("b", { class: "bits" }, num(bitsFor(sku)))));
   }).filter(Boolean);
   const anyBits = (boosts || []).some(([id, , bits, points]) => !(Number.isInteger(points) && points >= 0) && bitsFor(`boost-${bits}`));
   if (rows.length) view.append(section(title || (anyBits ? "Use Bits" : "Right Now"), el("ul", { class: "menu boosts" }, rows)));
@@ -1963,7 +2128,7 @@ function drawPond(view) {
       picture(item), el("b", {}, item.name),
       item.bait ? el("i", { class: "throw-count" }, `×${item.have.toLocaleString()}`) : item.saved ? el("i", { class: "throw-count" }, `×${item.saved}`) : "")))));
   const item = shown.find((it) => it.id === state.pondItem);
-  const price = (n) => Number(n).toLocaleString();
+  const price = (n) => num(n);
   const button = item.bait
     ? el("button", { type: "button", class: "primary gold wide", "aria-label": `Get one ${item.name} for ${price(item.points)} ${unit}`,
                      onclick: () => act({ kind: "bait", id: item.bait, n: 1 }, `Getting a ${item.name}…`) },
@@ -2157,7 +2322,7 @@ function drawRequests(view) {
   view.append(section("Request", el("ul", { class: "menu" }, (state.requests || []).map(([id, name, cost]) => el("li", {},
     el("span", {}, name),
     el("button", { type: "button", class: cost ? "points points-button" : "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
-      "Sending your request…") }, cost ? `${cost.toLocaleString()}` : "Free")))), note,
+      "Sending your request…") }, cost ? `${num(cost)}` : "Free")))), note,
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
 
@@ -2249,13 +2414,13 @@ function drawMemes(view) {
       "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
   } else if (snapBits) {
     send = el("button", { type: "button", class: "bits-button", onclick: () => buy(snapSku, body()) },
-      `Send · ${snapBits.toLocaleString()} Bits`);
+      `Send · ${num(snapBits)} Bits`);
   } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
     send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
   } else {
     send = el("button", { type: "button", class: memes.cost ? "primary wide gold" : "primary wide",
                           onclick: () => act(body(), "Sending your meme…") },
-      memes.cost ? `Send · ◆ ${memes.cost.toLocaleString()}` : "Send");
+      memes.cost ? `Send · ◆ ${num(memes.cost)}` : "Send");
   }
   const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
                               "aria-checked": state.memeCredit ? "true" : "false" });
@@ -2365,10 +2530,9 @@ function rowsOf(nav) {
     if (state.commands.length) rows.push(["commands", "Chat Commands", state.commands.slice(0, 3).map(([name]) => `!${name}`).join(" · "), false]);
     if ((state.quotes || []).length) rows.push(["quotes", "Quotes", "The stream's quote book", false]);
   } else if (nav === "me") {
-    const baskets = snap.shop || (snap.catch || {}).shop;  // (while a critter is out the shop rides with it)
-    if (baskets && baskets.open && baskets.prices) rows.push(["bag", "Shop", "Baskets and more, for later", false]);
-    const saved = ((state.acorn || {}).p || []).reduce((n, [, count]) => n + count, 0);
-    if (state.linked && saved) rows.push(["pouch", "My Bag", `${saved} saved for later`, false]);
+    if (shopNow()) rows.push(["bag", "Shop", "Baskets, healing, moves and cures", false]);
+    const saved = state.linked ? bagRows().length : 0;
+    if (state.linked && (saved || shopNow() || on.has("acorn_toss"))) rows.push(["pouch", "My Bag", saved ? `${saved} kinds saved for later` : "Nothing saved yet", false]);
     if (on.has("chat_walkers")) rows.push(["walker", Array.isArray(snap.starters) && snap.starters.length ? "Partner And Moves" : "Your Walker", "Pick who walks for you on stream", false]);
     if (on.has("critter_catch")) {
       const caught = state.journal ? state.village.filter((c) => has(state.journal.v, c.num)).length : 0;
@@ -2417,7 +2581,7 @@ function featCard([id, title, line, live]) {
 function myNumbers() {
   if (!state.linked) return "";
   const cells = [];
-  const short = (n) => n >= 100000 ? new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n) : n.toLocaleString();
+  const short = num;
   if (state.points) cells.push([short(Number(state.points.points || 0)), pointsUnit(), "points"]);
   if (state.points && state.points.rank) cells.push([`#${state.points.rank}`, "Rank", ""]);
   if (state.level) cells.push([`Lv ${state.level.level}`, "Level", ""]);
@@ -2475,14 +2639,16 @@ function drawPage(view) {
     awayLine(view);
     if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
     state.spend = page;
-    if (page === "bag") drawShop(view, state.snapshot.shop || (state.snapshot.catch || {}).shop, !!state.snapshot.catch, false, true);
+    if (page === "bag") drawShopPage(view);
     else ({ throw: drawThrow, requests: drawRequests, memes: drawMemes, pond: drawPond })[page](view);
   } else ({ quotes: drawQuotes, dex: drawDex, fish: drawFish, walker: drawWalker, punish: drawPunish, stream: drawStream,
-            commands: drawCommands, boards: drawBoards, pouch: drawPouch })[page](view);
+            commands: drawCommands, boards: drawBoards, pouch: drawBag })[page](view);
 }
 
 function pageTitle() {
   if (state.page === "throw" && state.throwOpen) return nameOf(state.throwOpen);
+  if (state.page === "bag" && state.shopOpen) return (itemRow(state.shopOpen) || {}).name || "Shop";
+  if (state.page === "pouch" && state.bagOpen) return (bagRows().find(([id]) => id === state.bagOpen) || [])[2] || "My Bag";
   if (!state.page) return state.nav === "play" ? "SprigCast" : new Map(NAVS).get(state.nav);
   for (const [nav] of NAVS) {
     const row = rowsOf(nav).find(([id]) => id === state.page);
@@ -2520,11 +2686,13 @@ function draw() {
   top.replaceChildren(
     backTo ? el("button", { type: "button", class: "back", "aria-label": "Back", html: '<svg viewBox="0 0 24 24"><path d="M14.500 5.500L8 12l6.500 6.500"/></svg>', onclick: () => {
       if (state.page === "throw" && state.throwOpen) { state.throwOpen = ""; $("view").scrollTop = 0; return draw(); }
+      if (state.page === "bag" && state.shopOpen) { state.shopOpen = ""; $("view").scrollTop = 0; return draw(); }
+      if (state.page === "pouch" && state.bagOpen) { state.bagOpen = ""; $("view").scrollTop = 0; return draw(); }
       openTab(state.nav);
     } })
       : glyph("leaf", "logo"),
     el("h1", {}, pageTitle()),
-    points === null ? "" : el("span", { class: "points-pill", title: pointsUnit() }, points.toLocaleString()));
+    points === null ? "" : el("span", { class: "points-pill", title: pointsUnit() }, num(points)));
   const dot = play.some((row) => row[3]) && state.nav !== "play";
   const tabs = $("tabs");
   tabs.classList.add("three");
