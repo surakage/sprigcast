@@ -620,9 +620,6 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
         def closeCode(self):
             return QWebSocketProtocol.CloseCode(1001)  # the real socket answers with an enum int() refuses
 
-        def deleteLater(self):
-            pass
-
     socket = Socket()
     session = SimpleNamespace(key="k1", welcomed=True)
     server = SimpleNamespace(
@@ -633,6 +630,7 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
     server._mark_seen = lambda s, leaving=False: None
     server._who = lambda sock: cs.ControlServer._who(server, sock)
     monkeypatch.setattr(cs, "_CONNECT_LOG", SimpleNamespace(allow=lambda what: True, skipped=lambda what: ""))
+    monkeypatch.setattr(cs, "_let_go", lambda s: None)
     with caplog.at_level(logging.INFO, logger=cs.log.name):
         cs.ControlServer._gone(server, socket)
     line = next(r.getMessage() for r in caplog.records if "disconnected after" in r.getMessage())
