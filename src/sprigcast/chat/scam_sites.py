@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 LIST_URL = "https://phish.co.za/latest/phishing-domains-ACTIVE.txt"
 SUM_URL = ("https://raw.githubusercontent.com/Phishing-Database/checksums/refs/heads/master/"
            "phishing-domains-ACTIVE.txt.sha256")
-SOURCE = "Phishing.Database (MIT licence)"
+SOURCE = "Phishing.Database (MIT license)"
 FILE = "scam-sites.bin"
 STATE_FILE = "scam-sites.json"
 
