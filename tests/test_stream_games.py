@@ -686,7 +686,8 @@ def _letter_round(lr, monkeypatch, feed, category="An animal", letter="B", **mor
     monkeypatch.setattr(lr, "GAME", game)
     monkeypatch.setattr(lr, "_blocked", lambda: None)
     monkeypatch.setattr(lr.lw, "letters", lambda allowed, among, enough=lr.lw.ENOUGH: letter)
-    settings = {**lr.LetterRaceSource.defaults, "categories": category, "answer_s": 20, "review_s": 5, **more}
+    settings = {**lr.LetterRaceSource.defaults, "categories": category, "answer_s": 20, "review_s": 5,
+                "endless": "rounds" not in more, **more}  # a test that names its rounds has the switch off
     lr.tick(settings, 0.0)
     assert (game.state, game.letter, game.category) == ("answering", letter, category.partition("|")[0].strip())
     return game, settings
@@ -2060,6 +2061,58 @@ def test_the_pond_monster_is_reeled_in_by_everyone_and_every_helper_is_paid(monk
     pc.tick(settings, 105.0)
     pc.tick(settings, 105.0 + pc.pg.MONSTER_S + 1)
     assert pc.POND.now["lost"] == "away" and not quiet.given and "got away" in quiet.said[-1]
+
+
+def test_letter_race_settings_follow_the_shared_pop_up():
+    """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds only where chat plays; then The
+    Game in two panels, Leaves, Sounds and Leaderboard; no grey lines under rows; every setting has one place."""
+    from sprigcast.app import plugin_steps
+    from sprigcast.store import letter_race as plugin
+
+    cls = plugin.LetterRaceSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert "say_rounds" in steps["The Game"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    assert not getattr(cls, "hints", None)
+    game = dict(cls.steps)["The Game"]
+    assert cls.step_bars == {"mode": "Rounds", "categories": "Categories"} and game[0] == "mode"
+    assert game.index("categories") == game.index("say_rounds") + 1
+    assert not cls.labels["categories"] and not getattr(cls, "zero_words", None)
+    # (user 2026-12-27 "it ask for numbers") a number box holds numbers only: endless is a switch, rounds start at 1
+    assert cls.defaults["endless"] is True and cls.ranges["rounds"][0] == 1
+    assert cls.shows_when["rounds"] == ("endless", (False,)) and game[game.index("endless") + 1] == "rounds"
+    assert plugin.rounds_of(cls.defaults) == 0 and plugin.rounds_of({**cls.defaults, "endless": False}) == 5
+    assert plugin.rounds_of({"rounds": 3}) == 3 and plugin.rounds_of({"rounds": 0}) == 0
+    old = [SimpleNamespace(kind=plugin.KIND, settings={"rounds": 0}), SimpleNamespace(kind=plugin.KIND, settings={"rounds": 4}),
+           SimpleNamespace(kind=plugin.KIND, settings={})]
+    plugin._carry_endless(SimpleNamespace(col=SimpleNamespace(sources=old)))  # gardens saved before the switch
+    assert [s.settings for s in old] == [{"rounds": 5, "endless": True}, {"rounds": 4, "endless": False}, {}]
+    assert [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words in the boxes
+    for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
+        assert cls.ranges[key][3] == " leaves"
+
+
+def test_letter_race_names_its_leaderboard(monkeypatch):
+    """This month's board, past winners, Reset Now, and Clear Data that keeps the answers let in with !yes."""
+    from sprigcast.store import letter_race as plugin
+
+    board = sg.Board()
+    monkeypatch.setattr(plugin, "BOARD", board)
+    board.add("twitch:1", "Fern", 1200, 1.0)
+    board.add("kick:2", "Moss", 40, 2.0)
+    board.add("kick:2", "Moss", 5, 3.0)
+    assert plugin.board_rows() == [("Fern", "1,200", "1"), ("Moss", "45", "2")]
+    board.winners = [{"month": "2026-11", "name": "Fern", "score": 5600}]
+    assert plugin.past_winners() == [("November 2026", "Fern", "5,600 Leaves")]
+    board.extra["also"] = {"a tree": ["yew"]}
+    plugin.reset_month_now()
+    assert not board.rows and board.winners and board.best
+    plugin.clear_board()
+    assert not board.best and not board.winners and board.extra["also"] == {"a tree": ["yew"]}
+
 
 
 def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
