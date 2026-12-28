@@ -41,6 +41,7 @@ ASK_EVERY = 0.5     # how often the engine is told again which cameras and bloom
 ASK_FOR = 1.5       # how long each ask lasts in the engine
 MAX_AGE = 0.5       # a look older than this isn't handed on
 MESH_POINTS = 468
+WORN_AFTER = 0.1    # a camera that gets something on is its own sprig from the engine's next frames
 
 FACE_EARS, FACE_DETAIL = 1, 2
 
@@ -144,6 +145,9 @@ def _through(corners, x: float, y: float) -> tuple[float, float]:
             (1 - x) * (1 - y) * ay + x * (1 - y) * by + (1 - x) * y * cy + x * y * dy)
 
 
+WHOLE = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))  # a leaf's corners when it is all there is
+
+
 def on_canvas(face: dict, corners) -> dict:
     """The face placed on the canvas through its leaf's corners (top left, top right, bottom left, bottom right),
     keeping the leaf's own values under "local" and the corners under "leaf"."""
@@ -184,6 +188,9 @@ class FaceFeed:
         self._per_canvas = None  # whether faces.publish takes canvas= (one list for each canvas)
         self._says_tall = False  # ...and tall= (that canvas is taller than wide: a plugin's vertical twin reads it)
         self._tall: set[str] = set()  # the live canvases that are
+        self._worn: set[int] = set()  # the sprigs of cameras with something on (render/worn_feed.py), engine ids...
+        self._worn_since: dict[str, float] = {}  # ...since when each such camera has been one...
+        self.on_camera: dict[str, list[dict]] = {}  # ...and the faces in each such camera's own whole picture
 
     def tick(self, collection) -> None:
         faces = self._faces
@@ -194,6 +201,7 @@ class FaceFeed:
                 faces = False
             self._faces = faces
         if not faces or not faces.wanted():
+            self.on_camera = {}
             return
         lib = library(self._lib)
         if lib is None:
@@ -220,6 +228,12 @@ class FaceFeed:
             first = next((by_canvas[c] for c in self._canvases.values() if by_canvas.get(c)), [])
             faces.publish(first, now=mono)
 
+    def wear(self, parts: set[str], cameras, mono: float) -> None:
+        """Which sprigs are cameras with something on, and which cameras (native_bridge worn_parts, WornFeed.layers)."""
+        if parts or self._worn_since:
+            self._worn = {sprigcore.key(name) for name in parts}
+            self._worn_since = {camera: self._worn_since.get(camera, mono) for camera in cameras}
+
     def collect(self, lib, mono: float, detail: bool) -> dict[str, list[dict]]:
         """Each live canvas's faces (canvas id -> faces, best first), each placed through its own camera leaf."""
         n = lib.sc_faces_sources(MAX_AGE, self._pairs_src, self._pairs_scene, len(self._pairs_src))
@@ -227,6 +241,7 @@ class FaceFeed:
         when = ctypes.c_double()
         parent = ctypes.c_uint64()
         out: dict[str, list[dict]] = {}
+        self.on_camera = {}
         for k in range(max(0, n)):
             key, scene = self._pairs_src[k], self._pairs_scene[k]
             source_id, canvas_id = self._cameras.get(key), self._canvases.get(scene)
@@ -235,7 +250,12 @@ class FaceFeed:
             got = lib.sc_faces_get(key, scene, MAX_AGE, self._buf, 8, ctypes.byref(when))
             if got <= 0:
                 continue
-            if lib.sc_faces_where(key, scene, ctypes.byref(parent), self._corners) != 2:
+            where = lib.sc_faces_where(key, scene, ctypes.byref(parent), self._corners)
+            # With something on it the camera is looked at whole, in its own sprig (or straight on a canvas it fills).
+            # A look from just before that was of its leaf as cropped: that one doesn't count.
+            whole = source_id not in self.on_camera and source_id in self._worn_since and (
+                parent.value in self._worn or mono - (clock - when.value) > self._worn_since[source_id] + WORN_AFTER)
+            if where != 2 and not whole:
                 continue  # its sprig hasn't been placed on the canvas yet
             corners = _pairs(self._corners)
             for i in range(got):
@@ -245,10 +265,18 @@ class FaceFeed:
                     m = lib.sc_faces_mesh(key, scene, i, self._mesh, MESH_POINTS * 3)
                     if m == MESH_POINTS * 3:
                         face["mesh"] = [tuple(self._mesh[j:j + 3]) for j in range(0, m, 3)]
+                if whole:
+                    own = on_canvas(face, WHOLE)
+                    own.update(source=source_id, canvas=canvas_id)
+                    self.on_camera.setdefault(source_id, []).append(own)
+                    if where != 2:
+                        continue
                 placed = on_canvas(face, corners)
                 placed.update(source=source_id, canvas=canvas_id)
                 out.setdefault(canvas_id, []).append(placed)
         for found in out.values():
+            found.sort(key=lambda f: -f["score"])
+        for found in self.on_camera.values():
             found.sort(key=lambda f: -f["score"])
         return out
 

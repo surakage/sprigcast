@@ -38,10 +38,10 @@ from sprigcast.core import workers
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 71, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 72, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
-          "new": "Four ready-made looks to pick in one click, and right-click > Preview to see it move."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 log = logging.getLogger(__name__)
 
@@ -433,8 +433,10 @@ class AudioVisualizerSource(Source):
               "smoothing": (0.0, 0.95, 0.05, "")}
     labels = {"color": "Bar Color", "peak_color": "Peak Color"}  # (Petal) side by side on one Colors card
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
-    steps = (("Put It On Screen", ()), ("What It Shows", ("sound", "sensitivity", "smoothing")),
-             ("Pick a Look", ("style", "bars", "mirror", "color", "peak_color")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    number_only = ("bars",)
+    steps = (("Quick Start", ("sound", "style", "bars")),
+             ("Pick a Look", ("mirror", "color", "peak_color")))
     sleeps = True  # off air it stops listening and draws nothing
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"

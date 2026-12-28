@@ -48,12 +48,13 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 71, "adds": "Source",
-          "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
+PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 72, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "works_with": "Twitch, YouTube, Kick and TikTok chat (TikTok through TikFinity; 7TV, BetterTTV, "
+                        "FrankerFaceZ too)",
           "needs": ("The internet, to fetch the emote pictures",),
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "A simpler settings page in steps: where emotes come from, how many, then how they look."}
+          "new": "TikTok emotes too, through TikFinity, and simpler settings: one Quick Start, the rest under More."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote Wall keeps your chats read, as a Chat leaf does
@@ -268,7 +269,7 @@ PICTURES = _Pictures()
 
 # Real emotes for Simulate and the Preview (user 2026-12-06: "not defaults"): what chat used lately, else the
 # channel's 7TV / BTTV / FFZ list, else Twitch's well-known emotes; Village Critters only when none can be had.
-_SEEN: dict[str, deque] = {p: deque(maxlen=40) for p in ("twitch", "youtube", "kick")}
+_SEEN: dict[str, deque] = {p: deque(maxlen=40) for p in ("twitch", "youtube", "kick", "tiktok")}
 TWITCH_KNOWN = ("25", "354", "425618", "41", "86", "1902", "245", "81274", "58765", "28087", "64138")
 
 
@@ -307,8 +308,9 @@ class EmoteWallSource(Source):
     label = "Emote Wall"
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
                 "movement": "random",
-                "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
-    ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
+                "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "platform_tiktok": True,
+                "plain_emoji": True}
+    ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, "emotes"), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     choices = {"movement": MOVEMENTS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes;
@@ -316,7 +318,7 @@ class EmoteWallSource(Source):
     cards = (
         ("Emotes", ("per_message", "on_screen", "show_for", "size", "speed")),
         ("Movement", ("movement",)),
-        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick", "plain_emoji")),
+        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok", "plain_emoji")),
     )
     card_switches = {"Movement": "animate"}
     shows_when = {"movement": ("animate", (True,))}
@@ -324,10 +326,9 @@ class EmoteWallSource(Source):
     # "Move Them" and the drop-down needs no name of its own
     labels = {"movement": "How They Move", "animate": "Move Them", "per_message": "Most From One Message",
               "on_screen": "Most On Screen", "show_for": "Each Stays For", "plain_emoji": "Plain Emoji Too"}
-    # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("Where Emotes Come From", ("platform_twitch", "platform_youtube", "platform_kick", "plain_emoji")),
-             ("How Many", ("per_message", "on_screen", "show_for")),
-             ("Pick a Look", ("size", "speed", "animate", "movement")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start: the four places and how many at once
+    number_only = ("on_screen",)
+    steps = (("Quick Start", ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok", "on_screen")),)
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape
@@ -372,7 +373,7 @@ class EmoteWallSource(Source):
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-        return [(f"{p}:chat", "Emotes in Chat", p) for p in ("twitch", "youtube", "kick")]
+        return [(f"{p}:chat", "Emotes in Chat", p) for p in ("twitch", "youtube", "kick", "tiktok")]
 
     def simulate(self, simulation: str) -> bool:
         """A burst of critters flies across as chat's emotes would: no chat read or sent."""

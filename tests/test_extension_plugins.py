@@ -1,6 +1,7 @@
 """The Twitch extension's new parts (user 2026-12-23: "1-6", and Critter Bingo): Viewer Requests, Acorn Toss, Critter
 Memes, Critter Bingo and Next Stream's week."""
 
+import os
 import json
 import sys
 import time
@@ -385,11 +386,64 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
     bingo.VIEWER["ok"] = None  # read back from the file next time
     assert len(bingo.viewer_ok()) == 2
     assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and len(bingo.viewer_ok()) == 1
-    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "off"})
+    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": False})
     assert bingo.cut("A very long square that keeps going") == "A very long square that"
     assert bingo.cut("W" * 40) == "W" * bingo.SQUARE_LONGEST
     bingo.VIEWER["ok"] = []
     viewer_requests._DATA.clear()
+
+
+def test_bingo_settings_are_short_steps_of_cards(monkeypatch, tmp_path):
+    """User 2026-12-27 "looks better" (Petal's GAMES-SPEC): Quick Start has the card's size, the way to win, the
+    command and where chat plays; Squares has what's on the cards as three cards and your squares as tiles; then The
+    Game and Sound and Chat; the colors fall to Pick a Look. Every setting has one place and none is lost."""
+    from sprigcast.app import plugin_steps
+
+    bingo = _plugin("critter_bingo")
+    cls = bingo.CritterBingoSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "Squares", "The Game", "Sound and Chat", "Pick a Look"]
+    assert steps["Quick Start"] == ["size", "win", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Squares"] == ["deck", "squares", "folder", "viewer_squares", "blocked"]
+    assert steps["Sound and Chat"] == ["sounds", "sound_level", "say_chat", "chat_cards"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None) and set(cls.labels) == set(cls.defaults)
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick") and set(cls.pick_cards["deck"]) == set(
+        dict(bingo.DECKS))
+    assert cls.word_tiles["squares"]["pictures"] == "folder" and cls.word_tiles["squares"]["most"] == bingo.SQUARES_MOST
+    assert cls.labels["again"] == "Restart on Its Own" and cls.labels["pool"] == "Critters per Game"  # the shared words
+    assert cls.shows_when["again_s"] == ("again", (True,)) and cls.shows_when["blocked"] == ("viewer_squares", (True,))
+    # the viewers' squares switch: "ask" and "off" saved by older versions still mean what they did
+    assert bingo.viewers_add({}) and bingo.viewers_add({"viewer_squares": "ask"}) and bingo.viewers_add({"viewer_squares": True})
+    assert not bingo.viewers_add({"viewer_squares": "off"}) and not bingo.viewers_add({"viewer_squares": False})
+    # what it keeps (the viewers' squares you OKed) has Back Up, Restore and Clear Data, and no table
+    assert cls.leaderboard.files == (bingo.VIEWERS_FILE,) and cls.leaderboard.rows is None
+    # Change Picture may leave an older picture of another type: the newest is the square's
+    old, new = tmp_path / "rage-quits.png", tmp_path / "Rage quits.webp"
+    old.write_bytes(b"x")
+    new.write_bytes(b"x")
+    os.utime(old, (1, 1))
+    assert bingo.square_picture(str(tmp_path), "Rage quits") == str(new)
+
+
+def test_bingo_in_chat_plays_only_where_quick_start_has_it_on(monkeypatch):
+    from types import SimpleNamespace
+
+    bingo, _said, _paid = _bingo_game(monkeypatch, play_youtube=False)
+
+    def line(at, platform, text):
+        message = SimpleNamespace(text=text, notice=False, ignored="", platform=platform, user_id=platform + "1",
+                                  user="Moss", badges=())
+        return SimpleNamespace(at=at, message=message)
+
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, feed.lines), lines=[])
+    monkeypatch.setattr(bingo, "FEED", feed)
+    bingo.CHAT.update(version=None, seen=None, same=[])
+    bingo.read_chat(bingo._SETTINGS, 1.0)  # (what chat said before isn't read)
+    feed.version, feed.lines = 2, [line(2.0, "youtube", "!bingo"), line(3.0, "kick", "!bingo")]
+    bingo.read_chat(bingo._SETTINGS, 4.0)
+    assert list(bingo.CHAT["players"]) == ["kick:kick1"]
 
 
 def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
@@ -1082,4 +1136,116 @@ def test_acorn_toss_shows_who_threw_it_and_pausing_takes_nothing_from_anyone(mon
         toss.PAUSE["on"] = False
         toss.THROWS.clear()
         toss.PLAYING.clear()
+        toss.rest()
+
+
+def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_inside(monkeypatch):
+    """(user 2026-12-27: "Sprig only", "make sure it size properly when resized", "Works for both horizontal n
+    vertical") no Show on Every Bloom; a vertical twin draws the same throws for its own shape; a throw aimed at an
+    edge lands far enough inside that the splat shows, whatever size the streamer gave the sprig."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    assert not getattr(cls, "everywhere", False) and "every_bloom" not in cls.defaults
+    assert cls.steps[0] == ("Quick Start", ("size_pick",)) and cls.tall_twin == (toss.H, toss.W)
+    clock = [9000.0]
+    monkeypatch.setattr(toss.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(toss, "PAUSE", {"on": False})
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", {**cls.defaults, "size_pick": "small"})
+    twin = cls("tall", {"follows": "wide"})
+    try:
+        assert leaf.size == (toss.W, toss.H) and twin.size == (toss.H, toss.W)
+        assert twin.look["size_pick"] == "small" and toss._SETTINGS["size_pick"] == "small"  # the twin never speaks for it
+        t = toss.throw("mud", 1.0, 0.0, "Pip", now=9000.0)
+        keep = toss.size_px(leaf.settings) * toss.KEEP
+        for size in ((toss.W, toss.H), (toss.H, toss.W)):
+            x, y = toss.spot(t, size, keep)
+            assert x == size[0] - keep and y == keep  # in from the corner by the splat's half width: it lands whole
+            assert toss.place(t, 9000.0 + toss.FLY_S + 1, 8, size, keep)[1:3] == (x, y)
+        assert toss.spot(t, (200, 100), 500) == (100.0, 50.0)  # no room for a whole one: the middle
+        view = (960.0, 0.0, 1920.0, 1080.0)  # the streamer cropped the sprig to its right half
+        assert toss.spot(t, (toss.W, toss.H), keep, view) == (1920.0 - keep, keep)
+        t.x = 0.0
+        assert toss.spot(t, (toss.W, toss.H), keep, view)[0] == 960.0 + keep
+        at = toss.tag_place(t, 9000.0 + toss.FLY_S + 1, 8, 280, 300, 46, (toss.W, toss.H), keep, view)
+        assert at is not None and at[0] >= 968  # the name stays inside what is in view too
+        t.x = 1.0
+        # what is in view, read from the garden: resized to a third and cropped on Build
+        from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+        col = SceneCollection(canvases=[Canvas(id="h", name="Main", width=1920, height=1080)], sources=[
+            SourceConfig(id="wide", kind=toss.KIND, name="Acorn Toss"),
+            SourceConfig(id="placed", kind="scene", name="Acorn Toss", settings={"scene": "p"})], scenes=[
+            Scene(id="p", name="Acorn Toss", canvas="h", kind="part", items=[SceneItem(source="wide", align="top_left")]),
+            Scene(id="main", name="Main", canvas="h", items=[
+                SceneItem(source="placed", align="top_left", scale=1 / 3, crop=(960, 0, 0, 80))])],
+            active_scenes={"h": "main"})
+        assert toss.boxes(col) == {"wide": (960.0, 0.0, 1920.0, 1000.0, 1 / 3)}
+        monkeypatch.setattr(toss, "BOXES", toss.boxes(col))
+        clock[0] = 9000.0 + toss.FLY_S + 1
+        wide, tall = leaf.video_frame(), twin.video_frame()
+        shape = lambda f: (f.width, f.height) if hasattr(f, "places") else (f.shape[1], f.shape[0])  # noqa: E731
+        assert shape(wide) == (toss.W, toss.H) and shape(tall) == (toss.H, toss.W)
+        assert toss.showing()
+    finally:
+        toss.BOXES.clear()
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss.rest()
+
+
+def test_acorn_toss_previews_throw_real_things_and_every_kind_of_special(monkeypatch):
+    """(Dew, 0.7 test build 6) Preview > A Viewer Throws showed nothing: it picked from the viewers' whole menu,
+    specials included, and a special has no picture to throw. And no special could be seen before a viewer paid."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    monkeypatch.setattr(toss, "_soon", lambda: None)
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", dict(cls.defaults))
+    try:
+        sims = [s[0] for s in cls.simulations(dict(cls.defaults))]
+        assert sims[0] == "twitch:throw" and len(sims) == 1 + len(toss.PREVIEWS) + len(toss.PREVIEW_GROUPS)
+        for _ in range(20):
+            assert leaf.simulate("twitch:throw")
+        assert len(toss.THROWS) == 60 and all(t.item in toss.NAMES for t in toss.THROWS)
+        toss.THROWS.clear()
+        seen = set()
+        for sim in sims[1:]:
+            toss.PLAYING.clear()
+            assert leaf.simulate(sim), sim
+            seen.add(acorn_specials.GROUP[toss.PLAYING[-1].kind])
+            if toss.PLAYING[-1].kind in acorn_trouble.STICKY:
+                assert toss.PLAYING[-1].lasts == toss.PREVIEW_MESS_S  # a mess in a preview goes by itself
+        assert seen == set(acorn_specials.GROUP.values())
+        assert not leaf.simulate("twitch:sp:nope") and not leaf.simulate("twitch:other")
+        # the specials, a kind to a step: every special's rows are in exactly one of the three
+        rows = [k for name, keys in cls.steps if name in ("Specials and Shows", "Scares and Memes", "Pranks and Messes")
+                for k in keys if k.startswith("on_sp_")]
+        assert sorted(rows) == sorted(f"on_sp_{sid}" for sid in acorn_specials.IDS)
+        assert max(sum(k.startswith("on_sp_") for k in keys) for _n, keys in cls.steps) <= 16
+
+        class Api:
+            col = type("Col", (), {"sources": [type("S", (), {"kind": toss.KIND})()]})()
+
+        toss.PLAYING.clear()
+        assert toss._special(Api, {"special": "rain"}) == {"played": "rain"} and toss.PLAYING[-1].kind == "rain"
+        import pytest
+
+        with pytest.raises(toss.ApiError):
+            toss._special(Api, {"special": "acorn"})
+    finally:
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss._TROUBLE_WAITING.clear()
         toss.rest()

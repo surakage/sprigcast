@@ -1,6 +1,6 @@
 """Plugins: Python files that add new source kinds.
 
-Put a `.py` file in the plugins folder (Tools → Plugins → Plugin store → Your plugins → Open plugins folder). At startup SprigCast
+Put a `.py` file in the plugins folder (Tools → Plugins → Store). At startup SprigCast
 imports every file there, and any installed package that declares a `sprigcast.plugins`
 entry point. A plugin registers sources exactly like the built-in ones:
 
@@ -43,6 +43,10 @@ def load_plugins(folder: Path | None) -> PluginReport:
     import sprigcast.sources  # noqa: F401  built-in kinds first, so a plugin can't silently replace them unnoticed
 
     report = PluginReport()
+    from sprigcast import effects  # (user 2026-12-27) the filters that were plugins, built in: before your own
+
+    for plugin_id, error in effects.load_all().items():
+        report.failed[f"{plugin_id}.py"] = error
     if folder is not None and folder.is_dir():
         for path in _store_last(sorted(folder.glob("*.py"))):
             if path.name.startswith("_"):
@@ -87,6 +91,11 @@ def _keep_compiled(path: Path) -> None:
         log.debug("plugin %s: no compiled file kept: %s", path.name, exc)
 
 
+def effects_folder() -> Path:
+    """Where the built-in filters' files are."""
+    return Path(__file__).parent / "effects"
+
+
 def load_plugin_file(path: Path) -> str | None:
     """Import one plugin file (again, if it was loaded before). Returns the error, or None."""
     import sprigcast.sources  # noqa: F401
@@ -102,7 +111,7 @@ def load_plugin_file(path: Path) -> str | None:
         sys.modules.pop(name, None)
         log.warning("plugin %s failed to load: %s", path.name, exc)
         return f"{exc.__class__.__name__}: {exc}"
-    if not _IN_HELPER:
+    if not _IN_HELPER and path.parent != effects_folder():  # a built-in filter has no sources: nothing for the helper
         try:
             from sprigcast.app import plugin_helper
 
@@ -116,7 +125,7 @@ def load_plugin_file(path: Path) -> str | None:
 EXAMPLE = '''"""Example SprigCast plugin: a countdown timer source. Edit or copy it to make your own.
 
 Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.
-(For a countdown on stream, add Countdown from Tools → Plugins → Plugin store: this one shows how a plugin is made.)
+(For a countdown on stream, add Countdown from Tools → Plugins → Store: this one shows how a plugin is made.)
 """
 
 import time
@@ -145,7 +154,7 @@ class CountdownSource(TextSource):
 '''
 
 
-_NEW_DOC = 'Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.\n(For a countdown on stream, add Countdown from Tools → Plugins → Plugin store: this one shows how a plugin is made.)'
+_NEW_DOC = 'Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.\n(For a countdown on stream, add Countdown from Tools → Plugins → Store: this one shows how a plugin is made.)'
 _OLD_DOC = 'Add it with Sources → + → Plugins → Countdown. Double-click it to change the minutes and label.'
 _NEW_LAB = '    label = "Example countdown"\n    defaults = {**TextSource.defaults, "text": "", "minutes": 5, "label": "Starting in "}'
 _OLD_LAB = '    label = "Countdown"\n    defaults = {**TextSource.defaults, "text": "", "minutes": 5, "label": "Starting in "}'

@@ -47,7 +47,7 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
     # make a bloom, open its sprig, add a camera, add a screen; (user 2026-12-20) make a sprig, fill it, put it in
     # your blooms, add an audio file, put your bloom on air; (user 2026-12-20 "how to create a command, how to create a
     # reward, how to create timed messages") the Tools ones, said inside their windows
-    assert [s.title for s in tries] == ["Make a bloom", "Open its sprig", "Add your camera", "Add your screen",
+    assert [s.title for s in tries] == ["Make a bloom", "Open a group", "Add your camera", "Add your screen",
                                         "Make a sprig", "Fill your sprig", "Put it in your blooms",
                                         "Add an audio file", "On air and off air", "Make a reward",
                                         "Make a command", "Add a timed message", "Put an app in a channel"]
@@ -140,7 +140,7 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
     assert "Your phone" in titles and "Search" in titles
     t = tour.start(window)
     t.stops = stops
-    for title in ("Your phone", "Blooms, sprigs and leaves", "Sprigs and plugins", "Search"):
+    for title in ("Your phone", "Blooms, sprigs and groups", "Sprigs and plugins", "Search"):
         t._go(titles.index(title))
         _settle()
         text = t.card.text
@@ -156,7 +156,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
 
     stops = tour.stops()
     titles = [s.title for s in stops]
-    for title in ("Blooms, sprigs and leaves", "Sprigs and leaves", "Place, Crop and Look", "Sprigs and plugins",
+    for title in ("Blooms, sprigs and groups", "Sprigs and groups", "Its Card, Place and Crop", "Sprigs and plugins",
                   "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "App Split", "Make a sprig",
                   "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles
@@ -165,7 +165,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     _settle()
     assert window.library.tab == PART_ROOT  # the stop opens the Sprigs tab and lights it up
     assert t._spot() is not None
-    t._go(titles.index("Sprigs and leaves"))
+    t._go(titles.index("Sprigs and groups"))
     _settle()
     assert window.library.tab == ""  # back on Blooms for the leaves
     assert t._spot() is not None
@@ -421,8 +421,9 @@ def test_keys_move_the_tour_and_a_bloom_opens_its_sprig_for_add_a_leaf(window):
     _settle()
     t._go(titles.index("Add your camera"))
     _settle()
-    assert window._scene().kind == "part"
-    assert window.build_stage.inside_title.text() == tour.tr("Leaves")
+    # (Petal left-column-final) Add under the bloom: the bloom stays open and its Add row lights up
+    assert window._scene().kind == "show"
+    assert t._spot() is not None
 
     seen = {"lists": {}, "place": "twitch"}
     t.tool_window = lambda: type("Rewards", (), seen)()
@@ -433,4 +434,84 @@ def test_keys_move_the_tour_and_a_bloom_opens_its_sprig_for_add_a_leaf(window):
     assert not made(t), "the list coming in isn't a reward made"
     seen["lists"] = {"twitch": [type("R", (), {"ours": True, "id": "a"})()] * 4}
     assert made(t)
+    t.end()
+
+
+def test_dews_build6_finds_add_row_unfolds_a_made_sprig_only_and_keys_anywhere(window):
+    """(Dew, 0.7 build 6) a folded bloom still lights its Add row; Fill your sprig and Put it in your blooms only use
+    a sprig made on this tour (skipped: said, nothing opened, nothing done); Its Card picks a thing with a card;
+    the card's keys work with the focus elsewhere."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app import tour
+    from sprigcast.app.library import ROLE_OPEN, ROLE_ROW
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    t = tour.Tour(window, stops)
+    t.start()
+    window._set_mode("build")
+    blooms = [s for s in window.collection.scenes if s.kind == "show"]
+    window.selected_scene_id = blooms[0].id
+    window._refresh_scenes()
+    window._refresh_sources()
+    _settle()
+    tree = window.scene_tree
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        row = todo.pop(0)
+        if row.data(0, ROLE_ROW) == "bloom" and row.data(0, ROLE_OPEN):
+            row.setExpanded(False)
+        todo.extend(row.child(i) for i in range(row.childCount()))
+    t._go(titles.index("Add your camera"))
+    _settle()
+    assert t._spot() is not None, "the folded bloom is unfolded and its Add row lit"
+
+    shown = window.selected_scene_id
+    t._go(titles.index("Fill your sprig"))
+    _settle()
+    assert t.stops[t.at].done is None, "no sprig made on this tour: only said"
+    assert window.selected_scene_id == shown, "no real sprig was opened as the new one"
+    t._go(titles.index("Put it in your blooms"))
+    _settle()
+    assert t.stops[t.at].done is None
+
+    t._go(titles.index("Its Card, Place and Crop"))
+    _settle()
+    item = window._item()
+    if item is not None:
+        source = window.collection.source(item.source)
+        assert window.collection.part_of(source) is None, "a group has no card of its own"
+
+    t._go(titles.index("Go live"))
+    _settle()
+    window.setFocus()
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    _settle()
+    assert t.at == titles.index("Go live") + 1
+    t.end()
+
+
+def test_make_a_sprig_keeps_the_one_made_for_fill_and_put_it_in(window):
+    from sprigcast.app import tour
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    t = tour.Tour(window, stops)
+    t.start()
+    make = stops[titles.index("Make a sprig")]
+    t._go(titles.index("Make a sprig"))
+    _settle()
+    assert not make.done(t)
+    from sprigcast.core.scene import Scene
+
+    collection = window.collection
+    part = Scene(id=collection.new_id("part"), name="My Camera", canvas=collection.scenes[0].canvas, kind="part")
+    collection.scenes.append(part)
+    assert make.done(t) and t.made_sprig == part.id
+    t._go(titles.index("Fill your sprig"))
+    _settle()
+    assert t.stops[t.at].done is not None
+    assert window.selected_scene_id == part.id
     t.end()

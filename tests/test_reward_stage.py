@@ -46,7 +46,7 @@ def test_punishments_effects_wait_for_the_stage(monkeypatch):
     from sprigcast.store import punishments as p
 
     ran = []
-    monkeypatch.setattr(p, "_run_effect", lambda api, effect: ran.append(effect.name) or "")
+    monkeypatch.setattr(p, "_run_effect", lambda api, effect, _now=0.0: ran.append(effect.name) or "")
     monkeypatch.setattr(p, "_say", lambda *a: None)
     monkeypatch.setattr(p, "read_chat", lambda *a: None)
     monkeypatch.setattr(p, "live_for_viewers", lambda: None)

@@ -11,6 +11,7 @@
 #include "voice_shift.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -144,7 +145,7 @@ void ramp(float *b, int from, int count, double start, double end) {  // numpy l
 // Python every 21 ms, and on a busy PC its sound ran dry (PC 2026-11-21). The same chain as Python's: abuffer, the
 // filters, aformat back to 48 kHz stereo float, abuffersink; a filter that holds sound back is padded with silence
 // at the start, so each block comes out the size it went in.
-struct Graph {
+struct Stage {
     AVFilterGraph *graph = nullptr;
     AVFilterContext *src = nullptr, *sink = nullptr;
     AVFrame *in = nullptr, *out = nullptr;
@@ -152,17 +153,19 @@ struct Graph {
     std::deque<float> pending;  // filtered, interleaved, not handed out yet
     size_t held = 0;            // samples (of each side) of silence put in so far: how late the chain is
 
-    Graph() = default;
-    Graph(const Graph &) = delete;
-    Graph &operator=(const Graph &) = delete;
-    ~Graph() {
+    Stage() = default;
+    Stage(const Stage &) = delete;
+    Stage &operator=(const Stage &) = delete;
+    ~Stage() { drop(); }
+
+    void drop() {
         if (graph) sc::ffm::fg.avfilter_graph_free(&graph);
         if (in) sc::ffm::ff.av_frame_free(&in);
         if (out) sc::ffm::ff.av_frame_free(&out);
+        src = sink = nullptr;
     }
 
-    // spec: a filter a line, "name\targs". Empty `why` when it was made.
-    void build(const std::string &spec, std::string &why) {
+    void make(const std::string &spec, std::string &why) {
         using sc::ffm::fg;
         using sc::ffm::ff;
         if (!sc::ffm::fg_ready.load() || !sc::ffm::ff_ready.load()) {
@@ -222,8 +225,7 @@ struct Graph {
         if (e < 0) why = "the chain couldn't be set up: " + sc::ffm::av_text(e);
     }
 
-    // One block through the chain, in place. False if FFmpeg failed (the block is left as it came).
-    bool process(float *b) {
+    bool run(float *b) {
         using sc::ffm::fg;
         using sc::ffm::ff;
         in->format = AV_SAMPLE_FMT_FLTP;
@@ -261,6 +263,88 @@ struct Graph {
         std::copy(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(want), b);
         pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(want));
         return true;
+    }
+};
+
+// A chain, as one or more Stages one after the other. FFmpeg's vibrato never clears the 5 ms of memory it reads its
+// first sound from: a voice with one started with a burst of whatever was there, a tick at best and now and then a
+// sample that isn't a number, which every filter after it kept for good (PC 2026-12-27: "mic inf dB", ten voices
+// "spiked my mic"). So a vibrato is a Stage of its own, given a block of silence before it is used: what it had in
+// memory comes out there and goes nowhere, not into the echoes after it.
+struct Graph {
+    size_t held = 0;  // samples (of each side) the chain is late: its Stages' together
+
+    // spec: a filter a line, "name\targs". Empty `why` when it was made.
+    void build(const std::string &spec, std::string &why) {
+        made_from = spec;
+        stages.clear();
+        std::string part;
+        const auto close = [&](bool rinse) {
+            if (part.empty() || !why.empty()) return;
+            auto stage = std::make_unique<Stage>();
+            stage->make(part, why);
+            part.clear();
+            if (!why.empty()) return;
+            if (rinse) {
+                std::array<float, static_cast<size_t>(BLOCK) * 2> quiet{};
+                stage->run(quiet.data());
+            }
+            stages.push_back(std::move(stage));
+        };
+        size_t at = 0;
+        while (at < spec.size()) {
+            size_t end = spec.find('\n', at);
+            if (end == std::string::npos) end = spec.size();
+            const std::string line = spec.substr(at, end - at);
+            at = end + 1;
+            if (line.empty()) continue;
+            const bool alone = line.substr(0, line.find('\t')) == "vibrato";
+            if (alone) close(false);
+            part += line + "\n";
+            if (alone) close(true);
+        }
+        close(false);
+        if (stages.empty() && why.empty()) {  // (nothing in it: FFmpeg's own copy, as before)
+            auto stage = std::make_unique<Stage>();
+            stage->make(spec, why);
+            if (why.empty()) stages.push_back(std::move(stage));
+        }
+        if (!why.empty()) stages.clear();
+        late();
+    }
+
+    // One block through the chain, in place. False if FFmpeg failed (the block is left as it came).
+    bool process(float *b) {
+        constexpr std::ptrdiff_t N = static_cast<std::ptrdiff_t>(BLOCK) * 2;
+        if (stages.empty()) return false;
+        for (std::ptrdiff_t i = 0; i < N; ++i)
+            if (!std::isfinite(b[i])) b[i] = 0.0f;  // (a filter's memory would keep it)
+        for (auto &stage : stages)
+            if (!stage->run(b)) return false;
+        late();
+        if (std::all_of(b, b + N, [](float v) { return std::isfinite(v); })) return true;
+        // A sample that isn't a number stays in a filter's memory: silence for this block and the chain made again.
+        std::fill(b, b + N, 0.0f);
+        if (restarts++ == 0)
+            sc::log_line(SC_LOG_WARNING, "sound filter: a chain gave a sample that isn't a number; it starts again (" +
+                                             made_from.substr(0, made_from.find('\t')) + "...)");
+        const size_t was = held;
+        std::string why;
+        if (restarts <= 8) build(std::string(made_from), why);  // (not for ever: a chain that can't help it rests)
+        else stages.clear();
+        held = was;
+        return true;
+    }
+
+private:
+    std::vector<std::unique_ptr<Stage>> stages;
+    std::string made_from;  // its spec, to make it again
+    int restarts = 0;
+
+    void late() {
+        size_t sum = 0;
+        for (const auto &stage : stages) sum += stage->held;
+        held = std::max(held, sum);
     }
 };
 
@@ -310,6 +394,7 @@ struct Voice {
             if (next.chain) next.chain->process(made.data());
             mix(next, made);
         }
+        if (now.shifts() || now.chain || changed) ceiling(made);
         std::copy(made.begin(), made.end(), b);
     }
 
@@ -330,6 +415,17 @@ private:
         for (int i = 0; i < BLOCK; ++i) {
             const float g = static_cast<float>(i) / static_cast<float>(BLOCK - 1);
             for (int c = 0; c < 2; ++c) to[2 * i + c] = from[2 * i + c] * (1.0f - g) + to[2 * i + c] * g;
+        }
+    }
+
+    // A voice's loudest moments rounded off under full scale. A recipe can come out louder than the voice went in (a
+    // tone turned up, echoes on top of each other), after the mic's own limiter: the mix then cut the tops flat,
+    // which crackles (PC 2026-12-27: +4 dB after a limiter at -3 dB). Below KNEE nothing changes.
+    static void ceiling(std::vector<float> &out) {
+        constexpr float KNEE = 0.6f, TOP = 0.95f;
+        for (float &v : out) {
+            const float size = std::fabs(v);
+            if (size > KNEE) v = std::copysign(KNEE + (TOP - KNEE) * std::tanh((size - KNEE) / (TOP - KNEE)), v);
         }
     }
 

@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 58  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 59  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -1850,7 +1850,7 @@ class LinkConfig(ctypes.Structure):
     _fields_ = [("url", ctypes.c_char_p), ("format", ctypes.c_char_p), ("kbps", ctypes.c_int),
                 ("delay_s", ctypes.c_double), ("max_backlog_s", ctypes.c_double),
                 ("resume_backlog_s", ctypes.c_double), ("connect_timeout_ms", ctypes.c_int),
-                ("send_timeout_ms", ctypes.c_int), ("behind_s", ctypes.c_double)]
+                ("send_timeout_ms", ctypes.c_int), ("behind_s", ctypes.c_double), ("place", ctypes.c_char_p)]
 
 
 class LinkStats(ctypes.Structure):
@@ -2590,11 +2590,13 @@ class Writer:
 
     def link(self, url: str, kbps: int, delay_s: float = 0.0, container: str | None = None,
              max_backlog_s: float = 0.0, resume_backlog_s: float = 0.0, connect_timeout_s: float = 0.0,
-             send_timeout_s: float = 0.0, behind_s: float = 0.0) -> "StreamLinkSender":
-        """A connection the engine sends this writer's packets to itself (packets mode; sc_link_open)."""
+             send_timeout_s: float = 0.0, behind_s: float = 0.0, place: str = "") -> "StreamLinkSender":
+        """A connection the engine sends this writer's packets to itself (packets mode; sc_link_open). ``place``: the
+        place's own address when ``url`` is a bridge on this computer, so the log can name it."""
         config = LinkConfig(str(url).encode("utf-8"), container.encode() if container else None, int(kbps),
                             float(delay_s), float(max_backlog_s), float(resume_backlog_s),
-                            int(connect_timeout_s * 1000), int(send_timeout_s * 1000), float(behind_s))
+                            int(connect_timeout_s * 1000), int(send_timeout_s * 1000), float(behind_s),
+                            str(place).encode("utf-8") if place else None)
         handle = ctypes.c_void_p()
         _check(self._call(self._lib.sc_link_open, ctypes.byref(config), ctypes.byref(handle)))
         return StreamLinkSender(self._lib, handle)

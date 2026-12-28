@@ -74,7 +74,7 @@ def _picture(p, picture, rect, look: style.Style, ring: str, ring_w: float, name
     p.setPen(Qt.PenStyle.NoPen)
     back = style.qcolor(look.card)
     back = QColor(back).darker(140)
-    back.setAlpha(230)
+    back.setAlpha(255)  # (user 12-27) solid inside the ring: the card never shows through, the picture or critter on it
     p.setBrush(back)
     p.drawPath(path)
     image = None

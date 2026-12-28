@@ -121,7 +121,8 @@ def encoder_chip(codec: str) -> str:
     """Where the encoder runs, in a few words, for the chip beside it."""
     from sprigcast.output.recorder import on_cpu
 
-    return tr("CPU · uses your processor") if on_cpu(codec) else tr("GPU · light on your game")
+    # (Petal 12-27, Soft Panels) a sentence: it reads as the Video Encoder row's hint under its name
+    return tr("CPU, uses your processor.") if on_cpu(codec) else tr("GPU, light on your game.")
 
 
 def quality_of(enc: EncoderSettings, codec: str = "") -> str:

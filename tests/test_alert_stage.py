@@ -262,12 +262,9 @@ def test_a_picked_picture_shows_its_layout_at_once(al):
     d = SettingsDialog("Alerts", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     try:
         d.show()
-        d._build_card_of("sub_media")
-        for _ in range(300):  # every page made (each one made shows its rows again): only the box is left to do it
-            QApplication.processEvents()
-            if not getattr(d, "_steady_queue", None) and not getattr(d, "_waiting_pages", None):
-                break
-            time.sleep(0.01)
+        twitch = d.step_cards["Twitch"].event_list
+        twitch.open(next(i for i, e in enumerate(twitch.events) if e["on"] == "sub_on"))  # its page is made now
+        QApplication.processEvents()
         d._follow()
         layout = d.rows.get("sub_layout")
         assert layout is not None and layout.isHidden()

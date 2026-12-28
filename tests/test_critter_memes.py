@@ -410,23 +410,31 @@ def test_a_template_can_have_a_moving_picture_of_its_own(memes, tmp_path, monkey
     assert len(arts) == 12 and abs(held * len(arts) - 2.4) < 0.01
 
 
-def test_open_makes_your_own_folder_and_says_what_is_in_it(memes, tmp_path, monkeypatch):
+def test_your_own_folder_says_what_is_in_it(memes, tmp_path):
     """(user 2026-12-23 "the folder option for streamers who want to add there own")"""
     from PIL import Image
-    from PySide6.QtGui import QDesktopServices
-    from PySide6.QtWidgets import QLineEdit
 
     m, _vr, _wallet, _said = memes
-    opened = []
-    monkeypatch.setattr(m, "_pictures_dir", lambda: tmp_path)
-    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
-    dialog = SimpleNamespace(fields={"folder": QLineEdit()}, _show_rows=lambda: None)
-    assert "Open Makes One" in m._folder_words({"folder": ""})
-    m._open_folder(dialog)
-    folder = dialog.fields["folder"].text()
-    assert Path(folder).is_dir() and Path(opened[0]) == Path(folder)
-    assert "Drop Pictures" in m._folder_words({"folder": folder})
-    Image.new("RGB", (40, 40)).save(Path(folder) / "My Cat.png")
+    folder = str(tmp_path)
+    assert m._folder_words({"folder": ""}) == ""
+    assert m._folder_words({"folder": folder}) == "No Pictures Yet"
+    Image.new("RGB", (40, 40)).save(tmp_path / "My Cat.png")
     assert m._folder_words({"folder": folder}).startswith("1 Picture Ready")
     assert ["my:My Cat", "My Cat"] in m.pictures({**m._SETTINGS, "folder": folder})
     assert "Isn't There" in m._folder_words({"folder": folder + "x"})
+
+
+def test_its_settings_follow_the_shared_pop_up():
+    """User 2026-12-27 ("looks better", Petal's card drawing): three short steps, Quick Start first; what viewers
+    caption is a row of switch cards; every setting keeps exactly one place and no label carries a hint in brackets."""
+    from sprigcast.app import plugin_steps
+
+    cls = _plugin("critter_memes").CritterMemesSource
+    plan = plugin_steps.plan(cls, list(cls.defaults))
+    assert [title for title, _keys in plan] == ["Quick Start", "Pictures", "On Screen"]
+    assert plan[0][1] == ["chat", "ask_first", "cost", "wait_s", "blocked"]
+    assert plan[1][1][:4] == list(cls.switch_cards) and all(cls.defaults[k] is True for k in cls.switch_cards)
+    placed = [k for _title, keys in plan for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
+    assert not any("(" in label for label in cls.labels.values()) and not getattr(cls, "hints", None)
+    assert set(cls.step_bars) <= set(placed) and set(cls.step_tabs) == {title for title, _keys in plan}

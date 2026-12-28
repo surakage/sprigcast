@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 72, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Quick Start: pick how many places and their rewards. The rest has its own steps."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -313,18 +313,22 @@ class FirstFiveSource(Source):
               "chat_points": (0, 100_000, 10, "")}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made:
+    # Tools > Rewards. The old setting stays saved, unused
+    form_hides = ("cost",)
     cards = (
-        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points", "monthly_reset")),
+        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
-    # (user 2026-12-22, Petal's step pages) numbered steps; the queue waits under More
-    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points",
-                             "monthly_reset")),
-             ("The Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
-             ("What Chat Says", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")))
-    step_platforms = {"The Places": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
+    # (Petal's plugins12, user "Looks good" 2026-12-27) as many reward picks as Places; what else chat says and the
+    # queue are under More
+    steps = (("Quick Start", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)))),
+             ("The Card", ("claim_title", "claimed_title", "claimed_words", "on_screen", "card_seconds")),
+             ("Leaderboard", ("monthly_reset",)))  # (user 2026-12-27) its table, Reset, Past Winners
+    step_bars = {"reward_id_1": "Rewards"}  # as many picks as Places
+    step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
     long_text = ("claimed_words", "refund_words", "winner_words")
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
     reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
@@ -373,7 +377,7 @@ class FirstFiveSource(Source):
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
         s = {**self.defaults, **settings}
-        self._show = showing.Showing(placed_for=number(s, "card_seconds", 15, 0, 300))
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 15, 0, 300), owner=self.id)
         self._w = W
         self.status = "waiting for claims"
 
@@ -476,3 +480,20 @@ register_action("firstfive.get", "This stream's First Five places, the month's l
 register_action("firstfive.resetMonth", "Start this month's First Five scores again (no winner is said).", {},
                 _reset_month)
 register_action("firstfive.reset", "Clear this stream's First Five places (1st opens again while live).", {}, _reset)
+
+
+def board_rows() -> list[tuple]:
+    """(user 2026-12-27) First Five's leaderboard: points (5 for 1st ... 1 for 5th), how often 1st, all claims."""
+    return [(r["name"], f"{int(r['points']):,}", str(r["firsts"]), str(r["claims"])) for r in BOARD.leaders()]
+
+
+def past_winners() -> list[tuple]:
+    from sprigcast.core.lang import tt
+
+    return [(community.month_name(w.get("month", "")), w.get("name", ""),
+             tt("{points} points", points=f"{int(w.get('points', 0)):,}")) for w in reversed(BOARD.winners)]
+
+
+FirstFiveSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Firsts", "Claims"), board_rows,
+                                                    past_winners, lambda: BOARD.reset_month(time.time()),
+                                                    files=("first_five.json",))

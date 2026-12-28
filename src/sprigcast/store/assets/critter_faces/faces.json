@@ -23,7 +23,13 @@
   "groomed": "paint-groomed.webp",
   "groomed@deep": "paint-groomed@deep.webp",
   "stubble": "paint-stubble.webp",
-  "stubble@deep": "paint-stubble@deep.webp"
+  "stubble@deep": "paint-stubble@deep.webp",
+  "beard": "paint-beard.webp",
+  "stache": "paint-stache.webp",
+  "shades": "paint-shades.webp",
+  "glasses": "paint-glasses.webp",
+  "hearts": "paint-hearts.webp",
+  "mask": "paint-mask.webp"
  },
  "ears": {
   "bunny": [
@@ -436,6 +442,35 @@
    ],
    "wide": 248.9
   },
+  "lion": {
+   "file": "prop-lion.webp",
+   "box": [
+    133,
+    56,
+    511,
+    674
+   ],
+   "eyes": [
+    247.2,
+    277.3
+   ],
+   "gap": 119.2
+  },
+  "beard": {
+   "file": "prop-beard.webp",
+   "box": [
+    186,
+    499,
+    406,
+    269
+   ],
+   "chin": [
+    199.7,
+    152.7
+   ],
+   "jaw": 329.8,
+   "wide": 427.5
+  },
   "shades": {
    "file": "prop-shades.webp",
    "box": [
@@ -478,20 +513,6 @@
    ],
    "gap": 151.0
   },
-  "stache": {
-   "file": "prop-stache.webp",
-   "box": [
-    272,
-    375,
-    223,
-    76
-   ],
-   "eyes": [
-    110.9,
-    -102.9
-   ],
-   "gap": 142.9
-  },
   "mask": {
    "file": "prop-mask.webp",
    "box": [
@@ -505,39 +526,6 @@
     101.1
    ],
    "gap": 167.9
-  },
-  "lion": {
-   "file": "prop-lion.webp",
-   "box": [
-    133,
-    56,
-    511,
-    674
-   ],
-   "eyes": [
-    247.2,
-    277.3
-   ],
-   "gap": 119.2
-  },
-  "beard": {
-   "file": "prop-beard.webp",
-   "box": [
-    239,
-    322,
-    295,
-    316
-   ],
-   "eyes": [
-    146.0,
-    -56.0
-   ],
-   "gap": 134.0,
-   "mouth": [
-    147,
-    106
-   ],
-   "wide": 288.0
   }
  },
  "fruit": {
@@ -580,7 +568,85 @@
     181
    ],
    "body": 95.0,
-   "skin": "#e8c431"
+   "skin": "#e8c431",
+   "rows": {
+    "fruit-banana+00+00.webp": [
+     6.0,
+     102.0
+    ],
+    "fruit-banana+00+25.webp": [
+     7.0,
+     103.0
+    ],
+    "fruit-banana+00-25.webp": [
+     7.0,
+     103.0
+    ],
+    "fruit-banana+15+00.webp": [
+     10.0,
+     108.0
+    ],
+    "fruit-banana+30+00.webp": [
+     19.0,
+     115.0
+    ],
+    "fruit-banana+30+25.webp": [
+     23.0,
+     124.0
+    ],
+    "fruit-banana+30-25.webp": [
+     14.0,
+     110.0
+    ],
+    "fruit-banana+45+00.webp": [
+     28.0,
+     125.0
+    ],
+    "fruit-banana+60+00.webp": [
+     39.0,
+     135.0
+    ],
+    "fruit-banana+60+25.webp": [
+     43.0,
+     148.0
+    ],
+    "fruit-banana+60-25.webp": [
+     29.0,
+     128.0
+    ],
+    "fruit-banana-15+00.webp": [
+     10.0,
+     108.0
+    ],
+    "fruit-banana-30+00.webp": [
+     19.0,
+     115.0
+    ],
+    "fruit-banana-30+25.webp": [
+     14.0,
+     110.0
+    ],
+    "fruit-banana-30-25.webp": [
+     23.0,
+     124.0
+    ],
+    "fruit-banana-45+00.webp": [
+     28.0,
+     125.0
+    ],
+    "fruit-banana-60+00.webp": [
+     39.0,
+     135.0
+    ],
+    "fruit-banana-60+25.webp": [
+     29.0,
+     128.0
+    ],
+    "fruit-banana-60-25.webp": [
+     43.0,
+     148.0
+    ]
+   }
   },
   "apple": {
    "turns": {
@@ -621,7 +687,85 @@
     169
    ],
    "body": 309.0,
-   "skin": "#aca241"
+   "skin": "#aca241",
+   "rows": {
+    "fruit-apple+00+00.webp": [
+     6.0,
+     316.0
+    ],
+    "fruit-apple+00+25.webp": [
+     6.0,
+     316.0
+    ],
+    "fruit-apple+00-25.webp": [
+     6.0,
+     316.0
+    ],
+    "fruit-apple+15+00.webp": [
+     8.0,
+     314.0
+    ],
+    "fruit-apple+30+00.webp": [
+     10.0,
+     312.0
+    ],
+    "fruit-apple+30+25.webp": [
+     12.0,
+     314.0
+    ],
+    "fruit-apple+30-25.webp": [
+     8.0,
+     309.0
+    ],
+    "fruit-apple+45+00.webp": [
+     12.0,
+     310.0
+    ],
+    "fruit-apple+60+00.webp": [
+     12.0,
+     310.0
+    ],
+    "fruit-apple+60+25.webp": [
+     17.0,
+     311.0
+    ],
+    "fruit-apple+60-25.webp": [
+     11.0,
+     305.0
+    ],
+    "fruit-apple-15+00.webp": [
+     5.0,
+     317.0
+    ],
+    "fruit-apple-30+00.webp": [
+     5.0,
+     317.0
+    ],
+    "fruit-apple-30+25.webp": [
+     4.0,
+     314.0
+    ],
+    "fruit-apple-30-25.webp": [
+     7.0,
+     318.0
+    ],
+    "fruit-apple-45+00.webp": [
+     5.0,
+     317.0
+    ],
+    "fruit-apple-60+00.webp": [
+     7.0,
+     315.0
+    ],
+    "fruit-apple-60+25.webp": [
+     6.0,
+     310.0
+    ],
+    "fruit-apple-60-25.webp": [
+     12.0,
+     316.0
+    ]
+   }
   },
   "lemon": {
    "turns": {
@@ -662,7 +806,85 @@
     172
    ],
    "body": 219.0,
-   "skin": "#d4b32f"
+   "skin": "#d4b32f",
+   "rows": {
+    "fruit-lemon+00+00.webp": [
+     9.0,
+     229.0
+    ],
+    "fruit-lemon+00+25.webp": [
+     9.0,
+     229.0
+    ],
+    "fruit-lemon+00-25.webp": [
+     9.0,
+     229.0
+    ],
+    "fruit-lemon+15+00.webp": [
+     9.0,
+     229.0
+    ],
+    "fruit-lemon+30+00.webp": [
+     10.0,
+     229.0
+    ],
+    "fruit-lemon+30+25.webp": [
+     8.0,
+     230.0
+    ],
+    "fruit-lemon+30-25.webp": [
+     9.0,
+     232.0
+    ],
+    "fruit-lemon+45+00.webp": [
+     10.0,
+     230.0
+    ],
+    "fruit-lemon+60+00.webp": [
+     10.0,
+     231.0
+    ],
+    "fruit-lemon+60+25.webp": [
+     6.0,
+     233.0
+    ],
+    "fruit-lemon+60-25.webp": [
+     6.0,
+     235.0
+    ],
+    "fruit-lemon-15+00.webp": [
+     10.0,
+     229.0
+    ],
+    "fruit-lemon-30+00.webp": [
+     10.0,
+     229.0
+    ],
+    "fruit-lemon-30+25.webp": [
+     8.0,
+     231.0
+    ],
+    "fruit-lemon-30-25.webp": [
+     8.0,
+     230.0
+    ],
+    "fruit-lemon-45+00.webp": [
+     10.0,
+     230.0
+    ],
+    "fruit-lemon-60+00.webp": [
+     9.0,
+     231.0
+    ],
+    "fruit-lemon-60+25.webp": [
+     6.0,
+     235.0
+    ],
+    "fruit-lemon-60-25.webp": [
+     6.0,
+     234.0
+    ]
+   }
   },
   "lime": {
    "turns": {
@@ -703,7 +925,85 @@
     150
    ],
    "body": 255.0,
-   "skin": "#548031"
+   "skin": "#548031",
+   "rows": {
+    "fruit-lime+00+00.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime+00+25.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime+00-25.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime+15+00.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime+30+00.webp": [
+     6.0,
+     261.0
+    ],
+    "fruit-lime+30+25.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime+30-25.webp": [
+     5.0,
+     262.0
+    ],
+    "fruit-lime+45+00.webp": [
+     6.0,
+     262.0
+    ],
+    "fruit-lime+60+00.webp": [
+     6.0,
+     263.0
+    ],
+    "fruit-lime+60+25.webp": [
+     6.0,
+     263.0
+    ],
+    "fruit-lime+60-25.webp": [
+     4.0,
+     264.0
+    ],
+    "fruit-lime-15+00.webp": [
+     6.0,
+     261.0
+    ],
+    "fruit-lime-30+00.webp": [
+     6.0,
+     261.0
+    ],
+    "fruit-lime-30+25.webp": [
+     5.0,
+     261.0
+    ],
+    "fruit-lime-30-25.webp": [
+     6.0,
+     262.0
+    ],
+    "fruit-lime-45+00.webp": [
+     6.0,
+     262.0
+    ],
+    "fruit-lime-60+00.webp": [
+     5.0,
+     263.0
+    ],
+    "fruit-lime-60+25.webp": [
+     4.0,
+     264.0
+    ],
+    "fruit-lime-60-25.webp": [
+     6.0,
+     264.0
+    ]
+   }
   },
   "pear": {
    "turns": {
@@ -744,7 +1044,85 @@
     266
    ],
    "body": 269.0,
-   "skin": "#b3a442"
+   "skin": "#b3a442",
+   "rows": {
+    "fruit-pear+00+00.webp": [
+     16.0,
+     284.0
+    ],
+    "fruit-pear+00+25.webp": [
+     16.0,
+     284.0
+    ],
+    "fruit-pear+00-25.webp": [
+     16.0,
+     284.0
+    ],
+    "fruit-pear+15+00.webp": [
+     17.0,
+     283.0
+    ],
+    "fruit-pear+30+00.webp": [
+     18.0,
+     282.0
+    ],
+    "fruit-pear+30+25.webp": [
+     11.0,
+     274.0
+    ],
+    "fruit-pear+30-25.webp": [
+     27.0,
+     289.0
+    ],
+    "fruit-pear+45+00.webp": [
+     19.0,
+     281.0
+    ],
+    "fruit-pear+60+00.webp": [
+     20.0,
+     280.0
+    ],
+    "fruit-pear+60+25.webp": [
+     6.0,
+     266.0
+    ],
+    "fruit-pear+60-25.webp": [
+     35.0,
+     294.0
+    ],
+    "fruit-pear-15+00.webp": [
+     16.0,
+     284.0
+    ],
+    "fruit-pear-30+00.webp": [
+     16.0,
+     284.0
+    ],
+    "fruit-pear-30+25.webp": [
+     25.0,
+     291.0
+    ],
+    "fruit-pear-30-25.webp": [
+     9.0,
+     276.0
+    ],
+    "fruit-pear-45+00.webp": [
+     17.0,
+     283.0
+    ],
+    "fruit-pear-60+00.webp": [
+     18.0,
+     282.0
+    ],
+    "fruit-pear-60+25.webp": [
+     33.0,
+     296.0
+    ],
+    "fruit-pear-60-25.webp": [
+     4.0,
+     268.0
+    ]
+   }
   },
   "pomegranate": {
    "turns": {
@@ -785,7 +1163,85 @@
     185
    ],
    "body": 287.0,
-   "skin": "#ac3434"
+   "skin": "#ac3434",
+   "rows": {
+    "fruit-pomegranate+00+00.webp": [
+     8.0,
+     294.0
+    ],
+    "fruit-pomegranate+00+25.webp": [
+     8.0,
+     294.0
+    ],
+    "fruit-pomegranate+00-25.webp": [
+     8.0,
+     294.0
+    ],
+    "fruit-pomegranate+15+00.webp": [
+     6.0,
+     296.0
+    ],
+    "fruit-pomegranate+30+00.webp": [
+     10.0,
+     292.0
+    ],
+    "fruit-pomegranate+30+25.webp": [
+     8.0,
+     290.0
+    ],
+    "fruit-pomegranate+30-25.webp": [
+     12.0,
+     294.0
+    ],
+    "fruit-pomegranate+45+00.webp": [
+     10.0,
+     292.0
+    ],
+    "fruit-pomegranate+60+00.webp": [
+     8.0,
+     294.0
+    ],
+    "fruit-pomegranate+60+25.webp": [
+     6.0,
+     290.0
+    ],
+    "fruit-pomegranate+60-25.webp": [
+     12.0,
+     296.0
+    ],
+    "fruit-pomegranate-15+00.webp": [
+     10.0,
+     292.0
+    ],
+    "fruit-pomegranate-30+00.webp": [
+     10.0,
+     292.0
+    ],
+    "fruit-pomegranate-30+25.webp": [
+     12.0,
+     294.0
+    ],
+    "fruit-pomegranate-30-25.webp": [
+     8.0,
+     290.0
+    ],
+    "fruit-pomegranate-45+00.webp": [
+     6.0,
+     296.0
+    ],
+    "fruit-pomegranate-60+00.webp": [
+     8.0,
+     294.0
+    ],
+    "fruit-pomegranate-60+25.webp": [
+     11.0,
+     298.0
+    ],
+    "fruit-pomegranate-60-25.webp": [
+     4.0,
+     291.0
+    ]
+   }
   },
   "kiwi": {
    "turns": {
@@ -826,7 +1282,85 @@
     157
    ],
    "body": 246.0,
-   "skin": "#65512a"
+   "skin": "#65512a",
+   "rows": {
+    "fruit-kiwi+00+00.webp": [
+     7.0,
+     253.0
+    ],
+    "fruit-kiwi+00+25.webp": [
+     7.0,
+     253.0
+    ],
+    "fruit-kiwi+00-25.webp": [
+     7.0,
+     254.0
+    ],
+    "fruit-kiwi+15+00.webp": [
+     7.0,
+     253.0
+    ],
+    "fruit-kiwi+30+00.webp": [
+     8.0,
+     252.0
+    ],
+    "fruit-kiwi+30+25.webp": [
+     7.0,
+     253.0
+    ],
+    "fruit-kiwi+30-25.webp": [
+     7.0,
+     254.0
+    ],
+    "fruit-kiwi+45+00.webp": [
+     11.0,
+     251.0
+    ],
+    "fruit-kiwi+60+00.webp": [
+     12.0,
+     250.0
+    ],
+    "fruit-kiwi+60+25.webp": [
+     8.0,
+     252.0
+    ],
+    "fruit-kiwi+60-25.webp": [
+     7.0,
+     255.0
+    ],
+    "fruit-kiwi-15+00.webp": [
+     8.0,
+     252.0
+    ],
+    "fruit-kiwi-30+00.webp": [
+     9.0,
+     252.0
+    ],
+    "fruit-kiwi-30+25.webp": [
+     7.0,
+     253.0
+    ],
+    "fruit-kiwi-30-25.webp": [
+     8.0,
+     254.0
+    ],
+    "fruit-kiwi-45+00.webp": [
+     11.0,
+     251.0
+    ],
+    "fruit-kiwi-60+00.webp": [
+     12.0,
+     251.0
+    ],
+    "fruit-kiwi-60+25.webp": [
+     8.0,
+     255.0
+    ],
+    "fruit-kiwi-60-25.webp": [
+     8.0,
+     255.0
+    ]
+   }
   },
   "onion": {
    "turns": {
@@ -867,7 +1401,85 @@
     214
    ],
    "body": 303.0,
-   "skin": "#b88647"
+   "skin": "#b88647",
+   "rows": {
+    "fruit-onion+00+00.webp": [
+     7.0,
+     309.0
+    ],
+    "fruit-onion+00+25.webp": [
+     7.0,
+     309.0
+    ],
+    "fruit-onion+00-25.webp": [
+     7.0,
+     309.0
+    ],
+    "fruit-onion+15+00.webp": [
+     7.0,
+     309.0
+    ],
+    "fruit-onion+30+00.webp": [
+     7.0,
+     309.0
+    ],
+    "fruit-onion+30+25.webp": [
+     4.0,
+     304.0
+    ],
+    "fruit-onion+30-25.webp": [
+     12.0,
+     312.0
+    ],
+    "fruit-onion+45+00.webp": [
+     8.0,
+     308.0
+    ],
+    "fruit-onion+60+00.webp": [
+     10.0,
+     306.0
+    ],
+    "fruit-onion+60+25.webp": [
+     7.0,
+     297.0
+    ],
+    "fruit-onion+60-25.webp": [
+     19.0,
+     309.0
+    ],
+    "fruit-onion-15+00.webp": [
+     8.0,
+     308.0
+    ],
+    "fruit-onion-30+00.webp": [
+     9.0,
+     307.0
+    ],
+    "fruit-onion-30+25.webp": [
+     14.0,
+     310.0
+    ],
+    "fruit-onion-30-25.webp": [
+     6.0,
+     302.0
+    ],
+    "fruit-onion-45+00.webp": [
+     11.0,
+     305.0
+    ],
+    "fruit-onion-60+00.webp": [
+     12.0,
+     304.0
+    ],
+    "fruit-onion-60+25.webp": [
+     21.0,
+     308.0
+    ],
+    "fruit-onion-60-25.webp": [
+     8.0,
+     295.0
+    ]
+   }
   },
   "tomato": {
    "turns": {
@@ -908,7 +1520,85 @@
     158
    ],
    "body": 304.0,
-   "skin": "#a62925"
+   "skin": "#a62925",
+   "rows": {
+    "fruit-tomato+00+00.webp": [
+     8.0,
+     311.0
+    ],
+    "fruit-tomato+00+25.webp": [
+     7.0,
+     311.0
+    ],
+    "fruit-tomato+00-25.webp": [
+     7.0,
+     311.0
+    ],
+    "fruit-tomato+15+00.webp": [
+     6.0,
+     309.0
+    ],
+    "fruit-tomato+30+00.webp": [
+     4.0,
+     304.0
+    ],
+    "fruit-tomato+30+25.webp": [
+     5.0,
+     304.0
+    ],
+    "fruit-tomato+30-25.webp": [
+     5.0,
+     304.0
+    ],
+    "fruit-tomato+45+00.webp": [
+     5.0,
+     302.0
+    ],
+    "fruit-tomato+60+00.webp": [
+     9.0,
+     306.0
+    ],
+    "fruit-tomato+60+25.webp": [
+     12.0,
+     302.0
+    ],
+    "fruit-tomato+60-25.webp": [
+     11.0,
+     302.0
+    ],
+    "fruit-tomato-15+00.webp": [
+     5.0,
+     309.0
+    ],
+    "fruit-tomato-30+00.webp": [
+     4.0,
+     306.0
+    ],
+    "fruit-tomato-30+25.webp": [
+     5.0,
+     306.0
+    ],
+    "fruit-tomato-30-25.webp": [
+     6.0,
+     305.0
+    ],
+    "fruit-tomato-45+00.webp": [
+     7.0,
+     307.0
+    ],
+    "fruit-tomato-60+00.webp": [
+     12.0,
+     309.0
+    ],
+    "fruit-tomato-60+25.webp": [
+     13.0,
+     305.0
+    ],
+    "fruit-tomato-60-25.webp": [
+     13.0,
+     305.0
+    ]
+   }
   },
   "strawberry": {
    "turns": {
@@ -949,7 +1639,85 @@
     169
    ],
    "body": 291.0,
-   "skin": "#b32e2f"
+   "skin": "#b32e2f",
+   "rows": {
+    "fruit-strawberry+00+00.webp": [
+     6.0,
+     298.0
+    ],
+    "fruit-strawberry+00+25.webp": [
+     6.0,
+     298.0
+    ],
+    "fruit-strawberry+00-25.webp": [
+     6.0,
+     298.0
+    ],
+    "fruit-strawberry+15+00.webp": [
+     9.0,
+     295.0
+    ],
+    "fruit-strawberry+30+00.webp": [
+     13.0,
+     291.0
+    ],
+    "fruit-strawberry+30+25.webp": [
+     18.0,
+     295.0
+    ],
+    "fruit-strawberry+30-25.webp": [
+     9.0,
+     286.0
+    ],
+    "fruit-strawberry+45+00.webp": [
+     17.0,
+     287.0
+    ],
+    "fruit-strawberry+60+00.webp": [
+     20.0,
+     284.0
+    ],
+    "fruit-strawberry+60+25.webp": [
+     32.0,
+     288.0
+    ],
+    "fruit-strawberry+60-25.webp": [
+     16.0,
+     272.0
+    ],
+    "fruit-strawberry-15+00.webp": [
+     6.0,
+     298.0
+    ],
+    "fruit-strawberry-30+00.webp": [
+     8.0,
+     296.0
+    ],
+    "fruit-strawberry-30+25.webp": [
+     4.0,
+     290.0
+    ],
+    "fruit-strawberry-30-25.webp": [
+     14.0,
+     300.0
+    ],
+    "fruit-strawberry-45+00.webp": [
+     10.0,
+     294.0
+    ],
+    "fruit-strawberry-60+00.webp": [
+     14.0,
+     290.0
+    ],
+    "fruit-strawberry-60+25.webp": [
+     11.0,
+     277.0
+    ],
+    "fruit-strawberry-60-25.webp": [
+     27.0,
+     293.0
+    ]
+   }
   },
   "carrot": {
    "turns": {
@@ -990,7 +1758,85 @@
     187
    ],
    "body": 107.0,
-   "skin": "#d16726"
+   "skin": "#d16726",
+   "rows": {
+    "fruit-carrot+00+00.webp": [
+     70.0,
+     178.0
+    ],
+    "fruit-carrot+00+25.webp": [
+     69.0,
+     179.0
+    ],
+    "fruit-carrot+00-25.webp": [
+     69.0,
+     178.0
+    ],
+    "fruit-carrot+15+00.webp": [
+     69.0,
+     178.0
+    ],
+    "fruit-carrot+30+00.webp": [
+     69.0,
+     178.0
+    ],
+    "fruit-carrot+30+25.webp": [
+     74.0,
+     187.0
+    ],
+    "fruit-carrot+30-25.webp": [
+     60.0,
+     173.0
+    ],
+    "fruit-carrot+45+00.webp": [
+     69.0,
+     178.0
+    ],
+    "fruit-carrot+60+00.webp": [
+     69.0,
+     177.0
+    ],
+    "fruit-carrot+60+25.webp": [
+     77.0,
+     194.0
+    ],
+    "fruit-carrot+60-25.webp": [
+     53.0,
+     171.0
+    ],
+    "fruit-carrot-15+00.webp": [
+     70.0,
+     178.0
+    ],
+    "fruit-carrot-30+00.webp": [
+     70.0,
+     178.0
+    ],
+    "fruit-carrot-30+25.webp": [
+     60.0,
+     173.0
+    ],
+    "fruit-carrot-30-25.webp": [
+     75.0,
+     187.0
+    ],
+    "fruit-carrot-45+00.webp": [
+     70.0,
+     179.0
+    ],
+    "fruit-carrot-60+00.webp": [
+     71.0,
+     179.0
+    ],
+    "fruit-carrot-60+25.webp": [
+     53.0,
+     172.0
+    ],
+    "fruit-carrot-60-25.webp": [
+     76.0,
+     195.0
+    ]
+   }
   },
   "broccoli": {
    "turns": {
@@ -1031,7 +1877,85 @@
     136
    ],
    "body": 329.0,
-   "skin": "#2b5125"
+   "skin": "#2b5125",
+   "rows": {
+    "fruit-broccoli+00+00.webp": [
+     25.0,
+     355.0
+    ],
+    "fruit-broccoli+00+25.webp": [
+     25.0,
+     352.0
+    ],
+    "fruit-broccoli+00-25.webp": [
+     15.0,
+     359.0
+    ],
+    "fruit-broccoli+15+00.webp": [
+     27.0,
+     362.0
+    ],
+    "fruit-broccoli+30+00.webp": [
+     30.0,
+     358.0
+    ],
+    "fruit-broccoli+30+25.webp": [
+     23.0,
+     340.0
+    ],
+    "fruit-broccoli+30-25.webp": [
+     37.0,
+     360.0
+    ],
+    "fruit-broccoli+45+00.webp": [
+     31.0,
+     365.0
+    ],
+    "fruit-broccoli+60+00.webp": [
+     36.0,
+     366.0
+    ],
+    "fruit-broccoli+60+25.webp": [
+     32.0,
+     352.0
+    ],
+    "fruit-broccoli+60-25.webp": [
+     33.0,
+     350.0
+    ],
+    "fruit-broccoli-15+00.webp": [
+     26.0,
+     351.0
+    ],
+    "fruit-broccoli-30+00.webp": [
+     26.0,
+     357.0
+    ],
+    "fruit-broccoli-30+25.webp": [
+     44.0,
+     366.0
+    ],
+    "fruit-broccoli-30-25.webp": [
+     24.0,
+     332.0
+    ],
+    "fruit-broccoli-45+00.webp": [
+     25.0,
+     358.0
+    ],
+    "fruit-broccoli-60+00.webp": [
+     28.0,
+     364.0
+    ],
+    "fruit-broccoli-60+25.webp": [
+     54.0,
+     345.0
+    ],
+    "fruit-broccoli-60-25.webp": [
+     33.0,
+     328.0
+    ]
+   }
   },
   "pineapple": {
    "turns": {
@@ -1072,7 +1996,85 @@
     259
    ],
    "body": 205.0,
-   "skin": "#7d5e24"
+   "skin": "#7d5e24",
+   "rows": {
+    "fruit-pineapple+00+00.webp": [
+     36.0,
+     235.0
+    ],
+    "fruit-pineapple+00+25.webp": [
+     34.0,
+     235.0
+    ],
+    "fruit-pineapple+00-25.webp": [
+     36.0,
+     235.0
+    ],
+    "fruit-pineapple+15+00.webp": [
+     35.0,
+     234.0
+    ],
+    "fruit-pineapple+30+00.webp": [
+     36.0,
+     235.0
+    ],
+    "fruit-pineapple+30+25.webp": [
+     24.0,
+     228.0
+    ],
+    "fruit-pineapple+30-25.webp": [
+     41.0,
+     244.0
+    ],
+    "fruit-pineapple+45+00.webp": [
+     35.0,
+     234.0
+    ],
+    "fruit-pineapple+60+00.webp": [
+     36.0,
+     235.0
+    ],
+    "fruit-pineapple+60+25.webp": [
+     13.0,
+     226.0
+    ],
+    "fruit-pineapple+60-25.webp": [
+     44.0,
+     256.0
+    ],
+    "fruit-pineapple-15+00.webp": [
+     35.0,
+     234.0
+    ],
+    "fruit-pineapple-30+00.webp": [
+     36.0,
+     234.0
+    ],
+    "fruit-pineapple-30+25.webp": [
+     41.0,
+     245.0
+    ],
+    "fruit-pineapple-30-25.webp": [
+     25.0,
+     229.0
+    ],
+    "fruit-pineapple-45+00.webp": [
+     36.0,
+     234.0
+    ],
+    "fruit-pineapple-60+00.webp": [
+     36.0,
+     234.0
+    ],
+    "fruit-pineapple-60+25.webp": [
+     45.0,
+     256.0
+    ],
+    "fruit-pineapple-60-25.webp": [
+     14.0,
+     227.0
+    ]
+   }
   },
   "pumpkin": {
    "turns": {
@@ -1113,7 +2115,85 @@
     169
    ],
    "body": 325.0,
-   "skin": "#db772e"
+   "skin": "#db772e",
+   "rows": {
+    "fruit-pumpkin+00+00.webp": [
+     4.0,
+     330.0
+    ],
+    "fruit-pumpkin+00+25.webp": [
+     4.0,
+     330.0
+    ],
+    "fruit-pumpkin+00-25.webp": [
+     4.0,
+     330.0
+    ],
+    "fruit-pumpkin+15+00.webp": [
+     7.0,
+     330.0
+    ],
+    "fruit-pumpkin+30+00.webp": [
+     9.0,
+     327.0
+    ],
+    "fruit-pumpkin+30+25.webp": [
+     8.0,
+     323.0
+    ],
+    "fruit-pumpkin+30-25.webp": [
+     15.0,
+     329.0
+    ],
+    "fruit-pumpkin+45+00.webp": [
+     12.0,
+     326.0
+    ],
+    "fruit-pumpkin+60+00.webp": [
+     13.0,
+     324.0
+    ],
+    "fruit-pumpkin+60+25.webp": [
+     16.0,
+     311.0
+    ],
+    "fruit-pumpkin+60-25.webp": [
+     26.0,
+     325.0
+    ],
+    "fruit-pumpkin-15+00.webp": [
+     6.0,
+     333.0
+    ],
+    "fruit-pumpkin-30+00.webp": [
+     4.0,
+     332.0
+    ],
+    "fruit-pumpkin-30+25.webp": [
+     10.0,
+     333.0
+    ],
+    "fruit-pumpkin-30-25.webp": [
+     4.0,
+     326.0
+    ],
+    "fruit-pumpkin-45+00.webp": [
+     6.0,
+     333.0
+    ],
+    "fruit-pumpkin-60+00.webp": [
+     7.0,
+     332.0
+    ],
+    "fruit-pumpkin-60+25.webp": [
+     22.0,
+     330.0
+    ],
+    "fruit-pumpkin-60-25.webp": [
+     11.0,
+     317.0
+    ]
+   }
   },
   "snowman": {
    "turns": {
@@ -1154,7 +2234,85 @@
     218
    ],
    "body": 274.0,
-   "skin": "#cfd2d6"
+   "skin": "#cfd2d6",
+   "rows": {
+    "fruit-snowman+00+00.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman+00+25.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman+00-25.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman+15+00.webp": [
+     12.0,
+     287.0
+    ],
+    "fruit-snowman+30+00.webp": [
+     13.0,
+     286.0
+    ],
+    "fruit-snowman+30+25.webp": [
+     8.0,
+     282.0
+    ],
+    "fruit-snowman+30-25.webp": [
+     19.0,
+     291.0
+    ],
+    "fruit-snowman+45+00.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman+60+00.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman+60+25.webp": [
+     8.0,
+     281.0
+    ],
+    "fruit-snowman+60-25.webp": [
+     20.0,
+     292.0
+    ],
+    "fruit-snowman-15+00.webp": [
+     13.0,
+     288.0
+    ],
+    "fruit-snowman-30+00.webp": [
+     13.0,
+     287.0
+    ],
+    "fruit-snowman-30+25.webp": [
+     18.0,
+     289.0
+    ],
+    "fruit-snowman-30-25.webp": [
+     8.0,
+     284.0
+    ],
+    "fruit-snowman-45+00.webp": [
+     14.0,
+     286.0
+    ],
+    "fruit-snowman-60+00.webp": [
+     13.0,
+     286.0
+    ],
+    "fruit-snowman-60+25.webp": [
+     20.0,
+     293.0
+    ],
+    "fruit-snowman-60-25.webp": [
+     8.0,
+     280.0
+    ]
+   }
   },
   "potato": {
    "turns": {
@@ -1195,7 +2353,85 @@
     149
    ],
    "body": 246.0,
-   "skin": "#a78654"
+   "skin": "#a78654",
+   "rows": {
+    "fruit-potato+00+00.webp": [
+     4.0,
+     251.0
+    ],
+    "fruit-potato+00+25.webp": [
+     4.0,
+     251.0
+    ],
+    "fruit-potato+00-25.webp": [
+     4.0,
+     251.0
+    ],
+    "fruit-potato+15+00.webp": [
+     8.0,
+     245.0
+    ],
+    "fruit-potato+30+00.webp": [
+     13.0,
+     243.0
+    ],
+    "fruit-potato+30+25.webp": [
+     14.0,
+     245.0
+    ],
+    "fruit-potato+30-25.webp": [
+     10.0,
+     244.0
+    ],
+    "fruit-potato+45+00.webp": [
+     15.0,
+     240.0
+    ],
+    "fruit-potato+60+00.webp": [
+     18.0,
+     236.0
+    ],
+    "fruit-potato+60+25.webp": [
+     15.0,
+     242.0
+    ],
+    "fruit-potato+60-25.webp": [
+     15.0,
+     242.0
+    ],
+    "fruit-potato-15+00.webp": [
+     6.0,
+     254.0
+    ],
+    "fruit-potato-30+00.webp": [
+     9.0,
+     253.0
+    ],
+    "fruit-potato-30+25.webp": [
+     5.0,
+     252.0
+    ],
+    "fruit-potato-30-25.webp": [
+     12.0,
+     254.0
+    ],
+    "fruit-potato-45+00.webp": [
+     10.0,
+     247.0
+    ],
+    "fruit-potato-60+00.webp": [
+     14.0,
+     238.0
+    ],
+    "fruit-potato-60+25.webp": [
+     8.0,
+     243.0
+    ],
+    "fruit-potato-60-25.webp": [
+     16.0,
+     243.0
+    ]
+   }
   },
   "egg": {
    "turns": {
@@ -1236,7 +2472,85 @@
     170
    ],
    "body": 229.0,
-   "skin": "#c6946d"
+   "skin": "#c6946d",
+   "rows": {
+    "fruit-egg+00+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+00+25.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+00-25.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+15+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+30+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+30+25.webp": [
+     8.0,
+     238.0
+    ],
+    "fruit-egg+30-25.webp": [
+     14.0,
+     244.0
+    ],
+    "fruit-egg+45+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+60+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg+60+25.webp": [
+     5.0,
+     238.0
+    ],
+    "fruit-egg+60-25.webp": [
+     14.0,
+     247.0
+    ],
+    "fruit-egg-15+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg-30+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg-30+25.webp": [
+     14.0,
+     244.0
+    ],
+    "fruit-egg-30-25.webp": [
+     8.0,
+     238.0
+    ],
+    "fruit-egg-45+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg-60+00.webp": [
+     12.0,
+     240.0
+    ],
+    "fruit-egg-60+25.webp": [
+     14.0,
+     247.0
+    ],
+    "fruit-egg-60-25.webp": [
+     5.0,
+     238.0
+    ]
+   }
   }
  },
  "stand_in": {
@@ -1356,6 +2670,48 @@
     "at": [
      654,
      309
+    ]
+   },
+   "beard": {
+    "file": "stand-in-beard.webp",
+    "at": [
+     657,
+     401
+    ]
+   },
+   "stache": {
+    "file": "stand-in-stache.webp",
+    "at": [
+     655,
+     389
+    ]
+   },
+   "shades": {
+    "file": "stand-in-shades.webp",
+    "at": [
+     664,
+     322
+    ]
+   },
+   "glasses": {
+    "file": "stand-in-glasses.webp",
+    "at": [
+     664,
+     315
+    ]
+   },
+   "hearts": {
+    "file": "stand-in-hearts.webp",
+    "at": [
+     660,
+     313
+    ]
+   },
+   "mask": {
+    "file": "stand-in-mask.webp",
+    "at": [
+     661,
+     297
     ]
    },
    "soft": {

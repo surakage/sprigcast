@@ -29,22 +29,40 @@ ITEMS: tuple[dict[str, Any], ...] = (
      "points": 220},
     {"id": "star", "name": "Star Basket", "kind": "basket", "does": "Lucky: 3 times the catch chance on a Glimmer.",
      "points": 300},
-    {"id": "dewberry", "name": "Dewberry", "kind": "healing", "does": "Heals half of your partner's health.", "points": 60,
+    # (user 2026-12-27 "need variation, heals 25 50 100 and full heal same with moves, 2 4 6 full and status effect
+    # should have one item individually for each ailment"; names and prices as the user approved them in the
+    # extension's redesign) "health": health points it gives back ("heals": that as a share, where a caller doesn't
+    # say how much health the critter has); "adds": uses it gives back on EVERY move; "restores"/"heals" 1.0: all
+    {"id": "dewdrop", "name": "Dewdrop", "kind": "healing", "does": "Heals 25 health.", "points": 40, "health": 25,
+     "heals": 0.25},
+    {"id": "dewberry", "name": "Dewberry", "kind": "healing", "does": "Heals 50 health.", "points": 70, "health": 50,
      "heals": 0.5},
-    {"id": "sunpetal", "name": "Sunpetal Tonic", "kind": "healing", "does": "Heals your partner all the way.", "points": 150,
-     "heals": 1.0},
-    {"id": "zestroot", "name": "Zestroot", "kind": "energy", "does": "Refills every move your partner knows.", "points": 90,
-     "restores": 1.0},
+    {"id": "honeyberry", "name": "Honeyberry", "kind": "healing", "does": "Heals 100 health.", "points": 120,
+     "health": 100, "heals": 0.75},
+    {"id": "sunpetal", "name": "Sunpetal Tonic", "kind": "healing", "does": "Heals your partner all the way.",
+     "points": 200, "heals": 1.0},
+    {"id": "zestseed", "name": "Zest Seed", "kind": "energy", "does": "Gives every move 2 uses back.", "points": 30,
+     "adds": 2},
+    {"id": "zestsprig", "name": "Zest Sprig", "kind": "energy", "does": "Gives every move 4 uses back.", "points": 55,
+     "adds": 4},
+    {"id": "zestroot", "name": "Zestroot", "kind": "energy", "does": "Gives every move 6 uses back.", "points": 80,
+     "adds": 6},
+    {"id": "zestbloom", "name": "Zest Bloom", "kind": "energy", "does": "Refills every move your partner knows.",
+     "points": 150, "restores": 1.0},
     # (user 2026-12-26 "status effects ... affects the critter until it heals it self through grit and friendship
-    # level, or by item"; the list as the user approved it: "Yes as it is") "cures": critter_battle.effects() names
+    # level, or by item") One remedy for each effect, and one for any. "cures": critter_battle.effects() names
     {"id": "coolmint", "name": "Coolmint Leaf", "kind": "cure", "does": "Cures Singed.", "points": 80,
      "cures": ("Singed",)},
-    {"id": "warmstone", "name": "Warmstone", "kind": "cure", "does": "Cures Chilled and Soaked.", "points": 80,
-     "cures": ("Chilled", "Soaked")},
+    {"id": "warmstone", "name": "Warmstone", "kind": "cure", "does": "Cures Chilled.", "points": 80,
+     "cures": ("Chilled",)},
+    {"id": "drymoss", "name": "Dry Moss", "kind": "cure", "does": "Cures Soaked.", "points": 80,
+     "cures": ("Soaked",)},
     {"id": "shears", "name": "Snipvine Shears", "kind": "cure", "does": "Cures Tangled.", "points": 80,
      "cures": ("Tangled",)},
-    {"id": "clearbell", "name": "Clearbell", "kind": "cure", "does": "Cures Dazed and Drowsy.", "points": 80,
-     "cures": ("Dazed", "Drowsy")},
+    {"id": "clearbell", "name": "Clearbell", "kind": "cure", "does": "Cures Dazed.", "points": 80,
+     "cures": ("Dazed",)},
+    {"id": "wakepepper", "name": "Wakepepper", "kind": "cure", "does": "Cures Drowsy.", "points": 80,
+     "cures": ("Drowsy",)},
     {"id": "bravenut", "name": "Bravenut", "kind": "cure", "does": "Cures Spooked.", "points": 80,
      "cures": ("Spooked",)},
     {"id": "balm", "name": "Meadow Balm", "kind": "cure", "does": "Cures any effect.", "points": 200, "cures": ()},
@@ -253,12 +271,15 @@ def set_health(who: str, share: float, now: float | None = None) -> float:
     return share
 
 
-def heal_with(key: str, who: str, item_id: str, now: float | None = None) -> float | None:
-    """Uses one healing item: the partner's health after it, or None (not a healing item, none left, or it's whole)."""
+def heal_with(key: str, who: str, item_id: str, now: float | None = None, most: float = 0.0) -> float | None:
+    """Uses one healing item: the partner's health after it (a share, 0 to 1), or None (not a healing item, none
+    left, or it's whole). most: the critter's full health in points, so an item that heals so many points gives
+    exactly those; without it the item's share is used."""
     row = item(item_id)
     if row is None or row["kind"] != "healing" or health(who, now) >= 1.0 or not take(key, item_id):
         return None
-    return set_health(who, health(who, now) + float(row["heals"]), now)
+    gives = float(row["health"]) / most if most > 0 and row.get("health") else float(row["heals"])
+    return set_health(who, health(who, now) + gives, now)
 
 
 def uses_of(move: dict[str, Any] | None) -> int:
@@ -328,13 +349,21 @@ def tired(who: str, now: float | None = None) -> list[str]:
 
 
 def restore_with(key: str, who: str, item_id: str, now: float | None = None) -> bool:
-    """Uses one energy item: every move is back at its full count. False: not one, none left, or nothing to restore."""
+    """Uses one energy item: every tired move gets the item's uses back (its "adds"), or is back at its full count
+    (its "restores"). False: not one, none left, or nothing to restore."""
     row = item(item_id)
     names = tired(who, now)
     if row is None or row["kind"] != "energy" or not names or not take(key, item_id):
         return False
+    adds = int(row.get("adds") or 0)
+    table: dict[str, Any] = {}
+    if adds:
+        from sprigcast import critter_battle
+
+        table = critter_battle.moves()
     for name in names:
-        set_health(f"{_MOVES}{name}|{who}", 1.0, now)
+        spot = f"{_MOVES}{name}|{who}"
+        set_health(spot, health(spot, now, MOVES_FULL_S) + adds / uses_of(table.get(name)) if adds else 1.0, now)
     return True
 
 

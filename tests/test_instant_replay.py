@@ -57,6 +57,26 @@ def test_choices_list_placed_sprigs_then_picture_sources_a_to_z(ir):
     assert names == ["Alert", "Cam"]  # no sound sources, no sprig placements
 
 
+def test_a_new_one_starts_on_the_game_then_the_camera(ir):
+    col = _collection()
+    cls = ir.InstantReplaySource
+    col.sources[:] = [SourceConfig(id="cam", kind="camera", name="Cam", settings={}) if s.id == "cam" else s
+                      for s in col.sources]
+    cam = next(s for s in col.sources if s.kind == "camera")
+    assert cls.starts_with(col) == {"capture": f"source:{cam.id}"}
+    col.sources.append(SourceConfig(id="game-9", kind="game_capture", name="Game", settings={}))
+    assert cls.starts_with(col) == {"capture": "source:game-9"}
+    col.sources[:] = [s for s in col.sources if s.kind not in ("camera", "game_capture")]
+    assert cls.starts_with(col) == {}  # nothing to replay yet: it asks
+
+
+def test_the_preview_shows_a_moment_not_an_empty_box(ir):
+    picture = ir.InstantReplaySource.sample({})
+    assert (picture.width(), picture.height()) == (1280, 720)
+    top, low = picture.pixelColor(20, 5), picture.pixelColor(20, 380)
+    assert top.blue() > top.red() and low.red() > low.blue()  # a blue sky over a warm horizon, not the other way
+
+
 def test_sprigs_holding_a_replay_are_left_out(ir):
     col = _collection()
     col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))

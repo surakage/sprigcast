@@ -261,7 +261,7 @@ def _say_tidy(ms: float, freed: str = "", now: float | None = None) -> bool:
 # to say which kind piled up. Frozen objects that die are still freed, so the hour's growth over what went aside
 # says how much stayed.
 KEPT_EVERY_S = 3600.0
-KEPT_SAY_AT = 20_000  # an hour that kept fewer more objects than this isn't written
+KEPT_SAY_AT = 20_000  # written once the pile grew by this many since the last line, however long that took
 _kept_kinds: dict = {}
 _kept_since: tuple[float, int] | None = None
 
@@ -282,6 +282,8 @@ def _note_kept(objects: list, now: float | None = None) -> str | None:
     if now - began < KEPT_EVERY_S:
         return None
     grew = count - was
+    if 0 < grew < KEPT_SAY_AT:
+        return None  # counted on: a slow pile is said once it's this big (24/7 show, build 5: 71,000 in 19 hours, unsaid)
     went = sum(_kept_kinds.values())
     top = sorted(_kept_kinds.items(), key=lambda kv: -kv[1])[:6]
     _kept_kinds.clear()
@@ -670,6 +672,7 @@ def watch_cpu(now: float | None = None) -> str | None:
 
 
 MEMORY_EVERY_S = 600.0  # a memory line this often, so a slow climb shows where it went (not only at stops)
+MEMORY_CLIMBED_MB = 100.0  # ...and, while live, the map once memory climbed this much since the last map (a slow climb)
 MEMORY_GREW_MB = 200.0  # ...and as soon as it has grown this much since the last line (a fast climb, while it climbs)
 MEMORY_AFTER_SWITCH_S = 20.0  # ...and this long after a bloom switch (its sources are open by then)
 MEMORY_SWITCH_EVERY_S = 120.0  # (a switch's line at most this often: a show switches blooms all the time)
@@ -693,6 +696,7 @@ def _committed_mb() -> float:
 # helpers' lines) unless memory grew: on the owner's PC every late-tick bump while live (6 of them, 14 ticks, build
 # 19) came in the same 5 s as a "memory now" + "memory map" pair.
 SHOW_ON = False
+_map_was = 0.0  # what was committed at the last memory map
 
 
 def watch_memory(now: float | None = None) -> str | None:
@@ -700,7 +704,7 @@ def watch_memory(now: float | None = None) -> str | None:
     through again at rest; a climb there is cycles left behind since). Sooner when memory grew MEMORY_GREW_MB since
     the last line, and once after a bloom switch: the PC's Gameplay bloom (2026-11-21) grew 1.1 GB in 9 minutes
     with no line or map in between to say where. Returns the line."""
-    global _memory_logged, _memory_was, _memory_switch_due
+    global _memory_logged, _memory_was, _memory_switch_due, _map_was
     now = time.monotonic() if now is None else now
     reason = ""
     if _memory_logged is not None and now - _memory_logged < MEMORY_EVERY_S:
@@ -719,10 +723,18 @@ def watch_memory(now: float | None = None) -> str | None:
     traced = python_memory_growth()
     if traced:
         log.info("%s", traced)
-    if SHOW_ON and not reason.startswith("grew"):
-        return line  # the walks wait for the next line after the show, or for memory that grew
-    from sprigcast.core.memory_map import log_memory_map
+    from sprigcast.core.memory_map import _weak_pc, log_memory_map
 
+    if SHOW_ON and not reason.startswith("grew"):
+        # The walks wait for the next line after the show, or for memory that grew. Slowly counts too: the 24/7 show
+        # (build 5) went from 635 to 1,050 MB in 19 hours without one map to say what grew.
+        _map_was = _map_was or _memory_was  # (live since it opened: counted from its first line)
+        climbed = _memory_was - _map_was
+        if climbed >= MEMORY_CLIMBED_MB and not _weak_pc():
+            _map_was = _memory_was
+            log_memory_map(f"climbed {climbed:.0f} MB since the last map")
+        return line
+    _map_was = _memory_was
     log_memory_map(reason)  # and what holds the committed memory, from a thread of its own
     log_helper_memory(reason)
     return line
@@ -937,14 +949,20 @@ def _helper_pid(find) -> int | None:
         return None
 
 
+SETTLE_SAY_AT = 1000
+
+
 def settle() -> float:
     """At rest (nothing recorded or streamed): look through everything once, frozen included, so cycles
     from the show (a stopped encoder, a closed window) are freed; then freeze again. Returns ms."""
     began = time.perf_counter()
     gc.unfreeze()
-    gc.collect()
+    freed = gc.collect()
     gc.freeze()
-    return 1000 * (time.perf_counter() - began)
+    ms = 1000 * (time.perf_counter() - began)
+    if freed >= SETTLE_SAY_AT:  # how much of what was kept aside was only cycles, and how much is really in use
+        log.info("python cleanup: %d objects were left in cycles and are freed, %d kept", freed, gc.get_freeze_count())
+    return ms
 
 
 HIGHEST, ABOVE_NORMAL = 2, 1  # Windows' THREAD_PRIORITY_* values

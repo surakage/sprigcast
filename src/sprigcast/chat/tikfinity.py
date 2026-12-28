@@ -183,18 +183,53 @@ def _kind_of_social(event: str, data: dict) -> str:
     return ""
 
 
+
+EMOTE_WORD = "[emote]"  # where a TikTok emote sits in a chat line's text (shown as words if its picture can't load)
+
+
+def _with_emotes(comment: str, data: dict) -> tuple[str, list[tuple[int, int, str]], dict[str, str]]:
+    """A TikTok chat line's text with its subscriber emotes put in, their (start, end, key) marks and pictures."""
+    found = []
+    raw = data.get("emotes") if isinstance(data.get("emotes"), list) else []
+    if data.get("emoteImageUrl"):  # an emote sent on its own
+        raw = [*raw, {"emoteId": data.get("emoteId"), "emoteImageUrl": data.get("emoteImageUrl"),
+                      "placeInComment": len(comment)}]
+    for e in raw:
+        url = str((e or {}).get("emoteImageUrl") or "") if isinstance(e, dict) else ""
+        if url.startswith("https://"):
+            found.append((max(0, min(len(comment), _int(e.get("placeInComment"), len(comment)))),
+                          f"tt{e.get('emoteId') or len(found)}", url))
+    text, marks, images, at = "", [], {}, 0
+    def joined(text: str, more: str) -> str:  # words and emotes kept a space apart
+        return text + (" " if text and more and not text.endswith(" ") and not more.startswith(" ") else "") + more
+
+    for place, key, url in sorted(found, key=lambda f: f[0]):
+        text = joined(text, comment[at:place])
+        if text and not text.endswith(" "):
+            text += " "
+        marks.append((len(text), len(text) + len(EMOTE_WORD) - 1, key))
+        images[key] = url
+        text += EMOTE_WORD
+        at = place
+    return joined(text, comment[at:]), marks, images
+
 def message_from(event: str, data: dict) -> ChatMessage | None:
     """One TikFinity frame -> a ChatMessage for the Chat panel (chat lines, and gift/follow/sub/share notices for
     the Activity tab), or None. Gifts in the middle of a streak and likes are left out."""
     person = _person(data)
     name, uid = _name(person), _id(person)
-    if event == "chat":
-        text = str(data.get("comment") or "").strip()
-        if not text:
+    if event in ("chat", "emote"):
+        # (user 2026-12-27 "allow emote wall to pull from tiktok too") a subscriber's emotes: inside a chat line
+        # (TikTok-Live-Connector's emotes, each {emoteId, emoteImageUrl, placeInComment}), or one sent alone (the
+        # "emote" event: emoteId, emoteImageUrl). Each sits in the text as EMOTE_WORD, marked as an emote with its
+        # picture, the way YouTube's are; plain emoji typed in chat stay text.
+        text, emotes, images = _with_emotes(str(data.get("comment") or ""), data)
+        text = text.strip() if not emotes else text
+        if not text.strip():
             return None
         return ChatMessage(platform="tiktok", user=name, text=text[:500], id=str(data.get("msgId") or ""),
-                           user_id=uid, badges=_badges(person),
-                           picture=str(person.get("profilePictureUrl") or ""))
+                           user_id=uid, badges=_badges(person), emotes=[e for e in emotes if e[1] < 500],
+                           images=images, picture=str(person.get("profilePictureUrl") or ""))
     social = _kind_of_social(event, data)
     if social == "follow":
         return ChatMessage(platform="tiktok", user="", text=f"{name} followed", notice=True, kind="Follow", count=1,

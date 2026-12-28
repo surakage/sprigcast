@@ -276,6 +276,7 @@ class NativeCanvases:
         self.lost = 0  # frames of the output take_outputs last looked at that the engine let go of
         self._wipe_maps: set[str] = set()
         self._signature = None
+        self.worn_parts: set[str] = set()  # the sprigs of cameras with something on, in the newest snapshot
         self._last_upload: dict[str, float] = {}
         self._resting: set[str] = set()  # asleep with their picture kept (rest)
         self._media: dict[str, object] = {}  # source id -> the engine's player its pictures come straight from
@@ -545,7 +546,7 @@ class NativeCanvases:
     def sync(self, collection: SceneCollection, effects: dict, state_view, fading: bool,
              transitions: dict | None = None, wipe_picture=None, views: dict | None = None,
              held: dict | None = None, move_pieces=None, holds: dict | None = None,
-             split: frozenset = frozenset()) -> None:
+             split: frozenset = frozenset(), worn: dict | None = None) -> None:
         """Hand over a new snapshot when what's on air, the filters, a sprig's state or a transition changed
         (every frame while a sprig's state fades). transitions: canvas id -> render/engine.py Running;
         wipe_picture(path) gives a wipe image as a grey RGB array. held: canvas id -> the bloom it keeps showing
@@ -553,7 +554,7 @@ class NativeCanvases:
         move_pieces(running, canvas): a Move's two blooms as render/move.py pieces (old, new), when one starts.
         holds: item key (core/scene.py item_key) -> which freeze: items frozen on their own. Each is drawn from a
         still copy the engine makes of its source's (or sprig's) picture when that freeze starts, while the
-        source goes on live wherever else it shows."""
+        source goes on live wherever else it shows. worn: what plugins draw on a camera (render/worn_feed.py layers)."""
         if self.failed:
             return
         holds = holds or {}
@@ -583,7 +584,8 @@ class NativeCanvases:
                            for c in collection.canvases),
                      tuple(sorted((cid, id(r)) for cid, r in running.items())),
                      tuple(sorted((cid, id(scene)) for cid, scene in (held or {}).items())),
-                     tuple(sorted((key, repr(token)) for key, token in holds.items())))
+                     tuple(sorted((key, repr(token)) for key, token in holds.items())),
+                     tuple(sorted((worn or {}).items())))
         if signature == self._signature and not fading:
             return
         self._signature = signature
@@ -593,7 +595,8 @@ class NativeCanvases:
                  if holds.get(k) != token]
         hugs = {c.id: tuple(c.settings[HUG]) for c in collection.sources
                 if c.kind == PART_KIND and c.settings.get(HUG)}  # plugin cards cropped to hug: drawn straight
-        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split, hugs)
+        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split, hugs, worn)
+        self.worn_parts = built.worn
         self._guard("snapshot", native_snapshot.hand_over, self.engine, built, self.resources)
         for held_id in ended:  # let go once no snapshot draws from them: no frame without the item's picture
             self._guard("forget", self.engine.forget, held_id)
@@ -610,7 +613,8 @@ class NativeCanvases:
                 self._shown[slot] = key
                 self._guard("show", self.engine.show, slot, key)
             self._hand_transition(slot, canvas, running.get(canvas.id), wipe_picture,
-                                  lambda r, c=canvas: self._move_spec(collection, effects, move_pieces, r, c))
+                                  lambda r, c=canvas: self._move_spec(collection, effects, move_pieces, r, c,
+                                                                         self.worn_parts))
         for name, (canvas, _scene) in views.items():
             key = view_key(name)
             slot = self._slots[key]
@@ -686,7 +690,8 @@ class NativeCanvases:
         return slot
 
     @staticmethod
-    def _move_spec(collection: SceneCollection, effects: dict, move_pieces, running, canvas):
+    def _move_spec(collection: SceneCollection, effects: dict, move_pieces, running, canvas,
+                   worn_parts: set[str] = frozenset()):
         """A Move's pieces as the engine takes them (sprigcore.move_spec): sprigs drawn whole by their sprig's
         drawing in the snapshot (part_key), every source with its filters. None without a way to lay it out."""
         if move_pieces is None:
@@ -696,12 +701,18 @@ class NativeCanvases:
         old, new = move_pieces(running, canvas)
         sources = {s.id: s for s in collection.sources}
         made: dict[int, object] = {}
+        dressed: dict[str, tuple] = {}
 
         def piece(p):
             source = sources.get(p.source)
             part = collection.part_of(source) if source is not None else None
             part_id = part_key(collection.shape_for(part, p.canvas).id) if part is not None else None
             fx = effects.get(p.source)
+            if part_id is None and worn_parts:  # a camera with something on it moves with it on
+                if p.source not in dressed:
+                    dressed[p.source] = native_snapshot.worn_split(p.source, fx)
+                if dressed[p.source][0] in worn_parts:
+                    part_id, _under, fx = dressed[p.source]
             fx_struct = None
             if fx is not None and fx != native_snapshot.NO_EFFECTS:
                 fx_struct = made.get(id(fx))

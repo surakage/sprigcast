@@ -30,8 +30,8 @@ def test_plan_puts_each_key_once_looks_in_pick_a_look_and_the_rest_in_more():
     planned = plugin_steps.plan(Cls, keys)
     assert [t for t, _m in planned] == ["What It Shows", "Pick a Look", "More"]  # the empty step is left out
     assert dict(planned)["What It Shows"] == ["lead", "words"]
-    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font"]
-    assert dict(planned)["More"] == ["custom_look", "odd"]
+    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font", "custom_look"]  # (Petal 421) Style Rules
+    assert dict(planned)["More"] == ["odd"]
     every = [k for _t, m in planned for k in m]
     assert sorted(every) == sorted(keys)
 
@@ -42,14 +42,16 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look", "More"]
+    # (Petal 421) no More: Style Rules close Pick a Look
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["Quick Start", "Pick a Look"]
     values = d.values()
     assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
         k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}
     d._set("before_text", "Stretch break")
     d._set("lead", 90)
     assert d.values()["before_text"] == "Stretch break" and d.values()["lead"] == 90
-    assert d.more_toggle is not None and not d.more_toggle.isChecked()  # More starts folded
+    # (user 12-27) More is its own page from the Steps list: no Show bar on the step pages
+    assert getattr(d, "more_toggle", None) is None
     d.close()
 
 
@@ -94,11 +96,11 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d.show()
     chips = d.step_pill.group.buttons()
     names = [c.text() for c in chips]  # a small screen may split a tall step: "Extras", "Extras 2" (Petal rule B)
-    assert [n for n in names if not n[-1].isdigit()] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
+    assert [n for n in names if not n[-1].isdigit() and n != "More"] == ["Start", "Levels", "Extras", "Leaves", "Sound", "Board", "Look"]
     shown = [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"]  # More (if any) stays under them
-    assert shown == ["Who Plays"]
+    assert shown == ["Quick Start"]
     chips[names.index("Sound")].click()
-    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound"]
+    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound and Chat"]
     d._set("level_s", 240)  # on the Game tab, not shown
     assert d.values()["level_s"] == 240
     d.close()
@@ -106,7 +108,7 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
     # (user 2026-12-25 "when it is numbered only show that section") a short numbered page is tabbed too: its
     # Steps list picks the one step shown
-    assert len(d.step_stack._pages) == len([t for t in d.step_cards if t != "More"]) >= 2
+    assert len(d.step_stack._pages) == len(d.step_cards) >= 2  # every step a page
     d.close()
 
 
@@ -174,9 +176,9 @@ def test_many_of_the_same_thing_are_one_grid_with_one_editor():
     d.close()
 
 
-def test_a_tall_step_splits_on_a_small_screen_and_keeps_every_setting():
-    """(Petal pc-08 rule B) no step's page scrolls: too tall for the screen, a step becomes more numbered steps
-    (two columns instead on a wide screen); every setting still saves."""
+def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
+    """(Petal 12-27) a step too tall for the screen is never split into "Part 2" steps: the middle scrolls, so the
+    Steps list is the same at every size (two columns on a wide screen); every setting still saves."""
     mod = _plugin("break_guard")
     cls = mod.BreakGuardSource
     from sprigcast.app import plugin_steps
@@ -186,10 +188,132 @@ def test_a_tall_step_splits_on_a_small_screen_and_keeps_every_setting():
     titles = [t for t in d.step_cards if t != "More"]
     numbers = [d.step_cards[t].number_chip.text() for t in titles]
     assert numbers == [str(n) for n in range(1, len(titles) + 1)]
-    parts = [t for t in titles if ", Part " in t]
-    if d.screen().availableGeometry().width() < plugin_steps.WIDE_ROOM:
-        assert parts and all(d.step_parent[t] in titles for t in parts)
+    assert not [t for t in titles if ", Part " in t]
+    assert plugin_steps.WIDE_ROOM  # (wide screens still give a tall step two columns)
     kept = {k for t in titles for k in d.step_cards[t].step_keys}
     assert {k for title, keys in cls.steps for k in keys if k in d.rows} <= kept
     assert kept <= set(d.values())
+    d.close()
+
+
+def test_goal_tracker_goals_are_one_line_each_with_add_and_remove():
+    """(Petal plugins10, user OK 2026-12-27) each goal one line (what it counts, to, target, bin) in Quick Start,
+    + Add a Goal brings back one that's off, the bin turns one off; the rest of each goal sits in Goal Details."""
+    mod = _plugin("goal_tracker")
+    cls = mod.GoalTrackerSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert list(d.step_cards)[:2] == ["Quick Start", "Goal Details"]
+    lines = d.row_lines
+    assert len(lines) == 3
+    shown = lambda: [not line.isHidden() for line, _p in lines]  # noqa: E731
+    assert shown() == [True, True, False]  # the defaults: Follows and Subs, the third off
+    lines[2][1].setCurrentIndex(lines[2][1].findData("bits"))  # as + Add a Goal does
+    assert shown() == [True, True, True] and d.values()["goal_3"] == "bits"
+    lines[0][1].setCurrentIndex(lines[0][1].findData(""))  # as the bin does
+    assert shown() == [False, True, True] and d.values()["goal_1"] == ""
+    d._set("goal_2_target", 25)
+    assert d.values()["goal_2_target"] == 25
+def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
+    """(Petal check 421, Hickory/Violet) no More step only for Style Rules: they sit last in Pick a Look."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("goal_tracker").GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    look = d.step_cards.get("Pick a Look")
+    assert look is not None and "More" not in d.step_cards
+    rules = d.rows["custom_look"]
+    lay = rules.parentWidget().layout()
+    at = lay.indexOf(rules)
+    assert at == lay.count() - 1  # last in its card, after Colors and Font File
+    d.close()
+
+
+def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
+    """(Petal check 421, Hickory/Violet) no More step only for Style Rules: they sit last in Pick a Look."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("goal_tracker").GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    look = d.step_cards.get("Pick a Look")
+    assert look is not None and "More" not in d.step_cards
+    rules = d.rows["custom_look"]
+    lay = rules.parentWidget().layout()
+    at = lay.indexOf(rules)
+    assert at == lay.count() - 1  # last in its card, after Colors and Font File
+    d.close()
+
+
+def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugin():
+    """(Aster, Tier Vote) `live_choices` fills a drop-down from the other settings and reads it again as they change;
+    `row_buttons` is a name and a plain button placed by its key in `steps`, calling the plugin with the values."""
+    from PySide6.QtWidgets import QComboBox, QPushButton
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    base = _plugin("ad_break").AdBreakSource
+    called = []
+
+    class Cls(base):
+        __module__ = base.__module__  # (a store plugin's pop-up)
+        defaults = {**base.defaults, "lists": "Snacks, Games", "first_list": "Games"}
+        steps = (("Quick Start", ("lists", "first_list", "board")),)
+        live_choices = {"first_list": lambda v: [(n.strip(), n.strip()) for n in str(v.get("lists", "")).split(",")
+                                                 if n.strip()]}
+        row_buttons = {"board": ("Tier Board", "Open Board", lambda values, dialog: called.append(values["lists"]))}
+
+    d = SettingsDialog("Ad Break Countdown", dict(Cls.defaults), dict(Cls.defaults), None, cls=Cls)
+    pick = d.fields["first_list"]
+    assert isinstance(pick, QComboBox) and [pick.itemText(i) for i in range(pick.count())] == ["Snacks", "Games"]
+    assert pick.currentData() == "Games"
+    d.fields["lists"].setText("Games, Movies")
+    assert "lists" in d._watched  # every other setting drives the live list
+    assert d._typed_follow.isActive()  # the typed follow waits a moment; then it reads the list again
+    d._typed_follow.stop()
+    d._follow()
+    assert [pick.itemText(i) for i in range(pick.count())] == ["Games", "Movies"] and pick.currentData() == "Games"
+    assert "board" in d.rows and "board" not in d.values()
+    button = d.rows["board"].findChild(QPushButton)
+    assert button.text() == "Open Board" and button.height() >= 28
+    button.click()
+    assert called == ["Games, Movies"]
+    d.close()
+
+
+@pytest.mark.parametrize(("stem", "wide", "tall"), [("video_requests", 1366, 728), ("video_requests", 1920, 1040),
+                                                     ("tier_vote", 1366, 728), ("sponsors", 1920, 1040)])
+def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, monkeypatch):
+    """(Dew, 0.7 build 6) the pop-up changed height on each step: the Steps list moved under the mouse, so the wrong
+    step was clicked, and a tall step put Cancel and Save under the screen."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import card
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+
+    room = QRect(0, 0, wide, tall)
+    for module in list(sys.modules.values()):  # (some modules hold it by name)
+        if getattr(module, "screen_room", None) is card.screen_room and module is not card:
+            monkeypatch.setattr(module, "screen_room", lambda widget: room)
+    monkeypatch.setattr(card, "screen_room", lambda widget: room)
+    mod = _plugin(stem)
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog(mod.PLUGIN["name"], dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    QTest.qWait(150)  # (it's put back in its place up to 80 ms later)
+    seen = set()
+    for line, *_rest in d.step_lines:
+        line.click()
+        QTest.qWait(120)
+        QApplication.processEvents()
+        frame = d.frameGeometry()
+        assert room.contains(frame), (line.text(), frame)
+        seen.add((frame.x(), frame.y(), frame.width(), frame.height(), d.step_lines[0][0].mapTo(d, QPoint()).y(),
+                  d.step_page.width()))  # (the panels' right edge too, beside a scroll bar or not)
+    assert len(d.step_lines) > 1
+    assert len(seen) == 1, seen
     d.close()

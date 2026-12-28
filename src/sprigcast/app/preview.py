@@ -300,6 +300,7 @@ class Preview(QWidget):
         self._hint_button_rect: QRectF | None = None
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
+        self.edge_only: set[str] = set()  # shown samples the plugin draws itself: only their edge and chip here
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.names: dict[str, str] = {}  # source id -> its name, for the picked leaf's label
@@ -693,12 +694,6 @@ class Preview(QWidget):
             action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
-        samples = menu.addAction(tt("Plugin Samples"))
-        samples.setCheckable(True)
-        samples.setChecked(self.show_samples)
-        samples.setToolTip(tr("Samples in sprigs. Off: a plugin shows only when it pops up, or while picked"))
-        samples.triggered.connect(set_show_samples)
-        menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
         menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
@@ -798,6 +793,7 @@ class Preview(QWidget):
         cards stacked, a chip above one sat on the card over it (Dew, 0.6 test build 5: over the Ads Soon card).
         Above, below, right or left of its box, else inside its own bottom-right corner."""
         boxes, self._chips = self._chips, []
+        self._sample_boxes = list(boxes)  # (the size chip stays off a shown sample's words)
         if not boxes:
             return
         text = tr("Sample")
@@ -826,7 +822,7 @@ class Preview(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 160))
             p.drawRoundedRect(placed, 9, 9)
-            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.setPen(QColor("#ffffff"))  # (white on its own dark chip in both looks: Light drew dark on dark)
             p.drawText(placed, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
@@ -836,11 +832,12 @@ class Preview(QWidget):
             # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
             # blooms so i can organize them in my nested scenes"); on a bloom, only the picked one's. Switch off:
             # only the picked one's anywhere.
-            in_sprig = self.scene.kind == "part"
-            sample = (self.show_samples and in_sprig) or index == self.selected_index
+            # (user 12-27 20:07Z) each plugin's own right-click Show Sample: samples holds only those turned on
+            sample = (index == self.selected_index or item.source in self.samples
+                      or item.source in self.sprig_insides)
             # (or one the engine hasn't opened, so it has no status: the window painted its sample all the same;
             # Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal, Dew build 18)
-            if status == "idle" or (item.visible and (item.source in self.idle_ids
+            if status == "idle" or (item.visible and (item.source in self.idle_ids or item.source in self.edge_only
                                                       or (status is None and item.source in self.samples))):
                 if sample:
                     self._paint_sample(p, item)
@@ -951,7 +948,9 @@ class Preview(QWidget):
             path = QPainterPath()
             path.addPolygon(clip)
             p.setClipPath(path, Qt.ClipOperation.IntersectClip)
-        if picture is not None and not picture.isNull():
+        if source_id in self.edge_only:
+            pass  # its card is in the canvas picture already
+        elif picture is not None and not picture.isNull():
             p.setOpacity(0.82)
             k = min(box.width() / picture.width(), box.height() / picture.height())
             w, h = picture.width() * k, picture.height() * k
@@ -1545,6 +1544,10 @@ class Preview(QWidget):
         if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
             return
         words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        spot = QRectF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8,
+                      p.fontMetrics().horizontalAdvance(words) + 24, 26)
+        if any(spot.intersects(b) for b in getattr(self, "_sample_boxes", ())):  # (Petal) a sample shows there
+            return
         self._size_chip = self._pill(p, words, lambda _w, _h: QPointF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8))
 
     def _paint_name(self, p: QPainter, item, size, corners) -> None:

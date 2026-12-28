@@ -602,15 +602,16 @@ def test_the_chip_opens_the_two_column_panel(tmp_path, monkeypatch):
         w.close()
 
 
-def test_a_garden_given_vertical_twins_says_so_and_keeps_a_copy(setup, caplog):
-    # (Dew, 0.7 test build 5: the garden opened this way got its twin with no log line and no copy of its own)
+def test_a_garden_whose_leaf_became_a_tool_says_so_and_keeps_a_copy(setup, caplog):
+    # (Dew, 0.7 test build 5: a garden changed on opening got no log line and no copy of its own. Critter Faces became
+    # a tool on 2026-12-27: its leaves go, what they had is kept for the tool)
     from sprigcast.core.scene import Canvas, Scene, SceneItem, SourceConfig
 
     folder, shelf, col = setup
     if not any(c.height > c.width for c in col.canvases):
         col.canvases.append(Canvas(id="tall", width=1080, height=1920))
     tall = next(c.id for c in col.canvases if c.height > c.width)
-    col.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces"))
+    col.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox"}))
     col.scenes.append(Scene(id="part-f", name="Critter Faces", canvas=tall, kind="part",
                             items=[SceneItem(source="faces-1", scale=0.5625)]))
     entry = shelf.new_garden("Faces", col, copy=shelf.garden())
@@ -618,8 +619,22 @@ def test_a_garden_given_vertical_twins_says_so_and_keeps_a_copy(setup, caplog):
     before = file.read_bytes()
     with caplog.at_level("INFO"):
         garden = shelf.load_garden(entry)
-    assert any(s.settings.get("follows") == "faces-1" for s in garden.sources)
-    assert "Critter Faces (vertical)" in caplog.text
-    copy = file.with_suffix(".before-vertical-twins.bak")
+    assert not any(s.kind == "critter_faces" for s in garden.sources) and not any(s.id == "part-f" for s in garden.scenes)
+    assert garden.retired == {"critter_faces": {"filter": "fox"}}
+    assert "now a tool in Tools > Plugins" in caplog.text and "Critter Faces" in caplog.text
+    copy = file.with_suffix(".before-tools.bak")
     assert copy.read_bytes() == before
     assert "Faces" in [g.name for g in shelf.gardens()] and len([g for g in shelf.gardens() if "before" in g.name]) == 0
+
+def test_a_garden_with_bloom_folders_opens_as_one_list_and_keeps_a_copy(setup):
+    _, shelf, col = setup
+    shows = [s for s in col.scenes if s.kind == "show"]
+    live = col.add_folder(shows[0].canvas, "Main Scenes")
+    shows[0].folder = live.id
+    entry = shelf.new_garden("Folders", col)
+    path = shelf.garden_file(entry)
+    col.save(path)
+    garden = shelf.load_garden(entry)
+    assert not garden.folders_for(shows[0].canvas) and all(s.folder is None for s in garden.scenes if s.kind == "show")
+    assert garden.scene(shows[0].id).show_on_live
+    assert path.with_suffix(".before-one-list.bak").exists()

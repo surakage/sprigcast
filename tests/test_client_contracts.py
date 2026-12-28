@@ -17,8 +17,16 @@ def _built_in() -> dict[str, dict[str, str]]:
     return {name: fields for name, _about, fields in (f for f in found if f)}
 
 
+def built_in_filter_actions() -> set[str]:
+    """What the built-in filters (sprigcast/effects, loaded at every start) register: roll.spin, hide.toggle…"""
+    from sprigcast import effects
+
+    return {name for plugin_id in effects.BUILT_IN
+            for name in re.findall(r'register_action\(\s*"([a-zA-Z0-9_.]+)"', effects.path(plugin_id).read_text("utf-8"))}
+
+
 def _store() -> set[str]:
-    return set(native._store_action_plugins())
+    return set(native._store_action_plugins()) | built_in_filter_actions()
 
 
 def _check(calls: dict[str, set[str]]) -> list[str]:

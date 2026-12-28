@@ -294,6 +294,10 @@ class AIWindow(CardDialog):
         self.max_words.setToolTip(tr("The longest reply, in words"))
         self.max_words.valueChanged.connect(self._changed)
         waits.addLayout(_column("Longest Reply", self.max_words, unit="words"))
+        for at in range(waits.count()):  # (Poppy 12-27: in French the three names side by side made the Chat window
+            col = waits.itemAt(at).layout()  # 4 px wider than a 1024 screen shows) a long name goes onto two lines,
+            col.itemAt(0).widget().setWordWrap(True)  # the boxes stay level along the foot
+            col.insertStretch(0, 1)
         box.addLayout(waits)
         box.addStretch(1)
         row.addWidget(frame, 1)

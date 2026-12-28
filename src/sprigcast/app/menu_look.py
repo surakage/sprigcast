@@ -126,7 +126,7 @@ JOB_TILES: tuple[tuple[str, str, str], ...] = (
     ("just in this", "bloom", "green"), ("start recording", "record", "rose"), ("record my screen", "record", "rose"),
     ("go live", "live", "rose"), ("sign in", "globe", "teal"), ("keep on live", "pin", "green"),
     ("show transition", "fade", "magenta"), ("hide transition", "fade", "magenta"), ("comes in with", "fade", "magenta"),
-    ("stand by", "hourglass", "yellow"), ("leaf record", "record", "rose"), ("safe zones", "target", "slate"),
+    ("stand by", "hourglass", "yellow"), ("sprig record", "record", "rose"), ("safe zones", "target", "slate"),
     ("quick layout", "thirds", "orange"), ("start layout", "thirds", "orange"), ("pick blooms", "bloom", "green"),
     ("plugin store", "plug", "violet"), ("plugin samples", "plug", "violet"), ("brand kit", "palette", "cocoa"),
     ("my look", "palette", "cocoa"), ("this look", "palette", "cocoa"), ("load a look", "palette", "cocoa"),

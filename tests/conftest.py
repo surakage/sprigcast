@@ -175,6 +175,7 @@ def _cards_show_at_once(monkeypatch):
     monkeypatch.setattr(showing, "FADE_OUT", 0.0)
     monkeypatch.setattr(showing, "PLACED", False)
     monkeypatch.setattr(showing, "EDITING", False)  # (a main window in Build sets it; never carried to the next test)
+    monkeypatch.setattr(showing, "SAMPLES", set())
 
 
 @pytest.fixture(autouse=True)
@@ -395,7 +396,7 @@ def store_imports_undone():
     for name, was in kept[2].items():
         getattr(plugin_hooks, name)[:] = was
     for name in set(sys.modules) - kept[3]:
-        if name.startswith("sprigcast.store."):
+        if name.startswith(("sprigcast.store.", "sprigcast_plugin_")):
             del sys.modules[name]
 
 

@@ -1,4 +1,4 @@
-"""Tilt (store/tilt.py): a picture leaned, turned and rolled in depth."""
+"""Tilt (effects/tilt.py): a picture leaned, turned and rolled in depth."""
 
 import math
 
@@ -14,17 +14,21 @@ pytest.importorskip("PySide6.QtWidgets")
 @pytest.fixture
 def tilt(tmp_path):
     plugins = tmp_path / "plugins"
-    store = next(p for p in plugin_store.catalog() if p.id == "tilt")
-    assert plugin_store.install(plugins, store) is None
+    from sprigcast import effects
+
+    assert effects.load("tilt") is None  # built in now (user 2026-12-27)
     yield
-    plugin_store.remove(plugins, "tilt")
+    effects.unload("tilt")
 
 
 def _filter(**settings) -> Filter:
     return Filter(id="f", kind="tilt", name="Tilt", settings=settings)
 
 
-def test_tilt_does_nothing_until_its_plugin_is_added():
+def test_tilt_does_nothing_until_it_is_loaded():
+    from sprigcast import effects
+
+    effects.unload("tilt")  # a window opened by an earlier test loads every built-in filter
     assert filter_kind("tilt") is None
     assert not leans(video_effects([_filter(turn=30)]).tilt)
 

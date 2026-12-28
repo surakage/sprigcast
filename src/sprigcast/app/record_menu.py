@@ -5,15 +5,16 @@
       ▭ Record My Screen        Screen and Mic
       ⟲ Save Replay              Last 30 s   (only while clips are ready)
     LAST RECORDING
-      [picture]  Today 2:21 PM
-                 12:04 · 1.2 GB · MKV
+      Today 2:21 PM
+      12:04 · 1.2 GB · MKV
       ▶ Play · ✂ Trim and Export… · ⇄ Repot as MP4 · ▣ Show in Folder
     ───
       ▣ Open Recordings Folder
       ⚙ Recording Settings…
 
 The ≡ menu's File → Recordings entries stay as they are. The last recording is the one saved this run, else the newest
-video in the recordings folder; its picture, length and size are read on a worker, so the menu opens at once.
+video in the recordings folder; its length and size are read on a worker (no picture: user 12-27 "remove the
+preview from the recording", which also saves decoding a frame on every open), so the menu opens at once.
 """
 
 from __future__ import annotations
@@ -24,14 +25,12 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidgetAction
 from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import NOTE, V1Menu, line_icon
 from sprigcast.core.lang import tr, tt
 
 VIDEO_TYPES = (".mkv", ".mp4", ".mov", ".flv", ".ts")
-THUMB = (112, 63)
 LOOK_DEPTH = 2  # the recordings folder and its day folders
 
 
@@ -101,24 +100,20 @@ def detail_text(path: Path, length: float | None) -> str:
 
 
 class _Found(QObject):
-    done = Signal(object)  # (path, length, picture) or None
+    done = Signal(object)  # (path, length) or None
 
 
 class LastCard(QFrame):
-    """The last recording: its picture, when, length · size · type."""
+    """The last recording: when, then length · size · type."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("lastRecording")
-        # (0.8 flat, Petal pc-08 set 2) no card: the picture and its words lie on the menu, a line under them
+        # (0.8 flat, Petal pc-08 set 2) no card: its words lie on the menu, a line under them
         self.setStyleSheet("#lastRecording { background: transparent; border: none; }")
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 8, 14, 8)
         row.setSpacing(12)
-        self.picture = QLabel()
-        self.picture.setFixedSize(*THUMB)
-        self.picture.setStyleSheet(f"background: {theme.CARD}; border-radius: 6px;")
-        row.addWidget(self.picture)
         words = QVBoxLayout()
         words.setSpacing(2)
         self.when = QLabel(tr("Looking…"))
@@ -146,7 +141,7 @@ class LastCard(QFrame):
         metrics = QFontMetrics(font)
         return max(metrics.horizontalAdvance(t) for t in texts) + 4
 
-    def show_found(self, path: Path | None, length: float | None, picture: QImage | None) -> None:
+    def show_found(self, path: Path | None, length: float | None) -> None:
         if path is None:
             self.when.setText(tr("No Recordings Yet"))
             self.detail.setText(tr("Press Record and it shows here"))
@@ -159,14 +154,6 @@ class LastCard(QFrame):
         self.detail.setText(detail_text(path, length))
         self.setToolTip(str(path))
         self._fit_menu()
-        if picture is not None and not picture.isNull():
-            ratio = self.devicePixelRatioF()
-            fitted = QPixmap.fromImage(picture).scaled(int(THUMB[0] * ratio), int(THUMB[1] * ratio),
-                                                       Qt.AspectRatioMode.KeepAspectRatio,
-                                                       Qt.TransformationMode.SmoothTransformation)
-            fitted.setDevicePixelRatio(ratio)
-            self.picture.setPixmap(fitted)
-            self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
 
     def _fit_menu(self) -> None:
@@ -254,8 +241,8 @@ def fill(window, menu: V1Menu) -> dict:
 
         if not isValid(card):
             return
-        path, length, picture = result if result else (None, None, None)
-        card.show_found(path, length, picture)
+        path, length = result if result else (None, None)
+        card.show_found(path, length)
         parts["path"] = path
         if path is None:
             return
@@ -277,8 +264,6 @@ def fill(window, menu: V1Menu) -> dict:
     writing = [Path(p) for p in window.recording.paths] if window.recording is not None else []
 
     def look():
-        from sprigcast.app.trim_window import frame_at
-
         path = Path(last) if last is not None and Path(last).exists() else None
         if path is None or path in writing:
             # (Dew, 0.7 build 5 PC: "No Recordings Yet" during the run's first recording, with older files there)
@@ -287,8 +272,7 @@ def fill(window, menu: V1Menu) -> dict:
         if path is None:
             signal.done.emit(None)
             return
-        length = length_of(path)
-        signal.done.emit((path, length, frame_at(path, min(2.0, (length or 0) / 3), (THUMB[0] * 2, THUMB[1] * 2))))
+        signal.done.emit((path, length_of(path)))
 
     from sprigcast.core import workers
 

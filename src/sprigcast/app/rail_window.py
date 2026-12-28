@@ -140,7 +140,7 @@ class RailWindow(QDialog):
                 row = QListWidgetItem(self.rail)
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
                 row.setSizeHint(QSize(0, 27))  # the item sheet's padding, margin and edge (26) leave the line 1 px
-                self.rail.setItemWidget(row, _Rule())
+                self.rail.setItemWidget(row, self._rule_widget())
                 continue
             self._add_rail_row(entry)
         self.rail.currentItemChanged.connect(self._picked)
@@ -157,8 +157,11 @@ class RailWindow(QDialog):
         top.setSpacing(12)
         title = self.heading = sw.heading(tt(self.TITLE), 24)
         mark = QLabel()
-        mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
-                        else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
+        if isinstance(self.ICON, str) and self.ICON.startswith("line:"):  # (Petal) a plain line icon, no tile
+            mark.setPixmap(icons.pixmap(self.ICON[5:], theme.TEXT_BRIGHT, 24))
+        else:
+            mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
+                            else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
@@ -302,6 +305,9 @@ class RailWindow(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27: the Plugins window shrank till it clipped) smallest + largest size
         if self._first:
             first, self._first = self._first, ""
             QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._fill_first(first))
@@ -393,6 +399,23 @@ class RailWindow(QDialog):
         bar = self.rail.verticalScrollBar().sizeHint().width()
         return widest + self._sw.NAV_ICON + 12 + 2 * 10 + 2 + 2 * 12 + bar + 10
 
+    def swap_row_widget(self, row: QListWidgetItem, widget: QWidget | None) -> None:
+        """Put a widget on a rail row (or take it off), and remove the old one for good: one left behind keeps
+        drawing over the rail at its last place."""
+        old = self.rail.itemWidget(row)
+        if widget is None:
+            self.rail.removeItemWidget(row)
+        else:
+            self.rail.setItemWidget(row, widget)
+        if old is not None and old is not widget:
+            old.hide()
+            old.setParent(None)
+            old.deleteLater()
+
+    def _rule_widget(self) -> QWidget:
+        """The line a group's name turns into in the icons-only rail."""
+        return _Rule()
+
     def _set_compact(self, compact: bool) -> None:
         if compact == self._compact:
             return
@@ -411,13 +434,16 @@ class RailWindow(QDialog):
         # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
         for at, row in enumerate(self._headings):
             row.setHidden(compact and at == 0)
-            if compact:
+            if compact and at == 0:  # hidden: no line widget left drawing where the row used to be
+                row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
+                row.setText("")
+            elif compact:
                 row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
                 row.setText("")
                 row.setSizeHint(QSize(0, 27))
-                self.rail.setItemWidget(row, _Rule())
+                self.swap_row_widget(row, self._rule_widget())
             else:
-                self.rail.removeItemWidget(row)
+                self.swap_row_widget(row, None)
                 row.setText(row.data(Qt.ItemDataRole.UserRole + 1) or row.text())
                 row.setSizeHint(QSize(0, 24))
         for entry in (p for p in self.PAGES if _is_page(p)):

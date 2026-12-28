@@ -92,10 +92,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 73, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 74, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "break_guard"
 H = cards.H
@@ -492,7 +492,8 @@ class BreakGuardSource(Source):
     # (user 2026-12-05 "one long list") V1's pop-up: titled cards, bloom pickers, minutes outside the boxes
     cards = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
                          "show_break_in")),
-             ("Stream Limit", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end", "show_end_in", "go_offline",
+             ("Stream Limit", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end",
+                               "show_end_in", "go_offline",
                                "stop_recording")),
              ("Twitch Ads", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait")),
              ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "viewer_raid_picks",
@@ -500,15 +501,16 @@ class BreakGuardSource(Source):
              ("Chat Messages", ("end_chat", "end_message", "raid_message")),
              ("Card Words", ("label", "text", "card_times")))
     # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
-    steps = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
-                         "show_break_in")),
-             ("Ending", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end",
-                         "show_end_in", "go_offline", "stop_recording", "end_chat", "end_message")),
-             ("Twitch Ads and Raids", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait", "raid_to", "raid_followed",
-                                       "raid_category", "raid_clip", "raid_message", "viewer_raid_picks",
-                                       "raid_pick_cost")),
-             ("Pick a Look", ("label", "text", "card_times")))
-    step_platforms = {"Twitch Ads and Raids": "twitch"}  # greyed with Sign In until Twitch is signed in
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    labels = {"every": "Break Every", "limit": "Stream Length"}
+    off_at_zero = {"every": ("Break Reminders", 60), "limit": ("Stream Limit", 240)}
+    steps = (("Quick Start", ("every", "limit")),
+             ("Breaks", ("warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway", "show_break_in")),
+             ("Ending", ("end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end", "show_end_in",
+                         "go_offline", "stop_recording", "end_chat", "end_message")),
+             ("Raid", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait", "raid_to", "raid_followed", "raid_category",
+                       "raid_clip", "raid_message", "viewer_raid_picks", "raid_pick_cost")))
+    step_platforms = {"Raid": "twitch"}  # greyed with Sign In until Twitch is signed in
     long_text = ("end_message", "raid_message")  # whole chat messages show (Petal)
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")

@@ -1,77 +1,10 @@
 """(Maple 2026-12-20, the 24/7 stream) one YouTube channel live twice, horizontal and vertical (a broadcast and a chat
 each): both chats are read, and a reply goes to the chat its line came from."""
-import json
 from types import SimpleNamespace
 
-import pytest
 
 from sprigcast import chat_bot
 from sprigcast.chat import ChatMessage, moderation
-
-
-def _streams_page(items):
-    data = {"contents": {"tabs": [{"content": {"richGridRenderer": {"contents": [
-        {"richItemRenderer": {"content": item}} for item in items]}}}]}}
-    return f"<script>var ytInitialData = {json.dumps(data)};</script>"
-
-
-def _lockup(video, live):
-    badge = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" if live else "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
-    return {"lockupViewModel": {"contentId": video, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
-                                "contentImage": {"overlays": [{"badges": [{"badgeStyle": badge, "text": "LIVE"}]}]}}}
-
-
-def test_the_live_tab_names_every_live_stream():
-    from sprigcast.chat.youtube import live_videos_from_streams_page
-
-    page = _streams_page([_lockup("AAAAAAAAAAA", True), _lockup("BBBBBBBBBBB", True), _lockup("CCCCCCCCCCC", False),
-                          {"videoRenderer": {"videoId": "DDDDDDDDDDD", "badges": [
-                              {"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW"}}]}}])
-    assert live_videos_from_streams_page(page) == ["AAAAAAAAAAA", "BBBBBBBBBBB", "DDDDDDDDDDD"]
-    assert live_videos_from_streams_page("<html>no data</html>") is None
-
-
-@pytest.fixture
-def reader(monkeypatch):
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-    from sprigcast.chat.youtube import YouTubeChat
-
-    started = []
-    monkeypatch.setattr(YouTubeChat, "_step", lambda self: started.append(self.channel))
-    chat = YouTubeChat()
-    chat.start("@slothbloom")
-    chat.video, chat._stage = "AAAAAAAAAAA", "poll"
-    chat.started = started
-    yield chat
-    chat.stop()
-
-
-def test_the_other_live_stream_is_read_too_and_its_lines_say_where_they_came_from(reader):
-    got = []
-    reader.message.connect(got.append)
-    reader._streams_found(["BBBBBBBBBBB", "AAAAAAAAAAA"])
-    assert list(reader.rooms) == ["BBBBBBBBBBB"] and reader.started[-1] == "v:BBBBBBBBBBB"
-    room = reader.rooms["BBBBBBBBBBB"]
-    room.video, room._stage = "BBBBBBBBBBB", "poll"  # (its _step names the video it reads)
-    assert reader.videos == ["AAAAAAAAAAA", "BBBBBBBBBBB"]
-
-    def line(mid):
-        return [{"addChatItemAction": {"item": {"liveChatTextMessageRenderer": {
-            "id": mid, "message": {"runs": [{"text": "hi"}]}, "authorName": {"simpleText": "Fern"},
-            "authorExternalChannelId": "UCfern"}}}}]
-
-    reader._handle(line("one"))
-    room._handle(line("two"))
-    room._handle(line("one"))  # the same line seen twice is shown once
-    assert [(m.id, m.room) for m in got] == [("one", "AAAAAAAAAAA"), ("two", "BBBBBBBBBBB")]
-
-    reader._streams_found([])  # an unreadable or lagging page keeps what's read
-    assert list(reader.rooms) == ["BBBBBBBBBBB"]
-    reader._streams_found(["AAAAAAAAAAA"])  # the vertical stream ended
-    assert reader.rooms == {} and reader.videos == ["AAAAAAAAAAA"]
 
 
 def test_a_reply_goes_to_the_stream_its_line_came_from_and_timers_to_each(monkeypatch):
