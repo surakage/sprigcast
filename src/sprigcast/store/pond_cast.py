@@ -3784,7 +3784,7 @@ class PondCastSource(Source):
     # pick cards. No number box holds a word: a timer or a frenzy is a switch with its minutes under it.
     step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
                  "Tournaments": "Tournaments", "Leaves and Shop": "Leaves", "Sound and Chat": "Sound",
-                 "Leaderboard": "Board", "Pick a Look": "Look"}
+                 "Leaderboard": "Board||tab", "Pick a Look": "Look"}
     steps = (("Quick Start", ("command", "twitch_reward_id", "kick_reward_id", "only_live",
                               "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Casting", ("twitch_chat_too", "cast_cost", "cast_wait_s", "cast_delay_s",
