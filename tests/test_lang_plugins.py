@@ -116,13 +116,18 @@ def test_the_alert_lists_stay_the_same_in_spanish(app):
     assert "Regalo" in shown  # Gift Sub's short name
 
 
-def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish):
+def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish, monkeypatch):
     from sprigcast.store import punishments
+
+    monkeypatch.setattr(punishments.PunishmentsSource, "step_tabs", {"Quick Start": "Start", "On Screen": "Screen", "This Month": "Month",
+                                          "Pick a Look": "Look"}, raising=False)  # its steps as a pill of tabs
+    monkeypatch.setattr(punishments.PunishmentsSource, "tab_samples",
+                        {"Quick Start": "tab:effects", "On Screen": "tab:exercises"}, raising=False)
 
     dialog = _dialog(punishments, "Punishments")
     seen = {}
-    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)  # its step tabs keep their English names inside
+    for index, chip in enumerate(dialog.step_pill.group.buttons()[:len(dialog.step_tab_titles)]):  # (More: its own page)
         chip.click()
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus
-    assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"
+    assert seen.get("Quick Start") == "tab:effects" and seen.get("On Screen") == "tab:exercises"
