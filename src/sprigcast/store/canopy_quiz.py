@@ -56,15 +56,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 75, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "New: a Quiz page in the SprigCast Twitch extension, with the board, the scores, each viewer's own "
-                 "place, private Final Bloom answers, and this month's board."}
+          "new": "Its settings are short steps of cards: Way to Play as three cards, the extras as switch cards, "
+                 "the clocks together, and each chat line with its own Edit Words."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -368,20 +368,36 @@ def _finish(results: list[dict], settings: dict[str, Any], teams: list[dict] | N
         top = f"{head} {('Then ' + rest + '.') if rest and win is not None else ''} {top}".replace("  ", " ")
     if along:
         top += " Best playing along: " + ", ".join(f"{a['name']} {a['score']:,}" for a in along) + "."
-    _month_board(results)
+    if settings.get("month_board", True):
+        _month_board(results, _resets(settings))
     log.info("canopy quiz: game over, %d players, %d Leaves paid", len(results), paid)
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), top=top), settings)
 
 
-def _month_board(results: list[dict]) -> None:
-    """Each game's points (never below 0) and its winner go on this month's board."""
+def _resets(settings: dict[str, Any] | None = None) -> bool:
+    """Reset Board Each Month (on unless the streamer turned it off): off, the board keeps counting."""
+    return bool((settings if settings is not None else _STATE.get("settings") or {}).get("monthly_reset", True))
+
+
+def _board_data() -> dict:
+    """The board's file as shown now: an old month's board is empty when it resets each month."""
+    data = community.load_json(community.account_file(WINS_FILE))
+    if _resets() and data.get("month") != community.month_of(time.time()):
+        return {}
+    return data
+
+
+def _month_board(results: list[dict], monthly: bool = True) -> None:
+    """Each game's points (never below 0) and its winner go on the board: this month's, or (monthly off) one that
+    keeps counting."""
     if not results:
         return
     path = community.account_file(WINS_FILE)
     data = community.load_json(path)
     month = community.month_of(time.time())
-    if data.get("month") != month:
+    if data.get("month") != month and monthly:
         data = {"month": month, "rows": {}}
+    data["month"] = month
     rows = data.setdefault("rows", {})
     for i, r in enumerate(results):
         row = rows.setdefault(r["key"], {"name": r["name"], "points": 0, "wins": 0, "first": time.time()})
@@ -458,8 +474,8 @@ def extension_viewers() -> dict[str, list[int]]:
             place, _, uid = p.key.partition(":")
             if place == "twitch" and uid.isdigit():
                 out[uid] = [i, p.score, 0, 0]
-    data = community.load_json(community.account_file(WINS_FILE))
-    if data.get("month") == community.month_of(time.time()):
+    data = _board_data()
+    if data:
         rows = sorted((data.get("rows") or {}).items(), key=lambda kv: (-int(kv[1].get("points", 0)),
                                                                          kv[1].get("first", 0)))
         for i, (key, row) in enumerate(rows, 1):
@@ -1543,7 +1559,7 @@ class CanopyQuizSource(Source):
                 "wrong_cost": "half", "speed_bonus": True, "mod_rulings": True, "autopilot": False,
                 "autopilot_gap_s": 120, "golden_acorns": True, "wager_s": cq.WAGER_S_DEFAULT, "final_bloom": True,
                 "final_wager_s": cq.FINAL_WAGER_S_DEFAULT, "final_answer_s": cq.FINAL_ANSWER_S_DEFAULT,
-                "tiebreaker": True,
+                "tiebreaker": True, "month_board": True, "monthly_reset": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
@@ -1554,46 +1570,37 @@ class CanopyQuizSource(Source):
                 "over_words": OVER_WORDS,
                 "title": "Canopy Quiz", "text_color": "#f2f7f3", "card_color": "#0f1814f0", "accent_color": "#4fd88f",
                 "tile_color": "#1f3a2e", "value_color": "#f2c14e", "font": ""}
-    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Platform Teams")],
+    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Teams")],
                "team_score": [("total", "Total of Its Players"), ("average", "Average per Player")],
                "rounds": [("2", "Two Rounds"), ("1", "One Round")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
     ranges = {"contestants": (1, 4, 1, ""), "join_s": (10, 120, 5, "s"), "buzz_s": (5, 30, 1, "s"),
-              "contest_answer_s": (5, 30, 1, "s"), "team_leaves": (0, 10000, 5, ""),
+              "contest_answer_s": (5, 30, 1, "s"), "team_leaves": (0, 10000, 5, " leaves"),
               "columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
               "youtube_extra_s": (0, 15, 1, "s"), "autopilot_gap_s": (10, 3600, 10, "s"),
               "wager_s": (5, 60, 1, "s"), "final_wager_s": (10, 120, 5, "s"), "final_answer_s": (10, 120, 5, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
               "leaf_rate": (1, 1000, 1, " points"), "sound_level": (0, 200, 5, "%"),
-              **{f"sound_{n}": (0, 200, 5, "%") for n in cqs.NAMES}, "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
-              "top3_leaves": (0, 10000, 5, "")}
+              **{f"sound_{n}": (0, 200, 5, "%") for n in cqs.NAMES}, "top1_leaves": (0, 10000, 5, " leaves"),
+              "top2_leaves": (0, 10000, 5, " leaves"), "top3_leaves": (0, 10000, 5, " leaves")}
     labels = {"mode": "Way to Play", "contestants": "Contestants", "join_s": "Time to Join",
               "buzz_s": "Time to Buzz In", "contest_answer_s": "Time to Answer After Buzzing",
               "play_along": "Chat Plays Along", "team_score": "Team Score", "team_leaves": "Winning Team Bonus",
-              "command": "Chat Command", "rounds": "Rounds", "columns": "Categories a Round", "answer_s": "Answer Time",
+              "command": "Chat Command", "rounds": "Rounds", "columns": "Categories per Round", "answer_s": "Answer Time",
               "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
-              "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
+              "pick_s": "Time to Pick", "auto_pick": "Pick When Nobody Does",
               "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
-              "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
-              "golden_acorns": "Golden Acorns", "wager_s": "Time to Wager", "final_bloom": "Final Bloom",
-              "final_wager_s": "Time to Wager", "final_answer_s": "Time to Answer", "tiebreaker": "Tiebreaker",
+              "mod_rulings": "Mods Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
+              "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager", "final_bloom": "Final Bloom",
+              "final_wager_s": "Final Bloom Wager", "final_answer_s": "Final Bloom Answer", "tiebreaker": "Tiebreaker",
+              "month_board": "Add Games to the Board", "monthly_reset": "Reset Board Each Month",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
-              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
-              "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
-              "say_answers": "Say the Answer", "say_picks": "Say Who Picks", "start_words": "Start Words",
+              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "First Place", "top2_leaves": "Second Place",
+              "top3_leaves": "Third Place", "say_in_chat": "Talk in Chat", "say_clues": "When a Clue Opens",
+              "say_answers": "The Answer", "say_picks": "Who Picks", "start_words": "Start Words",
               "open_words": "Clue Words", "reveal_words": "Answer Words", "over_words": "End Words",
               "title": "Title", "tile_color": "Tile Color", "value_color": "Value Color",
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": cqs.LABELS[n] for n in cqs.NAMES}}
-    hints = {"contestants": "Picked From !quiz join, Then at Random", "buzz_s": "The Clock Stops While Someone Answers",
-             "play_along": "Fun Points for Everyone Else", "team_score": "Average Is Fairer When One Platform Is Busier",
-             "team_leaves": "Leaves for Everyone on the Winning Team",
-             "command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
-             "speed_bonus": "First 3 Right on Each Platform", "give_leaves": "Chat Bot Points, Never Taken Away",
-             "youtube_extra_s": "Its Chat Arrives Later",
-             "mod_rulings": "!quiz right mars, !quiz wrong mars, !quiz undo",
-             "autopilot": "Starts Games by Itself While You're Live",
-             "golden_acorns": "Hidden Tiles: the Picker Wagers Their Points",
-             "final_bloom": "One Last Clue: Everyone With Points Wagers",
-             "tiebreaker": "A Tie at the Top: First Right Answer Wins"}
+    # (Petal 2026-12-27, the less-text rule for the shared plugin pop-up) no grey lines under the rows
     shows_when = {**{k: ("mode", ("contestants",)) for k in ("contestants", "join_s", "buzz_s", "contest_answer_s",
                                                              "play_along")},
                   "team_score": ("mode", ("teams",)), "team_leaves": ("mode", ("teams",)),
@@ -1607,22 +1614,37 @@ class CanopyQuizSource(Source):
                   "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in cqs.NAMES}}
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
-    step_tabs = {"Way to Play": "Mode", "Who Plays": "Players", "The Game": "Game", "Specials": "Specials", "Leaves": "Leaves", "Chat": "Chat", "Sound": "Sound",
-                 "Pick a Look": "Look"}
-    steps = (("Way to Play", ("mode", "contestants", "join_s", "buzz_s", "contest_answer_s", "play_along",
-                              "team_score", "team_leaves")),
-             ("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
-             ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
-                           "speed_bonus", "reveal_s", "auto_pick", "pick_s", "mod_rulings", "autopilot",
-                           "autopilot_gap_s")),
-             ("Specials", ("golden_acorns", "wager_s", "final_bloom", "final_wager_s", "final_answer_s",
-                           "tiebreaker")),
+    # (user 2026-12-27 "looks better", Petal's card drawing pc-08/quiz-settings) short steps of cards, Thyme's
+    # shared pieces (app/step_cards.py): Way to Play as three cards, where chat plays as logo cards, the extras as
+    # switch cards, the clocks in one step, each chat line with its own Edit Words, each sound's volume behind Choose
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Clocks": "Clocks", "Leaves": "Leaves",
+                 "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("mode", "contestants", "play_along", "team_score", "team_leaves", "command",
+                              "play_twitch", "play_youtube", "play_kick")),
+             ("The Game", ("rounds", "columns", "wrong_cost", "speed_bonus", "golden_acorns", "final_bloom",
+                           "tiebreaker", "mod_rulings", "autopilot", "autopilot_gap_s")),
+             ("Clocks", ("fair_start_s", "answer_s", "youtube_extra_s", "reveal_s", "auto_pick", "pick_s",
+                         "join_s", "buzz_s", "contest_answer_s", "wager_s", "final_wager_s", "final_answer_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
-             ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
-                       "reveal_words", "over_words")),
-             ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES))),
+             ("Sound and Chat", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES), "say_in_chat",
+                                 "start_words", "over_words", "say_clues", "open_words", "say_answers",
+                                 "reveal_words", "say_picks")),
+             ("Leaderboard", ("month_board", "monthly_reset")),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
+    step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "rounds": "Board", "speed_bonus": "Extras",
+                 "autopilot": "Hosting", "fair_start_s": "Answers", "join_s": "Contestants", "wager_s": "Wagers", "give_leaves": "Leaves",
+                 "top1_leaves": "Winners", "sounds": "Sound", "say_in_chat": "Chat Lines"}
+    pick_cards = {"mode": {"everyone": ("people", "All of Chat Plays"), "contestants": ("mic", "A Few Buzz In"),
+                           "teams": ("flag", "Chats Compete")}}
+    place_cards = ("play_twitch", "play_youtube", "play_kick")
+    row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
+    switch_cards = {"speed_bonus": "stopwatch", "golden_acorns": "star", "final_bloom": "bloom",
+                    "tiebreaker": "trophy", "mod_rulings": "lock"}
+    opens = {f"sound_{cqs.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in cqs.NAMES))}
+    edit_words = {"say_in_chat": ("start_words", "over_words"), "say_clues": ("open_words",),
+                  "say_answers": ("reveal_words",)}
+    board_above = ("month_board",)  # (Petal) in the board's card, under the table; Reset Board Each Month in Reset
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True
@@ -1988,3 +2010,29 @@ try:
     register_tool("Canopy Quiz", open_host)
 except Exception:  # noqa: BLE001 (an older SprigCast without plugin tools)
     log.debug("canopy quiz: no Tools entry", exc_info=True)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def _month_rows() -> list[tuple[str, dict]]:
+    data = _board_data()
+    return sorted((data.get("rows") or {}).items(), key=lambda kv: (-int(kv[1].get("points", 0)), kv[1].get("first", 0)))
+
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, their points, and the games they won."""
+    return [(row.get("name", ""), f"{int(row.get('points', 0)):,}", f"{int(row.get('wins', 0)):,}")
+            for _key, row in _month_rows() if int(row.get("points", 0)) > 0]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's board starts again."""
+    path = community.account_file(WINS_FILE)
+    if path is not None:
+        community.save_json(path, {"month": community.month_of(time.time()), "rows": {}})
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    CanopyQuizSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Wins"), board_rows, None,
+                                                         reset_month_now, files=(WINS_FILE,))

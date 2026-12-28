@@ -109,7 +109,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 104, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 106, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -118,7 +118,9 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 104, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
+                 "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
+                 "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
                  "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
                  "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
@@ -736,7 +738,8 @@ def pick(settings: dict[str, Any], guardians_this_month: int, rng: random.Random
     weights = {r: number(settings, f"{r}_share", (55, 30, 12, 3)[i], 0, 1000) for i, r in enumerate(RARITIES)}
     if STATE.migration > 0:  # a Migration: Rares and Guardians twice as often
         weights = {r: w * MIGRATION_BOOST.get(r, 1) for r, w in weights.items()}
-    if guardians_this_month >= number(settings, "guardians_per_month", 3, 0, 100):
+    # (Petal 12-27: a number box never means "off") Guardians have their own switch; a 0 saved before still means none
+    if not settings.get("guardians", True) or guardians_this_month >= number(settings, "guardians_per_month", 3, 0, 100):
         weights["guardian"] = 0
     allowed = [r for r in RARITIES if weights[r] > 0]
     if not allowed:
@@ -1185,7 +1188,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
     if STATE.migration > 0:  # (counted after the pick, so every critter of it gets the better odds)
         STATE.migration -= 1
     STATE.session["visits"] = int(STATE.session.get("visits", 0)) + 1
-    odds = int(number(settings, "glimmer_odds", 200, 0, 100000))
+    odds = int(number(settings, "glimmer_odds", 200, 0, 100000)) if settings.get("glimmers", True) else 0
     glimmer = odds > 0 and rng.randrange(odds) == 0
     if critter.rarity == "guardian":
         JOURNAL.guardians += 1
@@ -3529,7 +3532,7 @@ class CritterCatchSource(Source):
     defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_typed": False, "tiktok_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
-                "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
+                "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200, "glimmers": True, "guardians": True,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
                 "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "basket_bag": True, "paid_baskets": True, "follow_chat": True, "partner_help": True, "say_helps": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
@@ -3541,9 +3544,10 @@ class CritterCatchSource(Source):
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
-              "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (0, 100000, 10, ""),
-              "common_share": (0, 1000, 1, ""), "uncommon_share": (0, 1000, 1, ""), "rare_share": (0, 1000, 1, ""),
-              "guardian_share": (0, 1000, 1, ""), "guardians_per_month": (0, 100, 1, ""),
+              "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (2, 100000, 10, "visits"),
+              "common_share": (0, 1000, 1, "parts"), "uncommon_share": (0, 1000, 1, "parts"),
+              "rare_share": (0, 1000, 1, "parts"), "guardian_share": (0, 1000, 1, "parts"),
+              "guardians_per_month": (1, 100, 1, "a month"),
               "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, " points"),
               "migration_odds": (2, 1000, 1, "visits")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
@@ -3562,48 +3566,75 @@ class CritterCatchSource(Source):
         ("Sound", ("spawn_sound", "sound_level")),
     )
     card_switches = {"Channel Point Baskets": "jar_rewards"}
-    # (user 2026-12-27 "all plugin settings will need to have the same layout", Petal's rules for the shared pop-up)
-    # Quick Start is all a new streamer needs: where chat can type the command, and the command. Then a step for each
-    # thing people do change, long ones split into panels. The chat lines, odds, shares and caps fall into More by
-    # themselves (plugin_steps.plan).
+    # (user 2026-12-27 "all plugin settings will need to have the same layout"; 21:56Z "organized like the other";
+    # Petal's drawing critcatch-settings, user 22:10Z "looks better") short steps of cards. Quick Start is all a new
+    # streamer needs: the command, where it shows, where chat can type it. Nothing is left for More.
     step_tabs = {"Quick Start": "Start", "Baskets": "Baskets", "Catching": "Catching", "Visits": "Visits",
-                 "Leaderboard": "Board"}
-    steps = (("Quick Start", ("command", "twitch_typed", "chat_throws", "kick_typed", *_TIKTOK_KEYS)),
-             ("Baskets", ("jar_rewards", "kick_jars", "basket_bag", "paid_baskets",
-                          "jar_reward_id", "honey_reward_id", "moon_reward_id",
+                 "Rare Critters": "Rare", "Sound and Chat": "Sound", "Leaderboard": "Board"}
+    steps = (("Quick Start", ("command", "on_screen", "look", "twitch_typed", "chat_throws", "kick_typed",
+                              *_TIKTOK_KEYS)),
+             ("Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id",
                           "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id",
+                          "jar_rewards", "kick_jars", "basket_bag", "paid_baskets",
                           "extension_button", "extension_bits", "extension_jar")),
-             ("Catching", ("partner_help", "first_catch_only", "catch_again", "chat_cooldown", "chat_points",
-                           "rarer_pays_more", "milestones")),
-             ("Visits", ("wait_min", "wait_max", "follow_chat", "migrations", "migration_odds", "seasonal",
-                         "recap_chat", "on_screen", "look", "spawn_sound", "sound_level")),
+             ("Catching", ("catch_cap", "chat_cooldown", "chat_points",
+                           "partner_help", "first_catch_only", "catch_again", "rarer_pays_more", "milestones")),
+             ("Visits", ("wait_min", "wait_max", "migrations", "migration_odds", "follow_chat", "seasonal")),
+             ("Rare Critters", ("common_share", "uncommon_share", "rare_share", "glimmers", "glimmer_odds",
+                                "guardians", "guardian_share", "guardians_per_month", "guardian_cap")),
+             ("Sound and Chat", ("spawn_sound", "sound_level",
+                                 "chat_replies", "journal_entry", "tell_misses", "say_helps", "recap_chat")),
              ("Leaderboard", ("monthly_reset",)))
-    # Baskets' and Visits' panels. (Petal 12-27) six reward picks don't open the pop-up as Linked To: they are a
-    # Rewards panel in Baskets (the frame keeps more than two links in the step they belong to)
-    step_bars = {"jar_reward_id": "Rewards", "extension_button": "Twitch Extension", "on_screen": "On Stream"}
+    step_bars = {"twitch_typed": "Chat Plays", "jar_rewards": "Ways to Get Baskets",
+                 "extension_button": "Twitch Extension", "partner_help": "Extras", "follow_chat": "Extras",
+                 "common_share": "How Often Each Visits", "glimmers": "Glimmers", "guardians": "Guardians",
+                 "spawn_sound": "Sound", "chat_replies": "Chat Lines"}
+    # The cards (app/step_cards). Where chat plays: a small card for each place with its logo. These switches keep
+    # their saved names, so the frame is told which place each is about
+    row_places = {"twitch_typed": "twitch", "chat_throws": "youtube", "kick_typed": "kick", "tiktok_typed": "tiktok"}
+    place_cards = ("twitch_typed", "chat_throws", "kick_typed", "tiktok_typed")
+    # A card for each Basket with its own picture; it opens to that Basket's reward on Twitch and on Kick, and its
+    # second line names the one that's picked. (A plugin only picks a reward: its name and cost stay the streamer's.)
+    page_cards = {"jar_reward_id": tuple(
+        (JARS[jar][0], str(_assets() / "baskets" / f"{jar}.webp"), (f"{jar}_reward_id", f"kick_{jar}_reward_id"),
+         "Pick a Reward||card") for jar in JARS)}
+    switch_cards = {"jar_rewards": "star", "kick_jars": "star", "basket_bag": "folder", "paid_baskets": "ribbon",
+                    "partner_help": "people", "first_catch_only": "flag", "catch_again": "refresh",
+                    "rarer_pays_more": "trophy", "milestones": "nametag", "follow_chat": "chat",
+                    "seasonal": "calendar"}
+    number_pairs = {"wait_min": ("wait_max", "to")}  # "A Visit Every 6 to 12 min": both saved numbers on one row
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
     if not _TIKFINITY_HERE:  # (TikFinity is Windows only) not offered elsewhere, not even under More
         form_hides += ("tiktok_typed",)
-    labels = {"partner_help": "Partners Help Catch", "basket_bag": "Basket Bag and Shop", "paid_baskets": "Paid Gifts Give Baskets", "follow_chat": "Visits Follow Chat", "say_helps": "Say Partner Moves In Chat",
-              "chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
-              "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
-              "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat", "twitch_typed": "Twitch Chat", "kick_typed": "Kick Chat", "tiktok_typed": "TikTok Chat",
-              "extension_button": "Catch Button In the Twitch Extension",
-              "extension_bits": "Catch Button Costs", "extension_jar": "Catch Button Throws", "kick_jars": "Kick Baskets",
-              "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
-              "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
-              "kick_moon_reward_id": "Kick Moon Basket",
-              "spawn_sound": "Sounds", "look": "Look", "on_screen": "Show",
-              "jar_rewards": "Twitch Baskets", "wait_min": "Visits Every (Shortest)",
-              "wait_max": "Visits Every (Longest)"}
+    labels = {"command": "Chat Command", "monthly_reset": "Reset Board Each Month", "glimmers": "Glimmers",
+              "glimmer_odds": "A Glimmer About 1 In", "guardians": "Guardians Visit",
+              "guardians_per_month": "Most Visits", "common_share": "Common", "uncommon_share": "Uncommon",
+              "rare_share": "Rare", "guardian_share": "How Often", "guardian_cap": "Highest Catch Chance",
+              "catch_cap": "Highest Catch Chance", "chat_cooldown": "Wait Between Throws",
+              "partner_help": "Partners Help", "first_catch_only": "First Catch Only", "catch_again": "Catch Again",
+              "basket_bag": "Bag and Shop", "paid_baskets": "Paid Gifts", "follow_chat": "Follow Chat",
+              "chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Pay More", "milestones": "Journal Titles",
+              "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
+              "seasonal": "Seasonal Critters", "chat_throws": "YouTube", "twitch_typed": "Twitch",
+              "kick_typed": "Kick", "tiktok_typed": "TikTok",
+              "extension_button": "Catch Button", "extension_bits": "Costs", "extension_jar": "Throws",
+              "jar_rewards": "Twitch Rewards", "kick_jars": "Kick Rewards",
+              **{f"{jar}_reward_id": "Twitch Reward" for jar in JARS},
+              **{f"kick_{jar}_reward_id": "Kick Reward" for jar in JARS},
+              "spawn_sound": "Sounds", "sound_level": "Sound Level", "look": "Look", "on_screen": "Show",
+              "chat_replies": "Replies", "journal_entry": "Field Journal Entry", "tell_misses": "Misses",
+              "say_helps": "Partner Moves", "recap_chat": "Recap", "wait_min": "A Visit Every",
+              "wait_max": "Longest Wait"}
     shows_when = {**{f"kick_{jar}_reward_id": ("kick_jars", (True,)) for jar in JARS},
                   **{f"{jar}_reward_id": ("jar_rewards", (True,)) for jar in JARS},
                   "jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
                   "say_helps": ("partner_help", (True,)),
-                  "sound_level": ("spawn_sound", (True,)), "migration_odds": ("migrations", (True,)), "look": ("on_screen", (on_screen.STAY,))}
+                  "sound_level": ("spawn_sound", (True,)), "migration_odds": ("migrations", (True,)),
+                  "glimmer_odds": ("glimmers", (True,)), "guardians_per_month": ("guardians", (True,)),
+                  "guardian_share": ("guardians", (True,)), "guardian_cap": ("guardians", (True,)), "look": ("on_screen", (on_screen.STAY,))}
     sleeps = True
     keeps_picture = True
     sharp = True

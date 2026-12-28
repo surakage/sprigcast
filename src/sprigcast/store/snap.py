@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import on_air, register_before_screenshot, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "snap", "name": "Snap", "version": 71, "adds": "Source",
+PLUGIN = {"id": "snap", "name": "Snap", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Screenshots as a polaroid: a camera pops up on stream, flashes and prints the screenshot.",
-          "new": "A simpler settings page: one short step for the polaroid."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 W, H = 800, 1000  # the Snap's box
 CAM_W, CAM_TOP = 420, 70  # the camera, drawn this wide, its picture's top this far down
@@ -358,7 +358,8 @@ class SnapSource(Source):
     units = {"seconds": "s"}
     ranges = {"seconds": (1.0, 30.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
-    steps = (("The Polaroid", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("seconds", "flash")),)
     labels = {"seconds": "Show For", "flash": "Camera Flash", "freeze_screen": "Freeze the Screen",
               "save_polaroid_copy": "Save a Polaroid Copy"}
     hints = {"save_polaroid_copy": "The Plain Screenshot Is Always Saved Too"}

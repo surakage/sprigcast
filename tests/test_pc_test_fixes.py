@@ -584,3 +584,76 @@ def test_pop_up_being_made_holds_the_preview_and_meters(qapp, monkeypatch):
     monkeypatch.setattr(theme, "bursting", lambda: False)
     view.set_frame(bytes(4 * 4 * 4), 4, 4)
     assert calls == [1]
+
+
+def test_the_recording_clock_is_laid_out_once_a_second_not_on_every_poll(tmp_path, monkeypatch):
+    """The recording's status asks 30 times a second; the header was restyled and laid out each time."""
+    from test_build_easy import _window
+
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastRecClock")
+    try:
+        shows = []
+        real = w._show_clock
+        monkeypatch.setattr(w, "_show_clock", lambda: (shows.append(1), real()))
+        for _ in range(30):
+            w._side_status("rec", 5)
+        assert len(shows) == 1 and "0:00:05" in w.mode_clock.text()
+        w._side_status("rec", 6)
+        assert len(shows) == 2 and "0:00:06" in w.mode_clock.text()
+        w._side_status("rec", 6, "12 frames left out", True)  # a warning in the same second is said at once
+        assert len(shows) == 3 and w._rec_warning == "12 frames left out"
+        w._side_status("rec", None)
+        assert "0:00:06" not in w.mode_clock.text()
+        w._side_status("rec", 6, "12 frames left out", True)  # the same words after Offline: shown again
+        assert "0:00:06" in w.mode_clock.text()
+    finally:
+        w._side_status("rec", None)
+        w.close()
+
+
+def test_the_meters_move_once_a_poll_to_the_loudest_reading(tmp_path, monkeypatch):
+    """Polled less often with the previews off, a short loud moment between two polls still shows."""
+    from test_build_easy import _window
+
+    from sprigcast.render.engine import AudioLevels
+
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastMetersOnce")
+    try:
+        w._set_mode("live")
+        moved = []
+        monkeypatch.setattr(w.live_side, "set_levels", moved.append)
+        monkeypatch.setattr(w, "isVisible", lambda: True)
+        while not w.engine.events.empty():
+            w.engine.events.get_nowait()
+        for peak in (-50.0, -6.0, -40.0):
+            w.engine.events.put(AudioLevels({"mic": (peak, peak - 5)}))
+        w._poll_engine()
+        assert [m["mic"] for m in moved] == [(-6.0, -11.0)]
+    finally:
+        w.close()
+
+
+def test_a_plugin_that_follows_the_sound_keeps_the_full_pace_whenever_it_is_added(tmp_path, monkeypatch):
+    """With the previews off a weak PC checks less often, but not while a plugin moves things on air to the sound."""
+    from test_build_easy import _window
+
+    from sprigcast import plugin_hooks
+    from sprigcast.app import lowend
+
+    monkeypatch.delenv("SPRIGCAST_FULL_POLL", raising=False)
+    monkeypatch.setattr(lowend, "weak_now", lambda: True)
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [])
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastWeakPace")
+    try:
+        monkeypatch.setattr(w, "isVisible", lambda: True)
+        monkeypatch.setattr(w, "_watched_previews", set)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+        plugin_hooks._LEVEL_WATCHERS.append(lambda api, levels: None)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_SHOWN_MS
+        plugin_hooks._LEVEL_WATCHERS.clear()
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+    finally:
+        w.close()

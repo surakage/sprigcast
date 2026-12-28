@@ -81,7 +81,9 @@ def test_a_barrel_roll_switched_on_rolls_on_both_canvases(tmp_path, app):
     from test_store_effects import _store
 
     plugins = tmp_path / "plugins"
-    assert plugin_store.install(plugins, _store("barrel_roll")) is None
+    from sprigcast import effects
+
+    assert effects.load("barrel_roll") is None
     try:
         col, api = _api()
         api.run("filter.add", {"source": "frame-h", "kind": "barrel_roll", "on": False})

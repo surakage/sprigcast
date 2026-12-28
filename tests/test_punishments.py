@@ -200,41 +200,210 @@ def test_reset_each_month_and_by_hand(pu):
         ("punishments:reset_month", "Streamer Punishments: Reset This Month")]
 
 
-def test_the_preview_follows_the_tab(pu):
-    """Dew, V1 build 10: the Preview showed the exercise on every tab. Screen Effects shows an effect landing."""
+@pytest.fixture
+def qapp_lists():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _cards(pu, qapp_lists, monkeypatch, effects, filters=None):
+    from sprigcast.app import plugin_steps, punishment_cards
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
+
+    monkeypatch.setattr(plugin_steps, "_needs_sign_in", lambda *a, **k: None)
     cls = pu.PunishmentsSource
-    assert cls.tab_samples["Screen Effects"] == "tab:effects"
-    s = dict(cls.defaults)
-    assert cls._effect_words(s)[0].startswith("Blackout for 10s")
-    assert "Push" in cls._sample_words(s)[0] or "push" in cls._sample_words(s)[0].lower()
-    assert not cls.sample(s, 1.0, "tab:effects").isNull()
+    garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    garden.sources = [
+        SourceConfig(id="phone", kind="color", name="A Phone"),
+        SourceConfig(id="cam", kind="color", name="Facecam", filters=[
+            Filter(id="f1", kind="blur", name="Foggy", settings={"amount": 7}), Filter(id="f2", kind="color", name="Red")])]
+    saved = {**cls.defaults, "effects": effects}
+    dialog = SettingsDialog("Punishments", dict(cls.defaults), saved, None, cls=cls, collection=garden)
+    dialog.show()
+    qapp_lists.processEvents()
+    return dialog, punishment_cards.of(dialog), garden
 
 
-def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
-    """Dew, V1 build 11: Barrel Roll listed 150 points while its Twitch reward cost 1000. The list takes Twitch's cost
-    (saved), and only a cost changed in SprigCast afterwards goes to Twitch."""
+def test_each_punishment_is_a_card_that_opens(pu, qapp_lists, monkeypatch):
+    """(user 2026-12-27) "have them as cards like the plugin store ... one empty one you press it to add"."""
+    effects = "Blackout | blackout | Game | 5 | 500"
+    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, effects)
+    count = 1 + len(pu.parse_exercises(pu.PunishmentsSource.defaults["exercises"]))
+    assert len(cards.cards) == count + 1 and not cards.how_panel.isVisible()  # the last one adds
+    cards.show_pick.group.button(1).click()  # Filters
+    assert len(cards.cards) == 2
+    cards.show_pick.group.button(0).click()
+    cards.cards[0].clicked.emit()
+    assert cards.how_panel.isVisible() and cards.delete_button.isVisible() and dialog.preview_focus == "filter:0"
+    assert cards.filter.currentText() == "Blackout"  # an older one is named, and runs as it did till a filter's picked
+    assert dialog.values()["effects"] == effects  # looking changes nothing
+    cards.seconds.setValue(8)
+    assert dialog.values()["effects"] == "Blackout | blackout | Game | 8 | 500"
+    cards.back_link.click()
+    assert dialog.preview_focus is None and not cards.how_panel.isVisible()
+    cards.cards[1].clicked.emit()
+    assert cards.reps.isVisible() and not cards.leaf.isVisible()
+    cards.delete_button.click()
+    assert len(cards.cards) == count and cards.page == "cards"
+    assert len(pu.parse_exercises(dialog.values()["exercises"])) == count - 2
+    dialog.close()
+
+
+def test_a_filter_card_lists_its_leafs_filters(pu, qapp_lists, monkeypatch):
+    """(user 2026-12-27) "you select the leave, then it list the filters on it, and then you select it"."""
+    dialog, cards, garden = _cards(pu, qapp_lists, monkeypatch, "")
+    before = garden.model_dump()
+    cards.cards[-1].clicked.emit()
+    assert cards.page == "add" and not cards.delete_button.isVisible()
+    cards.kinds["filter"].clicked.emit()
+    assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Sprig", "Facecam", "A Phone"]
+    cards.leaf.setCurrentIndex(2)
+    assert cards.none_here.isVisible() and not cards.filter.isVisible()
+    cards.leaf.setCurrentIndex(1)
+    assert not cards.none_here.isVisible() and pu.parse_effects(dialog.values()["effects"]) == []  # none picked yet
+    cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))
+    assert cards.name.text() == "Foggy"  # its filter's name till you give it yours
+    cards.name.setText("Fog | Me")
+    effect = pu.parse_effects(dialog.values()["effects"])[0]
+    assert (effect.name, effect.effect, effect.target, effect.filter, effect.kind) == ("Fog / Me", "filter", "cam", "f1", "blur")
+    assert effect.chat and effect.reward == "none" and effect.ext == "off"
+    cards.name.setText("")
+    cards.back()
+    assert pu.parse_effects(dialog.values()["effects"])[0].name == "New Filter"  # never lost for want of a name
+    assert garden.model_dump() == before  # the leaf and its filters are only read
+    dialog.close()
+
+
+def test_a_sprigs_filter_goes_by_its_kind(pu):
+    """Each place a sprig is in has a filter of its own, so its card keeps the filter's kind."""
+    asked = []
+
+    class Sprig(Api):
+        def run(self, name, data):
+            asked.append((name, data))
+            if "source" in data:
+                raise ApiError("not_found", "No such thing.")
+            return {"filters": [{"id": "x9", "kind": "blur", "on": False, "settings": {}}]}
+    assert pu._run_effect(Sprig(), pu.parse_effects("Foggy | filter | part-1 | 10 | 300 | none | off | chat | blur | blur")[0]) == ""
+    assert asked[-1] == ("filter.set", {"sprig": "part-1", "filter": "blur", "on": True})
+
+
+def test_a_rewards_price_and_the_points_price_stay_apart(pu):
+    """(user 2026-12-27) a reward is only picked: its price on Twitch never lands on the line, and the line's points
+    price (chat and the extension) never goes to Twitch."""
     from sprigcast.core.scene import SourceConfig
 
-    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150 | r1",
-                "exercises": "Pushups | 10 | 1000 | 10 Pushups"}
-    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
-    commits = []
-    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=commits.append),
+    line = "Barrel Roll | roll | Game | 10 | 150 | r1"
+    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments",
+                          settings={**pu.PunishmentsSource.defaults, "effects": line, "exercises": ""})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=lambda *_: None),
                           run=lambda *a: {"onAir": {}})
     roll = community.OwnReward("Barrel Roll", 150)
-    roll.id, roll.live_cost, roll._cost_given = "r1", 1000, 150  # as found on Twitch
+    roll.id, roll.live_cost, roll._cost_given = "r1", 1000, 150
     pu.REWARDS["Barrel Roll"] = roll
-    pushups = pu.REWARDS["10 Pushups"]
-    pushups.live_cost, pushups._cost_given = 1000, 1000
     pu.look_now(api)
-    assert source.settings["effects"] == "Barrel Roll | roll | Game | 10 | 1000 | r1"
-    assert source.settings["exercises"] == "Pushups | 10 | 1000 | 10 Pushups" and commits == ["sources"]
-    assert not [c for c in pu.calls if c[0] == "change_reward"]  # 150 never went to Twitch
-    source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800 | r1"}
+    assert source.settings["effects"] == line
+    source.settings = {**source.settings, "effects": line.replace("150", "800")}
     pu.look_now(api)
-    # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made: a
-    # Leaves price changed here never goes to Twitch
     assert not [c for c in pu.calls if c[0] == "change_reward"]
+
+
+class Garden(Api):
+    """One leaf, Camera, with a Blur filter."""
+
+    def __init__(self, on=False):
+        super().__init__()
+        self.blur = {"id": "f1", "name": "My Blur", "kind": "blur", "on": on, "settings": {"amount": 7}}
+
+    def run(self, name, data):
+        if name.startswith("filter"):
+            if data.get("source") != "cam":
+                raise ApiError("not_found", "No such thing.")
+            if name == "filter.set":
+                assert set(data) == {"source", "filter", "on"}  # never its settings
+                self.blur["on"] = data["on"]
+            return {"filters": [self.blur]}
+        return super().run(name, data)
+
+
+FILTER = "Foggy | filter | cam | 10 | 300 | none | both | chat | f1 | blur"
+
+
+def test_a_filter_on_a_leaf_goes_on_then_off(pu):
+    """(user 2026-12-27) "you select the leaf, then it list the filters on it ... triggers the filter for a period of
+    time then deactivates it"."""
+    pu._SETTINGS["effects"] = FILTER
+    effect = pu.parse_effects(FILTER)[0]
+    api = Garden()
+    pu.TRACK.effects.append((effect, "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert api.blur["on"] and api.blur["settings"] == {"amount": 7}
+    assert pu.community.load_json(pu.TRACK.path)["lit"]["filter"] == "f1"
+    pu.tick(api, pu._SETTINGS, 109.0)
+    assert api.blur["on"]
+    pu.tick(api, pu._SETTINGS, 110.0)
+    assert not api.blur["on"] and pu.TRACK.lit is None
+    assert pu.parse_effects("Foggy | filter | cam | 10 | 300") == []  # no filter picked yet
+
+
+def test_a_filter_left_on_by_a_closed_app_goes_off(pu):
+    api = Garden()
+    pu.TRACK.effects.append((pu.parse_effects(FILTER)[0], "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    pu.TRACK = pu.Tracker(pu.TRACK.path)  # started again
+    pu.tick(api, pu._SETTINGS, 1.0)
+    assert not api.blur["on"]
+
+
+def test_a_filter_already_on_or_gone_gives_the_points_back(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    back = []
+    monkeypatch.setattr(viewer_requests, "give_back", lambda *a: back.append(a))
+    effect = pu.parse_effects(FILTER)[0]
+    api = Garden(on=True)
+    pu.TRACK.effects.append((effect, "Fern", ("points", "twitch:1", 300)))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert back == [("twitch:1", 300, "Fern")] and pu.TRACK.lit is None and api.blur["on"]  # the streamer's: left on
+    assert pu._run_effect(api, pu.replace(effect, filter="gone"), 0.0) == "its filter isn't on that sprig anymore"
+    assert pu._run_effect(api, pu.replace(effect, target="nope"), 0.0) == "its sprig is gone"
+
+
+def test_viewers_buy_with_points_in_chat(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    paid, purse = [], {"twitch:7": 500}
+
+    def charge(key, cost, place="twitch"):
+        if purse.get(key, 0) < cost:
+            return "That takes more."
+        purse[key] -= cost
+        paid.append((key, cost))
+        return ""
+
+    monkeypatch.setattr(viewer_requests, "charge", charge)
+    pu._SETTINGS.update(effects=FILTER, exercises="Pushups | 10 | 100 | none | off | chat\nSquats | 20 | 100")
+    fern = ChatMessage("twitch", "Fern", "", user_id="7")
+    assert pu.command("!punish Foggy", False, pu._SETTINGS, None, fern) == "bought"
+    assert pu.TRACK.effects[0][0].name == "Foggy" and paid == [("twitch:7", 300)]
+    assert pu.command("!punish 10 pushups", False, pu._SETTINGS, None, fern) == "bought"
+    assert pu.TRACK.now["name"] == "Pushups"
+    assert pu.command("!punish squats", False, pu._SETTINGS, None, fern) == ""  # not switched on for chat
+    purse.clear()
+    assert pu.command("!punish pushups", False, pu._SETTINGS, None, fern) == "no points"
+    assert pu.command("!punish clear", False, pu._SETTINGS, None, fern) == ""  # a mod's word
+    assert pu.command("!punish clear", True, pu._SETTINGS, None, fern) == "clear"
+
+
+def test_a_filter_for_bits_goes_by_its_own_name(pu):
+    """Twitch doesn't let Bits go to things a streamer names."""
+    pu._SETTINGS.update(effects=FILTER, exercises="", ext_effect_bits=100)
+    from sprigcast.core.filters import filter_kind
+
+    assert pu.extension_boosts() == [["f-blur", f"{filter_kind('blur').label} · 10s", 100]]
+    assert pu.extension_boost("twitch:1", "Fern", "f-blur")[0] and pu.TRACK.effects[0][0].filter == "f1"
 
 
 def test_rewards_show_only_while_a_bloom_on_air_holds_it(pu):
@@ -318,3 +487,23 @@ def test_looking_again_makes_no_new_rewards(pu):
     for _ in range(5):
         pu.look_now(api)
     assert len(community._REWARDS) == before
+
+
+def test_limits_and_bits_are_switches(pu):
+    """(user 2026-12-27) no 0 for off: the exercise limit and the two Bits prices each have a switch."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    QApplication.instance() or QApplication([])
+    cls = pu.PunishmentsSource
+    dialog = SettingsDialog("Punishments", dict(cls.defaults), {**cls.defaults, "most_exercises": 0}, None, cls=cls,
+                            collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    assert not dialog.rows["most_exercises"].switch.isChecked()
+    dialog.rows["most_exercises"].switch.setChecked(True)
+    dialog.rows["ext_effect_bits"].switch.setChecked(False)
+    values = dialog.values()
+    assert (values["most_exercises"], values["ext_effect_bits"], values["ext_exercise_bits"]) == (5, 0, 250)
+    dialog.close()

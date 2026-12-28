@@ -23,10 +23,11 @@ def move_added(tmp_path):
 
     QApplication.instance() or QApplication([])
     plugins = tmp_path / "plugins"
-    store = next(p for p in plugin_store.catalog() if p.id == "move")
-    assert plugin_store.install(plugins, store) is None
+    from sprigcast import effects
+
+    assert effects.load("move") is None  # built in now (user 2026-12-27)
     yield
-    plugin_store.remove(plugins, "move")
+    effects.unload("move")
 
 
 class Host(FakeHost):
@@ -115,7 +116,7 @@ def test_an_obs_move_source_filter_comes_over_as_a_move():
     s = moves[0].settings
     assert s["relative"] and s["x"] > 0 and s["y"] == 0 and s["size"] == 150
     assert (s["seconds"], s["easing"]) == (0.8, "bounce")
-    assert any("now a Move" in n for n in notes)
+    assert any("now a Glide" in n for n in notes)
     json.dumps(s)  # saved with the garden
 
 
@@ -350,7 +351,7 @@ def test_obs_move_triggers_swaps_and_value_moves_come_over():
     assert swap["swap"] == b and swap["seconds"] == 0.5
     values = [f for s in garden.sources for f in s.filters if f.kind == "move_value"]
     assert len(values) == 1 and values[0].settings["setting"] == "size" and values[0].settings["to"] == 72.0
-    assert any("Move Value" in n for n in notes)
+    assert any("is now a Slide" in n for n in notes)
 
 
 def test_one_key_moves_a_sprig_there_and_back_and_flips_its_camera(move_added):

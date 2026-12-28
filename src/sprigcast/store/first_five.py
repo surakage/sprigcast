@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 75, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Quick Start: pick how many places and their rewards. The rest has its own steps."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -322,12 +322,13 @@ class FirstFiveSource(Source):
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
-    # (user 2026-12-22, Petal's step pages) numbered steps; the queue waits under More
-    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points")),
-             ("The Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
-             ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27) its table, Reset, Past Winners
-             ("What Chat Says", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")))
-    step_platforms = {"The Places": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
+    # (Petal's plugins12, user "Looks good" 2026-12-27) as many reward picks as Places; what else chat says and the
+    # queue are under More
+    steps = (("Quick Start", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)))),
+             ("The Card", ("claim_title", "claimed_title", "claimed_words", "on_screen", "card_seconds")),
+             ("Leaderboard", ("monthly_reset",)))  # (user 2026-12-27) its table, Reset, Past Winners
+    step_bars = {"reward_id_1": "Rewards"}  # as many picks as Places
+    step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
     long_text = ("claimed_words", "refund_words", "winner_words")
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
     reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}

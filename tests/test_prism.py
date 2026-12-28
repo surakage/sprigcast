@@ -1,4 +1,4 @@
-"""Prism (store/prism.py): shader looks and shader files as a filter."""
+"""Prism (effects/prism.py): shader looks and shader files as a filter."""
 
 import pytest
 
@@ -27,13 +27,17 @@ def app():
 @pytest.fixture
 def prism(tmp_path, app):
     plugins = tmp_path / "plugins"
-    store = next(p for p in plugin_store.catalog() if p.id == "prism")
-    assert plugin_store.install(plugins, store) is None
+    from sprigcast import effects
+
+    assert effects.load("prism") is None  # built in now (user 2026-12-27)
     yield
-    plugin_store.remove(plugins, "prism")
+    effects.unload("prism")
 
 
-def test_prism_does_nothing_until_its_plugin_is_added():
+def test_prism_does_nothing_until_it_is_loaded():
+    from sprigcast import effects
+
+    effects.unload("prism")  # a window opened by an earlier test loads every built-in filter
     assert filter_kind("shader") is None
     flt = Filter(id="f", kind="shader", name="Prism", settings={"look": "crt"})
     assert video_effects([flt]).shader == ""
@@ -41,7 +45,7 @@ def test_prism_does_nothing_until_its_plugin_is_added():
 
 def test_a_look_brings_its_own_settings_and_draws_with_them(prism):
     kind = filter_kind("shader")
-    assert kind.label == "Prism" and [f.key for f in kind.fields] == ["look", "file"]
+    assert kind.label == "Shader" and [f.key for f in kind.fields] == ["look", "file"]
     looks = [label for _value, label in kind.fields[0].choices]
     assert looks[:-1] == sorted(looks[:-1]) and looks[-1] == "From a shader file…"  # A to Z, the file last
     fields = fields_for("shader", {"look": "crt"})

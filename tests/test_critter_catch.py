@@ -2160,17 +2160,40 @@ def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):
 
 def test_settings_are_sorted_for_the_shared_pop_up(cc):
     """(user 2026-12-27 "all plugin settings will need to have the same layout", Petal's rules) Quick Start holds only
-    the command and where chat can type it; no cost of a channel point reward is shown; no hint lines; every key a
-    step or a panel names is a real setting."""
+    the command, where it shows and where chat can type it; no cost of a channel point reward is shown; no hint lines;
+    every key a step or a panel names is a real setting."""
     cls = cc.CritterCatchSource
     steps = dict(cls.steps)
     assert list(steps)[0] == "Quick Start" and "Leaderboard" in steps
-    assert set(steps["Quick Start"]) <= {"command", "twitch_typed", "chat_throws", "kick_typed", "tiktok_typed"}
+    assert set(steps["Quick Start"]) <= {"command", "on_screen", "look", "twitch_typed", "chat_throws", "kick_typed",
+                                         "tiktok_typed"}
     named = [k for keys in steps.values() for k in keys]
     assert len(named) == len(set(named)) and all(k in cls.defaults or k.endswith("_reward_id") for k in named)
     assert not any(k.endswith(("_cost", "_title")) for k in named)
     assert all(first in named for first in cls.step_bars) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None)
+
+
+def test_the_settings_are_cards_and_every_setting_is_still_there(cc):
+    """(user 2026-12-27 "will need to update this as well to be organized like the other"; Petal's drawing, "looks
+    better") Each Basket is a card with its own picture that opens to its two rewards, extras are switch cards, the
+    places chat plays are logo cards, a visit's two waits share a row. Nothing a streamer could set before is gone."""
+    import os
+
+    cls = cc.CritterCatchSource
+    named = {k for _step, keys in cls.steps for k in keys}
+    hidden = set(cls.form_hides) | {"text_color", "card_color", "accent_color", "font", "text_scale", "corners",
+                                    "show_badge", "custom_look"}
+    assert set(cls.defaults) - hidden <= named | {"tiktok_typed"}
+    cards = cls.page_cards["jar_reward_id"]
+    assert [c[0] for c in cards] == ["Basket", "Honey Basket", "Moon Basket"]
+    assert all(os.path.exists(c[1]) for c in cards)
+    assert {k for c in cards for k in c[2]} == set(cls.reward_picks)
+    assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
+    assert set(cls.switch_cards) | set(cls.place_cards) | set(cls.number_pairs) <= named | {"tiktok_typed"}
+    assert cls.number_pairs == {"wait_min": ("wait_max", "to")}
+    assert cls.shows_when["say_helps"] == ("partner_help", (True,))
+    assert max(len(keys) for _step, keys in cls.steps) <= 13
 
 
 def test_the_leaderboard_and_clear_data_leave_field_journals_alone(cc):
@@ -2224,3 +2247,18 @@ def test_the_critter_data_is_read_on_a_worker_before_the_first_spawn(cc, monkeyp
     for t in both:
         t.join()
     assert len(reads) == 3 and len(critter_battle.moves()) > 151  # three files, once
+
+
+def test_glimmers_and_guardians_have_their_own_switches(cc):
+    """(Petal's check 421, the user's "it ask for numbers so having off makes no sense") Off is a switch, never a 0
+    in a number box; a 0 saved before still means off."""
+    import random
+
+    cls = cc.CritterCatchSource
+    assert cls.ranges["glimmer_odds"][0] >= 1 and cls.ranges["guardians_per_month"][0] >= 1
+    assert cls.shows_when["glimmer_odds"] == ("glimmers", (True,))
+    only_guardians = {"common_share": 0, "uncommon_share": 0, "rare_share": 1, "guardian_share": 1000}
+    rng = random.Random(3)
+    assert {cc.pick({**only_guardians}, 0, rng).rarity for _ in range(40)} >= {"guardian"}
+    assert {cc.pick({**only_guardians, "guardians": False}, 0, rng).rarity for _ in range(40)} == {"rare"}
+    assert {cc.pick({**only_guardians, "guardians_per_month": 0}, 0, rng).rarity for _ in range(40)} == {"rare"}

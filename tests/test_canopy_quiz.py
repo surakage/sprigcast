@@ -889,3 +889,69 @@ def test_the_extension_answer_act_reaches_the_quiz():
     from sprigcast import extension_acts
 
     assert extension_acts.PART_OF["answer"] == "canopy_quiz"
+
+
+def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
+    """User 2026-12-27 "looks better" (Petal's card drawing): Quick Start has Way to Play as cards, the chat command
+    and where chat plays; then The Game, Clocks, Leaves, Sound and Chat, Leaderboard and Pick a Look. Every setting
+    has one place, none is lost, and no row has a grey line."""
+    from sprigcast.app import plugin_steps
+
+    cls = plugin.CanopyQuizSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Game", "Clocks", "Leaves", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"][0] == "mode" and steps["Quick Start"][-3:] == list(cls.place_cards)
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
+    assert not getattr(cls, "hints", None)
+    every = {k for keys in steps.values() for k in keys}
+    assert set(cls.step_bars) <= every and set(cls.switch_cards) <= set(steps["The Game"])
+    assert set(cls.pick_cards["mode"]) == {v for v, _ in cls.choices["mode"]}
+    worded = {w for words in cls.edit_words.values() for w in words}
+    assert worded == set(cls.long_text) and set(cls.edit_words) <= set(steps["Sound and Chat"])
+    contest = ("join_s", "buzz_s", "contest_answer_s")  # Petal: Contestants clocks live on Clocks, Quick Start stays short
+    assert set(contest) <= set(steps["Clocks"]) and cls.step_bars["join_s"] == "Contestants"
+    assert dict(cls.choices["mode"])["teams"] == "Teams"
+    assert set(next(iter(cls.opens.values()))[2]) == {f"sound_{n}" for n in plugin.cqs.NAMES}
+    monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
+    plugin._month_board([{"key": "twitch:1", "name": "Fern", "score": 1200}, {"key": "kick:2", "name": "Moss",
+                         "score": 300}, {"key": "youtube:3", "name": "Yew", "score": -50}])
+    assert plugin.board_rows() == [("Fern", "1,200", "1"), ("Moss", "300", "0")]  # nobody on 0 points
+    plugin.reset_month_now()
+    assert plugin.board_rows() == []
+
+
+def test_the_month_board_can_be_left_off(plugin, monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
+    plugin._finish([{"key": "twitch:1", "name": "Fern", "score": 500}], {**plugin.CanopyQuizSource.defaults,
+                   "month_board": False, "give_leaves": False})
+    assert plugin.board_rows() == []
+    plugin._finish([{"key": "twitch:1", "name": "Fern", "score": 500}], {**plugin.CanopyQuizSource.defaults,
+                   "give_leaves": False})
+    assert plugin.board_rows() == [("Fern", "500", "1")]
+
+
+def test_the_board_resets_each_month_unless_the_streamer_turns_that_off(plugin, monkeypatch, tmp_path):
+    """User 2026-12-27: every plugin that keeps counts lets the streamer choose a monthly reset (on by default)."""
+    from sprigcast import extension_link
+
+    monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
+    month = ["2026-11"]
+    monkeypatch.setattr(plugin.community, "month_of", lambda _t: month[0])
+    game = [{"key": "twitch:1", "name": "Fern", "score": 500}]
+    keep = {**plugin.CanopyQuizSource.defaults, "give_leaves": False, "monthly_reset": False}
+    plugin._finish(game, keep)
+    month[0] = "2026-12"
+    plugin._STATE["settings"] = keep
+    assert plugin.board_rows() == [("Fern", "500", "1")]  # off: November's points still count in December
+    plugin._finish(game, keep)
+    assert plugin.board_rows() == [("Fern", "1,000", "2")]
+    data = plugin.community.load_json(tmp_path / plugin.WINS_FILE)
+    month[0] = "2027-01"
+    assert extension_link.boards({"canopy_quiz"}, {"canopy_quiz": data}, {"canopy_quiz": False})["canopy_quiz"]["rows"]
+    plugin._STATE["settings"] = {**keep, "monthly_reset": True}  # on (the default): a new month starts empty
+    assert plugin.board_rows() == []
+    assert not extension_link.boards({"canopy_quiz"}, {"canopy_quiz": data}, {"canopy_quiz": True})["canopy_quiz"]["rows"]
+    plugin._finish(game, {**keep, "monthly_reset": True})
+    assert plugin.board_rows() == [("Fern", "500", "1")]

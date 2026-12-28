@@ -1331,7 +1331,7 @@ QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
 QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px;{TRACK_EDGE} }}
 QSlider::handle:horizontal {{
-    background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
+    background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -4px 0; border-radius: 7px;
 }}
 QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 3px; }}
 QProgressBar {{ background: {CHROME}; border: 1px solid {EDGE}; border-radius: 7px; text-align: center; color: {TEXT}; }}
@@ -1342,6 +1342,8 @@ QSplitter::handle {{ background: {BG}; }}
 """
 
 
+KNOB = 18  # the slider's round handle
+SLIDER_H = KNOB + 4  # a slider is always taller than its handle, so the circle is never cut
 looks_applied = 0  # how many times a theme was applied: a font may have changed since a widget measured itself
 _applied: str | None = None  # the theme last applied: re-applying it restyles every widget (~1 s)
 
@@ -1949,10 +1951,12 @@ def v1_controls(selector: str = "") -> str:
         f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
         f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
         f"{s}QCheckBox {{ spacing: 9px; color: {TEXT_BRIGHT}; font-weight: 600; }}",  # (reads in Light too)
-        f"{s}QSlider::handle:horizontal {{ {clear} width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;"
-        f" image: url({pic['v1_knob']}); }}",
-        f"{s}QSlider::handle:vertical {{ {clear} width: 18px; height: 18px; margin: 0 -7px; border-radius: 9px;"
-        f" image: url({pic['v1_knob']}); }}",
+        # (user 12-27 "slider is clipped") an exact 18 px box for the 18 px knob, in a slider 4 px taller than it
+        f"{s}QSlider:horizontal {{ min-height: {SLIDER_H}px; }} {s}QSlider:vertical {{ min-width: {SLIDER_H}px; }}",
+        f"{s}QSlider::handle:horizontal {{ {clear} width: {KNOB}px; height: {KNOB}px; margin: -6px 0;"
+        f" border-radius: {KNOB // 2}px; image: url({pic['v1_knob']}); }}",
+        f"{s}QSlider::handle:vertical {{ {clear} width: {KNOB}px; height: {KNOB}px; margin: 0 -6px;"
+        f" border-radius: {KNOB // 2}px; image: url({pic['v1_knob']}); }}",
     ]
     return "\n".join(rules) + "\n"
 
@@ -2180,11 +2184,14 @@ def nature_rules(folder: str | None = None) -> str:
             f"{widget}::indicator:checked:disabled {{ {clear} image: url({pic[kind + '_on_disabled']}); }}",
         ]
     # Sliders: a round seed handle. The slider is made tall enough for it, so it's never cut off.
-    rules.append("QSlider:horizontal { min-height: 22px; } QSlider:vertical { min-width: 22px; }")
-    rules.append(f"QSlider::handle:horizontal {{ background: transparent; border: none; width: 18px; height: 18px;"
-                 f" margin: -7px 0; border-radius: 9px; image: url({pic['seed_handle']}); }}")
-    rules.append(f"QSlider::handle:vertical {{ background: transparent; border: none; width: 18px; height: 18px;"
-                 f" margin: 0 -7px; border-radius: 9px; image: url({pic['seed_handle']}); }}")
+    # (user 12-27 "slider is clipped") the handle's box is exactly its 18 px circle: the 6 px groove plus 6 either
+    # side (a -7 margin made an 18 x 20 box, and at some screen scales the picture came out cut flat top and bottom),
+    # and the slider stands 4 px taller than it, so nothing rounds it off. tests/test_slider_handle.py keeps it so.
+    rules.append(f"QSlider:horizontal {{ min-height: {SLIDER_H}px; }} QSlider:vertical {{ min-width: {SLIDER_H}px; }}")
+    rules.append(f"QSlider::handle:horizontal {{ background: transparent; border: none; width: {KNOB}px;"
+                 f" height: {KNOB}px; margin: -6px 0; border-radius: {KNOB // 2}px; image: url({pic['seed_handle']}); }}")
+    rules.append(f"QSlider::handle:vertical {{ background: transparent; border: none; width: {KNOB}px;"
+                 f" height: {KNOB}px; margin: 0 -6px; border-radius: {KNOB // 2}px; image: url({pic['seed_handle']}); }}")
     rules.append(section_title_rule(pic))
     # Tick lists get room to breathe: nothing touches the box's edge, rows aren't packed together.
     rules.append("QListWidget, QTreeWidget { padding: 6px; }")

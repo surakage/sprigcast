@@ -4334,6 +4334,10 @@ class MainWindow(QMainWindow):
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
         self.mode_bar = bar
+        # (user 2026-12-27) a small holiday effect behind the bar's buttons; rests while live or recording
+        from sprigcast.app.holiday_effect import HolidayEffect
+
+        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")))
         self._show_mode_bar(self.mode)
 
     def _show_pc_tier(self) -> None:
@@ -5301,6 +5305,26 @@ class MainWindow(QMainWindow):
 
         workers.run(look, name="gpu-hog")
 
+    def _keep_up(self, cpu: float | None) -> None:
+        """Live to several places on a PC that can't make every frame for them: say it once, with what helps
+        (app/keep_up.py, report SC-QEEB52). Only words: a live stream is never changed by itself."""
+        from sprigcast.app import keep_up
+
+        watch = getattr(self, "_keep_up_watch", None)
+        if watch is None:
+            watch = self._keep_up_watch = keep_up.KeepUpWatch()
+        session = self.streaming
+        if session is None:
+            watch.reset()
+            return
+        said = watch.feed(list(getattr(session, "streamers", []) or []), cpu)
+        if said is None:
+            return
+        title, detail = said
+        log.warning("%s: %s", title, detail)
+        self._saved_note(title, detail=detail, kind="warn", link="Places",
+                         on_click=lambda: self._set_mode("live"), ms=20000)
+
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
         from sprigcast.app import busy_pc
@@ -5317,6 +5341,7 @@ class MainWindow(QMainWindow):
         except Exception:
             cpu = None
         gpu = self.meter.gpu_pct
+        self._keep_up(cpu)
         self._ease_previews(gpu, self._undrawn_share())
         self._watch_gpu_hogs()
         watch = getattr(self, "_busy_watch", None)
@@ -5454,6 +5479,10 @@ class MainWindow(QMainWindow):
             watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
+        may_ease = not watched and not plugin_hooks._LEVEL_WATCHERS  # (one moves things on air to the sound: in time)
+        if self._may_ease != may_ease:
+            self._may_ease = may_ease
+            self._pace_poll()
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
         # while holding Python's lock, which the render thread was seen waiting for (PC soak 2026-11-19).
         measured = time.monotonic()
@@ -5480,6 +5509,7 @@ class MainWindow(QMainWindow):
             self.part_preview.set_frame(part_frame.data, part_frame.width, part_frame.height)
         elif part_frame is not None and self.in_place is not None and part_frame.canvas_id == f"part:{self.in_place[3]}":
             self.previews[self.in_place[0]].set_inner_frame(part_frame.data, part_frame.width, part_frame.height)
+        levels: dict = {}  # the loudest of each sound since the last poll: the meters move once, however many came
         while True:
             try:
                 event = self.engine.events.get_nowait()
@@ -5498,15 +5528,9 @@ class MainWindow(QMainWindow):
                 from sprigcast.app import ready
 
                 ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
-                if theme.bursting():
-                    pass  # a pop-up opening: the meters skip a few beats (moving them was 69 ms of its build)
-                elif self.mode == "live":
-                    self.live_side.set_levels(event.levels)
-                else:
-                    self.sound_strips.set_levels(event.levels)
-                for pop in (getattr(self, "_sound_pop", None), self.live_side.sound.pop):  # a sound's settings, open: its Hear It
-                    if pop is not None:
-                        pop.show_levels(event.levels)
+                for sid, level in event.levels.items():
+                    if sid not in levels or level[0] > levels[sid][0]:
+                        levels[sid] = level
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
@@ -5590,12 +5614,27 @@ class MainWindow(QMainWindow):
                     log.warning("graphics: no picture; telling the streamer: %s", " ".join(event.message.split()))
                     msgbox.critical(self, tr("SprigCast"), event.message)
                     log.info("graphics: the message was answered")
+        if levels:
+            self._move_meters(levels)
         if self.recording is not None:
             self._refresh_recording_status()
         if self.streaming is not None:
             self._refresh_stream_status()
         self._muted_talk_tick()
         awake.hold(self.recording is not None or self.streaming is not None)
+
+    def _move_meters(self, levels: dict) -> None:
+        """The sound meters on screen, at the loudest reading since the last poll. Not while the window is minimised or in the tray."""
+        if self.isVisible() and not self.isMinimized():
+            if theme.bursting():
+                pass  # a pop-up opening: the meters skip a few beats (moving them was 69 ms of its build)
+            elif self.mode == "live":
+                self.live_side.set_levels(levels)
+            else:
+                self.sound_strips.set_levels(levels)
+        for pop in (getattr(self, "_sound_pop", None), self.live_side.sound.pop):  # a sound's settings, open: its Hear It
+            if pop is not None:
+                pop.show_levels(levels)
 
     def _muted_talk_tick(self) -> None:
         """Twice a second: a muted mic that hears you talk while live or recording says "You're muted" (Q1)."""
@@ -8681,6 +8720,8 @@ class MainWindow(QMainWindow):
         label = str(getattr(cls, "label", kind))
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=plugin_leaf_name(kind, label),
                               settings=dict(getattr(cls, "defaults", {}) or {}))
+        if callable(getattr(cls, "starts_with", None)):
+            config.settings.update(cls.starts_with(self.collection))
         self.collection.sources.append(config)
         part = self.collection.own_sprig(bloom, config.id, tuple(cls.own_sprig), config.name,
                                          getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
@@ -10310,7 +10351,8 @@ class MainWindow(QMainWindow):
         dialog = PngtuberDialog(title, settings, self, listen_choices=pngtuber._listen_choices(self.collection),
                                 level=level, react=react if source_id else None, primary=primary,
                                 ask_name=ask_name, add_guest=None if has_guest else add_guest,
-                                set_discord=self.set_discord_widget)
+                                set_discord=self.set_discord_widget, collection=self.collection,
+                                grab=self._form_grab(pngtuber.PngtuberSource, "pngtuber"))
         dialog.finished.connect(open_guest)
         holder.append(dialog)
         return dialog
@@ -10325,6 +10367,9 @@ class MainWindow(QMainWindow):
             return
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
+        starts = getattr(cls, "starts_with", None)  # (Petal 12-27) a new one comes filled in from this garden
+        if callable(starts):
+            defaults.update(starts(self.collection))
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
         canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
         # (user 2026-12-16) a new web page starts at the canvas's size, not 800 x 600; its Resolution stays theirs
@@ -13014,8 +13059,16 @@ class MainWindow(QMainWindow):
             parts.pop(kind, None)
         else:
             parts[kind] = (seconds, details, warn)
+        effect = self.__dict__.get("holiday_effect")
+        if effect is not None:
+            effect.refresh()
         if not parts:
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
+            return
+        # The recording asks on every poll, 30 times a second, and the clock only ticks once: written each time, it
+        # restyled and measured the clock and laid out the whole window about 60 times a second (4 now).
+        same = (dict(parts), theme.LIVE_TEXT, theme.WARN, theme.MUTED, tr("LIVE"), getattr(self, "_header_level", 0))
+        if (*same, self.mode_clock.text()) == getattr(self, "_side_said", None):
             return
         shown = [parts[k] for k in ("live", "rec") if k in parts]
         top = max(p[0] for p in shown)
@@ -13038,6 +13091,7 @@ class MainWindow(QMainWindow):
         self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
+        self._side_said = (*same, self.mode_clock.text())
 
     def _show_clock(self) -> None:
         brief = getattr(self, "_header_level", 0) >= 1
@@ -14819,20 +14873,35 @@ class MainWindow(QMainWindow):
         self._pace_poll()
 
     POLL_SHOWN_MS, POLL_HIDDEN_MS = 33, 250
+    # A weak PC, shown with the previews off: only meters and words move, and each meter step paints its tile again. The
+    # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
+    # saved nothing that could be measured.)
+    POLL_WEAK_MS = 133
+    _may_ease = False  # no preview shows and no plugin follows the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
         updates a second: the window looks for news 4 times a second instead (OBS stops its preview too).
+        A weak PC with the previews off: about 8 times. SPRIGCAST_FULL_POLL=1: always 30.
         Shown again, it's back to 30 at once."""
         timer = getattr(self, "timer", None)
         if timer is None:
             return
         out_of_sight = self.isMinimized() or not self.isVisible()
         projecting = any(p.isVisible() for p in getattr(self, "projectors", []))
-        wanted = self.POLL_HIDDEN_MS if out_of_sight and not projecting else self.POLL_SHOWN_MS
+        wanted, why = self.POLL_SHOWN_MS, "shown"
+        if projecting or os.environ.get("SPRIGCAST_FULL_POLL"):
+            pass
+        elif out_of_sight:
+            wanted, why = self.POLL_HIDDEN_MS, "out of sight"
+        elif self._may_ease:
+            from sprigcast.app import lowend
+
+            if lowend.weak_now():
+                wanted, why = self.POLL_WEAK_MS, "shown, previews off"
         if timer.interval() != wanted:
             timer.setInterval(wanted)
-            log.info("window %s: checking for news every %d ms", "out of sight" if wanted > 33 else "shown", wanted)
+            log.info("window %s: checking for news every %d ms", why, wanted)
 
     def _load_now(self) -> dict:
         """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""

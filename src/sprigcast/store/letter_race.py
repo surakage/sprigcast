@@ -50,11 +50,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 74, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "New: a walnut and felt board with gold letter medallions, and only answers that fit the category are placed."}
+          "new": "Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -71,7 +71,7 @@ CATEGORIES = "\n".join((
     "A breakfast food", "Something round", "Something you find at the beach", "A dessert", "A vehicle",
     "Something with buttons", "A board or card game", "Something soft"))
 MOST_SHOWN, MOST_NAMES = 16, 24
-MODES = [("classic", "Classic: Nobody Else Said It"), ("fastest", "Fastest First"), ("many", "Many Answers"),
+MODES = [("classic", "Classic"), ("fastest", "Fastest First"), ("many", "Many Answers"),
          ("longest", "Longest Word")]
 MANY_EACH = 8  # Many Answers: this many from each viewer in a round
 FIRST_SHARES = (1.0, 0.75, 0.5)  # Fastest First: the first three win this share of Unique Leaves
@@ -157,7 +157,7 @@ class Game:
         self.letter = self.rng.choice(fresh or letters)
         self.answers, self.refused, self.thrown, self.scores, self.next_at = {}, {}, set(), [], None
         self.mode = str(settings.get("mode") or "classic")
-        rounds = int(settings.get("rounds", 0) or 0)
+        rounds = rounds_of(settings)
         if self.state == "over" or not self.round or (rounds and self.round >= rounds):  # a new game
             self.totals, self.podium, self.round = {}, [], 0
         self.round += 1
@@ -301,7 +301,7 @@ class Game:
             self.next_at = now + max(3, int(settings.get("next_s", 8) or 8)) if auto else None
             self.version += 1
             return "scored"
-        rounds = int(settings.get("rounds", 0) or 0)
+        rounds = rounds_of(settings)
         if self.state == "done" and self.next_at is not None and now >= self.next_at:
             if rounds and self.round >= rounds:  # the game's last round is scored: its winners, then a new game
                 self.state, self.podium, self.changed_at = "over", self.winners(), now
@@ -426,7 +426,24 @@ def _let_in(text: str) -> None:
             BOARD.save()
 
 
+def rounds_of(settings: dict[str, Any]) -> int:
+    """Rounds in a game, 0 when it never ends (Endless Rounds on, or a garden saved with 0 rounds)."""
+    rounds = int(settings.get("rounds", 0) or 0)
+    return 0 if rounds <= 0 or settings.get("endless", False) else rounds
+
+
+def _carry_endless(api) -> None:
+    """A garden saved before Endless Rounds was a switch: 0 rounds opens with it on, a number with it off."""
+    for source in (api.col.sources if api is not None else ()):
+        if source.kind == KIND and "endless" not in source.settings and "rounds" in source.settings:
+            rounds = int(source.settings.get("rounds", 0) or 0)
+            source.settings["endless"] = rounds <= 0
+            if rounds <= 0:
+                source.settings["rounds"] = LetterRaceSource.defaults["rounds"]
+
+
 def look_now(api) -> None:
+    _carry_endless(api)
     settings = community.settings_of(api, KIND, LetterRaceSource.defaults)
     if settings is None:
         if GAME.state != "stopped":
@@ -487,7 +504,7 @@ def view(now: float) -> dict[str, Any]:
     state = GAME.state
     everyone = list(GAME.answers.values())
     settings = _STATE.get("settings") or LetterRaceSource.defaults
-    rounds = int(settings.get("rounds", 0) or 0)
+    rounds = rounds_of(settings)
     out: dict[str, Any] = {"state": "paused" if _STATE["held"] else state, "letter": GAME.letter,
                            "category": GAME.category, "count": len(everyone), "mode": GAME.mode,
                            "round": (GAME.round, rounds) if rounds and GAME.round else None,
@@ -811,48 +828,59 @@ class LetterRaceSource(Source):
     label = "Letter Race"
     defaults = {"categories": CATEGORIES, "answer_s": 40, "review_s": 10, "auto_restart": True, "next_s": 8,
                 "check_answers": True, "hard_letters": False,
-                "mode": "classic", "rounds": 0, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
+                "mode": "classic", "endless": True, "rounds": 5, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
                 "sounds": True, "sound_level": 80,
                 "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
                 "monthly_reset": True, "say_rounds": True, "say_winner": True, "title": "Letter Race",
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
-              "unique_leaves": (0, 10_000, 1, ""), "shared_leaves": (0, 10_000, 1, ""), "rounds": (0, 50, 1, ""),
-              "winner_leaves": (0, 100_000, 1, ""), "fast_bonus": (0, 10_000, 1, ""), "streak_bonus": (0, 10_000, 1, ""),
+              "unique_leaves": (0, 10_000, 1, " leaves"), "shared_leaves": (0, 10_000, 1, " leaves"),
+              "rounds": (1, 50, 1, ""), "winner_leaves": (0, 100_000, 1, " leaves"),
+              "fast_bonus": (0, 10_000, 1, " leaves"), "streak_bonus": (0, 10_000, 1, " leaves"),
               "sound_level": (0, 200, 5, "%")}
-    labels = {"categories": "Categories", "answer_s": "Answer Time", "review_s": "Review Time",
-              "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
-              "check_answers": "Check Answers", "hard_letters": "Hard Letters", "mode": "Way to Play",
-              "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
-              "streak_bonus": "Streak Bonus", "sounds": "Sounds", "sound_level": "Sound Level",
-              **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
-              "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
-              "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
-    tables = {"categories": (("Category", "text", "A tree"), ("Right answers, with commas (yours only)", "text", "oak, elm, birch"))}
+    labels = {"categories": "", "mode": "", "answer_s": "Answer Time", "review_s": "Review Time",
+              "auto_restart": "Restart on Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
+              "check_answers": "Check Answers", "hard_letters": "Hard Letters",
+              "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "The Winner", "fast_bonus": "Fastest",
+              "streak_bonus": "Streak", "sounds": "Sounds", "sound_level": "Sound Level",
+              **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "A Unique Answer",
+              "shared_leaves": "A Shared Answer", "monthly_reset": "Reset Board Each Month",
+              "say_rounds": "Each Round", "say_winner": "The Month's Winner", "title": "Title"}
+    long_text = ("categories",)
+    # (Petal's games drawing) categories as small tiles; a press edits one in a card under them (app/word_tiles.py)
+    word_tiles = {"categories": {"across": 3, "columns": ("Category", "Right Answers"), "least": 1}}
     choices = {"mode": MODES}
-    shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
+    shows_when = {"rounds": ("endless", (False,)), "next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
                   "streak_bonus": ("give_leaves", (True,)), "winner_leaves": ("give_leaves", (True,)),
                   "sound_level": ("sounds", (True,))}
-    cards = (("Game", ("mode", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s",
+    cards = (("Game", ("mode", "endless", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s",
                        "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "unique_leaves", "shared_leaves",
                        "fast_bonus", "streak_bonus", "winner_leaves", "say_rounds")),
              ("Sound", ("sounds", "sound_level")),
              ("This Month", ("monthly_reset", "say_winner")),
              ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "unique_leaves",
-                            "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves")),
-             ("The Rounds", ("mode", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s", "say_rounds",
-                             "monthly_reset", "say_winner")),
-             ("Sound", ("sounds", "sound_level")),
+    # (user 2026-12-27 "looks better", Petal's games drawing letterrace-settings) short steps of cards: the way to
+    # play as four cards and where chat plays on Quick Start, then a step for each thing a streamer changes. The
+    # pop-up draws the cards (app/step_cards.py). No grey lines under rows: a number's meaning is its unit.
+    step_tabs = {"Quick Start": "Start", "Rounds": "Rounds", "Categories": "Words", "Leaves": "Leaves",
+                 "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+             ("Rounds", ("answer_s", "review_s", "endless", "rounds", "auto_restart", "next_s", "check_answers",
+                         "hard_letters")),
+             ("Categories", ("categories",)),
+             ("Leaves", ("give_leaves", "unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus",
+                         "winner_leaves")),
+             ("Sound and Chat", ("sounds", "sound_level", "say_rounds", "say_winner")),
+             ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "font")))
-    hints = {"give_leaves": "Chat Bot points.", "only_live": "Start it by hand to try it.",
-             "unique_leaves": "Nobody else said it.", "shared_leaves": "Someone else said it too.",
-             "review_s": "Time to throw out bad answers.", "check_answers": "Only answers that fit are placed.",
-             "hard_letters": "Q, U, V, X, Y and Z too.", "rounds": "0 means it never ends.",
-             "winner_leaves": "For winning a game.", "fast_bonus": "First gold answer of a round.",
-             "streak_bonus": "Each gold round in a row."}
+    step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "answer_s": "Rounds", "check_answers": "Extras",
+                 "give_leaves": "Leaves", "fast_bonus": "Bonuses", "sounds": "Sound", "say_rounds": "Chat Lines"}
+    pick_cards = {"mode": {"classic": ("star", "Nobody Else Said It"), "fastest": ("stopwatch", "Quick Answers Win"),
+                           "many": ("checklist", "As Many as You Can"), "longest": ("type", "Long Words Win")}}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    switch_cards = {"check_answers": "shield", "hard_letters": "dice"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -921,3 +949,37 @@ class LetterRaceSource(Source):
 
 
 sg.controls(KIND, "Letter Race", ACTIONS, LetterRaceSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, their Leaves, and the rounds they scored in."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}")
+            for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Leaves")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; past winners stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+    GAME.version += 1
+
+
+def clear_board() -> None:
+    """Clear Data: the scores, bests and past winners go; the answers the streamer let in with !yes stay."""
+    BOARD.rows, BOARD.best, BOARD.winners = {}, {}, []
+    BOARD.save()
+    GAME.version += 1
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    LetterRaceSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Rounds"), board_rows, past_winners,
+                                                         reset_month_now, files=("letter_race.json",),
+                                                         clear=clear_board)

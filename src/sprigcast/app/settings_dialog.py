@@ -274,6 +274,7 @@ LABELS = {
     "platform_twitch": "Twitch",
     "platform_youtube": "YouTube",
     "platform_kick": "Kick",
+    "platform_tiktok": "TikTok",
     "plain_emoji": "Plain emoji",
     "engine": "Voice Service",
     "voice": "Voice",
@@ -562,6 +563,30 @@ def _step_decimals(step: float) -> int:
     """How many decimals a step needs: 0.5 -> 1, 0.25 -> 2, 0.05 -> 2, 1 -> 0."""
     text = f"{float(step):.4f}".rstrip("0").rstrip(".")
     return len(text.split(".")[1]) if "." in text else 0
+
+
+# (user 12-27, Saffron's and Lilac's threads: "make sure sliders are only used for things that actually need it cause
+# these are things that can just be typed") in a plugin pop-up a slider is for what you set by eye or ear (how loud,
+# how big, how see-through, an effect's strength); times, counts, prices and points are typed in a box. A plugin can say so itself
+# with `sliders = {...}` (always a slider) or `typed = {...}` (never one).
+SLIDER_WORDS = ("volume", "loud", "sound_level", "music_level", "opacity", "alpha", "transparen", "see_through", "size",
+                "scale", "strength", "amount", "blur", "shake", "bounce", "glow", "wobble")  # (Petal) judged by feel
+TYPED_UNITS = ("s", "sec", "secs", "seconds", "min", "mins", "minutes", "ms", "h", "hours", "db", "points", "bits",
+               "leaves", "reps", "rounds", "emotes", "viewers", "times", "letters", "words", "lines", "messages")
+
+
+def wants_slider(cls, key: str, suffix: str = "") -> bool:
+    """(Petal 12-27 rule) whether a plugin's number gets a slider beside its box (True) or is a typed box alone."""
+    if key in (getattr(cls, "typed", None) or ()):
+        return False
+    if key in (getattr(cls, "sliders", None) or ()):
+        return True
+    if (suffix or "").strip().lower() in TYPED_UNITS:  # times, counts, prices, dB marks
+        return False
+    if key in (getattr(cls, "zero_words", None) or {}):  # 0 means off
+        return False
+    name = key.lower()  # (Petal) "%" alone isn't enough: chances, odds and speeds are typed too; a price never slides
+    return not any(word in name for word in ("price", "cost", "bits", "points")) and any(w in name for w in SLIDER_WORDS)
 
 
 def _decimal_slider(default: float, value: Any, least: float, most: float, step: float):
@@ -902,7 +927,9 @@ class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
         """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
-        `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
+        `typed` {key: (least, most, step)} for a number typed in its box with no slider, `zero_words` {key: words}
+        for what a ranged or typed number's 0 reads as ("Off"), `looks` {name: settings} for
+        ready-made choices to start from, and `preview = True` for a live Preview
         card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview).
 
         (mockup 54) The V1 layout: Settings | Style as one pill; Settings holds the leaf's own card (Timer for a
@@ -945,6 +972,8 @@ class SettingsDialog(CardDialog):
                          if callable(getattr(cls, "sample", None)) else None)
         self.look_tiles = None
         off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
+        # (Petal's plugins12) a plugin that names the tiles' setting in a step has it there too (Audio Visualizer's Style)
+        off_form -= {k for _title, keys in (getattr(cls, "steps", None) or ()) for k in keys or ()}
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
@@ -1000,7 +1029,7 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        from sprigcast.app import plugin_steps
+        from sprigcast.app import plugin_steps, step_cards, step_controls
 
         self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
         if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
@@ -1030,7 +1059,10 @@ class SettingsDialog(CardDialog):
                        | {w for w, _ in self.shows_when.values()}
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = plugin_steps.event_list.lazy_keys(cls) - drivers - hidden
+            beside = step_controls.joined_under(cls)
             for key, default in defaults.items():
+                if key in beside:  # on another setting's row
+                    continue
                 if key in later:
                     self._lazy_values[key] = settings.get(key, default)
                     continue
@@ -1049,6 +1081,8 @@ class SettingsDialog(CardDialog):
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
             self._watch_drivers()
             self._show_rows()
+            step_cards.follow_fills(self)
+            step_cards.keep_ones(self)
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -1167,6 +1201,12 @@ class SettingsDialog(CardDialog):
             plugin_data.data_foot(self, cls)
         if uses_ignore_list(cls):  # (mockup "Ignore List") one shared list replaces each plugin's Hide box
             self.button_row.insertWidget(0, self._ignore_link())
+        if self.stepped:
+            plugin_steps.event_list.copy_foot(self, cls)
+            if getattr(cls, "punishment_cards", None):
+                from sprigcast.app import punishment_cards
+
+                punishment_cards.foot(self)
         from sprigcast.app.source_preview import wants_preview
 
         if grab is not None and wants_preview(cls):
@@ -2136,6 +2176,8 @@ class SettingsDialog(CardDialog):
                     widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
+            elif isinstance(widget, Choice):  # a pick laid out as one pill (`pick_pills`)
+                widget.group.idToggled.connect(lambda _id, on: self._follow() if on else None)
             elif isinstance(widget, QLineEdit):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
                 if getattr(self, "_typed_follow", None) is None:  # (it showed them only on reopening)
                     self._typed_follow = QTimer(self, singleShot=True, interval=150)
@@ -2451,6 +2493,10 @@ class SettingsDialog(CardDialog):
                 parked[frame] = want  # shown (or not) when its tab first opens
             else:
                 frame.setVisible(want)
+        if getattr(self, "stepped", False):
+            from sprigcast.app import step_cards
+
+            step_cards.sync(self)
         self._sync_tabs()
         if getattr(self, "_listed_sync", None) is not None:
             self._listed_sync()
@@ -2471,6 +2517,12 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
+        if getattr(self, "stepped", False):  # (Petal's plugins11) a plugin's own kind of control
+            from sprigcast.app import step_controls
+
+            own = step_controls.field_for(self, key, default, value, FIELD_STYLE)
+            if own is not None:
+                return own
         if key in self.camera_keys and isinstance(default, str):  # (Marigold 12-27, Critter Faces as a tool) a camera
             box = combo()  # leaf of the garden by name; its id is what's kept
             box.addItem(tt(str(getattr(self._cls, "camera_blank", "") or "No Camera")), "")  # (Marigold: "Any Camera")
@@ -2508,6 +2560,22 @@ class SettingsDialog(CardDialog):
             box = TimeBoxes(value)
             self.fields[key] = box
             return box
+        if key in (getattr(self._cls, "punishment_cards", None) or ())[1:]:  # (user 2026-12-27) each line a card
+            from sprigcast.app.punishment_cards import Lines
+
+            self.fields[key] = Lines(value)
+            return self.fields[key]
+        listed = getattr(self._cls, "list_cards", None) or {}
+        if key in listed and isinstance(default, str):  # (user 2026-12-27) a list of lists: cards, not a long table
+            from sprigcast.app.list_cards import ListCards
+
+            self.fields[key] = ListCards(str(value), listed[key])
+            return self.fields[key]
+        own = getattr(self._cls, "own_fields", None) or {}
+        if key in own and isinstance(default, str):  # a plugin's own editor for a text setting (Tier Vote's tiers):
+            # fn(text, dialog) -> a widget with text(), setText() and textChanged, like a text box
+            self.fields[key] = own[key](str(value), self)
+            return self.fields[key]
         tables = dict(getattr(self._cls, "tables", None) or {})
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor
@@ -2594,17 +2662,20 @@ class SettingsDialog(CardDialog):
                 box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
             self.fields[key] = box
-            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
-            if zero and int(least) == 0 and hasattr(box, "setSpecialValueText"):
-                box.setSpecialValueText(tt(zero))  # (Petal 12-27) what 0 means, in the box: "Endless"
+            # (user 12-27 "it ask for numbers so having off makes no sense") a number box shows numbers only, 0 as
+            # 0 with its unit; a thing that can be off has its own switch row (`shows_when` hides the number with it)
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(12)
-            layout.addWidget(slider, 1)
+            if self.stepped and not wants_slider(self._cls, key, suffix):
+                layout.addStretch(1)  # (user 12-27) a number you'd type: the box alone, still in the boxes' line
+                slider.setParent(row)
+                slider.hide()
+            else:
+                layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
-            fits = box.fontMetrics().horizontalAdvance(tt(zero)) + 40 if zero else 0  # ("No Wait" whole)
-            box.setFixedWidth(max(box.width(), box_w, fits))  # (Dew's sweep 48) every slider's box one width, in line
+            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
@@ -2616,7 +2687,10 @@ class SettingsDialog(CardDialog):
             return row
         if isinstance(default, int):
             box = QSpinBox()
-            box.setRange(-100000, 100000)
+            typed = (getattr(self._cls, "typed", None) or {}).get(key)
+            box.setRange(*(typed[:2] if typed else (-100000, 100000)))
+            if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
+                box.setSingleStep(int(typed[2]) if len(typed) > 2 else 1)
             box.setValue(int(value))
             _snug_number(box, str(box.value()))
             self.fields[key] = box
@@ -2660,7 +2734,7 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key.endswith("_media"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
-        if key == "folder":  # (Petal 2026-12-23) never a blank box; a long path shows its folder name, all on hover
+        if key == "folder" or key.endswith("_folder"):  # (Petal 2026-12-23) never a blank box; (Mallow) own_folder too
             if key not in self.placeholders:
                 edit.setPlaceholderText(tr("No Folder Yet"))
             edit.setCursorPosition(len(edit.text()))

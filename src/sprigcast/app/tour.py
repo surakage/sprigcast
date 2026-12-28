@@ -787,7 +787,10 @@ def _stops() -> list[Stop]:
              "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page.") + " " + tr(
              # (PR 2562) the big My Setup: six areas with their facts, then what Optimize found
              "In a big window each one also shows its main settings, and the bar under them shows what Optimize found "
-             "on this {computer}.", computer=_computer()),
+             "on this {computer}.", computer=_computer()) + " " + tr(
+             # (PR 2762) Settings > Look > Holiday Effects, on by default; rests while live or recording
+             "Holiday Effects, in Look, drifts snow, hearts and more behind the top bar by the calendar, and can wish you "
+             "a happy birthday."),
              _settings_tab("My Setup"), settings="My Setup", work=_settings_page),
         Stop(tr("Settings"), tr("Performance"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
