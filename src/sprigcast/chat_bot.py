@@ -122,6 +122,7 @@ FILLS = (
     ("{join}", "Puts the viewer in the raffle (says how many are in)"),
     ("{raffle}", "Draws the raffle's winner from every place"),
     ("{time}", "Your local time"),
+    ("{math:2+2}", "A sum worked out (+ - * / and brackets); fill-ins work inside: {math:{1}*2}"),
 )
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 RECENT_S = 600.0  # {randomuser}: who chatted this long ago at most
@@ -485,6 +486,12 @@ def _points(raw: dict) -> dict:
             "top_count": _int(raw.get("top_count"), base["top_count"], 1, 10), **words}
 
 
+# A timed message on a schedule: "at" holds clock times ("18:30", your local time). It's said at those times while
+# you're live, and leaves the every-so-many-minutes rotation.
+_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+TIMED_AT_MOST = 12
+
+
 def _timed(raw: dict) -> dict:
     base = defaults()["timed"]
     items, seen = [], set()
@@ -498,7 +505,9 @@ def _timed(raw: dict) -> dict:
         while key in seen:
             key += "x"
         seen.add(key)
-        items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")),
+        at = sorted({m.group(0) for a in (item.get("at") if isinstance(item.get("at"), list) else [])
+                     if (m := _CLOCK.fullmatch(str(a).strip().zfill(5)))})[:TIMED_AT_MOST]
+        items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")), "at": at,
                       "enabled": bool(item.get("enabled", True)),
                       "group": str(item.get("group") or "").strip()[:GROUP_MAX],
                       "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
@@ -2360,6 +2369,7 @@ class _Run:
         self.bag: list[str] = []  # timed message ids left in this round
         self.info: dict[str, dict[str, str]] = {}  # place -> {"game", "title", "viewers"} as last read
         self.info_at = -1e9
+        self.clock_minute = ""  # the last clock minute the scheduled timed messages were looked at
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
         self.boost: dict[str, int] = {}  # viewer -> their Earn More multiplier (from their last line's badges)
         self.watching: dict[str, tuple[str, float]] = {}  # the same for XP (levels on without points too)
@@ -2481,6 +2491,47 @@ def _new_stream_check() -> bool:
     return False
 
 
+_MATH = re.compile(r"\{math:((?:[^{}]|\{[a-z0-9]+(?::[^{}]*)?\})*)\}", re.IGNORECASE)
+_MATH_OK = re.compile(r"^[0-9+\-*/%().,\sx×÷^]{1,80}$")
+
+
+def math_words(sum_text: str) -> str:
+    """{math:...}: the answer of a small sum ("" when it isn't one). Numbers, + - * / % ^ and brackets only, worked
+    out by hand here (never eval), with the size of everything kept small."""
+    import ast
+    import operator
+
+    text = sum_text.replace(",", "").replace("x", "*").replace("×", "*").replace("÷", "/").replace("^", "**")
+    if not _MATH_OK.match(sum_text):
+        return ""
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv}
+
+    def work(node) -> float:
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and abs(node.value) < 1e15:
+            return node.value
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            value = work(node.operand)
+            return -value if isinstance(node.op, ast.USub) else value
+        if isinstance(node, ast.BinOp):
+            left, right = work(node.left), work(node.right)
+            if isinstance(node.op, ast.Pow):
+                if abs(left) > 1e6 or abs(right) > 20:
+                    raise ValueError("too big")
+                return left ** right
+            if type(node.op) in ops:
+                return ops[type(node.op)](left, right)
+        raise ValueError("not a sum")
+
+    try:
+        value = work(ast.parse(text.strip(), mode="eval").body)
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError, RecursionError):
+        return ""
+    if isinstance(value, complex) or abs(value) >= 1e15:
+        return ""
+    return f"{int(value):,}" if float(value).is_integer() else f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
 def fill_words(template: str, platform: str, message=None, args=(), count: int = 0, data: dict | None = None,
                slow: bool = False, command: str = "") -> str:
     """template with its fill-ins (FILLS) for a place; one not known stays as typed. message None: a timed message
@@ -2565,6 +2616,8 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         said = one(match)
         return said if said == match.group(0) else urllib.parse.quote(said, safe="")
 
+    if "{math:" in template.lower():  # (its own fill-ins first: {math:{1}*2})
+        template = _MATH.sub(lambda m: math_words(_FILL.sub(one, m.group(1))), template)
     found = chat_sap.spans(template)
     if not found:
         return " ".join(_FILL.sub(one, template).split())
@@ -3346,7 +3399,7 @@ def _next_timed(data: dict, now: float | None = None) -> dict | None:
     """The next timed message of this round (shuffled or in order). Smart timers: skipped when a command just
     said the same; never the same one twice in a row (a new round doesn't start with the last one)."""
     now = time.monotonic() if now is None else now
-    items = [i for i in data["timed"]["items"] if i["enabled"]]
+    items = [i for i in data["timed"]["items"] if i["enabled"] and not i.get("at")]
     if not items:
         return None
     ids = [i["id"] for i in items]
@@ -3377,6 +3430,15 @@ def timed(now: float | None = None) -> str:
     if RUN.next_at is None:  # just went live (or turned on): the first one after a full wait
         RUN.next_at, RUN.lines = now + every, 0
         return ""
+    minute = time.strftime("%H:%M")
+    if minute != RUN.clock_minute:  # once a minute: the ones on a schedule (by the clock, whatever chat is doing)
+        RUN.clock_minute = minute
+        said = ""
+        for item in data["timed"]["items"]:
+            if item["enabled"] and minute in item.get("at", ()):
+                said = _say_timed(item, data)
+        if said:
+            return said
     if now < RUN.next_at or RUN.lines < data["timed"]["min_lines"]:
         return ""
     if data["timed"].get("pause_on_breaks", True) and chat_extras.on_break():
@@ -3385,6 +3447,11 @@ def timed(now: float | None = None) -> str:
     RUN.next_at, RUN.lines = now + every, 0
     if item is None:
         return ""
+    return _say_timed(item, data)
+
+
+def _say_timed(item: dict, data: dict) -> str:
+    """One timed message, said on each of its places you're live on. Its words (the last place's)."""
     log.info("chat bot: timed message going out")  # each place logs "line sent" once it's taken
     chat_extras.timer_sent(item["id"])
     said = ""
