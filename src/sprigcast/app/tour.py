@@ -463,7 +463,7 @@ def _into_newest_sprig(tour: Tour) -> None:
 
 
 def _pick_a_leaf(tour: Tour) -> None:
-    """Pick the first leaf (or sprig) of what's open, if nothing is, so its Place, Crop and Look show."""
+    """Pick the first leaf (or sprig) of what's open, if nothing is, so its card, Place and Crop show."""
     window = tour.window
     if window._item() is not None:
         return
@@ -693,8 +693,10 @@ def _stops() -> list[Stop]:
              "A picked leaf gets a bar to Fit, Fill, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
              "Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click."),
              _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
-             "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
+        # (Petal inspector2, user 12-27) the leaf's own card first, then Place and Crop
+        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a leaf and this side shows its own card first: its device "
+             "or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its "
+             "size and turn, and its crop."),
              # (Lichen, 0.7 build 4: an empty side lit up) the first leaf is picked if none is
              _named("inspectorCard"), mode="build", prepare=_pick_a_leaf),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "

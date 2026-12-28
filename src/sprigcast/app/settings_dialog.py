@@ -927,7 +927,9 @@ class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
         """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
-        `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
+        `typed` {key: (least, most, step)} for a number typed in its box with no slider, `zero_words` {key: words}
+        for what a ranged or typed number's 0 reads as ("Off"), `looks` {name: settings} for
+        ready-made choices to start from, and `preview = True` for a live Preview
         card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview).
 
         (mockup 54) The V1 layout: Settings | Style as one pill; Settings holds the leaf's own card (Timer for a
@@ -2673,7 +2675,10 @@ class SettingsDialog(CardDialog):
             return row
         if isinstance(default, int):
             box = QSpinBox()
-            box.setRange(-100000, 100000)
+            typed = (getattr(self._cls, "typed", None) or {}).get(key)
+            box.setRange(*(typed[:2] if typed else (-100000, 100000)))
+            if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
+                box.setSingleStep(int(typed[2]) if len(typed) > 2 else 1)
             box.setValue(int(value))
             _snug_number(box, str(box.value()))
             self.fields[key] = box
