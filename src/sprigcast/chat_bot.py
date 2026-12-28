@@ -149,7 +149,7 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                                              "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
                                                              "swap", "team", "critters"),
                                             "critter_catch": ("critters", "starter", "baskets", "heal"),
-                                            "video_requests": ("skip",), "tier_vote": ("tier",),
+                                            "video_requests": ("skip", "sr", "wrongsong"), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
                                                           "fishtop", "fishstats"),
@@ -3139,6 +3139,10 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
+        if answer is None and _find(parts[0].lower(), data) is None:  # the Points Shop (a command of yours wins)
+            from sprigcast import viewer_requests
+
+            answer = viewer_requests.chat_command(parts[0].lower(), parts[1:], message)
         if answer is not None:
             if answer:
                 say(answer, (reply_place(message),))
