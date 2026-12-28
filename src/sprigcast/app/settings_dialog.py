@@ -1029,7 +1029,7 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        from sprigcast.app import plugin_steps, step_controls
+        from sprigcast.app import plugin_steps, step_cards, step_controls
 
         self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
         if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
@@ -1081,6 +1081,7 @@ class SettingsDialog(CardDialog):
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
             self._watch_drivers()
             self._show_rows()
+            step_cards.follow_fills(self)
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -1201,6 +1202,10 @@ class SettingsDialog(CardDialog):
             self.button_row.insertWidget(0, self._ignore_link())
         if self.stepped:
             plugin_steps.event_list.copy_foot(self, cls)
+            if getattr(cls, "punishment_cards", None):
+                from sprigcast.app import punishment_cards
+
+                punishment_cards.foot(self)
         from sprigcast.app.source_preview import wants_preview
 
         if grab is not None and wants_preview(cls):
@@ -2487,6 +2492,10 @@ class SettingsDialog(CardDialog):
                 parked[frame] = want  # shown (or not) when its tab first opens
             else:
                 frame.setVisible(want)
+        if getattr(self, "stepped", False):
+            from sprigcast.app import step_cards
+
+            step_cards.sync(self)
         self._sync_tabs()
         if getattr(self, "_listed_sync", None) is not None:
             self._listed_sync()
@@ -2550,6 +2559,11 @@ class SettingsDialog(CardDialog):
             box = TimeBoxes(value)
             self.fields[key] = box
             return box
+        if key in (getattr(self._cls, "punishment_cards", None) or ())[1:]:  # (user 2026-12-27) each line a card
+            from sprigcast.app.punishment_cards import Lines
+
+            self.fields[key] = Lines(value)
+            return self.fields[key]
         tables = dict(getattr(self._cls, "tables", None) or {})
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor

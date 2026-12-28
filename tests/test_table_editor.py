@@ -8,6 +8,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 
+TABLES = {
+    "effects": (("Name", "text", "Blackout"),
+                ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
+                                      ("freeze", "Freeze Frame"), ("flip", "Hang"))),
+                ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
+                ("Leaves", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", "none")),
+                ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
+    "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
+                  ("Leaves", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", "none")),
+                  ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
+}
+
+
 @pytest.fixture
 def app():
     from PySide6.QtWidgets import QApplication
@@ -17,13 +30,12 @@ def app():
 
 def test_the_lines_go_in_and_come_out_the_same(app):
     from sprigcast.app.table_editor import TableEditor
-    from sprigcast.store.punishments import PunishmentsSource
 
     effects = "Blackout | blackout | Game | 10 | 500\nSpin | roll | Camera | 5 | 300"
-    editor = TableEditor(effects, PunishmentsSource.tables["effects"])
+    editor = TableEditor(effects, TABLES["effects"])
     assert editor.stacked and len(editor.rows) == 2
     assert editor.text() == effects
-    exercises = TableEditor("Pushups | 10 | 1000", PunishmentsSource.tables["exercises"])
+    exercises = TableEditor("Pushups | 10 | 1000", TABLES["exercises"])
     assert exercises.stacked and exercises.text() == "Pushups | 10 | 1000"  # with its Reward column: 4 parts, stacked
     exercises._add_row(["Squats", "20", "800"])
     assert exercises.text() == "Pushups | 10 | 1000\nSquats | 20 | 800"
@@ -49,10 +61,9 @@ def test_rows_added_while_open_keep_their_height(app):
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
     from sprigcast.app.table_editor import SHOW_ROWS, TableEditor
-    from sprigcast.store.punishments import PunishmentsSource
 
     holder = QWidget()
-    editor = TableEditor("Blackout | blackout | Game | 10 | 500", PunishmentsSource.tables["effects"])
+    editor = TableEditor("Blackout | blackout | Game | 10 | 500", TABLES["effects"])
     QVBoxLayout(holder).addWidget(editor)
     holder.resize(520, 360)  # room for about two rows
     holder.show()
@@ -89,10 +100,9 @@ def test_a_long_list_makes_the_rows_that_show_first(app):
     """(Dew, build 20: Punishments' settings held 557 ms opening) the rows past what shows are made just after,
     a couple at a time; the list's text has every row all along, and Add goes after all of them."""
     from sprigcast.app.table_editor import FIRST_ROWS, TableEditor
-    from sprigcast.store.punishments import PunishmentsSource
 
     effects = "\n".join(f"Effect {n} | blackout | Game | 10 | 500" for n in range(8))
-    editor = TableEditor(effects, PunishmentsSource.tables["effects"])
+    editor = TableEditor(effects, TABLES["effects"])
     assert len(editor.rows) == FIRST_ROWS and editor.text() == effects
     for _ in range(8):
         app.processEvents()
@@ -109,9 +119,9 @@ def test_a_long_list_makes_the_rows_that_show_first(app):
 
 def test_a_line_from_before_the_extension_column_stays_as_it_was_until_its_picked(app):
     from sprigcast.app.table_editor import TableEditor
-    from sprigcast.store.punishments import PunishmentsSource, parse_exercises
+    from sprigcast.store.punishments import parse_exercises
 
-    editor = TableEditor("Pushups | 10 | 1000\nSquats | 20 | 800 | none | bits", PunishmentsSource.tables["exercises"])
+    editor = TableEditor("Pushups | 10 | 1000\nSquats | 20 | 800 | none | bits", TABLES["exercises"])
     assert editor.text() == "Pushups | 10 | 1000\nSquats | 20 | 800 | none | bits"
     box = editor.rows[0].boxes[-1]
     box.setCurrentIndex(box.findData("points"))

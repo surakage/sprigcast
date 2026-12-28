@@ -69,11 +69,11 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 72, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 73, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "Part of the SprigCast 0.7 plugin set: same look and version as every plugin."}
+          "new": "Simpler settings: your pictures and mic in Quick Start, all six pictures on Moves."}
 
 log = logging.getLogger(__name__)
 
@@ -766,21 +766,27 @@ class PngtuberSource(Source):
                 "blink_picture": "", "sleep_picture": "", "listen_to": "auto", "talk_at": -38.0, "yell_at": -12.0,
                 "hold": 0.08, "sleep_after": 0, "bounce": True, "bounce_style": "", "bounce_strength": 1.0,
                 "sway": False, "shake": True, "blink": True, "expression_pictures": {}, "outfits": [], "outfit": ""}
-    choices = {"listen_to": _listen_choices}
+    choices = {"listen_to": _listen_choices, "bounce_style": (("hop", "Hop"), ("squash", "Squash"), ("off", "Off")),
+               "sleep_after": ((0, "Never"), (30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min"), (600, "10 min"))}
     placeholders = {"folder": "Sloth (built in)"}  # an empty Folder is the sample sloth
-    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    cards = (
-        ("Pictures", ("folder", "idle_picture", "talk_picture", "half_picture")),
-        ("More Pictures", ("yell_picture", "blink_picture", "sleep_picture")),
-        ("Outfits", ("expression_pictures", "outfits", "outfit")),
-        ("Mic", ("listen_to", "talk_at", "yell_at", "hold", "sleep_after")),
-        ("Motion", ("bounce", "bounce_style", "bounce_strength", "sway", "shake", "blink")),
-    )
-    # (user 2026-12-06 "organize the other plugins too") the pictures as sub-tabs of one Pictures tab
-    tabs = (("Pictures", ("Pictures", "More Pictures", "Outfits")),)
-    tab_names = {"Pictures": "Main", "More Pictures": "Yell, Blink, Sleep"}
-    units = {"sleep_after": "min"}
-    shows_when = {"bounce_style": ("bounce", (True,)), "bounce_strength": ("bounce", (True,))}
+    # (Petal's plugins12, user "Looks good" 2026-12-27) app/pngtuber_dialog.py fills these steps: the six pictures as a
+    # grid on Moves, More in panels
+    steps = (("Quick Start", ("folder", "listen_to")),
+             ("Moves", ("expression_pictures", "idle_picture")),
+             ("More", ("talk_at", "yell_at", "hold", "sleep_after", "bounce_style", "bounce_strength", "sway", "shake",
+                       "blink", "outfits")))
+    step_bars = {"talk_at": "Voice", "bounce_style": "Motion", "outfits": "Outfits"}
+    unshown = ("talk_picture", "half_picture", "yell_picture", "blink_picture", "sleep_picture", "bounce", "outfit")
+    pick_pills = ("bounce_style",)
+    number_only = ("talk_at", "yell_at", "hold")
+    labels = {"folder": "Pictures", "listen_to": "Listen To", "expression_pictures": "Expression",
+              "talk_at": "Talks Above", "yell_at": "Yells Above", "hold": "Hold", "sleep_after": "Naps After",
+              "bounce_style": "Bounce", "bounce_strength": "Bounce Strength", "sway": "Idle Sway",
+              "shake": "Shake on Yell", "blink": "Blink", "outfits": "Outfits"}
+    hints = {"talk_at": "The mouth opens when your voice is louder than this.", "yell_at": "Louder than this is a yell.",
+             "hold": "How long the mouth stays open after you stop.",
+             "sleep_after": "Quiet this long and it falls asleep.", "sway": "A slow sway while you're quiet."}
+    shows_when = {"bounce_strength": ("bounce_style", ("hop", "squash"))}
     sleeps = True  # off air it stops listening and lets the pictures go
     slow_wake = True  # a switch to a bloom showing it waits (briefly) for its pictures to load again
     own_sprig = (W, H)

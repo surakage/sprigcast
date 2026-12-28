@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import event_list, settings_parts, theme
+from sprigcast.app import event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
 
@@ -115,7 +115,7 @@ def _step_card(n: int | None, title: str):
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                         " background: transparent;")
     head.addWidget(words, 1)
-    frame.title_words = words
+    frame.title_words, frame.title_head = words, head
     box.addLayout(head)
     return frame, box, head
 
@@ -212,7 +212,7 @@ def _board_table(head: list[str] | None, rows: list[list[str]], star: bool) -> Q
 def _board_top(dialog, board, above: list | None = None) -> QWidget:
     """(user 2026-12-27 "these should have a leaderboard within the plugin option to track the leader and also the
     option to reset each month or not") the month's panel: its bar says the month, or All Time while Reset Each
-    Month is off, over the table; then the Reset panel's bar (Reset Each Month comes next, as the step's own row).
+    Month is off, over the table. The Reset panel comes under it (build: Reset Each Month, then _board_bottom).
     Read once, as the pop-up opens."""
     from sprigcast import community
 
@@ -223,7 +223,8 @@ def _board_top(dialog, board, above: list | None = None) -> QWidget:
     lay.setSpacing(0)
     monthly = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
     month = community.month_name(community.month_of(time.time())).split(" ")[0]
-    holder.month = month if monthly else tr("All Time")  # (Petal, Mallow) the board card's own bar says it
+    # (Petal, Mallow) the board card's own bar says it
+    holder.month = tt(month + "||month") if monthly else tr("All Time")
     try:
         rows = list(board.rows() or [])[:BOARD_MOST]
     except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
@@ -259,8 +260,8 @@ def _ask_twice(button: QPushButton, words: str, then) -> None:
 
 
 def _board_bottom(dialog, board, made: dict) -> QWidget:
-    """In the Reset panel, under Reset Each Month: Start This Month Over with a red Reset Now (asks first); then the
-    Past Winners panel, shown only while Reset Each Month is on (Petal pc-08 plugins9)."""
+    """In the Reset panel, under Reset Each Month: Start This Month Over with a red Reset Now (asks first). The month's
+    winners before go on `past`, for a card of their own (_winners_card)."""
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     lay = QVBoxLayout(holder)
@@ -301,8 +302,8 @@ def _winners_card(dialog, column, frame: QWidget, past: list, made: dict) -> Non
     """(Petal, Daisy's check) Past Winners as its own rounded card under Reset, shown only while Reset Each Month is
     on."""
     inner = _next_panel(dialog, column, frame, tt("Past Winners"))
-    inner.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
-                                 star=False))
+    inner.addWidget(_board_table(None, [[tt(str(m).split(" ")[0] + "||month"), str(who), str(v)]
+                                        for m, who, v in past[:12]], star=False))
     held = dialog.__dict__["step_panels"][frame][-1]
     held.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
     signal = getattr(made.get("monthly_reset"), "toggled", None)
@@ -328,6 +329,7 @@ def _set_keys(dialog, frame: QWidget) -> bool:
 
 def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     """A click on a step: its tab when the steps are tabs, else the right side scrolls to it (More opens)."""
+    step_cards.close(dialog)
     listed = getattr(frame, "event_list", None)
     if listed is not None and listed.shown is not None:  # (Petal plugins10) a step's line goes back to its list
         listed.back()
@@ -943,6 +945,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if tab_names:
                 tabbed.append((title, frame))
             continue
+        cards = getattr(cls, "punishment_cards", None)
+        if cards and title == cards[0]:  # (Petal plugins13) every punishment a card that opens to its own rows
+            from sprigcast.app.punishment_cards import PunishmentCards
+
+            frame.punishment_cards = PunishmentCards(dialog, column, frame, head, inner, made[cards[1]], made[cards[2]])
+            members = [k for k in members if k not in cards[1:]]
         board = getattr(cls, "leaderboard", None)
         # a board with no table (only files, for the data foot's Back Up / Clear Data) draws nothing in its step
         on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
@@ -982,8 +990,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
-        bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
+        bars = dict(getattr(cls, "step_bars", None) or {})
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
+        cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
+        cards_here.start(inner)
+        panel_words = frame.title_words.text()
         colour_home = None
         last_rows: list[str] = []
         for key in members:
@@ -999,11 +1010,14 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                         frame.title_words.setText(tt(bars[key]))
                 else:
                     inner = _next_panel(dialog, column, frame, bars[key], key)
+                panel_words = tt(bars[key])
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
+                continue
+            if cards_here.put(key, inner, panel_words):
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
@@ -1013,6 +1027,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(bottom)
             if bottom.past:
                 _winners_card(dialog, column, frame, bottom.past, made)
+        cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:
@@ -1506,6 +1521,8 @@ def _even_units(page: QWidget) -> None:
                 units.append(last)
         elif last is box and isinstance(box, QAbstractSpinBox) and holder.objectName() == "setRow":
             bare.append(box)  # (Thyme) a number box with no unit at all: it is padded into the column instead
+    _even_typed(page)
+    _even_boxes(page)
     groups: dict[int, tuple] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
     for u, kind in [*((u, 0) for u in units), *((b, 1) for b in bare)]:
         up = u.parentWidget()
@@ -1536,6 +1553,30 @@ def _even_units(page: QWidget) -> None:
                 base = m.right()
                 b.setProperty("unitPadBase", base)
             line.setContentsMargins(m.left(), m.top(), base + widest + max(0, gap), m.bottom())
+
+
+def _even_boxes(page: QWidget) -> None:
+    """(Petal's drawing, Dahlia) a card's typed number boxes are one width, so both their edges stand in line."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QSlider
+
+    groups: dict[int, list] = {}
+    for box in page.findChildren(QAbstractSpinBox):
+        holder = box.parentWidget()
+        if holder is None or any(not s.isHidden() for s in holder.findChildren(QSlider)):
+            continue  # (a slider's own box)
+        if len(holder.findChildren(QAbstractSpinBox, options=Qt.FindChildOption.FindDirectChildrenOnly)) > 1:
+            continue  # ("6 to 12 min": two on a row)
+        up = holder
+        while up is not None and up.objectName() not in ("setRow",):
+            up = up.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        if up is not None:
+            groups.setdefault(id(up), []).append(box)
+    for boxes in groups.values():
+        wide = max(b.minimumWidth() or b.sizeHint().width() for b in boxes)
+        for b in boxes:
+            b.setFixedWidth(wide)
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -1686,8 +1727,8 @@ def place_test(dialog) -> None:
     if len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)
         small.sim_menu.triggered.connect(played)
-    elif sims and hasattr(grab, "simulate"):  # one event: Test plays it, no menu to pick from
-        test.clicked.connect(lambda _=False: (grab.simulate(sims[0][0]), played()))
+    elif sims and hasattr(grab, "simulate"):  # one event: Test plays it (or the opened card), no menu
+        test.clicked.connect(lambda _=False: (grab.simulate(getattr(grab, "focus", None) or sims[0][0]), played()))
     else:  # no platform event: Test plays the card coming in as it does on stream
         test.clicked.connect(lambda _=False: played())
     if small is not None:
@@ -1888,10 +1929,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         pass
     elif isinstance(widget, QLineEdit) and key not in (getattr(dialog._cls, "long_text", None) or ()):
         widget.setFixedWidth(SHORT_TEXT_W)  # (Petal 12-27) a short words box beside its name, as the other rows
-    elif isinstance(widget, (QLineEdit, QPlainTextEdit)) or key in (getattr(dialog._cls, "bloom_keys", None) or ()):
-        # words and bloom pickers get the row's whole width, under the name (Petal); a words box runs to the card's
-        # right edge, the switches' (Petal via Jasmine, Canopy Quiz's Start Words stopped short)
-        widget = _Wide(widget, grow=isinstance(widget, (QLineEdit, QPlainTextEdit)))
+    elif isinstance(widget, (QLineEdit, QPlainTextEdit)):
+        widget = _Wide(widget, grow=True)  # words get the card's whole width, under the name (Petal 12-27)
     elif isinstance(widget, QComboBox):
         # (Petal) a pick shows whole ("Everything on Stream", "Finds a Break or BRB bloom"), up to a sensible width
         words = [widget.itemText(i) for i in range(widget.count())]
@@ -1899,6 +1938,10 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             words.append(widget.lineEdit().placeholderText())
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
+        if key in (getattr(dialog._cls, "bloom_keys", None) or ()):  # (Petal 12-27) a bloom pick stands beside its
+            while widget.sizeHint().width() > settings_parts.BESIDE and widget.minimumContentsLength() > 8:  # name
+                widget.setMinimumContentsLength(widget.minimumContentsLength() - 1)
+            widget.setMinimumWidth(settings_parts.BESIDE)
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
     lead = (getattr(dialog._cls, "joined", None) or {}).get(key)
     if lead:  # a row of pills goes by its own name; the switches in it keep theirs
