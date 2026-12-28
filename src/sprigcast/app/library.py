@@ -800,7 +800,14 @@ class LibraryDelegate(QStyledItemDelegate):
         if (row in ("bloom", "item", "inner") and event.type() == QEvent.Type.MouseButtonRelease
                 and event.button() == Qt.MouseButton.LeftButton
                 and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
-            g = self.geometry(option, index)
+            # (user 2026-12-28, build 7: "these icons when press does nothing") Qt hands a click's option over without
+            # saying the row is picked or under the mouse, and the lock and the bin are only there on a picked row
+            under = QStyleOptionViewItem(option)
+            under.state |= QStyle.StateFlag.State_MouseOver
+            tree = self.parent()
+            if tree is not None and tree.selectionModel() is not None and tree.selectionModel().isSelected(index):
+                under.state |= QStyle.StateFlag.State_Selected
+            g = self.geometry(under, index)
             for part in ("arrow", "eye", "lock", "trash", "menu"):
                 if part in g and g[part].adjusted(-3, -3, 3, 3).contains(event.position()):
                     self.icon_clicked.emit(part, QModelIndex(index))
