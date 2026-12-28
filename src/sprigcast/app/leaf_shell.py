@@ -369,11 +369,11 @@ class LeafShell:
             return
         if shape:
             self.shape = Segmented([(k, w) for k, w in SHAPES], shape_now(filters))
-            self.shape.setToolTip(tr("The leaf's Frame filter: its other shapes are in Filters"))
+            self.shape.setToolTip(tr("The sprig's Frame filter: its other shapes are in Filters"))
             self.row(tt("Shape"), self.shape)
         if backdrop and backdrop_here():
             self.backdrop = Segmented([(k, w) for k, w in BACKDROPS], backdrop_now(filters))
-            self.backdrop.setToolTip(tr("The leaf's Backdrop filter: its picture and edges are in Filters"))
+            self.backdrop.setToolTip(tr("The sprig's Backdrop filter: its picture and edges are in Filters"))
             self.row(tt("Backdrop"), self.backdrop)
 
     def more_layout(self) -> QVBoxLayout:

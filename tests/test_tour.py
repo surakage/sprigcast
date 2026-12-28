@@ -47,7 +47,7 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
     # make a bloom, open its sprig, add a camera, add a screen; (user 2026-12-20) make a sprig, fill it, put it in
     # your blooms, add an audio file, put your bloom on air; (user 2026-12-20 "how to create a command, how to create a
     # reward, how to create timed messages") the Tools ones, said inside their windows
-    assert [s.title for s in tries] == ["Make a bloom", "Open its sprig", "Add your camera", "Add your screen",
+    assert [s.title for s in tries] == ["Make a bloom", "Open a group", "Add your camera", "Add your screen",
                                         "Make a sprig", "Fill your sprig", "Put it in your blooms",
                                         "Add an audio file", "On air and off air", "Make a reward",
                                         "Make a command", "Add a timed message", "Put an app in a channel"]
@@ -140,7 +140,7 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
     assert "Your phone" in titles and "Search" in titles
     t = tour.start(window)
     t.stops = stops
-    for title in ("Your phone", "Blooms, sprigs and leaves", "Sprigs and plugins", "Search"):
+    for title in ("Your phone", "Blooms, sprigs and groups", "Sprigs and plugins", "Search"):
         t._go(titles.index(title))
         _settle()
         text = t.card.text
@@ -156,7 +156,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
 
     stops = tour.stops()
     titles = [s.title for s in stops]
-    for title in ("Blooms, sprigs and leaves", "Sprigs and leaves", "Its Card, Place and Crop", "Sprigs and plugins",
+    for title in ("Blooms, sprigs and groups", "Sprigs and groups", "Its Card, Place and Crop", "Sprigs and plugins",
                   "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "App Split", "Make a sprig",
                   "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles
@@ -165,7 +165,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     _settle()
     assert window.library.tab == PART_ROOT  # the stop opens the Sprigs tab and lights it up
     assert t._spot() is not None
-    t._go(titles.index("Sprigs and leaves"))
+    t._go(titles.index("Sprigs and groups"))
     _settle()
     assert window.library.tab == ""  # back on Blooms for the leaves
     assert t._spot() is not None
@@ -421,8 +421,9 @@ def test_keys_move_the_tour_and_a_bloom_opens_its_sprig_for_add_a_leaf(window):
     _settle()
     t._go(titles.index("Add your camera"))
     _settle()
-    assert window._scene().kind == "part"
-    assert window.build_stage.inside_title.text() == tour.tr("Leaves")
+    # (Petal left-column-final) Add under the bloom: the bloom stays open and its Add row lights up
+    assert window._scene().kind == "show"
+    assert t._spot() is not None
 
     seen = {"lists": {}, "place": "twitch"}
     t.tool_window = lambda: type("Rewards", (), seen)()

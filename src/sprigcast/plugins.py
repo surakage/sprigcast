@@ -43,6 +43,10 @@ def load_plugins(folder: Path | None) -> PluginReport:
     import sprigcast.sources  # noqa: F401  built-in kinds first, so a plugin can't silently replace them unnoticed
 
     report = PluginReport()
+    from sprigcast import effects  # (user 2026-12-27) the filters that were plugins, built in: before your own
+
+    for plugin_id, error in effects.load_all().items():
+        report.failed[f"{plugin_id}.py"] = error
     if folder is not None and folder.is_dir():
         for path in _store_last(sorted(folder.glob("*.py"))):
             if path.name.startswith("_"):
@@ -87,6 +91,11 @@ def _keep_compiled(path: Path) -> None:
         log.debug("plugin %s: no compiled file kept: %s", path.name, exc)
 
 
+def effects_folder() -> Path:
+    """Where the built-in filters' files are."""
+    return Path(__file__).parent / "effects"
+
+
 def load_plugin_file(path: Path) -> str | None:
     """Import one plugin file (again, if it was loaded before). Returns the error, or None."""
     import sprigcast.sources  # noqa: F401
@@ -102,7 +111,7 @@ def load_plugin_file(path: Path) -> str | None:
         sys.modules.pop(name, None)
         log.warning("plugin %s failed to load: %s", path.name, exc)
         return f"{exc.__class__.__name__}: {exc}"
-    if not _IN_HELPER:
+    if not _IN_HELPER and path.parent != effects_folder():  # a built-in filter has no sources: nothing for the helper
         try:
             from sprigcast.app import plugin_helper
 

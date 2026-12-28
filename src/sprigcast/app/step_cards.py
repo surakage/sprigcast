@@ -24,11 +24,16 @@ A plugin names them on its Source class. Each setting keeps its own saved value,
                                 Its second line is what's picked in it, or the last words
   number_pairs = {"visit_least": ("visit_most", "to")}
                                 two numbers on one row ("6 to 12 min"), under the first one's name
+  keep_one = (("kind_animals", "kind_food"),)
+                                on/offs of which one always stays on: the last one on can't be turned off
   tile_grid = {"wedges": {"across": 6, "count": 24, "kinds": (("points", "Points"), ("wilt", "Wilt")),
                "short": {"free": "Free"}, "number": (1, 100000, 50), "start": "wilt, 500", "colors": colors(text),
                "edit": "This Wedge", "reset": "Reset Wedges", "least": 1}}
                                 a text of items (numbers, or a kind's name) as tiles with a colour strip each; a press
                                 picks one, the row under them changes it. `least`: number tiles that must stay
+  word_tiles = {"squares": {"across": 3, "most": 40, "pictures": "folder"}}
+                                a text of lines as word tiles with a dashed Add; a press opens the line's card
+                                under them (app/word_tiles.py has the rest)
   fills = {"difficulty": {"hard": {"level_time": 120}, ...}}
                                 a pick that fills other settings in when it's made (typed over afterwards, they stay)
 
@@ -488,10 +493,12 @@ class Step:
         self.picks, self.pairs = _spec(cls, "pick_cards"), _spec(cls, "number_pairs")
         self.words, self.opens, self.pages = (_spec(cls, "edit_words"), _spec(cls, "opens"), _spec(cls, "page_cards"))
         self.setups, self.tiles = _spec(cls, "setups"), _spec(cls, "tile_grid")
+        self.word_tiles = _spec(cls, "word_tiles")
         self.away = {k for keys in self.words.values() for k in keys}
         self.away |= {k for lead, (_n, _b, keys) in self.opens.items() for k in keys if k != lead}
         self.away |= {k for lead, cards in self.pages.items() for card in cards for k in card[2] if k != lead}
         self.away |= {second for second, _word in self.pairs.values()}
+        self.away |= {spec["pictures"] for spec in self.word_tiles.values() if spec.get("pictures")}
         self.inners: list[QVBoxLayout] = []
         self.to_make: list[tuple[str, str, tuple]] = []  # (panel's name, the page's name, its settings, its opener)
 
@@ -532,6 +539,8 @@ class Step:
             tiles = self._tiles(key, inner)
             inner.addWidget(tiles)
             inner.addWidget(tiles.row)
+        elif key in self.word_tiles:
+            inner.addWidget(self._word_tiles(key, inner))
         elif key in self.pairs:
             inner.addWidget(self._pair(key))
         elif key in self.words:
@@ -705,6 +714,23 @@ class Step:
             (held.panel if held is not None else self.frame).title_head.addWidget(button)
         return tiles
 
+    def _word_tiles(self, key: str, inner: QVBoxLayout) -> QWidget:
+        """The setting's lines as word tiles (app/word_tiles.py), and Add Pictures in the bar of their panel."""
+        from sprigcast.app.word_tiles import WordTiles
+
+        dialog, spec = self.dialog, self.word_tiles[key]
+        tiles = WordTiles(dialog.fields[key], spec, dialog.fields.get(spec.get("pictures") or ""))
+        for held in (key, spec.get("pictures")):
+            if held in self.made:
+                self.made[held].setParent(tiles)
+                self.made[held].hide()
+        dialog.rows[key] = tiles
+        if tiles.bar_button is not None:
+            panels = getattr(dialog, "step_panels", {}).get(self.frame) or []
+            held = next((h for h in panels if h.isAncestorOf(inner.parentWidget())), None)
+            (held.panel if held is not None else self.frame).title_head.addWidget(tiles.bar_button)
+        return tiles
+
     def _hides_with(self, opener: QWidget, keys: tuple) -> None:
         """What opens a page goes while every row on it is hidden (`shows_when`)."""
         self.dialog.__dict__.setdefault("card_openers", []).append((opener, keys))
@@ -735,7 +761,7 @@ class Step:
         for inner in self.inners:
             for i in range(inner.count()):
                 part = inner.itemAt(i).widget()
-                if isinstance(part, (Grid, Tiles)):
+                if isinstance(part, (Grid, Tiles)) or type(part).__name__ == "WordTiles":
                     part.layout().setContentsMargins(0, 5 if i == 0 else 12, 0, 5 if i == inner.count() - 1 else 12)
 
     def finish(self, column: QVBoxLayout) -> None:
@@ -756,6 +782,20 @@ class Step:
         above.setContentsMargins(foot)  # (a page takes the panel's place, it doesn't stand under it)
         self.frame.card_pages = pages
         self.dialog.__dict__.setdefault("card_pages", []).append(pages)
+
+
+def keep_ones(dialog) -> None:
+    """`keep_one`: the last switch still on in a group is locked till another is on."""
+    for keys in getattr(dialog._cls, "keep_one", None) or ():
+        boxes = [b for b in (dialog.fields.get(k) for k in keys) if isinstance(b, QCheckBox)]
+
+        def lock(*_args, boxes=boxes) -> None:
+            on = [b for b in boxes if b.isChecked()]
+            for box in boxes:
+                box.setEnabled(len(on) > 1 or box not in on)
+        for box in boxes:
+            box.toggled.connect(lock)
+        lock()
 
 
 def follow_fills(dialog) -> None:

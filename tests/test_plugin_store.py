@@ -177,8 +177,8 @@ def test_an_update_says_whats_new():
         assert plugin.version == 1 or plugin.new, f"{plugin.id} v{plugin.version} needs a 'new' line"
     title, new = plugin_store.update_note(["death_count"])
     assert title == "Death Count updated" and new
-    assert plugin_store.update_note(["snap", "death_count", "hide_it"]) == ("3 plugins updated",
-                                                                          "Death Count, Hide It and Snap")
+    assert plugin_store.update_note(["snap", "death_count", "alerts"]) == ("3 plugins updated",
+                                                                         "Alerts, Death Count and Snap")
     assert plugin_store.update_note([]) is None and plugin_store.update_note(["not_a_plugin"]) is None
 
 
@@ -200,29 +200,29 @@ def test_an_update_pressed_on_air_waits_until_you_stop(tmp_path, app):
 
     plugins = tmp_path / "plugins"
     plugins.mkdir()
-    snap = next(p for p in plugin_store.catalog() if p.id == "barrel_roll")
+    snap = next(p for p in plugin_store.catalog() if p.id == "snap")
     old = snap.file.read_text(encoding="utf-8").replace(f'"version": {snap.version}', '"version": 1')
-    plugin_store.installed_path(plugins, "barrel_roll").write_text(old, encoding="utf-8")
+    plugin_store.installed_path(plugins, "snap").write_text(old, encoding="utf-8")
     QSettings().setValue(HOLD_ON_AIR, True)
     try:
         page = PluginStorePage(plugins, PluginReport(), on_air=True)
         assert page.hold.isChecked()
-        row = page.rows["barrel_roll"]
+        row = page.rows["snap"]
         assert not row.update_button.isHidden()
         row.update_button.click()
-        assert plugin_store.waiting == {"barrel_roll": snap} and plugin_store.installed_version(plugins, "barrel_roll") == 1
+        assert plugin_store.waiting == {"snap": snap} and plugin_store.installed_version(plugins, "snap") == 1
         assert row.update_button.isHidden() and "once you stop" in row.note.text()
         plugin_store.waiting.clear()
 
         page.hold.setChecked(False)  # switched off: it updates at once, even on air
         page = PluginStorePage(plugins, PluginReport(), on_air=True)
-        page.rows["barrel_roll"].update_button.click()
-        assert plugin_store.installed_version(plugins, "barrel_roll") == snap.version and not plugin_store.waiting
-        assert snap.new in page.rows["barrel_roll"].note.text()
+        page.rows["snap"].update_button.click()
+        assert plugin_store.installed_version(plugins, "snap") == snap.version and not plugin_store.waiting
+        assert snap.new in page.rows["snap"].note.text()
     finally:
         plugin_store.waiting.clear()
         QSettings().remove(HOLD_ON_AIR)
-        plugin_store.remove(plugins, "barrel_roll")
+        plugin_store.remove(plugins, "snap")
 
 
 def test_the_window_says_so_and_puts_held_updates_in_once_off_air(tmp_path, app, monkeypatch):
@@ -232,8 +232,8 @@ def test_the_window_says_so_and_puts_held_updates_in_once_off_air(tmp_path, app,
 
     plugins = tmp_path / "plugins"
     plugins.mkdir()
-    snap = next(p for p in plugin_store.catalog() if p.id == "barrel_roll")
-    plugin_store.installed_path(plugins, "barrel_roll").write_text(
+    snap = next(p for p in plugin_store.catalog() if p.id == "snap")
+    plugin_store.installed_path(plugins, "snap").write_text(
         snap.file.read_text(encoding="utf-8").replace(f'"version": {snap.version}', '"version": 1'), encoding="utf-8")
     said, later = [], []
     monkeypatch.setattr("sprigcast.app.main_window.QTimer.singleShot", lambda ms, fn: later.append(ms))
@@ -244,18 +244,18 @@ def test_the_window_says_so_and_puts_held_updates_in_once_off_air(tmp_path, app,
     win._plugin_updates = lambda: MainWindow._plugin_updates(win)
     win._send_whole = lambda: MainWindow._send_whole(win)
     plugin_store.updated_at_start[:] = ["death_count"]
-    plugin_store.waiting["barrel_roll"] = snap
+    plugin_store.waiting["snap"] = snap
     try:
         MainWindow._plugin_updates(win)
         assert said == [] and later == [5000]  # live: waits
         win.streaming = None
         MainWindow._plugin_updates(win)
-        assert said == [("2 plugins updated", "Barrel Roll and Death Count")]
-        assert plugin_store.installed_version(plugins, "barrel_roll") == snap.version and not plugin_store.waiting
+        assert said == [("2 plugins updated", "Death Count and Snap")]
+        assert plugin_store.installed_version(plugins, "snap") == snap.version and not plugin_store.waiting
     finally:
         plugin_store.waiting.clear()
         plugin_store.updated_at_start.clear()
-        plugin_store.remove(plugins, "barrel_roll")
+        plugin_store.remove(plugins, "snap")
 
 
 def test_headers_are_read_from_the_plugin_lines_and_kept_until_the_file_changes(tmp_path, monkeypatch):
@@ -332,8 +332,8 @@ def test_the_store_is_a_grid_with_search_categories_and_a_page_per_plugin(tmp_pa
     page.search.setText("slide")
     assert page.rows["slide_show"].isVisibleTo(page) and not page.rows["alerts"].isVisibleTo(page)
     page.search.setText("")
-    page.shelves._clicked("effects")
-    assert page.rows["barrel_roll"].isVisibleTo(page) and not page.rows["slide_show"].isVisibleTo(page)
+    page.shelves._clicked("clips")
+    assert page.rows["snap"].isVisibleTo(page) and not page.rows["slide_show"].isVisibleTo(page)
     page.shelves._clicked("added")
     assert not any(r.isVisibleTo(page) for r in page.rows.values()) and page.empty.isVisibleTo(page)
     page.shelves._clicked("all")

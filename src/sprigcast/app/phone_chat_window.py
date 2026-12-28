@@ -386,7 +386,7 @@ class PhoneChatWindow(CardDialog):
         if state == phone_away.OFF or connected:
             self._unfinished.discard(code)
         if leaf is None:
-            words = tr("Pick a leaf in the app's Camera tab once, then switch this on.")
+            words = tr("Pick a sprig in the app's Camera tab once, then switch this on.")
         elif state == phone_away.OFF:
             words = tr("Send this phone's camera to “{leaf}” over mobile data or any Wi-Fi.", leaf=leaf.name)
         elif code in self._unfinished:

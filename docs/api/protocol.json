@@ -5264,8 +5264,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.stop",
@@ -5295,8 +5294,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.toggle",
@@ -5326,8 +5324,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "garden.new",
@@ -5598,8 +5595,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.stop",
@@ -5629,8 +5625,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.toggle",
@@ -5671,8 +5666,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hide.blackout",
@@ -5708,8 +5702,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.pixelate",
@@ -5751,8 +5744,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.show",
@@ -5782,8 +5774,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.toggle",
@@ -5824,8 +5815,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hotkey.list",
@@ -7682,8 +7672,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.play",
@@ -7719,8 +7708,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.toggle",
@@ -7750,8 +7738,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.value",
@@ -7787,8 +7774,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "nametag.show",
@@ -9397,8 +9383,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Barrel Roll"
+      "oneStep": false
     },
     {
       "name": "rollcall.get",
@@ -10466,11 +10451,51 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.finish",
+      "group": "tiervote",
+      "about": "Tier Vote: my own list is done.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.get",
       "group": "tiervote",
       "about": "Tier Vote: the list, the item being voted on, the votes so far and chat's ideas.",
       "fields": [],
       "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.move",
+      "group": "tiervote",
+      "about": "Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "str",
+          "type": "string",
+          "accepts": "one item's name"
+        },
+        {
+          "name": "tier",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "S, A, B, C, D or F; left out, the item goes back to the tray"
+        },
+        {
+          "name": "at",
+          "required": true,
+          "about": "int?",
+          "type": "integer",
+          "accepts": "its place in the tier, counted from 0; the end when left out"
+        }
+      ],
+      "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"
     },
@@ -10484,9 +10509,18 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.pause",
+      "group": "tiervote",
+      "about": "Tier Vote: pause this item's clock.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.pick",
       "group": "tiervote",
-      "about": "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
+      "about": "Tier Vote: your own tier for this item (its name or its row's number), beside chat's.",
       "fields": [
         {
           "name": "tier",
@@ -10503,6 +10537,24 @@
           ]
         }
       ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.resume",
+      "group": "tiervote",
+      "about": "Tier Vote: the clock goes on.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.skip",
+      "group": "tiervote",
+      "about": "Tier Vote: leave this item off the list.",
+      "fields": [],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"

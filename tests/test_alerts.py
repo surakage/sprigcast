@@ -304,6 +304,7 @@ def test_in_build_with_nothing_going_out_the_sample_shows(al, monkeypatch):
 
     source = create_source("alerts", "a", {})
     monkeypatch.setattr(showing, "EDITING", True)
+    monkeypatch.setattr(showing, "SAMPLES", {"a"})  # (user 12-27) its right-click Show Sample on
     frame = source.video_frame()
     assert frame is not None and frame[..., 3].any()
     monkeypatch.setattr(showing, "EDITING", False)

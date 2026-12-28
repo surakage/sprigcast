@@ -76,6 +76,7 @@ BONUS_SOLVE_S_DEFAULT = 15  # Bonus Round: time to type the answer
 BONUS_LEAVES_DEFAULT = 100
 TEAM_LEAVES_DEFAULT = 10
 BONUS_STATES = ("bonus_pick", "bonus_solve")
+STUCK_AFTER_DEFAULT = 2  # Stuck Helper: after this many quiet turns in a row, a free letter turns
 
 
 # Words ----------------------------------------------------------------------------------------------------------
@@ -275,6 +276,10 @@ class Game:
         self.bonus_player: str | None = None  # who plays the Bonus Round (set once it starts)
         self.bonus_won = False
         self.bonus_picks: tuple[str, ...] = ()
+        self.opener: Puzzle | None = None  # the Opening Toss-Up's puzzle, until it is played
+        self.opening = False  # the puzzle up now is the Opening Toss-Up (it isn't one of the game's rounds)
+        self.quiet = 0  # Stuck Helper: turns in a row in which nobody called a letter
+        self.helped = False  # the last letter played was the helper's
 
     @property
     def puzzle_id(self) -> str:
@@ -310,7 +315,10 @@ class Game:
 
     # starting and ending
 
-    def start(self, puzzles: list[Puzzle], now: float, settings: dict[str, Any]) -> list[dict]:
+    def start(self, puzzles: list[Puzzle], now: float, settings: dict[str, Any],
+              opener: Puzzle | None = None) -> list[dict]:
+        """A new game. `opener`: a puzzle for the Opening Toss-Up, played by everyone before the first round (not in
+        a Toss-Up Race, which is toss-ups already)."""
         rounds = int(_num(settings, "rounds", 3, 1, MOST_ROUNDS))
         if not puzzles:
             return []
@@ -321,6 +329,7 @@ class Game:
         self.puzzles = list(puzzles[:rounds])
         if settings.get("bonus_round", True) and len(puzzles) > rounds:
             self.bonus_puzzle = puzzles[rounds]
+        self.opener = opener if self.mode != "tossup" else None
         self.held = False
         self.cue("start")
         events = [{"kind": "start", "mode": self.mode, "rounds": len(self.puzzles)}]
@@ -342,6 +351,10 @@ class Game:
     def _next_round(self, now: float, settings: dict[str, Any], tossup_first: bool | None = None) -> list[dict]:
         if self.round >= len(self.puzzles):
             return self._start_bonus(now, settings) if self._bonus_due() else self.finish(now)
+        if self.round == 0 and self.opener is not None:
+            return self._start_opener(now, settings)
+        self.opening = False
+        self.quiet = 0
         self.round += 1
         self.serial += 1
         self.puzzle = self.puzzles[self.round - 1]
@@ -365,6 +378,23 @@ class Game:
             events += self.spin_now(now, settings, by="")
         self.changed()
         return events
+
+    def _start_opener(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        """The Opening Toss-Up: before the first spin, letters turn one by one and anyone in chat may solve, for the
+        Toss-Up Prize. It warms chat up and gives everyone a first score; with Contestants, a contestant who solves
+        it takes the first turn."""
+        self.puzzle, self.opener = self.opener, None
+        self.opening = True
+        self.serial += 1
+        self.shown, self.called, self.votes, self.wrong_until, self.locked = set(), [], {}, {}, set()
+        self.solver, self.turning, self.spin, self.last_letter = None, None, None, None
+        self.kind = "tossup"
+        self.state = "tossup"
+        self.until = now + TOSSUP_STEP_S + _num(settings, "fair_start_s", FAIR_START_S_DEFAULT, 0, 15)
+        self.changed()
+        assert self.puzzle is not None
+        return [{"kind": "round", "round": 0, "of": len(self.puzzles), "category": self.puzzle.category,
+                 "type": "tossup", "opener": True}]
 
     # the Bonus Round
 
@@ -599,6 +629,9 @@ class Game:
                    by: str = "") -> list[dict]:
         """A letter is played: its tiles turn and the callers score."""
         assert self.puzzle is not None
+        self.helped = by == "helper"  # the card says this letter was a free one
+        if not self.helped:
+            self.quiet = 0  # somebody called a letter: chat isn't stuck
         self.called.append(letter)
         count = self.puzzle.count(letter)
         self.last_letter = (letter, count)
@@ -632,6 +665,9 @@ class Game:
         """Everyone Plays: the call window ends; chat's letter is played (or the wheel spins again)."""
         tally = self.tally()
         if not tally:
+            helped = self._help(now, settings)
+            if helped:
+                return helped
             self.cue("buzz")
             ev = [{"kind": "no_letter"}]
             if self.kind == "speed":
@@ -641,6 +677,23 @@ class Game:
         voters = [k for k, (l, _at) in self.votes.items() if l == letter]
         value = self.speed_value if self.kind == "speed" else (self.spin.value if self.spin else 0)
         return self._turn_over(letter, now, voters, value, settings, by=f"{len(voters)} in chat")
+
+    def _help(self, now: float, settings: dict[str, Any], least: int = 0) -> list[dict]:
+        """Stuck Helper: a turn went by with no letter called. After a few of those in a row a free letter turns by
+        itself (the one that fills the most tiles, consonants first), so a quiet chat never leaves a puzzle
+        standing. Nobody scores for it. `least`: with Contestants, never before each of them has let a turn go by."""
+        self.quiet += 1
+        after = max(least, int(_num(settings, "stuck_after", STUCK_AFTER_DEFAULT, 1, 10)))
+        if not settings.get("stuck_help", True) or self.quiet < after or self.puzzle is None:
+            return []
+        left = self.letters_left(vowels=False) or self.letters_left()
+        if not left:
+            return []
+        letter = min(left, key=lambda ch: (-self.puzzle.count(ch), ch))
+        self.quiet = 0
+        events = self._turn_over(letter, now, (), 0, settings, by="helper")
+        events[0]["helped"] = True
+        return events
 
     def _speed_turn(self, now: float, settings: dict[str, Any]) -> list[dict]:
         if self.puzzle is not None and not self.letters_left():
@@ -779,6 +832,8 @@ class Game:
         p.round += bonus
         p.solves += 1
         self.solver = key
+        if self.opening and key in self.contestants:  # the Opening Toss-Up's winner takes the first turn
+            self.turn = self.contestants.index(key)
         if self.mode == "contestants":  # only the solver banks the round
             for other in self.players.values():
                 if other is not p:
@@ -828,6 +883,9 @@ class Game:
             return self.landed(now, settings)
         if self.state == "calling":
             if self.mode == "contestants" and self.kind != "speed":
+                helped = self._help(now, settings, least=len(self.contestants))
+                if helped:  # every contestant let a turn go by: the helper turns a letter, and the turn stays
+                    return [{"kind": "too_slow"}] + helped
                 self.cue("buzz")
                 return [{"kind": "too_slow"}] + self._pass_turn(now, settings, why="time")
             return self.close_call(now, settings)

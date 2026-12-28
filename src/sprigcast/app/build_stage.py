@@ -230,7 +230,7 @@ class BuildStage(QWidget):
         top = QHBoxLayout()
         top.setContentsMargins(12, 0, 10, 0)
         top.setSpacing(8)
-        self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
+        self.inside_title = heading(tr("Sprigs"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
         # (user 12-27) no "in <bloom>" note beside the heading: you already know what you're working on
         top.addStretch(1)
@@ -342,8 +342,8 @@ class BuildStage(QWidget):
     def hug_lists(self, need: int) -> None:
         """(Petal pc-08) until you drag the line yourself, the top list is as tall as its rows (`need`, at most half
         the column); what's inside the open one gets the rest."""
-        if QSettings().value("build/lists_split") is not None:
-            return
+        if QSettings().value("build/lists_split") is not None or self.inside_card.isHidden():
+            return  # (one list now: the Blooms card has the whole column)
         sizes = self.left_split.sizes()
         total = sum(sizes)
         if total <= 0:

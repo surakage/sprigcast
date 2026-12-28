@@ -128,9 +128,9 @@ SEND_AS = (("bot", "Bot"), ("main", "You"))
 TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"),
                 ("filter", "Turn On a Filter…"))
 TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}", "filter": "Turn On {name}"}
-TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
+TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video sprig first.",
                "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet.",
-               "filter": "No filters in your garden yet. Add one to a leaf first (its Filters)."}
+               "filter": "No filters in your garden yet. Add one to a sprig first (its Filters)."}
 FILTER_SPLIT = " / "  # (Fir PR 2091) a filter item's target: "<source> / <filter>", as chat_actions.FILTER_SPLIT
 LIST_W, EDIT_W = 470, 470
 # The window around the two columns: the card's shadow (2 x 20), the scroll area's bar and edge (24) and the body's
@@ -2325,7 +2325,7 @@ class ChatBotWindow(CardDialog):
         frame, box = section(tt("When It Plays"), 12)
         for words in ("Once a stream: the viewer's first chat line, only while you're live.",
                       "A row for one place wins over Any Place for the same name.",
-                      "Sounds are your garden's sound and video leaves, by name.",
+                      "Sounds are your garden's sound and video sprigs, by name.",
                       "Make a sound command on Commands: Also Does, or the speaker tile."):
             note = QLabel(tr(words))
             note.setWordWrap(True)

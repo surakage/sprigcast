@@ -476,7 +476,7 @@ class WebPageDialog(CardDialog):
         self._switch_row(box, "see_through", bool(s.get("see_through", False)), "See-through background",
                          "Hides the page's own background, so only its alerts, chat or widgets show on stream.")
         self._switch_row(box, "hide_scrollbars", bool(s.get("hide_scrollbars", False)), "Hide scroll bars",
-                         "No scroll bars on the page, even when it's longer than the leaf.")
+                         "No scroll bars on the page, even when it's longer than the sprig.")
         self._switch_row(box, "outline_text", bool(s.get("outline_text", False)), "Outline text",
                          "A thin dark edge around the page's text, so chat reads on any background.")
         self.body.addWidget(style)

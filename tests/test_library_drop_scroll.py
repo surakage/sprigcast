@@ -29,7 +29,8 @@ def test_the_lists_keep_their_place_when_rebuilt(tmp_path, monkeypatch):
     w._refresh_sources()
     app = QApplication.instance()
     _settle(app)
-    for view, rebuild in ((w.scene_tree, w._refresh_scenes), (w.source_list, w._refresh_sources)):
+    # (Petal left-column-final) one list: the old Inside list is hidden, the bloom's sprigs are in the tree
+    for view, rebuild in ((w.scene_tree, w._refresh_scenes),):
         bar = view.verticalScrollBar()
         assert bar.maximum() > 50, "the list should be long enough to scroll"
         bar.setValue(bar.maximum() // 2)
@@ -75,14 +76,7 @@ def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
     edit.finish(edit.text())
     _settle(app)
     assert scene.name == "Fresh Name" and tree._renaming is None
-    w.source_list.setFocus()
-    w.source_list.setCurrentRow(0)
-    _settle(app)
-    rename()
-    leaf = w.source_list._renaming
-    assert asked == [] and leaf is not None  # the leaf's rename, on its row
-    leaf.finish(None)  # Esc: the old name stays
-    assert w.source_list._renaming is None
+    # (the Inside list is hidden now: a bloom's sprigs rename on their tree rows, as the bloom above)
     w.close()
 
 

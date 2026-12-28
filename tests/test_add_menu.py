@@ -105,13 +105,14 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))
         show = col.scene("b")
-        sprig = col.bloom_sprig(show)
-        assert sprig is not None and sprig.name == "B" and len(show.items) == 1
-        assert [i.source for i in sprig.items] == ["t"] and w._scene() is sprig  # opened to edit
+        # (user 12-27 "like obs scenes and sources") each thing added to a bloom is a sprig of its own, named after it
+        sprig = w._scene()
+        assert sprig.kind == "part" and sprig.name == "Title" and len(show.items) == 1
+        assert [i.source for i in sprig.items] == ["t"]
         assert w._empty_hint(show) is None and w._empty_hint(sprig) is None
         w.selected_scene_id = "b"
         w._add_item(SourceConfig(id="t2", kind="text", name="Two", settings={"text": "2"}))
-        assert [i.source for i in sprig.items] == ["t", "t2"] and len(show.items) == 1  # the same sprig
+        assert [i.source for i in sprig.items] == ["t"] and len(show.items) == 2  # a second sprig
     finally:
         w.close()
 

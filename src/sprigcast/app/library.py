@@ -17,9 +17,11 @@ draws it and filters it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QPainterPath,
+    QIcon,
     QFont,
     QFontMetrics,
     QPainter,
@@ -29,14 +31,16 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from sprigcast.app import icons, theme
@@ -53,16 +57,33 @@ ROLE_COLOUR = Qt.ItemDataRole.UserRole + 33  # folder dot, or a bloom's swatch b
 ROLE_ON_AIR = Qt.ItemDataRole.UserRole + 34  # a bloom on air gets a pink dot
 ROLE_SOURCE_KIND = Qt.ItemDataRole.UserRole + 37  # sound rows: the source's kind; sprigs: what they show
 ROLE_NOTE = Qt.ItemDataRole.UserRole + 36  # headings: the quiet words after the title
+# (Petal left-column-final) the open bloom's own rows: "item" (a sprig in it), "inner" (a thing in a group), "add"
+ROLE_ICON = Qt.ItemDataRole.UserRole + 40  # the line icon's name
+ROLE_SHOWN = Qt.ItemDataRole.UserRole + 41  # its eye: shown or hidden
+ROLE_LOCK = Qt.ItemDataRole.UserRole + 42  # locked in place
+ROLE_GROUP = Qt.ItemDataRole.UserRole + 43  # a group (two or more things): it opens
+ROLE_BLOOM = Qt.ItemDataRole.UserRole + 44  # the bloom the row is in
+ROLE_PLACED = Qt.ItemDataRole.UserRole + 45  # an inner row: its group's placement id in the bloom
+ROLE_OPEN = Qt.ItemDataRole.UserRole + 46  # a bloom being edited: lit, its LIVE and menu shown
+ROLE_UNFOLDED = Qt.ItemDataRole.UserRole + 47  # a group shown open (its arrow points down)
+BLOOM_H, ITEM_H, ADD_H = 38, 32, 30
+LEVEL_STEP = 20  # one level deeper: the next guide line
+NARROW_ROW = 230  # a row narrower than this (1024) folds its eye away
+NAME_ROOM = 72  # (a narrow column) the row's icons give way before its name is cut under this
 PART_ROOT = "~sprigs"
 SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with sound, shared by both shapes
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
 
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
 HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 28, 30  # (Petal's lighter column, user 12-25: 30 px rows, 20 px tiles)
-CARD_PAD = 0  # (V1: the list sits in a card that pads it already)
+CARD_PAD = 7  # (Petal folder cards) the rows sit 1 px edge + 6 px in from the card's sides, painted by the delegate
+CARD_CAP = 10  # a card's rounded foot under its last row
+CARD_GAP = 10  # between one card and the next
+CARD_TOP = 6  # under a card's bar, over its first row
 TILE = 20  # a sprig's kind tile
 PLUS = 26  # the round + on a heading
 INDENT = 14
+CARD_BAR = 34  # (Petal) the Blooms card's bar, as the inspector's cards
 
 
 def heading_item(title: str, note: str, folder_key: str) -> QTreeWidgetItem:
@@ -78,6 +99,14 @@ def heading_item(title: str, note: str, folder_key: str) -> QTreeWidgetItem:
 def plus_rect(rect) -> QRectF:
     r = QRectF(rect)
     return QRectF(r.right() - PLUS - 6, r.center().y() - PLUS / 2, PLUS, PLUS)
+
+
+def end_item() -> QTreeWidgetItem:
+    """The foot of the last card under a heading (Petal folder cards): no name, never picked or dragged."""
+    item = QTreeWidgetItem([""])
+    item.setData(0, ROLE_ROW, "end")
+    item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+    return item
 
 
 def _row_rect(option) -> QRectF:
@@ -158,14 +187,144 @@ class LibraryDelegate(QStyledItemDelegate):
     """Draws headings, folders, blooms and sprigs. Indentation is drawn here, not by the tree."""
 
     plus_clicked = Signal(str)  # the heading's ROLE_FOLDER: "" for blooms, PART_ROOT for sprigs
+    icon_clicked = Signal(str, QModelIndex)  # "arrow", "eye", "lock", "trash" or "menu" on a tree row
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         row = index.data(ROLE_ROW)
-        if row == "heading":  # (V1: the Blooms | Sprigs tabs above the list are the headings now)
-            return QSize(option.rect.width(), 0)
+        if row == "heading":  # the Blooms card's top room under its bar, or the Sprigs card's bar while searching
+            if index.data(ROLE_FOLDER) == PART_ROOT:
+                return QSize(option.rect.width(), CARD_GAP + CARD_BAR + CARD_TOP)
+            return QSize(option.rect.width(), CARD_TOP if self.loose_rows(index) else 0)
+        if row == "end":  # the last card's foot
+            return QSize(option.rect.width(), CARD_CAP if self._card_open_before(index) else 0)
+        if row == "folder":  # (Petal) a folder is a card of its own: the foot of the card above, a gap, its bar
+            v = self._view()
+            open_ = v is not None and v.isExpanded(index)
+            return QSize(option.rect.width(), (CARD_CAP if self._card_open_before(index) else 0) + CARD_GAP
+                         + CARD_BAR + (CARD_TOP if open_ else 0))
+        if row in ("bloom", "item", "inner", "add"):  # (Petal) even rows, a long name ends in "..."
+            return QSize(option.rect.width(), {"bloom": BLOOM_H, "add": ADD_H}.get(row, ITEM_H) + 1)
         view = self.parent()
         width = view.viewport().width() - 2 * CARD_PAD if isinstance(view, QTreeWidget) else option.rect.width()
         return QSize(option.rect.width(), row_height(index, width, option.font))
+
+    # (Petal, user 12-27) the Blooms card, then each folder a card of its own: one tree, the cards painted per row
+
+    def _view(self):
+        view = self.parent()
+        return view if isinstance(view, QTreeWidget) else None
+
+    def _shown(self, index: QModelIndex) -> bool:
+        view = self._view()
+        return view is None or not view.isRowHidden(index.row(), index.parent())
+
+    def _card_open_before(self, index: QModelIndex) -> bool:
+        """Whether the card above this row is open (its rows end here and want a foot): the shown row before it
+        is a bloom or sprig, or an open folder."""
+        view = self._view()
+        r = index.row() - 1
+        while r >= 0:
+            prev = index.sibling(r, 0)
+            if self._shown(prev):
+                if prev.data(ROLE_ROW) == "folder":
+                    return view is not None and view.isExpanded(prev)
+                return prev.data(ROLE_ROW) != "end"
+            r -= 1
+        return False
+
+    def loose_rows(self, heading: QModelIndex) -> bool:
+        """The Blooms card holds rows of its own (blooms in no folder, shown)."""
+        model = heading.model()
+        for i in range(model.rowCount(heading)):
+            child = model.index(i, 0, heading)
+            if child.data(ROLE_ROW) in ("folder", "end"):
+                return False
+            if self._shown(child):
+                return True
+        return False
+
+    @staticmethod
+    def _width(option) -> float:
+        return option.widget.viewport().width() if option.widget else option.rect.right()
+
+    def _paint_body(self, p: QPainter, option, top: float, height: float) -> None:
+        """A card's middle: its fill and its two side edges."""
+        if height <= 0:
+            return
+        w = self._width(option)
+        p.fillRect(QRectF(0, top, w, height), QColor(theme.PANE_FILL))
+        p.fillRect(QRectF(0, top, 1, height), QColor(theme.PANE_LINE))
+        p.fillRect(QRectF(w - 1, top, 1, height), QColor(theme.PANE_LINE))
+
+    def _paint_foot(self, p: QPainter, option, top: float) -> None:
+        """The card's rounded foot, CARD_CAP high."""
+        w = self._width(option)
+        p.save()
+        p.setClipRect(QRectF(0, top, w, CARD_CAP))
+        p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+        p.setBrush(QColor(theme.PANE_FILL))
+        p.drawRoundedRect(QRectF(0.5, top - CARD_CAP, w - 1, 2 * CARD_CAP - 0.5), CARD_CAP, CARD_CAP)
+        p.restore()
+
+    def bar_rect(self, option, index) -> QRectF:
+        """A folder's (or the Sprigs card's) bar inside its row."""
+        top = option.rect.y()
+        if index.data(ROLE_ROW) == "folder" and self._card_open_before(index):
+            top += CARD_CAP
+        return QRectF(0.5, top + CARD_GAP + 0.5, self._width(option) - 1, CARD_BAR - 1)
+
+    def _paint_card_bar(self, p: QPainter, option, index, title: str, count: int, open_: bool) -> None:
+        bar = self.bar_rect(option, index)
+        path = QPainterPath()
+        r = 11
+        if open_:  # rounded top only, a line under it
+            path.moveTo(bar.left(), bar.bottom() + 0.5)
+            path.lineTo(bar.left(), bar.top() + r)
+            path.arcTo(QRectF(bar.left(), bar.top(), 2 * r, 2 * r), 180, -90)
+            path.lineTo(bar.right() - r, bar.top())
+            path.arcTo(QRectF(bar.right() - 2 * r, bar.top(), 2 * r, 2 * r), 90, -90)
+            path.lineTo(bar.right(), bar.bottom() + 0.5)
+        else:
+            path.addRoundedRect(bar, r, r)
+        p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+        p.setBrush(QColor(theme.PANE_TITLE))
+        p.drawPath(path)
+        if open_:
+            p.fillRect(QRectF(0, bar.bottom(), self._width(option), 1), QColor(theme.PANE_LINE))
+            self._paint_body(p, option, bar.bottom() + 1, CARD_TOP)
+        mid = bar.center().y()
+        arrow = QRectF(11, mid - 7, 14, 14)
+        if open_:
+            icons.paint_icon(p, arrow, "chevron-down", theme.MUTED, 1.6)
+        else:
+            self._paint_closed(p, arrow)
+        x = 36
+        if index.data(ROLE_ROW) == "folder":  # its colour: a click on it picks another
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(index.data(ROLE_COLOUR) or theme.MUTED))
+            p.drawEllipse(QRectF(x, mid - 3.5, 7, 7))
+            x += 15
+        right = bar.right() - 10
+        if index.data(ROLE_TAG) == "on Live":
+            icons.paint_icon(p, QRectF(right - 14, mid - 7, 14, 14), "broadcast", theme.ACCENT, 1.5)
+            right -= 22
+        small = QFont(option.font)
+        small.setPixelSize(12)
+        small.setWeight(QFont.Weight.ExtraBold)
+        words = str(count)
+        width = QFontMetrics(small).horizontalAdvance(words)
+        p.setFont(small)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(QRectF(right - width, bar.y(), width, bar.height()), Qt.AlignmentFlag.AlignVCenter, words)
+        right -= width + 10
+        font = QFont(option.font)
+        font.setPixelSize(14)
+        font.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        room = right - x
+        p.drawText(QRectF(x, bar.y(), room, bar.height()), Qt.AlignmentFlag.AlignVCenter,
+                   QFontMetrics(font).elidedText(title, Qt.TextElideMode.ElideRight, int(room)))
 
     @staticmethod
     def _depth(index: QModelIndex) -> int:
@@ -187,7 +346,32 @@ class LibraryDelegate(QStyledItemDelegate):
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         font = theme.colour_emoji(QFont(option.font))
         font.setWeight(QFont.Weight.Bold)  # (V1 mockup 10) every name in bold, the picked one in its green
-        if row == "heading":  # (V1: no height, nothing drawn: the tabs above the list stand in for it)
+        rect = QRectF(option.rect)
+        if row == "heading":
+            if index.data(ROLE_FOLDER) == PART_ROOT:  # while searching: the sprigs found, in a card of their own
+                model = index.model()
+                found = sum(1 for i in range(model.rowCount(index)) if model.index(i, 0, index).data(ROLE_ROW) == "sprig"
+                            and self._shown(model.index(i, 0, index)))  # the ones found, not every sprig
+                self._paint_card_bar(p, option, index, tr("Sprigs"), found, True)
+            else:
+                self._paint_body(p, option, rect.y(), rect.height())
+            p.restore()
+            return
+        if row == "end":
+            if rect.height() > 0:
+                self._paint_foot(p, option, rect.y())
+            p.restore()
+            return
+        if row == "folder":
+            if self._card_open_before(index):
+                self._paint_foot(p, option, rect.y())
+            view = self._view()
+            self._paint_card_bar(p, option, index, name, _count(index), view is not None and view.isExpanded(index))
+            p.restore()
+            return
+        self._paint_body(p, option, rect.y(), rect.height())
+        if row in ("bloom", "item", "inner", "add"):
+            self._paint_tree_row(p, option, index, row, name, selected, hover, font)
             p.restore()
             return
         if selected or (hover and row != "folder"):  # (Petal's lighter column) a flat band, edge to edge
@@ -278,6 +462,170 @@ class LibraryDelegate(QStyledItemDelegate):
                    int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), name)
         p.restore()
 
+    # (Petal left-column-final, user 12-27) a bloom, then its sprigs on a guide line, a group's things on another --
+
+    @staticmethod
+    def _levels(index: QModelIndex) -> tuple[int, int]:
+        """(folder depth, row level): a bloom is level 0, a sprig in it 1, a thing in a group 2."""
+        level, up = 0, index
+        while up.isValid() and up.data(ROLE_ROW) in ("item", "inner", "add"):
+            level, up = level + 1, up.parent()
+        folders, up = 0, up.parent() if up.isValid() else up
+        while up.isValid() and up.data(ROLE_ROW) == "folder":
+            folders, up = folders + 1, up.parent()
+        return folders, level
+
+    def geometry(self, option, index) -> dict[str, QRectF]:
+        """Where a tree row's parts are: its band, arrow, eye, icon, name and the icons at its right end."""
+        full = _row_rect(option)
+        folders, level = self._levels(index)
+        row = index.data(ROLE_ROW)
+        x0 = full.x()  # (folders are cards of their own now: no step in)
+        h = full.height() - 1
+        top = full.y()
+        mid = top + h / 2
+        out: dict[str, QRectF] = {}
+        narrow = full.width() < NARROW_ROW - 10  # (the column's width, not the row's after its steps in)
+        if row == "bloom":
+            out["band"] = QRectF(x0, top, full.right() - x0, h)
+            out["arrow"] = QRectF(x0 + 8, mid - 7, 14, 14)
+            out["icon"] = QRectF(x0 + 30, mid - 8, 16, 16)
+            right = full.right() - 8
+            hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+            if index.data(ROLE_OPEN) and (not narrow or hovered):  # (Petal, 1024) its name first: menu on hover
+                out["menu"] = QRectF(right - 20, mid - 10, 20, 20)
+                right -= 26
+            if index.data(ROLE_ON_AIR):
+                if right - x0 - 54 - 44 >= NAME_ROOM:
+                    out["live"] = QRectF(right - 38, mid - 8, 38, 16)
+                    right -= 44
+                else:  # (a narrow column) the name first: on air is a dot
+                    out["dot"] = QRectF(right - 10, mid - 4, 8, 8)
+                    right -= 16
+            out["name"] = QRectF(x0 + 54, top, right - x0 - 54, h)
+            return out
+        guide = x0 + 15 + (level - 1) * LEVEL_STEP  # each level's guide line under its arrow
+        out["guide"] = QRectF(guide, top, 2, full.height())
+        x = guide + 8
+        out["band"] = QRectF(x, top, full.right() - x, h)
+        if row == "add":
+            out["icon"] = QRectF(x + 10, mid - 6.5, 13, 13)
+            out["name"] = QRectF(x + 30, top, full.right() - x - 30, h)
+            return out
+        state = option.state
+        picked = bool(state & QStyle.StateFlag.State_Selected)
+        hidden = index.data(ROLE_SHOWN) is False
+        # (Petal, 1024) a narrow column: no empty arrow slot, and the eye moves to the row's end, shown only on the
+        # picked, hovered or hidden rows, so the names read whole
+        if index.data(ROLE_GROUP):
+            out["arrow"] = QRectF(x + 3, mid - 7, 14, 14)
+            cx = x + 21
+        else:
+            cx = x + (6 if narrow else 21)
+        if not narrow:
+            out["eye"] = QRectF(cx - 2, mid - 10, 20, 20)
+            cx += 24
+        out["icon"] = QRectF(cx, mid - 8, 16, 16)
+        name_x = cx + 24
+        right = full.right() - 6
+        if index.data(ROLE_LOCK):  # a status: it stays, the name gives way first
+            out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
+        if picked and not narrow and right - name_x - 24 >= NAME_ROOM:  # (narrow: Remove is on right-click)
+            out["trash"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
+            if "lock" not in out and right - name_x - 24 >= NAME_ROOM:
+                out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
+                right -= 24
+        if narrow and (picked or hidden or state & QStyle.StateFlag.State_MouseOver):
+            out["eye"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
+        out["name"] = QRectF(name_x, top, right - name_x - 2, h)
+        return out
+
+    def _paint_tree_row(self, p: QPainter, option, index, row: str, name: str, selected: bool, hover: bool,
+                        font: QFont) -> None:
+        g = self.geometry(option, index)
+        band = g["band"]
+        lit = selected or (row == "bloom" and index.data(ROLE_OPEN))
+        if lit or (hover and row != "add"):
+            fill = QColor(theme.RAISED)
+            if not lit:
+                fill.setAlphaF(0.5)
+            p.setPen(QPen(QColor(theme.EDGE_STRONG), 1) if selected and row != "bloom" else Qt.PenStyle.NoPen)
+            p.setBrush(fill)
+            p.drawRoundedRect(band.adjusted(0.5, 0.5, -0.5, -0.5), 8 if row != "bloom" else 9,
+                              8 if row != "bloom" else 9)
+        if "guide" in g:  # the line down the open bloom's (or group's) things, and the ones further out
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.PANE_LINE))
+            up, guide = index.parent(), g["guide"]
+            p.drawRect(guide)
+            step = LEVEL_STEP
+            x = guide.x() - step
+            while up.isValid() and up.data(ROLE_ROW) in ("item", "inner") and x > 0:
+                p.drawRect(QRectF(x, guide.y(), 2, guide.height()))
+                x -= step
+                up = up.parent()
+        muted = QColor(theme.MUTED)
+        shown = index.data(ROLE_SHOWN) is not False
+        ink = QColor(theme.TEXT_BRIGHT if lit else theme.TEXT)
+        if row in ("item", "inner") and not shown:
+            ink = muted
+        if "arrow" in g:
+            if row == "bloom" and not index.data(ROLE_OPEN) or (row != "bloom" and not index.data(ROLE_UNFOLDED)):
+                self._paint_closed(p, g["arrow"])
+            else:
+                icons.paint_icon(p, g["arrow"], "chevron-down", theme.MUTED, 1.8)
+        if row == "bloom":
+            icon = icons.pixmap("bloom", theme.ACCENT if index.data(ROLE_OPEN) else theme.TEXT, 16)
+            p.drawPixmap(g["icon"].toRect(), icon)
+        elif row == "add":
+            p.drawPixmap(g["icon"].toRect(), _bold_plus(theme.MUTED, 13, 2.6))
+            ink = muted
+        else:
+            if "eye" in g:
+                eye = icons.pixmap("eye" if shown else "eye-off", theme.TEXT if shown else theme.MUTED, 15)
+                p.drawPixmap(QRectF(g["eye"].center().x() - 7.5, g["eye"].center().y() - 7.5, 15, 15).toRect(), eye)
+            line_icon(index.data(ROLE_ICON) or "layers", 16, theme.TEXT_BRIGHT if shown else theme.MUTED).paint(
+                p, g["icon"].toRect())
+            if "lock" in g:
+                locked = bool(index.data(ROLE_LOCK))
+                lock = icons.pixmap("lock" if locked else "unlock", "#d9a420" if locked else theme.MUTED, 15)
+                p.drawPixmap(QRectF(g["lock"].center().x() - 7.5, g["lock"].center().y() - 7.5, 15, 15).toRect(), lock)
+            if "trash" in g:
+                bin_ = icons.pixmap("trash", theme.BAD, 15)
+                p.drawPixmap(QRectF(g["trash"].center().x() - 7.5, g["trash"].center().y() - 7.5, 15, 15).toRect(), bin_)
+        if "live" in g:
+            pill = g["live"]
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.LIVE))
+            p.drawRoundedRect(pill, 8, 8)
+            small = QFont(font)
+            small.setPixelSize(10)
+            small.setWeight(QFont.Weight.Black)
+            p.setFont(small)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("LIVE"))
+        if "dot" in g:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.LIVE))
+            p.drawEllipse(g["dot"])
+        if "menu" in g:
+            icons.paint_icon(p, g["menu"].adjusted(3, 3, -3, -3), "menu", theme.MUTED, 1.8)
+        font.setWeight(QFont.Weight.ExtraBold if lit else QFont.Weight.Bold)
+        if row == "bloom":
+            font.setPixelSize(14)
+        elif row == "add":
+            font.setPixelSize(13)
+        else:
+            font.setPixelSize(13)
+        p.setFont(font)
+        p.setPen(ink)
+        box = g["name"]
+        p.drawText(box, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                   QFontMetrics(font).elidedText(name, Qt.TextElideMode.ElideRight, int(box.width())))
+
     @staticmethod
     def _paint_closed(p: QPainter, r: QRectF) -> None:
         """A folded folder's arrow: the open one's chevron turned to point right."""
@@ -314,7 +662,16 @@ class LibraryDelegate(QStyledItemDelegate):
         p.drawLine(int(c.x()), int(c.y() - 5), int(c.x()), int(c.y() + 5))
 
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
-        """The round + on a heading adds a bloom or a sprig."""
+        """The round + on a heading adds a bloom or a sprig; a tree row's eye, lock, bin, arrow and menu."""
+        row = index.data(ROLE_ROW)
+        if (row in ("bloom", "item", "inner") and event.type() == QEvent.Type.MouseButtonRelease
+                and event.button() == Qt.MouseButton.LeftButton
+                and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
+            g = self.geometry(option, index)
+            for part in ("arrow", "eye", "lock", "trash", "menu"):
+                if part in g and g[part].adjusted(-3, -3, 3, 3).contains(event.position()):
+                    self.icon_clicked.emit(part, QModelIndex(index))
+                    return True
         if (event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton
                 and index.data(ROLE_ROW) == "heading"):
             full = _row_rect(option).adjusted(0, HEAD_GAP + 4, 0, 0)
@@ -362,6 +719,27 @@ class LibraryTree(QTreeWidget):
         self.holding = False
         self.dragging = False  # a row being dragged (startDrag): the main window holds off rebuilding the list
 
+    def content_height(self) -> int:
+        """Every shown row's height: the Blooms card hugs it, and scrolls only when the column is shorter."""
+        rows = 0
+        todo = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        while todo:
+            item = todo.pop()
+            if item is None or item.isHidden():
+                continue
+            index = self.indexFromItem(item)
+            rows += self.itemDelegate().sizeHint(self.viewOptions() if hasattr(self, "viewOptions") else
+                                                  QStyleOptionViewItem(), index).height()
+            if item.isExpanded():
+                todo.extend(item.child(i) for i in range(item.childCount()))
+        return rows + 2 * self.frameWidth()
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt naming)
+        return QSize(super().sizeHint().width(), self.content_height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt naming)
+        return QSize(super().minimumSizeHint().width(), 60)
+
     def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
         # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows
         # while scrolling (user's recording, 2026-12-03): draw the whole view fresh instead
@@ -386,12 +764,12 @@ class LibraryTree(QTreeWidget):
 
     def dot_rect(self, item: QTreeWidgetItem) -> QRectF:
         """Where a folder's colour dot is drawn (a little larger, so it's easy to hit)."""
-        depth, parent = 0, item.parent()
-        while parent is not None:
-            depth, parent = depth + 1, parent.parent()
         rect = self.visualItemRect(item)
-        x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10 + 16
-        return QRectF(x - 6, rect.center().y() - 9.5, 19, 19)
+        option = QStyleOptionViewItem()
+        option.rect = rect
+        option.widget = self
+        bar = self.delegate.bar_rect(option, self.indexFromItem(item))
+        return QRectF(36 + 3.5 - 9.5, bar.center().y() - 9.5, 19, 19)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self.holding = event.button() == Qt.MouseButton.LeftButton
@@ -432,20 +810,66 @@ class LibraryTree(QTreeWidget):
             data.setData(SPRIG_MIME, str(sprigs[0].data(0, ROLE_ID)).encode())
         return data
 
+    def _drop_fits(self, event) -> bool:
+        """(Petal) a bloom's sprig moves only up or down within its bloom; a bloom or folder never lands in a bloom."""
+        moving = self.currentItem()
+        target = self.itemAt(event.position().toPoint())
+        if moving is None or target is None:
+            return True
+        where = self.dropIndicatorPosition()
+        parent = target if where == QAbstractItemView.DropIndicatorPosition.OnItem else target.parent()
+        kind = moving.data(0, ROLE_ROW)
+        if kind == "item":
+            return parent is moving.parent() and target.data(0, ROLE_ROW) in ("item", "add", "bloom") \
+                and where != QAbstractItemView.DropIndicatorPosition.OnItem or (
+                    target is moving.parent() and where == QAbstractItemView.DropIndicatorPosition.OnItem)
+        if kind in ("bloom", "sprig", "folder"):
+            return parent is None or parent.data(0, ROLE_ROW) in ("heading", "folder")
+        return False
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().dragMoveEvent(event)
+        if event.isAccepted() and not self._drop_fits(event):
+            event.ignore()
+
     def dropEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if not self._drop_fits(event):
+            event.ignore()
+            return
         super().dropEvent(event)
         self.dropped.emit()
 
 
-class Library(QFrame):
-    """Build's left card (V1): the search box, the Blooms | Sprigs tabs with their Add, and the list of the tab
-    you're on. While you search, matches from both show."""
+def _bold_plus(ink: str, size: int, width: float):
+    """(user 12-27 19:27Z, Petal left-column-final) the bold plus with no ring: the Blooms card's add and its Add row."""
+    from PySide6.QtGui import QPixmap
 
-    tab_picked = Signal(str)  # Blooms ("") or Sprigs (PART_ROOT) clicked by the user: Build opens one of that kind
+    scale = 2
+    pix = QPixmap(size * scale, size * scale)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(ink), width * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    edge, mid, far = width * scale / 2 + 1, size * scale / 2, size * scale - width * scale / 2 - 1
+    p.drawLine(QRectF(mid, edge, 0, far - edge).topLeft(), QRectF(mid, edge, 0, far - edge).bottomLeft())
+    p.drawLine(QRectF(edge, mid, far - edge, 0).topLeft(), QRectF(edge, mid, far - edge, 0).topRight())
+    p.end()
+    pix.setDevicePixelRatio(scale)
+    return pix
+
+
+class Library(QFrame):
+    """Build's left column (Petal left-column-final, user 12-27): the search, then one rounded "Blooms" card. Its
+    bar holds the fold arrow, the count, the Live mark and the green +. The open bloom lists its sprigs right
+    under it (a group opens to its things), so there's no second list. While you search, sprigs no bloom shows
+    are found too."""
+
+    tab_picked = Signal(str)  # kept for the tour's old stops: "" Blooms, PART_ROOT every sprig (search / tests)
 
     def rows_need(self) -> int:
-        """(0.8) the height that shows every row of the tab you're on without scrolling: the search, the tabs and
-        each shown row, so the list under it in the same column can take the rest."""
+        """The height that shows every row without scrolling: the search, the card's bar and each shown row."""
         tree = self.tree
         rows = 0
         # (known trap: no QTreeWidgetItemIterator) walk the shown rows with topLevelItem()/child()
@@ -458,118 +882,185 @@ class Library(QFrame):
             rows += rect.height() if rect.height() > 0 else tree.sizeHintForRow(0) or 34
             if item.isExpanded():
                 todo.extend(item.child(i) for i in range(item.childCount()))
-        lay = self.layout()
-        m = lay.contentsMargins()
-        above = sum(lay.itemAt(k).sizeHint().height() + lay.spacing() for k in range(lay.count())
-                    if lay.itemAt(k).widget() is not tree and not (lay.itemAt(k).widget() and lay.itemAt(k).widget().isHidden()))
-        return m.top() + m.bottom() + above + rows + 2 * tree.frameWidth() + 6
+        m = self.layout().contentsMargins()
+        return m.top() + m.bottom() + self.search.sizeHint().height() + 10 + CARD_BAR + rows
 
     def __init__(self, tree: LibraryTree):
         super().__init__()
         self.tree = tree
-        self.tab = ""  # "" Blooms, PART_ROOT Sprigs (a heading's ROLE_FOLDER)
+        self.tab = ""  # "" the blooms; PART_ROOT also lists every sprig (the tour, tests)
+        self.tab_buttons: dict[str, QPushButton] = {}
+        self.small = None
         self.setObjectName("libraryCard")
-        self.setStyleSheet(theme.flat_pane("libraryCard"))  # (0.8) a flat pane: no edge or corners
+        self.setStyleSheet(f"#libraryCard {{ background: {theme.BG}; border: none; }}")  # the well, as the inspector
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 10, 0, 8)  # (Petal's lighter column) the rows' bands reach the pane's edges
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
-        head = self.head = QVBoxLayout()  # the search and the tabs keep their side room
-        head.setSpacing(10)
+        self.head = layout
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search"))  # the long words when they fit: see _fit_search_words
         self.search.setClearButtonEnabled(True)
         # Never the window's first focus: Build opened with its caret blinking here, a repaint every 0.5 s all day
         # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.
         self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         from sprigcast.app import a11y
 
         a11y.name_field(self.search, tr("Search Blooms and Sprigs"))
         self.search.setStyleSheet(
-            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 10px;"
-            f" padding: 5px 10px; color: {theme.TEXT}; }}"
+            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 9px;"
+            f" padding: 5px 10px; color: {theme.TEXT}; font-weight: 700; }}"
             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
-        head.addWidget(self.search)
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        pill = self.tabs_pill = QFrame()
-        pill.setObjectName("libraryTabs")
-        self.small = None
-        self.tabs_row = row
-        tabs = QHBoxLayout(pill)
-        tabs.setContentsMargins(3, 3, 3, 3)
-        tabs.setSpacing(2)
-        self.tab_buttons: dict[str, QPushButton] = {}
-        for key, words in (("", "Blooms"), (PART_ROOT, "Sprigs")):
-            button = QPushButton(tr(words))
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _=False, k=key: self._tab_clicked(k))
-            tabs.addWidget(button, 1)
-            self.tab_buttons[key] = button
-        # (Lichen, Ubuntu build 15: the + still came out 13 px wide) the tabs give way, never the +: the pill takes
-        # what's left beside it, its tabs share that, and the + always keeps its 30 px
-        pill.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        for button in self.tab_buttons.values():
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        row.addWidget(pill, 1)
+        layout.addWidget(self.search)
+        card = self.card = QFrame()
+        card.setObjectName("bloomsCard")
+        # (Petal folder cards) the card's middle and foot, and each folder's card, are painted by the list's rows
+        card.setStyleSheet("#bloomsCard { background: transparent; border: none; } QLabel { background: transparent; }")
+        inside = QVBoxLayout(card)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.setSpacing(0)
+        bar = self.tabs_pill = QFrame()  # (the tour's old name for what heads the list)
+        bar.setObjectName("bloomsBar")
+        bar.setFixedHeight(CARD_BAR)
+        self._bar_style(open_=True)
+        line = QHBoxLayout(bar)
+        line.setContentsMargins(8, 0, 6, 0)
+        line.setSpacing(8)
+        self.fold = QPushButton()
+        self.fold.setObjectName("bloomsFold")
+        self.fold.setFixedSize(20, 20)
+        self.fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fold.setStyleSheet("#bloomsFold { background: transparent; border: none; padding: 0px; min-height: 20px;"
+                                " max-height: 20px; min-width: 20px; max-width: 20px; }")
+        self.fold.setToolTip(tr("Fold the list"))
+        self.fold.clicked.connect(lambda _=False: self.set_folded(not self.folded))
+        line.addWidget(self.fold)
+        self.title = QLabel(tr("Blooms"))
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;")
+        line.addWidget(self.title, 1)
+        self.count = QLabel("")
+        self.count.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 800;")
+        line.addWidget(self.count)
+        self.live_mark = QLabel()
+        self.live_mark.setPixmap(icons.pixmap("broadcast", theme.ACCENT_INK if hasattr(theme, "ACCENT_INK")
+                                              else theme.ACCENT, 14))
+        self.live_mark.setToolTip(tr("These blooms show on Live"))
+        line.addWidget(self.live_mark)
         self.add = QPushButton()
-        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
-        self.add.setIconSize(QSize(26, 26))
-        self.add.setFixedSize(30, 30)
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add.setObjectName("bloomsAdd")
+        # (user 12-27 20:57Z "plus is too bulky, it looks misplaced") a quiet green plus in the bar, no green block
+        self.add.setIcon(QIcon(_bold_plus(theme.ACCENT, 14, 2.6)))
+        self.add.setIconSize(QSize(14, 14))
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.clicked.connect(lambda: tree.delegate.plus_clicked.emit(self.tab))
-        row.addWidget(self.add)
-        head.addLayout(row)
-        layout.addLayout(head)
-        layout.addWidget(tree, 1)
-        tree.currentItemChanged.connect(lambda now, _before: self._follow(now))
-        self.set_small(False)
+        self.add.setAutoDefault(False)
+        self.add.setStyleSheet(f"#bloomsAdd {{ background: transparent; border: none; border-radius: 6px; padding: 0px;"
+                               f" min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }}"
+                               f"#bloomsAdd:hover {{ background: {theme.RAISED}; }}")
+        self.add.setFixedSize(24, 24)  # (after the style: a style's min/max undo a size set before it)
+        name = tt("New bloom")
+        self.add.setToolTip(name)
+        self.add.setAccessibleName(name)
+        self.add.clicked.connect(lambda: tree.delegate.plus_clicked.emit(""))
+        line.addWidget(self.add)
+        top_line = QHBoxLayout()  # the bar, and room for the list's scroll bar when it shows (the cards end there)
+        top_line.setContentsMargins(0, 0, 0, 0)
+        top_line.setSpacing(0)
+        top_line.addWidget(bar, 1)
+        self._bar_room = QWidget()
+        self._bar_room.setFixedWidth(0)
+        top_line.addWidget(self._bar_room)
+        inside.addLayout(top_line)
+        tree.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._fit_bar_room))
+        self.body = QFrame()
+        self.body.setObjectName("bloomsBody")
+        self.body.setStyleSheet("#bloomsBody { background: transparent; border: none; }")
+        body = QVBoxLayout(self.body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(tree)
+        inside.addWidget(self.body, 1)
+        # (Petal) the card ends with its last row, the well under it: the list asks for its rows' height and no
+        # more (not Expanding), so the stretch under the card takes what's left
+        from PySide6.QtWidgets import QSizePolicy
+
+        tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        layout.addWidget(card, 0)
+        layout.addStretch(0)
+        self.folded = False
+        self._regrow = QTimer(self)
+        self._regrow.setSingleShot(True)
+        self._regrow.setInterval(0)
+        self._regrow.timeout.connect(self._hug_rows)
+        model = tree.model()
+        for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, model.dataChanged, tree.expanded,
+                       tree.collapsed):
+            signal.connect(lambda *_: self._regrow.start())
+        self.set_folded(False)
         self.set_tab("")
 
+    def _fit_bar_room(self) -> None:
+        bar = self.tree.verticalScrollBar()
+        room = bar.sizeHint().width() if bar.maximum() > 0 else 0  # (shown only when the list scrolls)
+        if self._bar_room.width() != room:
+            self._bar_room.setFixedWidth(room)
+
+    def _hug_rows(self) -> None:
+        """The card as tall as its rows (Qt doesn't pass a list's new size hint up by itself)."""
+        self.tree.updateGeometry()
+        for layout in (self.body.layout(), self.card.layout(), self.layout()):
+            layout.invalidate()
+
+    def _bar_style(self, open_: bool) -> None:
+        if getattr(self, "_bar_open", None) is open_:
+            return
+        self._bar_open = open_
+        corners = ("border-top-left-radius: 12px; border-top-right-radius: 12px;" if open_ else "border-radius: 12px;")
+        self.tabs_pill.setStyleSheet(f"#bloomsBar {{ background: {theme.PANE_TITLE}; border: 1px solid {theme.PANE_LINE};"
+                                     f" {corners} }}")
+
+    def _loose_shown(self) -> bool:
+        tree = self.tree
+        head = tree.topLevelItem(0) if tree.topLevelItemCount() else None
+        return head is not None and tree.delegate.loose_rows(tree.indexFromItem(head))
+
+    def set_folded(self, folded: bool) -> None:
+        """The bar's arrow folds the whole list away (the card keeps only its bar)."""
+        self.folded = folded  # (folder cards stay: only the Blooms card's own rows fold away)
+        self.apply_filter()
+        pix = icons.pixmap("chevron-down", theme.MUTED, 14)
+        if folded:
+            from PySide6.QtGui import QTransform
+
+            pix = pix.transformed(QTransform().rotate(-90))
+        self.fold.setIcon(QIcon(pix))
+        self.fold.setIconSize(QSize(14, 14))
+
+    def set_count(self, blooms: int) -> None:
+        self._all_blooms = blooms
+        self.count.setText(str(blooms))
+
+    def _count_found(self, words: str) -> None:
+        """While searching, the Blooms card counts the blooms found (Petal)."""
+        if not words:
+            self.count.setText(str(getattr(self, "_all_blooms", 0)))
+            return
+        head = self.tree.topLevelItem(0) if self.tree.topLevelItemCount() else None
+        found = 0 if head is None else sum(1 for i in range(head.childCount()) if head.child(i).data(0, ROLE_ROW) == "bloom"
+                                           and not head.child(i).isHidden())
+        self.count.setText(str(found))
+
     def set_small(self, small: bool) -> None:
-        """The small list (a half-screen window): less edge and padding, so the tabs and Add still fit whole."""
+        """The small list (a half-screen window): a little less side room."""
         self.asked_small = small
-        small = small or not self._room_for_wide()
         if small == self.small:
             return
         self.small = small
-        pad = 4 if small else 10
-        side = 8 if small else 12
-        self.layout().setContentsMargins(0, 12 if small else 12, 0, 8)
-        self.head.setContentsMargins(side, 0, side, 0)
-        self.tabs_row.setSpacing(6 if small else 10)
-        self.tabs_pill.setStyleSheet(
-            f"#libraryTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 14px; }}"
-            f"#libraryTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 11px;"
-            f" padding: 0 {pad}px; min-height: 30px; max-height: 30px; color: {theme.SEG_TEXT}; font-weight: 700; }}"
-            f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
-            # (user 2026-12-04) the same silver pick as Live | Build
-            + theme.pick_checked("#libraryTabs QPushButton"))
-
-    def _room_for_wide(self) -> bool:
-        """Blooms | Sprigs with their roomy padding and the Add tile fit the card's width: with the desktop's own
-        type (Ubuntu 24.04 GNOME, the narrow column at 1280, Lichen build 14) they didn't, and Qt squeezed the Add
-        tile to a sliver. Then the small list's padding is used, which fits."""
-        if self.width() <= 0:
-            return True
-        # the tabs' own type: the desktop's button font can be wider than the card's (Cantarell, Lichen build 15)
-        def width(font: QFont, text: str) -> int:
-            bold = QFont(font)
-            bold.setWeight(QFont.Weight.Bold)
-            return QFontMetrics(bold).horizontalAdvance(text)
-
-        tabs = sum(max(width(self.font(), b.text()), width(b.font(), b.text())) + 2 * 10 + 2
-                   for b in self.tab_buttons.values())
-        need = 12 + (3 + tabs + 2 + 3 + 2) + 10 + self.add.width() + 12  # edges, the pill and its Add
-        return need <= self.width()
+        side = 6 if small else 10
+        self.layout().setContentsMargins(side, 10, side, 10)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().resizeEvent(event)
-        if self.small is not None:
-            self.set_small(getattr(self, "asked_small", False))
-        self._fit_tab_words()
         self._fit_search_words()
 
     def _fit_search_words(self) -> None:
@@ -581,66 +1072,14 @@ class Library(QFrame):
         if self.search.placeholderText() != words:
             self.search.setPlaceholderText(words)
 
-    def _fit_tab_words(self) -> None:
-        """Even the small padding too tight (a desktop's wider type): Blooms | Sprigs a little smaller, down to 70%,
-        so their words show whole beside the + rather than cut (brand: no clipping)."""
-        if self.width() <= 0 or not self.tab_buttons:
-            return
-        from PySide6.QtWidgets import QApplication
-
-        buttons = list(self.tab_buttons.values())
-        own = QApplication.font(buttons[0])  # the buttons' type before any shrinking (follows a new text size)
-        base = own.pointSizeF()
-        if base <= 0:
-            return
-        margins = self.head.contentsMargins()
-        pad = 4 if self.small else 10
-        room = (self.width() - margins.left() - margins.right() - self.tabs_row.spacing() - self.add.width()
-                - 3 - 3 - 2 * (len(buttons) - 1) - 2)  # the pill's edges and its tabs' spacing
-        size = base
-        while size > base * 0.7:
-            font = QFont(own)
-            font.setPointSizeF(size)
-            font.setWeight(QFont.Weight.Bold)
-            words = QFontMetrics(font)
-            if sum(words.horizontalAdvance(b.text()) + 2 * pad + 2 + 2 for b in buttons) <= room:
-                break
-            size -= 0.5
-        for button in buttons:
-            if size >= base:  # room: the app's own type again (a later text size change reaches them)
-                if button.testAttribute(Qt.WidgetAttribute.WA_SetFont):
-                    button.setFont(QFont())
-            elif abs(button.font().pointSizeF() - size) > 0.01:
-                font = QFont(own)
-                font.setPointSizeF(size)
-                button.setFont(font)
-
-    def _tab_clicked(self, key: str) -> None:
-        self.set_tab(key)
-        self.tab_picked.emit(key)
-
     def set_tab(self, key: str) -> None:
-        """Show Blooms ("") or Sprigs (PART_ROOT)."""
+        """"" shows the blooms; PART_ROOT also lists every sprig under them (the tour's old Sprigs stop, tests)."""
         from sprigcast.app.inline_rename import finish_rename
 
         if key != self.tab:
             finish_rename(self.tree)  # its row is about to be hidden
         self.tab = key
-        for k, button in self.tab_buttons.items():
-            button.setChecked(k == key)
-        name = tt("New sprig") if key == PART_ROOT else tt("New bloom")
-        self.add.setToolTip(name)
-        self.add.setAccessibleName(name)
         self.apply_filter()
-
-    def _follow(self, item: QTreeWidgetItem | None) -> None:
-        """The list's current row is on the other tab (a sprig opened from a bloom's leaf): go to that tab."""
-        while item is not None and item.parent() is not None:
-            item = item.parent()
-        if item is not None and item.data(0, ROLE_ROW) == "heading":
-            key = item.data(0, ROLE_FOLDER) or ""
-            if key in self.tab_buttons and key != self.tab and not self.search.text().strip():
-                self.set_tab(key)
 
     def apply_filter(self) -> None:
         """Hide blooms and sprigs whose names don't match, and folders left empty. Call after a refresh."""
@@ -652,20 +1091,42 @@ class Library(QFrame):
                 head = root.child(i)
                 self._filter(head, words)
                 key = head.data(0, ROLE_FOLDER) or ""
-                # One tab's list at a time; a search looks through both. (A heading neither tab owns stays.)
-                head.setHidden(not words and key in self.tab_buttons and key != self.tab)
+                # Every sprig shows only while searching (so one in no bloom is found) or on the old Sprigs tab
+                head.setHidden(key == PART_ROOT and not words and self.tab != PART_ROOT)
+                if key != PART_ROOT and getattr(self, "folded", False):  # the bar's arrow: its own rows away
+                    for j in range(head.childCount()):
+                        if head.child(j).data(0, ROLE_ROW) not in ("folder", "end"):
+                            head.child(j).setHidden(True)
         finally:
             self.tree.blockSignals(False)
+        self._bar_style(self._loose_shown())
+        self._count_found(words)
+        self.tree.doItemsLayout()  # the cards' feet and gaps follow what's shown
+        self._regrow.start()  # (rows hidden or opened here send no signal: the card hugs them again)
 
     def _filter(self, item: QTreeWidgetItem, words: str) -> bool:
         row = item.data(0, ROLE_ROW)
+        if row in ("item", "inner"):  # the open bloom's own things: found by name too
+            kids = any([self._filter(item.child(i), words) for i in range(item.childCount())])
+            match = not words or words in (item.data(0, ROLE_NAME) or "").lower() or kids
+            item.setHidden(not match)
+            return match
+        if row == "add":
+            item.setHidden(bool(words))
+            return False
+        if row == "end":
+            return False
         if row in ("bloom", "sprig", "sound"):
-            match = not words or words in (item.data(0, ROLE_NAME) or "").lower()
+            kids = any([self._filter(item.child(i), words) for i in range(item.childCount())])
+            match = not words or words in (item.data(0, ROLE_NAME) or "").lower() or kids
             item.setHidden(not match)
             return match
         any_match = False
         for i in range(item.childCount()):
             any_match = self._filter(item.child(i), words) or any_match
+        for i in range(item.childCount()):  # a card's foot goes with the last of its rows
+            if item.child(i).data(0, ROLE_ROW) == "end":
+                item.child(i).setHidden(not any_match)
         if row == "folder":
             item.setHidden(bool(words) and not any_match)
             if words and any_match:

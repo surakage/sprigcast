@@ -23,19 +23,24 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
+  - **freeze**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
   - **group**: [`group.make`](#groupmake), [`group.ungroup`](#groupungroup)
+  - **hang**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
+  - **hide**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
   - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **move**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **point**: [`points.bigWins`](#pointsbigwins), [`points.games`](#pointsgames), [`points.get`](#pointsget), [`points.give`](#pointsgive), [`points.top`](#pointstop)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
+  - **roll**: [`roll.spin`](#rollspin)
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
@@ -50,7 +55,6 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
-  - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.answers`](#quizanswers), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart), [`quiz.undo`](#quizundo)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
@@ -66,16 +70,12 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
-  - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Goal Tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
-  - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
-  - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.start`](#letterracestart), [`letterrace.stop`](#letterracestop)
   - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Lucky Leaf Wheel](#lucky-leaf-wheel)**: [`wheel.get`](#wheelget)
-  - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
   - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
@@ -87,7 +87,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
-  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
+  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.finish`](#tiervotefinish), [`tiervote.get`](#tiervoteget), [`tiervote.move`](#tiervotemove), [`tiervote.next`](#tiervotenext), [`tiervote.pause`](#tiervotepause), [`tiervote.pick`](#tiervotepick), [`tiervote.resume`](#tiervoteresume), [`tiervote.skip`](#tiervoteskip), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Voice Changer](#voice-changer)**: [`voice_changer.get`](#voice_changerget), [`voice_changer.switch`](#voice_changerswitch)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
@@ -1178,6 +1178,51 @@ A placed sprig: the same filters on both canvases (the usual), or its own on eac
 {"id": "1", "do": "filters.share", "on": true}
 ```
 
+### freeze
+
+#### `freeze.start`
+
+Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame for a while (no seconds: its usual time; 0: until freeze.stop).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "freeze.start"}
+```
+
+#### `freeze.stop`
+
+Let a frozen sprig or source move again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "freeze.stop"}
+```
+
+#### `freeze.toggle`
+
+Freeze a sprig or source until toggled again, or let it go if it's frozen.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "freeze.toggle"}
+```
+
 ### garden
 
 #### `garden.new`
@@ -1249,6 +1294,115 @@ Take a group apart where it's placed: its things go straight into the bloom (or 
 
 ```json
 {"id": "1", "do": "group.ungroup", "group": "Name"}
+```
+
+### hang
+
+#### `hang.start`
+
+Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside down for a while (no seconds: its usual time; 0: until hang.stop).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both (no how: its usual) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "hang.start"}
+```
+
+#### `hang.stop`
+
+Flip a hanging sprig or source back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "hang.stop"}
+```
+
+#### `hang.toggle`
+
+Flip a sprig or source until toggled again, or flip it back if it's hanging.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both |
+
+```json
+{"id": "1", "do": "hang.toggle"}
+```
+
+### hide
+
+#### `hide.blackout`
+
+Black out a source for a while (no seconds: its usual time; 0: until hide.show).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "hide.blackout"}
+```
+
+#### `hide.pixelate`
+
+Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `seconds` | no | number | how long |
+| `size` | no | integer | block size in pixels |
+
+```json
+{"id": "1", "do": "hide.pixelate"}
+```
+
+#### `hide.show`
+
+Show a hidden source again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+
+```json
+{"id": "1", "do": "hide.show"}
+```
+
+#### `hide.toggle`
+
+Hide a source until toggled again, or show it if it's hidden.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `how` | no | `pixelate` \| `blackout`, default `"pixelate"` | pixelate (default) or blackout |
+
+```json
+{"id": "1", "do": "hide.toggle"}
 ```
 
 ### hotkey
@@ -1784,6 +1938,67 @@ Loop it if it doesn't, stop looping if it does.
 {"id": "1", "do": "media.toggleLoop", "media": "Name"}
 ```
 
+### move
+
+#### `move.camera`
+
+Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.camera"}
+```
+
+#### `move.play`
+
+Move something in a bloom the way its Move filter says (or back where it was).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.play"}
+```
+
+#### `move.toggle`
+
+Move something there if it's home, or back home if it's there (one key for both). Answers at: moved or home.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+
+```json
+{"id": "1", "do": "move.toggle"}
+```
+
+#### `move.value`
+
+Slide a setting the way the thing's Move Value filter says (or back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.value"}
+```
+
 ### path
 
 #### `path.new`
@@ -2249,6 +2464,26 @@ Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first. *(lo
 
 ```json
 {"id": "1", "do": "rewards.list"}
+```
+
+### roll
+
+#### `roll.spin`
+
+Barrel roll a sprig (every place it's shown) or one thing in a bloom.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `seconds` | no | number | how long |
+| `turns` | no | integer | whole turns (default: from the speed) |
+| `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
+| `direction` | no | string | clockwise, anticlockwise or either (one at random) |
+
+```json
+{"id": "1", "do": "roll.spin"}
 ```
 
 ### screenshot
@@ -2933,26 +3168,6 @@ Change an audio visualizer's look (no source: every one).
 
 ```json
 {"id": "1", "do": "visualizer.set"}
-```
-
-### Barrel Roll
-
-#### `roll.spin`
-
-Barrel roll a sprig (every place it's shown) or one thing in a bloom.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
-| `seconds` | no | number | how long |
-| `turns` | no | integer | whole turns (default: from the speed) |
-| `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
-| `direction` | no | string | clockwise, anticlockwise or either (one at random) |
-
-```json
-{"id": "1", "do": "roll.spin"}
 ```
 
 ### Break & End Guard
@@ -3812,51 +4027,6 @@ Start this month's First Five scores again (no winner is said).
 {"id": "1", "do": "firstfive.resetMonth"}
 ```
 
-### Freeze
-
-#### `freeze.start`
-
-Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame for a while (no seconds: its usual time; 0: until freeze.stop).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-| `seconds` | no | number | how long |
-
-```json
-{"id": "1", "do": "freeze.start"}
-```
-
-#### `freeze.stop`
-
-Let a frozen sprig or source move again.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-
-```json
-{"id": "1", "do": "freeze.stop"}
-```
-
-#### `freeze.toggle`
-
-Freeze a sprig or source until toggled again, or let it go if it's frozen.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-
-```json
-{"id": "1", "do": "freeze.toggle"}
-```
-
 ### Goal Tracker
 
 #### `goal.add`
@@ -3893,115 +4063,6 @@ Set a goal's count, target and Raise Target By (a met goal moves on by this much
 
 ```json
 {"id": "1", "do": "goal.set", "goal": 1}
-```
-
-### Hang
-
-#### `hang.start`
-
-Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside down for a while (no seconds: its usual time; 0: until hang.stop).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both (no how: its usual) |
-| `seconds` | no | number | how long |
-
-```json
-{"id": "1", "do": "hang.start"}
-```
-
-#### `hang.stop`
-
-Flip a hanging sprig or source back.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-
-```json
-{"id": "1", "do": "hang.stop"}
-```
-
-#### `hang.toggle`
-
-Flip a sprig or source until toggled again, or flip it back if it's hanging.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `sprig` | no | string | name or id |
-| `source` | no | string | name or id (instead of sprig) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both |
-
-```json
-{"id": "1", "do": "hang.toggle"}
-```
-
-### Hide It
-
-#### `hide.blackout`
-
-Black out a source for a while (no seconds: its usual time; 0: until hide.show).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
-| `seconds` | no | number | how long |
-
-```json
-{"id": "1", "do": "hide.blackout"}
-```
-
-#### `hide.pixelate`
-
-Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
-| `seconds` | no | number | how long |
-| `size` | no | integer | block size in pixels |
-
-```json
-{"id": "1", "do": "hide.pixelate"}
-```
-
-#### `hide.show`
-
-Show a hidden source again.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
-
-```json
-{"id": "1", "do": "hide.show"}
-```
-
-#### `hide.toggle`
-
-Hide a source until toggled again, or show it if it's hidden.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
-| `how` | no | `pixelate` \| `blackout`, default `"pixelate"` | pixelate (default) or blackout |
-
-```json
-{"id": "1", "do": "hide.toggle"}
 ```
 
 ### Hydration
@@ -4151,67 +4212,6 @@ Lucky Leaf Wheel: the game on now, its board, the letters called and the scores.
 
 ```json
 {"id": "1", "do": "wheel.get"}
-```
-
-### Move
-
-#### `move.camera`
-
-Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | a sprig's name or id (instead of source) |
-| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
-| `back` | no | boolean | true: back to where it was before it moved |
-
-```json
-{"id": "1", "do": "move.camera"}
-```
-
-#### `move.play`
-
-Move something in a bloom the way its Move filter says (or back where it was).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | a sprig's name or id (instead of source) |
-| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
-| `back` | no | boolean | true: back to where it was before it moved |
-
-```json
-{"id": "1", "do": "move.play"}
-```
-
-#### `move.toggle`
-
-Move something there if it's home, or back home if it's there (one key for both). Answers at: moved or home.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | a sprig's name or id (instead of source) |
-| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
-
-```json
-{"id": "1", "do": "move.toggle"}
-```
-
-#### `move.value`
-
-Slide a setting the way the thing's Move Value filter says (or back).
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `source` | no | string | name or id |
-| `sprig` | no | string | a sprig's name or id (instead of source) |
-| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
-| `back` | no | boolean | true: back to where it was before it moved |
-
-```json
-{"id": "1", "do": "move.value"}
 ```
 
 ### Name Tag
@@ -4802,12 +4802,34 @@ Tier Vote: ask chat for ideas for a list on this topic.
 {"id": "1", "do": "tiervote.ask", "topic": "Name"}
 ```
 
+#### `tiervote.finish`
+
+Tier Vote: my own list is done.
+
+```json
+{"id": "1", "do": "tiervote.finish"}
+```
+
 #### `tiervote.get`
 
 Tier Vote: the list, the item being voted on, the votes so far and chat's ideas. *(looks only)*
 
 ```json
 {"id": "1", "do": "tiervote.get"}
+```
+
+#### `tiervote.move`
+
+Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | str (one item's name) |
+| `tier` | yes | string | str? (S, A, B, C, D or F; left out, the item goes back to the tray) |
+| `at` | yes | integer | int? (its place in the tier, counted from 0; the end when left out) |
+
+```json
+{"id": "1", "do": "tiervote.move", "item": "Name", "tier": "Name", "at": 1}
 ```
 
 #### `tiervote.next`
@@ -4818,9 +4840,17 @@ Tier Vote: place this item now.
 {"id": "1", "do": "tiervote.next"}
 ```
 
+#### `tiervote.pause`
+
+Tier Vote: pause this item's clock.
+
+```json
+{"id": "1", "do": "tiervote.pause"}
+```
+
 #### `tiervote.pick`
 
-Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
+Tier Vote: your own tier for this item (its name or its row's number), beside chat's.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -4828,6 +4858,22 @@ Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
 
 ```json
 {"id": "1", "do": "tiervote.pick", "tier": "S"}
+```
+
+#### `tiervote.resume`
+
+Tier Vote: the clock goes on.
+
+```json
+{"id": "1", "do": "tiervote.resume"}
+```
+
+#### `tiervote.skip`
+
+Tier Vote: leave this item off the list.
+
+```json
+{"id": "1", "do": "tiervote.skip"}
 ```
 
 #### `tiervote.start`
