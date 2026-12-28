@@ -2017,7 +2017,12 @@ class MainWindow(QMainWindow):
             from sprigcast.app.menu_look import V1Menu
 
             menu = V1Menu("", self)
-            self._fill_plugin_entries(menu, lambda k, n: self._add_from_class(k, n, sprig=True))
+            scene = self._scene()
+            if scene is not None and scene.kind == "show":  # (Dew, build 6) it lands in the bloom you started from
+                bloom_id = scene.id
+                self._fill_plugin_entries(menu, lambda k, n: self._add_plugin_to_bloom(k, n, bloom_id))
+            else:
+                self._fill_plugin_entries(menu, lambda k, n: self._add_from_class(k, n, sprig=True))
             menu.popup(QCursor.pos())
             menu.aboutToHide.connect(lambda: QTimer.singleShot(0, menu.deleteLater))
         elif picked.then == "co_stream":
