@@ -45,11 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 73, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "Several kinds of pictures can be on at once, each with its own switch. Its settings are short steps of cards in the new plugin pop-up, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "One kind of picture always stays on: the last switch still on can't be turned off."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -768,6 +768,7 @@ class PicturePeekSource(Source):
     place_cards = tuple(sg.PLACE_DEFAULTS)
     switch_cards = {"pic_critters": "bug", "pic_fish": "fish", "pic_animals": "walkers", "pic_plants": "leaf",
                     "pic_people": "people", "pic_folder": "folder"}
+    keep_one = (KINDS,)  # (Petal 2026-12-27) the last kind still on can't be turned off
     sleeps = True
     keeps_picture = True
     sharp = True

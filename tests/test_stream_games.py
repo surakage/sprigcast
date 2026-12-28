@@ -637,6 +637,7 @@ def test_picture_peek_settings_follow_the_shared_pop_up(monkeypatch, quiet):
     assert list(steps) == ["Quick Start", "Pictures", "Rounds", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["reveal", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     assert steps["Pictures"] == [*pp.KINDS, "folder"] and set(cls.switch_cards) == set(pp.KINDS)
+    assert cls.keep_one == (pp.KINDS,)  # one kind of picture always stays on
     assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves"]
     assert steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     placed = [k for keys in steps.values() for k in keys]
