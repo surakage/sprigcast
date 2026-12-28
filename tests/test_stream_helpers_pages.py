@@ -90,3 +90,39 @@ def test_ready_made_cards(monkeypatch):
     pop.cards["joke"].setChecked(True)
     assert pop.chosen() == ["joke"] and pop.chosen_switches() == ["group_shoutout"]
     assert pop.add_button.text().endswith("2")
+
+
+def test_one_ad_notice_on_leaves_the_others_quiet(monkeypatch):
+    """(Petal) turning on only A Minute Before saves the two off notices as empty lines."""
+    _app()
+    from sprigcast import community
+    from sprigcast.app.chat_messages import RaidsTab
+
+    monkeypatch.setattr(community, "_account", lambda *a, **k: {"login": "cozyfern"})
+    kept, _saved = _fake_helpers(monkeypatch)
+    tab = RaidsTab()
+    tab.show_settings()
+    tab.switches["ad_soon_text"].setChecked(True)
+    assert kept["ad_notices"] and kept["ad_soon_text"]
+    assert kept["ad_start_text"] == "" and kept["ad_end_text"] == ""
+    tab.show_settings()  # read back: the off ones still show their words, switched off
+    assert not tab.switches["ad_end_text"].isChecked()
+    assert tab.texts["ad_end_text"].edit.text() == chat_aids.TEXTS["ad_end_text"]
+
+
+def test_editing_an_off_notice_keeps_it_off(monkeypatch):
+    _app()
+    from sprigcast import community
+    from sprigcast.app.chat_messages import RaidsTab
+
+    monkeypatch.setattr(community, "_account", lambda *a, **k: {"login": "cozyfern"})
+    kept, _saved = _fake_helpers(monkeypatch)
+    tab = RaidsTab()
+    tab.show_settings()
+    tab.switches["ad_soon_text"].setChecked(True)
+    edit = tab.texts["ad_end_text"]
+    edit.edit.setText("Back to the stream!")
+    edit._done()
+    assert kept["ad_end_text"] == ""  # still off: not said
+    tab.switches["ad_end_text"].setChecked(True)
+    assert kept["ad_end_text"] == "Back to the stream!"

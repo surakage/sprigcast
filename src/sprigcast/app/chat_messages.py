@@ -433,11 +433,15 @@ class _WordsEdit(QWidget):
 
     def _done(self) -> None:
         text = self.edit.text().strip()
-        if text != self.saved:
-            self.saved = text
-            _keep_helpers(**{self.key: text or None})  # (Fir) None puts ours back
-            if not text:
-                self.show_words(_helpers().get(self.key, ""))
+        if text == self.saved:
+            return
+        self.saved = text
+        aside = getattr(self, "aside", None)
+        if aside is not None and aside(self.key, text):  # an Ad Notice that's off keeps its words aside only
+            return
+        _keep_helpers(**{self.key: text or None})  # (Fir) None puts ours back
+        if not text:
+            self.show_words(_helpers().get(self.key, ""))
 
     def set_gray(self, gray: bool) -> None:
         self.edit.setProperty("gray", gray)
@@ -549,6 +553,7 @@ class RaidsTab(QWidget):
         for n, (text_key, name) in enumerate(AD_ROWS):
             switch(text_key, name)
             worded(notices, text_key, text_key, name, last=n == len(AD_ROWS) - 1)
+            self.texts[text_key].aside = self._aside
         box.addWidget(notices)
         self.cards = (raided, ads, out, notices)
         self.out_line = QWidget()
@@ -607,20 +612,30 @@ class RaidsTab(QWidget):
     def _switched(self, key: str, on: bool) -> None:
         from PySide6.QtCore import QSettings
 
-        if key in dict(AD_ROWS):  # one notice: its words come and go; the notices are on while any is
-            edit = self.texts[key]
-            if on:
-                words_now = edit.edit.text().strip() or None
-                QSettings().remove(AD_WORDS_KEY + key)
-                rest = any(self.switches[k].isChecked() for k, _n in AD_ROWS)
-                _keep_helpers(**{key: words_now, "ad_notices": rest})
-            else:
-                QSettings().setValue(AD_WORDS_KEY + key, edit.edit.text().strip())
-                rest = any(self.switches[k].isChecked() for k, _n in AD_ROWS)
-                _keep_helpers(**{key: "", "ad_notices": rest})
+        if key in dict(AD_ROWS):  # (Petal) every notice saved together: an off one is an empty line, its words aside
+            values: dict[str, Any] = {}
+            for k, _n in AD_ROWS:
+                words_now = self.texts[k].edit.text().strip()
+                if self.switches[k].isChecked():
+                    QSettings().remove(AD_WORDS_KEY + k)
+                    values[k] = words_now or None
+                else:
+                    QSettings().setValue(AD_WORDS_KEY + k, words_now)
+                    values[k] = ""
+            values["ad_notices"] = any(self.switches[k].isChecked() for k, _n in AD_ROWS)
+            _keep_helpers(**values)
         else:
             _keep_helpers(**{key: bool(on)})
         self._gray()
+
+    def _aside(self, key: str, text: str) -> bool:
+        """New words for an Ad Notice that's off: kept aside until it's turned on (True = handled here)."""
+        if self.switches[key].isChecked():
+            return False
+        from PySide6.QtCore import QSettings
+
+        QSettings().setValue(AD_WORDS_KEY + key, text or _bot_texts().get(key, ""))
+        return True
 
     def _gray(self) -> None:
         """(Petal) a number row is gray while its switch is off; so is a notice's name and words."""

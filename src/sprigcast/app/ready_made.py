@@ -20,6 +20,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.core.lang import tr, tt
 
 ACROSS = 3
+MOST_ROWS = 7
 CARD_H = 46
 GROUP_ORDER = ("Fun", "Chat Basics", "Mod Tools")
 
@@ -64,7 +65,7 @@ def _style() -> str:
             " min-height: 34px; max-height: 34px; }"
             f"QPushButton#readyGroup:hover {{ background: {t.RAISED_HOVER}; }}"
             f"QPushButton#readyGroup:checked {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; font-weight: 800; }}"
-            f"QPushButton#readyCard {{ background: {t.PANE_FILL}; border: 1px solid {t.EDGE}; border-radius: 8px;"
+            f"QPushButton#readyCard {{ background: {t.PANE_FILL}; border: 1px solid {t.PANE_LINE}; border-radius: 8px;"
             f" min-height: {CARD_H - 2}px; max-height: {CARD_H - 2}px; padding: 0px; }}"
             f"QPushButton#readyCard:hover {{ border-color: {t.FIELD_EDGE}; }}"
             f"QPushButton#readyCard:checked {{ background: {t.pick_fill()}; border-color: {t.shade(t.PICK_FILL, -0.3)}; }}"
@@ -124,7 +125,14 @@ class ReadyMadeDialog(CardDialog):
         from sprigcast.app.chat_bot_window import sample_fill
 
         super().__init__(tr("Ready-Made Commands"), parent, width=980)
-        self.flat_shell(("chat", "green"))
+        self.flat_shell(None)
+        from sprigcast.app.menu_look import line_icon
+
+        mark = QLabel()  # (Petal) the plain line icon, as the other pop-ups
+        mark.setPixmap(line_icon("chat", 18, theme.TEXT_BRIGHT).pixmap(18, 18))
+        mark.setFixedSize(18, 18)
+        mark.setStyleSheet("background: transparent;")
+        self._head.layout().insertWidget(0, mark)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(0)
         helpers_on = helpers_on or {}
@@ -195,7 +203,7 @@ class ReadyMadeDialog(CardDialog):
         self.scroll.viewport().setStyleSheet("background: transparent;")
         mid_box.addWidget(self.scroll)
         rows = max(-(-len(v) // ACROSS) for v in self.groups.values()) if self.groups else 1
-        mid.setMinimumHeight(min(rows, 6) * (CARD_H + 12) + 26)  # (Petal) longer groups scroll
+        mid.setFixedHeight(min(rows, MOST_ROWS) * (CARD_H + 12) + 16)  # (Petal) one height for every group; more scroll
         row.addWidget(mid, 1)
 
         right = QFrame()

@@ -518,6 +518,8 @@ class HomePage(ModPage):
         """(Petal) whole rows only: three while the page has the room, two on a short window, then it scrolls."""
         rows = getattr(self, "_needs_rows", 0)
         room = NEEDS_SHOWN if self.height() >= 620 or not self.isVisible() else 2
+        if self.height() >= 820:  # (Petal 1920) a tall window shows a fourth row before it scrolls
+            room += 1
         tall = self.height() >= 800  # (Petal 1920) rows 56 to 60 high on a tall window
         need_h, recent_h = (58, 52) if tall else (NEED_H, RECENT_H)
         for box, high in ((self.needs_box, need_h), (self.recent_box, recent_h)):
