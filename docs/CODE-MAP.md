@@ -88,7 +88,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/chat_user_card.py`](../src/sprigcast/app/chat_user_card.py) [156] | A chatter's card: click a name in the Chat panel. |
 | [`app/clear_data.py`](../src/sprigcast/app/clear_data.py) [152] | Clear all my data: everything SprigCast keeps on this PC goes, then SprigCast closes (the user's rule, 2026-11-17: no data left behind). |
 | [`app/click_menu.py`](../src/sprigcast/app/click_menu.py) [22] | A menu whose submenus open on a click as well as on hover. |
-| [`app/color_leaf.py`](../src/sprigcast/app/color_leaf.py) [261] | The Color sprig's settings: one color, or a gradient. |
+| [`app/color_leaf.py`](../src/sprigcast/app/color_leaf.py) [270] | The Color sprig's settings: one color, or a gradient. |
 | [`app/color_picker.py`](../src/sprigcast/app/color_picker.py) [434] | SprigCast's own color picker (user 2026-11-28: "a better color picker"), in place of the system's. |
 | [`app/connections_page.py`](../src/sprigcast/app/connections_page.py) [667] | Settings → Connections: let Streamer.bot, Stream Deck and other apps control SprigCast. |
 | [`app/control_server.py`](../src/sprigcast/app/control_server.py) [1409] | The remote control server: one WebSocket on the UI thread with two doors. |

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from sprigcast.app import theme
@@ -96,6 +96,16 @@ class ColorView(QWidget):
 class GradientTile(_Tile):
     """A ready-made gradient: a rounded swatch of it, its name under; the picked one has a green edge."""
 
+    def words_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Bold)
+        return font
+
+    def lines(self) -> int:
+        """1, or 2 when its name is wider than the tile (French "Coucher de soleil")."""
+        return 1 if QFontMetrics(self.words_font()).horizontalAdvance(tt(self.name)) <= self.minimumWidth() else 2
+
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -112,13 +122,10 @@ class GradientTile(_Tile):
             p.setPen(QPen(QColor(theme.ACCENT), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(swatch.adjusted(-1, -1, 1, 1), 9, 9)
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
+        p.setFont(self.words_font())
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(0, swatch.bottom() + 4, self.width(), self.height() - swatch.bottom() - 4),
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, tt(self.name))
+                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, tt(self.name))
         p.end()
 
 
@@ -159,6 +166,8 @@ class ColorCard(CardDialog):
             tile.clicked.connect(lambda _=False, v=look: self._use_look(v))
             self.look_tiles[name] = tile
             looks.addWidget(tile, 1)
+        for tile in self.look_tiles.values():
+            tile.setFixedHeight(46 + 14 * max(t.lines() for t in self.look_tiles.values()))
         self.looks_row = QWidget()
         self.looks_row.setStyleSheet("background: transparent;")
         looks.setContentsMargins(12, 10, 12, 8)
