@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 EDGE = 14  # the columns' room left and right, inside the bar and the lines (as All Sounds)
 NAME_W = 190  # "Thank You (Gift)" whole
 ROW_H = 56
-ROW_SNUG = 44
+ROW_SNUG = 40
 WORDS_MAX = 520
 WHY_TIPS = {"ai_off": "AI Replies is off or not set up, so the Chat Bot sends this one",
             "bot_off": "Turn the Chat Bot on in Setup", "levels_off": "Turn Levels on in Levels & Leaderboards",
@@ -306,7 +306,7 @@ class MessagesPage(QWidget):
 
     def _fit_rows(self) -> None:
         """(Petal) the whole table shows at 1280 x 800: roomy rows on a tall window, snug ones on a short one."""
-        room = self.height() - 52 - 28 - 42  # the head bar, the well's edges and the card's own bar
+        room = self.height() - 52 - 28 - 44  # the head bar, the well's edges and the card's own bar
         height = max(ROW_SNUG, min(ROW_H, room // max(1, len(self.rows))))
         for row in self.rows.values():
             row.setFixedHeight(height)
