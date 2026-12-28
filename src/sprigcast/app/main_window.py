@@ -5688,6 +5688,8 @@ class MainWindow(QMainWindow):
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
                 moved = self.collection.hug_cards(card_sizes) or moved or turned
+                # ...and one placed whole gets its crop: added before its size was known, or by an older version
+                moved = self.collection.fit_boxes(card_sizes, event.sizes) or moved
                 moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
                     self._changed(by_itself=True)  # its places moved so the card stays put
@@ -7677,7 +7679,7 @@ class MainWindow(QMainWindow):
             self.prop_name.setCursorPosition(0)  # a long name shows its start, not its end (Dew's V1 check)
             self.prop_name.setToolTip(config.name)
             self._show_spin_values(item)
-            self.prop_uncrop.setVisible(any(item.crop))
+            self.prop_uncrop.setVisible(any(item.crop) and not self.collection.hugging(item))
             self._fill_leaf_card(config)
             self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))
@@ -9230,27 +9232,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("{name} is now only in {bloom}.", name=repr(copy.name),
                                         bloom=repr(bloom.name)), 5000)
 
-    def _hug_placed(self, config: SourceConfig, part, scene) -> None:
+    def _hug_placed(self, config: SourceConfig, part, scene) -> None:  # noqa: ARG002 (an app's call names it)
         """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
         box is the card, not the whole canvas (user 2026-12-08 "why is the outline longer than the actual
         overlay"); the crop then follows the card (hug_cards)."""
-        from sprigcast.core.scene import HUG
-        from sprigcast.core.source import source_class
-
-        item = next((i for i in scene.items if i.source == config.id), None)
-        shape = self.collection.shape_for(part, scene.canvas)
-        kinds = [self.collection.source(i.source) for i in shape.items]
-        if (item is None or not kinds or item.rotation or item.bounded
-                or not all(c is not None and getattr(source_class(c.kind), "own_sprig_corner", None) for c in kinds)):
-            return
-        crop = self.collection.hug_crop(part, scene.canvas, self.source_sizes)
-        if crop is None:
-            return
-        item.x += crop[0] * item.scale
-        item.y += crop[1] * item.sy
-        item.crop = crop
-        config.settings = {**config.settings, HUG: list(crop)}
-        self._changed()
+        if self.collection.fit_box(config, scene, self.source_sizes, self.source_sizes):
+            self._changed()
 
     def _copy_bloom(self, scene_id: str) -> None:
         """A second bloom with the same things inside, in the same place and folder (sources are shared)."""
@@ -11383,7 +11370,7 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is None:
             return
-        item.crop = (0, 0, 0, 0)
+        self.collection.uncrop(item)
         self._changed()
         self._refresh_properties()
 
@@ -11417,6 +11404,11 @@ class MainWindow(QMainWindow):
         def change(item, canvas, size, at):
             item.rotation, item.scale_y, item.bounds = 0.0, None, "off"
             item.x, item.y = at
+            if self.collection.hugging(item):  # a sprig: what's in it covers the canvas, its box still round it
+                w, h = item.cropped_size(size)
+                item.scale = max(canvas[0] / w, canvas[1] / h)
+                self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
+                return
             item.crop, item.scale = cover(size, (round(canvas[0]), round(canvas[1])))
         self._edit_item(change, where)
 
@@ -11542,6 +11534,8 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         self._place_clipboard = {f: getattr(item, f) for f in self.PLACE_FIELDS if hasattr(item, f)}
+        if self.collection.hugging(item):
+            del self._place_clipboard["crop"]  # the box of what's in this sprig, not a crop of yours
         self.statusBar().showMessage(tr("Copied its place and size."), 3000)
 
     def _paste_place(self) -> None:
@@ -11549,14 +11543,18 @@ class MainWindow(QMainWindow):
         item = self._item()
         if not place or item is None or item.locked:
             return
+        hugs = self.collection.hugging(item)
         for field, value in place.items():
-            setattr(item, field, value)
+            if field != "crop" or not hugs or any(value):
+                setattr(item, field, value)
         self._changed()
         self._refresh_properties()
 
     def _reset_item_size(self) -> None:
         def change(item, canvas, size, at):
-            item.scale, item.scale_y, item.rotation, item.crop, item.bounds = 1.0, None, 0.0, (0, 0, 0, 0), "off"
+            item.scale, item.scale_y, item.rotation, item.bounds = 1.0, None, 0.0, "off"
+            if not self.collection.hugging(item):
+                item.crop = (0, 0, 0, 0)
         self._edit_item(change)
 
     def _to_edge(self, front: bool) -> None:
@@ -12072,7 +12070,7 @@ class MainWindow(QMainWindow):
         item.crop = tuple(crop)
         item.set_pin(size, *pin)
         self._after_place_edit(item)
-        self.prop_uncrop.setVisible(any(item.crop))
+        self.prop_uncrop.setVisible(any(item.crop) and not self.collection.hugging(item))
 
     def _set_keep_shape(self, on: bool) -> None:
         QSettings().setValue("edit/keep_aspect", on)
