@@ -2936,7 +2936,7 @@ class NativeApi:
         from sprigcast.chat import automod
 
         settings = _get(data, "settings", dict)
-        unknown = sorted(set(settings) - set(automod.DEFAULTS))
+        unknown = sorted(set(settings) - set(automod.DEFAULTS) - {"level"})
         if unknown:
             raise _bad(f"unknown settings: {', '.join(unknown)}.")
         applied = automod.one().apply(settings)

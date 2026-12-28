@@ -8,9 +8,15 @@ as the account you signed in with, so it only works where that account may moder
 
 * Watching ("on") alone acts on nothing on the platform: a matched line is kept off chat on stream and out of
   plugins (like the Ignore List), the Chat panel still shows it, and the counts say what would have been done.
-* Acting ("act") also warns, deletes, times out or bans, as "action" says. Spam-bot phrases ban at once
-  ("bot_ban") whatever "action" is. Someone who keeps matching ("offender_count" times in "offender_window_s")
-  is timed out for "offender_timeout_s". The Auto Mod tab asks before turning "act" on.
+* Acting ("act") also warns, deletes, times out or bans. Spam-bot phrases ban at once ("bot_ban"). Everything else
+  climbs the ladder ("ladder", on by default): a chatter's first match is warned, the next timed out for a minute,
+  then ten minutes, then banned ("ladder_steps"), with the line deleted each time, and a day without a match
+  ("ladder_reset_s") starts them over. With the ladder off every match gets "action". The Auto Mod tab asks before
+  turning "act" on.
+* Levels ("level"): Light, Balanced and Strict set every rule and its numbers at once (LEVEL_SETTINGS). Changing
+  any of those by hand makes the level "custom"; it is worked out from the settings, never kept on its own.
+* A moderator's !permit (permit()) lets one chatter past every rule for "permit_s"; !nuke (nuke_find(), nuke())
+  times out everyone who typed a word lately. The Chat Bot hears both (chat_bot._mod_command).
 * Never acted on: your own channel's owner, moderators and VIPs, announced events (subs, raids), your own Chat Bot
   and the known chat bots (Nightbot, StreamElements...), and subscribers/members when "trust_subs" is on.
 * Safety: at most "per_minute" actions a minute in all, and one per chatter every "cooldown_s".
@@ -42,10 +48,12 @@ FILE = "auto-mod.json"
 PLACES = ("twitch", "youtube", "kick")
 ACTIONS = ("observe", "warn", "delete", "timeout", "ban")
 # Rule keys, the order they're checked in (the first that matches is the one acted on).
-RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "long", "repeat")
+RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "emotes", "symbols", "long",
+         "repeat")
 RULE_WORDS = {
     "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
-    "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "long": "long message",
+    "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "emotes": "too many emotes",
+    "symbols": "too many symbols", "long": "long message",
     "repeat": "same message again",
 }
 TRUSTED = ("broadcaster", "moderator", "vip", "owner")
@@ -97,6 +105,13 @@ def _game_guess(text: str) -> bool:
     return False
 
 
+# The ladder as it comes: a warning first, then longer timeouts, then a ban.
+LADDER = ({"action": "warn", "seconds": 0}, {"action": "timeout", "seconds": 60},
+          {"action": "timeout", "seconds": 600}, {"action": "ban", "seconds": 0})
+LADDER_ACTIONS = ("warn", "delete", "timeout", "ban")
+LADDER_MOST = 6
+LONGEST_TIMEOUT_S = 1209600  # two weeks, Twitch's longest
+
 DEFAULTS: dict[str, Any] = {
     "on": False,  # watch chat
     "act": False,  # also act on the platform (the tab asks first)
@@ -105,7 +120,7 @@ DEFAULTS: dict[str, Any] = {
     "timeout_s": 60,
     "warning": "Please keep chat friendly and follow the channel rules.",
     "rules": {"bot": True, "sales": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
-              "letters": False, "long": False, "repeat": False},
+              "letters": False, "emotes": False, "symbols": False, "long": False, "repeat": False},
     "bot_ban": True,  # spam-bot phrases ban at once
     "bot_phrases": list(SPAM_BOT_PHRASES),
     "bot_sales": list(SPAM_SALES),
@@ -115,25 +130,70 @@ DEFAULTS: dict[str, Any] = {
     "caps_percent": 70,
     "caps_min_letters": 12,
     "max_repeat_letters": 12,
+    "max_emotes": 12,  # emotes (each place's own, 7TV, BetterTTV, FrankerFaceZ) and emoji in one line
+    "symbols_percent": 50,  # this much of the line is symbols (not letters, numbers, spaces or emotes)...
+    "symbols_min": 8,  # ...counted from this many symbols
     "max_length": 400,
     "repeat_count": 3,  # the same words this many times...
     "repeat_window_s": 60,  # ...within this long
     "trust_subs": False,
     "trust_regulars": True,  # anyone who chatted on regular_streams past streams (days) is never acted on
     "regular_streams": 3,
-    "offender_timeout": True,
-    "offender_count": 3,
-    "offender_window_s": 600,
-    "offender_timeout_s": 600,
+    "ladder": True,  # a chatter's matches climb ladder_steps; off: every match gets "action"
+    "ladder_steps": [dict(step) for step in LADDER],
+    "ladder_reset_s": 86400,  # this long without a match and they start at the first step again
+    "permit_s": 60,  # how long a moderator's !permit lasts
+    "mod_commands": True,  # moderators' !permit, !nuke, !warn and !lock in chat (the Chat Bot hears them)
+    "log_monthly": True,  # the moderation log (chat/mod_log.py) drops last month's lines when a month starts
     "per_minute": 5,
     "cooldown_s": 60,
 }
 LIMITS = {  # number keys: (lowest, highest)
     "timeout_s": (10, 1209600), "max_links": (0, 20), "caps_percent": (30, 100), "caps_min_letters": (4, 200),
     "max_repeat_letters": (4, 200), "max_length": (50, 2000), "repeat_count": (2, 20), "repeat_window_s": (10, 3600),
-    "offender_count": (2, 10), "offender_window_s": (30, 3600), "offender_timeout_s": (10, 1209600),
+    "max_emotes": (1, 100), "symbols_percent": (20, 100), "symbols_min": (3, 200),
+    "ladder_reset_s": (600, 2592000), "permit_s": (10, 600),
     "per_minute": (1, 30), "cooldown_s": (10, 3600), "regular_streams": (2, 50),
 }
+# Light, Balanced, Strict: every rule and its numbers at once. Light is how Auto Mod comes.
+_NUMBERS = ("max_links", "caps_percent", "caps_min_letters", "max_repeat_letters", "max_emotes", "symbols_percent",
+            "symbols_min", "max_length", "repeat_count", "repeat_window_s")
+LEVELS = ("light", "balanced", "strict")
+LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
+    "light": {"rules": dict(DEFAULTS["rules"]), **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "balanced": {"rules": {**DEFAULTS["rules"], "first_link": True, "links": True, "caps": True, "letters": True,
+                           "emotes": True, "symbols": True, "repeat": True},
+                 **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "strict": {"rules": dict.fromkeys(DEFAULTS["rules"], True),
+               **{key: DEFAULTS[key] for key in _NUMBERS}, "max_links": 1, "caps_percent": 60, "caps_min_letters": 8,
+               "max_repeat_letters": 8, "max_emotes": 8, "symbols_percent": 40, "symbols_min": 6, "max_length": 300,
+               "repeat_count": 2, "repeat_window_s": 120},
+}
+
+
+def level_of(settings: dict[str, Any]) -> str:
+    """The level these settings are ("custom" when they match none): worked out, never kept on its own."""
+    for level, wanted in LEVEL_SETTINGS.items():
+        if all(settings.get(key) == value for key, value in wanted.items()):
+            return level
+    return "custom"
+
+
+def _steps(value: Any, fallback: list) -> list[dict[str, Any]]:
+    """The ladder's steps as kept: one to LADDER_MOST of {action, seconds}, seconds only on a timeout."""
+    out: list[dict[str, Any]] = []
+    for step in value if isinstance(value, (list, tuple)) else ():
+        action = step.get("action") if isinstance(step, dict) else None
+        if action not in LADDER_ACTIONS or len(out) >= LADDER_MOST:
+            continue
+        seconds = 0
+        if action == "timeout":
+            try:
+                seconds = min(LONGEST_TIMEOUT_S, max(10, int(step.get("seconds") or 0)))
+            except (TypeError, ValueError):
+                seconds = 60
+        out.append({"action": action, "seconds": seconds})
+    return out or [dict(step) for step in fallback]
 LISTS = ("bot_phrases", "bot_sales", "words", "sites")  # the lists that come with defaults (missing(), defaults_seen)
 LIST_DEFAULTS = {"bot_phrases": SPAM_BOT_PHRASES, "bot_sales": SPAM_SALES, "words": BLOCKED_WORDS,
                  "sites": SPAM_BOT_SITES}
@@ -142,9 +202,43 @@ REGULARS_KEEP = 20000
 BANS_FILE = "auto-mod-bans.json"
 BANS_KEEP = 50
 RECENT_KEEP = 10  # each chatter's last lines kept for the sweep
+NUKE_KEEP = 400  # chat's last lines kept (memory only) for a moderator's !nuke
+NUKE_LOOK_S = 300  # how far back !nuke looks
+NUKE_TIMEOUT_S = 60  # what everyone who typed the word gets
+NUKE_MOST = 50  # chatters one !nuke may time out
 _HOST = re.compile(r"(?:https?://)?(?:www\.)?((?:[\w-]+\.)+[a-z]{2,})(?:[/:?#]\S*)?", re.IGNORECASE)
 _LETTERS = re.compile(r"(.)\1+", re.DOTALL)
 _LOG = Every(300)
+_JOINERS = frozenset("\u200d\ufe0e\ufe0f")  # what holds an emoji together: neither an emoji nor a symbol
+
+
+def _emoji(char: str) -> bool:
+    code = ord(char)
+    return code >= 0x1F000 or 0x2600 <= code <= 0x27BF or 0x2B00 <= code <= 0x2BFF or code in (0x00A9, 0x00AE)
+
+
+def emotes_and_symbols(text: str, spans: Any = ()) -> tuple[int, int, int]:
+    """(emotes, symbols, characters counted) of a line. Emotes: the place's own and the extra ones (`spans`, a
+    message's (start, end inclusive, id) list) and emoji. Symbols: what's left that isn't a letter, a number or a
+    space. Spaces, and the words that are emotes, count as nothing."""
+    inside = [False] * len(text)
+    emotes = 0
+    for span in spans or ():
+        start, end = int(span[0]), int(span[1])
+        if 0 <= start <= end < len(text):
+            emotes += 1
+            inside[start:end + 1] = [True] * (end + 1 - start)
+    symbols = counted = 0
+    for at, char in enumerate(text):
+        if inside[at] or char.isspace() or char in _JOINERS:
+            continue
+        if _emoji(char):
+            emotes += 1
+            continue
+        counted += 1
+        if not char.isalnum() and unicodedata.category(char)[0] in "PS":
+            symbols += 1
+    return emotes, symbols, counted
 
 
 _DOT = re.compile(r"\s*(?:\(\s*(?:\.|dot)\s*\)|\[\s*(?:\.|dot)\s*\]|\{\s*(?:\.|dot)\s*\}|\s+dot\s+)\s*",
@@ -206,6 +300,8 @@ def tidy(data: Any) -> dict[str, Any]:
         elif key == "rules":
             given = value if isinstance(value, dict) else {}
             value = {rule: bool(given.get(rule, on)) for rule, on in default.items()}
+        elif key == "ladder_steps":
+            value = _steps(value, default)
         elif key in ("bot_phrases", "bot_sales", "words"):
             value = _words(value, default)
         elif key == "sites":
@@ -216,6 +312,7 @@ def tidy(data: Any) -> dict[str, Any]:
     seen = data.get("defaults_seen")
     out["defaults_seen"] = {k: [str(w) for w in (seen.get(k) or [])][:MOST_WORDS] for k in LISTS
                             if isinstance(seen, dict) and isinstance(seen.get(k), list)} if isinstance(seen, dict) else {}
+    out["level"] = level_of(out)
     return out
 
 
@@ -227,6 +324,8 @@ def with_new_defaults(data: Any) -> dict[str, Any]:
     if not data:
         return data
     seen = data.get("defaults_seen") if isinstance(data.get("defaults_seen"), dict) else {}
+    if "ladder" not in data and "offender_timeout" in data:  # the one fixed timeout the ladder took the place of
+        data["ladder"] = bool(data["offender_timeout"])
     if "bot_sales" not in data and isinstance(data.get("bot_phrases"), list):
         data["bot_phrases"] = [w for w in data["bot_phrases"] if str(w).lower() not in MOVED_TO_SALES]
     for key in LISTS:
@@ -276,7 +375,12 @@ class AutoMod:
         # (place, user id) -> their recent lines this session [(message id, words)]: a spam bot's friendly warm-up
         # lines ("Hey king, how's your day?") go too once it's banned (the sweep)
         self._recent: dict[tuple[str, str], deque] = {}
-        self.counts: dict[str, int] = {"matched": 0, "acted": 0, "failed": 0, "held_back": 0}
+        self._lines: deque = deque(maxlen=NUKE_KEEP)  # chat's last lines, for !nuke (memory only)
+        self._ladder: dict[tuple[str, str], tuple[int, float]] = {}  # chatter -> (steps taken, when the last was)
+        self._permits: dict[str, float] = {}  # name -> until when a moderator's !permit lets them past
+        self.logged = _log_it if path == "file" else (lambda *a, **k: False)  # the moderation log (tests swap it)
+        self.counts: dict[str, int] = {"matched": 0, "acted": 0, "failed": 0, "held_back": 0, "warn": 0,
+                                       "delete": 0, "timeout": 0, "ban": 0}
         self.by_rule: dict[str, int] = {}
         self.run = self._run_on_worker  # tests swap this to see the actions
         self.channel = _channel
@@ -297,9 +401,16 @@ class AutoMod:
     def apply(self, data: dict[str, Any], save: bool = True) -> dict[str, Any]:
         """Keep new settings (keys not given stay as they were). Returns them all, tidied."""
         with self._lock:
-            merged = {**self.settings, **(data if isinstance(data, dict) else {})}
-            if isinstance(data, dict) and isinstance(data.get("rules"), dict):
+            data = dict(data) if isinstance(data, dict) else {}
+            level = data.pop("level", None)
+            merged = {**self.settings, **data}
+            if isinstance(data.get("rules"), dict):
                 merged["rules"] = {**self.settings.get("rules", {}), **data["rules"]}
+            if level in LEVEL_SETTINGS and level != self.settings.get("level"):
+                # a level that's picked sets every rule and number; one that only comes back with the page's
+                # other settings (it was the level already) changes nothing, so a rule changed beside it wins
+                wanted = LEVEL_SETTINGS[level]
+                merged.update({**wanted, "rules": dict(wanted["rules"])})
             self.settings = s = tidy(merged)
             self._bot = _phrases(s["bot_phrases"])
             self._sales = _phrases(s["bot_sales"])
@@ -308,8 +419,9 @@ class AutoMod:
         if save:
             if self._path is not None:
                 community.save_json(self._path, s)
-            log.info("auto mod saved: %s, %s, everyday action %s, %d rules on, %d words, %d sites",
-                     "on" if s["on"] else "off", "acting" if s["act"] else "watching only", s["action"],
+            log.info("auto mod saved: %s, %s, level %s, %s, %d rules on, %d words, %d sites",
+                     "on" if s["on"] else "off", "acting" if s["act"] else "watching only", s["level"],
+                     f"ladder of {len(s['ladder_steps'])}" if s["ladder"] else f"everyday action {s['action']}",
                      sum(s["rules"].values()), len(s["words"]), len(s["sites"]))
         return self.get()
 
@@ -317,7 +429,8 @@ class AutoMod:
         with self._lock:
             s = self.settings
             out = {**s, "places": list(s["places"]), "rules": dict(s["rules"]), "bot_phrases": list(s["bot_phrases"]),
-                   "bot_sales": list(s["bot_sales"]), "words": list(s["words"]), "sites": list(s["sites"])}
+                   "bot_sales": list(s["bot_sales"]), "words": list(s["words"]), "sites": list(s["sites"]),
+                   "ladder_steps": [dict(step) for step in s["ladder_steps"]]}
             out.pop("defaults_seen", None)
             return out
 
@@ -331,13 +444,14 @@ class AutoMod:
         return [w for w in LIST_DEFAULTS[key] if w not in have]
 
     def status(self) -> dict[str, Any]:
-        """What Auto Mod has done since SprigCast opened (counts only)."""
+        """What Auto Mod has done since SprigCast opened (counts only): matched, acted, failed, held_back, and how
+        many of each action (warn, delete, timeout, ban)."""
         return {**self.counts, "rules": dict(self.by_rule)}
 
     # Checking ------------------------------------------------------------------------------------------
 
     def rules_for(self, text: str, platform: str = "twitch", badges: tuple[str, ...] = (), user: str = "",
-                  remember: bool = False) -> list[str]:
+                  remember: bool = False, emotes: Any = ()) -> list[str]:
         """Every rule this line breaks, in RULES order (the first one is the one acted on). The tab's tester
         calls it with only the words."""
         s, rules = self.settings, self.settings["rules"]
@@ -371,6 +485,12 @@ class AutoMod:
                 out.append("caps")
         if rules["letters"] and any(len(m.group(0)) > s["max_repeat_letters"] for m in _LETTERS.finditer(text)):
             out.append("letters")
+        if rules["emotes"] or rules["symbols"]:
+            pictures, symbols, counted = emotes_and_symbols(text, emotes)
+            if rules["emotes"] and pictures > s["max_emotes"]:
+                out.append("emotes")
+            if rules["symbols"] and symbols >= s["symbols_min"] and symbols * 100 >= s["symbols_percent"] * counted:
+                out.append("symbols")
         if rules["long"] and len(text) > s["max_length"]:
             out.append("long")
         if user and remember:
@@ -519,16 +639,18 @@ class AutoMod:
         """The chat hub, for each line: the rule it breaks ("" none). A matched line is marked so chat on stream and
         plugins leave it out, and the action (when acting) goes to a worker. Never raises."""
         s = self.settings
+        if s["mod_commands"] and not getattr(message, "notice", False) and getattr(message, "id", ""):
+            self._lines.append((self._clock(), message))  # for !nuke, whether Auto Mod is on or not
         if not s["on"] or getattr(message, "platform", "") not in s["places"]:
             return ""
         try:
             self._chatted_today(message)
-            if self.trusted(message):
+            if self.trusted(message) or self.permitted(message.user):
                 self._recent.pop((message.platform, message.user_id), None)
                 self._chatted.add((message.platform, message.user.lower()))
                 return ""
             broken = self.rules_for(message.text, message.platform, tuple(message.badges), message.user,
-                                    remember=True)
+                                    remember=True, emotes=getattr(message, "emotes", ()))
         except Exception:  # noqa: BLE001  (Auto Mod never stops chat)
             log.debug("auto mod: a line couldn't be checked", exc_info=True)
             return ""
@@ -544,8 +666,7 @@ class AutoMod:
         self.by_rule[rule] = self.by_rule.get(rule, 0) + 1
         if not getattr(message, "ignored", ""):
             message.ignored = "auto mod"
-        action, seconds = self._action(message, rule)
-        if action == "observe":
+        if not s["act"]:
             if _LOG.allow(("seen", rule, message.platform)):
                 log.info("auto mod: %s on %s, kept off your stream (watching only)%s", RULE_WORDS[rule],
                          message.platform, _LOG.skipped(("seen", rule, message.platform)))
@@ -557,7 +678,9 @@ class AutoMod:
                          RULE_WORDS[rule], message.platform, s["per_minute"], s["cooldown_s"],
                          _LOG.skipped(("held", message.platform)))
             return rule
-        self.run(message, rule, action, seconds)
+        action, seconds = self._action(message, rule)  # (after the limits: a match held back climbs no step)
+        if action != "observe":
+            self.run(message, rule, action, seconds)
         return rule
 
     def sweeps(self, rule: str) -> bool:
@@ -577,21 +700,88 @@ class AutoMod:
             return "observe", 0
         if rule == "bot" and s["bot_ban"]:
             return "ban", 0
-        if rule == "sales":  # never a ban, never counted toward a timeout: deleted (and logged)
+        if rule == "sales":  # never a ban, never a step up the ladder: deleted (and logged)
             return "delete", 0
-        action, seconds = s["action"], (s["timeout_s"] if s["action"] == "timeout" else 0)
-        if s["offender_timeout"] and message.user_id:
-            now = self._clock()
-            seen = self._offences.setdefault((message.platform, message.user_id), deque(maxlen=20))
-            while seen and now - seen[0] > s["offender_window_s"]:
-                seen.popleft()
-            seen.append(now)
-            if len(self._offences) > 5000:
-                self._offences.clear()
-            if len(seen) >= s["offender_count"] and action != "ban" and seconds < s["offender_timeout_s"]:
-                seen.clear()
-                return "timeout", s["offender_timeout_s"]
-        return action, seconds
+        if not s["ladder"]:
+            return s["action"], (s["timeout_s"] if s["action"] == "timeout" else 0)
+        key = (message.platform, message.user_id or message.user.lower())
+        now, steps = self._clock(), s["ladder_steps"]
+        taken, last = self._ladder.get(key, (0, now))
+        if now - last > s["ladder_reset_s"]:
+            taken = 0
+        step = steps[min(taken, len(steps) - 1)]
+        self._ladder[key] = (taken + 1, now)
+        if len(self._ladder) > 5000:  # a very busy day: the ones past their reset go
+            self._ladder = {k: v for k, v in self._ladder.items() if now - v[1] <= s["ladder_reset_s"]}
+        return step["action"], step["seconds"]
+
+    def ladder_step(self, platform: str, user_id: str) -> int:
+        """How many steps this chatter has taken (0: none, or long enough ago to start over)."""
+        taken, last = self._ladder.get((platform, user_id), (0, 0.0))
+        return taken if self._clock() - last <= self.settings["ladder_reset_s"] else 0
+
+    # A moderator's !permit and !nuke --------------------------------------------------------------------
+
+    def permit(self, name: str, seconds: int | None = None) -> int:
+        """Let this chatter (by name, on every place) past every rule for a while. How long, in seconds."""
+        name = str(name or "").strip().lstrip("@").lower()
+        seconds = int(self.settings["permit_s"] if seconds is None else seconds)
+        if not name or seconds <= 0:
+            return 0
+        now = self._clock()
+        self._permits = {n: until for n, until in self._permits.items() if until > now}
+        self._permits[name] = now + seconds
+        return seconds
+
+    def permitted(self, name: str) -> bool:
+        until = self._permits.get(str(name or "").lower())
+        return until is not None and until > self._clock()
+
+    def nuke_find(self, word: str) -> list[Any]:
+        """The lines of the last NUKE_LOOK_S with this word or phrase (whole words, capitals or not), oldest
+        first. Never the owner's, a moderator's, a VIP's, a bot's or your own."""
+        from sprigcast import ignored
+
+        pattern = _phrases([" ".join(str(word or "").lower().split())[:80]])
+        if pattern is None:
+            return []
+        now = self._clock()
+        return [message for at, message in list(self._lines)
+                if now - at <= NUKE_LOOK_S and message.user_id and not set(message.badges or ()) & set(TRUSTED)
+                and getattr(message, "ignored", "") not in (ignored.BOT, ignored.YOUR_BOT, ignored.OWN)
+                and pattern.search(message.text)]
+
+    def nuke(self, word: str, mod: str = "") -> tuple[int, int]:
+        """Time out everyone who typed `word` lately and take those lines off chat (a worker: it asks each
+        platform). -> (chatters timed out, lines)."""
+        from sprigcast.chat import moderation, to_apps
+
+        lines = self.nuke_find(word)
+        people: dict[tuple[str, str], Any] = {}
+        for message in lines:
+            people.setdefault((message.platform, message.user_id), message)
+        done = 0
+        for (platform, user_id), message in list(people.items())[:NUKE_MOST]:
+            channel = (getattr(message, "room", "") if platform == "youtube" else "") or self.channel(platform)
+            try:
+                if not channel:
+                    continue
+                moderation.act(platform, channel, "timeout", user_id=user_id, seconds=NUKE_TIMEOUT_S)
+                done += 1
+                self.logged("timeout", platform, by="mod", mod=mod, user=message.user, why="nuke",
+                            seconds=NUKE_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001  (the rest still go)
+                log.info("auto mod: a nuke's timeout on %s didn't work (%s)", platform,
+                         str(exc) if isinstance(exc, moderation.ModerationError) else type(exc).__name__)
+                continue
+            for line in (m for m in lines if (m.platform, m.user_id) == (platform, user_id)):
+                self._delete(platform, channel, line.id, line.text)  # (Twitch's timeout clears them itself)
+            cleared = getattr(to_apps.HUB, "_cleared", None)
+            if cleared is not None:
+                cleared(platform, user_id)  # off chat on stream and the panel too
+        log.info("auto mod: nuke: %d chatter%s timed out, %d line%s", done, "" if done == 1 else "s", len(lines),
+                 "" if len(lines) == 1 else "s")  # never the word or a name
+        return done, len(lines)
 
     def _may_act(self, message: Any) -> bool:
         s, now = self.settings, self._clock()
@@ -623,15 +813,11 @@ class AutoMod:
         if not channel:
             return self._failed(rule, platform, action, "SprigCast isn't reading that chat")
         try:
-            if action == "warn":  # split by the place's own limit (YouTube 200), as the Chat Bot's replies are
-                from sprigcast import chat_bot
-
-                parts = chat_bot.split_message(f"@{message.user} {self.settings['warning']}",
-                                               chat_bot.CHAT_LIMITS.get(platform, 200), most=2)
-                for n, part in enumerate(parts):
-                    if n:
-                        time.sleep(chat_bot.PART_GAP_S)
-                    moderation.say(platform, channel, part)
+            climbing = self.settings["ladder"] and rule not in ("bot", "sales")
+            if climbing and action != "delete":  # every step of the ladder takes the line off chat too
+                self._delete(platform, channel, message.id, message.text, twitch=action == "warn")
+            if action == "warn":
+                self.warn(platform, channel, message.user, message.user_id, self.settings["warning"])
             elif action in moderation.POWERS.get(platform, ()):
                 sweep = action == "ban" and self.sweeps(rule)
                 if sweep:  # the line itself first (a ban on YouTube or Kick leaves it in chat), then the ban
@@ -657,17 +843,34 @@ class AutoMod:
         except Exception as exc:  # noqa: BLE001  (a web error never reaches chat)
             return self._failed(rule, platform, action, type(exc).__name__)
         self.counts["acted"] += 1
+        self.counts[action] = self.counts.get(action, 0) + 1
         what = f"timed out for {moderation.length_words(seconds)}" if action == "timeout" else {
             "warn": "warned", "delete": "deleted", "ban": "banned"}.get(action, action)
         log.info("auto mod: %s on %s: %s", RULE_WORDS[rule], platform, what)  # no names, no words
+        self.logged(action, platform, by="sprigcast", user=message.user, why=RULE_WORDS[rule], seconds=seconds)
         return True
 
-    def _delete(self, platform: str, channel: str, message_id: str, text: str) -> bool:
-        """Delete one line on the platform, where SprigCast can (Twitch's ban clears the banned chatter's lines
-        itself; Kick only with the sign-in allowing it). Never raises."""
+    def warn(self, platform: str, channel: str, user: str, user_id: str, reason: str) -> bool:
+        """Warn one chatter (a worker): the place's own warning where it has one (True), else a chat line as you,
+        split by the place's own limit (YouTube 200) as the Chat Bot's replies are (False)."""
+        from sprigcast import chat_bot
         from sprigcast.chat import moderation
 
-        if platform == "twitch" or not message_id:
+        if user_id and moderation.warn(platform, channel, user_id=user_id, reason=reason):
+            return True
+        parts = chat_bot.split_message(f"@{user} {reason}", chat_bot.CHAT_LIMITS.get(platform, 200), most=2)
+        for n, part in enumerate(parts):
+            if n:
+                time.sleep(chat_bot.PART_GAP_S)
+            moderation.say(platform, channel, part)
+        return False
+
+    def _delete(self, platform: str, channel: str, message_id: str, text: str, twitch: bool = False) -> bool:
+        """Delete one line on the platform, where SprigCast can (Twitch's timeout or ban clears that chatter's
+        lines itself, so there only when `twitch` says so; Kick only with the sign-in allowing it). Never raises."""
+        from sprigcast.chat import moderation
+
+        if (platform == "twitch" and not twitch) or not message_id:
             return False
         try:
             if platform == "kick":
@@ -705,6 +908,12 @@ class AutoMod:
         self.counts["failed"] += 1
         log.warning("auto mod: %s on %s: %s didn't work (%s)", RULE_WORDS[rule], platform, action, why)
         return False
+
+
+def _log_it(action: str, place: str, **more: Any) -> bool:
+    from sprigcast.chat import mod_log
+
+    return mod_log.note(action, place, **more)
 
 
 def _listed(host: str, hosts: frozenset[str]) -> bool:
