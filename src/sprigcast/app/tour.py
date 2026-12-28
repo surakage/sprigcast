@@ -736,7 +736,10 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
-             "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
+             "change things in Build without viewers seeing a jump.") + " " + tr(
+             # (PR 2818) one list of blooms: each bloom's own Show on Live in place of Live folders
+             "Show on Live, in a bloom's right-click menu in Build, picks which blooms are here."),
+             _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
              # (tour rule) Music Mode switch, PR 1657
@@ -770,7 +773,8 @@ def _stops() -> list[Stop]:
              "at the top: your camera, your screen, a plugin. A group opens with its arrow to the things in it. The eye "
              "hides one, and the lock keeps it in place.") + " " + tr(
              # (user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")
-             "Pick several with Ctrl or Shift, then right-click and Group them. Right-click a group to Ungroup it.") + " " + tr(
+             "Group, beside + Add a Sprig under them, puts tick boxes on the sprigs: tick two or more, name the group and "
+             "press Group. Right-click a group to Ungroup it.") + " " + tr(
              # (tour rule) leaf Show/Hide transitions, PR 1656
              "Show Transition and Hide Transition on the right-click menu fade or slide a sprig in and out.") + " " + tr(
              # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
@@ -779,7 +783,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Open a group"), tr("Try it: open a group under your bloom with its arrow, then click "
              "something inside it. The canvas lets you edit just that group. Next lights up once it's open."),
              _open_bloom_rows, mode="build", done=_sprig_opened),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press Add under your bloom. In Add a Sprig, pick Camera "
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add a Sprig under your bloom. Pick Camera "
              "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
              "once it's in.") + " " + tr(
              # (build 5: PRs 2571/2573) new leaves fill the canvas unless Keep Original Size is on
@@ -787,9 +791,9 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _add_row, mode="build", done=_grew(_leaf_count, "camera"), work=_attr("center")),
-        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press Add again, pick Screen and press Add Screen. Game, "
+        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press + Add a Sprig again, pick Screen and press Add Screen. Game, "
              "beside it, is for a game.") if systems.has("game_capture") else tr(
-             "Try it: press Add again, pick Screen and press Add Screen. A game shows the same way, or "
+             "Try it: press + Add a Sprig again, pick Screen and press Add Screen. A game shows the same way, or "
              "pick Window for just its window.")) + " " + tr(
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
