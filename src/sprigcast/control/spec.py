@@ -75,7 +75,9 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     **{name: {"type": "integer"} for name in (
         "bitrateKbps", "index", "ms", "width", "amount", "count", "size", "turns")},
     **{name: {"type": "boolean"} for name in (
-        "bandwidth_test", "flat", "force", "locked", "muted", "on", "overlaps", "save", "visible")},
+        "bandwidth_test", "enhanced", "flat", "force", "locked", "muted", "on", "overlaps", "save", "visible")},
+    "enhancedMaxKbps": {"type": "integer", "minimum": 0, "maximum": 100000},
+    "enhancedMaxTracks": {"type": "integer", "minimum": 0, "maximum": 5},
     "data": {"type": "boolean"},
     "crop": {"type": "object", "keys": ["left", "top", "right", "bottom"]},
     "settings": {"type": "object"},
@@ -531,7 +533,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("fadeOut", "number", "a sound file: seconds it fades out on pause or stop")],
     "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
     "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
-                     "fps}, plus enhanced and bandwidth_test where the service has them")],
+                     "fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test "
+                     "where the service has them")],
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
@@ -549,6 +552,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("videoCategoryId", "string", "YouTube: its category id (\"\" = left as it is)"),
                     ("videoCategories", "array", "YouTube: {id, name} for each category"),
                     ("waiting", "boolean", "YouTube: a stream is waiting (false: Save makes one)"),
+                    ("youtubePrivacy", "string", ("YouTube: the privacy the waiting stream really has there "
+                                                  "(privacy is your choice for it); null with nothing waiting")),
                     ("note", "string", "what didn't go through, or where the details came from (when any)")],
     "details.categories": [("categories", "array", "{id, name} for each match, at most 12")],
     "phone.streamKeys": [("waiting", "boolean", "the PC is still asking the person: ask again in 2 s"),
@@ -693,6 +698,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                           ("items", "array", "{id, name, kind, does, points}: kind is basket, healing, energy or cure, "
                            "points is the price of one in Chat Bot Points")],
     "crittercatch.picture": [("webp", "string", "the picture in base64")],
+    "acorns.special": [("played", "string", "the special's id")],
     "acorns.get": [("paused", "boolean", "viewers' throws are paused"), ("onStream", "boolean", "Acorn Toss is on stream now"),
                    ("onScreen", "integer", "throws flying or splatted now")],
     "acorns.pause": [("paused", "boolean", "true")],

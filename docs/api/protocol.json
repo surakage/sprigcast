@@ -1811,6 +1811,8 @@
     "looks.timed",
     "bloom.rename",
     "details.edit",
+    "details.youtubePrivacy",
+    "place.enhanced",
     "phone.streamKeys",
     "phone.log",
     "sound.musicMode",
@@ -2121,6 +2123,13 @@
       ],
       "looksOnly": false,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "played",
+          "type": "string",
+          "about": "the special's id"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -4684,6 +4693,11 @@
           "name": "waiting",
           "type": "boolean",
           "about": "YouTube: a stream is waiting (false: Save makes one)"
+        },
+        {
+          "name": "youtubePrivacy",
+          "type": "string",
+          "about": "YouTube: the privacy the waiting stream really has there (privacy is your choice for it); null with nothing waiting"
         },
         {
           "name": "note",
@@ -8534,6 +8548,32 @@
             "stream",
             "vod"
           ]
+        },
+        {
+          "name": "enhanced",
+          "required": false,
+          "about": "Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it",
+          "type": "boolean"
+        },
+        {
+          "name": "enhancedMaxKbps",
+          "required": false,
+          "about": "Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch decides)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "min": 0,
+          "max": 100000
+        },
+        {
+          "name": "enhancedMaxTracks",
+          "required": false,
+          "about": "Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "min": 0,
+          "max": 5
         }
       ],
       "looksOnly": false,
@@ -8582,7 +8622,7 @@
         {
           "name": "places",
           "type": "array",
-          "about": "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them"
+          "about": "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test where the service has them"
         }
       ]
     },
