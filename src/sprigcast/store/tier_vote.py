@@ -74,12 +74,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 80, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
-          "new": "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a "
-                 "list yourself on the Tier Board, or let chat vote by a tier's name or its row's number."}
+          "new": "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, "
+                 "reorder, add or remove them (2 to 10) in the step The Tiers."}
 
 KIND = "tier_vote"
 CHAT_READERS.add(KIND)
@@ -763,7 +763,46 @@ def _lists(settings: dict[str, Any]) -> list[tuple[str, list[str]]]:
     return typed + [(topic, items) for topic, items in folder_lists(settings) if sg.plain(topic) not in taken]
 
 
+def first_lists(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """What First List offers: every list there is now, by its name (typed ones, then the Pictures Folder's)."""
+    try:
+        return [(topic, topic) for topic, _items in _lists({**TierVoteSource.defaults, **settings})]
+    except Exception:  # noqa: BLE001 (a folder that can't be read now: the typed lists)
+        return [(topic, topic) for topic, _items in lists_of(settings.get("lists") or LISTS)]
+
+
+def _first(settings: dict[str, Any]) -> str:
+    """The list I Drag starts with, once: First List when it's set, hasn't been played yet and is still there.
+    A new pick in the pop-up counts again."""
+    wanted = str(settings.get("first_list") or "") if settings.get("mode") == "mine" else ""
+    if not wanted or _STATE.get("first") == wanted:
+        return ""
+    _STATE["first"] = wanted
+    return wanted if any(sg.plain(topic) == sg.plain(wanted) for topic, _items in _lists(settings)) else ""
+
+
+def api_of(widget):
+    """SprigCast's plugin API as a Tools entry gets it, found from a widget of the settings pop-up."""
+    at = widget
+    while at is not None:
+        if getattr(at, "api", None) is not None:
+            return at.api
+        at = at.parent() if callable(getattr(at, "parent", None)) else None
+    if _STATE.get("api") is not None:  # the one the game itself was handed
+        return _STATE["api"]
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        for window in QApplication.topLevelWidgets():
+            if getattr(window, "api", None) is not None and hasattr(window.api, "col"):
+                return window.api
+    except Exception:  # noqa: BLE001
+        log.debug("tier vote: no app to ask", exc_info=True)
+    return None
+
+
 def _start(settings: dict[str, Any], now: float, which: str = "") -> None:
+    which = which or _first(settings)
     if sg.live_now():  # a try before a stream never touches the month's board
         sg.turn_month(BOARD, settings, "Tier Vote", time.time())
     if IDEAS.ready() and not which:  # chat's own list goes first
@@ -1558,7 +1597,7 @@ def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any
 @register(KIND)
 class TierVoteSource(Source):
     label = "Tier Vote"
-    defaults = {"mode": "chat", "score": "most", "tiers": TIER_TEXT, "lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
+    defaults = {"mode": "chat", "first_list": "", "score": "most", "tiers": TIER_TEXT, "lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
                 "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "any", "my_pick": True,
                 "save_lists": True, "ideas": True, "idea_command": "!suggest", "idea_topic": "Chat's Picks",
                 "idea_leaves": 10,
@@ -1571,7 +1610,7 @@ class TierVoteSource(Source):
                "order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
                "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
                "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
-    labels = {"tiers": "", "mode": "Who Ranks", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
+    labels = {"tiers": "", "mode": "Who Ranks", "first_list": "First List", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
               "pictures": "Show Pictures", "folder": "Pictures Folder", "find_online": "Find Pictures Online", "my_pick": "My Pick Against Chat",
@@ -1592,6 +1631,7 @@ class TierVoteSource(Source):
     shows_when = {**{key: ("mode", ("chat",)) for key in (  # what only chat's votes use hides in I Drag
         "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how", "vote_s", "score", "my_pick",
         "give_leaves", "ideas")},
+                  "first_list": ("mode", ("mine",)),  # the list I rank first: only I Drag asks
                   "next_s": ("auto_restart", (True,)), "match_leaves": ("give_leaves", (True,)),
                   "folder": ("pictures", (True,)), "find_online": ("pictures", (True,)), "idea_command": ("ideas", (True,)), "idea_topic": ("ideas", (True,)),
                   "idea_leaves": ("ideas", (True,))}
@@ -1606,7 +1646,7 @@ class TierVoteSource(Source):
     # about; nothing is left for More. The lists' row has no name: its panel is called Lists.
     step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Tiers": "Tiers", "The Game": "Game", "Leaves and Ideas": "Leaves",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
+    steps = (("Quick Start", ("mode", "first_list", "board", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
              ("The Lists", ("lists", "order", "pictures", "folder", "find_online")),
              ("The Tiers", ("tiers",)),
              ("The Game", ("vote_s", "score", "only_live", "auto_restart", "next_s", "my_pick", "save_lists", "say_rounds")),
@@ -1616,6 +1656,10 @@ class TierVoteSource(Source):
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
     # the streamer's own tiers as colored tiles (Petal's tiervote-tiers drawing); the editor is made further down
     own_fields = {"tiers": lambda text, dialog: tier_tiles(text, dialog)}
+    # (Petal's Tier Vote spec, Quick Start) I Drag asks which list comes first, from the lists as they are in the
+    # pop-up now; the Tier Board opens from here in both ways (Bramble's shared rows)
+    live_choices = {"first_list": lambda values: first_lists(values)}
+    row_buttons = {"board": ("Tier Board", "Open Board", lambda values, dialog: open_board(api_of(dialog)))}
     step_bars = {"play_twitch": "Chat Plays", "tiers": "Tiers", "lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
     sleeps = True
     keeps_picture = True
