@@ -922,6 +922,9 @@ class _Key extends StatelessWidget {
           under = t('Paused');
         }
     }
+    // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
+    // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
+    if (small) under = null;
     return Semantics(
       button: true,
       label: [k.title, ?under].join(', '),
