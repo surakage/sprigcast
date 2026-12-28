@@ -2247,10 +2247,20 @@ class ChatPanel(QWidget):
             titles = " and ".join(PLATFORMS[p][0] for p in dropped)
             self.view.set_notice(f"● {titles} chat reconnecting…")
         else:
-            self.view.set_notice("")
+            self.view.set_notice(self._youtube_note())
         if self.active and self.pages.currentWidget() is self.view:
             self._show_states()
         self._show_say()
+
+    def _youtube_note(self) -> str:
+        """YouTube chat that can't be read until you do something (sign in) or until tomorrow: said above chat."""
+        state = self.hub.states.get("youtube", "") if "youtube" in self.hub.readers else ""
+        if not state.startswith("offline: "):
+            return ""
+        from sprigcast.chat import youtube
+
+        words = state.split(":", 1)[1].strip()
+        return words if words == youtube.SIGN_IN or words.startswith("YouTube's daily limit") else ""
 
     def _show_states(self) -> None:
         parts, tips = [], []
