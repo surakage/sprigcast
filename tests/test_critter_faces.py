@@ -474,15 +474,15 @@ def test_it_is_worn_on_the_camera_picked_in_its_settings(cf):
     assert cf.cameras_of(garden) == ["cam-1", "cam-2"]
     assert cf.put_on(cf.cameras_of(garden)) == ["cam-1", "cam-2"]  # "Any Camera"
     assert sorted(w.camera for w in on_camera.all_on()) == ["cam-1", "cam-2"]
-    cf.CritterFaces.save_settings({**cf.settings(), "camera": "cam-2", "filter": "fox"})
+    cf.CritterFaces.save_settings({**cf.settings(), "cameras": ["cam-2"], "filter": "fox"})
     assert [w.camera for w in on_camera.all_on()] == ["cam-2"] and cf.settings()["filter"] == "fox"
-    assert cf.CritterFaces.load_settings()["camera"] == "cam-2" and cf._file().exists()
-    cf.change("camera", "gone")  # a camera that isn't in the garden: kept, and worn by nothing
-    assert on_camera.all_on() == [] and cf.settings()["camera"] == "gone"
-    cf.change("camera", "")
+    assert cf.CritterFaces.load_settings()["cameras"] == ["cam-2"] and cf._file().exists()
+    cf.change("cameras", ["gone"])  # a camera that isn't in the garden: kept, and worn by nothing
+    assert on_camera.all_on() == [] and cf.settings()["cameras"] == ["gone"]
+    cf.change("cameras", [])
     assert len(on_camera.all_on()) == 2
     assert cf.put_on([]) == [] and on_camera.all_on() == []  # the garden has no camera any more
-    assert cf.CritterFaces.camera_keys == {"camera"} and cf.CritterFaces.defaults["camera"] == ""
+    assert cf.CritterFaces.camera_keys == {"cameras"} and cf.CritterFaces.defaults["cameras"] == []
 
 
 def test_a_drawing_that_fails_is_tried_again(cf, monkeypatch, caplog):
@@ -522,7 +522,7 @@ def test_gardens_from_before_it_was_a_tool_lose_the_leaf_and_keep_its_settings(c
     assert again.retired == c.retired
     # the tool carries on with what the leaf had, once: what's saved after that stays
     cf.read_chat(SimpleNamespace(col=again), 5.0)
-    assert cf.settings()["filter"] == "fox" and cf.settings()["size"] == 120 and cf.settings()["camera"] == ""
+    assert cf.settings()["filter"] == "fox" and cf.settings()["size"] == 120 and cf.settings()["cameras"] == []
     assert sorted(cf.WEARERS) == ["cam"]
     cf.change("filter", "bear")
     cf.read_chat(SimpleNamespace(col=again), 6.0)
@@ -692,7 +692,7 @@ def test_its_page_in_tools_plugins_has_the_camera_and_the_gallery(cf, monkeypatc
 
     assert plugins_window.tool_class("critter_faces") is cf.CritterFaces
     assert cf.CritterFaces.page_buttons == (("Filter Gallery", "open_gallery"),)
-    assert cf.CritterFaces.steps[0][1][0] == "camera" and cf.CritterFaces.camera_blank == "Any Camera"
+    assert cf.CritterFaces.steps[0][1][0] == "cameras"
     opened = []
     monkeypatch.setattr(cf, "_open_gallery", opened.append)
     cf.CritterFaces.open_gallery("window")
@@ -785,3 +785,55 @@ def test_an_old_leaf_is_asked_about_once_not_every_second(cf, caplog):
     assert caplog.text.count("keeps what is set") == 2  # one line for each garden's leaf
     assert cf.settings()["filter"] == "fox"
     assert test.col.retired == {cf.KIND: {"filter": "sloth"}}  # the garden itself isn't changed
+
+
+def test_it_is_worn_on_several_picked_cameras_at_once(cf):
+    """(user 2026-12-28: "the option to add both vertical and horizontal so they both get trigger")"""
+    import json
+
+    from sprigcast.core import worn as on_camera
+
+    for one in on_camera.all_on():
+        on_camera.take_off(one.owner)
+    cf.CritterFaces.save_settings({**cf.settings(), "cameras": ["wide", "tall"]})
+    assert cf.put_on(["wide", "tall", "capture"]) == ["wide", "tall"]
+    cf.wear("fox", "Fern")  # a viewer's pick shows on both
+    for camera in ("wide", "tall"):
+        cf.WEARERS[camera].draw([face()], 1280, 720, 10.0)
+        assert "Fox" in cf.WEARERS[camera].status
+    # the one camera picked in 0.7 test build 7 (v77) stays picked, and its Any Camera stays any
+    for old, now in (("tall", ["tall"]), ("", [])):
+        cf._file().write_text(json.dumps({"camera": old, "filter": "fox"}), "utf-8")
+        cf._SAVED.clear()
+        assert cf.settings()["cameras"] == now and cf.settings()["filter"] == "fox"
+    cf.put_on([])
+
+
+def test_a_filter_can_have_a_reward_of_its_own(cf, monkeypatch):
+    """(user 2026-12-28: "option to add rewards for different filters")"""
+    community = cf.community
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "gated", lambda event, group, reward: "")
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, keep: settled.append((self.id, ref, keep)))
+    before = len(community._REWARDS)
+    s = {**cf.settings(), "reward_id": "typed",
+         "filter_rewards": "sloth | r-sloth\nbanana | r-banana\nsloth | r-sloth-2\nfox | \nnot_a_filter | r-x"}
+    cf._SETTINGS.update(s)
+    cf.hold_rewards(s)
+    cf.hold_rewards(s)  # (once a second) nothing piles up
+    assert {k: r.id for k, r in cf.FILTER_REWARDS.items()} == {"sloth": "r-sloth", "banana": "r-banana", "sloth:2": "r-sloth-2"}
+    assert len(community._REWARDS) == before + 3 and cf.REWARD.id == "typed"
+
+    def redeem(reward, text="", platform="twitch"):
+        return cf.heard(SimpleNamespace(kind="redeem", platform=platform, reward_id=reward, text=text, user="Fern", ref="1"))
+
+    assert redeem("r-banana", "sloth") == "banana" and cf.PICK["name"] == "banana"  # its own filter, whatever is typed
+    assert redeem("r-sloth-2") == "sloth" and settled == [("r-banana", "1", True), ("r-sloth-2", "1", True)]
+    assert redeem("typed", "fox") == "fox" and redeem("someone-elses") is None and redeem("") is None
+    assert redeem("r-sloth", platform="kick") is None
+    s["filter_rewards"] = "banana | r-banana"  # rows taken out: those rewards do nothing any more
+    cf.hold_rewards(s)
+    assert redeem("r-sloth") is None and redeem("r-banana") == "banana" and len(community._REWARDS) == before + 1
+    s["filter_rewards"] = ""
+    cf.hold_rewards(s)

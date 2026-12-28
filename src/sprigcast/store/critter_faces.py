@@ -44,14 +44,16 @@ Skin (user 2026-12-23: "got to be considerate about skin color"): opaque paint o
 shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light skin and cream on deep skin, picked
 from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
 
+    Cameras              the cameras it's worn on: any, or the ones picked (the horizontal and the vertical one, say)
     Filter               the one on now (None: off)
     Beauty               None, Soft Skin, Fresh, Glam, Rosy, Bold Lip, Smoky Eye, Sunkissed, Groomed or Stubble, with its
                          Strength (70%)
     Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
     Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
     Each Pick Costs      Leaves a pick costs (200)
-    Reward               a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
+    Reward to Type a Filter  a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
                          filter's name, or anything else for a surprise
+    Filter Rewards       a filter with a reward of its own, one a row: redeemed, that filter goes on
     A Pick Lasts         how long a viewer's pick stays before yours comes back (30 s)
     Wait Between Picks   (10 s)
     Size                 (100%)
@@ -87,7 +89,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 77, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 78, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1145,6 +1147,35 @@ _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
 REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
                              ask_text=True)
+FILTER_REWARDS: dict[str, community.OwnReward] = {}  # (user 2026-12-28) a reward of its own for a filter: one a row
+
+
+def reward_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Filter Rewards as (filter, the reward's id): one a line, "sloth | <id>". A row with no reward isn't one."""
+    out = []
+    for line in str(settings.get("filter_rewards") or "").splitlines():
+        name, _bar, reward = (part.strip() for part in line.partition("|"))
+        if name in NAMES and reward:
+            out.append((name, reward))
+    return out
+
+
+def hold_rewards(settings: dict[str, Any]) -> None:
+    """The picked rewards, held (once a second): the one a viewer types a filter with, and each filter's own."""
+    REWARD.ensure(picked=settings.get("reward_id"))
+    wanted: dict[str, tuple[str, str]] = {}
+    for name, picked in reward_rows(settings):
+        nth = sum(1 for held, _picked in wanted.values() if held == name)
+        wanted[name if not nth else f"{name}:{nth + 1}"] = (name, picked)  # a filter can have more than one
+    for key in [key for key in FILTER_REWARDS if key not in wanted]:
+        gone = FILTER_REWARDS.pop(key)
+        gone.ensure(picked="")
+        if gone in community._REWARDS:
+            community._REWARDS.remove(gone)
+    for key, (name, picked) in wanted.items():
+        if key not in FILTER_REWARDS:
+            FILTER_REWARDS[key] = community.OwnReward(NAMES[name], 300, "", key=f"{KIND}:{key}")
+        FILTER_REWARDS[key].ensure(picked=picked)
 
 
 def filter_named(text: str) -> str | None:
@@ -1232,7 +1263,7 @@ def read_chat(api, now: float) -> None:
     _SETTINGS.clear()
     _SETTINGS.update(s)
     put_on(cameras_of(getattr(api, "col", None)) if api is not None else None)
-    REWARD.ensure(picked=s.get("reward_id"))
+    hold_rewards(s)
     version = FEED.version
     if version == _CHAT["version"]:
         return
@@ -1254,15 +1285,19 @@ def read_chat(api, now: float) -> None:
 
 
 def heard(event) -> str | None:
-    """A redemption of the picked reward: its text picks the filter (or a surprise)."""
+    """A redemption of a picked reward: a filter's own puts that one on (one of them, when a reward has several), and
+    the other one's text picks the filter (or a surprise)."""
     settings = dict(_SETTINGS)
-    if not settings or event.kind != "redeem" or event.platform != "twitch" or not REWARD.id \
-            or event.reward_id != REWARD.id:
+    if not settings or event.kind != "redeem" or event.platform != "twitch" or not event.reward_id:
         return None
-    if why := community.gated(event, KIND, REWARD):
+    own = [(key.partition(":")[0], held) for key, held in list(FILTER_REWARDS.items()) if held.id == event.reward_id]
+    if not own and event.reward_id != REWARD.id:
+        return None
+    name, reward = random.choice(own) if own else ("", REWARD)
+    if why := community.gated(event, KIND, reward):
         return why
-    name = filter_named(event.text) or random.choice([k for k, _ in FILTERS])
-    REWARD.settle(event.ref, True)
+    name = name or filter_named(event.text) or random.choice([k for k, _ in FILTERS])
+    reward.settle(event.ref, True)
     wear(name, event.user)
     _say(f"{event.user} gave the streamer {NAMES[name]}!")
     return name
@@ -1349,24 +1384,24 @@ class CritterFaces:
 
     kind = KIND
     label = "Critter Faces"
-    defaults = {"camera": "", "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30,
+    defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "filter_rewards": "", "pick_s": 30,
                 "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
     choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
                "guest": (("", "Same As Mine"),) + tuple(pair for pair in FILTERS if pair[0] not in FRUIT),
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
-    labels = {"camera": "Camera", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
-              "cost": "Each Pick Costs", "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
+    labels = {"cameras": "Cameras", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
+              "cost": "Each Pick Costs", "reward_id": "Reward to Type a Filter", "filter_rewards": "Filter Rewards", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter"}
-    cards = (("Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
-    steps = (("Your Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
+    cards = (("Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
+    steps = (("Your Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
-    camera_keys = {"camera"}
-    camera_blank = "Any Camera"
+    camera_keys = {"cameras"}  # none picked: any camera (app/cameras_pick.py)
+    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", "")))}
     page_buttons = (("Filter Gallery", "open_gallery"),)
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
 
@@ -1450,6 +1485,8 @@ def settings() -> dict[str, Any]:
                 values = read if isinstance(read, dict) else {}
             except (OSError, ValueError):
                 log.warning("critter faces: its settings couldn't be read, so it starts from the usual ones")
+        if "cameras" not in values and "camera" in values:  # one camera or any, before several could be picked (to v77)
+            values["cameras"] = [str(values["camera"])] if values["camera"] else []
         _SAVED.update(at=at, values=values)
     return {**CritterFaces.defaults, **_SAVED["values"]}
 
@@ -1606,7 +1643,7 @@ def cameras_of(collection) -> list[str]:
 
 
 def put_on(cameras: list[str] | None = None) -> list[str]:
-    """The filter on the camera picked in the settings (every camera of the garden for "Any Camera"), and off the
+    """The filter on the cameras picked in the settings (every camera of the garden for "Any Camera"), and off the
     rest. cameras: the garden's camera leaves, when they're known anew. -> the cameras it's on."""
     try:
         from sprigcast.core import worn
@@ -1614,8 +1651,8 @@ def put_on(cameras: list[str] | None = None) -> list[str]:
         return []
     if cameras is not None:
         _CAMERAS[:] = cameras
-    picked = str(settings().get("camera") or "")
-    wanted = [c for c in _CAMERAS if not picked or c == picked]
+    picked = settings().get("cameras") or []
+    wanted = [c for c in _CAMERAS if not picked or c in picked]
     for camera in [c for c in WEARERS if c not in wanted]:
         worn.take_off(_owner(camera))
         del WEARERS[camera]

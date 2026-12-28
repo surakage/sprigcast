@@ -2598,6 +2598,12 @@ class SettingsDialog(CardDialog):
             box.setCurrentIndex(max(0, index))
             self.fields[key] = box
             return box
+        if key in self.camera_keys and isinstance(default, list):  # (user 12-28) several cameras at once
+            from sprigcast.app.cameras_pick import CamerasPick
+
+            box = CamerasPick(self.collection, value, self.labels.get(key, "Cameras"))
+            self.fields[key] = box
+            return box
         if key in self.bloom_keys and isinstance(default, list):  # (user 12-27 "Pick Button") Shows In: many blooms
             from sprigcast.app.shows_in import ShowsIn
 

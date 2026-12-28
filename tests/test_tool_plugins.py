@@ -81,3 +81,48 @@ def test_tool_plugin_page_has_settings_and_its_buttons(monkeypatch):
     assert closed and not _Tool.opened  # Plugins closes first...
     host._after[0]()
     assert _Tool.opened == [window]  # ...then the tool's own window opens
+
+
+def test_several_cameras_can_be_picked(monkeypatch):
+    """(user 2026-12-28: "the option to add both vertical and horizontal so they both get trigger")"""
+    _app()
+    from sprigcast.app import modal
+    from sprigcast.app.cameras_pick import CamerasPick, camera_names
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.scene import Scene, SceneItem
+
+    class Several(_Tool):
+        defaults = {"cameras": [], "strength": 50}
+        camera_keys = {"cameras"}
+
+    garden = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="wide", kind="camera", name="Webcam"), SourceConfig(id="tall", kind="camera", name="Webcam"),
+                 SourceConfig(id="card", kind="camera", name="HD60 X")],
+        scenes=[Scene(id="a", name="Chat", canvas="horizontal", items=[SceneItem(source="wide")]),
+                Scene(id="b", name="Chat", canvas="vertical", items=[SceneItem(source="tall")])])
+    assert camera_names(garden) == [("wide", "Webcam (Horizontal)"), ("tall", "Webcam (Vertical)"), ("card", "HD60 X")]
+
+    def opened(picked):
+        return SettingsDialog("Faces", Several.defaults, {**Several.defaults, "cameras": picked}, None, cls=Several,
+                              collection=garden)
+
+    dialog = opened([])
+    box = dialog.fields["cameras"]
+    assert isinstance(box, CamerasPick) and dialog.values()["cameras"] == [] and "Any Camera" in box.name.text()
+
+    def tick_both(panel):
+        panel.every.setChecked(False)
+        for key, tick in panel.ticks:
+            tick.setChecked(key in ("wide", "tall"))
+        return 1
+
+    monkeypatch.setattr(modal, "modal", tick_both)
+    box.button.click()
+    assert dialog.values()["cameras"] == ["wide", "tall"]
+    assert "Webcam (Horizontal), Webcam (Vertical)" in box.name.text()
+    monkeypatch.setattr(modal, "modal", lambda panel: panel.every.setChecked(True) or 1)
+    box.button.click()
+    assert dialog.values()["cameras"] == []
+    gone = opened(["elsewhere"])  # another garden's camera: kept
+    assert gone.values()["cameras"] == ["elsewhere"] and "Missing Camera" in gone.fields["cameras"].name.text()

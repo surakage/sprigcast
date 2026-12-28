@@ -331,6 +331,8 @@ class TableEditor(QWidget):
         # numbers and fixed lists keep a set width; text and leaf names share what's left
         self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf", "reward") else 0
                        for _t, kind, _e in self.columns]
+        if all(self.widths):  # (Critter Faces' Filter Rewards) only lists: they share the line, so long names show whole
+            self.widths = [0 if kind != "number" else w for w, (_t, kind, _e) in zip(self.widths, self.columns)]
         self.stacked = len(self.columns) > STACK_OVER
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
