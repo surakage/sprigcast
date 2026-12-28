@@ -2095,7 +2095,7 @@ class SceneCollection(BaseModel):
         configs = {c.id: c for c in self.sources}
         given: list[str] = []
         for part in self._own_sprigs_of(kind):
-            for scene in self.scenes:
+            for scene in list(self.scenes):  # (add_shape adds layouts to it)
                 if scene.kind != "show" or any(s.canvas == scene.canvas for s in self.shapes(part)):
                     continue
                 if not any(self.part_of(configs[i.source]) is part for i in scene.items if i.source in configs):
@@ -3142,7 +3142,7 @@ class SceneCollection(BaseModel):
     @classmethod
     def from_json(cls, text: str | bytes) -> "SceneCollection":
         """A garden from its saved text (a file, a pack, a backup). One saved before plugins were placed by hand only
-        has no "sprigs_by_hand": it reads as 0, so place_by_hand takes its turn (a garden made now starts at 1)."""
+        has no "sprigs_by_hand": it reads as 0, so place_by_hand takes its turn (a garden made now starts at 2)."""
         collection = cls.model_validate_json(text)
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:

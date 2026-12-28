@@ -124,6 +124,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "request": {"type": "string", "accepts": "unban request id (moderation.needs)"},
     "approve": {"type": "boolean"},
     "note": {"type": "string"},
+    "special": {"type": "string", "accepts": "an Acorn Toss special's id (acorns.special)"},
     "reason": {"type": "string"},
     "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
     "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
