@@ -242,6 +242,35 @@ def test_emote_cache_starts_over_instead_of_growing(app, monkeypatch):
     assert len(fetched) == 10 and view._asked >= {f"e{i}" for i in range(10)}
 
 
+def test_a_long_chat_with_emotes_stays_flat(app, monkeypatch):
+    """Qt keeps a little for every emote ever drawn, even once its line has gone, until the page starts over."""
+    from PySide6.QtGui import QImage
+
+    from sprigcast.app import chat_panel
+
+    monkeypatch.setattr(chat_panel, "DRAWN_MOST", 40)
+    view = chat_panel.ChatView()
+    view.document().setMaximumBlockCount(10)
+    view.messages = type(view.messages)(maxlen=10)
+    view.resize(300, 300)
+    view.show()
+    view._pictures["25"] = QImage(22, 22, QImage.Format.Format_ARGB32)
+
+    def say(count: int) -> None:
+        for n in range(count):
+            view.add(ChatMessage("twitch", "a", f"Kappa {n}", emotes=[(0, 4, "25")]))
+            view.flush()
+            app.processEvents()
+
+    say(200)
+    assert len(view.document().allFormats()) < 80  # 200 and more without the start-over
+    assert view.messages[-1].text == "Kappa 199" and view.document().blockCount() == 10
+    monkeypatch.setattr(chat_panel.ChatView, "at_bottom", lambda self: False)
+    begun = view._drawn
+    say(60)
+    assert view._drawn == begun + 60  # reading further up: the page isn't pulled back to the newest line
+
+
 def test_emote_downloads_are_queued_a_few_at_a_time(app, monkeypatch):
     from PySide6.QtCore import QUrl
 
