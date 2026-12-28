@@ -6053,17 +6053,26 @@ class MainWindow(QMainWindow):
         """A plugin form's Preview pictures: its own sample (nothing started), a draft in the engine for the plugins
         that are safe to run twice, or None for no Preview card (app/source_preview.py)."""
         from sprigcast.app.settings_dialog import _store_plugin
-        from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
+        from sprigcast.app.source_preview import has_sample, wants_preview
 
         if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself too: right-click > Preview, and CanvasDraft
             # (user 12-27 "preview on the right ... make sure the preview actually works") and in the pop-up's own
             # Preview column: its sample, painted only when a choice changes, nothing started
             from sprigcast.app import plugin_steps
 
-            return SampleGrab(cls) if has_sample(cls) and plugin_steps.wanted(cls) else None
+            return self._sample_grab(cls) if has_sample(cls) and plugin_steps.wanted(cls) else None
         if has_sample(cls):
-            return SampleGrab(cls)
+            return self._sample_grab(cls)
         return self._draft_grab(kind) if wants_preview(cls) else None
+
+    def _sample_grab(self, cls):
+        """A plugin's sample for its form, its Test heard where you listen (never while live or recording)."""
+        from sprigcast.app.source_preview import SampleGrab
+
+        grab = SampleGrab(cls)
+        grab.device = self.collection.audio.monitor_device or None
+        grab.on_air = lambda: self.streaming is not None or self.recording is not None
+        return grab
 
     def _draft_grab(self, kind: str, source_id: str | None = None):
         """The pictures for a leaf pop-up's Preview card (app/source_preview.py), or None without an engine."""

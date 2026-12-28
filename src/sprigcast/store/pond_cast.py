@@ -59,12 +59,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 112, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 113, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Right-click it on Build and pick Preview to see a catch, a big fish fight or a Bits event before you go live. Nothing is said in chat and nothing is counted."}
+          "new": "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -1444,8 +1444,7 @@ def preview(kind: str, now: float) -> bool:
         return True
     if kind not in ("catch", "fight") or POND.now is not None or _STATE.get("demo") is not None:
         return False
-    _STATE["demo"] = {"kind": kind, "demo": True, "name": DEMO_NAME, "place": "twitch", "key": "", "rod": "willow",
-                      "bait": "honey", "start": now, "bite_at": now + pg.CAST_S + DEMO_WAIT_S}
+    _STATE["demo"] = _made_up(kind, now)
     POND.version += 1
     return True
 
@@ -1459,6 +1458,16 @@ def _demo(now: float) -> dict[str, Any] | None:
     if POND.now is not None or now > cast.get("until", now):
         _STATE["demo"] = None
         return None
+    return _play_on(cast, now)
+
+
+def _made_up(kind: str, now: float) -> dict[str, Any]:
+    return {"kind": kind, "demo": True, "name": DEMO_NAME, "place": "twitch", "key": "", "rod": "willow",
+            "bait": "honey", "start": now, "bite_at": now + pg.CAST_S + DEMO_WAIT_S}
+
+
+def _play_on(cast: dict[str, Any], now: float) -> dict[str, Any]:
+    """A made-up cast brought on to `now`: its bite, its fight and its catch, each when its moment comes."""
     bite = cast["bite_at"]
     if cast["kind"] == "catch":
         if now >= bite and "caught" not in cast:
@@ -1536,6 +1545,11 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
             if now % JUMP_EVERY_S < JUMP_S:
                 out["jump"] = (int(now // JUMP_EVERY_S), _step(now % JUMP_EVERY_S))
         return out
+    return _cast_view(cast, now, out)
+
+
+def _cast_view(cast: dict[str, Any], now: float, out: dict[str, Any]) -> dict[str, Any]:
+    """The cast's own part of view(): who, the phase and how far into it."""
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""),
                angler=angler_of(str(cast.get("key") or "")))
     if cast.get("demo"):
@@ -1607,6 +1621,12 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
     if _HEARD["cast"] is not cast:
         done.clear()
         _HEARD["cast"] = cast
+    _cast_cues(cast, now, once)
+    return out
+
+
+def _cast_cues(cast: dict[str, Any], now: float, once) -> None:
+    """A cast's own part of sound_cues(): once(key, sound, loudness) for each sound whose moment is `now`."""
     start = float(cast.get("start", now))
     fight = cast.get("fight")
     waiting = fight is None and "caught" not in cast and "lost" not in cast
@@ -1638,7 +1658,69 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
         for n in (1.6, 0.7):
             if n - 0.3 < left <= n:
                 once(("nibble", n), "nibble", 0.8)
-    return out
+
+
+class Film:
+    """A preview played in the settings pop-up's own Preview (user 2026-12-28 "doesnt show the actual preview properly
+    or does it make any sounds"): moving pictures and the sound that goes with them. It touches nothing of the real
+    pond, so it plays the same with the pond busy, paused or not on a bloom at all."""
+
+    def __init__(self, kind: str, settings: dict[str, Any]):
+        self.kind, self.settings = kind, settings
+        lasts = {"catch": pg.CAST_S + DEMO_WAIT_S + pg.LEAP_S + DEMO_SHOW_S,
+                 "fight": pg.CAST_S + DEMO_WAIT_S + DEMO_FIGHT_S + DEMO_SHOW_S}
+        self.seconds = lasts.get(kind, PRANK_S["fish"])
+        self._cast = _made_up(kind, 0.0)
+        self._rest = sample_view()
+        for key in ("caught", "at", "left", "clock", "new"):
+            self._rest.pop(key, None)
+
+    def view(self, t: float) -> dict[str, Any]:
+        out = {**self._rest, "phase": "idle"}
+        if self.kind == "bits":
+            fish = pg.monster_of(out["spot"], out["season"], out["time"])["id"]
+            return {**out, "idle": 0, "prank": ("fish", _step(t), DEMO_NAME, fish)}
+        if t < self._cast["start"]:
+            return out
+        if t < self._cast.get("landed_at", 0.0) or t < self._cast.get("hooked_at", 0.0):  # played again from its start
+            self._cast = _made_up(self.kind, 0.0)
+        return _cast_view(_play_on(self._cast, t), t, out)
+
+    def picture(self, t: float, detail: float = 0.5):
+        return paint(self.view(max(0.0, min(t, self.seconds))), self.settings, detail)
+
+    def sound(self) -> np.ndarray | None:
+        """The whole of it, 48 kHz stereo, as loud as the pond's own Sound Level makes it. None with Sounds off."""
+        if not self.settings.get("sound", True):
+            return None
+        out = np.zeros((int(self.seconds * pond_sounds.RATE), 2), dtype=np.float32)
+        done: set = set()
+
+        def put(t: float, name: str, gain: float) -> None:
+            part = pond_sounds.sfx(name)[:max(0, len(out) - int(t * pond_sounds.RATE))]
+            out[int(t * pond_sounds.RATE):][:len(part)] += part * gain
+
+        if self.kind == "bits":
+            put(0.0, "splash", 0.6)  # the giant fish's wake
+            return _loudness(out, self.settings)
+        cast = _made_up(self.kind, 0.0)
+        for step in range(int(self.seconds * 100)):
+            t = step / 100
+
+            def once(key, name: str, gain: float = 1.0, t: float = t) -> None:
+                if name and key not in done:
+                    done.add(key)
+                    put(t, name, gain)
+
+            _cast_cues(_play_on(cast, t), t, once)
+        return _loudness(out, self.settings)
+
+
+def _loudness(block: np.ndarray, settings: dict[str, Any]) -> np.ndarray:
+    """Sounds added up, at the pond's Sound Level: never breaking up when they pile on."""
+    level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
+    out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)
+    return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
 
 
 SCENE = (28.0, 108.0, 712.0, 484.0)  # where the pond is drawn on the card
@@ -3899,6 +3981,7 @@ class PondCastSource(Source):
     own_sprig = (W, H)
     own_sprig_corner = "top_left"
     own_sprig_height = 0.45
+    heard = True  # (user 2026-12-28) you hear it too, not only the stream, unless its Monitor is off
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -3910,6 +3993,11 @@ class PondCastSource(Source):
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
         return [(sid, label, "twitch") for sid, label in PREVIEWS
                 if not (sid == "twitch:bits" and _small({**cls.defaults, **settings}))]  # the strip shows no pranks
+
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        full = {**cls.defaults, **settings}
+        return Film(simulation.split(":", 1)[1], full) if simulation in {s[0] for s in cls.simulations(full)} else None
 
     def simulate(self, simulation: str) -> bool:
         if simulation not in {sid for sid, _label, _place in self.simulations(self.settings)}:
@@ -3967,9 +4055,7 @@ class PondCastSource(Source):
             block[:len(part)] += part if gain == 1.0 else part * gain
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
-        level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
-        out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)  # never breaking up when sounds pile on
-        return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
+        return _loudness(block, settings)
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}

@@ -1752,7 +1752,8 @@ def place_test(dialog) -> None:
     def played(_action=None) -> None:
         from sprigcast.app.source_preview import SIMULATE_S
 
-        view.play(SIMULATE_S)
+        # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
+        QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
     if len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)

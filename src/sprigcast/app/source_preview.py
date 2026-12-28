@@ -35,6 +35,7 @@ OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the devic
 EVERY_MS = 300  # how often the pop-up's choices are looked at
 ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15
 SIMULATE_S = 5.0  # a simulated event stays in the Preview this long
+FILM_STEP_S = 1 / 20  # a playing event's pictures: 20 a second, fewer when one takes long to paint
 # A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
 # each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
 # the desktop's "share your screen" question again, behind the window (Dew row 185).
@@ -306,12 +307,60 @@ class SampleGrab:
         self.simulation: str | None = None  # (user 2026-12-05) a made-up event shown for a few seconds
         self._simulate_until = 0.0
         self.focus: str | None = None  # the open tab's made-up event, shown when no Simulate pick is (Dew, V1 b9)
+        self.film = None  # the event playing with motion and sound (Source.film)
+        self._film_at = 0.0
+        self._film_step = FILM_STEP_S
+        self._film_due = 0.0
+        self._sound = None
+        self.device: str | None = None  # Listen through: where its sound is heard
+        self.on_air: Callable[[], bool] = lambda: False  # live or recording: pictures only, no sound
 
     def simulate(self, simulation: str | None, seconds: float = SIMULATE_S) -> None:
         import time
 
+        self._end_film()
         self.simulation = simulation
-        self._simulate_until = time.monotonic() + seconds
+        self._film_at = self._film_due = time.monotonic()
+        make = getattr(self.cls, "film", None)
+        if simulation and make is not None and self._settings is not None:
+            try:
+                self.film = make(dict(self._settings), simulation)
+            except Exception:  # its still picture is shown instead
+                log.exception("pop-up preview: %s's %s could not be played", getattr(self.cls, "kind", "?"), simulation)
+        if self.film is not None:
+            seconds, self._film_step = self.film.seconds, FILM_STEP_S
+            if not self.on_air():
+                from sprigcast.audio.play_here import Playing
+
+                self._sound = Playing(self.film.sound, self.device, self._film_at)
+        self._simulate_until = self._film_at + seconds
+
+    def seconds(self) -> float:
+        """How long the pick now playing lasts."""
+        return self.film.seconds if self.film is not None else SIMULATE_S
+
+    def _end_film(self) -> None:
+        self.film = None
+        if self._sound is not None:
+            self._sound.stop()
+            self._sound = None
+
+    def _film_picture(self, now: float):
+        """The film's picture for now. One that takes long to paint comes less often, so the window stays quick."""
+        if now >= self._film_due:
+            import time
+
+            self._key = None  # the plain sample is painted afresh afterwards
+            try:
+                self._frame = _with_air(_as_array(self.film.picture(now - self._film_at), self.cls))
+            except Exception:
+                log.exception("pop-up preview: %s's preview stopped", getattr(self.cls, "kind", "?"))
+                self._end_film()
+                return self._frame
+            took = time.monotonic() - now
+            self._film_step = min(0.5, max(FILM_STEP_S, took * 4))
+            self._film_due = now + self._film_step
+        return self._frame
 
     def show(self, settings: dict) -> None:
         self._settings = dict(settings)
@@ -325,6 +374,10 @@ class SampleGrab:
 
         if self.simulation is not None and time.monotonic() > self._simulate_until:
             self.simulation = None  # back to the plain sample
+            self._end_film()
+        if self.film is not None:
+            back(self._film_picture(time.monotonic()))
+            return
         simulation = self.simulation or self.focus
         key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
@@ -334,6 +387,7 @@ class SampleGrab:
         back(self._frame)
 
     def stop(self) -> None:
+        self._end_film()
         self._settings = self._frame = None
 
 
@@ -385,15 +439,20 @@ def sample_waiting(cls) -> bool:
 
 def _as_rgba(cls, settings: dict, simulation: str | None = None):
     """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in."""
-    import numpy as np
-    from PySide6.QtGui import QImage
-
     try:
         full = {**dict(getattr(cls, "defaults", {}) or {}), **settings}
         made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
     except Exception:  # a sample never gets in the form's way
         log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
         return None
+    return _as_array(made, cls)
+
+
+def _as_array(made, cls):
+    """A painted picture (a QImage, or an array in the class's channel order) as a premultiplied RGBA array, or None."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
     if isinstance(made, QImage):
         if made.isNull():
             return None
