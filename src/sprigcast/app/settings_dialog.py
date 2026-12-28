@@ -2565,6 +2565,12 @@ class SettingsDialog(CardDialog):
 
             self.fields[key] = Lines(value)
             return self.fields[key]
+        listed = getattr(self._cls, "list_cards", None) or {}
+        if key in listed and isinstance(default, str):  # (user 2026-12-27) a list of lists: cards, not a long table
+            from sprigcast.app.list_cards import ListCards
+
+            self.fields[key] = ListCards(str(value), listed[key])
+            return self.fields[key]
         tables = dict(getattr(self._cls, "tables", None) or {})
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor
