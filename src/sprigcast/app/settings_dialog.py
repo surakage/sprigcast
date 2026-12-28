@@ -1082,6 +1082,7 @@ class SettingsDialog(CardDialog):
             self._watch_drivers()
             self._show_rows()
             step_cards.follow_fills(self)
+            step_cards.keep_ones(self)
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
