@@ -6,7 +6,10 @@ all", "make sure it is lightweight"). Add Points Games Card (+ → Plugins) and 
     a jackpot or three alike at the slots, and any win of 500 or more (roulette, coin flip, slots)
     a duel's winner
     an open pot with what's in it, how many are in and a vine for the time left; then its winner
-Each for Card Seconds (8), then the card hides. Show Wins, Show Duels and Show Pots pick which.
+    a heist's crew gathering (with its vine), then how many made it out (user 2026-12-28, the chat bot review)
+    an Emote Bingo while it's open (with its vine), then who found the emote
+Each for Card Seconds (8), then the card hides. Show Wins (with Emote Bingo), Show Duels and Show Pots (with
+heists) pick which.
 
 A viewer's partner critter (partners.py, user 2026-12-25) stands beside the card: its still picture hops for a
 moment at a win, and a duel's loser droops beside the winner (tilted, a little faded). A viewer with no partner gets
@@ -33,20 +36,23 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 5, "adds": "Source",
+PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
           "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
           "about": "Jackpots, big wins, duels and pots from the Chat Bot's points games, on stream for a moment.",
-          "new": "A shorter setup: one Quick Start step with Show Card For and What Shows."}
+          "new": "Heists and Emote Bingo from the Chat Bot show on the card too."}
 
 KIND = "points_games"
 H = cards.H
 W = 760
 EYEBROWS = {"jackpot": "Jackpot", "slots": "Slots", "win": "Big Win", "duel": "Duel", "pot": "Pot Open",
-            "pot_win": "Pot"}
+            "pot_win": "Pot", "heist": "Heist", "heist_win": "Heist", "heist_lost": "Heist", "bingo": "Emote Bingo",
+            "bingo_win": "Bingo"}
 WHICH = {"jackpot": "show_wins", "slots": "show_wins", "win": "show_wins", "duel": "show_duels", "pot": "show_pots",
-         "pot_win": "show_pots"}
+         "pot_win": "show_pots", "heist": "show_pots", "heist_win": "show_pots", "heist_lost": "show_pots",
+         "bingo": "show_wins", "bingo_win": "show_wins"}
+TIMED = ("pot", "heist", "bingo")  # open with a vine for the time left
 
 
 def _seconds(settings: dict[str, Any]) -> float:
@@ -93,7 +99,7 @@ def showing(settings: dict[str, Any], now: float) -> tuple[str, str, str, float 
     kind = shown["kind"]
     if not kind or not settings.get(WHICH.get(kind, ""), True):
         return None
-    if kind == "pot":
+    if kind in TIMED:
         ends, at = shown["ends"], shown["at"]
         if now >= ends:
             return None
@@ -191,8 +197,8 @@ class PointsGamesSource(Source):
     step_bars = {"show_wins": "What Shows"}
     labels = {"show_wins": "Show Big Wins", "show_duels": "Show Duels", "show_pots": "Show Pots",
               "show_partners": "Show Partner Critters", "card_seconds": "Show Card For"}
-    hints = {"show_wins": "Jackpots, Three Alike And Wins Of 500 Or More",
-             "show_pots": "An Open Pot With A Timer, Then Its Winner",
+    hints = {"show_wins": "Jackpots, Wins Of 500 Or More And Emote Bingo",
+             "show_pots": "Pots And Heists With A Timer, Then Who Won",
              "show_partners": "A Viewer's Partner Critter Cheers Beside Their Win"}
     ranges = {"card_seconds": (1, 60, 1, "s")}
     cards = (("Points Games Card", ("show_wins", "show_duels", "show_pots", "show_partners", "card_seconds")),)
@@ -265,9 +271,19 @@ def _moment(settings, moment, _gone, detail, _size):
         return paint_fitted("Pot Open", "Pot: 1,200 Leaves", "4 in · !pot <bet> to join · 42s", 0.7, settings, detail)
     if moment == "pot_win":
         return paint_fitted("Pot", "Rue wins the pot!", "1,200 Leaves from 4 players", None, settings, detail)
+    if moment == "heist":
+        return paint_fitted("Heist", "Heist: 3 in the crew", "600 Leaves at stake · !heist <bet> to join · 38s", 0.6,
+                            settings, detail)
+    if moment == "heist_win":
+        return paint_fitted("Heist", "2 of 3 made it out!", "Heist · 600 Leaves at stake", None, settings, detail,
+                            (("moplet", "cheer", "", 3),))
+    if moment == "bingo_win":
+        return paint_fitted("Bingo", "Rue found it!", "Emote Bingo · 200 Leaves", None, settings, detail,
+                            (("pilfurr", "cheer", "", 3),))
     return paint_fitted("Jackpot", "Fern wins 1,500 Leaves!", "Three Sloths!", None, settings, detail,
                         (("moplet", "cheer", "sparkle", 3),))
 
 
 moments.add(PointsGamesSource, (("jackpot", "Jackpot"), ("duel", "Duel"), ("pot", "Open Pot"),
-                                ("pot_win", "Pot Winner")), _moment)
+                                ("pot_win", "Pot Winner"), ("heist", "Heist Crew"), ("heist_win", "Heist Getaway"),
+                                ("bingo_win", "Emote Bingo Winner")), _moment)

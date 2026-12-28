@@ -53,7 +53,7 @@ class LeafFinder(QWidget):
         lay.setSpacing(6)
         from sprigcast.app.sound_pickers import search_field
 
-        self.field: QLineEdit = search_field(tr("Find a leaf"))
+        self.field: QLineEdit = search_field(tr("Find a sprig"))
         self.field.setMinimumHeight(30)
         self.field.textChanged.connect(lambda _text: self.changed.emit())
         lay.addWidget(self.field)

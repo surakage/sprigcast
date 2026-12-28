@@ -46,6 +46,7 @@ class Game:
     pick_cards = {"mode": {"solo": ("star", "Alone"), "duo": "people"}}
     setups = {"step": "Quick Start", "cards": (("Short", "1 Round", "next", {"rounds": 1, "lock": False}),
                                                ("Full", "3 Rounds", "star", {"rounds": 3, "lock": True}))}
+    keep_one = (("twitch", "kick"),)
     fills = {"level": {"normal": {"time": 60}, "hard": {"time": 20}}}
     edit_words = {"say": ("start_words", "end_words")}
     opens = {"sound_a": ("Each Sound", "Choose", ("sound_a", "sound_b"))}
@@ -202,3 +203,12 @@ def test_a_second_line_counts(dialog):
     assert card.note.full == "2 Puzzles"
     dialog._set("mine", "a")
     assert card.note.full == "1 Puzzle"
+
+
+def test_the_last_one_on_stays_on(dialog):
+    assert not dialog.fields["twitch"].isEnabled()  # (Kick is off)
+    dialog.rows["twitch"].pressed.emit()
+    assert dialog.values()["twitch"] is True
+    dialog.rows["kick"].pressed.emit()
+    dialog.rows["twitch"].pressed.emit()
+    assert dialog.values()["twitch"] is False and not dialog.fields["kick"].isEnabled()

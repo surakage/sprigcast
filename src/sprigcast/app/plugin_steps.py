@@ -1947,7 +1947,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     if lead:  # a row of pills goes by its own name; the switches in it keep theirs
         name = tt(lead[0])
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    _logo(row, key, dialog._cls)
+    if not lead:  # one place's logo doesn't stand for the whole row
+        _logo(row, key, dialog._cls)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))

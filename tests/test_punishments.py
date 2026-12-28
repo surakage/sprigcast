@@ -258,7 +258,7 @@ def test_a_filter_card_lists_its_leafs_filters(pu, qapp_lists, monkeypatch):
     cards.cards[-1].clicked.emit()
     assert cards.page == "add" and not cards.delete_button.isVisible()
     cards.kinds["filter"].clicked.emit()
-    assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Leaf", "Facecam", "A Phone"]
+    assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Sprig", "Facecam", "A Phone"]
     cards.leaf.setCurrentIndex(2)
     assert cards.none_here.isVisible() and not cards.filter.isVisible()
     cards.leaf.setCurrentIndex(1)
@@ -367,8 +367,8 @@ def test_a_filter_already_on_or_gone_gives_the_points_back(pu, monkeypatch):
     pu.TRACK.effects.append((effect, "Fern", ("points", "twitch:1", 300)))
     pu.tick(api, pu._SETTINGS, 100.0)
     assert back == [("twitch:1", 300, "Fern")] and pu.TRACK.lit is None and api.blur["on"]  # the streamer's: left on
-    assert pu._run_effect(api, pu.replace(effect, filter="gone"), 0.0) == "its filter isn't on that leaf anymore"
-    assert pu._run_effect(api, pu.replace(effect, target="nope"), 0.0) == "its leaf is gone"
+    assert pu._run_effect(api, pu.replace(effect, filter="gone"), 0.0) == "its filter isn't on that sprig anymore"
+    assert pu._run_effect(api, pu.replace(effect, target="nope"), 0.0) == "its sprig is gone"
 
 
 def test_viewers_buy_with_points_in_chat(pu, monkeypatch):

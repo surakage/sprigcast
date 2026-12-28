@@ -256,6 +256,7 @@ def test_the_sample_shows_its_critters_even_while_the_engine_draws(cb, monkeypat
     real = critter_rig.strip
     monkeypatch.setattr(critter_rig, "strip", lambda *a, **k: asked.append(a[0]) or real(*a, **k))
     assert cb.CritterBattlesSource.sample({}) is not None
-    assert len(set(asked)) == 2  # both critters, painted for the picture
+    # both critters, painted for the picture (a walker left by another test may ask for its own strip meanwhile)
+    assert {"bellowhound", "kilnling"} <= set(asked)
     source = create_source("critter_battles", "b", {})
     assert source.simulate("twitch:battle") and not source.simulate("nowhere:nothing")

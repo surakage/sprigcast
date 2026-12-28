@@ -833,6 +833,7 @@ class SceneCollection(BaseModel):
     overlay: str | None = None
     # (user 2026-12-25) plugin cards on a vertical canvas resized once to the start size they get now (fit_cards)
     cards_fitted: int = 0
+    filters_built_in: int = 0  # 1: adopt_built_in_filters has run (user 2026-12-27)
     # (user 2026-12-27 "Sprig only") a plugin the engine laid over every bloom was put there for real, once
     # (place_by_hand). 1 in a garden made now, which never had one laid over; a file from before has no such key
     # and reads as 0 (see load).
@@ -1618,6 +1619,27 @@ class SceneCollection(BaseModel):
         size, _share = self._card_size(config, self._card_class(config))
         w, h = item.cropped_size(size)
         return (item.x, item.y, item.x + w * item.scale, item.y + h * item.scale)
+
+    def adopt_built_in_filters(self, had: set[str] | list[str]) -> list[str]:
+        """Once per garden, when the filter plugins became part of SprigCast (user 2026-12-27): a filter of a plugin
+        this PC never added did nothing until now, and would start drawing (a forgotten Curtain or Freeze covering a
+        camera, Oak's note). Those are switched off, so the garden looks as it did; the others are left as they are.
+        `had`: the old plugin ids this PC had added. Returns the filters' names switched off."""
+        if self.filters_built_in >= 1:
+            return []
+        from sprigcast.effects import BUILT_IN
+
+        quiet = {kind for plugin_id, kinds in BUILT_IN.items() if plugin_id not in set(had) for kind in kinds}
+        off: list[str] = []
+        lists = [config.filters for config in self.sources]
+        lists += [item.effects for scene in self.scenes for item in scene.items]
+        for filters in lists:
+            for f in filters:
+                if f.kind in quiet and f.enabled:
+                    f.enabled = False
+                    off.append(f.name)
+        self.filters_built_in = 1
+        return off
 
     def fit_cards(self) -> list[str]:
         """Once per garden (user 2026-12-25, 0.7 test build 4: "on vertical it seem the overlays are sized too

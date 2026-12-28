@@ -1106,10 +1106,7 @@
         "id": "string",
         "file": "string",
         "loop": "boolean",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "position": "number",
         "duration": "number"
       }
@@ -1123,6 +1120,19 @@
       ],
       "fieldTypes": {
         "levels": "object"
+      }
+    },
+    {
+      "name": "moderation.needs",
+      "group": "chat",
+      "about": "What waits on you as a Twitch moderator changed (moderation.needs has the list): kind is held, unban, suspicious or warned.",
+      "fields": [
+        "kind",
+        "count"
+      ],
+      "fieldTypes": {
+        "kind": "string",
+        "count": "integer"
       }
     },
     {
@@ -1218,10 +1228,7 @@
         "code": "string",
         "on": "boolean",
         "room": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1295,10 +1302,7 @@
         "name": "string",
         "service": "string",
         "shape": "string",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "was": "string",
         "reconnects": "integer",
         "dropped": "boolean"
@@ -1329,6 +1333,46 @@
       ],
       "fieldTypes": {
         "expression": "string"
+      }
+    },
+    {
+      "name": "poll.changed",
+      "group": "chat",
+      "about": "The poll started, got votes or ended: as poll.status's poll.",
+      "fields": [
+        "title",
+        "choices",
+        "totals",
+        "byPlace",
+        "open",
+        "winners"
+      ],
+      "fieldTypes": {
+        "title": "string",
+        "choices": "array",
+        "totals": "array",
+        "byPlace": "object",
+        "open": "boolean",
+        "winners": "array"
+      }
+    },
+    {
+      "name": "prediction.changed",
+      "group": "chat",
+      "about": "The Twitch prediction changed: as poll.status's prediction.",
+      "fields": [
+        "id",
+        "title",
+        "outcomes",
+        "state",
+        "winner"
+      ],
+      "fieldTypes": {
+        "id": "string",
+        "title": "string",
+        "outcomes": "array",
+        "state": "string",
+        "winner": "string"
       }
     },
     {
@@ -1493,10 +1537,7 @@
       "fieldTypes": {
         "sprig": "string",
         "sprigId": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1751,6 +1792,11 @@
     "sound.type",
     "clips.length",
     "automod.bans",
+    "chat.polls",
+    "twitch.pins",
+    "points.shop",
+    "blocked.sync",
+    "twitch.moderation",
     "chatbot.phone",
     "chat.modes",
     "audio.split",
@@ -2516,12 +2562,12 @@
         {
           "name": "settings",
           "type": "object",
-          "about": "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits"
+          "about": "Auto Mod's settings: on, act, places, level (light, balanced, strict or custom; setting one of the first three sets every rule and its numbers), action, timeout_s, warning, rules, rule_actions (a filter's own action: {rule: {action, seconds}}; action \"default\" takes it out), rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, bot_phrases, words, sites and the limits"
         },
         {
           "name": "done",
           "type": "object",
-          "about": "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"
+          "about": "since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, ban (how many of each), rules (by rule)"
         },
         {
           "name": "rules",
@@ -2659,6 +2705,31 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Critter Bingo"
+    },
+    {
+      "name": "blockedWords.sync",
+      "group": "blockedWord",
+      "about": "Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words (nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "toTwitch",
+          "type": "integer",
+          "about": "words added to Twitch"
+        },
+        {
+          "name": "fromTwitch",
+          "type": "integer",
+          "about": "words added to Auto Mod"
+        },
+        {
+          "name": "failed",
+          "type": "integer",
+          "about": "words Twitch turned down"
+        }
+      ]
     },
     {
       "name": "bloom.current",
@@ -2968,6 +3039,27 @@
       "group": "camera",
       "about": "Turn SprigCast Camera on if it's off, off if it's on.",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chat.announce",
+      "group": "chat",
+      "about": "A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "what to announce (500 at most)",
+          "type": "string"
+        },
+        {
+          "name": "color",
+          "required": true,
+          "about": "optional: primary, blue, green, orange or purple",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false
     },
@@ -5264,8 +5356,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.stop",
@@ -5295,8 +5386,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.toggle",
@@ -5326,8 +5416,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "garden.new",
@@ -5598,8 +5687,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.stop",
@@ -5629,8 +5717,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.toggle",
@@ -5671,8 +5758,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hide.blackout",
@@ -5708,8 +5794,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.pixelate",
@@ -5751,8 +5836,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.show",
@@ -5782,8 +5866,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.toggle",
@@ -5824,8 +5907,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hotkey.list",
@@ -7649,6 +7731,150 @@
       "plugin": "Critter Memes"
     },
     {
+      "name": "moderation.channels",
+      "group": "moderation",
+      "about": "The Twitch channels your account moderates (not your own), by name.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "channels",
+          "type": "array",
+          "about": "{id, login, name}: channels your Twitch account moderates"
+        }
+      ]
+    },
+    {
+      "name": "moderation.held",
+      "group": "moderation",
+      "about": "Allow or deny a line Twitch's AutoMod held in your chat.",
+      "fields": [
+        {
+          "name": "held",
+          "required": true,
+          "about": "the held line's id (moderation.needs)",
+          "type": "string",
+          "accepts": "held line id (moderation.needs)"
+        },
+        {
+          "name": "allow",
+          "required": true,
+          "about": "true shows it in chat, false keeps it out",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.needs",
+      "group": "moderation",
+      "about": "What waits on you as a Twitch moderator: held lines, unban requests and suspicious users (ban evaders, Shared Ban Info), oldest first.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "held",
+          "type": "array",
+          "about": "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"
+        },
+        {
+          "name": "unban",
+          "type": "array",
+          "about": "{id, userId, user, text, at}: unban requests"
+        },
+        {
+          "name": "suspicious",
+          "type": "array",
+          "about": "{userId, user, status, why, evader, sharedBans, lines, at}"
+        },
+        {
+          "name": "warned",
+          "type": "integer",
+          "about": "how many still have to accept a warning"
+        }
+      ]
+    },
+    {
+      "name": "moderation.suspicious",
+      "group": "moderation",
+      "about": "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
+      "fields": [
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's Twitch id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "about": "monitored, restricted or none",
+          "type": "string",
+          "values": [
+            "monitored",
+            "restricted",
+            "none"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.unban",
+      "group": "moderation",
+      "about": "Approve (unbans them) or deny an unban request on Twitch.",
+      "fields": [
+        {
+          "name": "request",
+          "required": true,
+          "about": "the request's id (moderation.needs)",
+          "type": "string",
+          "accepts": "unban request id (moderation.needs)"
+        },
+        {
+          "name": "approve",
+          "required": true,
+          "about": "true unbans them",
+          "type": "boolean"
+        },
+        {
+          "name": "note",
+          "required": true,
+          "about": "optional words they see (500 at most)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.warn",
+      "group": "moderation",
+      "about": "Send a Twitch chatter a warning in your chat: they can't chat again until they accept it.",
+      "fields": [
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's Twitch id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "about": "what they see (500 at most)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "move.camera",
       "group": "move",
       "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
@@ -7682,8 +7908,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.play",
@@ -7719,8 +7944,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.toggle",
@@ -7750,8 +7974,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.value",
@@ -7787,8 +8010,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "nametag.show",
@@ -8718,6 +8940,77 @@
       ]
     },
     {
+      "name": "poll.end",
+      "group": "poll",
+      "about": "End the running poll everywhere and count it.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.start",
+      "group": "poll",
+      "about": "Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and TikTok chatters type the choice's number. Votes add up into one result.",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (60 at most)",
+          "type": "string"
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "about": "2 to 5 choices (25 characters each; YouTube takes 4)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long, 15 to 1800 (default 120)",
+          "type": "number",
+          "min": 15.0,
+          "max": 1800.0
+        },
+        {
+          "name": "places",
+          "required": true,
+          "about": "optional: twitch, youtube, kick, tiktok",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "pointsPerVote",
+          "required": true,
+          "about": "optional: Twitch channel points for each extra vote (0 off)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.status",
+      "group": "poll",
+      "about": "The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, winners, open, ends...}, prediction {id, title, outcomes, state, winner}.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "poll",
+          "type": "object",
+          "about": "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, winners} or null"
+        },
+        {
+          "name": "prediction",
+          "type": "object",
+          "about": "{id, title, outcomes [{id, title, users, points}], window, started, state, winner} or null"
+        }
+      ]
+    },
+    {
       "name": "pondcast.book",
       "group": "pondcast",
       "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
@@ -8802,6 +9095,63 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Pond Cast"
+    },
+    {
+      "name": "prediction.settle",
+      "group": "prediction",
+      "about": "Lock the running Twitch prediction (no more guesses), pay out the outcome that won, or cancel it (points go back).",
+      "fields": [
+        {
+          "name": "settle",
+          "required": true,
+          "about": "lock, resolve or cancel",
+          "type": "string",
+          "values": [
+            "lock",
+            "resolve",
+            "cancel"
+          ]
+        },
+        {
+          "name": "outcome",
+          "required": true,
+          "about": "resolve: the winning outcome's id or title",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "prediction.start",
+      "group": "prediction",
+      "about": "Start a Twitch prediction (channel points).",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (45 at most)",
+          "type": "string"
+        },
+        {
+          "name": "outcomes",
+          "required": true,
+          "about": "2 to 10 outcomes (25 characters each)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long guesses are taken, 30 to 1800",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "punish.add",
@@ -9397,8 +9747,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Barrel Roll"
+      "oneStep": false
     },
     {
       "name": "rollcall.get",
@@ -9467,6 +9816,85 @@
           "required": false,
           "about": "true: send the picture back as base64 PNG (for bots and pages; large)",
           "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.answer",
+      "group": "shop",
+      "about": "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+      "fields": [
+        {
+          "name": "waitingId",
+          "required": true,
+          "about": "its n from shop.get's waiting",
+          "type": "integer"
+        },
+        {
+          "name": "yes",
+          "required": true,
+          "about": "true: yes",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.get",
+      "group": "shop",
+      "about": "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock (-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the shop is open"
+        },
+        {
+          "name": "sayInChat",
+          "type": "boolean",
+          "about": "yes and no are said in chat"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK"
+        }
+      ]
+    },
+    {
+      "name": "shop.set",
+      "group": "shop",
+      "about": "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+      "fields": [
+        {
+          "name": "on",
+          "required": true,
+          "about": "optional: the shop is open",
+          "type": "boolean"
+        },
+        {
+          "name": "sayInChat",
+          "required": true,
+          "about": "optional: yes and no are said in chat",
+          "type": "boolean"
+        },
+        {
+          "name": "shopItems",
+          "required": true,
+          "about": "optional: every item (replaces the list)",
+          "type": "array",
+          "items": "object"
         }
       ],
       "looksOnly": false,
@@ -10466,11 +10894,51 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.finish",
+      "group": "tiervote",
+      "about": "Tier Vote: my own list is done.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.get",
       "group": "tiervote",
       "about": "Tier Vote: the list, the item being voted on, the votes so far and chat's ideas.",
       "fields": [],
       "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.move",
+      "group": "tiervote",
+      "about": "Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "str",
+          "type": "string",
+          "accepts": "one item's name"
+        },
+        {
+          "name": "tier",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "S, A, B, C, D or F; left out, the item goes back to the tray"
+        },
+        {
+          "name": "at",
+          "required": true,
+          "about": "int?",
+          "type": "integer",
+          "accepts": "its place in the tier, counted from 0; the end when left out"
+        }
+      ],
+      "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"
     },
@@ -10484,9 +10952,18 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.pause",
+      "group": "tiervote",
+      "about": "Tier Vote: pause this item's clock.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.pick",
       "group": "tiervote",
-      "about": "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
+      "about": "Tier Vote: your own tier for this item (its name or its row's number), beside chat's.",
       "fields": [
         {
           "name": "tier",
@@ -10503,6 +10980,24 @@
           ]
         }
       ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.resume",
+      "group": "tiervote",
+      "about": "Tier Vote: the clock goes on.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.skip",
+      "group": "tiervote",
+      "about": "Tier Vote: leave this item off the list.",
+      "fields": [],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"
@@ -10801,6 +11296,46 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Text to Speech"
+    },
+    {
+      "name": "twitch.pin",
+      "group": "twitch",
+      "about": "Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream ends. Pinning on your stream is chat.pin.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the Twitch line's id",
+          "type": "string",
+          "accepts": "a Twitch chat line's id (chat.recent)"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "optional: 30 to 1800; leave out for until the stream ends",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "twitch.unpin",
+      "group": "twitch",
+      "about": "Unpin the line pinned in your Twitch chat.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the pinned line's id",
+          "type": "string",
+          "accepts": "the pinned line's id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "viewers.counts",

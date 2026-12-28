@@ -354,3 +354,19 @@ def moves_line(bout: dict, key: str, name: str) -> str:
     f = bout["fighters"][key]
     line = ", ".join(f"{i} {m}" + (" (rested)" if not _can(f, m) else "") for i, m in enumerate(f["moves"], 1))
     return f"{name} (Lv {f['level']}): {line}" + (f" · {f['effect']}" if f["effect"] else "")
+
+
+_WARMED: list[bool] = []
+
+
+def warm_tables() -> None:
+    """(Hickory, report SC-QEEB52: the first read of the move tables held a low-end PC's window 0.9 s) read them on a
+    worker once, when a fighting leaf is made, so the first fight doesn't wait. Only where critter_battle.warm()
+    is (its reads are thread-safe from then on)."""
+    warm = getattr(critter_battle, "warm", None)
+    if warm is None or _WARMED:
+        return
+    _WARMED.append(True)
+    import threading
+
+    threading.Thread(target=warm, name="critter-tables", daemon=True).start()

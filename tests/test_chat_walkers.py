@@ -361,62 +361,60 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
 
 
 def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
-    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
-    settings have no code box, Connect or Disconnect: a line says if the Twitch extension is paired, and its small
-    Pair opens Tools > Twitch Extension over them, keeping what was typed."""
+    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location"; Petal's card drawing,
+    user OK 12-27) Chat Walkers' settings have no code box, Connect, Disconnect or pairing line: Only Caught Critters
+    is a card, and the extension pairs in Tools > Twitch Extension only."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
-    from sprigcast import extension_link
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
-    link = extension_link.Link()
-    monkeypatch.setattr(extension_link, "LINK", link)
-    monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    for status, line in (("not connected", "Twitch Extension Not Paired"),
-                         ("connected", "Twitch Extension Paired")):
-        monkeypatch.setattr(link, "status", status)
-        dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-        assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
-        assert "extension_code" not in dialog.rows
-        assert dialog.note_labels["only_caught"].text() == line
-        pair = dialog.note_actions["only_caught"]
-        assert pair.text() == "Pair" and pair.isHidden() == (status == "connected")
-        if status != "connected":
-            dialog._set("command", "critter")
-            pair.click()
-            assert dialog._extension_window.isVisible() and dialog.values()["command"] == "critter"
-            monkeypatch.setattr(link, "status", "connected")
-            dialog._extension_window.close()
-            assert pair.isHidden()  # paired meanwhile: the line says so at once
-        dialog.close()
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect", "Pair")]
+    assert "extension_code" not in dialog.rows and "only_caught" in cls.switch_cards
+    assert not getattr(cls, "notes", None) and not getattr(cls, "note_buttons", None)
+    dialog.close()
 
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
-    """(plugin revamp, 0.7) four short tabs; every setting is in one of them, nothing is lost under More, and what's
-    set comes back as it was."""
+    """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
+    as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
+    Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
+    comes back as it was."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
+    from sprigcast.app import plugin_steps
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
     cls = chat_walkers.ChatWalkersSource
-    placed = [k for _title, keys in cls.steps for k in keys]
+    steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+                                    "play_kick", "play_tiktok"]
+    assert not getattr(cls, "hints", None)  # (no grey lines under rows)
+    assert set(cls.place_cards) == {k for k in cls.defaults if k.startswith("play_")}
+    for step, cards in (("Walkers", 6), ("Fights", 5)):  # switch cards first, their numbers in panels under them
+        keys = steps[step]
+        assert all(k in cls.switch_cards for k in keys[:cards]) and not any(k in cls.switch_cards for k in keys[cards:])
+    assert all(k in placed_keys for k in cls.step_bars for placed_keys in [sum(steps.values(), [])])
+    assert cls.shows_when["duel_max_stake"][0] == "duels" and cls.shows_when["viewer_royale_cost"][0] == "viewer_royale"
+    placed = [k for keys in steps.values() for k in keys]
     assert len(placed) == len(set(placed)) and set(placed) == set(cls.defaults) - set(cls.unshown)
+    placed = [k for _title, keys in cls.steps for k in keys]
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
-           "extension_code": "kept"}
+           "duels": True, "play_kick": False, "monthly_reset": False, "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    whole = [t for t in dialog.step_cards if ", Part " not in t]  # (Petal rule B) a small screen splits a tall step
+    whole = [t for t in dialog.step_cards if ", Part " not in t and t != "More"]  # (Petal rule B) splits a tall step
     assert dialog.stepped and whole == [title for title, _keys in cls.steps]
-    assert [t for t in dialog.step_tab_titles if ", Part " not in t] == list(cls.step_tabs)
+    assert [t for t in dialog.step_tab_titles if ", Part " not in t and t != "More"] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
     assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
-    assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
     chips = {c.text(): c for c in dialog.step_pill.group.buttons()}
-    chips[cls.step_tabs["Duels and Royales"]].click()
+    chips[cls.step_tabs["Fights"]].click()
     assert dialog.preview_focus == "tab:fights"
     chips[cls.step_tabs["Pick a Look"]].click()
     assert dialog.preview_focus == "tab:look"

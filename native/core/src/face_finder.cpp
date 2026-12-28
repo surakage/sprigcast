@@ -395,6 +395,9 @@ struct Finder::Track {
     double checked = -1e9;    // when the finder last looked where the mesh follows it
     int unconfirmed = 0;      // those looks in a row that found no face there
     bool confirmed = false;   // the finder has seen a face where the mesh is: only then is it handed out
+    float vx = 0, vy = 0;     // how fast the mesh's square moves, pixels a second (where to look next)
+    float last_cx = 0, last_cy = 0;
+    double last_at = -1;      // when the mesh last fitted
 };
 
 Finder::Finder() = default;
@@ -621,23 +624,55 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
     std::vector<float> buf;
 
     // 1. The mesh follows the faces it already has.
+    // The mesh on a track's square (roi): its points in pixels into mesh_px, and how sure it is that a face is there.
+    auto mesh_in_roi = [&](Track &t) {
+        sample(rgba, width, height, stride, t.roi_cx, t.roi_cy, t.roi_size, t.roi_angle, 192, 0, 1, buf);
+        const auto &res = run(g_mesh, buf.data());
+        const float presence = 1.0f / (1.0f + std::exp(-res[1][0]));
+        t.mesh_px.resize(468 * 3);
+        const float c = std::cos(t.roi_angle), s = std::sin(t.roi_angle);
+        for (size_t i = 0; i < 468; ++i) {
+            const float u = res[0][i * 3] / 192 - 0.5f, v = res[0][i * 3 + 1] / 192 - 0.5f;
+            t.mesh_px[i * 3] = t.roi_cx + (u * c - v * s) * t.roi_size;
+            t.mesh_px[i * 3 + 1] = t.roi_cy + (u * s + v * c) * t.roi_size;
+            t.mesh_px[i * 3 + 2] = res[0][i * 3 + 2] / 192 * t.roi_size;
+        }
+        return presence;
+    };
     {  // always: the mesh is steadier than the finder's six points on every skin tone, in dim rooms most
         for (Track *t : tracks_) {
             if (!t->has_roi) continue;
-            sample(rgba, width, height, stride, t->roi_cx, t->roi_cy, t->roi_size, t->roi_angle, 192, 0, 1, buf);
-            const auto &res = run(g_mesh, buf.data());
-            const float presence = 1.0f / (1.0f + std::exp(-res[1][0]));
-            if (presence < 0.5f) {
-                t->has_roi = false;
-                continue;
+            // Where the face will be: on a fast move it has gone on since the last look, and a mesh run on a square
+            // the face is half out of comes back torn (the user's lion mask "jumps off my face", 0.7 test build 5).
+            const double since = time - t->last_at;
+            const float was_cx = t->roi_cx, was_cy = t->roi_cy;
+            if (t->last_at >= 0 && since > 0 && since < 0.3) {
+                t->roi_cx += 0.7f * t->vx * static_cast<float>(since);  // a little short: a head slows to turn back
+                t->roi_cy += 0.7f * t->vy * static_cast<float>(since);
             }
-            t->mesh_px.resize(468 * 3);
-            const float c = std::cos(t->roi_angle), s = std::sin(t->roi_angle);
-            for (size_t i = 0; i < 468; ++i) {
-                const float u = res[0][i * 3] / 192 - 0.5f, v = res[0][i * 3 + 1] / 192 - 0.5f;
-                t->mesh_px[i * 3] = t->roi_cx + (u * c - v * s) * t->roi_size;
-                t->mesh_px[i * 3 + 1] = t->roi_cy + (u * s + v * c) * t->roi_size;
-                t->mesh_px[i * 3 + 2] = res[0][i * 3 + 2] / 192 * t->roi_size;
+            float presence = mesh_in_roi(*t);
+            if (presence < 0.5f && (t->roi_cx != was_cx || t->roi_cy != was_cy)) {  // it turned back: where it was
+                t->roi_cx = was_cx;
+                t->roi_cy = was_cy;
+                presence = mesh_in_roi(*t);
+            }
+            // Still off the middle of its square (a faster move than guessed): once more, on the square it shows.
+            for (int again = 0; again < 2 && presence >= 0.5f; ++again) {
+                float cx, cy, size, angle;
+                roi_from_mesh(t->mesh_px, cx, cy, size, angle);
+                if (std::hypot(cx - t->roi_cx, cy - t->roi_cy) <= 0.08f * t->roi_size &&
+                    std::abs(size - t->roi_size) <= 0.15f * t->roi_size) {
+                    break;
+                }
+                t->roi_cx = cx;
+                t->roi_cy = cy;
+                t->roi_size = size;
+                (void)angle;  // the tilt a torn mesh shows is wrong too: the square only moves
+                presence = mesh_in_roi(*t);
+            }
+            if (presence < 0.5f) {
+                t->has_roi = false;  // (its speed and last place are kept: knowing it again, step 2)
+                continue;
             }
             from_mesh(t->mesh_px, W, H, presence, t->raw);
             t->raw.skin = cheeks(rgba, width, height, stride, t->mesh_px, t->roi_size);
@@ -657,6 +692,21 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
                 }
             }
             roi_from_mesh(t->mesh_px, t->roi_cx, t->roi_cy, t->roi_size, t->roi_angle);
+            if (t->last_at >= 0 && since > 0 && since < 0.3) {
+                const float k = 0.6f;  // the newest move counts most: a head changes speed quickly
+                t->vx += k * ((t->roi_cx - t->last_cx) / static_cast<float>(since) - t->vx);
+                t->vy += k * ((t->roi_cy - t->last_cy) / static_cast<float>(since) - t->vy);
+            } else {
+                t->vx = t->vy = 0;
+            }
+            t->last_cx = t->roi_cx;
+            t->last_cy = t->roi_cy;
+            t->last_at = time;
+            // Where it is now, for knowing it again if the mesh loses it (a fast move): the finder's box follows.
+            t->det.cx = (t->raw.box[0] + t->raw.box[2] / 2) * W;
+            t->det.cy = (t->raw.box[1] + t->raw.box[3] / 2) * H;
+            t->det.w = t->raw.box[2] * W;
+            t->det.h = t->raw.box[3] * H;
             // Its middle out of the picture: the face left, and what the mesh has is the picture's edge.
             if (t->roi_cx < 0 || t->roi_cy < 0 || t->roi_cx >= W || t->roi_cy >= H) {
                 t->has_roi = false;
@@ -689,11 +739,22 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
                 }
                 continue;
             }
+            // The face it was: overlapping where it was last, or near it (a fast move leaves little overlap), so it
+            // keeps its id and a filter on it doesn't start again.
             float best = 0.3f;
             int pick = -1;
             for (size_t i = 0; i < found.size(); ++i) {
                 if (taken[i]) continue;
-                const float o = iou(t->det, found[i]);
+                // where it would be by now at the speed it last moved
+                const float ahead = t->last_at >= 0 ? static_cast<float>(std::min(0.5, time - t->last_at)) : 0.0f;
+                Detection there = t->det;
+                there.cx += t->vx * ahead;
+                there.cy += t->vy * ahead;
+                float o = std::max(iou(t->det, found[i]), iou(there, found[i]));
+                const float d = std::min(std::hypot(found[i].cx - t->det.cx, found[i].cy - t->det.cy),
+                                         std::hypot(found[i].cx - there.cx, found[i].cy - there.cy)) /
+                                std::max(1.0f, std::max(t->det.w, t->det.h));
+                if (d < 1.2f) o = std::max(o, 0.31f + 0.5f * (1.2f - d));
                 if (o > best) {
                     best = o;
                     pick = static_cast<int>(i);
@@ -726,6 +787,7 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
                 t->roi_cy = d.cy;
                 t->roi_size = std::max(d.w, d.h) * 1.5f;
                 t->has_roi = true;
+                t->last_at = -1;  // its speed starts again from here
             }
         }
     }

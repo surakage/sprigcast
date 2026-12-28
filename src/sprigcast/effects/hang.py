@@ -14,7 +14,7 @@ watching SprigCast's Projector of it full screen (right-click it → Projector) 
 Right-click something in a bloom or sprig to hang just that one; it then has its own hotkeys (Tools → Hotkeys →
 Plugins).
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "hang", "name": "Hang", "version": 70, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "about": "Flip a game sideways or hang it upside down for a viewer redeem, then it flips back by itself.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
@@ -36,7 +36,7 @@ USUAL = 30.0
 HOW = (("sideways", "Flip Sideways"), ("upside_down", "Hang Upside Down"), ("both", "Both"))
 NAMES = dict(HOW)
 
-register_filter("hang", "Hang", "video", [
+register_filter("hang", "Flip", "video", [
     Field("how", "How", "upside_down", choices=HOW),
     Field("seconds", "Flip Back After", USUAL, 0.0, 600.0, 1.0, " s"),
 ])(None)

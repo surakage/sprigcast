@@ -265,10 +265,10 @@ def _icon_only(button: QPushButton, on: bool, words_look: str) -> None:
         button.setMinimumSize(0, 0)
         button.setMaximumSize(16777215, 16777215)
         button.setStyleSheet(words_look)
-COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"  # a short chat card's two buttons (set_compact)
+COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 12px; }"  # a short chat card's two buttons (set_compact)
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
-    f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
+    f" border-radius: 15px; padding: 7px 15px; font-weight: 700; }}"  # (Petal) 31 high: a 15 px radius past half the height draws square
     f"QPushButton:hover {{ background: {theme.GO_FILL_HOVER}; }}"
 )
 

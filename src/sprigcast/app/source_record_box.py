@@ -21,20 +21,20 @@ def pickable(collection: SceneCollection) -> list:
 
 class SourceRecordBox(QGroupBox):
     def __init__(self, collection: SceneCollection):
-        super().__init__(tt("Leaf record"))
+        super().__init__(tt("Sprig record"))
         from sprigcast.app import leaf_record
         from sprigcast.app.output_page import _hint
 
         box = QVBoxLayout(self)
         box.setContentsMargins(12, 0, 12, 4)  # the group box itself keeps room for its title
         box.setSpacing(10)
-        box.addWidget(_hint(tr("Records a leaf to its own file next to the recording, so an editor gets your capture "
-                               "card and webcam apart. Turn it on with Leaf Record in a leaf's right-click menu, then "
+        box.addWidget(_hint(tr("Records a sprig to its own file next to the recording, so an editor gets your capture "
+                               "card and webcam apart. Turn it on with Sprig Record in a sprig's right-click menu, then "
                                "send a sound to it from that sound's Goes To.")))
         rows = leaf_record.summary(collection)
         self.rows = rows
         if not rows:
-            none = QLabel(tr("No leaf records on its own yet."))
+            none = QLabel(tr("No sprig records on its own yet."))
             none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             box.addWidget(none)
             return

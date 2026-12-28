@@ -7,7 +7,7 @@ spins, how fast (turns a second) and which way (or Either Way, at random) in the
 
 Right-click it in a bloom, give it a hotkey (Tools → Hotkeys → Plugins), or trigger it from an app.
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_
                                     register_hotkeys, target_by_id)
 
 PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 70, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "about": "Spin a sprig round and round for a few seconds, then it lands back exactly where it was.",
           "new": "Either Way: it can pick clockwise or anticlockwise at random each spin."}
 

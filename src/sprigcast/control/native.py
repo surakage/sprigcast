@@ -111,6 +111,11 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
+    "chat.polls",          # poll.start/end/status, prediction.start/settle; events poll.changed, prediction.changed (group "chat")
+    "twitch.pins",         # twitch.pin, twitch.unpin, chat.announce
+    "points.shop",         # shop.get, shop.set, shop.answer: the Points Shop (Viewer Requests grown)
+    "blocked.sync",        # blockedWords.sync: Auto Mod's Blocked Words <-> Twitch's blocked terms
+    "twitch.moderation",   # moderation.needs/held/unban/suspicious/warn/channels; event moderation.needs (group "chat")
     "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
@@ -470,6 +475,11 @@ _PLUGIN_EVENTS: set[str] = set()  # the first word of events plugins send ("snap
 _PLUGIN_EVENT_NAMES: set[str] = set()  # the whole names, for a plugin event whose first word is SprigCast's own
 _PLUGIN_EVENT_GROUPS: dict[str, str] = {}  # a plugin event sent to a group other than "plugin" ("channel.followed": "alert")
 PLUGIN_GROUPS = ("plugin", "alert", "chat")  # the groups a plugin may send to
+
+
+def _camel(row: dict[str, Any]) -> dict[str, Any]:
+    """{"user_id": ...} -> {"userId": ...}, one level."""
+    return {re.sub(r"_([a-z])", lambda m: m.group(1).upper(), k): v for k, v in row.items()}
 
 
 def send_event(api, name: str, data: dict[str, Any], group: str = "plugin") -> None:
@@ -2936,7 +2946,7 @@ class NativeApi:
         from sprigcast.chat import automod
 
         settings = _get(data, "settings", dict)
-        unknown = sorted(set(settings) - set(automod.DEFAULTS))
+        unknown = sorted(set(settings) - set(automod.DEFAULTS) - {"level"})
         if unknown:
             raise _bad(f"unknown settings: {', '.join(unknown)}.")
         applied = automod.one().apply(settings)
@@ -2973,6 +2983,240 @@ class NativeApi:
             return Later(lambda: mod.undo(ban), done)
         mod.undo_soon(ban)
         return {"queued": True}
+
+    # Twitch's own moderation (chat/twitch_mod.py): what waits on you, for the phone's Bot tab and other apps -------
+
+    def _twitch_mod_call(self, job, answer):
+        """job() on a worker (it calls Twitch); answer() what it gives back, or the reason in words."""
+        from sprigcast.chat import moderation
+
+        def done(future):
+            try:
+                result = future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            return answer(result)
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="twitch-mod")
+        return {"queued": True}
+
+    @action("moderation.needs", "What waits on you as a Twitch moderator: held lines, unban requests and suspicious "
+            "users (ban evaders, Shared Ban Info), oldest first.")
+    def moderation_needs(self, data):
+        from sprigcast.chat import twitch_mod
+
+        found = twitch_mod.NEEDS.snapshot()
+        return {"held": [_camel(h) for h in found["held"]], "unban": [_camel(u) for u in found["unban"]],
+                "suspicious": [_camel(x) for x in found["suspicious"]], "warned": found["warned"]}
+
+    @action("moderation.held", "Allow or deny a line Twitch's AutoMod held in your chat.",
+            held="the held line's id (moderation.needs)", allow="true shows it in chat, false keeps it out")
+    def moderation_held(self, data):
+        from sprigcast.chat import twitch_mod
+
+        held, allow = _get(data, "held", str), _get(data, "allow", bool)
+        return self._twitch_mod_call(lambda: twitch_mod.held_answer(held, allow), lambda _r: {"done": True})
+
+    @action("moderation.unban", "Approve (unbans them) or deny an unban request on Twitch.",
+            request="the request's id (moderation.needs)", approve="true unbans them",
+            note="optional words they see (500 at most)")
+    def moderation_unban(self, data):
+        from sprigcast.chat import twitch_mod
+
+        request, approve = _get(data, "request", str), _get(data, "approve", bool)
+        note = _get(data, "note", str, optional=True, default="")
+        return self._twitch_mod_call(lambda: twitch_mod.unban_answer(request, approve, note),
+                                     lambda _r: {"done": True})
+
+    @action("moderation.suspicious", "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
+            userId="the chatter's Twitch id", status="monitored, restricted or none")
+    def moderation_suspicious(self, data):
+        from sprigcast.chat import twitch_mod
+
+        user_id, status = _get(data, "userId", str), _get(data, "status", str)
+        twitch_status = {"monitored": "ACTIVE_MONITORING", "restricted": "RESTRICTED", "none": ""}.get(status)
+        if twitch_status is None:
+            raise _bad("status is monitored, restricted or none.")
+        return self._twitch_mod_call(lambda: twitch_mod.mark_suspicious(user_id, twitch_status),
+                                     lambda _r: {"done": True})
+
+    @action("moderation.warn", "Send a Twitch chatter a warning in your chat: they can't chat again until they "
+            "accept it.", userId="the chatter's Twitch id", reason="what they see (500 at most)")
+    def moderation_warn(self, data):
+        from sprigcast.chat import twitch_mod
+        from sprigcast.output import twitch_auth
+
+        user_id, reason = _get(data, "userId", str), _get(data, "reason", str)
+        own = str((twitch_auth._load() or {}).get("login") or "")
+        if not own:
+            raise ApiError("not_allowed", "Connect Twitch first (Settings › Going Live › Destinations).",
+                           reason="sign_in_again")
+        return self._twitch_mod_call(lambda: twitch_mod.warn(own, user_id, reason), lambda _r: {"done": True})
+
+    @action("moderation.channels", "The Twitch channels your account moderates (not your own), by name.")
+    def moderation_channels(self, data):
+        from sprigcast.chat import twitch_mod
+
+        return self._twitch_mod_call(twitch_mod.moderated_channels, lambda rows: {"channels": rows})
+
+
+
+    # One poll everywhere, Twitch predictions, pins and announcements in Twitch chat, blocked words (chat/polls.py,
+    # chat/pins.py, chat/blocked_terms.py) ----------------------------------------------------------------------
+
+    def _chat_tool_call(self, job, answer=lambda r: r):
+        from sprigcast.chat.blocked_terms import TermsError
+        from sprigcast.chat.pins import PinError
+        from sprigcast.chat.polls import PollError
+
+        def done(future):
+            try:
+                result = future.result()
+            except (PollError, PinError, TermsError) as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            return answer(result)
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-tool")
+        return {"queued": True}
+
+    @action("poll.start", "Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and "
+            "TikTok chatters type the choice's number. Votes add up into one result.",
+            title="the question (60 at most)", choices="2 to 5 choices (25 characters each; YouTube takes 4)",
+            seconds="how long, 15 to 1800 (default 120)", places="optional: twitch, youtube, kick, tiktok",
+            pointsPerVote="optional: Twitch channel points for each extra vote (0 off)")
+    def poll_start(self, data):
+        from sprigcast import chat_bot
+        from sprigcast.chat import moderation
+        from sprigcast.chat.polls import POLLS
+
+        title, choices = _get(data, "title", str), _get(data, "choices", list)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=120))
+        places = _get(data, "places", list, optional=True, default=None)
+        points = _get(data, "pointsPerVote", int, optional=True, default=0)
+        rooms = chat_bot.youtube_rooms()
+
+        def job():
+            videos = moderation.youtube_one_per_chat(rooms) if rooms else []
+            return POLLS.start(title, [str(c) for c in choices], seconds, places, points, videos)
+
+        return self._chat_tool_call(job)
+
+    @action("poll.end", "End the running poll everywhere and count it.")
+    def poll_end(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        return self._chat_tool_call(POLLS.end)
+
+    @action("poll.status", "The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, "
+            "winners, open, ends...}, prediction {id, title, outcomes, state, winner}.")
+    def poll_status(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        return POLLS.status()
+
+    @action("prediction.start", "Start a Twitch prediction (channel points).", title="the question (45 at most)",
+            outcomes="2 to 10 outcomes (25 characters each)", seconds="how long guesses are taken, 30 to 1800")
+    def prediction_start(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        title, outcomes = _get(data, "title", str), _get(data, "outcomes", list)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=120))
+        return self._chat_tool_call(lambda: POLLS.predict(title, [str(o) for o in outcomes], seconds))
+
+    @action("prediction.settle", "Lock the running Twitch prediction (no more guesses), pay out the outcome that won, "
+            "or cancel it (points go back).", settle="lock, resolve or cancel",
+            outcome="resolve: the winning outcome's id or title")
+    def prediction_settle(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        how = _get(data, "settle", str)
+        if how not in ("lock", "resolve", "cancel"):
+            raise _bad("settle is lock, resolve or cancel.")
+        winner = _get(data, "outcome", str, optional=True, default="")
+        return self._chat_tool_call(lambda: POLLS.settle(how, winner))
+
+    @action("twitch.pin", "Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream "
+            "ends. Pinning on your stream is chat.pin.", id="the Twitch line's id",
+            seconds="optional: 30 to 1800; leave out for until the stream ends")
+    def twitch_pin(self, data):
+        from sprigcast.chat import pins
+
+        message_id = _get(data, "id", str)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=0))
+        return self._chat_tool_call(lambda: pins.pin(message_id, seconds), lambda _r: {"done": True})
+
+    @action("twitch.unpin", "Unpin the line pinned in your Twitch chat.", id="the pinned line's id")
+    def twitch_unpin(self, data):
+        from sprigcast.chat import pins
+
+        message_id = _get(data, "id", str)
+        return self._chat_tool_call(lambda: pins.unpin(message_id), lambda _r: {"done": True})
+
+    @action("chat.announce", "A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.",
+            text="what to announce (500 at most)", color="optional: primary, blue, green, orange or purple")
+    def chat_announce(self, data):
+        from sprigcast.chat import pins
+
+        text = _get(data, "text", str)
+        color = _get(data, "color", str, optional=True, default="primary")
+        if color not in pins.COLORS:
+            raise _bad("color is primary, blue, green, orange or purple.")
+        return self._chat_tool_call(lambda: pins.announce(text, color), lambda _r: {"done": True})
+
+    @action("blockedWords.sync", "Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words "
+            "(nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).")
+    def blocked_words_sync(self, data):
+        from sprigcast.chat import blocked_terms
+
+        return self._chat_tool_call(blocked_terms.sync)
+
+
+    # The Points Shop (viewer_requests.py): Viewer Requests grown into a shop ---------------------------------
+
+    @action("shop.get", "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock "
+            "(-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).")
+    def shop_get(self, data):
+        from sprigcast import viewer_requests
+
+        found = viewer_requests.load()
+        return {"on": bool(found.get("enabled")), "sayInChat": bool(found.get("say", True)),
+                "items": list(found.get("shop") or []), "waiting": viewer_requests.waiting()}
+
+    @action("shop.set", "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+            on="optional: the shop is open", sayInChat="optional: yes and no are said in chat",
+            shopItems="optional: every item (replaces the list)")
+    def shop_set(self, data):
+        from sprigcast import viewer_requests
+
+        on = _get(data, "on", bool, optional=True)
+        say = _get(data, "sayInChat", bool, optional=True)
+        rows = _get(data, "shopItems", list, optional=True)
+        if rows is not None:
+            viewer_requests.set_shop(rows)
+        if on is not None or say is not None:
+            viewer_requests.set_settings(enabled=on, say=say)
+        return self.shop_get({})
+
+    @action("shop.answer", "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+            waitingId="its n from shop.get's waiting", yes="true: yes")
+    def shop_answer(self, data):
+        from sprigcast import viewer_requests
+
+        n, yes = _get(data, "waitingId", int), _get(data, "yes", bool)
+        done = viewer_requests.approve(n) if yes else viewer_requests.decline(n)
+        if not done:
+            raise _missing(f"Nothing is waiting with n {n}.", "waitingId", n)
+        return {"done": True}
 
     @action("automod.addDefaults", "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's "
             "Add Missing Defaults). Answers what was added.",

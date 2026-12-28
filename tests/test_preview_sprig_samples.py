@@ -64,11 +64,14 @@ def test_nothing_without_idle_plugins_inside():
     assert not _reddish(image, 1600, 900, preview)
 
 
-def test_samples_off_shows_only_the_picked_one():
+def test_a_sample_shows_only_while_its_show_sample_is_on():
+    """User 2026-12-27 20:07Z: each plugin's right-click Show Sample; the window keeps samples to the ones on."""
     preview, _ = _canvas(SceneItem(source="spot"), SceneItem(source="leaf", x=1400, y=800))
-    preview.show_samples = False
+    samples, preview.samples = preview.samples, {}  # Show Sample off
     assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
-    preview.selected_index = 0  # the plugin's sprig picked: its sample shows so it can be placed
+    preview.selected_index = 0  # picked: its box only
+    assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
+    preview.samples = samples  # on
     assert _reddish(preview.grab().toImage(), 1600, 900, preview)
 
 
@@ -84,12 +87,9 @@ def test_the_canvas_menu_switch_reaches_every_canvas(monkeypatch):
     assert not one.show_samples and not two.show_samples
 
 
-def test_a_bloom_shows_only_the_picked_ones_sample():
-    """User 2026-12-06: samples show on sprigs (to arrange plugins in nested scenes), not on blooms."""
+def test_a_bloom_shows_a_sample_turned_on_too():
     preview, _ = _canvas(SceneItem(source="spot"), SceneItem(source="leaf", x=1400, y=800))
     preview.scene = Scene(id="b", name="B", canvas="main", items=preview.scene.items)  # a bloom
-    assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
-    preview.selected_index = 0
     assert _reddish(preview.grab().toImage(), 1600, 900, preview)
 
 

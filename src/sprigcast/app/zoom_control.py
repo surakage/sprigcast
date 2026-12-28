@@ -168,7 +168,7 @@ class ZoomControl(QFrame):
         for each in self.previews():
             each.thirds_shown = thirds
         self.thirds.setIcon(icons.icon("thirds", theme.PICK_TEXT if thirds else theme.TEXT_BRIGHT, 15))
-        self.thirds.setToolTip(tr("Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.")
+        self.thirds.setToolTip(tr("Thirds grid on: sprigs snap to lines a third of the way in. Click to turn it off.")
                                if thirds else tr("Thirds grid: lines a third of the way in, good spots for faces and text"))
         # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
         self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.TEXT_BRIGHT, 15))

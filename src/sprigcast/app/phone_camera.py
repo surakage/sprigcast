@@ -554,7 +554,7 @@ class PhoneDialog(CardDialog):
         self.forget.setStyleSheet(theme.REMOVE_PILL)  # a link undone: red (colour per job), on its own line
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)
-        self.forget.setToolTip(tr("Unlink every phone from this leaf: they need linking again to send"))
+        self.forget.setToolTip(tr("Unlink every phone from this sprig: they need linking again to send"))
         self.forget.clicked.connect(self._forget)
         state.addLayout(row)
         self.away = QLabel()
@@ -663,7 +663,7 @@ class PhoneDialog(CardDialog):
                 self.phones_box.addWidget(chip, 0, Qt.AlignmentFlag.AlignLeft)
         tab = tr("Screen") if self.screen else tr("Camera")
         if on:
-            words = tr("Your phone is sending to this leaf.")
+            words = tr("Your phone is sending to this sprig.")
         elif apps:
             words = tr("In the app, open the {tab} tab and tap “{leaf}”.", tab=tab, leaf=self.windowTitle())
         else:

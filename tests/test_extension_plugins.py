@@ -1,6 +1,7 @@
 """The Twitch extension's new parts (user 2026-12-23: "1-6", and Critter Bingo): Viewer Requests, Acorn Toss, Critter
 Memes, Critter Bingo and Next Stream's week."""
 
+import os
 import json
 import sys
 import time
@@ -385,33 +386,45 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
     bingo.VIEWER["ok"] = None  # read back from the file next time
     assert len(bingo.viewer_ok()) == 2
     assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and len(bingo.viewer_ok()) == 1
-    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "off"})
+    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": False})
     assert bingo.cut("A very long square that keeps going") == "A very long square that"
     assert bingo.cut("W" * 40) == "W" * bingo.SQUARE_LONGEST
     bingo.VIEWER["ok"] = []
     viewer_requests._DATA.clear()
 
 
-def test_bingo_settings_follow_the_shared_pop_up():
-    """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command;
-    then The Cards (two panels), The Game (Rules, Play Again, Prizes) and Sounds; the colors fall to Pick a Look and
-    there is no More step. Every setting has one place, none is lost, and no row has a grey line."""
+def test_bingo_settings_are_short_steps_of_cards(monkeypatch, tmp_path):
+    """User 2026-12-27 "looks better" (Petal's GAMES-SPEC): Quick Start has the card's size, the way to win, the
+    command and where chat plays; Squares has what's on the cards as three cards and your squares as tiles; then The
+    Game and Sound and Chat; the colors fall to Pick a Look. Every setting has one place and none is lost."""
     from sprigcast.app import plugin_steps
 
-    cls = _plugin("critter_bingo").CritterBingoSource
+    bingo = _plugin("critter_bingo")
+    cls = bingo.CritterBingoSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Cards", "The Game", "Sounds", "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
-    assert steps["Pick a Look"] == ["card_color", "accent_color"]
-    assert steps["The Game"] == ["size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners"]
+    assert list(steps) == ["Quick Start", "Squares", "The Game", "Sound and Chat", "Pick a Look"]
+    assert steps["Quick Start"] == ["size", "win", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Squares"] == ["deck", "squares", "folder", "viewer_squares", "blocked"]
+    assert steps["Sound and Chat"] == ["sounds", "sound_level", "say_chat", "chat_cards"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None) and set(cls.labels) == set(cls.defaults)
-    assert cls.step_bars == {"deck": "Your Cards", "viewer_squares": "Viewers' Squares", "size": "Rules",
-                             "again": "Play Again", "prize": "Prizes"}
-    assert steps["The Cards"][0] == "deck" and steps["The Game"][0] == "size"
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick") and set(cls.pick_cards["deck"]) == set(
+        dict(bingo.DECKS))
+    assert cls.word_tiles["squares"]["pictures"] == "folder" and cls.word_tiles["squares"]["most"] == bingo.SQUARES_MOST
     assert cls.labels["again"] == "Restart on Its Own" and cls.labels["pool"] == "Critters per Game"  # the shared words
-    assert cls.shows_when["again_s"] == ("again", (True,))  # no break row while it doesn't restart
+    assert cls.shows_when["again_s"] == ("again", (True,)) and cls.shows_when["blocked"] == ("viewer_squares", (True,))
+    # the viewers' squares switch: "ask" and "off" saved by older versions still mean what they did
+    assert bingo.viewers_add({}) and bingo.viewers_add({"viewer_squares": "ask"}) and bingo.viewers_add({"viewer_squares": True})
+    assert not bingo.viewers_add({"viewer_squares": "off"}) and not bingo.viewers_add({"viewer_squares": False})
+    # what it keeps (the viewers' squares you OKed) has Back Up, Restore and Clear Data, and no table
+    assert cls.leaderboard.files == (bingo.VIEWERS_FILE,) and cls.leaderboard.rows is None
+    # Change Picture may leave an older picture of another type: the newest is the square's
+    old, new = tmp_path / "rage-quits.png", tmp_path / "Rage quits.webp"
+    old.write_bytes(b"x")
+    new.write_bytes(b"x")
+    os.utime(old, (1, 1))
+    assert bingo.square_picture(str(tmp_path), "Rage quits") == str(new)
 
 
 def test_bingo_in_chat_plays_only_where_quick_start_has_it_on(monkeypatch):

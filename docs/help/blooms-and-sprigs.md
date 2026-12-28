@@ -2,7 +2,7 @@
 title: Blooms and sprigs
 group: Start here
 order: 2
-summary: SprigCast's own words, and why sprigs save you so much time.
+summary: SprigCast's own words, and how sprigs and groups save you time.
 keywords: scene, nested scene, source, group, words
 opens: screen:build
 ---
@@ -17,13 +17,17 @@ Each bloom can have a **horizontal** and a **vertical** shape. Switching a bloom
 
 ## Sprig
 
-A **sprig** is a reusable part that you place inside blooms, like a webcam frame or an alerts box.
+A **sprig** is one thing in a bloom: your camera, a game, a picture, some text, an alerts box or any plugin. In OBS this is called a source.
 
-Change a sprig once and every bloom that uses it changes, on both canvases. Sprigs can hold other sprigs, so a "Cam frame" sprig can sit inside a "Lower third" sprig that sits inside five blooms.
+The same sprig can sit in many blooms. Change it once (its camera, its text, its filters) and every bloom that shows it changes, on both canvases.
 
-Sprigs can also have **Live states**: named versions you switch to while live, such as "Alert showing".
+## Group
 
-![A Cam frame sprig open in Build, with the blooms that use it listed under "used in"](placeholder)
+A **group** keeps several sprigs together, like a webcam and its frame. Pick them, right-click and choose **Group**; **Ungroup** puts them back in the bloom where they were. Moving or sizing a group moves everything in it.
+
+A group can sit in several blooms, and changing it there changes it everywhere. Groups can also have **Live states**: named versions you switch to while live, such as "Alert showing".
+
+![A Cam group open in Build, with the blooms that use it listed under "used in"](placeholder)
 
 ## Shape
 
@@ -35,7 +39,7 @@ A **place** is somewhere you stream to: Twitch, YouTube, Kick, TikTok, X and oth
 
 ## Garden
 
-A **garden** is a whole set of blooms, sprigs and sources. Keep one garden per kind of show. In OBS this is called a scene collection.
+A **garden** is a whole set of blooms, sprigs and groups. Keep one garden per kind of show. In OBS this is called a scene collection.
 
 ## Path
 

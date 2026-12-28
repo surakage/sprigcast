@@ -51,9 +51,50 @@ EXTRA = (
 )
 
 
+# What waits on you as a moderator (chat/twitch_mod.py). Asked as moderator too ("uid" in both keys: your own chat). A
+# sign-in from before these leaves them out quietly; the Moderation page says to connect Twitch again once.
+MANAGE_WARNINGS = ("moderator:read:warnings", "moderator:manage:warnings")
+UNBANS = ("moderator:read:unban_requests", "moderator:manage:unban_requests")
+MODERATION = (
+    ("automod.message.hold", "2", ("broadcaster_user_id", "moderator_user_id"), "moderator:manage:automod"),
+    ("automod.message.update", "2", ("broadcaster_user_id", "moderator_user_id"), "moderator:manage:automod"),
+    ("channel.unban_request.create", "1", ("broadcaster_user_id", "moderator_user_id"), UNBANS),
+    ("channel.unban_request.resolve", "1", ("broadcaster_user_id", "moderator_user_id"), UNBANS),
+    ("channel.suspicious_user.message", "1", ("broadcaster_user_id", "moderator_user_id"),
+     "moderator:read:suspicious_users"),
+    ("channel.suspicious_user.update", "1", ("broadcaster_user_id", "moderator_user_id"),
+     "moderator:read:suspicious_users"),
+    ("channel.warning.send", "1", ("broadcaster_user_id", "moderator_user_id"), MANAGE_WARNINGS),
+    ("channel.warning.acknowledge", "1", ("broadcaster_user_id", "moderator_user_id"), MANAGE_WARNINGS),
+    # The mod log: every one of these, read or manage (a list = all of)
+    ("channel.moderate", "2", ("broadcaster_user_id", "moderator_user_id"), [
+        ("moderator:read:blocked_terms", "moderator:manage:blocked_terms"),
+        ("moderator:read:chat_settings", "moderator:manage:chat_settings"), UNBANS,
+        ("moderator:read:banned_users", "moderator:manage:banned_users"),
+        ("moderator:read:chat_messages", "moderator:manage:chat_messages"), MANAGE_WARNINGS,
+        ("moderator:read:moderators", "channel:manage:moderators"), ("moderator:read:vips", "channel:manage:vips")]),
+)
+MODERATION_KINDS = frozenset(kind for kind, *_ in MODERATION)
+# One poll everywhere and Twitch predictions (chat/polls.py)
+READ_POLLS = ("channel:read:polls", "channel:manage:polls")
+READ_PREDICTIONS = ("channel:read:predictions", "channel:manage:predictions")
+VOTES = (
+    *(("channel.poll." + w, "1", ("broadcaster_user_id",), READ_POLLS) for w in ("begin", "progress", "end")),
+    *(("channel.prediction." + w, "1", ("broadcaster_user_id",), READ_PREDICTIONS)
+      for w in ("begin", "progress", "lock", "end")),
+)
+VOTE_KINDS = frozenset(kind for kind, *_ in VOTES)
+# Your own raid of another channel: no stream event of ours, it goes straight to the Chat Bot's Stream Helpers
+# (chat_aids.raided_out: "We're raiding ..."), which stay quiet until that's turned on.
+RAID_OUT = ("channel.raid", "1", ("from_broadcaster_user_id",), None)
+
+
 def allowed(need, scopes: set[str]) -> bool:
+    """need: None, a scope, a tuple of any-of scopes, or a list of those that must all be allowed."""
     if need is None:
         return True
+    if isinstance(need, list):
+        return all(allowed(n, scopes) for n in need)
     return any(s in scopes for s in ((need,) if isinstance(need, str) else need))
 
 
@@ -66,8 +107,21 @@ def subscriptions(user_id: str, scopes: set[str]) -> tuple[list[dict], list[str]
             continue
         bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
     bodies += [{"type": kind, "version": version, "condition": {k: user_id for k in keys}}
-               for kind, version, keys, need in EXTRA if allowed(need, scopes)]
+               for kind, version, keys, need in EXTRA + MODERATION + VOTES if allowed(need, scopes)]
+    kind, version, keys, _need = RAID_OUT
+    bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
     return bodies, missing
+
+
+def _raided_out(event: dict) -> None:
+    """You raided a channel. Never raises."""
+    try:
+        from sprigcast import chat_aids
+
+        chat_aids.one().raided_out(str(event.get("to_broadcaster_user_name") or ""),
+                                   str(event.get("to_broadcaster_user_login") or ""))
+    except Exception:
+        log.debug("twitch events: a raid out couldn't be told", exc_info=True)
 
 
 def missing_words(missing: list[str]) -> str:
@@ -100,6 +154,9 @@ def _subscribe(session_id: str, done) -> None:
                 log.info("twitch events: %s not followed (%s)", body["type"], exc)
                 failed.append(body["type"])
         done(missing, "" if len(failed) < len(bodies) or not bodies else "Twitch turned the events down")
+        from sprigcast.chat import twitch_mod
+
+        twitch_mod.on_link_up(scopes)  # unban requests that came while SprigCast was shut
     except Exception as exc:  # noqa: BLE001 (signed out meanwhile, no network...)
         log.info("twitch events: subscribing failed (%s)", exc)
         done([], str(exc) or "couldn't ask Twitch")
@@ -243,6 +300,19 @@ class TwitchEvents(QObject):
                 self._url = URL
         elif kind == "notification":
             sub = payload.get("subscription") or {}
+            if str(sub.get("type") or "") in VOTE_KINDS:
+                from sprigcast.chat import polls
+
+                polls.POLLS.handle(str(sub.get("type")), payload.get("event") or {})
+                return
+            if str(sub.get("type") or "") in MODERATION_KINDS:
+                from sprigcast.chat import twitch_mod
+
+                twitch_mod.NEEDS.handle(str(sub.get("type")), payload.get("event") or {})
+                return
+            if sub.get("type") == "channel.raid" and "from_broadcaster_user_id" in (sub.get("condition") or {}):
+                _raided_out(payload.get("event") or {})
+                return
             event = from_twitch(str(sub.get("type") or ""), payload.get("event") or {}, str(meta.get("message_id") or ""))
             if event is not None:
                 EVENTS.push(event)

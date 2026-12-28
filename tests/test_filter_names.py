@@ -11,7 +11,10 @@ from sprigcast.core.scene import Filter
 NEW = {"barrel_roll": "Spin", "blackout": "Curtain", "blur": "Mist", "chroma_key": "Greenscreen",
        "color_correction": "Tone", "color_key": "Colorcut", "lut": "Mood", "luma_key": "Lightcut",
        "pixelate": "Mosaic", "scroll": "Drift", "shape": "Frame", "sharpen": "Crisp", "stroke": "Outline",
-       "freeze": "Freeze", "glow": "Glow", "shadow": "Shadow"}
+       "freeze": "Freeze", "glow": "Glow", "shadow": "Shadow",
+       # (user 2026-12-27 "Filter renames are good") the filter plugins, built in
+       "hang": "Flip", "move": "Glide", "move_value": "Slide", "move_sound": "Bounce", "move_camera": "Pan & Zoom",
+       "shader": "Shader"}
 
 
 from test_store_effects import added, app  # noqa: E402,F401
@@ -22,7 +25,7 @@ def _load_plugin_filters(added):  # noqa: F811
     """The store's filters, added for one test and removed after it: imported straight in, they stayed for every
     later test, and "without the plugin, Freeze does nothing" then failed in a full run (2026-11-21)."""
     def load():
-        for pid in ("barrel_roll", "freeze", "hide_it"):
+        for pid in ("barrel_roll", "freeze", "hide_it", "hang", "move", "prism"):
             added(pid)
 
     return load
@@ -32,7 +35,7 @@ def test_every_video_filter_has_its_one_word_name(_load_plugin_filters):
     _load_plugin_filters()
     for kind, label in NEW.items():
         assert filter_kind(kind).label == label
-        assert " " not in label
+        assert " " not in label or label == "Pan & Zoom"  # (the user's pick, 2026-12-27)
 
 
 def test_old_and_new_names_find_the_kind(_load_plugin_filters):
@@ -83,11 +86,11 @@ def test_filter_icons_all_draw():
     _app()
     from PySide6.QtGui import QColor
 
-    from sprigcast.app import icons
+    from sprigcast.app import icon_pack, icons
     from sprigcast.app.filters_dialog import KIND_ICONS
 
     for name in {*KIND_ICONS.values(), "close"}:
-        assert name in icons.NAMES
+        assert name in icons.NAMES or name.removeprefix("pack:") in icon_pack.PATHS
         image = icons.pixmap(name, "#ffffff", 18, 2.0).toImage()
         lit = sum(1 for x in range(image.width()) for y in range(image.height())
                   if QColor(image.pixel(x, y)).alpha() > 0)

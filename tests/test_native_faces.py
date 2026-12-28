@@ -359,3 +359,25 @@ def test_nothing_shown_until_checked(lib, astronaut):
         noise = rng.integers(0, 256, astronaut.shape, dtype=np.uint8)
         noise[..., 3] = 255
         assert native_faces.look(noise, detail=True, source=22, at=i / 15, lib=lib) == []
+
+
+def test_a_fast_head_keeps_its_face(lib, astronaut):
+    """User, 0.7 test build 5: on fast moves the mask "jumps off my face". A head swaying a quarter of the picture
+    each way in 0.6 s, looked at 30 times a second (painting), stays found under one id."""
+    h, w = astronaut.shape[:2]
+    still = astronaut[..., :3]
+    ids, missed = set(), 0
+    for i in range(12):
+        native_faces.look(astronaut, detail=True, source=23, at=i / 30, lib=lib)
+    for k in range(72):
+        dx = int(round(0.25 * w * np.sin(2 * np.pi * k / 30 / 0.6)))
+        moved = np.empty_like(astronaut)
+        moved[..., 3] = 255
+        if dx >= 0:
+            moved[:, dx:, :3], moved[:, :dx, :3] = still[:, :w - dx], still[:, :1]
+        else:
+            moved[:, :w + dx, :3], moved[:, w + dx:, :3] = still[:, -dx:], still[:, -1:]
+        faces = native_faces.look(moved, detail=True, source=23, at=(12 + k) / 30, lib=lib)
+        missed += not faces
+        ids.update(f["id"] for f in faces)
+    assert missed == 0 and len(ids) == 1

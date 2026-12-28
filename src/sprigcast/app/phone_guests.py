@@ -39,7 +39,7 @@ SMALL_QR = 150  # the guest link's QR code on a short screen
 WIDE_FROM = 1100  # (Petal big-guest, user OK 12-25) the window's width that takes Guest Link's two panes
 STEPS = (("Send the Link", "They open it on a phone or a computer. No account, nothing to install."),
          ("They Ask to Join", "Their name shows up here with Let In and Turn Away."),
-         ("You Let Them In", "Their camera and mic arrive as a Guest leaf you can place in any bloom."))
+         ("You Let Them In", "Their camera and mic arrive as a Guest sprig you can place in any bloom."))
 
 
 class CoStreamPicture(QWidget):
@@ -294,7 +294,7 @@ class PhoneGuestsWindow(RailWindow):
         if state == phone_away.OFF or connected:
             pairer._unfinished.discard(code)
         if leaf is None:
-            words = tr("Add a Phone Camera leaf and pick it in the app's Camera tab once, then switch this on.")
+            words = tr("Add a Phone Camera sprig and pick it in the app's Camera tab once, then switch this on.")
         elif state == phone_away.OFF:
             words = tr("Send this phone's camera to “{leaf}” over mobile data or any Wi-Fi.", leaf=leaf.name)
         elif code in pairer._unfinished:
@@ -348,7 +348,7 @@ class PhoneGuestsWindow(RailWindow):
                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
         leaves = self._phone_leaves()
         if not leaves:
-            note = QLabel(tr("No Phone leaves yet. In Build, + Add › Phone puts your phone's camera or screen in a "
+            note = QLabel(tr("No Phone sprigs yet. In Build, + Add › Phone puts your phone's camera or screen in a "
                              "bloom."))
             note.setWordWrap(True)
             note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")

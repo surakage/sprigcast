@@ -99,6 +99,7 @@ def test_chat_message_only_never_shows_the_card(rc, monkeypatch):
     from sprigcast.core import showing
 
     monkeypatch.setattr(showing, "EDITING", True)  # not even in Build
+    monkeypatch.setattr(showing, "SAMPLES", {"r"})  # its Show Sample on too
     source = create_source("roll_call", "r", {"on_screen": showing.CHAT})
     rc.heard(checkin("Fern", "1"), DAY1)
     assert not source.video_frame()[..., 3].any()

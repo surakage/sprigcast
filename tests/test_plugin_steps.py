@@ -215,6 +215,18 @@ def test_goal_tracker_goals_are_one_line_each_with_add_and_remove():
     assert shown() == [False, True, True] and d.values()["goal_1"] == ""
     d._set("goal_2_target", 25)
     assert d.values()["goal_2_target"] == 25
+def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
+    """(Petal check 421, Hickory/Violet) no More step only for Style Rules: they sit last in Pick a Look."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("goal_tracker").GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    look = d.step_cards.get("Pick a Look")
+    assert look is not None and "More" not in d.step_cards
+    rules = d.rows["custom_look"]
+    lay = rules.parentWidget().layout()
+    at = lay.indexOf(rules)
+    assert at == lay.count() - 1  # last in its card, after Colors and Font File
     d.close()
 
 
@@ -230,4 +242,40 @@ def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
     lay = rules.parentWidget().layout()
     at = lay.indexOf(rules)
     assert at == lay.count() - 1  # last in its card, after Colors and Font File
+    d.close()
+
+
+def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugin():
+    """(Aster, Tier Vote) `live_choices` fills a drop-down from the other settings and reads it again as they change;
+    `row_buttons` is a name and a plain button placed by its key in `steps`, calling the plugin with the values."""
+    from PySide6.QtWidgets import QComboBox, QPushButton
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    base = _plugin("ad_break").AdBreakSource
+    called = []
+
+    class Cls(base):
+        __module__ = base.__module__  # (a store plugin's pop-up)
+        defaults = {**base.defaults, "lists": "Snacks, Games", "first_list": "Games"}
+        steps = (("Quick Start", ("lists", "first_list", "board")),)
+        live_choices = {"first_list": lambda v: [(n.strip(), n.strip()) for n in str(v.get("lists", "")).split(",")
+                                                 if n.strip()]}
+        row_buttons = {"board": ("Tier Board", "Open Board", lambda values, dialog: called.append(values["lists"]))}
+
+    d = SettingsDialog("Ad Break Countdown", dict(Cls.defaults), dict(Cls.defaults), None, cls=Cls)
+    pick = d.fields["first_list"]
+    assert isinstance(pick, QComboBox) and [pick.itemText(i) for i in range(pick.count())] == ["Snacks", "Games"]
+    assert pick.currentData() == "Games"
+    d.fields["lists"].setText("Games, Movies")
+    assert "lists" in d._watched  # every other setting drives the live list
+    assert d._typed_follow.isActive()  # the typed follow waits a moment; then it reads the list again
+    d._typed_follow.stop()
+    d._follow()
+    assert [pick.itemText(i) for i in range(pick.count())] == ["Games", "Movies"] and pick.currentData() == "Games"
+    assert "board" in d.rows and "board" not in d.values()
+    button = d.rows["board"].findChild(QPushButton)
+    assert button.text() == "Open Board" and button.height() >= 28
+    button.click()
+    assert called == ["Games, Movies"]
     d.close()

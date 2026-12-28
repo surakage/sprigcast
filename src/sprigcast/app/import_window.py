@@ -422,12 +422,12 @@ class ImportWindow(cards.CardDialog):
         if path is not None and (info is None or "scenes" not in info):
             # a SprigCast export, a pack or a Streamlabs overlay: comes over whole
             self.over_rows.addWidget(_fact("garden", "green", tr("The Whole Garden"),
-                                           tr("Its blooms, sprigs, leaves and sounds")))
+                                           tr("Its blooms, groups, sprigs and sounds")))
             return
         if info is None:
             return
         self.over_rows.addWidget(_fact("bloom", "green", tr("{n} Scenes", n=info["scenes"]), tr("Become Blooms")))
-        self.over_rows.addWidget(_fact("vcam", "teal", tr("{n} Sources", n=info["sources"]), tr("Become Leaves")))
+        self.over_rows.addWidget(_fact("vcam", "teal", tr("{n} Sources", n=info["sources"]), tr("Become Sprigs")))
         if info["sounds"]:
             self.over_rows.addWidget(_fact("mixer", "orange", tr("{n} Sounds", n=info["sounds"]),
                                            tr("With Their Volume and Filters")))
@@ -539,7 +539,7 @@ class ImportWindow(cards.CardDialog):
             sounds = [s for s in leaves if s.kind in convert.SOUND_SHAPED[:3]]
             facts.append((tr("{n} Blooms", n=len(col.scenes)), tr("All Scenes") if info and info.get("scenes") ==
                           len(col.scenes) else tr("From {n} Scenes", n=info["scenes"]) if info else ""))
-            facts.append((tr("{n} Leaves", n=len(leaves)),
+            facts.append((tr("{n} Sprigs", n=len(leaves)),
                           tr("Of {n} Sources", n=info["sources"]) if info and "sources" in info else ""))
             if sounds:
                 facts.append((tr("{n} Sounds", n=len(sounds)), tr("Volume and Filters")))
