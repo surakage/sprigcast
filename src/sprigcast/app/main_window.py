@@ -1410,6 +1410,9 @@ class MainWindow(QMainWindow):
 
         if EVENTS.on_want_changed is None:
             EVENTS.on_want_changed = self._events_wanted
+            from sprigcast.chat.polls import POLLS
+
+            POLLS.listen(lambda kind: QTimer.singleShot(0, self, lambda: self._polls_changed(kind)))
             from sprigcast.chat import tikfinity
 
             tikfinity.on_changed(self._tikfinity_changed)
@@ -1455,6 +1458,33 @@ class MainWindow(QMainWindow):
             twitch_mod.NEEDS.listen(lambda kind: QTimer.singleShot(0, self, lambda: self._needs_you_changed(kind)))
         if link is not None:
             link.start() if want else link.stop()
+
+    def _polls_changed(self, kind: str) -> None:
+        """A poll or prediction changed: apps hear poll.changed / prediction.changed (group "chat"), and an open
+        poll is ended everywhere when its time runs out (YouTube's doesn't end itself)."""
+        from sprigcast.chat.polls import POLLS
+        from sprigcast.control.native import send_event
+
+        found = POLLS.status()
+        if kind == "poll" and found["poll"] and found["poll"]["open"]:
+            timer = getattr(self, "_poll_timer", None)
+            if timer is None:
+                timer = self._poll_timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.timeout.connect(self._end_poll_now)
+            timer.start(int(max(0.0, found["poll"]["ends"] - time.time()) * 1000) + 500)
+        if getattr(self, "control", None) is not None:
+            try:
+                send_event(self.api, f"{kind}.changed", found[kind] or {}, group="chat")
+            except Exception:
+                log.debug("%s.changed event not sent", kind, exc_info=True)
+
+    def _end_poll_now(self) -> None:
+        from sprigcast.chat.polls import POLLS
+        from sprigcast.core import workers
+
+        if POLLS.ends_now():
+            workers.run(POLLS.end, name="poll-end")
 
     def _needs_you_changed(self, kind: str) -> None:
         """Held lines, unban requests or suspicious users changed on Twitch: apps hear moderation.needs (group

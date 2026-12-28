@@ -61,11 +61,14 @@ TWITCH_MOD_SCOPES = ("moderator:manage:warnings", "moderator:manage:automod", "m
                      "moderator:read:suspicious_users", "moderator:manage:suspicious_users",
                      "user:read:moderated_channels", "moderator:read:blocked_terms", "moderator:read:moderators",
                      "moderator:read:vips")
+# One poll everywhere and Twitch predictions (chat/polls.py); Auto Mod's words kept in step with Twitch's blocked
+# terms (chat/blocked_terms.py).
+CHAT_TOOL_SCOPES = ("channel:manage:polls", "channel:manage:predictions", "moderator:manage:blocked_terms")
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
           + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
           + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE} {SNOOZE_SCOPE} "
-          + " ".join(TWITCH_MOD_SCOPES))
+          + " ".join(TWITCH_MOD_SCOPES) + " " + " ".join(CHAT_TOOL_SCOPES))
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
