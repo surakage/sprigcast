@@ -24,6 +24,7 @@ CARD_W = 268  # a card's least width: three across in the usual window, fewer wh
 GAP = 14  # (Petal) between cards
 MOST_ACROSS = 3  # (Petal: three across at the usual width; a wider window gives roomier cards, not a fourth)
 REVEAL_MS = 1500  # the window shows by then even if the store read is slow (its cards follow)
+CARDS_A_TICK = 3  # the cards below the first screen, one row a tick once the window shows
 ICON = 18
 
 
@@ -47,6 +48,8 @@ class PluginsWindow(RailWindow):
         self._find = ""
         self._cards: list = []
         self._columns = 0
+        self._cards_waiting: list = []  # makes each card still to come (the ones below the first screen)
+        self._shown_whole = known is not None  # out of sight until its first screen of cards is in
         self._after: list = []  # what runs once the window has closed (a preview, a plugin's own window)
         super().__init__(page if page in ("yours", "store") else "yours", parent or window)
         self._side.hide()  # (Petal) no rail: the bar's pick says where you are
@@ -104,6 +107,8 @@ class PluginsWindow(RailWindow):
             if store is not None and store.search.text() != words:
                 store.search.setText(words)
         else:
+            if words.strip():
+                self._finish_cards()
             self._lay_cards()
 
     # What's added ---------------------------------------------------------------------------------------------
@@ -135,9 +140,21 @@ class PluginsWindow(RailWindow):
         holder = getattr(self, "_store_holder", None)
         if holder is not None and getattr(self, "store", None) is None:
             self._make_store(holder)
-        QTimer.singleShot(0, self, self._reveal)  # (after the cards' first layout)
+        self._reveal_when_filled()
+
+    def _show(self, key: str) -> None:
+        super()._show(key)
+        self._reveal_when_filled()
+
+    def _reveal_when_filled(self) -> None:
+        """(user 2026-12-28, build 7: "the loading bug is back") the window came into sight once the store was read,
+        but its page is made a moment after it shows: a quick read showed the empty shell first. Both, now."""
+        if not self._shown_whole and self._known is not None and self.current_page() in self._built:
+            self._shown_whole = True
+            QTimer.singleShot(0, self, self._reveal)  # (after the cards' first layout)
 
     def _reveal(self) -> None:
+        self._shown_whole = True
         if self.windowOpacity() < 1.0:
             self.setWindowOpacity(1.0)
 
@@ -260,6 +277,10 @@ class PluginsWindow(RailWindow):
         self._scroll = scroll
         return scroll
 
+    def _first_screen(self) -> int:
+        """How many cards fill the window."""
+        return MOST_ACROSS * (self.height() // (CARD_H + GAP) + 1)
+
     def _fill_yours(self) -> None:
         self._where = None  # (the garden may have changed: walked again for these cards)
         self._placed = None
@@ -267,14 +288,50 @@ class PluginsWindow(RailWindow):
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
+        # On the way in, one screen of cards and the rest a row a tick, below what's in view (all 50 at once held the
+        # app over a second on the PC); later (a plugin added or removed), all of them at once.
+        make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
+        make += [self._own_cards, lambda: [self._more_card()]]
+        now = len(make) if self._shown_whole else self._first_screen()
+        self._cards, self._cards_waiting = [], make[now:]
         try:
-            self._cards = [self._card(p) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
-            self._cards += self._own_cards()
-            self._cards.append(self._more_card())
+            for one in make[:now]:
+                self._cards += one()
         finally:
             self._placed = self._by_module = None  # (kept only while the cards are made: later reads see the garden)
         self._columns = 0
         self._lay_cards()
+        if self._cards_waiting:
+            QTimer.singleShot(0, self, self._more_cards)
+
+    def _more_cards(self) -> None:
+        """The next row of the cards still to come."""
+        if not self._cards_waiting:
+            return
+        if self._shown_whole:  # (not before the first screen is in sight)
+            self._make_waiting(CARDS_A_TICK)
+        if self._cards_waiting:
+            QTimer.singleShot(15, self, self._more_cards)
+
+    def _make_waiting(self, count: int) -> None:
+        now, self._cards_waiting = self._cards_waiting[:count], self._cards_waiting[count:]
+        self._sort_leaves()
+        try:
+            new = [card for one in now for card in one()]
+        finally:
+            self._placed = self._by_module = None
+        at, page = len(self._cards), self._grid.parentWidget()
+        self._cards += new
+        columns = max(1, self._columns)
+        for i, card in enumerate(new, at):
+            card.setParent(page)  # (never a window of its own, see _lay_cards)
+            self._grid.addWidget(card, i // columns, i % columns)
+            card.setVisible(True)
+
+    def _finish_cards(self) -> None:
+        """Every card still to come, now: a search looks through all of them."""
+        if self._cards_waiting:
+            self._make_waiting(len(self._cards_waiting))
 
     def _lay_cards(self) -> None:
         grid = getattr(self, "_grid", None)
