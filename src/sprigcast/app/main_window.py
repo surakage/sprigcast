@@ -5856,6 +5856,10 @@ class MainWindow(QMainWindow):
             picture = (player_template(tr("Video Requests Player"), _player_size(source.settings),
                                        tr("Requested videos play here")) if source.id in players
                        else sample_image(source.kind, *looks[source.id]))
+            from sprigcast.app.source_preview import sample_waiting
+
+            if source.id not in players and sample_waiting(source_class(source.kind)):
+                key = None  # (part of it still being painted: painted again on the next poll)
             got = kept[source.id] = (key, picture)
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
