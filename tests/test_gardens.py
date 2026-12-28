@@ -625,3 +625,16 @@ def test_a_garden_whose_leaf_became_a_tool_says_so_and_keeps_a_copy(setup, caplo
     copy = file.with_suffix(".before-tools.bak")
     assert copy.read_bytes() == before
     assert "Faces" in [g.name for g in shelf.gardens()] and len([g for g in shelf.gardens() if "before" in g.name]) == 0
+
+def test_a_garden_with_bloom_folders_opens_as_one_list_and_keeps_a_copy(setup):
+    _, shelf, col = setup
+    shows = [s for s in col.scenes if s.kind == "show"]
+    live = col.add_folder(shows[0].canvas, "Main Scenes")
+    shows[0].folder = live.id
+    entry = shelf.new_garden("Folders", col)
+    path = shelf.garden_file(entry)
+    col.save(path)
+    garden = shelf.load_garden(entry)
+    assert not garden.folders_for(shows[0].canvas) and all(s.folder is None for s in garden.scenes if s.kind == "show")
+    assert garden.scene(shows[0].id).show_on_live
+    assert path.with_suffix(".before-one-list.bak").exists()

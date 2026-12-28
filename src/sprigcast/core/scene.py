@@ -382,6 +382,7 @@ class Scene(BaseModel):
     states: list[SprigState] = Field(default_factory=list)  # main parts only: looks to switch between in Live
     state: str | None = None  # main parts only: the current state's name; None shows the sprig as built
     overlay: bool = True  # shows only: the garden's Overlay (SceneCollection.overlay) is drawn on top of this one
+    show_on_live: bool = True  # shows only: a button in Live mode (see live_scenes)
     items: list[SceneItem] = Field(default_factory=list)  # index 0 draws first (bottom)
 
 
@@ -1119,12 +1120,44 @@ class SceneCollection(BaseModel):
                 self.scenes[slot] = twin
 
     def live_scenes(self, canvas_id: str) -> list[tuple[SceneFolder | None, list[Scene]]]:
-        """What Live mode shows as buttons: the shows in the canvas's Live folders.
+        """What Live mode shows as buttons: the canvas's blooms with Show on Live on, in their order.
 
-        With no Live folder on a canvas (no folders yet, or all switched off), every show is listed.
+        With every bloom on a canvas switched off, every bloom is listed (an empty Live screen helps nobody).
+        A garden that still has bloom folders (made since it opened, before the one-list Build panel) keeps
+        listing its Live folders' blooms.
         """
-        live = [(f, shows) for f, shows in self.grouped_scenes(canvas_id) if f is not None and f.live]
-        return live if live else self.grouped_scenes(canvas_id)
+        if self.folders_for(canvas_id):
+            live = [(f, shows) for f, shows in self.grouped_scenes(canvas_id) if f is not None and f.live]
+            return live if live else self.grouped_scenes(canvas_id)
+        shows = self.scenes_for(canvas_id)
+        live = [s for s in shows if s.show_on_live]
+        return [(None, live or shows)]
+
+    def flatten_bloom_folders(self) -> int:
+        """Blooms are one list (user 2026-12-28: "we dont need bloom folder"): each bloom folder's blooms join the
+        list in the order the folders showed them, loose ones first, and the folders go. A bloom shows on Live when
+        its folder was a Live folder, or when its canvas had no Live folder (then Live listed every bloom). Sprig
+        folders stay. Returns how many folders went."""
+        gone = [f for f in self.folders if f.holds == "show"]
+        if not gone and not any(s.folder for s in self.scenes if s.kind == "show"):
+            return 0
+        for canvas in self.canvases:
+            shows = self.scenes_for(canvas.id)
+            folders = {f.id: f for f in gone if f.canvas == canvas.id}
+            any_live = any(f.live for f in folders.values())
+            order = [s for s in shows if s.folder not in folders] + [
+                s for f in folders.values() for s in shows if s.folder == f.id]
+            for show in shows:
+                folder = folders.get(show.folder or "")
+                show.show_on_live = not any_live or bool(folder and folder.live)
+            slots = sorted(self.scenes.index(s) for s in shows)
+            for slot, show in zip(slots, order):
+                self.scenes[slot] = show
+        for scene in self.scenes:
+            if scene.kind == "show":
+                scene.folder = None
+        self.folders = [f for f in self.folders if f.holds != "show"]
+        return len(gone)
 
     def grouped_parts(self) -> list[tuple[SceneFolder | None, list[Scene]]]:
         """The main parts as (folder, parts): loose ones first (folder None), then each sprig folder."""
