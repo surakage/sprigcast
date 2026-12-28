@@ -61,7 +61,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 81, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
@@ -1357,8 +1357,9 @@ class WheelPuzzleSource(Source):
     place_cards = ("play_twitch", "play_youtube", "play_kick")
     row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
     setups = {"step": "Quick Start",
-              "cards": tuple((title, "1 puzzle" if values["rounds"] == 1 else f"{values['rounds']} puzzles", icon,
-                              values) for (_name, title, values), icon in zip(SETUPS, ("next", "star", "stopwatch")))}
+              # each card's second line is spelled out, so Spanish and French can find it
+              "cards": tuple((title, line, icon, values) for (_name, title, values), (line, icon) in zip(
+                  SETUPS, (("1 puzzle", "next"), ("3 puzzles", "star"), ("8 puzzles", "stopwatch"))))}
     tile_grid = {"wedges": {"across": 6, "count": wp.WEDGE_COUNT, "reset": "Reset Wedges", "edit": "This Wedge",
                             "kinds": (("points", "Points"), *wp.WEDGE_NAMES.items()),
                             "short": {"free": "Free", "acorn": "Acorn"}, "number": (50, 100000, 50),
@@ -1366,6 +1367,11 @@ class WheelPuzzleSource(Source):
                             "colors": lambda text: wedge_colors(wp.wedges_of(text))}}
     edit_words = {"say_in_chat": ("start_words", "solved_words", "over_words")}
     opens = {f"sound_{wps.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in wps.NAMES))}
+    # Your Puzzles as tiles, two across (answers are long): the answer big, its category under it; a tile opens
+    # its Answer and Category below; Paste Many keeps the plain text box (the shared pop-up's word tiles)
+    word_tiles = {"own_puzzles": {"across": 2, "columns": ("Category", "Answer"), "title": 1, "under": 0,
+                                  "notes": "#", "paste": "Paste Many", "length": 50,
+                                  "fits": lambda line: bool(wp.puzzles_from(line))}}
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True
