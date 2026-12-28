@@ -421,9 +421,10 @@ def test_a_place_the_user_shaped_is_left_alone(monkeypatch, change):
     assert not col.fit_boxes({"card": (400, 200)}) and placed == was and HUG not in config.settings
 
 
-def test_a_sprig_with_something_else_in_it_keeps_its_box(monkeypatch):
+def test_a_sprig_waits_until_everything_in_it_has_a_size(monkeypatch):
     col, _part, _config, placed = _loose_world(monkeypatch, extra=SourceConfig(id="cam", kind="camera", name="Cam"))
-    assert not col.fit_boxes({"card": (400, 200), "cam": (640, 360)}) and placed.crop == (0, 0, 0, 0)
+    assert not col.fit_boxes({"card": (400, 200)}) and placed.crop == (0, 0, 0, 0)
+    assert col.fit_boxes({"card": (400, 200), "cam": (640, 360)}) and any(placed.crop)
 
 
 def test_uncropped_by_hand_stays_whole_until_reset(monkeypatch):
@@ -452,3 +453,140 @@ def test_the_app_fits_the_boxes():
     import sprigcast.app.main_window as main_window
 
     assert "self.collection.fit_boxes(card_sizes, event.sizes)" in Path(main_window.__file__).read_text(encoding="utf-8")
+
+
+def _thing_world(*things):
+    """A bloom with one sprig placed whole, holding things: (kind, x, y, item changes)."""
+    from sprigcast.core.scene import PART_KIND, SceneItem
+
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c"), Scene(id="part", name="S", canvas="c", kind="part")],
+                          active_scenes={"c": "b"})
+    part = col.scene("part")
+    for n, (kind, x, y, more) in enumerate(things):
+        col.sources.append(SourceConfig(id=f"t{n}", kind=kind, name=kind))
+        part.items.append(SceneItem(source=f"t{n}", x=float(x), y=float(y), **more))
+    config = SourceConfig(id="p", kind=PART_KIND, name="S", settings={"scene": "part"})
+    col.sources.append(config)
+    col.scene("b").items.append(SceneItem(source="p"))
+    return col, part, config, col.scene("b").items[0]
+
+
+def _corners(col, part, placed, n, size):
+    """Where a thing in the sprig shows on the bloom, through its placement (turned and flipped too)."""
+    import math
+
+    canvas = col.canvas("c")
+    w, h = placed.drawn_size((canvas.width, canvas.height))
+    px, py = placed.pin((canvas.width, canvas.height))
+    turn = math.radians(placed.rotation)
+    out = []
+    for x, y in part.items[n].box(size):
+        x, y = (x - placed.crop[0]) * placed.scale, (y - placed.crop[1]) * placed.sy
+        x, y = (w - x if placed.flip_x else x), (h - y if placed.flip_y else y)
+        dx, dy = x + placed.x - px, y + placed.y - py
+        out.append((px + dx * math.cos(turn) - dy * math.sin(turn), py + dx * math.sin(turn) + dy * math.cos(turn)))
+    return out
+
+
+def _same(a, b):
+    return all(abs(p - q) < 0.01 for one, two in zip(a, b) for p, q in zip(one, two))
+
+
+@pytest.mark.parametrize("kind", ["text", "color", "image", "camera"])
+def test_one_thing_and_a_group_get_their_box(kind):
+    """(user 2026-12-28 "fix all that does the same thing") a Text's box was 1920x1080 round 182x56."""
+    col, part, _config, placed = _thing_world((kind, 100, 80, {}), ("color", 900, 500, {"scale": 0.5}))
+    placed.x, placed.y, placed.scale = 40.0, 30.0, 0.8
+    sizes = {"t0": (180, 56), "t1": (400, 300)}
+    before = [_corners(col, part, placed, n, sizes[f"t{n}"]) for n in (0, 1)]
+    assert col.fit_boxes(sizes)
+    w, h = placed.drawn_size((1920, 1080))
+    assert abs(w - (1000 + 2 * HUG_PAD) * 0.8) < 2 and abs(h - (570 + 2 * HUG_PAD) * 0.8) < 2
+    assert all(_same(was, _corners(col, part, placed, n, sizes[f"t{n}"])) for n, was in enumerate(before))
+    assert not col.fit_boxes(sizes) and not col.hug_cards(sizes)
+
+
+@pytest.mark.parametrize("change", [{}, {"rotation": 30.0}, {"flip_x": True}, {"flip_y": True, "rotation": -90.0},
+                                    {"align": "bottom_right", "rotation": 45.0}, {"scale_y": 0.4}])
+def test_nothing_moves_as_a_things_box_follows_it(change):
+    from sprigcast.core.scene import HUG_THING
+
+    col, part, config, placed = _thing_world(("text", 700, 400, {}))
+    assert col.fit_boxes({"t0": (200, 60)})
+    for key, value in change.items():
+        setattr(placed, key, value)
+    placed.scale = 0.7
+    for x, size in ((700, (520, 60)), (300, (520, 200)), (-50, (520, 200)), (300, (200, 60)), (300, (1900, 60))):
+        part.items[0].x = float(x)
+        before = _corners(col, part, placed, 0, size)
+        col.hug_cards({"t0": size})
+        assert _same(before, _corners(col, part, placed, 0, size))
+        if x < 0:  # past the sprig's own edge: whole again, so the part past it stays cut
+            assert placed.crop == (0, 0, 0, 0) and HUG not in config.settings and HUG_THING not in config.settings
+            placed.rotation, placed.flip_x, placed.flip_y = 0.0, False, False
+            part.items[0].x = 300.0
+            assert col.fit_boxes({"t0": size})
+
+
+def test_a_clock_does_not_change_the_garden_every_second():
+    col, _part, _config, placed = _thing_world(("text", 700, 400, {}))
+    col.fit_boxes({"t0": (200, 60)})
+    assert col.hug_cards({"t0": (212, 60)})
+    crop = placed.crop
+    for w in (205, 200, 212, 198, 210):
+        assert not col.hug_cards({"t0": (w, 60)}) and placed.crop == crop
+    assert col.hug_cards({"t0": (100, 60)}) and placed.crop != crop
+
+
+def test_a_sprig_in_a_sprig_and_a_group_of_sprigs():
+    """Video Requests and Random Clip Player put their player in a sprig of its own, inside theirs."""
+    from sprigcast.core.scene import PART_KIND, SceneItem
+
+    col, _part, _config, placed = _thing_world(("camera", 300, 200, {}))
+    col.scenes.append(Scene(id="group", name="G", canvas="c", kind="part", items=[SceneItem(source="p")]))
+    col.scene("b").items[0] = outer = SceneItem(source="g")
+    col.sources.append(SourceConfig(id="g", kind=PART_KIND, name="G", settings={"scene": "group"}))
+    assert col.fit_boxes({"t0": (640, 360)})  # both at once
+    inner = col.scene("group").items[0]
+    assert inner.drawn_size((1920, 1080)) == (644, 364) and outer.drawn_size((1920, 1080)) == (648, 368)
+    assert not col.hug_cards({"t0": (640, 360)})  # (the engine's report may not name a sprig in it)
+
+
+def test_what_is_hidden_here_or_has_live_states_is_left_out():
+    col, part, config, placed = _thing_world(("text", 700, 400, {}), ("color", 100, 100, {}))
+    config.settings = {**config.settings, "hide": ["t1"]}
+    assert col.fit_boxes({"t0": (200, 60), "t1": (400, 300)}) and placed.drawn_size((1920, 1080)) == (204, 64)
+    from sprigcast.core.scene import SprigState
+
+    col, part, _config, placed = _thing_world(("text", 700, 400, {}))
+    part.states.append(SprigState(name="One"))
+    assert not col.fit_boxes({"t0": (200, 60)})
+
+
+def test_a_copied_bloom_shares_the_box():
+    col, _part, _config, placed = _thing_world(("text", 700, 400, {}))
+    col.scenes.append(col.scene("b").model_copy(deep=True, update={"id": "b2", "name": "B copy"}))
+    twin = col.scene("b2").items[0]
+    assert col.fit_boxes({"t0": (200, 60)}) and any(placed.crop) and twin.crop == placed.crop and twin.x == placed.x
+    twin.crop = (720, 410, 1000, 600)  # cropped by hand there: theirs, the other keeps following
+    assert col.hug_cards({"t0": (400, 60)}) and col.hugging(placed) and twin.crop == (720, 410, 1000, 600)
+
+
+def test_reset_crop_leaves_it_where_it_was():
+    col, part, _config, placed = _thing_world(("text", 700, 400, {}))
+    col.fit_boxes({"t0": (200, 60)})
+    before = _corners(col, part, placed, 0, (200, 60))
+    left, top, right, bottom = placed.crop
+    placed.crop, placed.x = (left + 50, top, right, bottom), placed.x + 50  # its left side cut by hand
+    col.hug_cards({"t0": (200, 60)})
+    col.uncrop(placed)
+    assert _same(before, _corners(col, part, placed, 0, (200, 60)))
+    assert col.fit_boxes({"t0": (200, 60)}) and placed.crop == (left, top, right, bottom)
+
+
+def test_the_box_does_not_limit_where_things_go_in_the_sprig():
+    """Fit and Fill on a Text opened in its sprig use the canvas, not the box round the Text."""
+    col, part, _config, _placed = _thing_world(("text", 700, 400, {}))
+    col.fit_boxes({"t0": (200, 60)})
+    assert col.view_region(part) == pytest.approx((1.0, 0.0, 0.0, 0.0, 0.0, 1920.0, 1080.0))

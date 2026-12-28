@@ -11399,6 +11399,11 @@ class MainWindow(QMainWindow):
         def change(item, canvas, size, at):
             item.rotation, item.scale_y, item.bounds = 0.0, None, "off"
             item.x, item.y = at
+            if self.collection.hugging(item):  # a sprig: what's in it covers the canvas, its box still round it
+                w, h = item.cropped_size(size)
+                item.scale = max(canvas[0] / w, canvas[1] / h)
+                self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
+                return
             item.crop, item.scale = cover(size, (round(canvas[0]), round(canvas[1])))
         self._edit_item(change, where)
 
@@ -11524,6 +11529,8 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         self._place_clipboard = {f: getattr(item, f) for f in self.PLACE_FIELDS if hasattr(item, f)}
+        if self.collection.hugging(item):
+            del self._place_clipboard["crop"]  # the box of what's in this sprig, not a crop of yours
         self.statusBar().showMessage(tr("Copied its place and size."), 3000)
 
     def _paste_place(self) -> None:
@@ -11531,14 +11538,18 @@ class MainWindow(QMainWindow):
         item = self._item()
         if not place or item is None or item.locked:
             return
+        hugs = self.collection.hugging(item)
         for field, value in place.items():
-            setattr(item, field, value)
+            if field != "crop" or not hugs or any(value):
+                setattr(item, field, value)
         self._changed()
         self._refresh_properties()
 
     def _reset_item_size(self) -> None:
         def change(item, canvas, size, at):
-            item.scale, item.scale_y, item.rotation, item.crop, item.bounds = 1.0, None, 0.0, (0, 0, 0, 0), "off"
+            item.scale, item.scale_y, item.rotation, item.bounds = 1.0, None, 0.0, "off"
+            if not self.collection.hugging(item):
+                item.crop = (0, 0, 0, 0)
         self._edit_item(change)
 
     def _to_edge(self, front: bool) -> None:
