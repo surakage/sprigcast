@@ -149,3 +149,34 @@ def test_a_tools_own_window_can_be_used_the_moment_it_opens(tmp_path, monkeypatc
     assert cf.settings()["filter"] == "bunny"
     gallery.done(0)
     cf._SAVED.clear()
+
+
+def test_no_card_shows_as_a_window_of_its_own(tmp_path):
+    """(Dew, build 7) Tools > Plugins blinked white: each new card was shown before it was in the grid, so it came up
+    as a small window of its own (some 25 for 0.7 s). No card is ever a window."""
+    app = _app()
+    from PySide6.QtCore import QEvent, QObject
+
+    from sprigcast.app.plugins_window import PluginsWindow
+
+    windows = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802
+            if event.type() == QEvent.Type.Show and obj.isWidgetType() and obj.isWindow() \
+                    and obj.objectName() == "pluginCard":
+                windows.append(obj)
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        w = PluginsWindow(_window(tmp_path, ids=("fan_crown", "roll_call")))
+        w.show()
+        _wait(w, lambda: len(_cards(w)) >= 2)
+        w._fill_yours()
+        app.processEvents()
+        assert not windows and all(c.parentWidget() is not None for c in w._cards)
+        w.done(0)
+    finally:
+        app.removeEventFilter(watch)
