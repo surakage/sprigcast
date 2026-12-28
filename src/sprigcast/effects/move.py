@@ -593,10 +593,11 @@ _PULSED: dict[tuple[str, str], float] = {}  # (holder id, filter id) -> when it 
 
 def _sound_moves(col) -> list[tuple[Place, object]]:
     out = []
+    sources = {s.id: s for s in col.sources}  # (asked 5 times a second: col.source looks through them all each time)
     for scene in col.scenes:
         for item in scene.items:
-            source = col.source(item.source)
-            if source is None:
+            source = sources.get(item.source)
+            if source is None or not (item.effects or source.filters):
                 continue
             for flt in list(item.effects) + list(source.filters):
                 if flt.kind == "move_sound" and flt.enabled:
@@ -671,9 +672,10 @@ def _triggered(col) -> list[tuple[Place, str, dict]]:
     from sprigcast.core.filters import settings_for
 
     out = []
+    sources = {s.id: s for s in col.sources}
     for scene in col.scenes:
         for item in scene.items:
-            source = col.source(item.source)
+            source = sources.get(item.source)
             if source is None or not (item.effects or source.filters):  # (no effect: no move; asked 5 times a second)
                 continue
             for kind in KINDS:
@@ -766,7 +768,7 @@ def _home_quietly(api, place: Place) -> None:
         _flip(api, place, _settings(place), False)
 
 
-register_level_watcher(_watch)
+register_level_watcher(_watch, needed=lambda: bool(_WATCH.get("sound") or _WATCH.get("air")))
 
 
 # Control API ----------------------------------------------------------------------------------------------
