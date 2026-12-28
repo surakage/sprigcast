@@ -7,7 +7,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        include:
+          - {os: macos-15-intel, what: idle.sh}
+          - {os: macos-15-intel, what: busy.sh}
+          - {os: macos-15-intel, what: calls.sh}
+          - {os: macos-latest, what: calls.sh}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     env: {PYTHONPATH: src, QT_QPA_PLATFORM: offscreen, SPRIGCAST_ENGINE: native}
@@ -19,7 +23,7 @@ jobs:
           cmake --build build/core --config Release --target sprigcore -j 4
           echo "SPRIGCAST_MEDIA_LIB=$(ls "$PWD"/build/core/libsprigcore.* | head -1)" >> "$GITHUB_ENV"
           uv sync --frozen
-      - run: bash scratch/look.sh
+      - run: bash scratch/${{ matrix.what }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "climb-${{ matrix.os }}", path: out}
+        with: {name: "climb-${{ matrix.os }}-${{ matrix.what }}", path: out}
