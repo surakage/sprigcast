@@ -11,7 +11,7 @@ import pytest
 from sprigcast import canopy_quiz as cq
 
 SETTINGS = {"answer_s": 20, "fair_start_s": 3, "youtube_extra_s": 3, "reveal_s": 8, "pick_s": 12, "auto_pick": True,
-            "wrong_cost": "half", "speed_bonus": True}
+            "wrong_cost": "half", "speed_bonus": True, "category_vote": False}
 
 
 # Answers ---------------------------------------------------------------------------------------------------------
@@ -268,6 +268,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(plugin, "GAME", cq.Game(random.Random(4)))
     monkeypatch.setattr(plugin, "_STATE", {"seen": None, "version": -1, "settings": {}, "loading": False,
                                            "fetching": False})
+    monkeypatch.setitem(plugin.CanopyQuizSource.defaults, "category_vote", False)  # its own tests below
     plugin.said, plugin.given = said, given
     return plugin
 
@@ -899,14 +900,14 @@ def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
 
     cls = plugin.CanopyQuizSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Clocks", "Leaves", "Sound and Chat", "Leaderboard",
-                           "Pick a Look"]
+    assert list(steps) == ["Quick Start", "The Game", "Questions", "Clocks", "Leaves", "Sound and Chat",
+                           "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"][0] == "mode" and steps["Quick Start"][-3:] == list(cls.place_cards)
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
     assert not getattr(cls, "hints", None)
     every = {k for keys in steps.values() for k in keys}
-    assert set(cls.step_bars) <= every and set(cls.switch_cards) <= set(steps["The Game"])
+    assert set(cls.step_bars) <= every and set(cls.switch_cards) <= set(steps["The Game"]) | set(steps["Questions"])
     assert set(cls.pick_cards["mode"]) == {v for v, _ in cls.choices["mode"]}
     worded = {w for words in cls.edit_words.values() for w in words}
     assert worded == set(cls.long_text) and set(cls.edit_words) <= set(steps["Sound and Chat"])
@@ -955,3 +956,120 @@ def test_the_board_resets_each_month_unless_the_streamer_turns_that_off(plugin, 
     assert not extension_link.boards({"canopy_quiz"}, {"canopy_quiz": data}, {"canopy_quiz": True})["canopy_quiz"]["rows"]
     plugin._finish(game, {**keep, "monthly_reset": True})
     assert plugin.board_rows() == [("Fern", "500", "1")]
+
+
+# Step 6: packs, themes and chat's category vote -------------------------------------------------------------------
+
+PACK_CSV = """Pack,Category,Clue,Answer,Also Accepted,Golden Acorn
+Sloth Facts,Sloths,This animal hangs upside down in the canopy,Sloth,sloths,
+Sloth Facts,Sloths,Sloths come down from the trees about once a week to do this,Poop,go to the bathroom,
+Sloth Facts,Sloths,The two kinds of sloth are named for how many of these they have,Toes,claws; fingers,Yes
+Sloth Facts,Sloths,Sloth fur is green from this,Algae,,
+Sloth Facts,Sloths,Central and South America's sloths live in this kind of forest,Rainforest,tropical rainforest,
+Sloth Facts,Sloths,A sixth row is left out,Nothing,,
+Sloth Facts,Leaves,,No clue here,,
+"""
+
+
+def test_packs_come_in_and_go_out_as_spreadsheet_files():
+    packs = cq.read_packs(PACK_CSV)
+    assert [p.name for p in packs] == ["Sloth Facts"] and [c.name for c in packs[0].categories] == ["Sloths"]
+    cat = packs[0].categories[0]
+    assert cat.ready() and len(cat.clues) == 5 and cat.marks == {2}  # 5 rows; the empty clue is left out
+    assert cat.clues[2].also == ("claws", "fingers") and cat.clues[0].difficulty == "easy"
+    assert cat.clues[0].source == "pack" and cat.column().marks == frozenset({2})
+    again = cq.read_packs(cq.write_packs(packs))
+    assert cq.write_packs(again) == cq.write_packs(packs)
+    # no Pack column: the file's own name; the header's words in any case; "Question" read as Clue
+    plain = cq.read_packs("category,question,ANSWER\nBirds,What bird is a symbol of peace?,Dove\n", "Bird Night")
+    assert plain[0].name == "Bird Night" and plain[0].categories[0].clues[0].answer == "Dove"
+    assert cq.read_packs("Name,Words\nx,y\n") == []  # not a pack
+    merged = cq.merge_packs(packs, cq.read_packs(PACK_CSV.replace("Sloth Facts", "Other")) + plain)
+    assert [p.name for p in merged] == ["Sloth Facts", "Other", "Bird Night"]
+
+
+def test_themes_choose_the_official_categories():
+    assert sorted(c for _n, _i, ids in cq.THEMES.values() for c in ids) == sorted(cq.CATEGORIES)  # each once
+    only = {**{f"theme_{k}": False for k in cq.THEMES}, "theme_animals": True}
+    assert cq.theme_categories(only) == [27]
+    assert cq.theme_categories({f"theme_{k}": False for k in cq.THEMES}) == list(cq.CATEGORIES)
+
+
+def test_a_pack_goes_on_the_board_with_its_own_golden_acorn(plugin):
+    settings = {**plugin.CanopyQuizSource.defaults, "question_source": "packs", "my_packs": PACK_CSV, "rounds": "1",
+                "columns": 3}
+    boards = plugin._deal(settings)
+    assert boards[0].columns[0].name == "Sloths" and len(boards[0].columns) == 3  # yours first, then Open Trivia
+    plugin.GAME.start(boards, 0.0, None, None, settings)
+    assert (0, 2) in boards[0].acorns
+    site = plugin._deal({**settings, "question_source": "site"})
+    assert "Sloths" not in [c.name for c in site[0].columns]
+
+
+def test_chat_votes_for_the_first_category(plugin, monkeypatch):
+    settings = {**plugin.CanopyQuizSource.defaults, "category_vote": True, "vote_options": 3, "vote_s": 20}
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, [_line("hi", at=1.0)]))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)
+    plugin.start_game(settings, 2.0)
+    assert plugin.voting() and plugin.GAME.state == "stopped" and "Vote for a category: 1 " in plugin.said[-1]
+    options = plugin._STATE["vote"]["options"]
+    assert len(options) == 3 and plugin.view(3.0)["state"] == "vote"
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("3", at=4.0), _line("!vote 2", uid="2", user="Moss", at=4.1),
+                                                  _line("!quiz vote 2", uid="3", user="Yew", at=4.2),
+                                                  _line("hello", uid="4", at=4.3)])
+    plugin.tick(settings, 5.0)
+    assert plugin.vote_counts() == [0, 2, 1]
+    assert plugin.view(5.0)["vote"]["options"][1] == (options[1], 2)
+    plugin.tick(settings, 23.0)  # time's up
+    assert not plugin.voting() and plugin.GAME.state == "board"
+    assert plugin.GAME.board.columns[0].name == options[1] and f"Chat picked {options[1]}!" in plugin.said
+    assert plugin.GAME.boards[1].columns[0].name == options[2]  # the runner-up leads round two
+
+
+def test_the_host_ends_the_vote_early_and_nobody_voting_still_starts(plugin):
+    settings = {**plugin.CanopyQuizSource.defaults, "category_vote": True}
+    plugin.start_game(settings, 1.0)
+    assert plugin.voting()
+    plugin.open_now(settings, 2.0)
+    assert not plugin.voting() and plugin.GAME.state == "board"
+    plugin.end_game(settings, 3.0)
+    plugin.start_game(settings, 4.0)
+    plugin.end_game(settings, 5.0)  # ending during the vote: no game, no vote
+    assert not plugin.voting() and plugin.GAME.state in ("stopped", "over")
+
+
+def test_the_pack_editor_writes_the_setting(tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.quiz_packs import PackCards
+
+    QApplication.instance() or QApplication([])
+
+    editor = PackCards(PACK_CSV)
+    assert [p["name"] for p in editor.packs()] == ["Sloth Facts"]
+    seen = []
+    editor.textChanged.connect(seen.append)
+    editor.add()  # a new pack
+    assert editor.pack["name"] == "New Pack"
+    editor.add()  # a new category in it
+    card = editor.clue_cards[0]
+    card.fields["text"].setText("A slow tree mammal")
+    card.fields["text"].textEdited.emit("A slow tree mammal")
+    assert not seen  # no answer yet: nothing to save
+    card.fields["answer"].textEdited.emit("Sloth")
+    assert seen and "New Pack,New Category,A slow tree mammal,Sloth" in seen[-1]
+    editor.back()
+    editor.back()
+    out = tmp_path / "packs.csv"
+    assert editor.export_file(editor.packs()[0], str(out))
+    assert cq.read_packs(out.read_text(encoding="utf-8-sig"))[0].name == "Sloth Facts"
+    bad = tmp_path / "bad.csv"
+    bad.write_text("nothing,here\n")
+    assert editor.import_file(str(bad)) == 0 and not editor.note.isHidden()
+    other = tmp_path / "Bird_Night.csv"
+    other.write_text("Category,Clue,Answer\nBirds,What bird is a symbol of peace?,Dove\n")
+    assert editor.import_file(str(other)) == 1
+    assert [p["name"] for p in editor.packs()] == ["Sloth Facts", "New Pack", "Bird Night"]
+    editor.delete(editor.packs()[1])
+    assert "New Pack" not in editor.text()

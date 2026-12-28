@@ -14,7 +14,9 @@ site asks, and kept on disk (Stock), so a game never waits on the site once the 
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import logging
 import random
@@ -220,6 +222,7 @@ class Column:
     name: str
     clues: list[Clue]
     used: set[int] = field(default_factory=set)
+    marks: frozenset = frozenset()  # rows a pack marked as Golden Acorns
 
     def open_rows(self) -> list[int]:
         return [r for r in range(len(self.clues)) if r not in self.used]
@@ -291,6 +294,134 @@ def column_from(name: str, clues: list[Clue], rng: random.Random, played: set[st
     order = {"easy": 0, "medium": 1, "hard": 2}
     picked.sort(key=lambda c: order.get(c.difficulty, 1))
     return Column(name, picked)
+
+
+# Themes: the Open Trivia Database's 24 categories in 10 groups the streamer turns on or off ---------------------
+
+THEMES = {"general": ("Everyday", "quiz", (9, 26)), "science": ("Science", "bulb", (17, 18, 19, 30)),
+          "screen": ("Film and TV", "film", (11, 14, 31, 32)), "games": ("Games", "gamepad", (15, 16)),
+          "music": ("Music", "note", (12, 13)), "books": ("Books and Art", "palette", (10, 25, 29)),
+          "world": ("World", "globe", (22, 24)), "history": ("History", "hourglass", (23, 20)),
+          "sports": ("Sports", "target", (21, 28)), "animals": ("Animals", "fish", (27,))}
+
+
+def theme_categories(settings: dict[str, Any]) -> list[int]:
+    """The categories of the themes that are on (all of them when every theme is off)."""
+    cats = [c for key, (_name, _icon, ids) in THEMES.items() if settings.get(f"theme_{key}", True) for c in ids]
+    return cats or list(CATEGORIES)
+
+
+# Your own packs: categories of 5 clues the streamer writes or imports as a spreadsheet file (CSV) -----------------
+
+PACK_COLUMNS = ("Pack", "Category", "Clue", "Answer", "Also Accepted", "Golden Acorn")
+PACK_ROWS = ("easy", "easy", "medium", "medium", "hard")  # a pack's 5 clues go from the top row to the bottom
+MOST_PACKS, MOST_PACK_CATEGORIES = 40, 30
+NAME_MOST, CLUE_MOST, ANSWER_MOST = 24, 230, 60
+_YES = {"yes", "y", "true", "1", "x", "golden acorn", "acorn"}
+
+
+@dataclass
+class PackCategory:
+    name: str
+    clues: list[Clue] = field(default_factory=list)  # in board order, at most 5
+    marks: set[int] = field(default_factory=set)  # rows marked as Golden Acorns
+
+    def ready(self) -> bool:
+        return len(self.clues) >= ROWS
+
+    def column(self) -> Column:
+        return Column(self.name, list(self.clues[:ROWS]), marks=frozenset(r for r in self.marks if 0 < r < ROWS))
+
+
+@dataclass
+class Pack:
+    name: str
+    categories: list[PackCategory] = field(default_factory=list)
+
+
+def _cell(text: Any, most: int) -> str:
+    return " ".join(str(text or "").replace("\r", " ").replace("\n", " ").split())[:most]
+
+
+def pack_clue(pack: str, category: str, row: int, text: str, answer: str, also: tuple[str, ...] = ()) -> Clue:
+    return Clue(_cell(text, CLUE_MOST), _cell(answer, ANSWER_MOST), category, PACK_ROWS[min(row, ROWS - 1)],
+                tuple(a for a in (_cell(x, ANSWER_MOST) for x in also) if a), "pack",
+                hashlib.sha1(f"{pack}|{category}|{text}|{answer}".encode()).hexdigest()[:16])
+
+
+def read_packs(text: str, name: str = "My Pack") -> list[Pack]:
+    """Packs from CSV text: a header row, then one clue a row (Pack, Category, Clue, Answer, Also Accepted, Golden
+    Acorn; only Category, Clue and Answer are needed). Without a Pack column every row goes in `name`. A category's
+    first 5 rows are its board, top to bottom; a row with no clue or answer is left out."""
+    rows = list(csv.reader(io.StringIO(str(text or "").lstrip("\ufeff"))))
+    if not rows:
+        return []
+    head = [h.strip().lower() for h in rows[0]]
+
+    def at(*names: str) -> int:
+        return next((head.index(n) for n in names if n in head), -1)
+
+    where = {"pack": at("pack"), "category": at("category"), "clue": at("clue", "question"),
+             "answer": at("answer"), "also": at("also accepted", "also", "other answers"),
+             "acorn": at("golden acorn", "acorn")}
+    if where["category"] < 0 or where["clue"] < 0 or where["answer"] < 0:
+        return []
+    packs: dict[str, Pack] = {}
+    cats: dict[tuple[str, str], PackCategory] = {}
+    fallback = _cell(name, NAME_MOST) or "My Pack"
+    for row in rows[1:]:
+        def get(key: str, most: int = CLUE_MOST) -> str:
+            n = where[key]
+            return _cell(row[n], most) if 0 <= n < len(row) else ""
+
+        pack_name = get("pack", NAME_MOST) or fallback
+        cat_name, clue, answer = get("category", NAME_MOST), get("clue"), get("answer", ANSWER_MOST)
+        if not cat_name or not clue or not answer:
+            continue
+        pack = packs.get(pack_name.lower())
+        if pack is None:
+            if len(packs) >= MOST_PACKS:
+                continue
+            pack = packs[pack_name.lower()] = Pack(pack_name)
+        cat = cats.get((pack.name.lower(), cat_name.lower()))
+        if cat is None:
+            if len(pack.categories) >= MOST_PACK_CATEGORIES:
+                continue
+            cat = cats[(pack.name.lower(), cat_name.lower())] = PackCategory(cat_name)
+            pack.categories.append(cat)
+        if len(cat.clues) >= ROWS:
+            continue
+        also = tuple(a for a in re.split(r"[;,|]", get("also")) if a.strip())
+        if get("acorn", 20).lower() in _YES:
+            cat.marks.add(len(cat.clues))
+        cat.clues.append(pack_clue(pack.name, cat.name, len(cat.clues), clue, answer, also))
+    return list(packs.values())
+
+
+def write_packs(packs: list[Pack]) -> str:
+    """The packs as CSV text, the way read_packs reads it (and Excel or Google Sheets open it)."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(PACK_COLUMNS)
+    for pack in packs:
+        for cat in pack.categories:
+            for row, clue in enumerate(cat.clues[:ROWS]):
+                writer.writerow((pack.name, cat.name, clue.text, clue.answer, "; ".join(clue.also),
+                                 "Yes" if row in cat.marks else ""))
+    return out.getvalue()
+
+
+def merge_packs(have: list[Pack], new: list[Pack]) -> list[Pack]:
+    """Imported packs added to the streamer's: one with a name already there takes its place."""
+    names = {p.name.lower(): n for n, p in enumerate(have)}
+    out = list(have)
+    for pack in new:
+        if pack.name.lower() in names:
+            out[names[pack.name.lower()]] = pack
+        elif len(out) < MOST_PACKS:
+            names[pack.name.lower()] = len(out)
+            out.append(pack)
+    return out
 
 
 # The stock of questions from the Open Trivia Database ------------------------------------------------------------
@@ -547,7 +678,12 @@ class Game:
             board.acorns = set()
             if settings.get("golden_acorns", True):
                 spots = [(c, r) for c in range(len(board.columns)) for r in range(1, len(board.columns[c].clues))]
-                board.acorns = set(self.rng.sample(spots, min(len(spots), 1 if board.round == 1 else 2)))
+                want = 1 if board.round == 1 else 2
+                marked = [(c, r) for c, col in enumerate(board.columns) for r in sorted(col.marks)]  # a pack's own
+                self.rng.shuffle(marked)
+                board.acorns = set(marked[:want])
+                rest = [s for s in spots if s not in board.acorns]
+                board.acorns |= set(self.rng.sample(rest, min(len(rest), want - len(board.acorns))))
         self.players, self.answers, self.last, self.results = {}, {}, None, None
         self.picker, self.tile, self.clue = "", None, None
         self.held, self.held_left, self.started = False, None, now

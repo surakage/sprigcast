@@ -56,15 +56,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 77, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "Its settings are short steps of cards: Way to Play as three cards, the extras as switch cards, "
-                 "the clocks together, and each chat line with its own Edit Words."}
+          "new": "Your own question packs, written in its settings or imported from a spreadsheet (CSV), 10 themes "
+                 "of official questions to turn on or off, and chat votes for a category before each game."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -148,7 +148,7 @@ def _rounds(settings: dict[str, Any]) -> int:
 def _fetch_once() -> None:
     try:
         with _LOCK:
-            STOCK.step()
+            STOCK.step(cq.theme_categories(_STATE["settings"] or {}))
     finally:
         _STATE["fetching"] = False
         GAME.changed()
@@ -163,17 +163,71 @@ def _top_up(now: float) -> None:
     threading.Thread(target=_fetch_once, name="canopy-quiz-questions", daemon=True).start()
 
 
-def _deal(settings: dict[str, Any]) -> list[cq.Board] | None:
+_PACKS: dict[str, Any] = {"text": None, "packs": []}
+
+
+def packs_of(settings: dict[str, Any]) -> list[cq.Pack]:
+    """The streamer's own packs (the setting's CSV text, read once each time it changes)."""
+    text = str(settings.get("my_packs") or "")
+    if text != _PACKS["text"]:
+        _PACKS["text"], _PACKS["packs"] = text, cq.read_packs(text) if text.strip() else []
+    return _PACKS["packs"]
+
+
+def _choices(settings: dict[str, Any], played: set[str]) -> list[tuple[str, Any]]:
+    """Every category a board can take now, as ("site", id) or ("pack", PackCategory), in the order they're tried:
+    from My Packs First, the packs' categories lead; mixed, all are shuffled together. A pack category with a clue
+    played lately goes last, so it comes back only when nothing else is left."""
+    source = str(settings.get("question_source") or "both")
+    site = [("site", c) for c in cq.theme_categories(settings) if c in cq.CATEGORIES]
+    packs = [("pack", cat) for pack in (packs_of(settings) if source != "site" else ()) for cat in pack.categories
+             if cat.ready()]
+    GAME.rng.shuffle(site)
+    GAME.rng.shuffle(packs)
+    fresh = [c for c in packs if not any(clue.id in played for clue in c[1].clues[:cq.ROWS])]
+    stale = [c for c in packs if c not in fresh]
+    if source == "packs":
+        return fresh + site + stale
+    mixed = fresh + site
+    GAME.rng.shuffle(mixed)
+    return mixed + stale
+
+
+def _name_of(choice: tuple[str, Any]) -> str:
+    return cq.CATEGORIES[choice[1]] if choice[0] == "site" else choice[1].name
+
+
+def _column_of(choice: tuple[str, Any], played: set[str]) -> cq.Column | None:
+    if choice[0] == "pack":
+        return choice[1].column()
+    return cq.column_from(cq.CATEGORIES[choice[1]], STOCK.clues.get(choice[1], []), GAME.rng, played)
+
+
+def _deal(settings: dict[str, Any], first: tuple[str, ...] = ()) -> list[cq.Board] | None:
+    """The game's boards. `first`: the categories chat voted for, one to lead each round."""
     columns = _columns(settings)
     boards: list[cq.Board] = []
-    used: set[int] = set()
+    used: set[str] = set()
     with _LOCK:
+        played = set(STOCK.played)
+        order = _choices(settings, played)
         for round_no in range(1, _rounds(settings) + 1):
-            board, cats = STOCK.deal(columns, GAME.rng, round_no=round_no, skip=used)
-            if board is None:
+            lead = first[round_no - 1].lower() if len(first) >= round_no else ""
+            tries = sorted(order, key=lambda c: _name_of(c).lower() != lead) if lead else order
+            picked: list[cq.Column] = []
+            for choice in tries:
+                name = _name_of(choice).lower()
+                if name in used:
+                    continue
+                column = _column_of(choice, played)
+                if column is not None:
+                    picked.append(column)
+                    used.add(name)
+                if len(picked) >= columns:
+                    break
+            if len(picked) < columns:
                 return None
-            boards.append(board)
-            used |= set(cats)
+            boards.append(cq.Board(round_no, picked))
     return boards
 
 
@@ -184,6 +238,9 @@ def _spares(boards: list[cq.Board]) -> tuple[cq.Clue | None, cq.Clue | None]:
     with _LOCK:
         pool = [c for cat, rows in STOCK.clues.items() if cq.CATEGORIES.get(cat) not in on_board
                 for c in rows if c.id not in played]
+    if not pool:  # offline with packs only: a pack clue not on the boards
+        pool = [c for pack in packs_of(_STATE["settings"] or {}) for cat in pack.categories
+                if cat.name not in on_board for c in cat.clues if c.id not in played]
     hard = [c for c in pool if c.difficulty == "hard"] or [c for c in pool if c.difficulty == "medium"] or pool
     GAME.rng.shuffle(hard)
     final = hard[0] if hard else None
@@ -193,8 +250,10 @@ def _spares(boards: list[cq.Board]) -> tuple[cq.Clue | None, cq.Clue | None]:
 
 
 def loading_words() -> str:
-    need = _columns(_STATE["settings"] or {}) * _rounds(_STATE["settings"] or {})
-    ready = min(need, STOCK.ready_count())
+    settings = _STATE["settings"] or {}
+    need = _columns(settings) * _rounds(settings)
+    played = set(STOCK.played)
+    ready = min(need, sum(1 for c in _choices(settings, played) if c[0] == "pack" or STOCK.ready(c[1])))
     if STOCK.error == "offline":
         return "Can't reach the question site. Check your internet connection."
     return f"Getting questions: {ready} of {need} categories ready"
@@ -202,19 +261,93 @@ def loading_words() -> str:
 
 # The game's moments ---------------------------------------------------------------------------------------------
 
-def start_game(settings: dict[str, Any], now: float) -> None:
-    """A new game (one already on is left alone). With too few questions in stock, it waits until they're in."""
+# Chat votes for the categories ------------------------------------------------------------------------------------
+
+def voting() -> bool:
+    return _STATE.get("vote") is not None
+
+
+def _vote_options(settings: dict[str, Any]) -> list[str]:
+    """`vote_options` categories ready to play now, at random (none when fewer than 2 are ready)."""
+    played = set(STOCK.played)
+    with _LOCK:
+        ready = [_name_of(c) for c in _choices(settings, played) if _column_of(c, played) is not None]
+    names = list(dict.fromkeys(ready))
+    GAME.rng.shuffle(names)
+    names = names[:int(community.number(settings, "vote_options", 4, 2, 5))]
+    return names if len(names) >= 2 else []
+
+
+def start_vote(settings: dict[str, Any], now: float) -> bool:
+    options = _vote_options(settings)
+    if not options:
+        return False
+    secs = community.number(settings, "vote_s", 20, 10, 60)
+    _STATE["vote"] = {"options": options, "until": now + secs, "votes": {}}
+    listed = ", ".join(f"{n} {name}" for n, name in enumerate(options, 1))
+    _say(f"Vote for a category: {listed}. Type its number in chat! {int(secs)} s.", settings)
+    GAME.changed()
+    return True
+
+
+def vote(key: str, text: str) -> bool:
+    """A chat line during the vote: "2", "!vote 2" or "!quiz vote 2". The viewer's last vote counts."""
+    held = _STATE.get("vote")
+    if held is None:
+        return False
+    words = text.strip().lower().lstrip("!").split()
+    if words and words[0] in ("vote", _command_word(_STATE["settings"] or {})):
+        words = words[1:] if words[0] == "vote" else words[2:] if words[1:2] == ["vote"] else []
+    if len(words) != 1 or not words[0].isdigit() or not 1 <= int(words[0]) <= len(held["options"]):
+        return False
+    held["votes"][key] = int(words[0]) - 1
+    GAME.changed()
+    return True
+
+
+def vote_counts() -> list[int]:
+    held = _STATE.get("vote") or {"options": [], "votes": {}}
+    counts = [0] * len(held["options"])
+    for pick in held["votes"].values():
+        counts[pick] += 1
+    return counts
+
+
+def end_vote(settings: dict[str, Any], now: float) -> None:
+    """The vote is over: the most-voted category leads round one, the next one round two (ties at random)."""
+    held = _STATE.pop("vote", None)
+    if held is None:
+        return
+    counts = [sum(1 for v in held["votes"].values() if v == i) for i in range(len(held["options"]))]
+    order = [i for i in range(len(counts)) if counts[i]]
+    GAME.rng.shuffle(order)
+    order.sort(key=lambda i: -counts[i])
+    winners = tuple(held["options"][i] for i in order)
+    if winners:
+        _say(f"Chat picked {winners[0]}!", settings)
+    start_game(settings, now, winners or ("",), voted=True)
+
+
+def start_game(settings: dict[str, Any], now: float, first: tuple[str, ...] = (), voted: bool = False) -> None:
+    """A new game (one already on is left alone). With too few questions in stock, it waits until they're in. With
+    Category Vote on, chat votes first."""
     if GAME.state not in ("stopped", "over"):
         if GAME.held:
             resume(settings, now)
         return
-    boards = _deal(settings)
+    if voting():
+        return
+    if not voted and settings.get("category_vote", True) and not _STATE.get("loading") and start_vote(settings, now):
+        return
+    if voted:
+        _STATE["first"] = tuple(f for f in first if f)
+    boards = _deal(settings, _STATE.get("first") or ())
     if boards is None:
         _STATE["loading"] = True
         GAME.changed()
         log.info("canopy quiz: waiting for questions (%s)", loading_words())
         return
-    _STATE["loading"] = False
+    _STATE["loading"], _STATE["first"] = False, ()
     final, tie = _spares(boards)
     places = _places(settings) or PLACES
     mode = str(settings.get("mode") or "everyone")
@@ -235,7 +368,9 @@ def start_game(settings: dict[str, Any], now: float) -> None:
 
 
 def end_game(settings: dict[str, Any], now: float) -> None:
-    _STATE["loading"] = False
+    _STATE["loading"], _STATE["first"] = False, ()
+    if _STATE.pop("vote", None) is not None:
+        GAME.changed()
     if GAME.state in ("stopped", "over"):
         GAME.changed()
         return
@@ -595,6 +730,9 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
         name = message.user or "Someone"
         GAME.hear(key, name, message.platform)
+        if voting():
+            vote(key, message.text)
+            continue
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now,
                     line.at)
@@ -606,14 +744,17 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: questions topped up, chat's answers, the game's clock."""
     _top_up(now)
-    if _STATE["loading"] and GAME.state in ("stopped", "over"):
-        start_game(settings, now)
+    held = _STATE.get("vote")
+    if held is not None and now >= held["until"]:
+        end_vote(settings, now)
+    elif _STATE["loading"] and GAME.state in ("stopped", "over"):
+        start_game(settings, now, voted=True)
     elif settings.get("autopilot") and GAME.state in ("stopped", "over") and _live():
         # Autopilot: the next game starts by itself a while after the last one (the 24/7 stream, or playing along)
         ended = _STATE.get("played_at")  # the last look that saw a game on (None: none yet, start now)
         if ended is None or now - ended >= community.number(settings, "autopilot_gap_s", 120, 10, 3600):
             start_game(settings, now)
-    if GAME.state not in ("stopped", "over"):
+    if GAME.state not in ("stopped", "over") or voting():
         _STATE["played_at"] = now
     events: list[dict] = []
     if GAME.state == "reading" and now >= GAME.open_at and not GAME.held:  # open first: a line that came in since
@@ -643,6 +784,7 @@ def look_now(api) -> None:
             GAME.state = "stopped"
             GAME.changed()
         _STATE["seen"], _STATE["loading"] = None, False
+        _STATE.pop("vote", None)
         return
     _STATE["settings"] = settings
     tick(settings, time.monotonic())
@@ -671,7 +813,9 @@ def close(settings: dict[str, Any], now: float) -> None:
 
 def open_now(settings: dict[str, Any], now: float) -> None:
     """The host opens answers before the clue's reading time is up (or, in Contestants, ends the joining time)."""
-    if GAME.state == "joining" and not GAME.held:
+    if voting():
+        end_vote(settings, now)
+    elif GAME.state == "joining" and not GAME.held:
         GAME.join_until = now
         _happened(GAME.tick(now, settings), settings)
     elif GAME.state == "reading" and not GAME.held:
@@ -711,6 +855,9 @@ def _answer() -> dict[str, Any]:
                                       for p in GAME.ranked()[:10]]}
     if _STATE["loading"]:
         out["loading"] = loading_words()
+    if voting():
+        out["state"] = "vote"
+        out["vote"] = [{"category": n, "votes": c} for n, c in zip(_STATE["vote"]["options"], vote_counts())]
     board = GAME.board
     if board is not None:
         out["board"] = [{"category": c.name, "open": [board.values[r] for r in c.open_rows()]} for c in board.columns]
@@ -859,13 +1006,19 @@ register_item_menu(_menu)
 
 def view(now: float) -> dict[str, Any]:
     """What the board shows now, as plain values (painted on the pictures lane)."""
-    state = "paused" if GAME.held else "loading" if _STATE["loading"] and GAME.state in ("stopped", "over") \
-        else GAME.state
+    state = "paused" if GAME.held else "vote" if voting() else "loading" if _STATE["loading"] and GAME.state in (
+        "stopped", "over") else GAME.state
     gains = GAME.gains if GAME.state in ("reveal", "board") and 0 <= now - GAME.revealed_at < GAIN_S else {}
     out: dict[str, Any] = {"state": state, "round": GAME.round,
                            "top": [(p.name, p.score, p.platform, gains.get(p.key, 0)) for p in GAME.ranked()[:5]]}
     if state == "loading":
         out["loading"] = loading_words()
+    if state == "vote":
+        held = _STATE["vote"]
+        out["vote"] = {"options": tuple(zip(held["options"], vote_counts())),
+                       "secs": cq.clock(max(0.0, held["until"] - now))}
+        out["top"], out["round"] = (), 0
+        return out
     if GAME.state != "stopped":
         out["mode"] = GAME.mode
     if GAME.state == "joining":
@@ -1190,7 +1343,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     canopy_mark(50, 46, 24)
     size = fitted(title, 40, QRectF(0, 0, 560, 56), QFont.Weight.Black)
     text(QRectF(80, 22, 560, 56), title, size, accent, weight=QFont.Weight.Black)
-    if v.get("round") and state not in ("stopped", "over", "loading"):
+    if v.get("round") and state not in ("stopped", "over", "loading", "vote"):
         after = 80 + QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(title) + 18
         words = f"ROUND {v['round']}"
         pill = QRectF(after, 32, QFontMetricsF(font(20, QFont.Weight.Black)).horizontalAdvance(words) + 30, 36)
@@ -1382,6 +1535,37 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             if not v["results"]:
                 text(QRectF(area.x(), area.y() + 230, area.width(), 60), "Nobody played this time", 34, muted,
                      Qt.AlignmentFlag.AlignHCenter)
+        elif state == "vote" and v.get("vote") is not None:
+            held = v["vote"]
+            text(QRectF(area.x(), area.y() + 34, area.width(), 76), "Pick a Category", 56, gold,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, shadow=True)
+            ask = f"Type a number in chat  ·  {held['secs']}"
+            box = QRectF(area.x() + 30, area.y() + 116, area.width() - 60, 50)
+            text(box, ask, fitted(ask, 32, box, QFont.Weight.Black), text_color, Qt.AlignmentFlag.AlignHCenter,
+                 QFont.Weight.Black)
+            options = held["options"]
+            most = max([n for _name, n in options] + [1])
+            row_h = 66.0
+            y = area.y() + 190 + (5 - len(options)) * row_h / 2
+            for i, (name, n) in enumerate(options):
+                row = QRectF(area.x() + 60, y, area.width() - 120, row_h - 12)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, 14))
+                p.drawRoundedRect(row, 14, 14)
+                if n:
+                    p.setBrush(alpha(accent, 60))
+                    p.drawRoundedRect(QRectF(row.x(), row.y(), max(28.0, row.width() * n / most), row.height()), 14,
+                                      14)
+                disc = QRectF(row.x() + 10, row.y() + 7, row.height() - 14, row.height() - 14)
+                p.setBrush(gold)
+                p.drawEllipse(disc)
+                text(disc, str(i + 1), 24, QColor("#14231b"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+                room = QRectF(disc.right() + 16, row.y(), row.width() - disc.width() - 130, row.height())
+                text(room, name, fitted(name, 30, room, QFont.Weight.Black), text_color, weight=QFont.Weight.Black)
+                count = f"{n:,}"
+                text(QRectF(row.right() - 100, row.y(), 86, row.height()), count, 28, gold,
+                     Qt.AlignmentFlag.AlignRight, QFont.Weight.Black)
+                y += row_h
         elif state == "joining" and v.get("join") is not None:
             join = v["join"]
             canopy_mark(area.center().x(), area.y() + 112, 62)
@@ -1560,6 +1744,8 @@ class CanopyQuizSource(Source):
                 "autopilot_gap_s": 120, "golden_acorns": True, "wager_s": cq.WAGER_S_DEFAULT, "final_bloom": True,
                 "final_wager_s": cq.FINAL_WAGER_S_DEFAULT, "final_answer_s": cq.FINAL_ANSWER_S_DEFAULT,
                 "tiebreaker": True, "month_board": True, "monthly_reset": True,
+                "question_source": "both", **{f"theme_{k}": True for k in cq.THEMES}, "my_packs": "",
+                "category_vote": True, "vote_options": 4, "vote_s": 20,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
@@ -1573,10 +1759,11 @@ class CanopyQuizSource(Source):
     choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("teams", "Teams")],
                "team_score": [("total", "Total of Its Players"), ("average", "Average per Player")],
                "rounds": [("2", "Two Rounds"), ("1", "One Round")],
+               "question_source": [("both", "Mix Both"), ("packs", "Packs First"), ("site", "Open Trivia")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
     ranges = {"contestants": (1, 4, 1, ""), "join_s": (10, 120, 5, "s"), "buzz_s": (5, 30, 1, "s"),
               "contest_answer_s": (5, 30, 1, "s"), "team_leaves": (0, 10000, 5, " leaves"),
-              "columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
+              "columns": (3, cq.MOST_COLUMNS, 1, ""), "vote_options": (2, 5, 1, ""), "vote_s": (10, 60, 1, "s"), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
               "youtube_extra_s": (0, 15, 1, "s"), "autopilot_gap_s": (10, 3600, 10, "s"),
               "wager_s": (5, 60, 1, "s"), "final_wager_s": (10, 120, 5, "s"), "final_answer_s": (10, 120, 5, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
               "leaf_rate": (1, 1000, 1, " points"), "sound_level": (0, 200, 5, "%"),
@@ -1592,7 +1779,9 @@ class CanopyQuizSource(Source):
               "mod_rulings": "Mods Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
               "golden_acorns": "Golden Acorns", "wager_s": "Golden Acorn Wager", "final_bloom": "Final Bloom",
               "final_wager_s": "Final Bloom Wager", "final_answer_s": "Final Bloom Answer", "tiebreaker": "Tiebreaker",
-              "month_board": "Add Games to the Board", "monthly_reset": "Reset Board Each Month",
+              "question_source": "Questions From", **{f"theme_{k}": v[0] for k, v in cq.THEMES.items()},
+              "my_packs": "Your Packs", "category_vote": "Category Vote", "vote_options": "Categories to Vote On",
+              "vote_s": "Vote Time", "month_board": "Add Games to the Board", "monthly_reset": "Reset Board Each Month",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "First Place", "top2_leaves": "Second Place",
               "top3_leaves": "Third Place", "say_in_chat": "Talk in Chat", "say_clues": "When a Clue Opens",
@@ -1612,17 +1801,21 @@ class CanopyQuizSource(Source):
                   "say_answers": ("say_in_chat", (True,)), "say_picks": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "open_words": ("say_clues", (True,)),
                   "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
+                  "my_packs": ("question_source", ("both", "packs")),
+                  "vote_options": ("category_vote", (True,)), "vote_s": ("category_vote", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in cqs.NAMES}}
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
     # (user 2026-12-27 "looks better", Petal's card drawing pc-08/quiz-settings) short steps of cards, Thyme's
     # shared pieces (app/step_cards.py): Way to Play as three cards, where chat plays as logo cards, the extras as
     # switch cards, the clocks in one step, each chat line with its own Edit Words, each sound's volume behind Choose
-    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Clocks": "Clocks", "Leaves": "Leaves",
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Questions": "Questions", "Clocks": "Clocks", "Leaves": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("mode", "contestants", "play_along", "team_score", "team_leaves", "command",
                               "play_twitch", "play_youtube", "play_kick")),
              ("The Game", ("rounds", "columns", "wrong_cost", "speed_bonus", "golden_acorns", "final_bloom",
                            "tiebreaker", "mod_rulings", "autopilot", "autopilot_gap_s")),
+             ("Questions", ("question_source", "my_packs", *(f"theme_{k}" for k in cq.THEMES), "category_vote",
+                            "vote_options", "vote_s")),
              ("Clocks", ("fair_start_s", "answer_s", "youtube_extra_s", "reveal_s", "auto_pick", "pick_s",
                          "join_s", "buzz_s", "contest_answer_s", "wager_s", "final_wager_s", "final_answer_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
@@ -1633,14 +1826,19 @@ class CanopyQuizSource(Source):
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
     step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "rounds": "Board", "speed_bonus": "Extras",
-                 "autopilot": "Hosting", "fair_start_s": "Answers", "join_s": "Contestants", "wager_s": "Wagers", "give_leaves": "Leaves",
+                 "autopilot": "Hosting", "question_source": "Questions From", "my_packs": "Your Packs",
+                 "theme_general": "Themes", "category_vote": "Chat Votes", "fair_start_s": "Answers", "join_s": "Contestants", "wager_s": "Wagers", "give_leaves": "Leaves",
                  "top1_leaves": "Winners", "sounds": "Sound", "say_in_chat": "Chat Lines"}
     pick_cards = {"mode": {"everyone": ("people", "All of Chat Plays"), "contestants": ("mic", "A Few Buzz In"),
-                           "teams": ("flag", "Chats Compete")}}
+                           "teams": ("flag", "Chats Compete")},
+                  "question_source": {"both": ("shapes", "Both Kinds"), "packs": ("layers", "Yours Lead"),
+                                      "site": ("globe", "Official Only")}}
     place_cards = ("play_twitch", "play_youtube", "play_kick")
     row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
     switch_cards = {"speed_bonus": "stopwatch", "golden_acorns": "star", "final_bloom": "bloom",
-                    "tiebreaker": "trophy", "mod_rulings": "lock"}
+                    "tiebreaker": "trophy", "mod_rulings": "lock",
+                    **{f"theme_{k}": v[1] for k, v in cq.THEMES.items()}}
+    own_editors = {"my_packs": lambda text: _pack_editor(text)}  # (plan step 6) packs as cards, CSV in and out
     opens = {f"sound_{cqs.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in cqs.NAMES))}
     edit_words = {"say_in_chat": ("start_words", "over_words"), "say_clues": ("open_words",),
                   "say_answers": ("reveal_words",)}
@@ -1725,6 +1923,12 @@ moments.add(CanopyQuizSource, (("board", "The Board"), ("clue", "A Clue Open"), 
 
 HOST_EVERY_MS = 500  # the window looks again this often while it's open (and only rebuilds what changed)
 _HOST: dict[str, Any] = {"window": None}
+
+
+def _pack_editor(text: str):
+    from sprigcast.app.quiz_packs import PackCards
+
+    return PackCards(text)
 
 
 def _host_settings(api) -> dict[str, Any] | None:
@@ -1895,6 +2099,10 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                 words = f"{SPECIAL_NAMES[GAME.special]}. " + words
             if not added:
                 words = "Add Canopy Quiz first (+ → Plugins → Canopy Quiz)."
+            elif voting():
+                held = _STATE["vote"]
+                words = (f"Chat is voting for a category: {sum(vote_counts())} voted,"
+                         f" {cq.clock(max(0.0, held['until'] - now))} s left.")
             elif _STATE.get("loading"):
                 words = loading_words()
             if GAME.state == "board" and GAME.picker in GAME.players and not GAME.held:
@@ -1909,8 +2117,9 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                 words = f"{MODE_NAMES[GAME.mode]}. " + words
             self.status.setText(words)
             playing = GAME.state not in ("stopped", "over")
-            for button, on in ((self.b_start, added and not playing), (self.b_end, playing),
-                               (self.b_pause, playing), (self.b_open, GAME.state in ("reading", "joining") and not GAME.held),
+            for button, on in ((self.b_start, added and not playing and not voting()),
+                               (self.b_end, playing or voting()), (self.b_pause, playing),
+                               (self.b_open, (GAME.state in ("reading", "joining") or voting()) and not GAME.held),
                                (self.b_show, GAME.state in ("open", "buzzed", "answering", "wager")
                                 and not GAME.held),
                                (self.b_skip, GAME.state in ("reading", "open", "buzzed", "answering", "wager")),
@@ -1918,7 +2127,8 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                                (self.b_undo, bool(GAME.rulings))):
                 button.setEnabled(bool(on))
             self.b_pause.setText("Carry On" if GAME.held else "Pause")
-            self.b_open.setText("Pick Contestants Now" if GAME.state == "joining" else "Open Answers")
+            self.b_open.setText("End the Vote Now" if voting() else "Pick Contestants Now" if GAME.state == "joining"
+                                else "Open Answers")
             key = (GAME.version, GAME.round, state, len(GAME.rulings))
             if key == self._seen:
                 return
