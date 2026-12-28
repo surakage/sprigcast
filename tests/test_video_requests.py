@@ -25,6 +25,8 @@ def vr(tmp_path, monkeypatch):
     plugin = next(p for p in plugin_store.catalog() if p.id == "video_requests")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_video_requests"]
+    if module._TIMER is not None:  # (a slow run let its half-second look switch the plugin off mid-test)
+        module._TIMER.stop()
     module.QUEUE = module.Queue(tmp_path / "vr.json")
     module.REWARD.id = "R"
     module.KICK_REWARD.id = "K"
@@ -97,7 +99,7 @@ def test_refused_requests_are_refunded(vr):
         run_later(vr)
         assert vr.settled[-1] == ("kick", f"k{n}", False), why
     assert vr.queue() == []
-    assert vr.heard(StreamEvent("redeem", "twitch", user="Moss", reward_id="R", ref="x", text="no link here")) == \
+    assert vr.heard(StreamEvent("redeem", "twitch", user="Moss", reward_id="R", ref="x", text="https://example.com/x")) == \
         "no link"
     assert vr.settled[-1] == ("twitch", "x", False) and "isn't a YouTube" in vr.said[-1][1]
 
@@ -263,3 +265,222 @@ def test_added_as_a_sprig_with_the_player_and_its_card(vr):
     assert browser.settings["url"] == vr.page_address() and config.settings["player"] == browser.id
     assert card.source == "vr-1" and card.y > player.y
     assert col.source(col.scenes[0].items[-1].source).kind == PART_KIND
+
+
+# Song requests (user 2026-12-28) --------------------------------------------------------------------------------------
+
+@pytest.fixture
+def chat(vr, monkeypatch):
+    """chat(platform, name, text, badges): one line of chat, read, and YouTube's answer taken in."""
+    from sprigcast.chat import ChatMessage
+    from sprigcast.chat.feed import FEED
+
+    FEED.clear()
+    vr._SEEN[:] = [-1, None]
+    vr._CHECKING.clear()
+    vr._SETTINGS.update(vr.VideoRequestsSource.starts_with(None))
+    monkeypatch.setattr(vr, "find_video", lambda words, longest: {"lofi beats": ("ccccccccccc", 95)}.get(words, ("", 0)))
+    vr.read_chat(vr._setting())
+
+    def say(platform, name, text, badges=(), take_in=True):
+        FEED.push(ChatMessage(platform, name, text, user_id=name.lower(), badges=badges))
+        vr.read_chat(vr._setting())
+        if take_in:
+            run_later(vr)
+
+    yield say
+    FEED.clear()
+
+
+@pytest.fixture
+def wallet(monkeypatch):
+    """The Chat Bot's points, on Twitch only."""
+    from sprigcast import chat_bot, viewer_requests
+
+    held = {"twitch:fern": 150}
+
+    def spend(key, amount, why=""):
+        if held.get(key, 0) < amount:
+            return False
+        held[key] -= amount
+        return True
+
+    monkeypatch.setattr(viewer_requests, "_points", lambda place="twitch": (place == "twitch", "leaves"))
+    monkeypatch.setattr(chat_bot, "spend", spend)
+    monkeypatch.setattr(chat_bot, "points_of", lambda key: held.get(key, 0))
+    monkeypatch.setattr(chat_bot, "refund", lambda key, amount, name="": held.update({key: held.get(key, 0) + amount}))
+    monkeypatch.setattr(chat_bot, "save_points", lambda: None)
+    return held
+
+
+def videos(vr):
+    return [e["video"] for e in vr.queue()]
+
+
+def test_sr_takes_a_link_or_a_name_in_every_chat(vr, chat):
+    chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa")
+    chat("kick", "Moss", "!SR lofi beats")
+    chat("youtube", "Ivy", "!vr https://youtu.be/bbbbbbbbbbb")  # your own command works beside it
+    assert videos(vr) == ["aaaaaaaaaaa", "ccccccccccc", "bbbbbbbbbbb"]
+    chat("twitch", "Fern", "!sr nothing like it")
+    assert vr.said[-1] == ("twitch", "Fern, I couldn't find a song or video by that name.")
+    chat("twitch", "Fern", "!sr https://example.com/a")
+    assert vr.said[-1][1] == "Fern, that isn't a YouTube video link."
+    chat("twitch", "Fern", "!sr")
+    assert vr.said[-1][1] == "Fern, type !sr and a song's name or a YouTube link."
+    vr._SETTINGS.update(chat_kick=False, find_names=False)
+    chat("kick", "Moss", "!sr https://youtu.be/ddddddddddd")  # off there
+    chat("twitch", "Fern", "!sr lofi beats")
+    assert len(videos(vr)) == 3 and vr.said[-1][1] == "Fern, that isn't a YouTube video link."
+
+
+def test_a_saved_one_keeps_taking_chat_requests_on_youtube_only(vr):
+    s = vr.VideoRequestsSource.defaults
+    assert (s["chat_twitch"], s["chat_requests"], s["chat_kick"]) == (False, True, False)
+
+
+def test_one_check_at_a_time_for_a_viewer(vr, chat):
+    chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa", take_in=False)
+    chat("twitch", "Fern", "!sr https://youtu.be/bbbbbbbbbbb")
+    assert videos(vr) == ["aaaaaaaaaaa"]
+    chat("twitch", "Fern", "!sr https://youtu.be/bbbbbbbbbbb")
+    assert videos(vr) == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+
+
+def test_an_eleven_letter_song_name_is_looked_for(vr, chat, monkeypatch):
+    monkeypatch.setattr(vr, "find_video", lambda words, longest: ("ccccccccccc", 95))
+    monkeypatch.setitem(vr.answers, "ccccccccccc", {**ABOUT, "seconds": 0})
+    vr.answers["despacitooo"] = {"ok": False, "why": "not found"}
+    chat("twitch", "Fern", "!sr despacitooo")
+    assert videos(vr) == ["ccccccccccc"] and vr.queue()[0]["length"] == "1:35"  # its length from the search
+
+
+def test_wrongsong_takes_back_the_newest(vr, chat):
+    vr.request("aaaaaaaaaaa", "Fern", "twitch", "fern", "r1")
+    run_later(vr)
+    chat("twitch", "Fern", "!sr https://youtu.be/bbbbbbbbbbb")
+    chat("twitch", "Moss", "!sr https://youtu.be/ccccccccccc")
+    chat("twitch", "Fern", "!wrongsong")
+    assert videos(vr) == ["aaaaaaaaaaa", "ccccccccccc"] and vr.said[-1][1] == "Fern, Lofi is off the list."
+    chat("twitch", "Fern", "!wrongsong")
+    assert vr.settled == [("twitch", "r1", False)] and vr.said[-1][1].endswith("Your points are back.")
+    chat("twitch", "Fern", "!wrongsong")
+    assert vr.said[-1][1] == "Fern, you have nothing waiting in the list." and videos(vr) == ["ccccccccccc"]
+
+
+def test_chat_requests_cost_points_once_and_give_them_back(vr, chat, wallet):
+    vr._SETTINGS.update(points_cost=100, per_viewer=5)
+    vr.answers["bbbbbbbbbbb"] = {"ok": False, "why": "not embeddable"}
+    chat("twitch", "Fern", "!sr https://youtu.be/bbbbbbbbbbb")
+    assert wallet["twitch:fern"] == 150 and "points" not in vr.said[-1][1]  # refused: never taken
+    chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa")
+    assert wallet["twitch:fern"] == 50
+    chat("twitch", "Fern", "!sr https://youtu.be/ccccccccccc")
+    assert videos(vr) == ["aaaaaaaaaaa"] and vr.said[-1][1] == "@Fern That takes 100 leaves, and you have 50."
+    chat("twitch", "Fern", "!wrongsong")
+    assert wallet["twitch:fern"] == 150 and vr.said[-1][1] == "Fern, Lofi is off the list. Your points are back."
+    for undo in (vr.clear, lambda: vr.remove(vr.queue()[0]["id"])):
+        chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa")
+        assert wallet["twitch:fern"] == 50
+        undo()
+        assert wallet["twitch:fern"] == 150
+    chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa")
+    vr.next_video()
+    vr.page_report("playing", "aaaaaaaaaaa", duration=200)
+    run_later(vr)
+    vr.skip()
+    assert wallet["twitch:fern"] == 50  # it played: kept
+
+
+def test_a_free_request_too_long_stops_as_it_starts(vr, chat):
+    vr.answers["aaaaaaaaaaa"] = {**ABOUT, "seconds": 0}
+    chat("twitch", "Fern", "!sr https://youtu.be/aaaaaaaaaaa")
+    vr.next_video()
+    vr.page_report("playing", "aaaaaaaaaaa", duration=3600)
+    run_later(vr)
+    assert vr.current() is None and vr.said[-1][1] == "Fern, that video is longer than 10 minutes."
+
+
+@pytest.fixture
+def backup(vr, monkeypatch):
+    vr._PLAYER[0] = True
+    vr._BACKUP.update(text=None, videos=[], order=[], bad=set(), tried=-1e9, last="")
+    monkeypatch.setattr(vr, "read_backup", lambda text: [{"video": v * 11, "title": v.upper()} for v in text])
+    vr._SETTINGS.update(backup_on=True, backup_list="xyz", backup_shuffle=False)
+
+    def play():  # one look: the playlist is read, then its next one starts
+        for _ in range(2):
+            if vr.QUEUE.now is None and (entry := vr._take_next()) is not None:
+                vr._start(entry)
+            run_later(vr)
+        return (vr.current() or {}).get("video")
+
+    yield play
+    vr._PLAYER[0] = False
+
+
+def test_the_backup_playlist_plays_until_someone_asks(vr, backup):
+    assert backup() == "xxxxxxxxxxx"
+    now = vr.current()
+    assert now["backup"] and vr.card_words(vr._setting()) == ("X", "From the Playlist")
+    vr.request("aaaaaaaaaaa", "Fern", "twitch", "1")
+    run_later(vr)
+    assert vr.current()["video"] == "xxxxxxxxxxx"  # the song that's on finishes
+    vr.page_report("ended", "xxxxxxxxxxx")
+    run_later(vr)
+    assert vr.current()["video"] == "aaaaaaaaaaa" and not vr.current()["backup"]
+    vr.skip()
+    assert vr.current()["video"] == "yyyyyyyyyyy"  # and it goes on from there
+    assert vr.QUEUE.played == ["aaaaaaaaaaa"]  # No Repeats is about requests
+    vr.page_report("playing", "yyyyyyyyyyy", duration=9000)  # yours may be any length
+    run_later(vr)
+    assert vr.current()["video"] == "yyyyyyyyyyy"
+
+
+def test_a_backup_video_that_wont_play_is_passed_over(vr, backup):
+    backup()
+    for video in ("x", "y", "z"):
+        vr.page_report("error", video * 11, code=150)
+        run_later(vr)
+    assert vr.current() is None and backup() is None and vr.said == []
+
+
+def test_the_backup_playlist_stays_quiet(vr, backup):
+    for change in ({"only_live": True}, {"backup_on": False}, {"backup_list": " "}):
+        before = dict(vr._SETTINGS)
+        vr._SETTINGS.update(change)
+        assert backup() is None, change
+        vr._SETTINGS.update(before)
+    vr._PLAYER[0] = False  # its player isn't on air
+    assert backup() is None
+    vr._PLAYER[0] = True
+    vr.pause(True)
+    assert backup() is None
+    vr.pause(False)
+    assert backup() == "xxxxxxxxxxx"
+
+
+def test_youtubes_pages_are_read(vr, monkeypatch):
+    search = ('x"videoRenderer":{"videoId":"liveliveliv","title":{}}'
+              '"videoRenderer":{"videoId":"longlonglon","lengthText":{"accessibility":{"label":"2 hours"},"simpleText":"2:00:01"}}'
+              '"videoRenderer":{"videoId":"shortshorts","lengthText":{"accessibility":{"label":"3"},"simpleText":"3:20"}}')
+    assert vr.matches(search) == [("longlonglon", 7201), ("shortshorts", 200)]
+    asked = []
+    monkeypatch.setattr(vr, "_get", lambda url, most=0: (asked.append(url), (200, search))[1])
+    assert vr.find_video("rock & roll", 600) == ("shortshorts", 200) and asked[0].endswith("search_query=rock+%26+roll")
+    assert vr.find_video("rock", 60) == ("longlonglon", 7201)  # none short enough: its first match, refused with the reason
+    page = ('"lockupViewModel":{"contentImage":{},"metadata":{"lockupMetadataViewModel":{"title":{"content":"A \\"B\\" \\u0026 C"}}},'
+            '"contentId":"aaaaaaaaaaa","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"}')
+    monkeypatch.setattr(vr, "_get", lambda url, most=0: (200, page))
+    assert vr.read_backup("https://www.youtube.com/playlist?list=PLabcdefghijk\nhttps://youtu.be/bbbbbbbbbbb\n"
+                          "https://www.youtube.com/watch?v=ccccccccccc&list=RDccccccccccc\nhello") == [
+        {"video": "aaaaaaaaaaa", "title": 'A "B" & C'}, {"video": "bbbbbbbbbbb", "title": ""},
+        {"video": "ccccccccccc", "title": ""}]
+
+
+def test_what_viewers_see(vr, chat):
+    vr._SETTINGS.update(points_cost=40)
+    vr.request("aaaaaaaaaaa", "Fern", "twitch", "1", "r1")
+    run_later(vr)
+    assert vr.viewer_view() == {"open": True, "cost": 40, "names": True, "waiting": 1, "now": None,
+                                "next": [{"title": "Lofi", "by": "Fern", "length": "3:20"}]}

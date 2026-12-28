@@ -136,7 +136,7 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                                              "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
                                                              "swap", "team", "critters"),
                                             "critter_catch": ("critters", "starter", "baskets", "heal"),
-                                            "video_requests": ("skip",), "tier_vote": ("tier",),
+                                            "video_requests": ("skip", "sr", "wrongsong"), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
                                                           "fishtop", "fishstats"),

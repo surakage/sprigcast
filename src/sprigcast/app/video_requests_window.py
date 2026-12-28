@@ -62,7 +62,7 @@ REWARD_PLACES = (("twitch", "Twitch", "reward_id"), ("kick", "Kick", "kick_rewar
 SMALL_PILL = ("QPushButton { border-radius: 14px; padding: 4px 14px; font-size: 13px; font-weight: 800;"
               " min-height: 18px; }")
 # the round buttons' colours: Play the leaf green (Save's), Skip the slate (Cancel's), as the pills
-MINE_REFUSED = {"no link": "that isn't a YouTube video link", "in list": "it's already in the list",
+MINE_REFUSED = {"no link": "that isn't a YouTube video link", "no match": "YouTube has no song or video by that name", "in list": "it's already in the list",
                 "played": "it already played this stream", "full": "the list is full", "too long": "it's too long",
                 "not embeddable": "it can't play outside YouTube", "live": "live streams can't be requested",
                 "not found": "YouTube couldn't find it", "player broke": "YouTube's player couldn't play it",
@@ -620,7 +620,7 @@ class VideoRequestsWindow(CardDialog):
         self.link = QLineEdit()
         self.link.setStyleSheet(FIELD_STYLE)
         self.link.setFixedHeight(36)
-        self.link.setPlaceholderText(tt("Paste a YouTube Link to Add One Yourself"))
+        self.link.setPlaceholderText(tt("Type a Song or Paste a YouTube Link"))
         self.link.textChanged.connect(self._link_changed)
         self.link.returnPressed.connect(self.add_link)
         self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list")  # Add is green, in words
@@ -730,11 +730,7 @@ class VideoRequestsWindow(CardDialog):
                     pick.addItem(tr("A reward not listed"), held)
                     at = pick.count() - 1
                 pick.setCurrentIndex(max(0, at))
-            if s.get("chat_requests", True):
-                command = str(s.get("chat_command") or "vr").lstrip("!")
-                self.youtube.setText(tt("In Chat: !{command} and a Link", command=command))
-            else:
-                self.youtube.setText(tr("No channel points"))
+            self.youtube.setText(tt("In Chat: !sr") if s.get("chat_requests", True) else tr("No channel points"))
         finally:
             self._filling = False
 
@@ -800,10 +796,13 @@ class VideoRequestsWindow(CardDialog):
             self._ask_picture(video)
             self.now_title.setText(str(now.get("title") or tr("A video")))
             platform = str(now.get("platform") or "")
+            if now.get("backup") and not now.get("title"):
+                self.now_title.setText("")  # (its name is being read)
             if platform:
                 self.now_mark.setPixmap(platform_logos.tile(platform, 18))
             self.now_mark.setVisible(bool(platform))
-            self.now_who.setText(tr("Requested by {name}", name=str(now.get("by") or "")))
+            self.now_who.setText(tr("From your Backup Playlist") if now.get("backup")
+                                 else tr("Requested by {name}", name=str(now.get("by") or "")))
             duration = float(now.get("duration") or 0)
             position = float(now.get("position") or 0)
             self.bar.set_part(position / duration if duration else 0)
@@ -838,9 +837,8 @@ class VideoRequestsWindow(CardDialog):
         count = len(items)
         self.count.setText("" if not count else tt("{n} Waiting", n=count) if count != 1 else tt("1 Waiting"))
         settings = self.settings()
-        command = str(settings.get("chat_command") or "vr").lstrip("!")
-        self.empty.setText(tr("Nothing waiting. Viewers ask with the reward you picked, or with !{command} and a link"
-                              " in YouTube chat.", command=command) if settings.get("chat_requests", True)
+        in_chat = any(settings.get(key) for key in ("chat_twitch", "chat_requests", "chat_kick"))
+        self.empty.setText(tr("Nothing waiting. Viewers ask with !sr in chat or with the reward you picked.") if in_chat
                            else tr("Nothing waiting. Viewers ask with the reward you picked."))
         self.area.setVisible(bool(items))
         self.empty.setVisible(not items)
@@ -898,11 +896,17 @@ class VideoRequestsWindow(CardDialog):
         self.look()
 
     def _link_changed(self) -> None:
-        good = bool(self.vr is not None and self.vr.video_id(self.link.text()))
-        self.add.setEnabled(good)
+        self.add.setEnabled(self._can_add())
+
+    def _can_add(self) -> bool:
+        """A YouTube link, or a song's name to look for (Find by Name)."""
+        if self.vr is None:
+            return False
+        text = self.link.text()
+        return bool(self.vr.video_id(text) or (self.settings().get("find_names", True) and self.vr.song_name(text)))
 
     def add_link(self) -> None:
-        if self.vr is None or not self.vr.video_id(self.link.text()):
+        if not self._can_add():
             return
         why = self.vr.request(self.link.text(), tr("You"), mine=True)
         if why:
@@ -910,7 +914,7 @@ class VideoRequestsWindow(CardDialog):
             self.tip.show()
             return
         self.link.clear()
-        self.tip.setText(tr("Checking the link… it shows up in a moment."))
+        self.tip.setText(tr("Checking with YouTube…"))
         self.tip.show()
 
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)

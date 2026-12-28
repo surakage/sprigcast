@@ -29,6 +29,8 @@ def vr(tmp_path, monkeypatch):
     plugin = next(p for p in plugin_store.catalog() if p.id == "video_requests")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_video_requests"]
+    if module._TIMER is not None:  # (a slow run let its half-second look switch the plugin off mid-test)
+        module._TIMER.stop()
     module.QUEUE = module.Queue(tmp_path / "vr.json")
     module._SETTINGS.clear()
     module._SETTINGS.update({**module.VideoRequestsSource.defaults, "only_live": False})
@@ -106,6 +108,12 @@ def test_buttons_change_the_list(vr, window):
     assert vr.current()["video"] == "ccccccccccc" and not window.rows.rows()
 
 
+def test_a_backup_playlist_song_says_so(vr, window):
+    vr._start(vr.Entry(id="b1", video="aaaaaaaaaaa", title="Rain", platform="", by="", backup=True))
+    window.look()
+    assert window.now_who.text() == "From your Backup Playlist" and window.now_mark.isHidden()
+
+
 def test_a_dropped_row_lands_where_it_was_let_go(vr, window):
     add(vr, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
     window.look()
@@ -117,8 +125,10 @@ def test_a_dropped_row_lands_where_it_was_let_go(vr, window):
 
 
 def test_you_add_a_link(vr, window):
-    window.link.setText("not a link")
+    window.link.setText("https://example.com/song")
     assert not window.add.isEnabled()
+    window.link.setText("lofi beats")  # a song's name is looked for
+    assert window.add.isEnabled()
     window.link.setText("https://youtu.be/aaaaaaaaaaa")
     assert window.add.isEnabled()
     window.add.click()
@@ -157,7 +167,7 @@ def test_the_list_lives_with_its_item_not_in_tools(vr):
 
     assert video_requests_window.plugin() is vr
     assert "Video Requests…" not in [label for label, _fn in plugin_hooks.tools()]
-    assert [label for label, _fn in vr.VideoRequestsSource.card_buttons["Requests"]] == ["Open the List"]
+    assert vr.VideoRequestsSource.row_buttons["open_list"][:2] == ("Song and Video List", "Open")
 
 
 def test_the_right_click_opens_the_window_through_the_real_api(vr, monkeypatch):
