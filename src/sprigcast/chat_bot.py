@@ -2042,6 +2042,48 @@ def reset_points(what: str = "month") -> None:
     log.info("chat bot: points reset (%s)", what)
 
 
+def backup_points(to_path) -> None:
+    """Leaderboards' Back Up: everyone's points, levels and stats copied to a file (as kept now)."""
+    import shutil
+
+    save_points()
+    path = _ledger_path()
+    if path is None or not path.exists():
+        raise ValueError("There are no points to back up yet.")
+    shutil.copyfile(path, to_path)
+
+
+def restore_points(from_path) -> None:
+    """Leaderboards' Restore: a file Back Up made takes the place of today's points (today's kept beside it as
+    chat-bot-points.before-restore.json). ValueError, worded for the window, when it isn't one."""
+    from sprigcast import community
+
+    raw = community.load_json(from_path)
+    if not isinstance(raw, dict) or not isinstance(raw.get("accounts") or raw.get("viewers"), dict):
+        raise ValueError("That file isn't a SprigCast points back-up.")
+    path = _ledger_path()
+    if path is None:
+        raise ValueError("Points can't be kept on this computer.")
+    with _LEDGER_LOCK:
+        save_points()
+        if path.exists():
+            community.save_json(path.with_name("chat-bot-points.before-restore.json"), community.load_json(path))
+        community.save_json(path, raw)
+        _LEDGER.clear()  # read again from the file on the next look
+    log.info("chat bot: points restored from a back-up")
+
+
+def find_viewers(text: str, count: int = 8) -> list[dict[str, Any]]:
+    """Leaderboards' Find a Viewer: [{"key", "name"}] whose name holds the words, most earned first."""
+    text = text.strip().lstrip("@").lower()
+    if not text:
+        return []
+    with _LEDGER_LOCK:
+        rows = [(k, v) for k, v in _ledger()["viewers"].items() if text in str(v.get("name", "")).lower()]
+    rows.sort(key=lambda kv: (-int(kv[1].get("earned", 0)), str(kv[1].get("name", "")).lower()))
+    return [{"key": k, "name": v["name"]} for k, v in rows[:count]]
+
+
 def _find_viewer(platform: str, name: str) -> str:
     name = name.lstrip("@").lower()
     for key, row in _ledger()["viewers"].items():
