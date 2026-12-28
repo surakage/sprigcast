@@ -63,7 +63,6 @@ HOSTED = {
     "sap": ("bot", (("sap", "Sap"),)),
     "ai": ("ai", (("replies", "Your AI"), ("join", "Join In"))),
     "memory": ("ai", (("summary", "Chat Summary"), ("memory", "Memory"))),
-    "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
 }
 # The old pages' names, as Tools, links, help pages and the tour still ask for them
@@ -81,7 +80,7 @@ class ChatWindow(RailWindow):
     ICON = ("chat", START)
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
-    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels"}
+    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
@@ -189,6 +188,12 @@ class ChatWindow(RailWindow):
             return self._moderation_page(key)
         if key == "points":
             return self._points_page()
+        if key == "walkons":
+            from sprigcast.app.view_walkons import WalkOnsPage
+
+            page = WalkOnsPage(self._sound_names)
+            page.saved.connect(self._bot_saved)
+            return page
         if key == "levels":
             from sprigcast.app.view_levels import LevelsPage
 
@@ -275,6 +280,14 @@ class ChatWindow(RailWindow):
         page.games.saved.connect(self._bot_saved)
         page.points.saved.connect(self._bot_saved)
         return page
+
+    def _sound_names(self) -> list[str]:
+        """Your garden's sound and video sprigs by name, A-Z (Walk-Ons' sounds)."""
+        garden = getattr(self.parent(), "collection", None)
+        if garden is None:
+            return []
+        quiet = ("audio_input", "audio_output", "app_audio")
+        return sorted({c.name for c in garden.sources if c.kind == "media" and c.kind not in quiet}, key=str.lower)
 
     def _bot_saved(self, data: dict) -> None:
         """A page here kept the Chat Bot's settings: the Chat Bot window's copy (if made) is those now, so its own
