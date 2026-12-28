@@ -12,7 +12,7 @@ import logging
 from typing import Any, Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -170,6 +170,33 @@ class FilterCard(QFrame):
         self.settings_button.clicked.connect(lambda: opened(rule))
         low.addWidget(self.settings_button)
         box.addWidget(foot)
+        self.settings_button.setAccessibleName(tr("Settings"))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        self._fit_foot()
+
+    def _fit_foot(self) -> None:
+        """A narrow card (1024) keeps its action whole ("Hide on Stream", "Timeout 10 min"): Settings becomes its gear."""
+        from sprigcast.app import icons
+
+        wide = self.settings_button.fontMetrics().horizontalAdvance(tt("Settings")) + 30
+        room = self.width() - 30 - 8 - wide
+        need = self.action.fontMetrics().horizontalAdvance(self.action.text())
+        small = need > room
+        if small == (self.settings_button.text() == ""):
+            return
+        if small:
+            self.settings_button.setText("")
+            self.settings_button.setIcon(icons.icon("gear", theme.TEXT, 16))
+            self.settings_button.setFixedWidth(32)
+            self.settings_button.setToolTip(tr("Settings"))
+        else:
+            self.settings_button.setIcon(QIcon())
+            self.settings_button.setText(tt("Settings"))
+            self.settings_button.setMinimumWidth(0)
+            self.settings_button.setMaximumWidth(16777215)
+            self.settings_button.setToolTip("")
 
     def show_settings(self, s: dict[str, Any]) -> None:
         on = bool((s.get("rules") or {}).get(self.rule))
@@ -183,6 +210,7 @@ class FilterCard(QFrame):
         if on and action in ("ban", "timeout") and theme.mode_in_use == "light":
             colour = theme.WARN  # (amber words read on Light's pale card in its deeper amber)
         self.action.setStyleSheet(f"color: {colour}; font-size: 14px; font-weight: 800; background: transparent;")
+        self._fit_foot()
 
 
 class LadderCard(QFrame):
