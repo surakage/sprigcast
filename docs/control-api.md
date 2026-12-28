@@ -706,9 +706,9 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `tiervote.pause` | Tier Vote | Pause this item's clock (votes still count). | |
 | `tiervote.resume` | Tier Vote | The clock goes on from where it stopped. | |
 | `tiervote.skip` | Tier Vote | Leave this item off the list, whatever its votes. | |
-| `tiervote.move` | Tier Vote | Put an item in a tier. With Who Ranks on I Drag any item moves, and no `tier` puts it back in the tray; in a list chat votes on, an item already placed moves to another tier. | `item`, `tier`? (S, A, B, C, D or F), `at`? (its place in the tier, from 0) |
+| `tiervote.move` | Tier Vote | Put an item in a tier. With Who Ranks on I Drag any item moves, and no `tier` puts it back in the tray; in a list chat votes on, an item already placed moves to another tier. | `item`, `tier`? (a tier's name or its row's number), `at`? (its place in the tier, from 0) |
 | `tiervote.finish` | Tier Vote | I Drag: my list is done (it's said in chat and saved as a picture). | |
-| `tiervote.pick` | Tier Vote | Your own tier for this item, beside chat's (hidden until it lands). | `tier` (S, A, B, C, D or F) |
+| `tiervote.pick` | Tier Vote | Your own tier for this item, beside chat's (hidden until it lands). | `tier` (a tier's name or its row's number) |
 | `tiervote.ask` | Tier Vote | Ask chat for ideas for a list. | `topic`? |
 | `tiervote.approve` | Tier Vote | Let one of chat's ideas in, or all of them. | `item`? |
 | `picturepeek.get` | Picture Peek | `{"state", "month"}`, and `secondsLeft` while chat guesses, or `name` and `winner` once it shows. | |

@@ -774,7 +774,7 @@ def _start(settings: dict[str, Any], now: float, which: str = "") -> None:
     if started and GAME.mine and settings.get("say_rounds", True):
         sg.say(f"Tier Vote: {GAME.topic}! The streamer ranks these {len(GAME.items)} live.", settings)
     elif started and settings.get("say_rounds", True):
-        how = "!tier S, !tier A and so on" if settings.get("vote_how") == "command" else "S, A, B, C, D or F"
+        how = type_line(GAME.tiers, settings.get("vote_how") == "command")
         sg.say(f"Tier Vote: {GAME.topic}! Type {how} for each one. First up: {GAME.items[0]}", settings)
 
 
@@ -1067,7 +1067,7 @@ register_action("tiervote.skip", ACTIONS["tiervote.skip"][0], {}, _act(skip_item
 register_action("tiervote.move", "Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.",
                 {"item": "str", "tier": "str?", "at": "int?"}, _act(move))
 register_action("tiervote.finish", ACTIONS["tiervote.finish"][0], {}, _act(finish))
-register_action("tiervote.pick", "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
+register_action("tiervote.pick", "Tier Vote: your own tier for this item (its name or its row's number), beside chat's.",
                 {"tier": "str"}, _act(pick))
 register_action("tiervote.ask", "Tier Vote: ask chat for ideas for a list on this topic.", {"topic": "str?"}, _act(ask))
 register_action("tiervote.approve", "Tier Vote: let one of chat's ideas in, or all of them with no item.",

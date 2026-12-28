@@ -4850,7 +4850,7 @@ Tier Vote: pause this item's clock.
 
 #### `tiervote.pick`
 
-Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
+Tier Vote: your own tier for this item (its name or its row's number), beside chat's.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
