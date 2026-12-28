@@ -212,3 +212,20 @@ def test_removing_a_plugin_added_only_on_vertical_takes_its_unplaced_leader_too(
     ids = {s.id for s in col.sources}
     assert "ew" not in ids and twin not in ids
     assert "Emote wall (vertical)" in gone
+
+
+def test_tiktok_emotes_and_emoji_fly_and_tiktok_can_be_switched_off():
+    """(user 2026-12-27) TikTok chat through TikFinity: its emotes and plain emoji, under its own switch."""
+    from sprigcast.chat.tikfinity import message_from
+    from sprigcast.plugins import load_plugin_file
+    from pathlib import Path
+    import sys
+
+    load_plugin_file(Path("src/sprigcast/store/emote_wall.py"))
+    wall = sys.modules["sprigcast_plugin_emote_wall"]
+    url = "https://p19-webcast.tiktokcdn.com/emote/a.image"
+    line = message_from("chat", {"uniqueId": "moss", "comment": "gg 🔥",
+                                 "emotes": [{"emoteId": "7", "emoteImageUrl": url, "placeInComment": 0}]})
+    assert wall.emote_urls(line, {}) == [url, wall.EMOJI_URL + "🔥"]
+    assert wall.emote_urls(line, {"platform_tiktok": False}) == []
+    assert "platform_tiktok" in wall.EmoteWallSource.defaults

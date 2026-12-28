@@ -2223,3 +2223,18 @@ def test_the_critter_data_is_read_on_a_worker_before_the_first_spawn(cc, monkeyp
     for t in both:
         t.join()
     assert len(reads) == 3 and len(critter_battle.moves()) > 151  # three files, once
+
+
+def test_glimmers_and_guardians_have_their_own_switches(cc):
+    """(Petal's check 421, the user's "it ask for numbers so having off makes no sense") Off is a switch, never a 0
+    in a number box; a 0 saved before still means off."""
+    import random
+
+    cls = cc.CritterCatchSource
+    assert cls.ranges["glimmer_odds"][0] >= 1 and cls.ranges["guardians_per_month"][0] >= 1
+    assert cls.shows_when["glimmer_odds"] == ("glimmers", (True,))
+    only_guardians = {"common_share": 0, "uncommon_share": 0, "rare_share": 1, "guardian_share": 1000}
+    rng = random.Random(3)
+    assert {cc.pick({**only_guardians}, 0, rng).rarity for _ in range(40)} >= {"guardian"}
+    assert {cc.pick({**only_guardians, "guardians": False}, 0, rng).rarity for _ in range(40)} == {"rare"}
+    assert {cc.pick({**only_guardians, "guardians_per_month": 0}, 0, rng).rarity for _ in range(40)} == {"rare"}

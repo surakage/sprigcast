@@ -12,7 +12,7 @@ Daily Bloom (on): the first level of each day (UTC) is the day's Daily Bloom, th
 uses Word Bloom, so the global board's day board compares like with like. Passed or not, the game then goes on at
 the level it was on.
 
-Restart On Its Own (on): the next level starts after a short pause, and a level that runs out of time starts again
+Next Level on Its Own (on): the next level starts after a short pause, and a level that runs out of time starts again
 with new letters. Off: the card waits for you (Next Level from its right-click, a hotkey, the Stream Deck or the
 phone's deck). Only While Live (on): it plays while you're live (any place), and waits otherwise.
 
@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 81, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 81, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A Practice Round no longer starts under the panel of a game you ended, Next Level ends the practice round and shows its result, and the result stays up longer."}
+          "new": "Plays in English, Spanish or French. A Difficulty pick (Relaxed, Normal, Hard) sets the goal, the hidden petals and the level time together. From level 4 one petal is a trick: its letter is in no word. Levels passed in a row give every finder a few Leaves more, and rare letters give 2 more each. Its settings are short steps of small cards."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -184,7 +184,8 @@ def _letters_line(level: word_bloom.Level) -> str:
 
 
 def _hidden_words(level: word_bloom.Level) -> str:
-    return {0: "no hidden petals", 1: "one hidden petal"}.get(len(level.hiddens), f"{len(level.hiddens)} hidden petals")
+    said = {0: "no hidden petals", 1: "one hidden petal"}.get(len(level.hiddens), f"{len(level.hiddens)} hidden petals")
+    return f"{said} (one petal is a trick: it's in no word)" if level.trick >= 0 else said
 
 
 def _say_level(level: word_bloom.Level, settings: dict[str, Any]) -> None:
@@ -205,10 +206,13 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
     """A level starts: the one kept from before the game stopped (the stream ended, SprigCast closed) carries on
     as it was when it's the level due and not `fresh`; else a new one, the kept one's finds going to the boards."""
     kept, BOOK.kept = BOOK.kept, None
+    word_bloom.set_language(str(settings.get("language") or "en"))  # a level plays in one language start to end
     blocked = _blocked()
     level = None
     if kept and not fresh and int(kept.get("number") or 0) == (number if number is not None else GAME.number):
         level = word_bloom.Level.from_kept(kept, now, blocked)
+        if level is not None and level.root not in word_bloom.words()[1]:
+            level = None  # kept in another language than the one picked now
     if level is not None:
         GAME.deck = BOOK.deck
         GAME.carry_on(level, now, settings)
@@ -218,7 +222,9 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
                 BOOK.add_round(list(kept["scores"].values()), int(kept.get("number") or 1), time.time())
             except (AttributeError, KeyError, TypeError, ValueError):
                 log.debug("word bloom: the kept level's finds weren't counted", exc_info=True)
-        day = word_bloom.today() if settings.get("daily_bloom", True) and BOOK.daily != word_bloom.today() else ""
+        # (the Daily Bloom and the global board are the same word list for every stream: English)
+        day = word_bloom.today() if (settings.get("daily_bloom", True) and BOOK.daily != word_bloom.today()
+                                     and word_bloom.language() == "en") else ""
         level = GAME.start(now, settings, number, blocked, daily=day)
         if level is not None and level.daily:
             BOOK.daily = level.daily  # once a day: the next level is a normal one
@@ -286,15 +292,18 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
             top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
             how = "The game was ended" if result.get("ended") else "Game over"
             _say(f"Word Bloom: {how} at level {result['number']} ({result['found']} of {result['rows']} found, the "
-                 f"bloom word was {result['root'].upper()}).{' Top: ' + top + '.' if top else ''}", settings)
+                 f"bloom word was {word_bloom.shown(result['root']).upper()}).{' Top: ' + top + '.' if top else ''}", settings)
             return
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}"
                 + (f", +{result['pass_bonus']} Leaves for each word you found" if result.get("pass_bonus") else "")
-                + (" (boss level: everyone's Leaves doubled)" if result.get("doubled") else "") if stars else
+                + (" (boss level: everyone's Leaves doubled)" if result.get("doubled") else "")
+                + (f", {result['run']} levels in a row: +{result['run_bonus']} for every finder"
+                   if result.get("run_bonus") else "")
+                + (f", the trick petal was {result['trick'].upper()}" if result.get("trick") else "") if stars else
                 f"ran out of time ({result['found']} of {result['rows']} found)")
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
         _say(community.words(str(settings.get("done_words") or DONE_WORDS), level=result["number"], result=said,
-                             top=f"Top: {top}." if top else "", word=result["root"].upper()), settings)
+                             top=f"Top: {top}." if top else "", word=word_bloom.shown(result["root"]).upper()), settings)
 
 
 def milestone_words(marks: list[dict], most: int = 3) -> str:
@@ -336,7 +345,7 @@ def _channel() -> str:
 
 
 def _send_global(result: dict, settings: dict[str, Any]) -> None:
-    if not settings.get("global_board", True):
+    if not settings.get("global_board", True) or word_bloom.language() != "en":
         return
     body = word_bloom.global_round(result, _channel())
     if body is not None:
@@ -611,7 +620,7 @@ def _found(found: dict, key: str, settings: dict[str, Any]) -> str:
         ", the bloom word" if found["bloom"] else ""
     extra += ", last seconds x2" if found["rush"] else ""
     extra += f", on a roll +{found['streak']}" if found["streak"] else ""
-    return f"{found['name']} found {found['word'].upper()} +{found['leaves']}{extra}"
+    return f"{found['name']} found {word_bloom.shown(found['word']).upper()} +{found['leaves']}{extra}"
 
 
 def _say_finds(finds: list[str], settings: dict[str, Any]) -> None:
@@ -907,7 +916,8 @@ def practice(settings: dict[str, Any], now: float) -> None:
     # a game ended by hand or paused before isn't this round's: its "starts when the streamer says" panel would
     # cover the practice board for the whole round (Dew 2026-12-26); both come back after
     _STATE["practice"], _STATE["practice_until"], _STATE["held"], _STATE["ended"] = True, None, False, False
-    day = word_bloom.today() if settings.get("daily_bloom", True) else ""
+    word_bloom.set_language(str(settings.get("language") or "en"))
+    day = word_bloom.today() if settings.get("daily_bloom", True) and word_bloom.language() == "en" else ""
     level = GAME.start(now, _practice_settings(settings), BOOK.level, _blocked(), daily=day)
     if level is None:
         _STATE["practice"], _STATE["held"], _STATE["ended"] = False, before["held"], before["ended"]
@@ -1010,7 +1020,7 @@ def _answer() -> dict[str, Any]:
     level = GAME.level
     quiet = GAME.state == "playing" and GAME.idle and not _STATE["held"]
     out: dict[str, Any] = {"state": _state_word(), "level": GAME.number, "practice": _practicing(),
-                           # chat is quiet and Pause the Clock While Chat Is Quiet is on: the level waits for a guess
+                           # chat is quiet and Pause While Chat Is Quiet is on: the level waits for a guess
                            # and won't end by itself (the 24/7 keeper can move on: Maple 2026-12-21)
                            "idlePaused": quiet,
                            "month": [{"name": r["name"], "leaves": r["leaves"]} for _k, r in BOOK.ranked()[:10]],
@@ -1144,6 +1154,7 @@ def view(now: float) -> dict[str, Any]:
         # time ran out: the words nobody found fill in, a row at a time, and show before the result comes up
         missed = [i for i, row in enumerate(out["rows"]) if not row[3]]
         out["letters"], out["hidden"] = list(level.letters), -1  # the level is over: no petal stays a bud
+        out["trick"] = level.trick  # and the trick petal fades: it was in no word
         if missed:
             since = now - GAME.ended_at
             reveal_s = REVEAL_S if GAME.next_at is None else min(REVEAL_S, max(0.0, (GAME.next_at - GAME.ended_at) / 2))
@@ -1669,11 +1680,14 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
     for i, letter in enumerate(letters):
         hidden = letter == "?"
         glowing = not hidden and letter in lit
+        faded = i == v.get("trick", -1)
         turn = -90 + i * 360 / count
         p.save()
         p.translate(centre)
         p.rotate(turn)
         p.translate(inner * 0.4, 0)
+        if faded:
+            p.setOpacity(0.32)
         if glowing:
             p.scale(1.07, 1.07)
         p.setPen(Qt.PenStyle.NoPen)
@@ -1696,6 +1710,8 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
         size = min(64.0, wide * 0.5)
         ink = QColor(petal.darker(420))  # the letter in the petal's own deep shade
         ink.setHsv(max(0, ink.hue()), min(255, ink.saturation() + 60), min(ink.value(), 70))
+        if faded:
+            ink.setAlpha(90)
         box = QRectF(at.x() - 60, at.y() - 50, 120, 100)
         if hidden:
             text(box, "?", size, accent.lighter(125), Qt.AlignmentFlag.AlignCenter)
@@ -1860,6 +1876,7 @@ class WordBloomSource(Source):
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
                 "boss_levels": True, "daily_bloom": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
+                "difficulty": "normal", "language": "en", "trick_petal": True, "level_run": True, "letter_bonus": True,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
                 "buy_hints": True, "bits_hint": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
@@ -1873,27 +1890,30 @@ class WordBloomSource(Source):
                 "petal_color": "#f5c6d6", "font": ""}
     choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
                "music_track": MUSIC_PICKS,
-               "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
-                               ("again", "Same Level, New Letters")]}
-    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, ""), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+               "difficulty": [("relaxed", "Relaxed"), ("normal", "Normal"), ("hard", "Hard")],
+               "language": list(word_bloom.LANGUAGES.items()),
+               "when_failed": [("over", "Game Over"), ("stay", "More Time"), ("again", "New Letters")]}
+    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, " points"), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, " leaves"), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
-              "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
-              "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
-              "golden_word": "Golden Word", "rush": "Double Leaves in the Last 20 Seconds",
+              "auto_restart": "Next Level on Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
+              "only_live": "Only While Live", "first_letters": "Letters at the End",
+              "golden_word": "Golden Word", "rush": "Double at the End",
               "streaks": "On a Roll", "bonus_words": "Bonus Words",
-              "boss_levels": "Boss Level Every 10th", "daily_bloom": "Daily Bloom", "sounds": "Sounds", "sound_level": "Sound Level",
+              "difficulty": "Difficulty", "language": "Language", "trick_petal": "Trick Petal", "level_run": "Level Streak",
+              "letter_bonus": "Rare Letters",
+              "boss_levels": "Boss Levels", "daily_bloom": "Daily Bloom", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
-              "idle_pause": "Pause the Clock While Chat Is Quiet",
+              "idle_pause": "Pause While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
-              "duels": "Word Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
-              "buy_hints": "Hints for Points", "bits_hint": "Show One Letter for Bits", "hint_cost": "Hint Cost",
+              "duels": "Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
+              "buy_hints": "Hints for Points", "bits_hint": "One Letter for Bits", "hint_cost": "Hint Cost",
               "hint_lock_s": "Word Is Theirs For",
               "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
-              "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
+              "new_viewer_tip": "How to Play, for New Viewers", "say_milestones": "Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
-              "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
-              "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
+              "say_levels": "Each Level", "say_finds": "Each Find", "say_winner": "The Month's Winner",
+              "level_words": "When a Level Starts", "done_words": "When a Level Ends", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
     shows_when = {"duel_s": ("duels", (True,)), "duel_most": ("duels", (True,)), "hint_cost": ("buy_hints", (True,)), "hint_lock_s": ("buy_hints", (True,)),
                   "sound_level": ("sounds", (True,)), "music_level": ("music", (True,)),
@@ -1911,22 +1931,46 @@ class WordBloomSource(Source):
         ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
-    # (user 2026-12-22 "with this style") the step page: one long Game card split by what each part is for
-    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Extras": "Extras", "Chat and the Board": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command", "only_live", "give_leaves")),
-             ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
-                           "stars_skip", "idle_pause", "idle_s")),
-             ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints",
-                         "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most")),
-             ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
-                                     "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
-             ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
+    # (user 2026-12-27, Petal's plugins10 drawing for the shared pop-up) Quick Start is all a new streamer needs:
+    # where chat plays and the command. Then what people do change, a step for each thing it's about. The chat lines,
+    # the how-to-play tip and the global board are in More.
+    # (user 2026-12-27 "organize the settings properly ... like how we did tier vote"; Petal's wordbloom-settings
+    # drawing, "looks good" 21:55Z) short steps, each about one thing, in small named cards; no step scrolls
+    step_tabs = {"Quick Start": "Start", "Levels": "Levels", "Extras": "Extras", "Leaves and Hints": "Leaves",
+                 "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick")),
+             ("Levels", ("level_s", "idle_pause", "idle_s", "when_failed", "find_wait_s", "auto_restart", "next_s")),
+             ("Extras", ("daily_bloom", "boss_levels", "golden_word", "bonus_words", "rush", "streaks", "trick_petal",
+                         "level_run", "letter_bonus", "stars_skip", "first_letters")),
+             ("Leaves and Hints", ("give_leaves", "pass_bonus", "bits_hint", "buy_hints", "hint_cost", "hint_lock_s",
+                                   "duels", "duel_s", "duel_most")),
+             ("Sound and Chat", ("sounds", "sound_level", "music", "music_track", "music_level", "new_viewer_tip",
+                                 "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
+                                 "say_winner", "winner_words")),
+             ("Leaderboard", ("monthly_reset", "global_board")),
              ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
-    hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
-             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "bits_hint": "50 Bits in the Twitch Extension, for Everyone", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
+    # each card's name, by the setting that starts it (the first names the step's own card)
+    step_bars = {"difficulty": "Quick Start", "play_twitch": "Chat Plays", "level_s": "Clock", "when_failed": "Levels",
+                 "daily_bloom": "Extras", "give_leaves": "Leaves", "bits_hint": "Hints", "duels": "Word Duels",
+                 "sounds": "Sound", "new_viewer_tip": "Chat Lines"}
+    pick_pills = ("difficulty",)  # Relaxed / Normal / Hard as one pill
+    # (user 2026-12-27 "sliders are not necessary they can type them in manually") times, prices and counts are typed
+    number_only = ("level_s", "idle_s", "find_wait_s", "next_s", "pass_bonus", "hint_cost", "hint_lock_s", "duel_s",
+                   "duel_most")
+    # picking a Difficulty by hand fills in Level Time; a time typed afterwards stays (Thyme's step cards)
+    fills = {"difficulty": {pick: {"level_s": seconds} for pick, seconds in word_bloom.DIFFICULTY_TIME.items()}}
+    # (Petal's "games with many settings" rules; Bramble draws these three in the shared frame)
+    place_cards = ("play_twitch", "play_youtube", "play_kick")  # where chat plays: three small cards on one row
+    switch_cards = {"daily_bloom": "calendar", "boss_levels": "swords", "golden_word": "star", "bonus_words": "type",
+                    "rush": "stopwatch", "streaks": "bars", "trick_petal": "eye", "level_run": "ribbon",
+                    "letter_bonus": "bulb", "stars_skip": "flag", "first_letters": "target"}
+    # a chat line whose words can change: Edit Words on its row opens them in the same card
+    edit_words = {"say_levels": ("level_words", "done_words"), "say_winner": ("winner_words",)}
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a number that 0 turns off gets its own
+    # switch, the number under it only while it's on (0 stays the saved value for off)
+    off_at_zero = {"level_s": ("Level Clock", word_bloom.LEVEL_S_DEFAULT)}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -2051,3 +2095,30 @@ def sample_waiting() -> dict[str, Any]:
 
 moments.add(WordBloomSource, (("level", "Level Being Played"),),
             lambda settings, _moment, _gone, detail, _size: paint(sample_view(), settings, detail))
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, their Leaves, and the words they found."""
+    return [(row.get("name", ""), f"{int(row.get('leaves', 0)):,}", f"{int(row.get('words', 0)):,}")
+            for _key, row in BOOK.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('leaves', 0)):,} Leaves")
+            for w in reversed(BOOK.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; best rounds and the level
+    the game is on stay)."""
+    BOOK.rows = {}
+    BOOK.save()
+    GAME.changed()
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    WordBloomSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Words"), board_rows, past_winners,
+                                                        reset_month_now, files=("word_bloom.json",))

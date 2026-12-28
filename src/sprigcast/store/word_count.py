@@ -32,11 +32,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat Word Counter", "version": 71, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat Word Counter", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "A simpler settings page in steps: what it counts, what the card says, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "word_count"
 H = cards.H
@@ -168,7 +168,8 @@ class WordCountSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Counter", ("word", "label", "once_per_message")),)
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("What It Counts", ("word", "once_per_message")), ("What It Says", ("label",)))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("word", "label")),)
     labels = {"word": "Words to Count", "once_per_message": "Once Per Message", "label": "Words Under the Number"}
     placeholders = {"word": "GG, GGs (commas between)"}
     sleeps = True
