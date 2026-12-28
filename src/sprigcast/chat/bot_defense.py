@@ -6,7 +6,11 @@
   SprigCast turned it on. Only an account the platform says was made in the last `raid_new_days` is banned (Twitch
   and YouTube say; Kick doesn't, so there the lines are only kept off your stream): an older one is likely a real
   viewer who typed what everyone typed. Short lines ("hi", "gg") never count. Bans go in Auto Mod's ban log, with
-  Undo, and in the moderation log.
+  Undo, and in the moderation log. Real newcomers who type together are left alone (Alder, 2026-12-28): nothing
+  counts for FRIENDLY_RAID_S after a raid lands on that place (a raid's viewers paste the same raid line), a
+  !command never counts, and neither does a line you or a moderator said in the last ECHO_S ("type this to
+  enter"). Lines are compared by their first KEY_CHARS letters and digits, so a random tail on each copy doesn't
+  make them different.
 * Offline Lock: Shield Mode on `offline_after_s` (5 minutes) after your stream ends, off again when you go live.
   Twitch only, and only while SprigCast is open.
 
@@ -43,6 +47,14 @@ LIMITS = {"raid_accounts": (3, 50), "raid_window_s": (10, 600), "raid_new_days":
           "raid_quiet_s": (60, 3600), "offline_after_s": (0, 3600)}
 RAID_MIN_CHARS = 12  # shorter lines are what real newcomers type together
 RAID_MOST = 200  # accounts one hate raid may ban
+FRIENDLY_RAID_S = 300  # after a raid lands, its viewers' same line isn't a hate raid
+ECHO_S = 120  # a line you or a moderator said this recently is fine to repeat
+KEY_CHARS = 24
+
+
+def key_of(plain: str) -> str:
+    """What two copies of a line share: its first KEY_CHARS letters and digits, lower case."""
+    return "".join(c for c in plain.lower() if c.isalnum())[:KEY_CHARS]
 BUCKETS_MOST = 500
 
 
@@ -82,6 +94,8 @@ class BotDefense:
         self.settings = tidy(community.load_json(self._path) if self._path is not None else {})
         self._buckets: dict[tuple[str, str], deque] = {}  # (place, line) -> (when, message) of first-time chatters
         self.raids: dict[tuple[str, str], Raid] = {}
+        self._friendly: dict[str, float] = {}  # place -> when a raid landed there
+        self._staff: deque = deque(maxlen=20)  # (when, place, key) of your and your moderators' lines
         self.counts = {"raids": 0, "banned": 0}
         self._was_live: bool | None = None  # None: not looked yet (SprigCast opening offline locks nothing)
         self._ended_at: float | None = None
@@ -98,6 +112,12 @@ class BotDefense:
                 community.save_json(self._path, kept)
             log.info("bot defense saved: hate raids %s, offline lock %s", "on" if kept["hate_raid"] else "off",
                      "on" if kept["offline_lock"] else "off")
+            try:  # the stream events link follows Hate Raids (a raid landing excuses its guests)
+                from sprigcast import chat_bot
+
+                chat_bot.thanks_wanted()
+            except Exception:
+                log.debug("bot defense: the events link couldn't be asked for", exc_info=True)
         return kept
 
     def get(self) -> dict[str, Any]:
@@ -109,6 +129,17 @@ class BotDefense:
 
     # Hate raids ----------------------------------------------------------------------------------------
 
+    def friendly_raid(self, place: str) -> None:
+        """A raid landed on `place`: its viewers typing the same line are guests, not a hate raid."""
+        self._friendly[place] = self._clock()
+
+    def staff_said(self, place: str, plain: str) -> None:
+        """You or a moderator said this: newcomers repeating it soon after are doing what they were asked."""
+        if self.settings["hate_raid"]:
+            key = key_of(plain)
+            if len(key) >= RAID_MIN_CHARS:
+                self._staff.append((self._clock(), place, key))
+
     def line(self, message: Any, plain: str) -> bool:
         """A first-time chatter's line (`plain`: as Auto Mod cleans it). True when it's part of a hate raid: the
         caller keeps it off your stream. Never raises."""
@@ -116,11 +147,17 @@ class BotDefense:
         if not s["hate_raid"] or not getattr(message, "user_id", ""):
             return False
         try:
-            said = " ".join(plain.split())
-            if len(said) < RAID_MIN_CHARS:
+            said = key_of(plain)
+            if len(said) < RAID_MIN_CHARS or plain.lstrip().startswith("!"):
                 return False
             key = (message.platform, hashlib.sha1(said.encode()).hexdigest()[:16])
             now = self._clock()
+            if key not in self.raids:  # (a hate raid already going isn't excused by a raid landing after it)
+                if now - self._friendly.get(message.platform, -1e9) < FRIENDLY_RAID_S:
+                    return False
+                if any(now - at < ECHO_S and place == message.platform and said == echo
+                       for at, place, echo in self._staff):
+                    return False
             raid = self.raids.get(key)
             if raid is not None:
                 raid.last = now

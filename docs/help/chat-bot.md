@@ -68,6 +68,16 @@ These three are off until you turn them on.
 - **Viewer stats:** `!watchtime` (or `!watchtime @name`) says how long a viewer has watched, how many lines they typed and since when. Counted while you're live, with Points or Levels on.
 - **Emote Combo:** when chat sends the same emote line after line, the bot says how long the combo got when it ends ("12x combo from 7 chatters") and everyone who joined gets the prize. It takes at least two viewers. Off until you turn it on.
 - **Emote Pyramid:** one viewer builds a pyramid of one emote, a line at a time (1, 2, 3, 2, 1). The bot cheers when it's finished and the builder gets the prize. Anyone else's line breaks it. Off until you turn it on.
+- **Stream Helpers:** small jobs around raids, ad breaks and breaks in the show. Each has its own switch and is off until you turn it on.
+  - **Snooze Ads For Raids:** when a raid arrives and your next ad break is less than 5 minutes away (you can change how close), the ad is snoozed so the raiders aren't met by ads. It uses one of your Twitch snoozes. Twitch only.
+  - **Raid Out Line:** when you raid a channel, chat gets who and the link. Twitch only.
+  - **Thank Raiders:** everyone who raided this stream is thanked in one line as your ending starts or you raid out. A moderator can type `!raiders` any time.
+  - **Raid Shoutouts:** a raid of a size you pick gets a line with their link a short wait after it lands, and on Twitch its own shoutout too. A Sprout that already shouts that raid out wins, so it never happens twice.
+  - **Ad Notices:** a line about a minute before an ad break, as it starts and as it ends. You can change each line; an empty one isn't said. `!nextad` tells anyone when the next ad break is. Twitch only: no other place tells an app its ad breaks.
+  - **Go-Live Check:** if Twitch chat is still in Slow Mode, Followers-Only Chat, Subscriber-Only Chat or Emote-Only Chat when you go live, SprigCast tells you, with Turn Off and Leave On for each. Chat isn't told.
+  - **Chat Timers:** a moderator types `!timer 10m snack break` and the bot says when time's up. `!timer` lists them and `!timer cancel snack break` stops one. Lengths look like `90s`, `10m`, `1h30m` or `2:30`. Up to 10 at once; closing SprigCast forgets them.
+  - **Group Shoutout:** a moderator types `!soall name name name` (up to 10) and the bot posts all their links in one line.
+  - **Facts:** `!fact` says a sloth or critter fact, `!slothfact` a sloth one and `!critterfact` a critter one, from SprigCast's own list. Put `{fact}`, `{fact:sloth}` or `{fact:critter}` in any reply or timed message.
 - **Sums in a reply:** `{math:{1}*2}` works out a small sum (+ - * / and brackets), with fill-ins inside it.
 - **Timed messages on a schedule:** give a timed message clock times (such as 18:00 and 18:30) and it's said at those times while you're live, instead of taking turns with the others.
 - **Ticket giveaway:** a moderator types `!giveaway open` (or `!giveaway open 50 10`: 50 points a ticket, up to 10 each). Viewers type `!ticket` or `!ticket 5`, and `!tickets` to see theirs. `!giveaway draw` picks a winner, each ticket one chance, and that winner's tickets leave so you can draw again. `!giveaway close` stops new tickets, `!giveaway cancel` gives every point back, `!giveaway end` finishes it. Needs Points on.

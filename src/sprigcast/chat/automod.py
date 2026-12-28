@@ -582,6 +582,8 @@ class AutoMod:
                 or getattr(message, "notice", False) or not getattr(message, "user", ""):
             return False
         try:
+            if set(getattr(message, "badges", ()) or ()) & {"broadcaster", "moderator", "owner"}:
+                defense.staff_said(message.platform, clean(message.text))
             first = self.first_time(message)
             self._chatted.add((message.platform, message.user.lower()))
             if not first or self.trusted(message) or not defense.line(message, clean(message.text)):

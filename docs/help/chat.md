@@ -56,7 +56,7 @@ Every action by SprigCast, you or a moderator is kept in the moderation log on y
 
 ## Hate raids, Offline Lock and Mod Notes
 
-**Hate Raids** (off until you turn it on): when the same line comes from 5 different first-time chatters within a minute, SprigCast turns Twitch's Shield Mode on, keeps those lines off your stream and bans the accounts the platform says are new. Older accounts are left alone, and so is everyone on Kick, which doesn't say how old an account is. Shield Mode goes off again 10 minutes after the last one. Each ban can be undone in Recent Bans.
+**Hate Raids** (off until you turn it on): when the same line comes from 5 different first-time chatters within a minute, SprigCast turns Twitch's Shield Mode on, keeps those lines off your stream and bans the accounts the platform says are new. Older accounts are left alone, and so is everyone on Kick, which doesn't say how old an account is. Shield Mode goes off again 10 minutes after the last one. Each ban can be undone in Recent Bans. Real newcomers typing together are left alone: nothing counts for 5 minutes after a raid lands, a `!command` never counts, and neither does a line you or a moderator just said.
 
 **Offline Lock** (off until you turn it on): 5 minutes after your stream ends, SprigCast turns Twitch's Shield Mode on, and off again when you go live. It works while SprigCast is open.
 
