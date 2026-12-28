@@ -1831,21 +1831,25 @@ def _give_back_after_popups() -> None:
     except Exception:  # noqa: BLE001
         return
     why = str(_popup_timer[0].property("why") or "a pop-up") if _popup_timer else "a pop-up"
-    before = _rss_mb()
+    before = _own_mb()
     tidy()
 
     def done(_trimmed: bool) -> None:
-        after = _rss_mb()
+        after = _own_mb()
         if before and after and before - after >= 8:
             log.info("memory: %.0f MB given back after %s closed (%.0f -> %.0f MB)", before - after, why, before, after)
 
     trim_working_set_later(done, compact=True)
 
 
-def _rss_mb() -> float:
+def _own_mb() -> float:
+    """What the app holds, in MB. On Windows its private memory: the trim above also moves pages out of the working
+    set (rss) that are still the app's and come back when used, so rss said "640 MB given back" for a window that
+    takes about 20 (Dew, 0.7 build 6)."""
     try:
         import psutil
 
-        return psutil.Process().memory_info().rss / (1024 * 1024)
+        info = psutil.Process().memory_info()
+        return getattr(info, "private", info.rss) / (1024 * 1024)
     except Exception:  # noqa: BLE001
         return 0.0
