@@ -523,7 +523,7 @@ Every bloom, its shapes and which shapes it's on air in. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `blooms` | array | {id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live} |
+| `blooms` | array | {id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)} |
 | `onAir` | object | for each shape, the id of the bloom on air |
 
 ```json

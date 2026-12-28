@@ -404,6 +404,15 @@ class Shelf:
                     shutil.copyfile(path, backup)
             except OSError as exc:
                 log.warning("garden %s: no copy kept from before Acorn Toss became a sprig you place (%s)", entry.name, exc)
+        flat = collection.flatten_bloom_folders()  # blooms are one list now (user 2026-12-28)
+        if flat:
+            log.info("garden %s: %d bloom folder%s became one list of blooms", entry.name, flat, "" if flat == 1 else "s")
+            try:
+                backup = path.with_suffix(".before-one-list.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its blooms became one list (%s)", entry.name, exc)
         twins = collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 build 4)
         if twins:  # said in the log, with the garden as it was kept beside it (Dew, build 5: neither happened here)
             log.info("garden %s: on a vertical canvas, swapped for a vertical twin: %s", entry.name, ", ".join(twins))
