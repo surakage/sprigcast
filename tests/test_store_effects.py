@@ -33,7 +33,12 @@ def added(tmp_path, app):
     ids = []
 
     def add(pid):
-        assert plugin_store.install(plugins, _store(pid)) is None
+        from sprigcast import effects
+
+        if pid in effects.BUILT_IN:  # (user 2026-12-27) the filters are built in now
+            assert effects.load(pid) is None
+        else:
+            assert plugin_store.install(plugins, _store(pid)) is None
         ids.append(pid)
 
     yield add
@@ -63,9 +68,14 @@ class Host(FakeHost):
         return {"recordDirectory": str(self.folder)}
 
 
-def test_the_store_offers_all_three_and_none_run_until_added():
+def test_the_filters_are_built_in_and_the_store_keeps_snap():
+    """(user 2026-12-27 "add them as a part of the base so no more filter plug-ins") the filter plugins left the
+    store; Snap is still one to add."""
+    from sprigcast import effects
+
     ids = {p.id for p in plugin_store.catalog()}
-    assert {"hide_it", "barrel_roll", "snap"} <= ids
+    assert "snap" in ids and not ids & set(effects.BUILT_IN)
+    assert all(effects.path(pid).exists() for pid in effects.BUILT_IN)
     assert filter_kind("pixelate") is None and filter_kind("barrel_roll") is None and "snap" not in known_kinds()
     # Without the plugin, a saved Pixelate filter does nothing.
     assert not video_effects([Filter(id="f", name="x", kind="pixelate", settings={"size": 20})]).active
@@ -770,21 +780,18 @@ def test_apps_hear_which_plugin_to_add_and_which_are_on(added):
     """THSV StreamBridge: an effect whose plugin isn't added says which plugin; plugins.list says what's on."""
     api = NativeApi(FakeHost(_collection()))
     with pytest.raises(ApiError) as info:
-        api.run("roll.spin", {"source": "Cam", "seconds": 5})
-    assert info.value.code == "plugin_missing" and "Barrel Roll" in info.value.message
-    with pytest.raises(ApiError) as info:
-        api.run("hide.blackout", {"source": "Cam"})
-    assert info.value.code == "plugin_missing" and "Hide It" in info.value.message
+        api.run("deaths.add", {})
+    assert info.value.code == "plugin_missing" and "Death Count" in info.value.message
     with pytest.raises(ApiError) as info:
         api.run("nope.never", {})
     assert info.value.code == "unknown_action"
     listed = {p["id"]: p for p in api.run("plugins.list", {})["plugins"]}
-    assert listed["barrel_roll"]["enabled"] is False and listed["barrel_roll"]["actions"] == ["roll.spin"]
-    added("barrel_roll")
+    assert listed["death_count"]["enabled"] is False and "deaths.add" in listed["death_count"]["actions"]
+    added("death_count")
     listed = {p["id"]: p for p in api.run("plugins.list", {})["plugins"]}
-    assert listed["barrel_roll"]["enabled"] is True and listed["barrel_roll"]["version"] >= 3
-    assert {"id", "name", "version", "enabled"} <= set(listed["barrel_roll"])
-    assert listed["hide_it"]["enabled"] is False
+    assert listed["death_count"]["enabled"] is True and listed["death_count"]["version"] >= 3
+    assert {"id", "name", "version", "enabled"} <= set(listed["death_count"])
+    assert "barrel_roll" not in listed  # (user 2026-12-27) built in: not a plugin to add any more
     assert listed["live_captions"]["enabled"] is False
     added("live_captions")  # brings no actions, only a source (Dew, build 47: listed as not enabled)
     listed = {p["id"]: p for p in api.run("plugins.list", {})["plugins"]}

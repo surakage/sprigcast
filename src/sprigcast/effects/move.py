@@ -21,7 +21,7 @@ mirrors the moved thing (or one Leaf inside a moved Sprig, say the camera and no
 The engine draws a trip frame by frame (both engines), so it stays smooth while the window is busy. The thing
 itself is put at the new spot at once: Build mode shows where it ends up.
 
-A SprigCast store plugin: add it from Tools → Plugin store.
+Built into SprigCast (user 2026-12-27): it sits in every leaf's Filters list, no plugin to add.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, out
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
 PLUGIN = {"id": "move", "name": "Move", "version": 72, "adds": "Effect",
-          "works_with": "Any Leaf or sprig",
+          "works_with": "Any Sprig",
           "needs": ("Camera move: a webcam with its own pan, tilt and zoom (on a Mac, a USB webcam)",),
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
                    "webcam, when you press a key, a Stream Deck button, an app asks or something happens.",
@@ -74,7 +74,7 @@ def _timing() -> list[Field]:
     ]
 
 
-register_filter("move", "Move", "video", [
+register_filter("move", "Glide", "video", [
     Field("relative", "From Where It Is", True),
     Field("x", "Across", 0.0, -8000.0, 8000.0, 1.0, " px"),
     Field("y", "Down", 0.0, -8000.0, 8000.0, 1.0, " px"),
@@ -85,10 +85,10 @@ register_filter("move", "Move", "video", [
     Field("also", "Also", "none", choices=ALSO),
     # The facecam box goes left to right and the camera faces the other way to match (user 2026-12-04).
     Field("flip", "Also Flip It Sideways", False),
-    Field("flip_leaf", "Flip Only This Leaf in It", "", show_when=("flip", (True,))),
+    Field("flip_leaf", "Flip Only This Sprig in It", "", show_when=("flip", (True,))),
 ])(None)
 
-register_filter("move_value", "Move Value", "video", [
+register_filter("move_value", "Slide", "video", [
     Field("filter", "Filter", ""),
     Field("setting", "Setting", ""),
     Field("to", "To", 0.0, -100000.0, 100000.0, 0.1),
@@ -96,7 +96,7 @@ register_filter("move_value", "Move Value", "video", [
     *_timing(),
 ])(None)
 
-register_filter("move_sound", "Sound Move", "video", [
+register_filter("move_sound", "Bounce", "video", [
     Field("sound_id", "Listen To", ""),
     Field("react", "Reacts By", "bounce", choices=(("bounce", "Bouncing"), ("grow", "Growing"),
                                                    ("wobble", "Wobbling"))),
@@ -105,7 +105,7 @@ register_filter("move_sound", "Sound Move", "video", [
 ])(None)
 
 if systems.has("camera_controls"):  # a camera's own pan, tilt and zoom: Windows, Linux and USB webcams on a Mac
-    register_filter("move_camera", "Camera Move", "video", [
+    register_filter("move_camera", "Pan & Zoom", "video", [
         Field("use_pan", "Pan", False),
         Field("pan", "Pan To", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
         Field("use_tilt", "Tilt", False),

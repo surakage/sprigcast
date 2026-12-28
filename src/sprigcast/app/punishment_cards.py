@@ -305,7 +305,7 @@ class PunishmentCards:
         both.setContentsMargins(0, 8, 0, 8)
         both.setSpacing(10)
         self.kinds = {}
-        for what, name, note in ((FILTER, "Filter", "Turns a Leaf's Filter On"),
+        for what, name, note in ((FILTER, "Filter", "Turns a Sprig's Filter On"),
                                  (EXERCISE, "Exercise", "Reps for You to Do")):
             card = _Card(ICONS[what], tt(name), tt(note), tall=120, middle=True)
             card.clicked.connect(lambda w=what: self.add(w))
@@ -339,7 +339,7 @@ class PunishmentCards:
         line = QHBoxLayout(self.none_here)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(10)
-        words = QLabel(tt("No Filters on This Leaf"))
+        words = QLabel(tt("No Filters on This Sprig"))
         words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         self.add_filter = QPushButton(tt("Add a Filter"))
         self.add_filter.setStyleSheet(theme.button_style(14, "6px 14px"))
@@ -364,7 +364,7 @@ class PunishmentCards:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
-            ("name", "Name", self.name), ("leaf", "Leaf", self.leaf), ("filter", "Filter", either),
+            ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
             ("points", "Chat Bot Points", points), ("chat", "Chat Command", self.chat),
             ("ext", "Twitch Extension", self.ext))}
@@ -425,7 +425,7 @@ class PunishmentCards:
     def _list_leaves(self, item: Punishment) -> None:
         self._leaves = leaves(self.dialog.collection)
         self.leaf.clear()
-        self.leaf.addItem(tt("Pick a Leaf"), "")
+        self.leaf.addItem(tt("Pick a Sprig"), "")
         for leaf, name, _filters in self._leaves:
             self.leaf.addItem(name, leaf)
         wanted = item.get("leaf")
