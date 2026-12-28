@@ -93,8 +93,11 @@ def judged_by_speed(capture_key: tuple | None) -> bool:
 
 
 def _plugin_effects(source) -> bool:
-    """A store plugin's own sound (a game's effects): it comes in bursts, like a web page's."""
-    return type(source).__module__.startswith("sprigcast.store.")
+    """A plugin's own sound (a game's effects): it comes in bursts, like a web page's. Store plugins run from the
+    plugins folder as sprigcast_plugin_<name> (plugins.load_plugin_file): Maple, Mac build 5, Pond Cast still "ran
+    dry (gaps you hear)" with only the sprigcast.store name known here."""
+    module = type(source).__module__
+    return module.startswith("sprigcast.store.") or module.startswith("sprigcast_plugin_")
 
 
 class SlowDevice:

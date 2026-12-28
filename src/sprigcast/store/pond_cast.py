@@ -31,7 +31,7 @@ pondcast.clear, pondcast.pause, pondcast.resume, pondcast.move, pondcast.tournam
 
 Light: each spot's picture is read once and kept, with the line and board; each moving picture copies it and draws only the
 bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). Nothing is drawn while the pond is quiet
-(rain and snow drift at 12 a second). Hide When Nobody Fishes takes the card away until the next cast.
+(rain and snow drift at 12 a second). Hide When Quiet takes the card away until the next cast.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -59,12 +59,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 105, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 112, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "New: ponds with real trees, flowers and water, lifelike catches from the rubber duck to the treasure chest, better rods, and a small strip for a corner of your stream."}
+          "new": "Right-click it on Build and pick Preview to see a catch, a big fish fight or a Bits event before you go live. Nothing is said in chat and nothing is counted."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -121,16 +121,123 @@ def _word(settings: dict[str, Any]) -> str:
     return "!" + (str(settings.get("command") or "cast").strip().lstrip("!").lower() or "cast")
 
 
+# Bait is kept in the viewer's Pouch (acorn_extras: the same place as their Baskets and throwables), as "bait-<id>",
+# so the Twitch extension's page shows their bag with nothing more sent. "bait-day" is the day of the year they last
+# got the day's Worms.
+BAIT_ITEM, BAIT_DAY = "bait-{bait}", "bait-day"
+DAILY = "{names} got {count} Worms for chatting today! A plain {word} uses one. !pond bait shows your bag."
+DAILY_SAY_S = 20.0  # the thanks wait this long for more names, and are said together
+DAILY_NAMED = 6
+_DAILY: dict[str, Any] = {"day": 0, "seen": set(), "names": [], "since": None, "place": "twitch", "count": 0}
+
+
+def bag_of(key: str) -> dict[str, int]:
+    """The viewer's bait: {bait id: how many}, only what they have, in the shop's order."""
+    from sprigcast import acorn_extras
+
+    mine = acorn_extras.pouch(key)
+    return {b: mine[BAIT_ITEM.format(bait=b)] for b in pg.BAIT if mine.get(BAIT_ITEM.format(bait=b), 0) > 0}
+
+
+def bag_add(key: str, name: str, bait: str, count: int = 1) -> int:
+    """How many were put in (a bag holds pg.BAIT_MOST of each)."""
+    from sprigcast import acorn_extras
+
+    if bait not in pg.BAIT:
+        return 0
+    count = max(0, min(int(count), pg.BAIT_MOST - bag_of(key).get(bait, 0)))
+    if count:
+        acorn_extras.pouch_add(key, BAIT_ITEM.format(bait=bait), count, name)
+    return count
+
+
+def bag_take(key: str, bait: str) -> bool:
+    from sprigcast import acorn_extras
+
+    return bait in pg.BAIT and acorn_extras.pouch_take(key, BAIT_ITEM.format(bait=bait))
+
+
 def _pay_gear(cast: dict, settings: dict[str, Any]) -> tuple[str, str]:
-    """The rod the viewer holds, and the bait if they can pay for it now (else they fish without)."""
-    rod, bait = _gear().rod(cast["key"]), cast.get("bait", "")
-    if bait in pg.BAIT:
-        cost = pg.price(pg.BAIT[bait][1], settings)
-        if not sg.spend(cast["key"], cost):
-            sg.say(f"@{cast['name']} not enough Leaves for {pg.BAIT[bait][0]} ({cost}), fishing without bait.",
+    """The rod the viewer holds and the bait that goes on the hook: the one they asked for, out of their bag; else
+    the free one while Bait for All runs (once each); else a Worm when they have one. One is used up a cast."""
+    key, asked = cast["key"], cast.get("bait", "")
+    rod = _gear().rod(key)
+    if asked in pg.BAIT and bag_take(key, asked):
+        return rod, asked
+    gift = _STATE.get("gift_bait")
+    if gift and gift["until"] > time.monotonic() and key not in gift["had"]:
+        gift["had"].add(key)
+        return rod, gift["bait"]
+    if bag_take(key, pg.REGULAR_BAIT):
+        if not bag_of(key).get(pg.REGULAR_BAIT) and settings.get("say_catches", True):
+            sg.say(f"@{cast['name']} that was your last Worm. Chat tomorrow for more, or !pond buy worm.",
                    settings, (cast["place"],))
-            bait = ""
-    return rod, bait
+        return rod, pg.REGULAR_BAIT
+    return rod, ""
+
+
+def daily_bait(key: str, name: str, settings: dict[str, Any], now: float) -> int:
+    """A viewer who chats gets the day's Worms, once a day (Daily Bait for Chatting): how many were given. Each
+    viewer is looked up once a day; the thanks are said together (daily_said), never line for line."""
+    count = max(0, int(settings.get("daily_bait", 5) or 0))
+    today = time.localtime().tm_yday
+    if _DAILY["day"] != today:
+        _DAILY["day"], _DAILY["seen"] = today, set()
+    if not count or key in _DAILY["seen"]:
+        return 0
+    if len(_DAILY["seen"]) > 5000:  # (never grows with the chat: the Pouch still knows who had theirs)
+        _DAILY["seen"].clear()
+    _DAILY["seen"].add(key)
+    from sprigcast import acorn_extras
+
+    mine = acorn_extras.pouch(key)
+    if mine.get(BAIT_DAY) == today:
+        return 0
+    for _ in range(mine.get(BAIT_DAY, 0)):
+        acorn_extras.pouch_take(key, BAIT_DAY)
+    acorn_extras.pouch_add(key, BAIT_DAY, today, name)
+    given = bag_add(key, name, pg.REGULAR_BAIT, count)
+    if given:
+        if not _DAILY["names"]:
+            _DAILY["since"], _DAILY["place"], _DAILY["count"] = now, key.partition(":")[0] or "twitch", given
+        if len(_DAILY["names"]) < 50:
+            _DAILY["names"].append(name)
+    return given
+
+
+def daily_said(settings: dict[str, Any], now: float) -> None:
+    """The thanks for the day's Worms, once the names have waited DAILY_SAY_S."""
+    names = _DAILY["names"]
+    if not names or _DAILY["since"] is None or now - _DAILY["since"] < DAILY_SAY_S:
+        return
+    shown = ", ".join(names[:DAILY_NAMED]) + (f" and {len(names) - DAILY_NAMED} more" if len(names) > DAILY_NAMED else "")
+    _DAILY["names"], _DAILY["since"] = [], None
+    if settings.get("say_catches", True):
+        sg.say(DAILY.format(names=shown, count=_DAILY["count"], word=_word(settings)), settings, (_DAILY["place"],))
+
+
+def _bag_line(key: str, name: str, settings: dict[str, Any]) -> str:
+    bag = bag_of(key)
+    if not bag:
+        return f"@{name} your bait bag is empty: you fish with a bare hook. Chat each day for Worms, or !pond buy <bait>."
+    return f"@{name} your bait: " + ", ".join(f"{n} {pg.BAIT[b][0]}" for b, n in bag.items()) + \
+        f". {_word(settings)} <bait> uses one; a plain cast uses a Worm."
+
+
+def buy_bait(key: str, name: str, bait: str, count: int, settings: dict[str, Any]) -> tuple[bool, str]:
+    """`count` of a bait for Leaves into the viewer's bag: (bought, words for them)."""
+    if bait not in pg.BAIT:
+        return False, "No bait called that."
+    room = pg.BAIT_MOST - bag_of(key).get(bait, 0)
+    if room <= 0:
+        return False, f"Your bag is full of {pg.BAIT[bait][0]}s."
+    count = max(1, min(room, int(count or 1)))
+    cost = pg.price(pg.BAIT[bait][1], settings) * count
+    if cost and not sg.spend(key, cost):
+        return False, f"{count} {pg.BAIT[bait][0]} cost{'s' if count == 1 else ''} {cost} Leaves."
+    bag_add(key, name, bait, count)
+    log.info("pond cast: bait bought (%d %s)", count, bait)
+    return True, f"Bought {count} {pg.BAIT[bait][0]}: you have {bag_of(key)[bait]} now."
 
 
 def _partner_ease(key: str) -> float:
@@ -161,7 +268,30 @@ def _partner_xp(cast: dict, settings: dict[str, Any]) -> None:
         log.info("pond cast: no partner experience given", exc_info=True)
 
 
+def _monster_landed(cast: dict, settings: dict[str, Any]) -> None:
+    """The Pond Monster came in: nobody keeps it (no book, board or tournament), every viewer who reeled is paid
+    Each Monster Helper's Leaves."""
+    caught, fight = cast["caught"], cast["fight"]
+    each = max(0, int(settings.get("monster_leaves", 100) or 0))
+    helped = []
+    for key in sorted(fight.pulls, key=lambda k: -fight.pulls[k]):
+        name = fight.named.get(key) or key.split(":", 1)[-1]
+        if each:
+            sg.reward(key, name, each, settings, "Pond Cast monster")
+        _log().help(key, name, fight.pulls[key], each)
+        helped.append((name, fight.pulls[key], each))
+    cast.update(helped=helped, new=False, record=False, page="", count=0, total=None)
+    BOARD.save()
+    log.info("pond cast: the monster was landed by %d viewers", len(helped))
+    names = ", ".join(n for n, _p, _g in helped[:8]) + (f" and {len(helped) - 8} more" if len(helped) > 8 else "")
+    sg.say(f"The chat landed the {caught['name']}: {caught['cm']} cm! "
+           + (f"+{each} Leaves each for {names}. " if each and helped else "")
+           + f"Thanks {cast.get('by') or 'everyone'} for waking it!", settings)
+
+
 def _landed(cast: dict, settings: dict[str, Any]) -> None:
+    if cast.get("monster"):
+        return _monster_landed(cast, settings)
     caught = cast["caught"]
     sg.turn_month(BOARD, settings, "Pond Cast", time.time())
     sg.reward(cast["key"], cast["name"], caught["leaves"], settings, "Pond Cast")
@@ -228,6 +358,10 @@ def _thank_helpers(cast: dict, settings: dict[str, Any]) -> str:
 
 def _hooked(cast: dict, settings: dict[str, Any]) -> None:
     fight = cast["fight"]
+    if cast.get("monster"):
+        sg.say(f"THE POND MONSTER IS ON THE LINE! Everyone type !{_reel_word(settings)}, again and again: "
+               f"{fight.need} pulls in {int(fight.length)} seconds, and it pulls back hard!", settings)
+        return
     if settings.get("say_catches", True) and fight.need:
         rarity = cast["hooked"]["rarity"]
         partner = " Their Brook partner is reeling too." if fight.ease else ""
@@ -239,6 +373,10 @@ def _lost(cast: dict, settings: dict[str, Any]) -> None:
     hooked = cast["hooked"]
     log.info("pond cast: a %s %s (%d of %d pulls)", hooked["rarity"],
              "snapped the line" if cast["lost"] == "snapped" else "got away", cast["fight"].reels, cast["fight"].need)
+    if cast.get("monster"):
+        sg.say(f"The Pond Monster got away with {cast['fight'].reels} of {cast['fight'].need} pulls. It will be back!",
+               settings)
+        return
     if not settings.get("say_catches", True):
         return
     if cast["lost"] == "snapped":
@@ -271,7 +409,8 @@ def _shop(settings: dict[str, Any]) -> str:
     rods = ", ".join(f"{n} {pg.price(c, settings)}" for n, c, *_r in list(pg.RODS.values())[1:])
     bait = ", ".join(f"{n} {pg.price(c, settings)}" for n, c, *_r in pg.BAIT.values())
     word = _word(settings)
-    return f"Rods (keep): {rods}. !pond buy <rod>. Bait (one cast): {bait}. {word} <bait>."
+    return (f"Rods (keep): {rods}. !pond buy <rod>. Bait (each, one a cast): {bait}. !pond buy <bait> 5, then "
+            f"{word} <bait>. !pond bait shows your bag.")
 
 
 def _book_line(key: str, name: str) -> str:
@@ -374,12 +513,26 @@ def _record_line(text: str) -> str:
     return "Pond records: " + ", ".join(f"{FISH_BY_ID[f][1]} {r['cm']} cm ({r['name']})" for f, r in rare) + "."
 
 
+PRIZE_KEYS = ("tournament_first", "tournament_second", "tournament_third")
+
+
+def prizes_of(settings: dict[str, Any]) -> tuple[int, ...]:
+    """The Leaves for 1st, 2nd and 3rd place, from their three boxes (a place left at 0 and those after it win none)."""
+    out = []
+    for key, usual in zip(PRIZE_KEYS, (300, 150, 75)):
+        prize = int(settings.get(key, usual) or 0)
+        if prize <= 0:
+            break
+        out.append(prize)
+    return tuple(out)
+
+
 def start_tournament(settings: dict[str, Any], now: float, minutes: float | None = None) -> bool:
     if POND.tournament is not None:
         return False
     length = max(1.0, float(minutes or settings.get("tournament_min", 5) or 5))
     POND.tournament = pg.Tournament(now + length * 60, str(settings.get("tournament_score") or "biggest"),
-                                    pg.prizes_of(settings.get("tournament_prizes", "300, 150, 75")))
+                                    prizes_of(settings))
     POND.waits.clear()  # everyone can cast straight away
     POND.version += 1
     title, what, _unit = pg.SCORING[POND.tournament.score]
@@ -490,6 +643,8 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
             sg.say(f"@{name} the pond is full, your channel points are back.", settings, (place,))
         return "cast" if took else "refunded"
     if event.kind == "cheer" and event.user:
+        if place != "twitch":  # only Twitch has Bits: a TikTok gift comes as a "cheer" too, with coins in its amount
+            return None
         each = max(0, int(settings.get("bits_per_cast", 100) or 0))
         if not each or event.amount < each:
             return None
@@ -518,12 +673,28 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
 
 
 def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
-    """What the Twitch extension's panel offers here: [[id, label, Bits, Leaves]]. One thing, a cast, for the same
-    Leaves as !cast (Chat Cast Costs; 0 is free) and never for Bits: a Bits cast caught nothing a Leaves cast
-    didn't (user 2026-12-26 "cast uses points and cast on the extension uses points", "so no bits unless we can
-    find a reasonable reason for bits"). A row with a fourth number is paid in points (extension_points)."""
+    """What the Twitch extension's panel offers here. First a cast, [id, label, 0, Leaves]: the same Leaves as !cast
+    (Chat Cast Costs; 0 is free) and never Bits, since a Bits cast caught nothing a Leaves cast didn't (user
+    2026-12-26 "cast uses points and cast on the extension uses points"). A row with a fourth number is paid in
+    points (extension_points). Then, while Bits for Everyone is on, the things Bits do for everyone,
+    [id, label, Bits] (BITS, played by extension_boost): the spot the pond is at isn't offered to move to."""
     settings = settings if settings is not None else dict(_SETTINGS)
-    return [["cast", "Cast Now", 0, _cast_cost(settings)]]
+    rows = [["cast", "Cast Now", 0, _cast_cost(settings)]]
+    if settings.get("bits_pond", True):
+        rows += [[item, label, bits] for item, (label, bits) in BITS.items() if item != f"move_{POND.spot}"]
+    return rows
+
+
+def extension_shop(settings: dict[str, Any]) -> dict[str, Any]:
+    """The bait shop for the Twitch extension: {"items": [[id, name, Leaves each, what it does]]} in the shop's
+    order. What a viewer has is in their Pouch as "bait-<id>" (BAIT_ITEM), which the extension already gets."""
+    return {"items": [[bait, name, pg.price(cost, settings), pg.BAIT_SAYS[bait]]
+                      for bait, (name, cost, *_rest) in pg.BAIT.items()]}
+
+
+def extension_buy(settings: dict[str, Any], key: str, name: str, item: str, count: int = 1) -> str:
+    """A viewer buys bait in the extension for Leaves: the words for them."""
+    return buy_bait(key, name or "Someone", str(item), count, settings)[1][:160]
 
 
 def extension_points(key: str, name: str, item: str) -> str:
@@ -560,15 +731,23 @@ def extension_cast(key: str, name: str, settings: dict[str, Any] | None = None, 
 
 
 def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
-    """A viewer used Bits in the extension for `boost`: (played, words for the viewer). When nobody can cast right
-    now it isn't played and says why, and the extension keeps the cast for them to use later with no more Bits."""
-    if boost != "cast":
-        return False, "Pond Cast doesn't have that."
+    """A viewer used Bits in the extension for `boost`: (played, words for the viewer). When it can't be played right
+    now it says why, and the extension keeps it for them to use later with no more Bits. "cast" is a cast saved from
+    when a cast was for Bits; the rest change the pond for everyone (bits_event)."""
     place = key.split(":", 1)[0] if ":" in key else "twitch"
-    why = cast_for(place, name, key)
-    return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now.",
-                         "offline": "The stream isn't live.",
-                         "full": "The pond's line is full."}[why]
+    if boost == "cast":
+        why = cast_for(place, name, key)
+        return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now.",
+                             "offline": "The stream isn't live.",
+                             "full": "The pond's line is full."}[why]
+    if boost not in BITS:
+        return False, "Pond Cast doesn't have that."
+    settings = dict(_SETTINGS) or None
+    if settings is None or (place in sg.PLACES and not settings.get(f"play_{place}", True)):
+        return False, "Pond Cast isn't out right now."
+    if settings.get("only_live", True) and not sg.live_now():
+        return False, "The stream isn't live."
+    return bits_event(key, name, boost, settings, time.monotonic())
 
 
 def _heard(event: StreamEvent) -> None:
@@ -614,6 +793,9 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
         bait = pg.find(rest, pg.BAIT) if rest else ""
         if rest and not bait:
             sg.say(f"@{name} no bait called {rest[:20]}. {_shop(settings)}", settings, (place,))
+            return "nobait"
+        if bait and not bag_of(key).get(bait):
+            sg.say(f"@{name} no {pg.BAIT[bait][0]} in your bag: !pond buy {bait}.", settings, (place,))
             return "nobait"
         cost = _cast_cost(settings)
         if POND.waits.get(key, 0.0) > now or any(c["key"] == key for c in POND.line) or \
@@ -700,6 +882,17 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
     if what == "shop":
         sg.say(_shop(settings), settings, (place,))
         return "shop"
+    if what in ("bait", "bag"):
+        sg.say(_bag_line(key, name, settings), settings, (place,))
+        return "bag"
+    if what == "buy" and rest:
+        words = rest.split()
+        count = int(words[-1]) if len(words) > 1 and words[-1].isdigit() else 1
+        bait = pg.find(" ".join(words[:-1]) if len(words) > 1 and words[-1].isdigit() else rest, pg.BAIT)
+        if bait and not pg.find(rest, pg.RODS):
+            bought, text = buy_bait(key, name, bait, count, settings)
+            sg.say(f"@{name} {text}", settings, (place,))
+            return "bait" if bought else "poor"
     if what in ("buy", "rod"):
         rod = pg.find(rest, pg.RODS)
         gear = _gear()
@@ -758,15 +951,18 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
     return None
 
 
-def start_frenzy(settings: dict[str, Any], now: float) -> None:
-    _STATE["frenzy_until"] = now + FRENZY_S
-    if settings.get("say_spot", True):
-        sg.say(f"Feeding frenzy! For the next {FRENZY_S} seconds bites come quick and rare fish bite twice as "
+def start_frenzy(settings: dict[str, Any], now: float, seconds: float = FRENZY_S, by: str = "") -> None:
+    seconds = int(seconds)
+    _STATE["frenzy_until"] = now + seconds
+    if settings.get("say_spot", True) or by:
+        length = f"{seconds} seconds" if seconds < 120 else f"{seconds // 60} minutes"
+        sg.say((f"{by} called a feeding frenzy! " if by else "Feeding frenzy! ")
+               + f"For the next {length} bites come quick and rare fish bite twice as "
                f"often. {_help_line(settings).split('.')[0]}!", settings)
 
 
 def _frenzy_clock(settings: dict[str, Any], now: float) -> None:
-    every = float(settings.get("frenzy_every_min", 20) or 0) * 60
+    every = float(settings.get("frenzy_every_min", 20) or 0) * 60 if settings.get("frenzy", True) else 0.0
     if every <= 0:
         _STATE["frenzy_at"] = None
         return
@@ -796,6 +992,136 @@ def _weather_clock(settings: dict[str, Any], now: float) -> None:
     if weather != _STATE.get("weather", "clear") and _STATE.get("weather") is not None and settings.get("say_spot", True):
         sg.say(WEATHER_WORDS[weather], settings)
     _STATE["weather"] = weather
+
+
+def _held(settings: dict[str, Any], now: float) -> None:
+    """What a viewer set for the whole pond with Bits stays for its time, over the clocks: the weather, the night."""
+    held = _STATE.get("weather_held")
+    if held:
+        if now < held[1]:
+            _STATE["weather"] = held[0]
+        else:
+            _STATE["weather_held"] = None
+            _STATE["weather_at"] = None  # the sky's own weather again, picked afresh
+    if float(_STATE.get("night_until") or 0.0) > now:
+        POND.time = "night"
+
+
+# Bits for the whole pond (user 2026-12-26: "so no bits unless we can find a reasonable reason for bits", then picked
+# these): each changes the pond for everyone watching, never one viewer's own odds or catch. The Twitch extension
+# offers them as [id, label, Bits]; its Bits products are 25, 50, 100, 250 and 500. The list is fixed here: Twitch
+# doesn't let a streamer or viewer write what Bits buy, sell a random prize, or sell an entry to a contest (the
+# tournament a viewer starts is free for everyone and gives its caller no entry or head start).
+BITS_FRENZY_S = 180
+BITS_HOLD_S = 600  # a picked weather, night or spot stays this long
+BITS_TOURNAMENT_MIN = 10
+GIFT_BAIT = "bug"
+GIFT_S = 600  # Bait for All: each viewer's next cast in this time goes out with a free Glow Bug
+PRANK_S = {"splash": 4.0, "fish": 7.0}  # how long a prank shows
+BITS_WEATHER = {"rain": "Rain Over The Pond", "fog": "Fog Over The Pond", "snow": "Snow Over The Pond",
+                "storm": "A Storm Over The Pond"}
+# Labels are shown by the extension as sent: Title Case, every word (the designer's rule for the panel), and short.
+BITS = {"frenzy": ("Feeding Frenzy · 3 min", 100), "monster": ("Pond Monster", 250),
+        "prank_splash": ("Splash The Screen", 50), "prank_fish": ("Giant Fish Swims By", 50),
+        "bait_all": ("Bait For All", 100), "tournament": ("Start A Tournament · 10 min", 250),
+        **{f"weather_{w}": (label, 50) for w, label in BITS_WEATHER.items()},
+        "night": ("Starry Night", 50),
+        **{f"move_{spot}": (f"Move To {row['name']}", 100) for spot, row in pg.SPOTS.items()}}
+
+
+TOAST_S = 6.0  # how long the pond says who did what
+
+
+def _toast(text: str, now: float) -> None:
+    _STATE["toast"] = {"text": text, "at": now, "until": now + TOAST_S}
+    POND.version += 1
+
+
+def bits_event(key: str, name: str, boost: str, settings: dict[str, Any], now: float) -> tuple[bool, str]:
+    """A viewer's Bits change the pond for everyone: (played, words for them). Not played (and so kept for them)
+    while the same thing is already going. The pond says who did it (a few seconds, over the water)."""
+    played, text = _bits_event(key, name, boost, settings, now)
+    if played:
+        log.info("pond cast: Bits for the whole pond (%s)", boost)
+    return played, text
+
+
+def _bits_event(key: str, name: str, boost: str, settings: dict[str, Any], now: float) -> tuple[bool, str]:
+    name = name or "Someone"
+    place = key.split(":", 1)[0] if ":" in key else "twitch"
+    if boost == "frenzy":
+        if _frenzy_left(now) > 0:
+            return False, "A feeding frenzy is already on."
+        start_frenzy(settings, now, BITS_FRENZY_S, name)
+        _toast(f"{name} called a Feeding Frenzy!", now)
+        return True, "Feeding frenzy! Fish bite fast for everyone."
+    if boost.startswith("weather_") and boost[8:] in BITS_WEATHER:
+        weather = boost[8:]
+        if (_STATE.get("weather_held") or ("", 0.0))[1] > now:
+            return False, "Someone just picked the weather."
+        if weather in ("rain", "storm") and POND.season == "winter":
+            weather = "snow"  # it doesn't rain on a frozen pond
+        _STATE["weather_held"] = (weather, now + BITS_HOLD_S)
+        _STATE["weather"] = weather
+        sg.say(f"{name} changed the weather! {WEATHER_WORDS[weather]}", settings)
+        _toast(f"{name} brought the {WEATHER_SHOWS[weather].lower()}!", now)
+        return True, f"{pg.WEATHER_NAMES.get(weather, weather).capitalize()} over the pond for 10 minutes."
+    if boost == "night":
+        if float(_STATE.get("night_until") or 0.0) > now or POND.time == "night":
+            return False, "It is night at the pond already."
+        _STATE["night_until"] = now + BITS_HOLD_S
+        POND.time = "night"
+        _toast(f"{name} brought out the stars!", now)
+        sg.say(f"{name} brought out the stars! Night falls over the pond for 10 minutes: the night fish are biting.",
+               settings)
+        return True, "Night falls over the pond for 10 minutes."
+    if boost.startswith("move_") and boost[5:] in pg.SPOTS:
+        spot = boost[5:]
+        if spot == POND.spot:
+            return False, f"The pond is at {pg.SPOTS[spot]['name']} already."
+        if (_STATE.get("spot_held") or ("", 0.0))[1] > now:
+            return False, "Someone just moved the pond."
+        if POND.tournament is not None:
+            return False, "The pond stays put during a tournament."
+        POND.move(spot)
+        _STATE["spot_held"] = (spot, now + BITS_HOLD_S)
+        _toast(f"{name} moved the pond to {pg.SPOTS[spot]['name']}!", now)
+        sg.say(f"{name} moved the pond to {pg.SPOTS[spot]['name']}: new fish to find! Type {_word(settings)}.", settings)
+        return True, f"Everyone is at {pg.SPOTS[spot]['name']} for 10 minutes."
+    if boost == "tournament":
+        if POND.tournament is not None:
+            return False, "A tournament is already on."
+        sg.say(f"{name} started a tournament, free for everyone!", settings)
+        start_tournament(settings, now, BITS_TOURNAMENT_MIN)
+        _toast(f"{name} started a tournament!", now)
+        return True, "The tournament is on: everyone can join for free."
+    if boost == "bait_all":
+        gift = _STATE.get("gift_bait")
+        if gift and gift["until"] > now:
+            return False, "Bait for All is already on."
+        _STATE["gift_bait"] = {"bait": GIFT_BAIT, "until": now + GIFT_S, "had": set(), "by": name}
+        _toast(f"{name} put out bait for all!", now)
+        sg.say(f"{name} put out bait for all! For 10 minutes everyone's next cast goes out with a free "
+               f"{pg.BAIT[GIFT_BAIT][0]}: rare fish bite more. Type {_word(settings)}!", settings)
+        return True, f"Everyone's next cast has a free {pg.BAIT[GIFT_BAIT][0]}."
+    if boost == "monster":
+        if not POND.monster(name, place, now):
+            return False, "A Pond Monster is already about."
+        _toast(f"{name} woke the Pond Monster!", now)
+        sg.say(f"{name} woke the Pond Monster! Get ready: when it bites, EVERYONE types !{_reel_word(settings)}.",
+               settings)
+        return True, "The Pond Monster is coming up!"
+    if boost in ("prank_splash", "prank_fish"):
+        prank = _STATE.get("prank")
+        if prank and prank["until"] > now and not prank.get("demo"):  # a real one takes a preview's place
+            return False, "A prank is already showing."
+        kind = boost[6:]
+        _STATE["prank"] = {"kind": kind, "at": now, "until": now + PRANK_S[kind], "by": name}
+        if kind == "fish":  # the biggest thing that swims here
+            _STATE["prank"]["fish"] = pg.monster_of(POND.spot, POND.season, POND.time)["id"]
+        POND.version += 1
+        return True, "Splash!" if kind == "splash" else "Here it comes!"
+    return False, "Pond Cast doesn't have that."
 
 
 def _boost(settings: dict[str, Any], now: float) -> None:
@@ -851,6 +1177,12 @@ def _own_catches(settings: dict[str, Any]) -> None:
 
 
 def _spot_clock(settings: dict[str, Any], now: float) -> None:
+    held = _STATE.get("spot_held")
+    if held:  # a viewer moved the pond (Bits): it stays there for its time, then the usual way again
+        if now < held[1]:
+            return
+        _STATE["spot_held"] = None
+        _STATE["spot_at"] = None
     pick = str(settings.get("spot") or "rotate")
     if pick in pg.SPOTS:
         _STATE["spot_at"] = None
@@ -867,7 +1199,7 @@ def _spot_clock(settings: dict[str, Any], now: float) -> None:
 def _tournament_clock(settings: dict[str, Any], now: float) -> None:
     if POND.tournament is not None and POND.tournament.left(now) <= 0 and POND.now is None:
         end_tournament(settings)
-    every = float(settings.get("auto_tournament_min", 0) or 0) * 60
+    every = float(settings.get("auto_tournament_min", 0) or 0) * 60 if settings.get("auto_tournaments") else 0.0
     if every <= 0:
         _STATE["tourney_at"] = None
         return
@@ -883,13 +1215,16 @@ def tick(settings: dict[str, Any], now: float) -> None:
         return
     _old_books()
     for message in READER.new(FEED, settings):
+        daily_bait(sg.key_of(message), message.user or "Someone", settings, now)
         if message.text.startswith("!"):
             command(message, settings, now)
+    daily_said(settings, now)
     _spot_clock(settings, now)
     _tournament_clock(settings, now)
     _season_clock(settings)
     _weather_clock(settings, now)
     _frenzy_clock(settings, now)
+    _held(settings, now)
     _boost(settings, now)
     _later(now, settings)
     POND.next_cast(now, lambda cast: _send_out(cast, settings))
@@ -906,7 +1241,24 @@ def tick(settings: dict[str, Any], now: float) -> None:
         _hooked(done, settings)
 
 
+def mend_saved(saved: dict[str, Any]) -> None:
+    """Settings saved before the card pop-up: a Tournament Every above 0 meant a timer and a Feeding Frenzy Every of
+    0 meant none (each is a switch now), and the prizes were one line of text (three boxes now)."""
+    if "auto_tournaments" not in saved and int(saved.get("auto_tournament_min", 0) or 0) > 0:
+        saved["auto_tournaments"] = True
+    if "frenzy" not in saved and "frenzy_every_min" in saved and int(saved.get("frenzy_every_min") or 0) <= 0:
+        saved["frenzy"] = False
+    if "tournament_prizes" in saved and not any(k in saved for k in PRIZE_KEYS):
+        old = pg.prizes_of(saved.pop("tournament_prizes"))
+        for n, key in enumerate(PRIZE_KEYS):
+            saved[key] = old[n] if n < len(old) else 0
+
+
 def look_now(api) -> None:
+    for leaf in (api.col.sources if api is not None else ()):
+        if leaf.kind == KIND:
+            mend_saved(leaf.settings)
+            break
     settings = community.settings_of(api, KIND, PondCastSource.defaults)
     _SETTINGS.clear()
     if settings is None:
@@ -1034,8 +1386,10 @@ FPS = 30  # new pictures a second while something moves on the pond (Light plug-
 FADE_S = 0.4  # a catch card fades out over its last moments
 ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
 IDLE_LINE_S, JUMP_EVERY_S, JUMP_S = 8.0, 24.0, 1.5  # a quiet pond: its sign's lines, and a fish that jumps
+SOUND_TOP = 0.67  # at 100% a catch peaks near -4.5 dB, as Word Bloom's sounds do, and a jumping fish near -8 dB:
+# a pond just added played at -1 dB before the streamer had set anything (a tester's report)
 SOUND_REST_S = 120.0  # this long with nothing heard, and the sounds made are let go
-HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
+HIDE_AFTER_S = 8.0  # Hide When Quiet: the card goes this long after the last cast
 
 
 def _step(seconds: float) -> float:
@@ -1054,10 +1408,87 @@ def _box(settings: dict[str, Any]) -> tuple[int, int]:
     return (SMALL_W, SMALL_H) if _small(settings) else (W, H)
 
 
+# Preview (Dew, build 6: "a streamer can't see a catch, a fight or a Bits event before going live") ----------------
+# A made-up cast played on the card: it is never in POND.now, so nothing is said in chat, paid, saved or scored.
+
+PREVIEWS = (("twitch:catch", "A Catch"), ("twitch:fight", "A Big Fish Fight"), ("twitch:bits", "A Bits Event"))
+DEMO_NAME, DEMO_WAIT_S, DEMO_FIGHT_S, DEMO_SHOW_S = "Moplet", 2.5, 6.0, 6.0
+DEMO_CATCH = {"id": "rainbow-trout", "name": "Rainbow Trout", "rarity": "uncommon", "size": 1.2, "leaves": 17,
+              "cm": 51, "kg": 1.6, "stars": 2}
+DEMO_BIG = {"id": "tiger-muskie", "name": "Tiger Muskie", "rarity": "epic", "size": 1.6, "leaves": 180,
+            "cm": 118, "kg": 14.2, "stars": 3}
+
+
+class _DemoFight:
+    """A fight that wins itself: the bar fills as three made-up helpers reel."""
+
+    need, helpers = 12, ("Budling", "Hootlet", "Kettlekit")
+    shares = tuple((name, "twitch", 30) for name in helpers)
+
+    def __init__(self, now: float):
+        self.start, self.until = now, now + DEMO_FIGHT_S + 4.0
+
+    def progress(self, now: float) -> float:
+        return max(0.0, min(float(self.need), self.need * (now - self.start) / DEMO_FIGHT_S))
+
+
+def preview(kind: str, now: float) -> bool:
+    """Play a made-up catch, fight or Bits event on the card. False while a real cast or another preview is on."""
+    if kind == "bits":
+        prank = _STATE.get("prank")
+        if prank and prank["until"] > now:
+            return False
+        _STATE["prank"] = {"kind": "fish", "at": now, "until": now + PRANK_S["fish"], "by": DEMO_NAME, "demo": True,
+                           "fish": pg.monster_of(POND.spot, POND.season, POND.time)["id"]}
+        POND.version += 1
+        return True
+    if kind not in ("catch", "fight") or POND.now is not None or _STATE.get("demo") is not None:
+        return False
+    _STATE["demo"] = {"kind": kind, "demo": True, "name": DEMO_NAME, "place": "twitch", "key": "", "rod": "willow",
+                      "bait": "honey", "start": now, "bite_at": now + pg.CAST_S + DEMO_WAIT_S}
+    POND.version += 1
+    return True
+
+
+def _demo(now: float) -> dict[str, Any] | None:
+    """The made-up cast as it stands at `now` (the same dict all through, as a real cast is), None once it is over
+    or a real cast has started."""
+    cast = _STATE.get("demo")
+    if cast is None:
+        return None
+    if POND.now is not None or now > cast.get("until", now):
+        _STATE["demo"] = None
+        return None
+    bite = cast["bite_at"]
+    if cast["kind"] == "catch":
+        if now >= bite and "caught" not in cast:
+            cast.update(caught=dict(DEMO_CATCH), landed_at=bite, new=True, total=1240,
+                        until=bite + pg.LEAP_S + DEMO_SHOW_S)
+    elif now >= bite + DEMO_FIGHT_S and "caught" not in cast:
+        cast.update(caught=dict(DEMO_BIG), landed_at=bite + DEMO_FIGHT_S, new=True, total=1240,
+                    helped=_DemoFight.shares, until=bite + DEMO_FIGHT_S + DEMO_SHOW_S)
+    elif now >= bite and "fight" not in cast:
+        cast.update(hooked=dict(DEMO_BIG), hooked_at=bite, fight=_DemoFight(bite))
+    return cast
+
+
+def preview_view(kind: str) -> dict[str, Any]:
+    """One still of a preview, for the settings pop-up's picture."""
+    out = sample_view()
+    if kind == "fight":
+        out.pop("caught", None)
+        out.update(phase="fight", at=2.0, fight=(7.0, _DemoFight.need, 9, 3, DEMO_BIG["rarity"]))
+    elif kind == "bits":
+        out.pop("caught", None)
+        out.update(phase="idle", line=[], waiting=0,
+                   prank=("fish", 3.0, DEMO_NAME, pg.monster_of(out["spot"], out["season"], out["time"])["id"]))
+    return out
+
+
 def view(now: float, small: bool = False) -> dict[str, Any]:
     """What the card shows at `now`: the parts that change only when something happens, and the moving parts as
     a phase ("idle", "cast", "wait", "bite", "fight", "leap", "lost") and how far into it (seconds, to the frame)."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     t = POND.tournament
     out: dict[str, Any] = {"paused": POND.paused, "line": [c["name"] for c in POND.line[:4]], "spot": POND.spot,
                            "season": POND.season, "time": POND.time, "waiting": len(POND.line),
@@ -1068,6 +1499,17 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
                           tuple((r["name"], pg.points_text(r["points"], t.score)) for _k, r in t.standings()[:3]))
     if out["weather"] != "clear" and not POND.paused:
         out["clock"] = round(math.floor((now % 600) * 12) / 12, 3)  # rain, snow and fog drift while it waits too
+    if out["frenzy"]:
+        out["frenzy_left"] = int(_frenzy_left(now) + 0.999)
+    gift = _STATE.get("gift_bait")
+    if gift and gift["until"] > now:
+        out["gift"] = (pg.BAIT[gift["bait"]][0], int((gift["until"] - now) / 60) + 1)
+    toast = _STATE.get("toast")
+    if toast and toast["until"] > now and not small:
+        out["toast"] = (toast["text"], _step(now - toast["at"]), round(toast["until"] - toast["at"], 2))
+    prank = _STATE.get("prank")
+    if prank and prank["until"] > now and not small:  # a splash over the pond, or a giant fish swimming by
+        out["prank"] = (prank["kind"], _step(now - prank["at"]), prank["by"], prank.get("fish", ""))
     sheet = _STATE.get("sheet")
     if sheet is not None and not POND.paused and (cast is None or not ({"caught", "lost", "fight"} & set(cast))):
         opened = sheet.setdefault("open", now)  # it waits for a catch or a fight to finish first
@@ -1096,6 +1538,10 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
         return out
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""),
                angler=angler_of(str(cast.get("key") or "")))
+    if cast.get("demo"):
+        out.pop("angler")  # a preview shows the critter that ships with the pond, never an empty dock
+    if cast.get("monster"):
+        out.update(name="The chat", monster=str(cast.get("by") or "Someone"))
     start = cast.get("start", now)
     out["clock"] = _step(now % 600)
     fight = cast.get("fight")
@@ -1137,7 +1583,7 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
     """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
     the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
     quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     done: set = _HEARD["done"]
     out: list[tuple[str, float]] = []
 
@@ -1146,6 +1592,10 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
             done.add(key)
             out.append((name, gain))
 
+    prank = _STATE.get("prank")
+    if prank and now - prank["at"] < 0.5 and _HEARD.get("prank") is not prank:  # a splash, or the giant fish's wake
+        _HEARD["prank"] = prank
+        out.append(("splash", 1.0 if prank["kind"] == "splash" else 0.6))
     if cast is None:
         if _HEARD["cast"] is not None or len(done) > 32:
             done.clear()
@@ -2436,8 +2886,8 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
                      QFont.Weight.Black)
     count = min(1.0, max(0.0, (at - 0.8) / 0.8))
     shown = round(caught["leaves"] * _ease_out(count))
-    pen.text(QRectF(x + 16, y + 376, w - 32, 36), f"+{shown} Leaves", 30, QColor(60, 140, 50),
-             Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+    pen.text(QRectF(x + 16, y + 376, w - 32, 36), "Landed by the chat!" if caught.get("monster") else f"+{shown} Leaves",
+             30, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
     if v.get("total") and not v.get("helped"):
         pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
                  Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
@@ -2672,6 +3122,120 @@ def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
             at += (size + 5) * big
     if sheet["turns"] > 1:
         pen.text(QRectF(x, paper.bottom() - 26, w, 22), f"Page {sheet['turn']} of {sheet['turns']}", 14, soft, center, bold)
+
+
+def _chip(p, pen, x: float, y: float, words: str, tint, size: float = 18) -> float:
+    """A small rounded label over the pond; returns its width."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont
+
+    wide = min(420.0, pen.width(words, size, QFont.Weight.Bold) + 36)
+    plate = QRectF(x, y, wide, size + 16)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(10, 16, 14, 205))
+    p.drawRoundedRect(plate, plate.height() / 2, plate.height() / 2)
+    p.setBrush(QColor(tint))
+    p.drawEllipse(QRectF(x + 9, y + plate.height() / 2 - 5, 10, 10))
+    pen.text(QRectF(x + 25, y, wide - 33, plate.height()), words, size, QColor(255, 255, 255),
+             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, QFont.Weight.Bold)
+    return wide
+
+
+def _events(p, pen, box, v: dict[str, Any], detail: float) -> None:
+    """What viewers set going for the whole pond (Bits in the Twitch extension), drawn inside the pond's window: the
+    chips for a frenzy and Bait for All, who did what (a few seconds), a splash over the screen, a giant fish
+    swimming by. Plain shapes and one fish picture, drawn only while they show."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
+
+    x, y = box.x() + 16, box.y() + 14
+    if v.get("frenzy") and v.get("frenzy_left"):
+        x += _chip(p, pen, x, y, f"Feeding Frenzy · {sg.clock(v['frenzy_left'])}", QColor(RARITY["epic"][2])) + 8
+    if v.get("gift"):
+        _chip(p, pen, x, y, f"Free {v['gift'][0]} on your next cast · {v['gift'][1]} min", QColor("#7fd36b"))
+    prank = v.get("prank")
+    if prank:
+        kind, t, by, fish = prank
+        if kind == "fish":
+            long = PRANK_S["fish"]
+            picture = _fish_image({"id": fish}, int(640 * detail)) if fish else None
+            if picture is not None and not picture.isNull():
+                u = t / long
+                wide = box.width() * 0.86
+                tall = wide * picture.height() / picture.width()
+                cx = box.right() + wide / 2 - (box.width() + wide) * u  # the pictures face left: it swims right to left
+                cy = box.center().y() - 10 + 16 * math.sin(t * 2.4)
+                p.save()
+                p.translate(cx, cy)
+                p.rotate(3.5 * math.sin(t * 2.4 + 1.2))
+                p.setOpacity(0.28)  # its shadow on the water
+                p.drawImage(QRectF(-wide / 2 + 14, -tall / 2 + 26, wide, tall), picture)
+                p.setOpacity(1.0)
+                p.drawImage(QRectF(-wide / 2, -tall / 2, wide, tall), picture)
+                p.restore()
+                rng = random.Random(7)
+                p.setPen(Qt.PenStyle.NoPen)
+                for n in range(14):  # bubbles in its wake
+                    age = (t * 1.3 + n * 0.37) % 1.6
+                    bx = cx + wide * 0.42 + rng.uniform(0, 120) + age * 50
+                    by_ = cy + rng.uniform(-60, 60) - age * 34
+                    if box.left() < bx < box.right():
+                        p.setBrush(QColor(255, 255, 255, int(150 * max(0.0, 1 - age / 1.6))))
+                        p.drawEllipse(QPointF(bx, by_), 3 + 5 * rng.random(), 3 + 5 * rng.random())
+        else:  # a wave slaps the screen, then drops run down the glass
+            long = PRANK_S["splash"]
+            rise = min(1.0, t / 0.35)
+            fall = max(0.0, (t - 0.55) / 0.9)
+            if fall < 1.0:
+                top = box.bottom() - box.height() * 1.05 * _ease_out(rise) + box.height() * 1.2 * fall * fall
+                wave = QPainterPath(QPointF(box.left(), box.bottom() + 2))
+                wave.lineTo(box.left(), top)
+                for n in range(1, 13):
+                    wx = box.left() + box.width() * n / 12
+                    wave.quadTo(wx - box.width() / 24, top - 26 - 18 * math.sin(n * 1.7 + t * 9), wx, top + 10 * math.sin(n * 2.3))
+                wave.lineTo(box.right(), box.bottom() + 2)
+                wave.closeSubpath()
+                p.setPen(QPen(QColor(255, 255, 255, 200), 5))
+                p.setBrush(QColor(120, 190, 235, 190))
+                p.drawPath(wave)
+            rng = random.Random(11)
+            fade = max(0.0, min(1.0, (long - t) / 0.8)) * min(1.0, max(0.0, (t - 0.3) / 0.3))
+            p.setPen(Qt.PenStyle.NoPen)
+            for _n in range(46):
+                dx, dy = box.left() + rng.uniform(0.02, 0.98) * box.width(), box.top() + rng.uniform(0.0, 0.8) * box.height()
+                size, speed = rng.uniform(7, 26), rng.uniform(14, 70)
+                dy = min(box.bottom() - size, dy + speed * max(0.0, t - 0.4) * (0.4 + size / 26))
+                p.setBrush(QColor(150, 205, 240, int(120 * fade)))
+                p.drawEllipse(QPointF(dx, dy), size * 0.8, size)
+                p.setBrush(QColor(255, 255, 255, int(190 * fade)))
+                p.drawEllipse(QPointF(dx - size * 0.25, dy - size * 0.35), size * 0.2, size * 0.26)
+        if t < min(long, 4.5):
+            words = f"{by} sent a giant fish swimming by!" if kind == "fish" else f"{by} splashed the screen!"
+            grow = _pop(min(1.0, t / 0.3)) * max(0.0, min(1.0, (min(long, 4.5) - t) / 0.4))
+            if grow > 0.02:
+                wide = min(box.width() - 60, 560.0)
+                plate = QRectF(box.center().x() - wide / 2, box.y() + 58, wide, 46)
+                p.setOpacity(min(1.0, grow))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(10, 16, 14, 220))
+                p.drawRoundedRect(plate, 23, 23)
+                pen.text(plate.adjusted(18, 0, -18, 0), words, 24, QColor("#8fd3ff"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+                p.setOpacity(1.0)
+    toast = v.get("toast")
+    if toast and not prank:
+        words, t, long = toast
+        grow = _pop(min(1.0, t / 0.3)) * max(0.0, min(1.0, (long - t) / 0.5))
+        if grow > 0.02:
+            wide = min(box.width() - 60, 560.0)
+            plate = QRectF(box.center().x() - wide / 2, box.y() + 58, wide, 46)
+            p.setOpacity(min(1.0, grow))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(10, 16, 14, 220))
+            p.drawRoundedRect(plate, 23, 23)
+            p.setBrush(QColor("#9146ff"))
+            p.drawEllipse(QRectF(plate.x() + 14, plate.center().y() - 7, 14, 14))
+            pen.text(plate.adjusted(38, 0, -18, 0), words, 24, QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+            p.setOpacity(1.0)
 
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
@@ -3179,11 +3743,25 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                 _ring(p, camera, jx + way * 3.2, jz, 1.0 + down * 9.0, int(210 * max(0.0, 1 - down / 0.4)), 2.2)
                 _drops(p, camera, index + 1, jx + way * 3.2, jz, down, 10, 0.8)
     _weather(p, box, v, camera)
+    if v.get("monster") and banner:  # the Pond Monster: the whole chat's fish
+        reel = "!" + _reel_word(settings)
+        gold = QColor(RARITY["legendary"][2])
+        if phase in ("cast", "wait"):
+            banner = [("Something huge is stirring…", 28, gold, QFont.Weight.Black),
+                      (f"{v['monster']} woke the Pond Monster: get ready to type {reel}", 20, pen.text_color, QFont.Weight.DemiBold)]
+        elif phase == "bite":
+            banner = [("THE POND MONSTER!", 30, gold, QFont.Weight.Black)]
+        elif phase == "fight":
+            banner = [("POND MONSTER! Everyone reel it in!", 28, gold, QFont.Weight.Black),
+                      (f"Everyone: type {reel}, again and again · {sg.clock(v['fight'][2])}", 20, pen.text_color, QFont.Weight.Bold)]
+        elif phase == "lost":
+            banner = [("The Pond Monster got away… it will be back", 24, gold, QFont.Weight.Bold)]
     if v.get("sheet"):
         banner = []
         _sheet(p, pen, box, v["sheet"], detail)
     if banner:
         _hud(p, pen, box, banner, bar)
+    _events(p, pen, box, v, detail)
     p.restore()
     if card:  # over everything, and free of the pond's edge: it pops a little past it
         _catch_card(p, pen, v, settings, at, detail)
@@ -3203,96 +3781,118 @@ class PondCastSource(Source):
     label = "Pond Cast"
     defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
                 "sound": True, "sound_level": 100,
-                "bits_per_cast": 100, "bits_many": True,
+                "bits_per_cast": 100, "bits_many": True, "bits_pond": True, "daily_bait": 5, "monster_leaves": 100,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
-                "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
+                "weather": "auto", "frenzy": True, "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "play_tiktok": True, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
                 "season": "auto", "daytime": "auto", "day_from": 6, "night_from": 19,
                 "fights": True, "snaps": True, "reel_command": "reel", "fight_reels": 100, "fight_time": 100,
                 "help_leaves": 5, "help_share": 50, "show_book": True,
-                "tournament_min": 5, "tournament_score": "limit", "tournament_prizes": "300, 150, 75",
+                "tournament_min": 5, "tournament_score": "limit",
+                "tournament_first": 300, "tournament_second": 150, "tournament_third": 75,
                 "tournament_big_fish": 100,
-                "tournament_wait_s": 20, "auto_tournament_min": 0,
+                "tournament_wait_s": 20, "auto_tournaments": False, "auto_tournament_min": 30,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
     choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
-               "spot": [("rotate", "Move On Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
-               "tournament_score": [("biggest", "Big Fish: Longest Fish Wins"), ("limit", "Five-Fish Limit: Five Heaviest"),
-                                    ("length", "Catch and Release: Five Longest"),
-                                    ("weight", "Every Fish Counts: Weight Added Up"), ("slam", "Slam: Most Kinds"),
-                                    ("total", "Total Length: All Added Up")],
-               "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South of the Equator)"),
+               "spot": [("rotate", "Moves on Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
+               "tournament_score": [("biggest", "Big Fish"), ("limit", "Five-Fish Limit"), ("length", "Catch and Release"),
+                                    ("weight", "Every Fish Counts"), ("slam", "Slam"), ("total", "Total Length")],
+               "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South)"),  # short: the long one was cut off in its box
                           *((k, k.title()) for k in pg.SEASONS)],
                "daytime": [("auto", "Follow Your Clock"), ("day", "Always Day"), ("night", "Always Night")],
-               "weather": [("auto", "Changes On Its Own"), ("clear_only", "Always Clear"), ("rain", "Always Rain"),
+               "weather": [("auto", "Changes on Its Own"), ("clear_only", "Always Clear"), ("rain", "Always Rain"),
                            ("wind", "Always Windy"), ("fog", "Always Fog"), ("storm", "Always Storms"),
                            ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
-              "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
-              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, ""), "auto_tournament_min": (0, 240, 5, " min"),
-              "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
-              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
+              "page_bonus": (0, 10000, 50, " leaves"), "tournament_min": (1, 60, 1, " min"),
+              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, " leaves"), "auto_tournament_min": (5, 240, 5, " min"),
+              "day_from": (0, 23, 1, " h"), "night_from": (0, 23, 1, " h"),
+              "tournament_first": (0, 100000, 25, " leaves"), "tournament_second": (0, 100000, 25, " leaves"),
+              "tournament_third": (0, 100000, 25, " leaves"), "fight_reels": (25, 300, 25, "%"),
+              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, " leaves"), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, " leaves"),
+              "daily_bait": (0, 50, 1, " worms"), "monster_leaves": (0, 100000, 25, " leaves"),
               "bits_per_cast": (0, 100000, 50, ""), "sound_level": (0, 200, 10, "%"), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
-              "cast_delay_s": (0, 60, 1, "s"), "frenzy_every_min": (0, 240, 5, " min"), "rare_boost": (0, 1000, 25, "%")}
+              "cast_delay_s": (0, 60, 1, "s"), "frenzy_every_min": (5, 240, 5, " min"), "rare_boost": (0, 1000, 25, "%")}
     labels = {"command": "Chat Command", "cast_wait_s": "Cast Wait", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "spot": "Fishing Spot",
-              "spot_minutes": "Spot Time", "say_spot": "Say When the Spot Moves", "price_scale": "Shop Prices",
-              "page_bonus": "Page Bonus", "tournament_min": "Tournament Length",
-              "tournament_score": "Tournament Kind", "tournament_prizes": "Tournament Prizes",
-              "tournament_big_fish": "Big Fish Prize",
-              "tournament_wait_s": "Cast Wait in a Tournament", "auto_tournament_min": "Tournament Every",
-              "say_catches": "Say Each Catch", "monthly_reset": "Reset Board Each Month",
-              "say_winner": "Say the Month's Winner", "title": "Title", "season": "Season",
-              "daytime": "Day and Night", "day_from": "Day Starts", "night_from": "Night Starts",
+              "spot_minutes": "Spot Time", "say_spot": "When the Spot Moves", "price_scale": "Shop Prices",
+              "page_bonus": "Page Bonus", "tournament_min": "Length",
+              "tournament_score": "Kind", "tournament_first": "First Place",
+              "tournament_second": "Second Place", "tournament_third": "Third Place",
+              "tournament_big_fish": "Biggest Fish",
+              "tournament_wait_s": "Cast Wait", "auto_tournaments": "On a Timer", "auto_tournament_min": "One Every",
+              "say_catches": "Each Catch", "monthly_reset": "Reset Board Each Month",
+              "say_winner": "The Month's Winner", "title": "Title", "season": "Season",
+              "daytime": "Day and Night", "day_from": "Day Is From", "night_from": "Night Starts",
               "fights": "Big Fish Fight Back", "snaps": "Lines Can Snap", "reel_command": "Reel Command",
               "fight_reels": "Pulls Needed", "fight_time": "Fight Time", "help_leaves": "Leaves for Helping", "help_share": "Helpers' Share",
               "show_book": "Show Books and Boards",
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
+              "bits_pond": "Bits for Everyone", "daily_bait": "Daily Bait for Chatting",
+              "monster_leaves": "Each Monster Helper",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sound Effects", "sound_level": "Sound Volume", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
-              "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
+              "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sounds", "sound_level": "Sound Level", "idle_life": "Lively Pond", "hide_idle": "Hide When Quiet", "weather": "Weather", "frenzy": "Feeding Frenzy", "frenzy_every_min": "A Frenzy Every",
+              "rare_boost": "Rare Boost", "own_folder": "Your Own Catches"}
     shows_when = {"hide_idle": ("card_size", ("full",)), "sound_level": ("sound", (True,)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
+                  "auto_tournament_min": ("auto_tournaments", (True,)), "frenzy_every_min": ("frenzy", (True,)),
                   "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
-    hints = {"command": "No ! Needed", "give_leaves": "Chat Bot Points", "price_scale": "Rods and Bait",
-             "play_tiktok": "Through TikFinity",
-             "page_bonus": "Leaves for a Full Spot", "auto_tournament_min": "0 Means Only by Hand",
-             "tournament_prizes": "Leaves for 1st, 2nd, 3rd", "fights": "Chat Types !reel to Help",
-             "help_leaves": "At Least This Much Each",
-             "help_share": "Of the Catch, by Pulls", "show_book": "!dex and !fishtop size", "daytime": "Some Fish Only Bite at Night",
-             "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
-             "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
-             "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "sound": "Casts, Bites, Reeling, Catches", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+    # (Petal 2026-12-27, the less-text rule for the shared pop-up) no grey lines under the rows: a number's meaning
+    # is its unit
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
-                       "daytime", "day_from", "night_from", "weather", "frenzy_every_min", "rare_boost", "own_folder")),
+                       "daytime", "day_from", "night_from", "weather", "frenzy", "frenzy_every_min", "rare_boost", "own_folder")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "cast_cost", "twitch_chat_too", "bits_per_cast",
-                              "bits_many", "sub_casts", "gift_casts", "cast_delay_s")),
+                              "bits_many", "bits_pond", "monster_leaves", "daily_bait", "sub_casts", "gift_casts",
+                              "cast_delay_s")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
-                              "auto_tournament_min")),
+             ("Tournaments", ("tournament_min", "tournament_score", *PRIZE_KEYS, "tournament_big_fish", "tournament_wait_s",
+                              "auto_tournaments", "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
-                 "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "only_live", "give_leaves")),
-             ("How to Cast", ("twitch_reward_id", "kick_reward_id", "command", "cast_cost", "twitch_chat_too",
-                              "bits_per_cast", "bits_many", "sub_casts", "gift_casts", "cast_delay_s", "cast_wait_s")),
-             ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
-                           "weather", "frenzy_every_min", "rare_boost", "own_folder",
-                           "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
-             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
-                              "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+    # (user 2026-12-27 "looks better", Petal's pondcast-settings drawing) nine short steps of cards, drawn by the shared
+    # pop-up (app/step_cards.py): where chat plays as logo cards, on/off extras as switch cards, the card's size as two
+    # pick cards. No number box holds a word: a timer or a frenzy is a switch with its minutes under it.
+    step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
+                 "Tournaments": "Tournaments", "Leaves and Shop": "Leaves", "Sound and Chat": "Sound",
+                 "Leaderboard": "Board||tab", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("command", "twitch_reward_id", "kick_reward_id", "only_live",
+                              "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+             ("Casting", ("twitch_chat_too", "cast_cost", "cast_wait_s", "cast_delay_s",
+                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
+             ("The Pond", ("spot", "spot_minutes", "season", "daytime", "day_from", "night_from", "weather",
+                           "frenzy", "frenzy_every_min", "rare_boost", "own_folder")),
+             ("Fights", ("fights", "reel_command", "fight_reels", "fight_time", "snaps",
+                         "help_share", "help_leaves", "monster_leaves")),
+             ("Tournaments", ("tournament_score", "tournament_min", "tournament_wait_s", "auto_tournaments",
+                              "auto_tournament_min", *PRIZE_KEYS, "tournament_big_fish")),
+             ("Leaves and Shop", ("give_leaves", "daily_bait", "price_scale", "page_bonus")),
+             ("Sound and Chat", ("sound", "sound_level", "say_catches", "say_spot", "say_winner")),
+             ("Leaderboard", ("show_book", "monthly_reset")),
+             ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color",
+                              "text_color", "card_color", "font")))
+    # each step's cards, named at their first setting
+    step_bars = {"command": "Quick Start", "play_twitch": "Chat Plays",
+                 "twitch_chat_too": "Casts", "sub_casts": "Subs and Bits", "bits_many": "Extras",
+                 "spot": "Spot", "season": "Sky", "frenzy": "Fish",
+                 "fights": "Fights", "help_share": "Helpers",
+                 "tournament_score": "Tournaments", "tournament_first": "Prizes",
+                 "sound": "Sound", "say_catches": "Chat Lines",
+                 "card_size": "On Screen", "cast_views": "Extras", "title": "Title and Colors"}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    switch_cards = {"bits_many": "bolt", "bits_pond": "people",
+                    "cast_views": "eye", "idle_life": "leaf", "hide_idle": "eye-off"}
+    pick_cards = {"card_size": {"full": ("monitor", "The Whole Pond"), "small": ("menu", "One Thin Line")}}
+    number_pairs = {"day_from": ("night_from", "to")}  # "Day Is From 6 to 19 h"
+    board_above = ("show_book",)  # (Petal) in the Leaderboard card, over the Reset card
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -3302,8 +3902,19 @@ class PondCastSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(), {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        shown = preview_view(simulation.split(":", 1)[-1]) if simulation else sample_view()
+        return paint(shown, {**cls.defaults, **settings}, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(sid, label, "twitch") for sid, label in PREVIEWS
+                if not (sid == "twitch:bits" and _small({**cls.defaults, **settings}))]  # the strip shows no pranks
+
+    def simulate(self, simulation: str) -> bool:
+        if simulation not in {sid for sid, _label, _place in self.simulations(self.settings)}:
+            return False
+        return preview(simulation.split(":", 1)[1], time.monotonic())
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -3358,7 +3969,7 @@ class PondCastSource(Source):
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
         level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
         out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)  # never breaking up when sounds pile on
-        return np.clip(out, -1.0, 1.0).astype(np.float32)
+        return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}
@@ -3366,9 +3977,9 @@ class PondCastSource(Source):
         small = _small(settings)
         shown = view(now, small)
         if small or not settings.get("idle_life", True) or settings.get("hide_idle"):
-            shown.pop("idle", None)  # nothing moves on a quiet pond unless A Lively Pond is on
+            shown.pop("idle", None)  # nothing moves on a quiet pond unless Lively Pond is on
             shown.pop("jump", None)
-        if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
+        if shown["phase"] != "idle" or any(shown.get(k) for k in ("line", "sheet", "prank", "toast")):
             _STATE["busy_at"] = now
         elif small or settings.get("hide_idle"):
             hidden = ("hidden", _box(settings))
@@ -3387,3 +3998,35 @@ class PondCastSource(Source):
 
 
 sg.controls(KIND, "Pond Cast", ACTIONS, PondCastSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, the Leaves their catches earned, and how many catches."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}")
+            for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Leaves")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; Fishing Books, records, rods
+    and past winners stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+
+
+def clear_boards() -> None:
+    """Clear Data (the file is backed up first): this month's board, each viewer's best and the past winners start
+    again. What viewers own and have found stays: rods, Fishing Books, records and the catch log."""
+    BOARD.rows, BOARD.best, BOARD.winners = {}, {}, []
+    BOARD.save()
+
+
+PondCastSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Catches"), board_rows, past_winners,
+                                                   reset_month_now, files=("pond_cast.json",), clear=clear_boards)

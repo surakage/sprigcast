@@ -961,6 +961,7 @@ constexpr double SUM_EVERY_S = 300, SUM_QUIET_S = 1800;
 struct Link {
     std::shared_ptr<Core> core;
     std::string url, format;
+    std::string place;  // who it sends to, for the log and the thread's name (place_of)
     double bytes_per_s = 750000, delay_s = 0, max_backlog = 4, resume_backlog = 2, behind_s = 0.25;
     double connect_s = 10, send_s = 20;
     std::atomic<bool> writing{false};    // inside av_interleaved_write_frame (link_interrupted)
@@ -1226,7 +1227,6 @@ void Link::session(AVFormatContext *&ctx) {
         sc::log_line(SC_LOG_WARNING, "stream link: " + what + (told == 5 ? " (no more of these are logged)" : ""));
     };
     uint64_t skipped = 0, skipped_summed = 0, skipped_at_key = 0;  // `dropped`, read under `lock`
-    const std::string place = place_of(url);
     auto sum_up = [&](const char *when) {
         if (check.pictures == 0) return;
         char line[256];
@@ -1351,7 +1351,9 @@ void Link::session(AVFormatContext *&ctx) {
 }
 
 void Link::run() {
-    sc::name_thread(L"SprigCast stream link");
+    // By place, so the CPU-by-thread line says which one costs what (Mikedog151, build 5: three places took 72% of a
+    // core, and it couldn't say that YouTube was most of it). Linux keeps "link to YouTube".
+    sc::name_thread((L"SprigCast link to " + std::wstring(place.begin(), place.end())).c_str());
     sc::sender_thread_priority();
     AVFormatContext *ctx = nullptr;
     std::string why;
@@ -2746,6 +2748,7 @@ SC_API int sc_link_open(sc_writer *w, const sc_link_config *cfg, sc_link **out) 
         auto l = std::make_shared<Link>();
         l->core = w->core;
         l->url = cfg->url;
+        l->place = place_of(cfg->place && *cfg->place ? cfg->place : cfg->url);
         l->format = cfg->format && *cfg->format ? cfg->format : "flv";
         l->bytes_per_s = std::max(1, cfg->kbps) * 125.0;
         l->delay_s = std::clamp(cfg->delay_s, 0.0, 3600.0);

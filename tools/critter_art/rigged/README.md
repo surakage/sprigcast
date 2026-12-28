@@ -92,3 +92,8 @@ Needs Python 3.13 with `bpy==5.3.1`, `scikit-image`, `scipy`, `numpy`, `pillow`;
   rest, stretched out to slither). `theads.py <frames> <kind> <film module> [stage]` writes what the packer needs for
   all of these; pack with `POSES=<frames>/<kind>-poses.json`. They expect the newest `quad.py` / `quad_film.py` and the
   owl files beside them.
+- `meme_stage.py`, `meme_scenes.py`, `meme_props.py`, `meme_places.py`: Critter Memes' six critter templates. Rigged critters
+  (Pilfurr, Moplet, Crumbun) are posed, given a meme face (mouth and brows laid over their paint) and stood among modelled
+  props and backgrounds in one scene. `meme_scenes.py <back|no|yes|yell|buttons|boat|mind> <out.png>` (SIDE=640 SMP=14),
+  stack `no` over `yes` as `critter-noyes.png`, name the others `critter-<scene>.png`, then
+  `python tools/meme_templates.py --own <folder>` makes them small and lists them first.

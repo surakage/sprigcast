@@ -68,7 +68,8 @@ def test_search_and_chips_show_for_a_long_list(tmp_path, monkeypatch):
         w.build_stage.left_split.setSizes([200, sum(sizes) - 200])  # room for every row and the words
         _pump()
         w._stack_words()
-        assert not w.on_top_word.isHidden() and not w.at_back_word.isHidden()
+        # (left column 12-27) the Inside list works out of sight: the tree shows the order, so no On Top words
+        assert w.on_top_word.isHidden() and w.at_back_word.isHidden()
         f.field.setText("cam")
         assert _shown(w) == ["Hand Cam", "Face Cam"]
         f.field.clear()
@@ -104,7 +105,7 @@ def test_a_short_list_has_no_search(tmp_path, monkeypatch):
     w = _window(tmp_path, monkeypatch, LEAVES[:3])
     try:
         assert w.leaf_finder.isHidden()
-        assert not w.on_top_word.isHidden()
+        assert w.on_top_word.isHidden()  # (left column 12-27) the tree shows the order
     finally:
         w.close()
 

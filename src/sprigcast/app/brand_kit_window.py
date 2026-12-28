@@ -80,6 +80,7 @@ class BrandKitWindow(RailWindow):
     PAGES = (("brand", "My Brand", "palette"), RULE, ("seeds", "Seeds", "leaf"), ("lights", "Lights", "bulb"))
     EDGE_PAGES = frozenset({"brand", "seeds", "lights"})
     SIZE = (1240, 800)
+    LEAST = (760, 620)  # (user 12-27 size limits) My Brand's sections stay whole: shorter squeezed their rows
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None):
         self.window_ = window

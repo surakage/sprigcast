@@ -7,15 +7,22 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789).
 
 Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train and ad controls (#2223, #2261).
 
 In 0.7 test build 4, Critter Catch and Chat Walkers start fresh once: Field Journals, partners and walker picks
 begin empty, and the old files are kept beside them as "<name>.before-season-2" (#2525).
 
+In 0.7 test build 6, the seven filter plugins become built-in filters (old copies are removed, gardens keep their
+filters), Critter Faces moves onto the camera and Acorn Toss becomes a sprig placed once where it showed; copies of
+the gardens are kept (#2739, #2767, #2714, #2725, #2741, #2664).
+
 ### Added
 
+- Holiday Effects: snow, hearts, eggs, petals, fall leaves, bats or confetti drift through the top bar, by the
+  calendar or one you pick. They rest while live or recording. Set your birthday for a small surprise that day
+  (Settings > Look).
 - Tools > Lights: control Wi-Fi lights (Elgato, Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) from SprigCast, with
   viewer colours through !light and rewards, Control API lights.set/lights.color/lights.list, a Stream Deck Light
   key and phone Deck light keys (#2149).
@@ -74,6 +81,28 @@ begin empty, and the old files are kept beside them as "<name>.before-season-2" 
   #2405, #2410, #2411, #2413, #2414, #2416, #2536).
 - The Plugin Store shows each plugin's System Requirements (#2363, #2364, #2373).
 - Phone app: a Critter Catch page under Me (#2529).
+- Critter Catch battles: a plain !catch battles first and the wild critter hits back, a Basket bag (10 to start,
+  5 free a day), a !baskets shop, !heal and Zestroot, Frost, Ember and Star Baskets, status effects with remedies,
+  move animations on the stage, paid gifts that give Baskets, and commands from Kick and TikTok (through TikFinity,
+  off by default) (#2590, #2602, #2613, #2630, #2640).
+- Critter Battles, a new store plugin: viewer against viewer, three critters a side, with !battle @name, !accept
+  and !team (#2632, #2638, #2644). Chat Walkers fights share health and moves with Critter Catch (#2622).
+- Viewers can play from the SprigCast phone app (switch in Tools > Twitch Extension > Connect, off by default),
+  buy from the shop there, and delete their data (#2595, #2606, #2612).
+- Pond Cast: bait viewers own and a bait shop, and Bits in the Twitch extension that change the pond for everyone
+  (#2611, #2620, #2643). Acorn Toss: Sound Pranks, Screen Trouble, Sticky Messes, Barrage and modeled props (#2597,
+  #2633, #2637).
+- Settings > Building > New Leaves > Keep Original Size (#2573). Pip's tour covers the new parts on the PC and the
+  phone, in English, Spanish and French (#2652, #2654).
+- "Leaf" becomes "sprig" on screen, and a sprig holding several things is a group. Build's left column is one list
+  with groups, Not in a Bloom and Show Sample (#2751, #2768, #2767, #2769, #2771, #2745).
+- Voice Changer gets its own page in Tools > Plugins, with a mic to link and one switch (#2710).
+- Canopy Quiz question packs with CSV import and export, themes and a chat category vote (#2782). Word Bloom's trick
+  petal, Difficulty, level streak, rare letters and Spanish and French words (#2763). Tier Vote's I Drag mode, Tier
+  Board and tiers you can rename and recolor (#2766, #2785, #2788). Lucky Leaf Wheel's month board and ready-made
+  setups (#2730, #2783). Critter Catch 101 items in four sizes and a remedy for each status effect (#2688).
+- Leaderboards with a monthly reset, and Back Up, Restore and Clear for plugin data (#2713). Stream Deck 0.6 and
+  Phone Deck reach every plugin action and game (#2683, #2686).
 
 ### Changed
 
@@ -112,6 +141,24 @@ begin empty, and the old files are kept beside them as "<name>.before-season-2" 
 - On Windows the memory number counts helpers the way Task Manager does; Live Captions rests after 5 minutes when
   nothing needs it (#2313).
 - Viewer cards and Alerts show each viewer's partner critter, then their profile picture (#2390, #2391).
+- Much less memory: plugins off screen, bloom switches and sprigs give their pictures back, windows clean up when
+  they close, and the engine redraws only what moved inside a plugin (#2552, #2558, #2561, #2564, #2566, #2569,
+  #2577, #2579, #2582, #2587).
+- New cameras, captures and screens come in as big as fits the canvas, and enlarged leaves keep sharper edges
+  (#2571, #2572). Overlays start bigger on the vertical canvas (#2574). Critter Faces works on the vertical canvas
+  (#2549, #2551).
+- Extension acts reach SprigCast at once, and the Twitch Extension window matches the new extension (#2593, #2621,
+  #2653).
+- One layout for every plugin: Tools > Plugins as cards, and a settings pop-up with steps on the left, settings in
+  short steps of cards and the preview on the right (#2707, #2717, #2722, #2759, #2720, #2735, #2755, and the games'
+  own PRs #2726 to #2779). Numbers are typed unless a slider helps (#2754). Plugins only pick a reward (#2711).
+- Critter Faces is worn on the camera and stays on fast-moving faces on both canvases (#2701, #2702, #2704, #2714,
+  #2716). Acorn Toss is a sprig you place yourself (#2725).
+- Streaming to YouTube takes much less of your PC's processor, so streaming to several places at once is lighter
+  (#2750, #2670). Previews copy only what changed (#2669), Windows gives back picture memory (#2671), web pages
+  turn less (#2673), and a weak PC's window checks less often (#2761).
+- Final Sound look, Live Sound in rows, line icons everywhere and pop-ups with a smallest and largest size (#2660,
+  #2685, #2692, #2696, #2699).
 
 ### Fixed
 
@@ -149,6 +196,14 @@ begin empty, and the old files are kept beside them as "<name>.before-season-2" 
   works (#2287, #2288, #2291).
 - A crash when the Seeds helper restarts (#2386); a Chat Bot action that's refused gives the points back (#2402).
 - Camera From Anywhere reconnects after its connection drops (#2537).
+- A shared encoder sends at the live place's bitrate while another place hasn't connected (#2544); no false error
+  note when SprigCast closes on Windows (#2546).
+- A rare Camera From Anywhere crash (#2559); a window hidden by another app comes back (#2576); a playlist's next
+  track always starts (#2598); a bot line goes once to a YouTube live chat that two broadcasts share (#2592).
+- Word Bloom no longer freezes at the start of a level, and its Practice Round plays by itself (#2548, #2589,
+  #2617); Picture Peek's Close-Up round draws to the end (#2596).
+- Mike's stream fixes: a closed YouTube chat and place pop-up freezes (#2747). Live says when this PC can't keep up
+  with several places (#2748). Fixes from build 5 testing on Windows and Linux (#2678, #2663).
 
 ## Beta 0.6.1 (2026-12-20)
 

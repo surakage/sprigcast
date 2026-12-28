@@ -5,6 +5,9 @@ own pool of threads, one per CPU thread (16 on the user's Ryzen). Every decoded 
 frame and every webm frame that needed converting started and dropped such a pool. On Windows they
 piled up: the 2026-11-16 retest went from 114 to 306 threads in 27 minutes, 215 of them FFmpeg's.
 
+PyAV now keeps one converter for each thread that calls it, but that converter's pool stays as long as the
+thread does: one critter film read on a thread that lives on held a pool for good.
+
 Here each thread keeps one converter (it reuses its work while sizes and formats stay the same) and
 converts on that thread alone: a 1080p picture takes about a millisecond.
 """

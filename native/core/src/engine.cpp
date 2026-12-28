@@ -6,6 +6,7 @@
 // Crash gates: a fault inside a frame, or a lost graphics card, ends that device, not the engine. The engine
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
+#include "card_tidy.h"
 #include "frame_budget.h"
 #include "late_steps.h"
 #include "power.h"
@@ -540,6 +541,7 @@ struct sc_engine {
     bool lost = false;
     int build_failures = 0;
     int64_t next_build = 0;
+    sc::CardTidy tidy;      // when to ask the driver for the memory of pictures let go (tidy_card)
     double trimmed_at = 0;  // when idle staging textures were last let go of (sc::trim_staging)
     // The card's own pace (card_behind): a mark after each frame's work, and when it was put there (0: reached).
     ComPtr<ID3D11Query> frame_marks[CARD_MARKS];
@@ -654,6 +656,7 @@ void drop_gpu(sc_engine &e) {
         sc::writers_leave_device(e.dev->device.Get());  // encoders on it move to memory: the device can go
         sc_device_destroy(e.dev);
         e.dev = nullptr;
+        e.tidy.forget();
     }
 }
 
@@ -1330,6 +1333,59 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due,
 constexpr double STAGING_IDLE_S = 60.0;
 constexpr double STAGING_TRIM_EVERY_S = 10.0;
 
+uint64_t texture_bytes(ID3D11Texture2D *t) {
+    if (!t) return 0;
+    D3D11_TEXTURE2D_DESC d = {};
+    t->GetDesc(&d);
+    uint64_t texel = 4;  // RGBA and BGRA, the most there is here
+    if (d.Format == DXGI_FORMAT_R8_UNORM) texel = 1;
+    else if (d.Format == DXGI_FORMAT_R8G8_UNORM) texel = 2;
+    const uint64_t one = static_cast<uint64_t>(d.Width) * d.Height;
+    if (d.Format == DXGI_FORMAT_NV12) return one * 3 / 2 * std::max(1u, d.ArraySize);
+    return one * texel * std::max(1u, d.ArraySize);
+}
+
+// What the engine's pictures hold on the card: sources, sprigs, drawn lists.
+uint64_t pictures_held(sc_device &dev) {
+    std::lock_guard<std::mutex> lock(dev.lock);
+    uint64_t held = 0;
+    for (auto &[id, src] : dev.comp.sources) held += texture_bytes(src.texture.Get()) + texture_bytes(src.nv12.Get());
+    for (auto &[id, t] : dev.comp.parts) held += texture_bytes(t.texture.Get());
+    for (auto &[id, d] : dev.comp.drawn) held += texture_bytes(d.target.texture.Get());
+    return held;
+}
+
+double card_use_mb(IDXGIDevice *dxgi) {  // what the driver says this process has on the card, or -1
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIAdapter3> asked;
+    DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+    if (FAILED(dxgi->GetAdapter(&adapter)) || FAILED(adapter.As(&asked)) ||
+        FAILED(asked->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+        return -1;
+    return static_cast<double>(info.CurrentUsage) / (1024.0 * 1024.0);
+}
+
+// Off air, once a good deal less is held than there was: the driver gives back what it kept (card_tidy.h).
+void tidy_card(sc_engine &e, bool busy) {
+    char said[32] = "";
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_CARD_TIDY_MB", said, sizeof said);
+    if (!e.tidy.look(pictures_held(*e.dev), busy, sc::card_tidy_drop(n < sizeof said ? said : nullptr))) return;
+    ComPtr<IDXGIDevice3> dxgi;
+    if (FAILED(e.dev->device.As(&dxgi))) return;  // Windows 8.0 and older
+    const double before = card_use_mb(dxgi.Get());
+    const double began = sc::steady_s();
+    {
+        std::lock_guard<std::mutex> lock(e.dev->lock);
+        e.dev->context->ClearState();  // as Trim asks; every drawing sets its own state
+        e.dev->context->Flush();
+        dxgi->Trim();
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "engine: asked the graphics driver for unused memory back: %.0f -> %.0f MB on the card, %.1f ms",
+                  before, card_use_mb(dxgi.Get()), (sc::steady_s() - began) * 1000.0);
+    sc::log_line(SC_LOG_INFO, line);
+}
+
 // A video's picture, for engine_frame.h: copied on the card where the decoder left it there, else from memory.
 void take_video_picture(sc_engine &e, uint64_t id, uint64_t to, const MediaDue &due) {
     if (!due.texture) {
@@ -1378,11 +1434,13 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         e.detach_done = e.detach_asked;  // no device, no windows held
         return;
     }
+    bool tidy_look = false;
     {  // now and then: staging textures of sources that stopped getting pictures from memory go
         const double t = sc::steady_s();
         if (t - e.trimmed_at >= STAGING_TRIM_EVERY_S) {
             e.trimmed_at = t;
             sc::trim_staging(*e.dev, t, STAGING_IDLE_S);
+            tidy_look = true;
         }
     }
 
@@ -1761,6 +1819,13 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         std::lock_guard<std::mutex> lock(e.dev->lock);
         e.dev->context->ClearState();
         e.dev->context->Flush();
+    }
+
+    if (tidy_look) {
+        bool busy = false;  // a stream or a recording takes frames
+        for (const auto &row : outputs)
+            for (const OutputWant &want : row) busy = busy || want.width > 0;
+        tidy_card(e, busy);
     }
 
     std::lock_guard<std::mutex> lock(e.state);
@@ -2256,22 +2321,6 @@ SC_API int sc_engine_capture_state(sc_engine *engine, uint64_t id, int *state, i
         return SC_OK;
     });
 }
-
-namespace {
-
-uint64_t texture_bytes(ID3D11Texture2D *t) {
-    if (!t) return 0;
-    D3D11_TEXTURE2D_DESC d = {};
-    t->GetDesc(&d);
-    uint64_t texel = 4;  // RGBA and BGRA, the most there is here
-    if (d.Format == DXGI_FORMAT_R8_UNORM) texel = 1;
-    else if (d.Format == DXGI_FORMAT_R8G8_UNORM) texel = 2;
-    const uint64_t one = static_cast<uint64_t>(d.Width) * d.Height;
-    if (d.Format == DXGI_FORMAT_NV12) return one * 3 / 2 * std::max(1u, d.ArraySize);
-    return one * texel * std::max(1u, d.ArraySize);
-}
-
-}  // namespace
 
 // What the engine holds for its sources (Gameplay with 34 browser pages added ~1 GB on its first wake, PC
 // 2026-11-24, and nothing said whose): textures on the card, staging copies in memory, sprig drawings, browser

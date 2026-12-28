@@ -5,7 +5,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
 from sprigcast.app.settings_window import TABS, SettingsWindow  # noqa: E402
@@ -853,7 +853,11 @@ def test_form_labels_sit_level_with_their_boxes(app):
         for row in w.stack.currentWidget().findChildren(SetRow):
             if not row.isVisible() or row.control.height() > 48 or row.label.y() + row.label.height() <= row.control.y():
                 continue
-            middle = row.label.geometry().center().y()
+            words = row.label.geometry()
+            hint = row.findChild(QLabel, "setRowHint")  # (Soft Panels) a hint sits under the name: the pair is level
+            if hint is not None and hint.isVisible():
+                words = words.united(hint.geometry())
+            middle = words.center().y()
             assert abs(middle - row.control.geometry().center().y()) <= 2, row.label.text()
             checked += 1
     assert checked >= 5

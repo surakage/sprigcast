@@ -209,28 +209,3 @@ def test_bloom_add_menu_has_plugin_in_one_step(tmp_path, monkeypatch):
     finally:
         w.close()
         plugin_store.remove(tmp_path / "plugins", "slide_show")
-
-
-def test_quick_layout_pills_show_only_with_something_to_lay_out(tmp_path, monkeypatch):
-    col = _col()
-    col.sources += [SourceConfig(id="c1", kind="camera", name="Face Cam")]
-    w = _window(tmp_path, monkeypatch, col)
-    try:
-        w.selected_scene_id = "fr"
-        w._refresh_quick_layouts(col.scene("fr"))
-        assert w.quick_layouts.isHidden()
-        col.scene("fr").items.append(SceneItem(source="c1"))
-        w.source_sizes["c1"] = (1280, 720)
-        w._refresh_quick_layouts(col.scene("fr"))
-        assert not w.quick_layouts.isHidden()
-        assert [p.text() for p in w.quick_layouts.pills] == ["Cam in the Corner", "Game and Cam", "Just Chatting"]
-        picked = []
-        monkeypatch.setattr(w, "_quick_layout", picked.append)
-        w.quick_layouts.picked.disconnect()
-        w.quick_layouts.picked.connect(w._quick_layout)
-        w.quick_layouts.pills[2].click()
-        assert picked == ["just_chatting"]
-        w.quick_layouts.set_short(True)
-        assert w.quick_layouts.folded.isVisibleTo(w.quick_layouts) and w.quick_layouts.pills[0].isHidden()
-    finally:
-        w.close()

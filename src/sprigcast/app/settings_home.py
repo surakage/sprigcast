@@ -13,6 +13,7 @@ from PySide6.QtGui import QIcon, QTransform
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core.lang import tr, tt
 
 
@@ -226,11 +227,16 @@ def connections_facts(server) -> list[tuple[str, str]]:
 
     apps = [name for name, how in connected_apps(server) if how != "Paired device" and name != "TikFinity"]
     pairing = getattr(server, "pairing", None)
-    paired = len(pairing.devices) if pairing is not None else 0
+    # (Dew, 0.7 build 5 PC: "Paired Devices 2" here, "1 Paired" on Phone & Guests, which counts phones only) what
+    # they are, so the two agree: "Companion App · Stream Deck"
+    from sprigcast.app.phone_chat_window import PHONE_NAMES
+
+    kinds = [tr(PHONE_NAMES.get(d.name, d.name)) for d in (pairing.devices if pairing is not None else [])]
+    paired = (f"{len(kinds)}: " + _names(kinds, 2)) if kinds else ""
     remote = QSettings().value(ENABLED, True, type=bool)  # the one switch, not the password in the keyring
     return [(tt("Remote control"), _off(remote)),
             (tt("Connected now"), _names([tr(a) for a in apps], 2) if apps else tt("None yet")),
-            (tt("Paired devices"), str(paired) if paired else tt("None yet")),
+            (tt("Paired devices"), paired or tt("None yet")),
             ("TikFinity", tr("Linked") if tikfinity.linked() else tr("Not Linked"))]
 
 
@@ -250,7 +256,7 @@ class PartCard(QFrame):
         row.setContentsMargins(2, 8, 2, 8)
         row.setSpacing(12)
         self.tile = QLabel()
-        self.tile.setPixmap(icons.tile_icon(part.icon, size=28).pixmap(QSize(28, 28)))
+        line_mark(self.tile, part.icon, 22)  # (user 12-26) plain line icons
         self.tile.setFixedSize(28, 28)
         words = QVBoxLayout()
         words.setSpacing(0)
@@ -359,7 +365,7 @@ class PartCell(QFrame):
         row.setContentsMargins(16, 0, 12, 0)
         row.setSpacing(10)
         tile = QLabel(bar)
-        tile.setPixmap(icons.tile_icon(part.icon, size=26).pixmap(QSize(26, 26)))
+        line_mark(tile, part.icon, 22)
         tile.setFixedSize(26, 26)
         self.name = QLabel(tt(part.name), bar)
         self.name.setObjectName("cellName")
@@ -471,7 +477,7 @@ class ComputerBar(QFrame):
         row.setContentsMargins(16, 0, 12, 0)
         row.setSpacing(10)
         tile = QLabel(bar)
-        tile.setPixmap(icons.tile_icon("health", size=26).pixmap(QSize(26, 26)))  # (Petal big-setup) this computer's health
+        line_mark(tile, "health", 22)  # (Petal big-setup) this computer's health
         tile.setFixedSize(26, 26)
         name = QLabel(tt("This Computer"), bar)
         name.setObjectName("cellName")

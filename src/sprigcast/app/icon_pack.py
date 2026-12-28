@@ -50,6 +50,12 @@ PATHS = {
     'unlock': '<rect T_ x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 7.7-1.6M12 14.5v2.5"/>',
     # (user 2026-12-06 "chat walkers need a better icon") a critter's paw print
     'walkers': '<path T_ d="M12 11.2c-2.9 0-6 3.7-6 6.4 0 1.9 1.5 2.7 3.2 2.7 1.1 0 1.9-.6 2.8-.6s1.7.6 2.8.6c1.7 0 3.2-.8 3.2-2.7 0-2.7-3.1-6.4-6-6.4z"/><ellipse T_ cx="5.2" cy="10.4" rx="1.9" ry="2.3"/><ellipse T_ cx="9.2" cy="6.2" rx="1.9" ry="2.5"/><ellipse T_ cx="14.8" cy="6.2" rx="1.9" ry="2.5"/><ellipse T_ cx="18.8" cy="10.4" rx="1.9" ry="2.3"/>',
+    # (user 2026-12-27) the motion filters that were the Move plugin: Glide, Slide, Bounce, Pan & Zoom
+    'glide': '<rect T_ x="3" y="13" width="7.5" height="7.5" rx="1.8"/><path d="M8.5 9.5C10 6 13 4.6 18.6 5.4M15.6 2.6l3.4 2.9-2.8 3.4"/>',
+    'slide': '<path d="M3.5 12h17"/><circle T_ cx="14.5" cy="12" r="4"/><path d="M3.5 8.5v7"/>',
+    'bounce': '<circle T_ cx="17" cy="7.5" r="3.6"/><path d="M3.5 20h17M4.5 12.5c1.6 1 2.8 3.6 3.4 7.3.7-4.4 2.4-7.6 5.2-9.4"/>',
+    'panzoom': '<circle T_ cx="12" cy="12" r="3.6"/><path d="M12 5.6V2.8M12 21.2v-2.8M5.6 12H2.8M21.2 12h-2.8M10.3 4.4L12 2.7l1.7 1.7'
+               'M10.3 19.6l1.7 1.7 1.7-1.7M4.4 10.3L2.7 12l1.7 1.7M19.6 10.3l1.7 1.7-1.7 1.7"/>',
     'folder': '<path T_ d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
     'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
@@ -193,8 +199,6 @@ PLUGIN_PATHS = {
     'counter': '<rect T_ x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M9.6 7.8l-1.2 8.4M15.6 7.8l-1.2 8.4M6.6 10.4h11M6 13.6h11"/>',
     'bars': '<rect T_ x="3.6" y="11" width="3.4" height="9" rx="1.2"/><rect T_ x="8.6" y="5" width="3.4" height="15" rx="1.2"/>'
             '<rect T_ x="13.6" y="8.5" width="3.4" height="11.5" rx="1.2"/><rect T_ x="18.6" y="13" width="2.4" height="7" rx="1"/>',
-    'gradient': '<rect T_ x="3" y="3" width="18" height="18" rx="2.6"/><path S_ d="M21 9.5V18.4a2.6 2.6 0 0 1-2.6 2.6H9.5z"/>'
-                '<path d="M15 3.5L3.5 15M21 9.5L9.5 21"/>',
     'avatar': '<circle T_ cx="12" cy="12" r="8.6"/><circle S_ cx="9.2" cy="10.6" r="1.2"/><circle S_ cx="14.8" cy="10.6" r="1.2"/>'
               '<path d="M8.6 14.4a4 4 0 0 0 6.8 0"/>',
     'replay': '<path d="M5 12a7 7 0 1 0 2.1-5"/><path d="M6.6 3.6v3.8h3.8"/><path S_ d="M10.6 9.4v5.2l4.2-2.6z"/>',
@@ -203,6 +207,24 @@ PLUGIN_PATHS = {
                 '<path S_ d="M10.4 12.4v5.2l4.2-2.6z"/>',
     'snap': '<path d="M4 8.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3'
             'M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><circle T_ cx="12" cy="12" r="3.8"/>',
+    'crown': '<path T_ d="M3.6 8.2l4.3 3.7L12 5.2l4.1 6.7 4.3-3.7-1.9 10H5.5z"/><path d="M5.5 20.6h13"/>',
+    'dice': '<rect T_ x="3.6" y="3.6" width="16.8" height="16.8" rx="3.2"/><circle S_ cx="8.4" cy="8.4" r="1.3"/>'
+            '<circle S_ cx="12" cy="12" r="1.3"/><circle S_ cx="15.6" cy="15.6" r="1.3"/>',
+    'wheel': '<circle T_ cx="12" cy="12" r="8.6"/><path d="M12 3.4v17.2M3.4 12h17.2M5.9 5.9l12.2 12.2M18.1 5.9L5.9 18.1"/>'
+             '<circle S_ cx="12" cy="12" r="1.7"/>',
+    'fish': '<path T_ d="M6.4 12c2.4-3.8 5.4-5.4 8.4-5.4 3 0 5.2 2 6.6 5.4-1.4 3.4-3.6 5.4-6.6 5.4-3 0-6-1.6-8.4-5.4z"/>'
+            '<path T_ d="M6.4 12L2.8 8.7v6.6z"/><circle S_ cx="16.6" cy="10.9" r="1.1"/>',
+    'trophy': '<path T_ d="M7.2 3.8h9.6v5.4a4.8 4.8 0 0 1-9.6 0z"/><path d="M7.2 5.6H4.4v1.4a3.2 3.2 0 0 0 3.1 3.2'
+              'M16.8 5.6h2.8v1.4a3.2 3.2 0 0 1-3.1 3.2M12 14v3.6M8.4 20.4h7.2M9.6 17.6h4.8"/>',
+    'grid': '<rect T_ x="3.6" y="3.6" width="16.8" height="16.8" rx="2.6"/><path d="M9.2 3.6v16.8M14.8 3.6v16.8'
+            'M3.6 9.2h16.8M3.6 14.8h16.8"/><circle S_ cx="12" cy="12" r="1.2"/>',
+    'swords': '<path d="M4.4 4.4l10.8 10.8M19.6 4.4L8.8 15.2M4.4 4.4h3l8.6 8.6M19.6 4.4h-3L8 13M13.8 18.4l4.6-4.6'
+              'M10.2 18.4l-4.6-4.6M16.6 16.6l3 3M7.4 16.6l-3 3"/>',
+    'ribbon': '<circle T_ cx="12" cy="9.2" r="5.6"/><path d="M8.8 13.8L7.4 20.6l4.6-2.4 4.6 2.4-1.4-6.8"/>',
+    'quiz': '<path T_ d="M4 5.6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.6v-3.6H6a2 2 0 0 1-2-2z"/>'
+            '<path d="M10 8.2a2.1 2.1 0 1 1 2.9 1.9c-.6.3-.9.8-.9 1.4v.3"/><circle S_ cx="12" cy="13.9" r=".9"/>',
+    'checklist': '<path d="M4 6.6l1.6 1.6 3-3.1M4 12.6l1.6 1.6 3-3.1M4 18.6l1.6 1.6 3-3.1M11.6 7h8.4M11.6 13h8.4'
+                 'M11.6 19h8.4"/>',
     'plugleaf': '<path T_ d="M19.5 4.5C10 4.5 4.5 9 4.5 15.6c0 1.3.3 2.6.8 3.9 7.8.1 14.2-4.6 14.2-15z"/><path d="M5.3 19.5L13 11.8"/>',
 }
 LEAF_PATHS.update(PLUGIN_PATHS)
@@ -225,8 +247,10 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "cup": "amber", "adbreak": "rose", "hourglass": "yellow", "stopwatch": "teal", "calendar": "violet",
         "album": "magenta", "disc": "cocoa", "skull": "slate", "target": "green", "drop": "blue", "captions": "teal",
         "people": "rose", "nametag": "yellow", "pinmsg": "orange", "share": "violet", "star": "amber",
-        "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
-        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal"}
+        "ticker": "blue", "counter": "lime", "bars": "orange", "avatar": "teal",
+        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal",
+        "crown": "amber", "dice": "violet", "wheel": "magenta", "fish": "blue", "trophy": "amber", "grid": "lime",
+        "glide": "blue", "slide": "blue", "bounce": "blue", "panzoom": "blue", "swords": "rose", "ribbon": "orange", "checklist": "teal", "smile": "teal", "quiz": "blue"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
@@ -238,13 +262,23 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "filters": "funnel", "bug": "bug", "bulb": "bulb", "info": "info", "thirds": "thirds"}
 
 
+# (Petal 12-26) drawings whose line look is a filled shape: in outline mode a single stroke at the same weight, not a
+# double outline of the shape
+OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
+
+
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
-    """The SVG of pack icon `name`: mode "line" in `colour`, or "tile" (white body, `edge` lines)."""
-    body = PATHS[name]
+    """The SVG of pack icon `name`: mode "line" in `colour`, "outline" (the line drawing with no tinted or solid
+    body: menu rows, user 12-26), or "tile" (white body, `edge` lines)."""
+    body = OUTLINE_PATHS.get(name, PATHS[name]) if mode == "outline" else PATHS[name]
     if mode == "tile":
         stroke, width = edge, ("2.0" if bold else "1.7")  # bold: the leaf tiles' darker, firmer outline
         t = f'fill="#ffffff" stroke="{edge}" stroke-width="{"1.7" if bold else "1.3"}"'
         s = f'fill="{edge}" stroke="none"'
+    elif mode == "outline":  # (Petal 12-26) one weight: every part is a plain stroke
+        stroke, width = colour, "1.6"
+        t = f'fill="none" stroke="{colour}"'
+        s = f'fill="none" stroke="{colour}" stroke-width="1.4"'
     else:
         stroke, width = colour, "1.8"
         t = f'fill="{colour}" fill-opacity="0.2" stroke="{colour}"'

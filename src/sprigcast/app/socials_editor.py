@@ -1,6 +1,6 @@
 """(user 2026-12-03 "easier to set up instead of one box to type everything in") the Socials leaf's list as rows:
 each a platform picked from a drop-down (its official icon in its brand colour) and the handle to show, with a red
-trash to take it out and the green Add tile for one more.
+trash to take it out and the Add button for one more.
 
 It still keeps the plugin's own text, one "Platform: handle" line each (a second colon's Label words stay as they
 were), so nothing about the Socials card or saved gardens changes. text() / setText() read and write that text.
@@ -12,7 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import combo
@@ -81,17 +81,9 @@ class _Row(QWidget):
         self.handle.setAccessibleName(tt("Handle"))
         self.handle.setCursorPosition(0)
         self.handle.textChanged.connect(self.changed)
-        from sprigcast.app import icons
+        from sprigcast.app.step_controls import bin_button
 
-        trash = QPushButton()
-        trash.setIcon(QIcon(icons.pixmap("pack:trash", theme.BAD, 17, 2.0)))
-        trash.setIconSize(QSize(17, 17))
-        trash.setFixedSize(30, 30)
-        trash.setStyleSheet(theme.BARE_ICON_STYLE)
-        trash.setToolTip(tt("Remove"))
-        trash.setAccessibleName(tt("Remove"))
-        trash.setCursor(Qt.CursorShape.PointingHandCursor)
-        trash.setAutoDefault(False)
+        trash = bin_button()
         trash.clicked.connect(lambda: self.removed.emit(self))
         line.addWidget(self.platform)
         line.addWidget(self.handle, 1)
@@ -115,8 +107,9 @@ class _Row(QWidget):
 
 
 class SocialsEditor(QWidget):
-    """The rows, then the green Add tile. text() is the plugin's own one-line-each list."""
+    """The rows, then the Add button. text() is the plugin's own one-line-each list."""
 
+    own_row = True  # (Petal's spec) the list takes the row's whole width, with no name beside it
     textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
 
     def __init__(self, text: str, module: Any, parent: QWidget | None = None, field_style: str = ""):
@@ -126,14 +119,14 @@ class SocialsEditor(QWidget):
         self.choices = platform_choices(module)
         self.globe = self.choices[-1][2]
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(2, 7, 2, 7)
         box.setSpacing(8)
         self.rows_box = QVBoxLayout()
         self.rows_box.setSpacing(8)
         box.addLayout(self.rows_box)
-        from sprigcast.app.pngtuber_dialog import _add_tile
+        from sprigcast.app.step_controls import add_button
 
-        self.add = _add_tile("Add a social")
+        self.add = add_button("Add a Handle")  # (Petal's plugins11, user 2026-12-27 "Looks good")
         self.add.clicked.connect(lambda: self._add_row("Twitch", "", "", focus=True))
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.rows: list[_Row] = []

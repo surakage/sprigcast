@@ -307,14 +307,16 @@ def test_commands_sit_in_groups_that_fold_and_ready_made_ones_join_them(window, 
 def test_the_ready_made_pop_up_marks_what_you_have():
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.chat_bot_window import PresetsDialog
+    from sprigcast.app.ready_made import ReadyMadeDialog
 
     QApplication.instance() or QApplication([])
-    pop = PresetsDialog(None, {"lurk"})
-    assert not pop.ticks["lurk"].isEnabled() and pop.chosen() == []
+    pop = ReadyMadeDialog(None, {"lurk"})
+    pop.show_group("Chat Basics")
+    assert not pop.cards["lurk"].isEnabled() and pop.chosen() == []
     assert not pop.add_button.isEnabled()
-    pop.ticks["hug"].setChecked(True)
-    pop.ticks["love"].setChecked(True)
+    pop.show_group("Fun")
+    pop.cards["hug"].setChecked(True)
+    pop.cards["love"].setChecked(True)
     assert pop.chosen() == ["hug", "love"] and pop.add_button.text() == "Add 2"
     pop.deleteLater()
 
@@ -501,3 +503,19 @@ def test_a_long_list_keeps_its_rows_clear_of_the_scroll_bar(window, monkeypatch,
     finally:
         w.done(0)
         w.deleteLater()
+
+
+@pytest.mark.parametrize("tikfinity_on", [False, True])
+def test_points_can_be_given_in_tiktok_chat_through_tikfinity(window, monkeypatch, tikfinity_on):
+    """(user 12-26, Violet's thread: Baskets bought with TikTok points) a TikTok switch on the Points page where
+    TikFinity works, off by default, greyed with a note while Tools > TikFinity is off."""
+    from sprigcast.chat import tikfinity
+
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)
+    monkeypatch.setattr(chat_bot, "owners", lambda now=None: {"tiktok": "tiktok:me"} if tikfinity_on else {})
+    window.show_page(_page("points"))
+    switch = window.point_places["tiktok"]
+    assert not switch.isChecked()
+    assert switch.isEnabled() is tikfinity_on
+    assert (getattr(window, "tiktok_points_note", None) is not None) is not tikfinity_on
+    assert [p for p in window.point_places] == ["twitch", "kick", "youtube", "tiktok"]

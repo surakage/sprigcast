@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from typing import Callable
 
-from sprigcast.app import icons, platform_logos
+from sprigcast.app import platform_logos
 from sprigcast.app.labels import literal
+from sprigcast.app.menu_look import row_icon
 from sprigcast.core.lang import tr, tt
 
 PLACES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
@@ -18,7 +19,7 @@ def add_previews(menu, plugins: list[tuple[str, str, list[tuple[str, str, str]]]
                  play: Callable[[str, str], object], on_air: bool):
     """Preview, added to `menu`. plugins: (leaf id, its name, its previews [(id, label, platform)]) each; a sprig
     holding several plugins gets a list for each. on_air: grayed, saying why."""
-    sub = menu.addMenu(icons.tile_icon("play", "green", 16), tt("Preview"))  # (user 2026-12-23) job tiles
+    sub = menu.addMenu(row_icon("play"), tt("Preview"))  # (user 2026-12-23) job tiles
     sub.setToolTipsVisible(True)
     menu.setToolTipsVisible(True)
     if on_air:

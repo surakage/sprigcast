@@ -48,8 +48,13 @@ int power_now() {
 }
 #endif
 
-#if !defined(__APPLE__)
-bool screens_asleep() { return false; }  // (a Mac's is in power_mac.mm)
+#ifdef __linux__
+bool screens_asleep() {  // (a Mac's is in power_mac.mm; here only the tests' SPRIGCAST_TEST_SCREENS_ASLEEP=1 says so)
+    const char *asleep = std::getenv("SPRIGCAST_TEST_SCREENS_ASLEEP");
+    return asleep && *asleep == '1';
+}
+#elif defined(_WIN32)
+bool screens_asleep() { return false; }
 #endif
 
 }  // namespace sc

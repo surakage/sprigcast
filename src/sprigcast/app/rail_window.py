@@ -10,7 +10,7 @@ import logging
 import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -139,7 +140,7 @@ class RailWindow(QDialog):
                 row = QListWidgetItem(self.rail)
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
                 row.setSizeHint(QSize(0, 27))  # the item sheet's padding, margin and edge (26) leave the line 1 px
-                self.rail.setItemWidget(row, _Rule())
+                self.rail.setItemWidget(row, self._rule_widget())
                 continue
             self._add_rail_row(entry)
         self.rail.currentItemChanged.connect(self._picked)
@@ -156,8 +157,11 @@ class RailWindow(QDialog):
         top.setSpacing(12)
         title = self.heading = sw.heading(tt(self.TITLE), 24)
         mark = QLabel()
-        mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
-                        else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
+        if isinstance(self.ICON, str) and self.ICON.startswith("line:"):  # (Petal) a plain line icon, no tile
+            mark.setPixmap(icons.pixmap(self.ICON[5:], theme.TEXT_BRIGHT, 24))
+        else:
+            mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
+                            else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
@@ -220,11 +224,11 @@ class RailWindow(QDialog):
 
     def _add_rail_row(self, entry: tuple, at: int | None = None) -> None:
         """A page's line in the rail and its empty holder. Its icon: a pack name, or (name, tile colour)."""
-        sw = self._sw
         key, name, icon = entry
         icon, kind = icon if isinstance(icon, tuple) else (icon, None)
-        tile = icons.tile_icon(icon, kind, size=sw.NAV_ICON)
-        tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
+        from sprigcast.app.menu_look import LIST_ICON, line_icon
+
+        tile = line_icon(icon, LIST_ICON)  # (user 12-26) plain line icons; the picked row's in its own ink
         row = QListWidgetItem(tile, tt(name))
         if at is None:
             self.rail.addItem(row)
@@ -281,6 +285,7 @@ class RailWindow(QDialog):
         self.ensure(key)
         self.stack.setCurrentWidget(self._holders[key])
         self.page_shown(key)
+        QTimer.singleShot(0, self, self._fit_page)
 
     def page_shown(self, key: str) -> None:
         """For a window that has something to start or stop with a page."""
@@ -300,6 +305,9 @@ class RailWindow(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27: the Plugins window shrank till it clipped) smallest + largest size
         if self._first:
             first, self._first = self._first, ""
             QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._fill_first(first))
@@ -339,7 +347,43 @@ class RailWindow(QDialog):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._set_compact(event.size().width() < self.COMPACT_BELOW)
+        if event.size().width() < self.COMPACT_BELOW:
+            self._set_compact(True)
+        QTimer.singleShot(0, self, self._fit_page)  # the full rail, or icons when the open page needs the room
+
+    def _page_short(self) -> int:
+        """How many px the open page's rows are wider than its pane: rows that don't scroll sideways are cut at
+        the right edge by that much."""
+        holder = self.stack.currentWidget()
+        if holder is None:
+            return 0
+        short = 0
+        for scroll in holder.findChildren(QScrollArea):
+            inner = scroll.widget()
+            if inner is None or not scroll.isVisible() or scroll.horizontalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
+                continue
+            short = max(short, inner.minimumSizeHint().width() - scroll.viewport().width())
+        return short
+
+    def _fit_page(self) -> None:
+        """(Lichen, 0.7 build 5: Chat > Your AI at 1085 px wide was cut on its right, "This computer has 8 GB", the
+        AI Replies switch, Longest Reply) the window was wide enough for the full rail but not for the rail and
+        that page: the rail goes to icons whenever the open page's rows don't fit beside the full one, and comes
+        back once the window is as wide as that page needed."""
+        if self.width() < self.COMPACT_BELOW or not self.isVisible():
+            return
+        if self.layout() is not None:
+            self.layout().activate()  # measured on the panes as they'll be at this width, not as they were
+        key = self.current_page()
+        needs = self.__dict__.setdefault("_page_needs", {})
+        if not self._compact:
+            short = self._page_short()
+            if short > 0:
+                needs[key] = self.width() + short  # the window width at which this page fits beside the full rail
+                self._set_compact(True)
+        elif self.width() >= needs.get(key, 0):
+            self._set_compact(False)
+            QTimer.singleShot(0, self, self._fit_page)  # (a page never measured beside the full rail: measured now)
 
     def _widest_row(self) -> int:
         """(Lichen b4) the rail is as wide as its longest page name needs, so "Levels & Leaderboards" is never cut
@@ -354,6 +398,23 @@ class RailWindow(QDialog):
         # the icon and the gap after it, the row's padding and edge, the side's margins, and a scroll bar's room
         bar = self.rail.verticalScrollBar().sizeHint().width()
         return widest + self._sw.NAV_ICON + 12 + 2 * 10 + 2 + 2 * 12 + bar + 10
+
+    def swap_row_widget(self, row: QListWidgetItem, widget: QWidget | None) -> None:
+        """Put a widget on a rail row (or take it off), and remove the old one for good: one left behind keeps
+        drawing over the rail at its last place."""
+        old = self.rail.itemWidget(row)
+        if widget is None:
+            self.rail.removeItemWidget(row)
+        else:
+            self.rail.setItemWidget(row, widget)
+        if old is not None and old is not widget:
+            old.hide()
+            old.setParent(None)
+            old.deleteLater()
+
+    def _rule_widget(self) -> QWidget:
+        """The line a group's name turns into in the icons-only rail."""
+        return _Rule()
 
     def _set_compact(self, compact: bool) -> None:
         if compact == self._compact:
@@ -373,13 +434,16 @@ class RailWindow(QDialog):
         # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
         for at, row in enumerate(self._headings):
             row.setHidden(compact and at == 0)
-            if compact:
+            if compact and at == 0:  # hidden: no line widget left drawing where the row used to be
+                row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
+                row.setText("")
+            elif compact:
                 row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
                 row.setText("")
                 row.setSizeHint(QSize(0, 27))
-                self.rail.setItemWidget(row, _Rule())
+                self.swap_row_widget(row, self._rule_widget())
             else:
-                self.rail.removeItemWidget(row)
+                self.swap_row_widget(row, None)
                 row.setText(row.data(Qt.ItemDataRole.UserRole + 1) or row.text())
                 row.setSizeHint(QSize(0, 24))
         for entry in (p for p in self.PAGES if _is_page(p)):

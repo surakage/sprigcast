@@ -189,11 +189,12 @@ def test_the_settings_card_round_trips_and_saves_outfits(tuber, tmp_path):  # no
         _settle(d)
         assert d.tiles["idle"].picture is not None and d.tiles["half"].borrowed  # no half picture: talk's, dimmed
         d._pick_style("squash")
-        d.strength.slider.setValue(30)  # 150%
+        d.strength.setValue(150)
         d.nap.setCurrentIndex(0)
         v = d.values()
         assert v["bounce_style"] == "squash" and v["bounce"] and v["bounce_strength"] == 1.5 and v["sleep_after"] == 0
         assert NAPS[0] == 0
+        assert d.values()["hold"] == 0.08 and d.values()["yell_at"] == -12.0  # shown as ms, kept in seconds
         d._save_outfit()
         assert d.outfit == "m 2" and d.values()["outfits"][0]["folder"] == str(folder)
         d.folder.setText("")
@@ -214,7 +215,7 @@ def test_the_window_opens_the_pngtuber_card(tuber, tmp_path, monkeypatch):  # no
     try:
         w._last_levels = (__import__("time").monotonic(), {"mic": (-18.0, -24.0)})
         d = w._pngtuber_dialog("PNGtuber", {"listen_to": "auto"}, None, primary="Add")
-        assert isinstance(d, PngtuberDialog) and not hasattr(d, "tries")
+        assert isinstance(d, PngtuberDialog) and list(d.step_cards) == ["Quick Start", "Moves", "More"]
         assert d.meter.level_now() == -18.0  # Auto follows the mic
         d.close()
     finally:
@@ -324,10 +325,26 @@ def test_discord_call_fold_lists_people_and_keeps_the_pick(tuber, monkeypatch): 
     d._use_discord(set_discord, "https://streamkit.discord.com/overlay/voice/123456/654321")
     labels = [d.listen.itemText(i) for i in range(d.listen.count())]
     assert "Jamie (Discord)" in labels and "Rin (Discord)" in labels and d.listen.currentData() == "discord:222"
-    assert d.discord_off.isVisibleTo(d.discord) or d.discord_off.isHidden() is False
+    assert not d.discord_off.isHidden()
     state["people"] = [("111", "Jamie", False)]  # Rin left the call: the pick stays
     d._fill_discord()
     assert d.listen.currentData() == "discord:222" and d.values()["listen_to"] == "discord:222"
     d._use_discord(set_discord, "")
     assert not state["url"] and d.discord_off.isHidden()
     d.done(0)
+
+
+def test_its_settings_keep_every_value_untouched(tuber):  # noqa: F811
+    """(Petal's plugins12) the shared pop-up: opening and saving changes nothing, a nap time of your own included."""
+    from sprigcast.app.pngtuber_dialog import PngtuberDialog
+
+    saved = {**tuber.PngtuberSource.defaults, "sleep_after": 90, "hold": 0.12, "bounce_strength": 1.35, "talk_at": -41.0,
+             "bounce_style": "squash", "sway": True}
+    d = PngtuberDialog("PNGtuber", saved)
+    try:
+        assert d.values() == saved
+        assert set(d.tiles) == {"idle", "talk", "half", "yell", "blink", "sleep"}
+        d._pick_style("off")
+        assert d.values()["bounce"] is False and d.rows["bounce_strength"].isHidden()
+    finally:
+        d.close()

@@ -130,10 +130,12 @@ def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
                              _heard_at={"mic": time.monotonic() - quiet_for}, _encode_sessions=lambda: [])
         snap = SimpleNamespace(disk_gb=None)
         got = main_window.MainWindow._garden_checks(me, snap)
-        return [c for c in got if c[0] == "Mic heard"][0]
+        return [c for c in got if c[0].startswith("Mic ")][0]
 
     assert checks(False, 40)[1] is True  # half a minute without talking: still heard
+    assert checks(False, 40)[0] == "Mic heard"
     assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
+    assert checks(True, 600)[0] == "Mic muted"  # (Dew, 0.7 build 5) never "Mic Heard" for a mic not heard
     assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
     assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
 

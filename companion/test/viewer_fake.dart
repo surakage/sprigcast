@@ -189,8 +189,28 @@ Map<String, dynamic> wildCritter({int left = 58, String name = 'Bellowhound', in
 
 /// What the shop sells, in points (Critter Catch's extension_shop).
 const viewerPrices = {
-  'jar': 50, 'honey': 150, 'moon': 400, 'dewberry': 60, 'sunpetal': 150, 'zestroot': 90, //
-  'coolmint': 80, 'warmstone': 80, 'shears': 80, 'clearbell': 80, 'bravenut': 80, 'balm': 200,
+  'jar': 50,
+  'honey': 150,
+  'moon': 400,
+  'frost': 220,
+  'ember': 220,
+  'star': 300,
+  'dewdrop': 40,
+  'dewberry': 70,
+  'honeyberry': 120,
+  'sunpetal': 200,
+  'zestseed': 30,
+  'zestsprig': 55,
+  'zestroot': 80,
+  'zestbloom': 150,
+  'coolmint': 80,
+  'warmstone': 80,
+  'drymoss': 80,
+  'shears': 80,
+  'clearbell': 80,
+  'wakepepper': 80,
+  'bravenut': 80,
+  'balm': 200,
 };
 
 int get nowSeconds => DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -200,7 +220,7 @@ Map<String, dynamic> hurtPartner({int missing = 380, String effect = 'Singed'}) 
   ...viewerPartner,
   'hurt': [missing, nowSeconds],
   'used': [
-    ['Vine Whip', 500, nowSeconds, 10],
+    ['Northern Lights Glide', 500, nowSeconds, 10],
     ['Headbutt', 1000, nowSeconds, 20],
   ],
   if (effect.isNotEmpty) 'effect': effect,

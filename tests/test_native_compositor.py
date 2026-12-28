@@ -383,6 +383,22 @@ def test_the_engines_frame_loop_draws_like_todays_compositor(case, tmp_path):
 
 
 @needs_engine
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux can be told its screens sleep")
+def test_a_screenshot_is_drawn_while_every_screen_sleeps(monkeypatch):
+    """Mac, build 4 (2026-12-26): each canvas waited 2 s for nothing, then Python drew the screenshot (4.9 s)."""
+    monkeypatch.setenv("SPRIGCAST_TEST_SCREENS_ASLEEP", "1")
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.set_canvas(0, 64, 36)
+        time.sleep(1.0)
+        before = eng.stats()["ticks"]
+        assert len(eng.read_bgra(0)) == 64 * 36 * 4
+        time.sleep(0.5)
+        after = eng.stats()["ticks"]
+        time.sleep(0.5)
+        assert before <= 1 and after > before and eng.stats()["ticks"] == after  # asleep again at once
+
+
+@needs_engine
 def test_the_engines_first_device_has_its_shaders_made_ready(caplog):
     """Every device the frame thread makes is warmed (a tiny bloom of each texture kind drawn once), its first one
     too: until build 9 only a device made again after a fault was, and a Mac's first bloom took 633 ms."""
@@ -440,6 +456,35 @@ def test_a_resting_picture_leaves_the_card_and_comes_back_the_same(keep):
         eng.shown_again("a")
         turned = eng.read_bgra(0)
         assert turned != want and any(turned)
+        assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows engine's (Direct3D)")
+def test_the_driver_is_asked_for_a_let_go_pictures_memory(monkeypatch, caplog):
+    """The PC's driver kept 262 MB on the card after a plugin bloom's pictures were let go (0.7 test build 5)."""
+    monkeypatch.setenv("SPRIGCAST_CARD_TIDY_MB", "2")
+    caplog.set_level("INFO")
+    big, small = np.full((720, 1280, 4), 200, np.uint8), np.full((90, 160, 4), (9, 90, 200, 255), np.uint8)
+    items = [SceneItem(source="b", align="top_left"), SceneItem(source="s", x=50, y=60, align="top_left")]
+    scene = Scene(id="b", name="b", canvas="h", items=items)
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (640, 360))], {})
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("b", big, keep=True)
+        eng.upload("s", small, keep=True)
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        time.sleep(11)  # it looks every 10 s: once with the big picture held
+        eng.rest("b", 0)
+        deadline = time.monotonic() + 35
+        while "for unused memory back" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.2)
+            sprigcore.drain_log()
+        assert "for unused memory back" in caplog.text
+        eng.shown_again("b")
+        assert eng.read_bgra(0) == want  # and it draws on as before
         assert eng.stats()["rebuilds"] == 0
 
 

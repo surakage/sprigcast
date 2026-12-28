@@ -63,8 +63,13 @@ def still(name: str, picture: np.ndarray) -> None:
         whole.save(ASSETS / f"{name}{suffix}.webp", quality=82, method=6)
 
 
+def is_basket(name: str, folder: Path) -> bool:
+    """A Basket of any kind (basket.py's pictures have a fall; a critter's never do)."""
+    return name in ("jar", "honey", "moon") or (folder / f"{name}-fall-00.png").exists()
+
+
 def pack(name: str, folder: Path) -> dict:
-    basket = name in ("jar", "honey", "moon")
+    basket = is_basket(name, folder)
     said = json.loads((folder / f"{name}.0.json").read_text())
     share = (BASKET_UNIT if basket else UNIT) / said["px"]
     whole, actions = pictures(folder, name, BASKET if basket else MOVES, share)
@@ -87,7 +92,7 @@ def main() -> None:
     names = sys.argv[2:] or sorted({f.name.split(".")[0] for f in folder.glob("*.json")})
     done = {n: pack(n, folder) for n in names}
     made = json.loads(index.read_text()) if index.exists() else {}
-    made.update({(f"basket-{n}" if n in ("jar", "honey", "moon") else n): v for n, v in done.items()})
+    made.update({(f"basket-{n}" if is_basket(n, folder) else n): v for n, v in done.items()})
     write_index(index, made)
 
 

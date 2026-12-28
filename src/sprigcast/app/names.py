@@ -203,8 +203,11 @@ def status_summary(status: str, size: tuple[int, int] | None = None, kind: str =
     if m:
         w, h, fps, using, sw, sh = m.groups()
         got = _res(int(w), int(h), fps)
+        out_w, out_h = (int(sw), int(sh)) if sw else (int(w), int(h))
+        if size and size[0] and size[1] and (int(size[0]), int(size[1])) != (out_w, out_h):
+            # (Dew, 0.7 build 5 PC: "1080p" for a 1280x720 leaf) the picture the leaf really gets is said too
+            return f"{got} → {_res(int(size[0]), int(size[1]), using or fps)}"
         if using or sw:
-            out_w, out_h = (int(sw), int(sh)) if sw else (int(w), int(h))
             return f"{got} → {_res(out_w, out_h, using or fps)}"
         return got
     tag = short_status(status, kind)

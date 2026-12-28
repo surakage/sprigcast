@@ -116,11 +116,35 @@ RODS = {"twig": ("Twig Rod", 0, 1.0, 0.0, "#8a5f3a"),
         "bamboo": ("Bamboo Rod", 400, 1.3, 0.05, "#c9b36a"),
         "willow": ("Willow Rod", 1500, 1.7, 0.1, "#6f8f5a"),
         "moon": ("Moon Rod", 6000, 2.3, 0.15, "#9fb4ff")}
-# id -> (name, price in Leaves for one cast, {rarity: weight times}, the spot where it works twice as well, or "")
+# id -> (name, price in Leaves for one, {rarity: weight times}, the spot where it works twice as well, or "")
+# Bait is owned and used up, one a cast (user 2026-12-26: "add bait to the shop to buy for fishing, they get regular
+# bait when they talk in chat for the day as a reward but then eventually will need to buy, and bait helps with
+# catch, and they type of fish it catches as well"). A Worm is the regular bait, given for chatting.
 BAIT = {"worm": ("Worm", 5, {"junk": 0.4, "uncommon": 1.5}, ""),
+        "dough": ("Dough Ball", 15, {"junk": 0.5, "uncommon": 1.3, "rare": 1.3}, "garden"),
         "bug": ("Glow Bug", 25, {"junk": 0.5, "rare": 2.0}, "lantern"),
+        "shrimp": ("Shrimp Bit", 40, {"junk": 0.5, "rare": 1.6, "epic": 1.4}, "cove"),
         "honey": ("Honey Drop", 60, {"junk": 0.5, "rare": 1.3, "epic": 2.5}, "marsh"),
         "star": ("Star Crumb", 200, {"junk": 0.3, "epic": 1.5, "legendary": 4.0}, "pine")}
+REGULAR_BAIT = "worm"
+# What each bait draws: {type of creature (type_of): times as likely}, on top of its rarities.
+BAIT_DRAWS = {"worm": {"fish": 1.25},
+              "dough": {"crustacean": 4.0, "shellfish": 4.0},
+              "bug": {"fish": 1.5},
+              "shrimp": {"shark": 3.0, "ray": 3.0, "squid": 3.0},
+              "honey": {"fish": 1.25, "ray": 1.5},
+              "star": {}}
+BAIT_QUICK = 0.8  # times the wait for a bite with any bait on the hook
+BAIT_MOST = 99  # of one bait in a viewer's bag (kept in their Pouch: store/pond_cast.py)
+
+
+# What each bait is good for, in a few words (the shop, the Twitch extension's Bait row: 60 letters at most).
+BAIT_SAYS = {"worm": "fewer boots, more uncommon fish",
+             "dough": "crabs and shells; best at Garden Pond",
+             "bug": "rare fish; best at Lantern Pond",
+             "shrimp": "sharks, rays and squid; best at Seaside Cove",
+             "honey": "epic fish and rays; best at Willow Marsh",
+             "star": "legendary fish; best at Pine Lake"}
 
 BITE_S = (3.0, 7.0)  # how long the bobber floats before a bite
 SHOW_S = 7.0  # how long a catch stays up
@@ -177,7 +201,13 @@ def weights(spot: str, rod: str = "twig", bait: str = "", season: str = "summer"
         lift[rarity] = lift.get(rarity, 1.0) * k
     ids = pool(spot if spot in SPOTS else "garden", season, time, weather) + tuple(OWN_IDS)
     count = {r: sum(1 for f in ids if FISH_BY_ID[f][2] == r) for r in RARITIES}
-    return [(f, RARITY[FISH_BY_ID[f][2]][0] * lift[FISH_BY_ID[f][2]] / count[FISH_BY_ID[f][2]]) for f in ids]
+    draws = BAIT_DRAWS.get(bait) or {}
+
+    def draw(fish_id: str) -> float:  # the bait's own creatures come up more
+        row = ROW_BY_ID.get(fish_id) or {}
+        return 1.0 if not draws or row.get("curio") else draws.get(row.get("group") or "fish", 1.0)
+
+    return [(f, RARITY[FISH_BY_ID[f][2]][0] * lift[FISH_BY_ID[f][2]] / count[FISH_BY_ID[f][2]] * draw(f)) for f in ids]
 
 
 def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str = "", season: str = "summer",
@@ -203,6 +233,18 @@ def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str
     return out
 
 
+def monster_of(spot: str, season: str = "summer", time: str = "day") -> dict:
+    """The Pond Monster here: the spot's biggest legendary fish, MONSTER_SIZE times its usual length."""
+    ids = [f for f in pool(spot if spot in SPOTS else "garden", season, time) if FISH_BY_ID[f][2] == "legendary"
+           and not ROW_BY_ID[f]["curio"]] or [f for f in FISH_BY_ID if FISH_BY_ID[f][2] == "legendary"]
+    row = ROW_BY_ID[max(ids, key=lambda f: (ROW_BY_ID[f].get("cm") or (0, RARITY["legendary"][3]))[1])]
+    # (a real fish is past its record by half; one of ours, small on paper, is MONSTER_SIZE times its usual)
+    cm = max(1, round(row["cm"][1] * 1.5 if row.get("cm") else RARITY["legendary"][3] * MONSTER_SIZE))
+    return {"id": row["id"], "name": f"Monster {row['name']}", "rarity": "legendary", "size": MONSTER_SIZE,
+            "spot": spot, "season": season, "time": time, "weather": "", "curio": False, "leaves": 0, "cm": cm,
+            "kg": kilos(row, cm), "stars": 3, "monster": True}
+
+
 # Fights (user 2026-12-23 "ability to break the line, lose the fish, but make it work as a streaming game"). Chat
 # runs seconds behind the stream, so nothing here asks for timing: a hooked fish needs this many !reel pulls (anyone
 # in chat, each viewer once a second) before Fight Time runs out, or it gets away. The line can snap at a moment set
@@ -218,6 +260,14 @@ FIGHT_S = {"junk": 0, "treasure": 0, "common": 0, "uncommon": 10, "rare": 12, "e
 # to keep reeling, and a small stream with a good rod still lands its big ones. Pulls a second, by rarity and rod.
 FISH_PULL = {"uncommon": 0.05, "rare": 0.08, "epic": 0.12, "legendary": 0.16}
 ROD_PULL = {"twig": 0.0, "bamboo": 0.06, "willow": 0.12, "moon": 0.2}
+# The Pond Monster (a viewer's Bits in the Twitch extension call it up for the whole chat): the biggest legendary of
+# the spot, far past its record size. Everyone types !reel, the caller too; nobody keeps it, every helper is paid.
+MONSTER_KEY = "pond:monster"
+MONSTER_REELS = 20
+MONSTER_S = 40.0
+MONSTER_PULL = 0.15
+MONSTER_BITE_S = 2.5
+MONSTER_SIZE = 3.0  # times the usual length of its kind
 PARTNER_PULL = 0.04  # a Brook partner on the rod reels a little as well: about a bamboo rod's worth less
 
 
@@ -229,19 +279,20 @@ class Fight:
                  angler: str = "", ease: float = 0.0):
         rarity = caught["rarity"]
         scale = max(0, int(settings.get("fight_reels", 100) or 0)) / 100
-        self.need = round(REELS.get(rarity, 0) * scale)
-        self.length = FIGHT_S.get(rarity, 0) * max(0.5, float(settings.get("fight_time", 100) or 100) / 100)
+        monster = bool(caught.get("monster"))  # the Pond Monster: the whole chat reels, the line never snaps
+        self.need = round((MONSTER_REELS if monster else REELS.get(rarity, 0)) * scale)
+        self.length = (MONSTER_S if monster else FIGHT_S.get(rarity, 0)) * max(0.5, float(settings.get("fight_time", 100) or 100) / 100)
         self.start = now
         self.until = now + self.length
         self.reels = 0
         self.angler = angler  # the one who cast can't help: the others reel it in for them
         self.ease = max(0.0, float(ease))  # pulls a second the angler's partner adds (a Brook partner: PARTNER_PULL)
-        self.pull = (FISH_PULL.get(rarity, 0.0) - ROD_PULL.get(rod, 0.0) - self.ease) * scale
+        self.pull = (MONSTER_PULL if monster else FISH_PULL.get(rarity, 0.0) - ROD_PULL.get(rod, 0.0) - self.ease) * scale
         self.helpers: dict[str, float] = {}  # key -> when they last counted
         self.names: list[str] = []
         self.named: dict[str, str] = {}  # key -> shown name
         self.pulls: dict[str, int] = {}  # key -> how many of the pulls were theirs (their share)
-        chance = SNAP.get(rarity, 0.0) * ROD_HOLD.get(rod, 1.0) * (1.0 if settings.get("snaps", True) else 0.0)
+        chance = 0.0 if monster else SNAP.get(rarity, 0.0) * ROD_HOLD.get(rod, 1.0) * (1.0 if settings.get("snaps", True) else 0.0)
         self.snap_at = now + rng.uniform(0.25, 0.85) * self.length if rng.random() < chance else None
 
     def reel(self, key: str, name: str, now: float) -> bool:
@@ -387,9 +438,13 @@ class Pond:
         if self.paused or self.now is not None or not self.line:
             return None
         cast = self.line.pop(0)
+        if cast.get("monster"):
+            self.now = {**cast, "rod": "moon", "bait": "", "start": now, "bite_at": now + CAST_S + MONSTER_BITE_S}
+            self.version += 1
+            return self.now
         rod, bait = gear(cast)
         self.now = {**cast, "rod": rod, "bait": bait, "start": now,
-                    "bite_at": now + CAST_S + self.rng.uniform(*BITE_S) * self.quick}
+                    "bite_at": now + CAST_S + self.rng.uniform(*BITE_S) * self.quick * (BAIT_QUICK if bait else 1.0)}
         self.version += 1
         return self.now
 
@@ -403,8 +458,9 @@ class Pond:
             return None
         settings = settings or {}
         if "hooked" not in cast and now >= cast["bite_at"]:
-            cast["hooked"] = catch(self.rng, self.spot, cast.get("rod", "twig"), cast.get("bait", ""), self.season,
-                                   self.time, self.boost, self.weather)
+            cast["hooked"] = monster_of(self.spot, self.season, self.time) if cast.get("monster") else \
+                catch(self.rng, self.spot, cast.get("rod", "twig"), cast.get("bait", ""), self.season,
+                      self.time, self.boost, self.weather)
             self.version += 1
             cast["hooked_at"] = now
             fight = Fight(cast["hooked"], cast.get("rod", "twig"), now, self.rng, settings, cast["key"],
@@ -436,6 +492,15 @@ class Pond:
         cast["until"] = now + SHOW_S + (LEAP_S if "fight" not in cast else 0.0)
         self.version += 1
         return cast
+
+    def monster(self, name: str, place: str, now: float) -> bool:
+        """The Pond Monster surfaces next (ahead of the line), called up by `name`. False while one is about."""
+        if (self.now or {}).get("monster") or any(c.get("monster") for c in self.line):
+            return False
+        self.line.insert(0, {"key": MONSTER_KEY, "name": "Everyone", "place": place, "bait": "", "paid": True,
+                             "monster": True, "by": name})
+        self.version += 1
+        return True
 
     def reel(self, key: str, name: str, now: float) -> bool:
         """A !reel from chat for the fish on the line now (anyone can help, each once a second)."""

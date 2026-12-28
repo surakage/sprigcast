@@ -28,7 +28,8 @@ def zoom_style() -> str:
         "#zoomControl { background: transparent; border: none; }"
         f"#zoomStep, #zoomPicks {{ background: {well}; border: 1px solid {edge}; border-radius: 8px; }}"
         f"#zoomStep QPushButton, #zoomPicks QPushButton {{ {flat} min-width: 30px; max-width: 30px; }}"
-        f"#zoomStep QPushButton#zoomWords {{ min-width: 58px; max-width: 16777215px; padding: 0 6px; }}"
+        # (Dew, build 5 log) max-width 16777215 plus the 6 px padding each side passed Qt's limit at every start
+        f"#zoomStep QPushButton#zoomWords {{ min-width: 58px; max-width: 4000px; padding: 0 6px; }}"
         f"#zoomStep QPushButton#zoomOut {{ border-right: 1px solid {edge}; }}"  # (a small window hides − and +:
         f"#zoomStep QPushButton#zoomIn {{ border-left: 1px solid {edge}; }}"  # their lines go with them)
         f"#zoomPicks QPushButton#zoomGrid {{ border-left: 1px solid {edge}; }}"
@@ -167,7 +168,7 @@ class ZoomControl(QFrame):
         for each in self.previews():
             each.thirds_shown = thirds
         self.thirds.setIcon(icons.icon("thirds", theme.PICK_TEXT if thirds else theme.TEXT_BRIGHT, 15))
-        self.thirds.setToolTip(tr("Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.")
+        self.thirds.setToolTip(tr("Thirds grid on: sprigs snap to lines a third of the way in. Click to turn it off.")
                                if thirds else tr("Thirds grid: lines a third of the way in, good spots for faces and text"))
         # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
         self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.TEXT_BRIGHT, 15))

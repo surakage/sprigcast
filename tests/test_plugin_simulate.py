@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from sprigcast import community, events  # noqa: E402
 from sprigcast.core.source import Source  # noqa: E402
 
-PLUGINS = ("alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five", "punishments",
+PLUGINS = ("alerts", "chat_walkers", "critter_battles", "critter_catch", "emote_wall", "fan_crown", "first_five", "punishments",
            "roll_call")
 
 

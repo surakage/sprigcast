@@ -167,9 +167,9 @@ def examine(c: Checkup) -> list[Finding]:
     hours = recording_hours(c.free_gb, c.recording_kbps)
     if c.recording_planned and disk_low(c.free_gb, hours):
         if hours is not None:
-            found.append(Finding("warning", tr("Disk"), tr("{free_gb} GB free holds about {minutes} minutes of recording at your settings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'), minutes=format(hours * 60, '.0f'))))
+            found.append(Finding("warning", tr("Disk"), tr("{free_gb} GB free holds about {minutes} minutes of recording at your settings: clear some space or pick another folder in Settings › Recording.", free_gb=format(c.free_gb, '.1f'), minutes=format(hours * 60, '.0f'))))
         else:
-            found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'))))
+            found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings › Recording.", free_gb=format(c.free_gb, '.1f'))))
     if not any(f.level in ("bad", "warning") for f in found):
         # Only what was looked at: with no stream measured yet, the upload wasn't checked.
         if c.last_streams or c.upload_kbps:

@@ -747,7 +747,7 @@ class AppSplitPage(QWidget):
 
     def add_menu(self, strip: Strip, button: QPushButton) -> None:
         """+ on a strip: the apps open now (each says the channel it's in) and the recording devices."""
-        from sprigcast.app.menu_look import NOTE, V1Menu
+        from sprigcast.app.menu_look import NOTE, V1Menu, row_icon
 
         menu = V1Menu(self)
         menu.setToolTipsVisible(True)
@@ -760,7 +760,7 @@ class AppSplitPage(QWidget):
         for title, rows in groups:
             menu.heading(tt(title))
             for app, now, _suggested in rows:
-                act = menu.addAction(icons.tile_icon("appsound", None, 18), app_name(app))
+                act = menu.addAction(row_icon("appsound"), app_name(app))
                 if now:
                     act.setProperty(NOTE, tt(now))
                 if now == strip.name:
@@ -771,7 +771,7 @@ class AppSplitPage(QWidget):
         devices = self.inputs()
         if devices:
             menu.heading(tt("Devices"))  # its own group, like the app groups above
-            sub = menu.addMenu(icons.tile_icon("mic", None, 18), tt("Recording Devices"))
+            sub = menu.addMenu(row_icon("mic"), tt("Recording Devices"))
             for device in devices:
                 sub.addAction(self.device_name(device)).triggered.connect(
                     lambda _=False, d=device: self.put_device(strip.name, d))

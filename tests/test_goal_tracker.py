@@ -88,7 +88,9 @@ def test_apps_and_hotkeys_change_a_goal(gt):
     assert gt._add(api, {"goal": 1, "amount": 4})["goals"][0]["count"] == 4
     assert gt._set(api, {"goal": 1, "count": "7", "target": 8})["goals"][0] == {
         "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False,
-        "real": False, "parts": {}, "unread": []}
+        "real": False, "parts": {}, "unread": [], "raiseBy": 0}
+    assert gt._set(api, {"goal": 1, "raiseBy": 5})["goals"][0]["raiseBy"] == 5  # Raise Target By (deck update)
+    assert source.settings["goal_1_raise"] == 5
     gt._run_hotkey(api, "goal:1:add")
     assert source.settings["goal_1_count"] == 8
     gt._add(api, {"goal": 1, "amount": -20})
@@ -329,3 +331,69 @@ def test_goal_from_lists_only_places_that_can_give_the_number(gt):
     cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
                and "goal_1_real" in c.defaults)
     assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)
+
+
+def test_a_goal_raises_itself_once_it_is_met():
+    """(user 2026-12-26: "yes" to a setting that raises a goal once it's met) Raise Target By 5: 10 / 10 shows met,
+    the next one makes it 11 / 15; a jump past several steps raises as often as it takes; 0 keeps the target."""
+    from sprigcast.store import goal_tracker as gt
+
+    base = {"goal_1": "follows", "goal_1_target": 10, "goal_1_raise": 5, "goal_2": "", "goal_3": ""}
+    shown = lambda count: (lambda g: (g["count"], g["target"], g["done"]))(gt.goals({**base, "goal_1_count": count})[0])
+    assert shown(9) == (9, 10, False)
+    assert shown(10) == (10, 10, True)
+    assert shown(11) == (11, 15, False)
+    assert shown(15) == (15, 15, True)
+    assert shown(27) == (27, 30, False)
+    assert gt.goals({**base, "goal_1_raise": 0, "goal_1_count": 27})[0]["target"] == 10
+    assert gt.goals({**base, "goal_1_count": 3})[0]["target"] == 10  # set back: the target is back too
+
+
+def test_each_goal_has_its_own_details_panel_named_after_what_it_counts(gt):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import theme
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    theme.apply_theme(app)
+    cls = gt.GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls,
+                       collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    try:
+        d.show()
+        d.step_lines[1][0].click()
+        frame = d.step_cards["Goal Details"]
+        second, third = d.step_panels[frame]
+        assert frame.title_words.text() == "Follows" and second.panel.title_words.text() == "Subs"
+        assert third.isHidden() and d.fields["goal_2_name"].placeholderText() == "Subs"
+        d.fields["goal_1"].setCurrentIndex(d.fields["goal_1"].findData(""))
+        d.fields["goal_3"].setCurrentIndex(d.fields["goal_3"].findData("bits"))
+        assert frame.isHidden() and third.panel.title_words.text() == "Bits" and not third.isHidden()
+        d.step_lines[0][0].click()
+        assert d.step_cards["Quick Start"].isVisible()
+        d.step_lines[1][0].click()
+        assert not frame.isVisible() and second.isVisible()
+    finally:
+        d.close()
+
+
+def test_raising_the_target_is_a_switch(gt):
+    """(user 2026-12-27) no 0 for off: a switch, and the number under it only while it's on."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = gt.GoalTrackerSource
+    saved = {**cls.defaults, "goal_1_raise": 0, "goal_2_raise": 25}
+    dialog = SettingsDialog("Goals", dict(cls.defaults), saved, None, cls=cls,
+                            collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    first, second = (dialog.rows[f"goal_{n}_raise"].switch for n in (1, 2))
+    assert not first.isChecked() and second.isChecked()
+    assert dialog.values()["goal_1_raise"] == 0 and dialog.values()["goal_2_raise"] == 25
+    first.setChecked(True)
+    second.setChecked(False)
+    assert dialog.values()["goal_1_raise"] == 5 and dialog.values()["goal_2_raise"] == 0
+    dialog.close()

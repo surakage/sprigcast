@@ -443,7 +443,7 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
     assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
-    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Plugin store."
+    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Store."
     assert setup["punishments"][0] is False and "effect or exercise" in setup["punishments"][1]
     assert setup["critter_catch"] == [True, "Baskets for channel points are off in its settings."]
     assert setup["break_guard"][0] and "Raid suggestions" in setup["break_guard"][1]
@@ -663,6 +663,25 @@ def test_swapping_a_partners_move_from_the_extension_is_checked_by_sprigcast(mon
     assert seen == [("twitch:7", "Tackle", "Vine Whip")]
     assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
     assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+
+
+def test_a_team_set_from_the_extension_is_checked_by_sprigcast(monkeypatch):
+    """(user 2026-12-26, team battles) Up to three [number, glimmer], the lead first; partners.set_team decides."""
+    from sprigcast import extension_acts, partners
+
+    seen = []
+    monkeypatch.setattr(partners, "set_team", lambda key, team: seen.append((key, team)) or "Your team is ready. Moplet leads!")
+    ext.LINK._partners_at = 123.0
+    act = {"user": "7", "name": "fern", "kind": "team", "team": [[1, False], [48, True]]}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Your team is ready. Moplet leads!"}
+    assert seen == [("twitch:7", [(1, False), (48, True)])]
+    assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
+    for bad in ([], [[1, False]] * 4, [[1, "yes"]], [["1", False]], "moplet", [[True, False]]):
+        assert extension_acts.handle([{**act, "team": bad}], {"chat_walkers": {}}) == {"7": "Pick one to three of your critters."}
+    assert len(seen) == 1
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+    phone = {**act, "user": "youtube:UC" + "a" * 22, "from": "phone"}  # the SprigCast app may set a team too
+    assert "isn't in the SprigCast app" not in extension_acts.handle([phone], {"chat_walkers": {}})[phone["user"]]
 
 
 def test_partner_cards_never_overfill_one_call(monkeypatch):

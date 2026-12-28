@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AUTO_PORTS, EVENTS, SprigCast, TOGGLES, addSeconds, authAnswer, clockText, countdownText, infoFile, placeState, placeTitle, timerText } from "../src/sprigcast.js";
-import { filterOwner, goalAmount, goalNumber } from "../src/items.js";
+import { actionLabel, fieldsHint, fieldsTemplate, filterOwner, goalAmount, goalNumber } from "../src/items.js";
 
 test("password answer matches SprigCast's (obs-websocket 5 scheme)", () => {
 	assert.equal(authAnswer("leafy", "salt1", "chal2"), "0CjBF+kyqOBOjAwldo0zscggufE/eEKk/jy6hl6VImM=" /* sprigcast.control.protocol.auth_string */);
@@ -178,6 +178,7 @@ test("connects by itself from SprigCast's api.json, as soon as SprigCast opens",
 	const info = join(dir, "api.json");
 	assert.equal(infoFile({ LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }).replace(/\\/g, "/"),
 		"C:/Users/me/AppData/Local/Slothbloom/SprigCast/api.json");
+	assert.equal(infoFile({ HOME: "/Users/me" }, "darwin"), "/Users/me/Library/Preferences/Slothbloom/SprigCast/api.json");
 	const sc = new SprigCast({ WebSocketClass: FakeSocket, info });
 	sc.want(true);
 	assert.equal(FakeSocket.all.length, 0); // SprigCast closed: no connection tried, just a look for the file
@@ -481,7 +482,7 @@ test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for upd
 	const { existsSync } = await import("node:fs");
 	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
 	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1], ["move", 2], ["vodsafe", 2], ["hang", 1], ["hide", 1], ["break", 1],
-		["end", 1], ["alerts", 1], ["tts", 1], ["hydrate", 1], ["clipnext", 1], ["nametag", 1], ["emotes", 1], ["goal", 1], ["chat", 1], ["reward", 1]]) {
+		["end", 1], ["alerts", 1], ["tts", 1], ["hydrate", 1], ["clipnext", 1], ["nametag", 1], ["emotes", 1], ["goal", 1], ["chat", 1], ["reward", 1], ["points", 1], ["battles", 1], ["acorns", 1]]) {
 		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
 		for (let n = 0; n < states; n++) {
 			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
@@ -542,4 +543,23 @@ test("Light keys: lit while their light is on, or any light for All lights", () 
 	assert.equal(sc.state.lights["lifx:b"].color, "");
 	sc.setLights(undefined); // an older SprigCast, or no lights added
 	assert.equal(Object.keys(sc.state.lights).length, 2);
+});
+
+test("the Plugin action key: short labels, and the fields an action needs", () => {
+	assert.equal(actionLabel({ do: "acorns.throw", about: "Throw an acorn at the streamer. It sticks." }), "Throw an acorn at the streamer (acorns.throw)");
+	assert.equal(actionLabel({ do: "quiz.end" }), "quiz.end");
+	assert.equal(fieldsTemplate({ kind: "follow, sub or raid", minutes: "?how long" }), '{"kind":"follow, sub or raid"}');
+	assert.equal(fieldsTemplate({}), "");
+	assert.equal(fieldsHint({ kind: "x", minutes: "?y" }), "Takes: kind, minutes (optional)");
+	assert.equal(fieldsHint({}), "Takes nothing: leave Fields empty");
+});
+
+test("the SprigCast key has a second picture for every job (lit while a light is on)", async () => {
+	const { existsSync } = await import("node:fs");
+	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
+	for (const job of ["app", "updates", "break", "goal", "light"]) {
+		for (const style of ["actions", "styles/canopy", "styles/colour", "styles/graphite"]) {
+			assert.ok(existsSync(new URL(`imgs/${style}/${job}/key1@2x.png`, root)), `${style} ${job}`);
+		}
+	}
 });

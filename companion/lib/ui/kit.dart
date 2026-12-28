@@ -246,6 +246,7 @@ class EvenPage extends StatelessWidget {
 }
 
 /// A list that goes on under what is pinned below it: its last row fades out there, and only while there is more.
+/// Scrolled down, its top edge fades too, so a row never looks cut under what is pinned above (Petal).
 class MoreBelow extends StatefulWidget {
   const MoreBelow({super.key, required this.child});
   final Widget child;
@@ -255,13 +256,14 @@ class MoreBelow extends StatefulWidget {
 }
 
 class _MoreBelowState extends State<MoreBelow> {
-  bool _more = false;
+  bool _more = false, _above = false;
 
   bool _look(ScrollMetrics m) {
-    final more = m.axis == Axis.vertical && m.extentAfter > 2;
+    final more = m.axis == Axis.vertical && m.extentAfter > 2, above = m.axis == Axis.vertical && m.extentBefore > 2;
     // (told while the list is being laid out: drawn with the next frame)
-    if (more != _more) {
+    if (more != _more || above != _above) {
       _more = more;
+      _above = above;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
       });
@@ -277,20 +279,38 @@ class _MoreBelowState extends State<MoreBelow> {
       child: Stack(
         children: [
           Positioned.fill(child: widget.child),
+          if (_above)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: small(context) ? 18 : 28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_more)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              height: 30,
+              height: small(context) ? 32 : 54, // (a group's title alone at the edge fades out too)
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
-                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0.85), Canopy.bg.withValues(alpha: 0)],
-                      stops: const [0, 0.3, 1],
+                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0.9), Canopy.bg.withValues(alpha: 0)],
+                      stops: const [0, 0.55, 1],
                     ),
                   ),
                 ),

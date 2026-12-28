@@ -45,7 +45,7 @@ import urllib.request
 from datetime import date
 from typing import Any
 
-from sprigcast import community
+from sprigcast import community, phone_viewers
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ ACORN_PER_ROUND = 100  # viewers' Acorn Toss parts (Pouch, medals, Stamp Card) i
 RANKS_PER_ROUND = 800  # viewers' points sent in one round at most (the rest go 5 s later)
 # The link (one WebSocket while live, instead of a call every few seconds)
 LINK_POSTS = ("/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1/setup", "/v1/extras",
-              "/v1/schedule", "/v1/pictures", "/v1/told")
+              "/v1/schedule", "/v1/pictures", "/v1/told")  # (/v1/share always by a plain call: send_share)
 LINK_FIRST_WAIT_S = 2.0
 LINK_MOST_WAIT_S = 300.0
 AUTH_RECHECK_S = 60.0  # an empty pairing is read again this often
@@ -145,7 +145,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         data = files.get("chat_walkers", {})
         month = str(data.get("month") or "")
         # the file only starts a new month on a win, so last month's counts never show as this month's
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0))))
         board("chat_walkers", _rows([(r.get("name", ""), r.get("month", 0)) for r in rows]), month)
     if "word_bloom" in on:
@@ -156,7 +157,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
     if "canopy_quiz" in on:  # Canopy Quiz: points won this month (never below 0 a game), every platform's players
         data = files.get("canopy_quiz", {})
         month = str(data.get("month") or "")
-        rows = [] if month != community.month_of(time.time()) else sorted(
+        old = monthly.get("canopy_quiz", True) and month != community.month_of(time.time())
+        rows = [] if old else sorted(
             (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("points", 0)), r.get("first", 0)))
         board("canopy_quiz", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]), month)
     for kind in GAME_BOARDS:
@@ -251,11 +253,11 @@ FORGET_PER_ROUND = 200
 
 
 def forget_viewers(ids) -> None:
-    """After a reset (Critter Catch's one-time fresh start): these Twitch viewers' journals and partner cards at the
+    """After a reset (Critter Catch's one-time fresh start): these viewers' (as the helper names them) journals and partner cards at the
     helper go too. Kept in a file until the helper has taken it, so it also works off line or before pairing."""
     path = community.account_file(FORGET_FILE)
     old = [str(i) for i in (community.load_json(path).get("ids") or [])]
-    new = [str(i) for i in ids if str(i).isdigit()]
+    new = [str(i) for i in ids if phone_viewers.key_of(i)]
     community.save_json(path, {"ids": sorted({*old, *new})})
 
 
@@ -279,8 +281,8 @@ def fight_views(now: float) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for bout in list(getattr(arena, "bouts", None) or []):
         for key in (bout.get("a"), bout.get("b")):
-            place, _, uid = str(key or "").partition(":")
-            if place != "twitch" or not uid.isdigit() or uid in out or len(out) >= FIGHTERS_SHOWN:
+            uid = phone_viewers.uid_of(key)
+            if not uid or uid in out or len(out) >= FIGHTERS_SHOWN:
                 continue
             view = walker_arena.fight_view(arena, str(key), now)
             if view is None:
@@ -305,10 +307,9 @@ def partner_views() -> dict[str, dict]:
 
     out = {}
     with partners.PARTNERS.lock:  # chat XP lands on the window thread while this may run on the helper thread
-        keys = [str(k) for k in partners.PARTNERS.viewers if str(k).startswith("twitch:")]
+        keys = [str(k) for k in partners.PARTNERS.viewers]
     for key in keys:
-        place, _, uid = key.partition(":")
-        if place == "twitch" and uid.isdigit() and (view := partners.PARTNERS.view(key)) is not None:
+        if (uid := phone_viewers.uid_of(key)) and (view := partners.PARTNERS.view(key)) is not None:
             out[uid] = view
     return out
 
@@ -319,18 +320,17 @@ def pond_dexes(fish: dict[str, dict]) -> dict[str, dict]:
 
     out = {}
     for key, mine in fish.items():
-        place, _, uid = str(key).partition(":")
-        if place == "twitch" and uid.isdigit() and mine:
+        if (uid := phone_viewers.uid_of(key)) and mine:
             out[uid] = pond_game.dex_of(dict(mine))
     return out
 
 
 def twitch_journals(keepers: dict[str, dict]) -> dict[str, dict]:
-    """Critter Catch keepers by Twitch user id (only Twitch viewers can open a Twitch extension)."""
+    """Critter Catch keepers by the helper's name for them: a Twitch id, and "youtube:..." or "kick:..." while viewers
+    can play from the phone app."""
     out = {}
     for key, row in keepers.items():
-        platform, _, uid = key.partition(":")
-        if platform == "twitch" and uid.isdigit():
+        if uid := phone_viewers.uid_of(key):
             out[uid] = {"name": str(row.get("name", ""))[:40], "v": str(row.get("v", "")), "g": str(row.get("g", "")),
                         "title": str(row.get("title", ""))[:40]}  # (Critter Catch milestones; "" till earned)
             if lv := caught_levels(row):
@@ -381,12 +381,10 @@ def twitch_ranks(ranked: list[dict], balances: dict[str, int]) -> dict[str, list
     viewers kept by their Twitch id (a viewer kept by name can't be matched to who opened the extension)."""
     out: dict[str, list[int]] = {}
     for n, row in enumerate(ranked, 1):
-        platform, _, uid = str(row.get("key", "")).partition(":")
-        if platform == "twitch" and uid.isdigit():
+        if uid := phone_viewers.uid_of(row.get("key")):
             out[uid] = [n, int(row.get("score", 0)), int(balances.get(row["key"], 0))]
     for key, points in balances.items():
-        platform, _, uid = key.partition(":")
-        if platform == "twitch" and uid.isdigit() and uid not in out and int(points) > 0:
+        if (uid := phone_viewers.uid_of(key)) and uid not in out and int(points) > 0:
             out[uid] = [0, 0, int(points)]
     return out
 
@@ -408,8 +406,7 @@ def levels_view(everyone: list[dict], setting: dict) -> tuple[dict, dict[str, li
              "titles": [[int(t["level"]), str(t["title"])] for t in setting["titles"]]}
     mine = {}
     for n, row in enumerate(everyone, 1):
-        platform, _, uid = str(row["key"]).partition(":")
-        if platform == "twitch" and uid.isdigit():
+        if uid := phone_viewers.uid_of(row["key"]):
             mine[uid] = [n, *_level(int(row["xp"]), *curve), int(row["xp"])]
     return board, mine
 
@@ -553,6 +550,8 @@ class Link:
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
         self._last_setup: dict[str, list] = {}
+        self._last_share: dict | None = None  # what the helper was last told about the phone app (phone_viewers)
+        self._share_at = float("-inf")
         self._setup_at = float("-inf")
         self._snapshot_at = 0.0
         self._picks_at = 0.0
@@ -618,6 +617,7 @@ class Link:
             self._auth_refused = False
             self._sent_nothing()
             self._setup_at = float("-inf")  # the setup page is open now: it hears right away
+            self.share_soon()
             self.status = "connected"
             log.info("twitch extension: connected")
 
@@ -689,6 +689,7 @@ class Link:
     def _link_hello(self) -> None:
         self.link_up = True
         self._resend_all()  # anything sent while it was going down goes again, once
+        self.share_soon()
         log.info("twitch extension: linked (one connection while live)")
 
     def _link_down(self, code: int, said_hello: bool) -> None:
@@ -785,6 +786,48 @@ class Link:
         from sprigcast.core import workers
 
         workers.run(lambda: self._send(auth, lambda: [("/v1/setup", {"parts": parts}, "POST")]), name="extension-setup")
+
+    def forget_viewer(self, key: str) -> None:
+        """Nothing of theirs counts as sent any more (the helper dropped its rows itself), and nothing is said as gone."""
+        uid = key.removeprefix("twitch:")  # (the helper's name for them)
+        for sent in (self._last_journals, self._last_ranks, self._last_levels, self._last_pond, self._last_quiz,
+                     self._last_partners, self._last_fights, self._names):
+            sent.pop(uid, None)
+
+    def resend(self) -> None:
+        """Every viewer's row goes again (who the helper gets them for just changed)."""
+        self._resend_all()
+
+    def share_soon(self) -> None:
+        """The switch for the phone app was just turned (or the link came up): the helper hears on the next look."""
+        self._share_at = float("-inf")
+        self._last_share = None
+        self._missing.discard("/v1/share")  # (an older helper may have been updated since)
+
+    def send_share(self, now: float) -> None:
+        """Viewers playing from the phone app, live or not: the helper is told when the switch or the streamer's names
+        change, and again when the link opens. Nothing at all goes from a SprigCast that never turned it on."""
+        if now - self._share_at < SETUP_EVERY_S or "/v1/share" in self._missing:
+            return
+        auth = self.auth()
+        if not auth:
+            return
+        self._share_at = now
+        body = phone_viewers.share_body()
+        if body == self._last_share or not (body["on"] or phone_viewers.told_on()):
+            return
+        if not self._busy.acquire(blocking=False):
+            self._share_at = float("-inf")  # a call is going: the next look tries again
+            return
+        self._last_share = body
+        from sprigcast.core import workers
+
+        def took() -> None:  # (after the call went through)
+            if "/v1/share" not in self._missing:
+                phone_viewers.told(body["on"])
+
+        workers.run(lambda: self._send(auth, lambda: [("/v1/share", body, "POST"), ("local:shared", took, "CALL")]),
+                    name="extension-share")
 
     @staticmethod
     def _files() -> dict[str, dict]:
@@ -962,12 +1005,14 @@ class Link:
         self._resend_all()
         self._signed_off = False  # (tried again SETUP_RETRY_S after the last try)
         self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
+        self._share_at = self._setup_at
 
     def _resend_all(self) -> None:
         """What viewers see goes again next round (the link came up: a post or two may have been lost on the
         last one as it went down)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
+        self._last_share = None
         self._last_pond = {}
         self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
@@ -1017,14 +1062,16 @@ class Link:
                             p["name"] = p.get("name") or names.get(str(p.get("user"))) or ""
                     self.picks.extend(picked)
                     del self.picks[:-200]
-                    acts = [a for a in answer.get("acts") or [] if isinstance(a, dict) and str(a.get("user", "")).isdigit()]
+                    acts = [a for a in answer.get("acts") or [] if isinstance(a, dict) and phone_viewers.key_of(a.get("user"))]
+                    acts = [phone_viewers.cleaned(a) for a in acts]
                     if acts:
-                        names = self.names_of({str(a["user"]) for a in acts})
+                        names = self.names_of({str(a["user"]) for a in acts if str(a["user"]).isdigit()})
                         from sprigcast import extension_perks
 
-                        tiers = extension_perks.tiers({str(a["user"]) for a in acts})  # asked of Twitch here
+                        tiers = extension_perks.tiers({str(a["user"]) for a in acts if str(a["user"]).isdigit()})  # asked of Twitch here
                         for a in acts:
-                            a["name"] = names.get(str(a["user"])) or "A viewer"
+                            sent = a.get("name") if a.get("from") == "phone" else ""  # (from their signed-in pass)
+                            a["name"] = names.get(str(a["user"])) or str(sent or "")[:40] or "A viewer"
                             a["tier"] = tiers.get(str(a["user"]), 0)
                             if a.get("kind") == "drawing":  # Doodle Patch: its picture waits at the helper on its own
                                 a["picture"] = self.drawing(auth, str(a.get("id", "")))
@@ -1034,7 +1081,7 @@ class Link:
                         self._soon()  # played now, not at the next tick
             if linked and self.link is not None:
                 self.link.post(linked)
-            self.status = "connected" if not self._missing - {"/v1/setup"} else \
+            self.status = "connected" if not self._missing - {"/v1/setup", "/v1/share"} else \
                 "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
@@ -1364,7 +1411,10 @@ def live_parts(found: dict[str, dict]) -> dict:
     if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
-        out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+        pond_settings = {**pc.PondCastSource.defaults, **found["pond_cast"]}
+        out["pond"] = {"boosts": pc.extension_boosts(pond_settings)}
+        if hasattr(pc, "extension_shop"):  # the bait shop: [id, Leaves each] (names and what each does are in the zip)
+            out["pond"]["bait"] = [[str(row[0]), int(row[2])] for row in pc.extension_shop(pond_settings).get("items") or []][:12]
     if "wheel_puzzle" in found and (wh := _loaded("wheel_puzzle")) is not None:
         out["wheel"] = wh.extension_view(now_mono, now_wall)
     if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices
@@ -1387,7 +1437,7 @@ def extras_now(found: dict[str, dict]) -> dict:
     pictures, the Chat Bot's latest quotes."""
     from sprigcast import viewer_requests
 
-    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items()] or None}
+    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items("twitch")] or None}
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
         out["throws"] = a.menu(found["acorn_toss"])
     if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
@@ -1427,7 +1477,7 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         settings = found.get(kind)
         if settings is None:
             out[kind] = [False, "Installed, but not in use yet. Add it to a bloom." if kind in installed else
-                         f"Not installed. Add {name} in Tools → Plugins → Plugin store."]
+                         f"Not installed. Add {name} in Tools → Plugins → Store."]
         elif kind in REDEEMED and not signed_in:
             out[kind] = [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
         else:
@@ -1515,6 +1565,7 @@ def look(api) -> None:
     now = time.monotonic()
     if LINK.setup_due(now):
         LINK.send_setup(setup_now(api), now)
+    LINK.send_share(now)
     found: dict[str, dict] = {}
     for source in api.col.sources:
         if source.kind in KINDS and source.kind not in found:
@@ -1532,6 +1583,11 @@ def look(api) -> None:
             from sprigcast import extension_acts
 
             LINK.tell(extension_acts.kept_all(paid))
+        for act in acts:
+            if act.get("kind") == "forget":  # Delete My Data never waits for the next stream
+                from sprigcast import extension_acts
+
+                extension_acts.forget(act)
         if LINK.sign_off_due(now):
             on, bot = _on_and_bot(found)
             LINK.sign_off(on, {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()},

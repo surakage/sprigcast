@@ -373,9 +373,17 @@ test("a game's boost goes through for Bits or as one SprigCast saved, for a game
   const other = await jwt({ role: "viewer", user_id: "8" });  // (a viewer's own acts without Bits are 2 s apart)
   assert.equal((await call(env, "/v1/act", { method: "POST", token: other,
     body: { kind: "boost", part: "pond_cast", id: "cast", saved: true, bits: 999 } })).status, 200);
+  const third = await jwt({ role: "viewer", user_id: "9" });  // (user 2026-12-26: "cast on the extension uses points")
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: third,
+    body: { kind: "boost", part: "pond_cast", id: "cast", points: true } })).status, 200);
+  const fourth = await jwt({ role: "viewer", user_id: "10" });  // Pond Cast's bait shop: points only, 1 to 25
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fourth, body: { kind: "bait", id: "worm", n: 26 } })).status, 409);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fourth, body: { kind: "bait", id: "Glow Bug!", n: 5 } })).status, 200);
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
-  assert.deepEqual(acts.map((a) => [a.kind, a.part, a.id, a.bits, a.saved]),
-    [["boost", "word_bloom", "hint", 50, undefined], ["boost", "pond_cast", "cast", undefined, true]]);
+  assert.deepEqual(acts.map((a) => [a.kind, a.part, a.id, a.bits, a.saved, a.points]),
+    [["boost", "word_bloom", "hint", 50, undefined, undefined], ["boost", "pond_cast", "cast", undefined, true, undefined],
+     ["boost", "pond_cast", "cast", undefined, undefined, true], ["bait", undefined, "glowbug", undefined, undefined, undefined]]);
+  assert.equal(acts[3].n, 5);
 });
 
 test("each viewer sees only their own fish Dex, unless Pond Cast is hidden", async () => {
@@ -532,6 +540,15 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.equal((await call(env, "/v1/act", { method: "POST", token: crow, body: { kind: "swap", out: "Tackle", in: "Quick Step" } })).status, 200);
   assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.out, a.in]),
     [["swap", "Tackle", "Quick Step"]]);
+  // a team is one to three [number, glimmer], each critter once
+  const teamA = await jwt({ role: "viewer", user_id: "914" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: teamA, body: { kind: "team", team: [[1, false], [1, false]] } })).status, 409);
+  const teamB = await jwt({ role: "viewer", user_id: "915" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: teamB, body: { kind: "team", team: [[1, false], [2, false], [3, true], [4, false]] } })).status, 409);
+  const teamC = await jwt({ role: "viewer", user_id: "916" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: teamC, body: { kind: "team", team: [[48, true], [1, false], [1, true]] } })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.team]),
+    [["team", [[48, true], [1, false], [1, true]]]]);
   // Send Partner is free: it goes to SprigCast marked, and Bits can't be spent on it
   const moth = await jwt({ role: "viewer", user_id: "9" });
   assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);

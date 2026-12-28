@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import line_icon
 from sprigcast.app.card import BAR_BUTTON, FIELD_STYLE, CardDialog, flat_bar_row, screen_room
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.new_bloom import Found, Pick, _camera_of, _item, _shaded, find_devices, picks_for
@@ -162,7 +163,7 @@ class StartTile(QAbstractButton):
         font.setPixelSize(13)
         font.setWeight(font.Weight.ExtraBold)
         self.setFont(font)
-        self._bulb = icons.tile_icon("bulb", "amber", 28) if start.key == "plugin" else None
+        self._bulb = line_icon("bulb", 26) if start.key == "plugin" else None
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(140, 118)

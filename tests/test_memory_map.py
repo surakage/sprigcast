@@ -86,10 +86,11 @@ def test_a_second_camera_in_the_same_pair_is_named(monkeypatch, caplog):
     assert "memory map: camera camera-3 starts too, in the camera camera-2 pair" in caplog.text
 
 
-def test_off_windows_the_threads_line_names_no_native_threads(monkeypatch):
+def test_the_threads_line_names_no_native_threads_when_they_cant_be_read(monkeypatch):
     from sprigcast.core import pacing
+    from sprigcast.tools.cpuwhere import CpuWatch
 
-    monkeypatch.setattr(pacing.sys, "platform", "linux")
+    monkeypatch.setattr(CpuWatch, "_times", staticmethod(dict))
     assert pacing.native_threads() == ""
 
 
@@ -165,11 +166,35 @@ def test_while_live_the_memory_line_leaves_the_walks_out_unless_memory_grew(monk
     monkeypatch.setattr(pacing, "log_helper_memory", lambda *a: asked.append(("helpers",) + a))
     monkeypatch.setattr(pacing, "SHOW_ON", True)
     monkeypatch.setattr(pacing, "_memory_logged", None)
+    monkeypatch.setattr(pacing, "_map_was", 0.0)
     assert pacing.watch_memory(now=1000.0).startswith("memory now:")
     assert asked == []
     monkeypatch.setattr(pacing, "_memory_was", 1.0)
     monkeypatch.setattr(pacing, "_committed_mb", lambda: 1000.0)
     assert "grew" in pacing.watch_memory(now=1010.0)
+    assert len(asked) == 2
+
+
+def test_while_live_a_slow_climb_gets_a_map_too(monkeypatch):
+    """The 24/7 show, build 5: 635 to 1,050 MB in 19 hours, never 200 MB in ten minutes, so no map said what grew."""
+    from sprigcast.core import pacing
+
+    asked, have = [], [600.0]
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(mm, "_weak_pc", lambda: False)
+    monkeypatch.setattr(pacing, "log_helper_memory", lambda *a: asked.append(("helpers",) + a))
+    monkeypatch.setattr(pacing, "SHOW_ON", True)
+    monkeypatch.setattr(pacing, "_memory_logged", None)
+    monkeypatch.setattr(pacing, "_memory_switch_due", None)
+    monkeypatch.setattr(pacing, "_map_was", 0.0)
+    monkeypatch.setattr(pacing, "_committed_mb", lambda: have[0])
+    for i in range(25):  # 10 MB every ten minutes
+        assert pacing.watch_memory(now=1000.0 + 600.0 * i).startswith("memory now:")
+        have[0] += 10.0
+    assert asked == [("climbed 100 MB since the last map",)] * 2
+    monkeypatch.setattr(mm, "_weak_pc", lambda: True)  # a weak PC: never while live
+    have[0] += 500.0
+    assert pacing.watch_memory(now=1000.0 + 600.0 * 25).startswith("memory now")
     assert len(asked) == 2
 
 

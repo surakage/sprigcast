@@ -72,9 +72,9 @@ def test_library_lists_blooms_then_sprigs_and_files_sprigs_by_drag(tmp_path, mon
         blooms, sprigs = w.scene_tree.topLevelItem(0), w.scene_tree.topLevelItem(1)
         assert blooms.data(0, ROLE_ROW) == sprigs.data(0, ROLE_ROW) == "heading"
         assert sprigs.data(0, ROLE_FOLDER) == PART_ROOT
-        assert [blooms.child(i).data(0, ROLE_ID) for i in range(blooms.childCount())] == ["h1", "h2"]
+        assert [blooms.child(i).data(0, ROLE_ID) for i in range(blooms.childCount())][:-1] == ["h1", "h2"]  # foot last
         assert blooms.child(0).data(0, ROLE_ON_AIR) and not blooms.child(1).data(0, ROLE_ON_AIR)
-        assert [sprigs.child(i).data(0, ROLE_ID) for i in range(sprigs.childCount())] == ["p1", "p2"]
+        assert [sprigs.child(i).data(0, ROLE_ID) for i in range(sprigs.childCount())][:-1] == ["p1", "p2"]
         # No "in 1" / "unused" words (user, 2026-11-19): an unused sprig is dimmed, the tooltip says it.
         assert not sprigs.child(0).data(0, ROLE_TAG) and not sprigs.child(1).data(0, ROLE_TAG)
         assert not sprigs.child(0).data(0, ROLE_UNUSED) and sprigs.child(1).data(0, ROLE_UNUSED)
@@ -167,8 +167,8 @@ def test_sprig_drops_copies_icons_and_links(tmp_path, monkeypatch):
         # Picking a sprig in Inside offers to open it and links the other blooms it's in.
         w._pick_bloom("h2")
         w.source_list.setCurrentRow(0)
-        assert w.prop_sprig.isVisibleTo(w)
-        assert "Only in this bloom" in w.prop_used_in.text()
+        # (Petal inspector2, user 12-27) a sprig only this bloom shows says nothing about where else it is
+        assert not w.prop_sprig.isVisibleTo(w)
         w.previews["horizontal"].sprig_dropped.emit("horizontal", "p2")
         w._pick_bloom("h1")
         w.source_list.setCurrentRow(0)
@@ -192,25 +192,27 @@ def test_sprig_drops_copies_icons_and_links(tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_bloom_pictures_survive_a_restart(tmp_path, monkeypatch):
+def test_old_bloom_pictures_are_cleared_and_none_are_kept(tmp_path, monkeypatch):
+    """(user 12-26 "remove the preview, this draws resources that is not needed or used") blooms keep no pictures:
+    the ones an earlier version saved are cleared out, and the window holds none."""
+    import time
+
     from PySide6.QtCore import QSettings
     from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.library import ROLE_THUMB
-
+    (tmp_path / "thumbs").mkdir()
+    image = QImage(32, 18, QImage.Format.Format_RGB32)
+    image.fill(0x336699)
+    image.save(str(tmp_path / "thumbs" / "h2.png"))
     col, w = _window(tmp_path, monkeypatch, "LibraryThumbTest")
     try:
-        image = QImage(32, 18, QImage.Format.Format_RGB32)
-        image.fill(0x336699)
-        w.live_panel.set_thumb("h2", image)
-        w.scene_tree.set_thumb("h2", image)
-        assert w.scene_tree.topLevelItem(0).child(1).data(0, ROLE_THUMB) == image
-        w._save_thumbs()
-        assert (tmp_path / "thumbs" / "h2.png").exists()
-        w.live_panel.thumbs.clear()
-        w._load_thumbs()
-        wait_for_thumbs(w)
-        assert w.live_panel.thumbs["h2"].width() == 32
+        end = time.monotonic() + 5
+        while (tmp_path / "thumbs").exists() and time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.005)
+        assert not (tmp_path / "thumbs").exists()
+        assert not hasattr(w.live_panel, "thumbs") and not hasattr(w, "_grab_thumbs")
     finally:
         w.close()
         QSettings().clear()
@@ -246,6 +248,7 @@ def test_a_press_waits_for_the_release_so_a_drag_never_opens_the_row(tmp_path, m
             while stack:
                 item = stack.pop()
                 if item.data(0, ROLE_ID) == scene_id:
+                    tree.scrollToItem(item)  # (the one list is long: the open bloom's sprigs are in it)
                     return tree.visualItemRect(item).center()
                 stack += [item.child(i) for i in range(item.childCount())]
             raise AssertionError(scene_id)
@@ -403,14 +406,6 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         w.close()
 
 
-def test_bloom_rows_give_their_picture_room_to_the_name_in_a_narrow_library():
-    """Dew row 64: at 1024x768 the library column is 204 px wide and names were cut to "Starting ..."."""
-    from sprigcast.app import library
-
-    assert not library.swatch_fits(204 - 2 * library.CARD_PAD)  # the narrow library of a small window
-    assert library.swatch_fits(278 - 2 * library.CARD_PAD)  # the usual one keeps its pictures
-
-
 def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
     """SC-XJR3BE (0.6 test build 1): a rebuild during drag.exec's own event loop deleted the rows Qt's drop then
     moved, a crash in Qt6Widgets. It waits for the drag to end."""
@@ -446,27 +441,16 @@ def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
         w.close()
 
 
-def wait_for_thumbs(w, seconds: float = 5.0) -> None:
-    """_load_thumbs reads on a worker (Dew, build 16): wait until its pictures reached the window."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
-    end = time.monotonic() + seconds
-    while getattr(w, "_thumbs_done", 0) != getattr(w, "_thumbs_round", 0) and time.monotonic() < end:
-        QApplication.processEvents()
-        time.sleep(0.005)
-
-
 def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path, monkeypatch):
     """Petal README 13 (rclib): Rename near the top, Used In › lists the blooms that place it (picking one opens
     it), and Delete is red and says how many blooms lose it."""
     from sprigcast.app import menu_look
-    from sprigcast.app.library import ROLE_ID
+    from sprigcast.app.library import PART_ROOT, ROLE_ID
 
     col, w = _window(tmp_path, monkeypatch, "LibrarySprigMenu")
     try:
         tree = w.scene_tree
+        w.library.set_tab(PART_ROOT)  # (sprigs show only while searching now)
         row = next(it for it in _rows(tree) if it.data(0, ROLE_ID) == "p1")
         tree.setCurrentItem(row)
         seen = []

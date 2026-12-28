@@ -17,7 +17,6 @@ def test_alerts_settings_stay_inside_their_column(monkeypatch):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
-    from sprigcast.app import alert_list
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.app.source_preview import SampleGrab
     from sprigcast.core.source import Source
@@ -31,13 +30,15 @@ def test_alerts_settings_stay_inside_their_column(monkeypatch):
         app.processEvents()
     d._steady_size()
     try:
-        # (0.8 flat) Alerts is one list now: every alert's settings fit the middle pane, never wider than it
+        # (Petal's plugins10) a list per platform: every alert, with its More open, fits the settings' column
         assert d.tabs is None
-        for key in d._list_rows:
-            alert_list.pick(d, key)
-            for _ in range(3):
-                app.processEvents()
-            room = d._list_scroll.viewport().width()
-            assert d._list_pages[key].minimumSizeHint().width() <= room, key
+        lists = [f.event_list for f in d.step_cards.values() if getattr(f, "event_list", None) is not None]
+        assert lists
+        for found in lists:
+            for n, event in enumerate(found.events):
+                found.open(n)
+                found.folds[n][0].setChecked(True)
+                for part in (found.pages[n], found.folds[n][1]):
+                    assert part.minimumSizeHint().width() <= found.frame.width(), (found.title, event["name"])
     finally:
         d.close()

@@ -124,7 +124,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         w._disk_job.result(timeout=10)
         health.save(QSettings(), health.HealthRecord(started="2026-11-15 20:10", seconds=600))
         pop = w._open_health()  # Stream health: the Garden check, on the last streams
-        assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget() is pop.garden.page
+        assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget().widget() is pop.garden.page  # (in its scroll)
         pop.close()
         side.garden.click()  # (0.8, Petal set 6) the pill opens the status drop-down first
         drop = w._status_drop
@@ -146,7 +146,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         labels = [garden.checks.itemAt(i).widget().text() for i in range(garden.checks.count())]
         assert any("GPU Encoder" in t for t in labels) and any("Disk Has Room" in t for t in labels)
         garden.history.click()
-        assert garden.stack.currentWidget() is pop.garden.page
+        assert garden.stack.currentWidget().widget() is pop.garden.page
         garden.done.click()
         assert not pop.isVisible()
     finally:
@@ -438,10 +438,12 @@ def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
         me = SimpleNamespace(collection=SimpleNamespace(sources=[mic]), streaming=None, recording=object(),
                              _heard_at={"mic": time.monotonic() - quiet_for}, _encode_sessions=lambda: [])
         got = main_window.MainWindow._garden_checks(me, SimpleNamespace(disk_gb=None))
-        return [c for c in got if c[0] == "Mic heard"][0]
+        return [c for c in got if c[0].startswith("Mic ")][0]
 
     assert checks(False, 40)[1] is True  # half a minute without talking: still heard
+    assert checks(False, 40)[0] == "Mic heard"
     assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
+    assert checks(True, 600)[0] == "Mic muted"  # (Dew, 0.7 build 5) never "Mic Heard" for a mic not heard
     assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
     assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
 

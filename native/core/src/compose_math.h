@@ -107,6 +107,18 @@ inline bool item_quad(const sc_item &it, int sw_i, int sh_i, Corner out[4]) {
     return true;
 }
 
+// The corners the whole picture would have, uncropped, from item_quad's of the part that shows: a sprig's faces are
+// placed by its whole picture (sc::face::faces_place).
+inline void whole_quad(const Corner (&q)[4], Corner (&out)[4]) {
+    const double across = q[1].u - q[0].u, down = q[2].v - q[0].v;
+    for (int i = 0; i < 4; ++i) {
+        const double u = i & 1, v = i >> 1;
+        const double a = across != 0 ? (u - q[0].u) / across : u, b = down != 0 ? (v - q[0].v) / down : v;
+        out[i] = {q[0].x + a * (q[1].x - q[0].x) + b * (q[2].x - q[0].x),
+                  q[0].y + a * (q[1].y - q[0].y) + b * (q[2].y - q[0].y), u, v};
+    }
+}
+
 inline void set4(float *dst, double a, double b, double c, double d) {
     dst[0] = static_cast<float>(a);
     dst[1] = static_cast<float>(b);

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import pop_look, theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core.lang import tr, tt
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.LABEL}
@@ -191,7 +192,7 @@ CHECK_MARKS = {"ok": ("✓", theme.ACCENT), "warn": ("!", theme.WARN), "quiet": 
 CHECK_COLUMNS = 4
 NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
-CHECK_AREAS = {"Mic heard": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
+CHECK_AREAS = {"Mic heard": "Audio", "Mic quiet": "Audio", "Mic muted": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
                "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
 # Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
 # disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
@@ -468,7 +469,6 @@ class GardenCheckPage(QWidget):
     @staticmethod
     def _need_row(parent: QWidget, area: str, level: str, title: str, fix: str, act, first: bool) -> QFrame:
         """One thing to look at: its area's tile, what's wrong over what to do, and its one-click fix if it has one."""
-        from sprigcast.app import icons
         from sprigcast.core.lang import machine_words
 
         row = QFrame(parent)
@@ -478,7 +478,7 @@ class GardenCheckPage(QWidget):
         line.setContentsMargins(20, 8, 20, 8)
         line.setSpacing(12)
         mark = QLabel(row)
-        mark.setPixmap(icons.tile_icon(*AREA_TILES.get(area, ("health", "amber")), 30).pixmap(30, 30))
+        line_mark(mark, AREA_TILES.get(area, ("health", "amber"))[0], 22)  # (user 12-26) plain line icons
         mark.setFixedSize(30, 30)
         if area:
             mark.setToolTip(machine_words(tr(area)) if area == "PC" else tr(area))
@@ -555,12 +555,24 @@ class GardenCheckPage(QWidget):
 
             self._health = HealthPage(self._records, self._open_logs, fill_later=True)
             self._health.filled.connect(self._fit_health)
-            self.stack.addWidget(self._health)
+            # (as "now") on a screen shorter than the page it scrolls: capped to the screen, the pop-up had squashed
+            # the tiles below their height
+            self._health_scroll = scroll = QScrollArea(self.stack)
+            scroll.setObjectName("gardenHealthScroll")
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setStyleSheet("#gardenHealthScroll, #gardenHealthScroll > QWidget > QWidget"
+                                 " { background: transparent; }")
+            scroll.setWidget(self._health)
+            self.stack.addWidget(scroll)
         return self._health
 
     def show_view(self, view: str, fill: bool = True) -> None:
         """"now" or "health" (the last streams). `fill`: False leaves an unfilled "now" for the caller to fill."""
-        self.stack.setCurrentWidget(self.page if view == "health" else self.stack.widget(0))
+        if view == "health":
+            self.page  # (made the first time)
+        self.stack.setCurrentWidget(self._health_scroll if view == "health" else self.stack.widget(0))
         if view != "health" and not self._filled and fill:
             self.refresh()
         self.history.setText((tt("Back to now") if view == "health" else tt("Last streams")))
@@ -796,7 +808,7 @@ class GardenCheckPage(QWidget):
 
         def grow() -> None:
             page = self._health
-            if not shiboken6.isValid(self) or page is None or self.stack.currentWidget() is not page:
+            if not shiboken6.isValid(self) or page is None or self.stack.currentWidget() is not self._health_scroll:
                 return
             layout = page.layout()
             layout.activate()

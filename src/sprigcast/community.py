@@ -122,19 +122,20 @@ def keep_copy(path: Path | None) -> bool:
 
 
 def forget_at_extension(path: Path | None, viewers: dict) -> None:
-    """The Twitch viewers of a file starting over are added to extension-forget.json beside it ({"ids": [...]},
-    digits only): the Twitch extension's side works that file off, so the helper drops its copies of their Field
+    """The viewers of a file starting over who have a copy at the Twitch extension's helper (phone_viewers.uid_of)
+    are added to extension-forget.json beside it ({"ids": [...]}): the Twitch extension's side works that file off, so the helper drops its copies of their Field
     Journal and partner card (Heather)."""
     if path is None:
         return
-    ids = {key.partition(":")[2] for key in viewers if str(key).startswith("twitch:")}
-    ids = {uid for uid in ids if uid.isdigit()}
+    from sprigcast import phone_viewers
+
+    ids = {uid for key in viewers if (uid := phone_viewers.uid_of(key))}
     if not ids:
         return
     file = path.with_name("extension-forget.json")
     with _SAVING:  # (Fennel) the Journal and the partners may start over on different threads: no id is lost
         had = load_json(file).get("ids")
-        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
+        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if phone_viewers.key_of(uid)})})
 
 
 _SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads
@@ -194,8 +195,14 @@ def say(text: str) -> None:
     if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
         chat_bot.say(text, ("twitch",))
     else:
-        log.info("community plugin: a line goes to your Twitch chat (%s)", chat_bot.sender_name())  # no words
-        twitch_call(twitch_auth.send_chat, login, text)
+        who = chat_bot.sender_name()
+        log.info("community plugin: a line goes to your Twitch chat (%s)", who)  # no words
+
+        def send_chat(channel: str, line: str) -> None:  # (a failure is said by twitch_call)
+            twitch_auth.send_chat(channel, line)
+            log.info("community plugin: the line from %s was sent", who)
+
+        twitch_call(send_chat, login, text)
 
 
 def own_id() -> str:
@@ -237,11 +244,13 @@ class OwnReward:
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
-               picked: str | None = None) -> None:
+               picked: str | None = None, set_cost: bool = False) -> None:
         """Use the reward the streamer picked for this plugin (user 2026-12-08: plugins never make their own rewards;
         you make them in Tools > Rewards and pick one from a drop-down). picked: its id, "" for none, None when the
         plugin's setting was never set (an older setup: the reward this plugin made before stays picked). A title or
-        cost the plugin changes later (Fan Crown's price after a claim) still goes to Twitch."""
+        the plugin changes later still goes to Twitch. A cost goes to Twitch only with set_cost (Fan Crown's price
+        after a claim): (user 2026-12-27) "dont allow plugins to set the reward cost for channel redemption... since
+        when you make it you have to set the cost... only allow it to select the correct reward"."""
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
@@ -256,7 +265,7 @@ class OwnReward:
         if self._asked and title != self._asked:  # the plugin's title changed: on Twitch too
             self._asked = title
             self.change(title=title)
-        if self._cost_given is not None and cost != self._cost_given:
+        if set_cost and self._cost_given is not None and cost != self._cost_given:
             self.change(cost=cost)
 
     def _made_before(self) -> str:
@@ -391,6 +400,127 @@ def follow_accounts() -> None:
     log.info("community: plugin boards follow the Twitch account now %s", "signed in" if account else "(signed out)")
 
 
+# A plugin's data: its leaderboard, and Back Up, Restore and Clear (user 2026-12-27) ----------------------------------
+# "these should have a leaderboard within the plugin option to track the leader and also the option to reset each
+# month or not"; "all data should have a backup or clear option". One piece for every plugin that keeps counts.
+
+BACKUPS_KEPT = 10  # copies of one board kept for each Twitch account; the oldest goes when an 11th is made
+
+
+class Leaderboard:
+    """What a plugin's settings show as its leaderboard and data controls (app/plugin_steps.py draws it).
+
+    step: the step it heads. columns: the names after # and Viewer ("Points", "Captures"). rows(): best first,
+    (viewer, value, value...) as words. winners(): past months, (month, viewer, value) newest first, or None.
+    reset_now(): the month's scores start again now (by hand), or None. files: the board files (community.board
+    names) that Back Up, Restore and Clear work on."""
+
+    def __init__(self, step: str, columns: tuple[str, ...], rows: Callable[[], list[tuple]],
+                 winners: Callable[[], list[tuple]] | None = None, reset_now: Callable[[], None] | None = None,
+                 files: tuple[str, ...] = (), first: str = "Viewer", clear: Callable[[], None] | None = None):
+        self.step, self.columns, self.rows, self.winners = step, tuple(columns), rows, winners
+        self.reset_now, self.files, self.first = reset_now, tuple(files), first  # first: the name column's head
+        # (Violet) clear(): what Clear Data empties when a file holds more than the board (Critter Catch's journals
+        # stay); None: every file in `files` is emptied. Back Up and Restore always copy the whole files
+        self.clear = clear
+
+
+def _backup_dir(name: str) -> Path | None:
+    """plugins-data/backups/twitch-<login>/<board> for the account signed in now (None signed out)."""
+    path = account_file(name)
+    if path is None:
+        return None
+    return path.parent.parent.parent / "backups" / path.parent.name / Path(name).stem
+
+
+def backups(name: str) -> list[Path]:
+    """This board's backups for the account signed in now, newest first."""
+    folder = _backup_dir(name)
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted(folder.glob("*.json"), key=lambda f: f.name, reverse=True)
+
+
+def back_up(name: str, now: float | None = None) -> Path | None:
+    """A copy of the board as saved now (None: nothing saved yet, or signed out). The 10 newest are kept."""
+    path, folder = account_file(name), _backup_dir(name)
+    if path is None or folder is None or not path.exists():
+        return None
+    stamp = datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d %H-%M-%S")
+    with _SAVING:
+        folder.mkdir(parents=True, exist_ok=True)
+        copy = folder / f"{stamp}.json"
+        n = 2
+        while copy.exists():
+            copy = folder / f"{stamp} ({n}).json"
+            n += 1
+        part = copy.with_suffix(".part")  # (Root) written whole, then swapped in: a crash never leaves half a copy
+        part.write_bytes(path.read_bytes())
+        part.replace(copy)
+    for old in backups(name)[BACKUPS_KEPT:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    log.info("community: %s backed up (%d kept)", name, min(len(backups(name)), BACKUPS_KEPT))
+    return copy
+
+
+def _reload(name: str) -> None:
+    for board_name, obj, reload in list(_BOARDS):
+        if board_name == name:
+            reload(obj, account_file(name))
+
+
+def restore(name: str, backup: Path) -> bool:
+    """The board as it was in this backup. What it holds now is backed up first, so a restore can be undone."""
+    path = account_file(name)
+    if path is None or not Path(backup).exists():
+        return False
+    back_up(name)
+    raw = Path(backup).read_bytes()
+    try:
+        if not isinstance(json.loads(raw.decode("utf-8")), dict):
+            return False
+    except ValueError:
+        return False
+    with _SAVING:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_suffix(".restoring")
+        part.write_bytes(raw)
+        part.replace(path)
+    _reload(name)
+    log.info("community: %s restored from a backup", name)
+    return True
+
+
+def clear_data(board: "Leaderboard") -> bool:
+    """Clear Data for a plugin: its files backed up first, then its own clear() or every file emptied."""
+    if board.clear is None:
+        return all([clear(name) for name in board.files]) if board.files else False
+    for name in board.files:
+        back_up(name)
+    board.clear()
+    log.info("community: a plugin's board was cleared (its files backed up)")
+    return True
+
+
+def clear(name: str) -> bool:
+    """The board emptied, after a backup of it (so Clear can be undone with Restore)."""
+    path = account_file(name)
+    if path is None:
+        return False
+    back_up(name)
+    with _SAVING:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+    _reload(name)
+    log.info("community: %s cleared", name)
+    return True
+
+
 _PICKS_BY_ACCOUNT: dict | None = None  # plugins-data/reward-picks.json: {Twitch login: {plugin reward key: id}}
 
 
@@ -473,8 +603,10 @@ class KickReward:
         self.manages_on = False  # as OwnReward's
         _REWARDS.append(self)
 
-    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None) -> None:
-        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one."""
+    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None,
+               set_cost: bool = False) -> None:
+        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one;
+        a cost goes to Kick only with set_cost (user 2026-12-27, see OwnReward.ensure)."""
         title, cost = (title or self.title)[:50], cost or self.cost
         if picked is None:
             if self._old is None:
@@ -484,10 +616,13 @@ class KickReward:
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             return
-        if self.id and ((self._asked and title != self._asked)
-                        or (self._cost_given is not None and cost != self._cost_given)):
-            self._asked, self._cost_given = title, cost
-            self.change(title=title, cost=cost)
+        renamed = bool(self._asked and title != self._asked)
+        repriced = set_cost and self._cost_given is not None and cost != self._cost_given
+        if self.id and (renamed or repriced):
+            self._asked = title
+            if repriced:
+                self._cost_given = cost
+            self.change(title=title if renamed else None, cost=cost if repriced else None)
 
     def settle(self, redemption_id: str, keep: bool) -> None:
         from sprigcast import rewards

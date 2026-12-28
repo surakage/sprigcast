@@ -909,8 +909,30 @@ def effect(p: Any, name: str, t: float, x: float, y: float, size: float) -> bool
 # ---- The same pictures as small kept images, for a game that hands the engine pieces instead of painting
 # (Chat Walkers: only a piece whose key or place changed is drawn again). ----
 STEP_S = 1 / 15  # one kept picture covers this long
-KEEP = 96  # kept pictures at most; the oldest goes first
+KEEP_BYTES = 8 * 1024 * 1024  # kept pictures stay under this much memory; the one used longest ago goes first
 _KEPT: dict[str, tuple[Any, float, float]] = {}
+_HELD = [0]  # bytes in _KEPT
+
+
+def _size_of(image: Any) -> int:
+    return 0 if image is None else int(image.sizeInBytes())
+
+
+def _keep(key: str, entry: tuple[Any, float, float]) -> None:
+    """Keep a picture, dropping the ones used longest ago until the rest fit in KEEP_BYTES (sized by bytes, not a
+    count, so a royale's many small pictures fit as well as a duel's few big ones; Rosemary 2026-12-26)."""
+    _HELD[0] += _size_of(entry[0])
+    _KEPT[key] = entry
+    while _HELD[0] > KEEP_BYTES and len(_KEPT) > 1:
+        _HELD[0] -= _size_of(_KEPT.pop(next(iter(_KEPT)))[0])
+
+
+def _kept(key: str) -> tuple[Any, float, float] | None:
+    """A kept picture, marked as just used."""
+    entry = _KEPT.pop(key, None)
+    if entry is not None:
+        _KEPT[key] = entry
+    return entry
 
 
 def steps(move: str) -> int:
@@ -934,15 +956,15 @@ def _trim(image: Any) -> tuple[Any, int, int] | None:
 def picture(move: str, step: int, size: float, dx: float = 0.0, dy: float = 0.0) -> tuple[str, Any, float, float] | None:
     """Picture number `step` of a move as (key, QImage, x, y): the image is only as big as what is painted, and x, y
     say where its top left goes, counted from the middle of the critter using the move. (dx, dy) is from that critter
-    to its foe, rounded to 4 pixels so two fights the same way apart share pictures. Made once and kept (KEEP at
-    most; rest() drops them all). None when that picture is empty or the move is over."""
+    to its foe, rounded to 4 pixels so two fights the same way apart share pictures. Made once and kept (KEEP_BYTES
+    at most; rest() drops them all). None when that picture is empty or the move is over."""
     from PySide6.QtGui import QImage, QPainter
 
     if not 0 <= int(step) < steps(move) or size <= 1:
         return None
     size, dx, dy = round(size), round(dx / 4) * 4, round(dy / 4) * 4
     key = f"move-fx:{move}:{int(step)}:{size}:{dx}:{dy}"
-    if key not in _KEPT:
+    if _kept(key) is None:
         edge = math.ceil(size * REACH) + 2
         left, top = min(0, dx) - edge, min(0, dy) - edge
         image = QImage(abs(dx) + 2 * edge, abs(dy) + 2 * edge, QImage.Format.Format_ARGB32_Premultiplied)
@@ -951,9 +973,7 @@ def picture(move: str, step: int, size: float, dx: float = 0.0, dy: float = 0.0)
         draw(painter, move, min(int(step) * STEP_S, length(move) - 1e-6), (-left, -top), (dx - left, dy - top), size)
         painter.end()
         cut = _trim(image)
-        while len(_KEPT) >= KEEP:
-            _KEPT.pop(next(iter(_KEPT)))
-        _KEPT[key] = (None, 0.0, 0.0) if cut is None else (cut[0], float(left + cut[1]), float(top + cut[2]))
+        _keep(key, (None, 0.0, 0.0) if cut is None else (cut[0], float(left + cut[1]), float(top + cut[2])))
     image, x, y = _KEPT[key]
     return None if image is None else (key, image, x, y)
 
@@ -967,21 +987,20 @@ def badge_picture(effect: str, size: float) -> tuple[str, Any] | None:
     if effect not in EFFECT_SHADES or size <= 2:
         return None
     key = f"effect-badge:{effect}:{size}"
-    if key not in _KEPT:
+    if _kept(key) is None:
         image = QImage(size + 4, size + 4, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
         painter = QPainter(image)
         badge(painter, effect, size / 2 + 2, size / 2 + 2, size)
         painter.end()
-        while len(_KEPT) >= KEEP:
-            _KEPT.pop(next(iter(_KEPT)))
-        _KEPT[key] = (image, 0.0, 0.0)
+        _keep(key, (image, 0.0, 0.0))
     return key, _KEPT[key][0]
 
 
 def rest() -> None:
     """Drop every kept picture (a game calls it when its fights are over)."""
     _KEPT.clear()
+    _HELD[0] = 0
 
 
 def effect_steps() -> int:
@@ -999,7 +1018,7 @@ def effect_picture(name: str, step: int, size: float) -> tuple[str, Any, float, 
         return None
     step = int(step) % effect_steps()
     key = f"effect-fx:{name}:{step}:{size}"
-    if key not in _KEPT:
+    if _kept(key) is None:
         edge = math.ceil(size * 0.75) + 2
         image = QImage(2 * edge, 2 * edge, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
@@ -1007,8 +1026,6 @@ def effect_picture(name: str, step: int, size: float) -> tuple[str, Any, float, 
         effect(painter, name, step * STEP_S, edge, edge, size)
         painter.end()
         cut = _trim(image)
-        while len(_KEPT) >= KEEP:
-            _KEPT.pop(next(iter(_KEPT)))
-        _KEPT[key] = (None, 0.0, 0.0) if cut is None else (cut[0], float(cut[1] - edge), float(cut[2] - edge))
+        _keep(key, (None, 0.0, 0.0) if cut is None else (cut[0], float(cut[1] - edge), float(cut[2] - edge)))
     image, x, y = _KEPT[key]
     return None if image is None else (key, image, x, y)

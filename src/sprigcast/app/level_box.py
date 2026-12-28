@@ -20,6 +20,18 @@ LOW, HIGH = -60.0, 12.0
 BOX_W = 62  # "-60.0" in bold with the field's room (audio_page.DB_BOX_W), every row the same
 SMALL_W = 54  # an upright fader's box: the strip is 116 wide
 GAP = 4  # between the box and its unit
+BARE_W = 40  # (Petal sound-final) a plain number: "-60.0" at 12 px bold with a little room
+
+
+def bare_style(muted: bool = False) -> str:
+    """A plain number that only looks like a box while pointed at or typed in (Slimmest faders, Rows cells)."""
+    ink = theme.MUTED if muted else theme.TEXT_BRIGHT
+    return (f"QDoubleSpinBox {{ background: transparent; border: 1px solid transparent; border-radius: 6px;"
+            f" padding: 0px 1px; color: {ink}; font-size: 12px; font-weight: 700; }}"
+            f"QDoubleSpinBox:hover {{ border: 1px solid {theme.FIELD_EDGE}; }}"
+            f"QDoubleSpinBox:focus {{ background: {theme.FIELD}; border: 1px solid {theme.ACCENT}; }}"
+            "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { subcontrol-origin: margin; width: 0px;"
+            " height: 0px; border: none; }")
 
 
 def style(muted: bool = False, small: bool = False) -> str:
@@ -50,6 +62,7 @@ class LevelBox(QWidget):
         super().__init__(parent)
         self.small = small
         self.muted = False
+        self.bare = False
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(GAP)
@@ -90,23 +103,37 @@ class LevelBox(QWidget):
         """An upright fader's narrower box, or a row's."""
         if on != self.small:
             self.small = on
-            self.box.setFixedWidth(SMALL_W if on else BOX_W)
+            if not self.bare:
+                self.box.setFixedWidth(SMALL_W if on else BOX_W)
+            self.restyle()
+
+    def set_bare(self, on: bool) -> None:
+        """(Petal sound-final, user 12-26) a plain number with no box and no "dB" beside it (its tooltip and
+        accessible name say dB); a box again while pointed at or typed in."""
+        if on != self.bare:
+            self.bare = on
+            self.unit.setVisible(not on)
+            self.box.setFixedWidth(BARE_W if on else SMALL_W if self.small else BOX_W)
+            self.box.setToolTip(tr("Volume in dB: type a level, then press Enter") if on
+                                else tr("Type a level in dB, then press Enter"))
+            if on:
+                self.layout().setContentsMargins(0, 0, 0, 0)
             self.restyle()
 
     def set_centred(self, on: bool) -> None:
         """(user 12-25 "the inside is offset") an upright fader's box on the strip's middle line, its "dB" hanging
         at its right: the same room left empty on its left, so the box, not box and unit, is centred."""
-        room = (self.unit.sizeHint().width() + GAP) if on else 0
+        room = (self.unit.sizeHint().width() + GAP) if on and not self.bare else 0
         self.layout().setContentsMargins(room, 0, 0, 0)
 
     def set_muted(self, on: bool) -> None:
         if on != self.muted:
             self.muted = on
-            self.box.setStyleSheet(style(on, self.small))
+            self.box.setStyleSheet(bare_style(on) if self.bare else style(on, self.small))
 
     def restyle(self) -> None:
         """After a theme change."""
-        self.box.setStyleSheet(style(self.muted, self.small))
+        self.box.setStyleSheet(bare_style(self.muted) if self.bare else style(self.muted, self.small))
         self.unit.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;"
                                 f" font-size: {11 if self.small else 12}px;")
 

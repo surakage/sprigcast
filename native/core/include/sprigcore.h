@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 58
+#define SC_INTERFACE_VERSION 59
 
 enum {
     SC_OK = 0,
@@ -311,6 +311,12 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot);
 /* Draws the snapshot's scene `scene` onto the canvas (see-through where nothing is), sprigs first. `time` is
  * seconds, for scrolling and barrel rolls. */
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene, double time);
+/* The picture a preview on screen shows (preview_rows.cpp): `rgba` (width x height, 4 bytes a pixel) put into `kept`
+ * as BGRA, which Qt copies straight to the window. Returns 1 when any pixel differs from what `kept` held, with the
+ * box round them in box (left, top, right, bottom), 0 when it is the same picture, or an error (below 0). *solid: 1
+ * when no pixel is see-through. Looked up by name (no interface bump): older libraries lack it. */
+SC_API int sc_preview_keep(const uint8_t *rgba, uint8_t *kept, int width, int height, int *box, int *solid);
+
 /* How fast this PC draws (next-level item 9, speed_test.cpp; version 55): a typical bloom at width x height drawn
  * on a device of its own, the same with a blur, the canvas made NV12 and read back, and the CPU packing a 1080p NV12
  * picture, each in ms (wall clock). Takes a second or so: call it off the window's thread, not while live. */
@@ -915,6 +921,8 @@ typedef struct sc_link_config {
     double max_backlog_s, resume_backlog_s;   /* 0 = 4 and 2 */
     int connect_timeout_ms, send_timeout_ms;  /* 0 = 10000 and 20000 */
     double behind_s;       /* a backlog of this much counts as waiting on the network (0 = 0.25) */
+    const char *place;     /* the place's own address when url is a bridge on this computer, for names in the log
+                            * (only its host is used); NULL = url (interface 59) */
 } sc_link_config;
 enum { SC_LINK_CONNECTING = 0, SC_LINK_READY = 1, SC_LINK_LIVE = 2, SC_LINK_FINISHED = 3, SC_LINK_FAILED = 4 };
 typedef struct sc_link_stats {

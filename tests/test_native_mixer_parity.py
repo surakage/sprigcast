@@ -387,3 +387,5 @@ def test_a_plugins_sound_effects_count_as_bursts():
     Game = type("PondCast", (), {"__module__": "sprigcast.store.pond_cast"})
     Mic = type("AudioInput", (), {"__module__": "sprigcast.sources.audio_input"})
     assert _plugin_effects(Game()) and not _plugin_effects(Mic()) and not _plugin_effects(types.SimpleNamespace())
+    Installed = type("PondCast", (), {"__module__": "sprigcast_plugin_pond_cast"})  # run from the plugins folder
+    assert _plugin_effects(Installed())

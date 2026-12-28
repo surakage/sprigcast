@@ -1,5 +1,6 @@
 import os
 import pytest
+import sys
 import threading
 import time
 
@@ -23,6 +24,45 @@ def test_the_busy_thread_is_named():
     worker.join()
     assert whole > 0 and threads[0][0] == "busy-bee" and threads[0][1] > 20
     watch.report("in a test")  # prints, never raises
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' own names are tested in test_native_bridge.py")
+def test_a_native_threads_own_name_is_told():
+    """Build 4 on the Mac, live (2026-12-26): nearly all the CPU was "other library threads"."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.available():
+        pytest.skip("the native engine isn't built here")
+    watch = CpuWatch()
+    with sprigcore.Engine(warp=True, fps=(60, 1)) as eng:
+        eng.set_canvas(0, 640, 360)
+        eng.read_bgra(0)
+        time.sleep(0.3)
+        _whole, threads = watch.busiest()
+        from sprigcast.core.pacing import native_threads
+
+        assert "sc engine frame" in native_threads()
+    assert "sc engine frame" in dict(threads)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's thread list")
+def test_a_mac_thread_that_ended_doesnt_make_another_look_busy():
+    """psutil's ids there are places in the list: one CPU line said 821% of a core (build 4, 2026-12-26)."""
+    from sprigcast.tools.mac_threads import thread_times
+
+    done = threading.Event()
+    early = threading.Thread(target=done.wait, daemon=True)
+    early.start()
+    spent = threading.Thread(target=lambda: (sum(range(20_000_000)), time.sleep(3)), name="spent", daemon=True)
+    spent.start()
+    time.sleep(2)
+    assert spent.native_id in thread_times()
+    watch = CpuWatch()
+    done.set()
+    early.join()
+    time.sleep(0.3)
+    whole, _threads = watch.busiest()
+    assert whole < 50
 
 
 def test_memory_growth_is_pinned_on_the_line():

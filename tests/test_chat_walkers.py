@@ -361,62 +361,60 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
 
 
 def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
-    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
-    settings have no code box, Connect or Disconnect: a line says if the Twitch extension is paired, and its small
-    Pair opens Tools > Twitch Extension over them, keeping what was typed."""
+    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location"; Petal's card drawing,
+    user OK 12-27) Chat Walkers' settings have no code box, Connect, Disconnect or pairing line: Only Caught Critters
+    is a card, and the extension pairs in Tools > Twitch Extension only."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
-    from sprigcast import extension_link
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
-    link = extension_link.Link()
-    monkeypatch.setattr(extension_link, "LINK", link)
-    monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    for status, line in (("not connected", "Twitch Extension Not Paired"),
-                         ("connected", "Twitch Extension Paired")):
-        monkeypatch.setattr(link, "status", status)
-        dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-        assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
-        assert "extension_code" not in dialog.rows
-        assert dialog.note_labels["only_caught"].text() == line
-        pair = dialog.note_actions["only_caught"]
-        assert pair.text() == "Pair" and pair.isHidden() == (status == "connected")
-        if status != "connected":
-            dialog._set("command", "critter")
-            pair.click()
-            assert dialog._extension_window.isVisible() and dialog.values()["command"] == "critter"
-            monkeypatch.setattr(link, "status", "connected")
-            dialog._extension_window.close()
-            assert pair.isHidden()  # paired meanwhile: the line says so at once
-        dialog.close()
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect", "Pair")]
+    assert "extension_code" not in dialog.rows and "only_caught" in cls.switch_cards
+    assert not getattr(cls, "notes", None) and not getattr(cls, "note_buttons", None)
+    dialog.close()
 
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
-    """(plugin revamp, 0.7) four short tabs; every setting is in one of them, nothing is lost under More, and what's
-    set comes back as it was."""
+    """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
+    as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
+    Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
+    comes back as it was."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
+    from sprigcast.app import plugin_steps
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
     cls = chat_walkers.ChatWalkersSource
-    placed = [k for _title, keys in cls.steps for k in keys]
+    steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+                                    "play_kick", "play_tiktok"]
+    assert not getattr(cls, "hints", None)  # (no grey lines under rows)
+    assert set(cls.place_cards) == {k for k in cls.defaults if k.startswith("play_")}
+    for step, cards in (("Walkers", 6), ("Fights", 5)):  # switch cards first, their numbers in panels under them
+        keys = steps[step]
+        assert all(k in cls.switch_cards for k in keys[:cards]) and not any(k in cls.switch_cards for k in keys[cards:])
+    assert all(k in placed_keys for k in cls.step_bars for placed_keys in [sum(steps.values(), [])])
+    assert cls.shows_when["duel_max_stake"][0] == "duels" and cls.shows_when["viewer_royale_cost"][0] == "viewer_royale"
+    placed = [k for keys in steps.values() for k in keys]
     assert len(placed) == len(set(placed)) and set(placed) == set(cls.defaults) - set(cls.unshown)
+    placed = [k for _title, keys in cls.steps for k in keys]
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
-           "extension_code": "kept"}
+           "duels": True, "play_kick": False, "monthly_reset": False, "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    whole = [t for t in dialog.step_cards if ", Part " not in t]  # (Petal rule B) a small screen splits a tall step
+    whole = [t for t in dialog.step_cards if ", Part " not in t and t != "More"]  # (Petal rule B) splits a tall step
     assert dialog.stepped and whole == [title for title, _keys in cls.steps]
-    assert [t for t in dialog.step_tab_titles if ", Part " not in t] == list(cls.step_tabs)
+    assert [t for t in dialog.step_tab_titles if ", Part " not in t and t != "More"] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
     assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
-    assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
     chips = {c.text(): c for c in dialog.step_pill.group.buttons()}
-    chips[cls.step_tabs["Duels and Royales"]].click()
+    chips[cls.step_tabs["Fights"]].click()
     assert dialog.preview_focus == "tab:fights"
     chips[cls.step_tabs["Pick a Look"]].click()
     assert dialog.preview_focus == "tab:look"
@@ -493,6 +491,17 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
                     6.9: {"twitch:1": "cheer", "twitch:2": "ko"}}
     hearts = cw._fight_moves({**fight, "phase_s": 3.6}, [a, b], 10.0)[0]
     assert hearts["twitch:1"]["hearts"] == 2 and hearts["twitch:2"]["hearts"] == 1
+
+
+@pytest.fixture(autouse=True)
+def _no_health_file(monkeypatch):
+    """Every partner starts whole, and no fight writes the real critter-health.json."""
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: None)
+    critter_items.forget()
+    yield
+    critter_items.forget()
 
 
 def _fought(seed: int, a=(1, 12), b=(1, 12), mode: str = "duel", picks=()):
@@ -1016,6 +1025,35 @@ def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
     assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
 
 
+def test_team_chooses_who_fights_and_the_lead_walks(cw, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "_TEAMED", {})
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    partners.PARTNERS.choose_starter("twitch:1", "Fern", 1)
+    partners.PARTNERS.give("twitch:1", "Fern", 7, False, 9)
+    cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, s, random.Random(1))
+    assert crowd.walkers["twitch:1"].num == 1
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team puddlepip, moplet", 60.0, s, random.Random(1)) == "team"
+    assert cw.said[-1] == "Fern: Your team is ready. Puddlepip leads!"
+    assert crowd.walkers["twitch:1"].num == 7
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team", 61.0, s, random.Random(1)) == "team"
+    assert cw.said[-1].startswith("Fern's team: Puddlepip Lv 9, Moplet Lv 5. Puddlepip leads.")
+
+
+def test_a_team_picks_from_the_field_journal(cw, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "IN_JOURNAL", {"chat_walkers": cw.in_journal})
+    monkeypatch.setattr(cw.JOURNALS, "keeper", lambda key: {"v": hex(1 << 48), "lv": {"48": 21}} if key == "twitch:1" else {})
+    for key in ("twitch:1", "twitch:2"):
+        partners.PARTNERS.choose_starter(key, "Fern", 1)
+    assert partners.set_team("twitch:1", [(1, False), (48, False)]).startswith("Your team is ready")
+    assert partners.team_of("twitch:1") == [(1, False, 5), (48, False, 21)]
+    assert partners.set_team("twitch:1", [(48, True)]).startswith("You don't have")
+    assert partners.set_team("twitch:2", [(48, False)]).startswith("You don't have")
+
+
 def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     from sprigcast import chat_bot, partners
 
@@ -1097,3 +1135,95 @@ def test_a_vertical_canvas_draws_bigger_walkers(cw):
     wide = cw.ChatWalkersSource.canvas_sample({})
     tall = cw.ChatWalkersSource.canvas_sample({"follows": "cwl"})
     assert tallest(tall) > tallest(wide) * 1.15
+
+
+def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
+    """(user 2026-12-26: "damage heals over time not full health, and effect carries over to other areas") A fight
+    starts from the partner's record in critter_items and leaves its cost there; a hurt one still joins, at the
+    floor; one out of uses fights with a Tackle that never runs out."""
+    from sprigcast import critter_battle, critter_items, walker_battle
+
+    bout = _fought(3)
+    winner_spent = {k: dict(f["spent"]) for k, f in bout["fighters"].items()}
+    walker_battle.settle(bout, now=1000.0)
+    loser, winner = bout["loser"], "b" if bout["loser"] == "a" else "a"
+    lost, won = critter_items.of(loser, 1), critter_items.of(winner, 1)
+    assert critter_items.health(lost, now=1000.0) == 0.0  # knocked out: it heals from nothing, with time
+    assert 0 < critter_items.health(lost, now=1000.0 + critter_items.HEAL_FULL_S / 2) < 1
+    share = bout["fighters"][winner]["hp"] / bout["fighters"][winner]["most"]
+    assert critter_items.health(won, now=1000.0) == pytest.approx(share, abs=0.01)
+    spent = winner_spent[winner]
+    assert bout["fighters"][winner]["spent"] == {}  # (settled: a survivor carries on from its record)
+    move = max(spent, key=spent.get)
+    full = critter_items.uses_of(critter_battle.moves()[move])
+    assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]
+    walker_battle.settle(bout, now=1000.0)  # (once)
+    assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]
+
+    again = walker_battle.fighter(loser, 12, now=1000.0)  # next fight: still in, at the floor
+    assert again["hp"] == round(again["most"] * walker_battle.FLOOR_SHARE)
+    walker_battle.CRITTER_OF[0] = {"a": (1, 12), "b": (1, 12)}.get
+    tired = walker_battle.fighter("a", 12, now=1000.0)
+    tired["left"] = {m: 0 for m in tired["moves"]}
+    bout = {"fighters": {"a": tired, "b": walker_battle.fighter("b", 12)}, "picks": {"a": tired["moves"][0]}}
+    assert walker_battle._choose(bout, "a", "b", False) == walker_battle.STRUGGLE  # (and its pick is refused)
+
+
+def test_a_strong_strike_can_leave_an_effect_that_harms_and_is_shaken_off():
+    """(user 2026-12-26 status effects) An effect lands on a hit, does its harm each turn without ever knocking out,
+    and is shaken off in time; it's kept on the record after the fight. Fighters pick by plan(): the same fight
+    played twice picks the same moves."""
+    from sprigcast import critter_items, walker_battle
+
+    landed = shaken = 0
+    for seed in range(60):
+        bout = _fought(seed, a=(4, 30), b=(1, 30))
+        statuses = [blow for blow in bout["blows"] if blow[2] == "status"]
+        landed += any(blow[5].endswith("!") and blow[4] == 0 and blow[5] not in walker_battle.OVER.values()
+                      for blow in statuses)
+        shaken += any(blow[5] in walker_battle.OVER.values() for blow in statuses)
+        for at, who, _how, _name, lose, _word, *_ in statuses:
+            if lose:
+                assert walker_battle.hp_at(bout, who, at)[0] >= 1
+    assert landed and shaken
+    first, second = _fought(7, a=(4, 30), b=(1, 30)), _fought(7, a=(4, 30), b=(1, 30))
+    assert first["fighters"]["a"]["used"] == second["fighters"]["a"]["used"]
+    bout = next(b for b in (_fought(s, a=(4, 30), b=(1, 30)) for s in range(60))
+                if any(f["effect"] for f in b["fighters"].values()))
+    walker_battle.settle(bout, now=50.0)
+    key = next(k for k, f in bout["fighters"].items() if f["effect"])
+    assert critter_items.effect(critter_items.of(key, bout["fighters"][key]["num"])) == bout["fighters"][key]["effect"]
+
+
+def test_a_name_at_the_edge_stays_whole_on_screen(cw):
+    """(Alder, 24/7 test 12-26) a walker resting at the right edge had the end of "Moss (house)" cut off."""
+    on = settings(cw)
+    walkers = [cw.Walker("house:0", "Moss (house)", 1, False, x=1918.0, heading=1.0, seen=0.0, state="idle"),
+               cw.Walker("house:1", "Fern (house)", 1, False, x=2.0, heading=-1.0, seen=0.0, state="idle")]
+    d = cw.draw_walkers(walkers, on, 1.0, 1920, 1080)
+    names = [item for item in d.items() if item[0].startswith("walker-name:")]
+    assert len(names) == 2
+    for _key, _image, x, _y, w, *_ in names:
+        assert x >= 0 and x + w <= 1920
+
+
+def test_the_preview_paints_again_until_every_critter_is_in(monkeypatch):
+    """(Lichen, 0.7-6 on Ubuntu: the Preview showed five names and only Moplet) a sample drawn while the critters'
+    moves are still being painted says so, and the pop-up's Preview doesn't keep that picture."""
+    from sprigcast import critter_rig
+    from sprigcast.app import source_preview
+    from sprigcast.core import drawn
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    painted = [False]
+    real = critter_rig.strip
+    monkeypatch.setattr(critter_rig, "ready", lambda *a, **k: real(*a, **k) if painted[0] else None)
+    grab = source_preview.SampleGrab(cls)
+    grab.show(dict(cls.defaults))
+    grab("x", lambda _p: None, False, 0)
+    assert cls.sample_waiting() and grab._key is None  # not kept: painted again on the next look
+    painted[0] = True
+    grab("x", lambda _p: None, False, 0)
+    assert not cls.sample_waiting() and grab._key is not None

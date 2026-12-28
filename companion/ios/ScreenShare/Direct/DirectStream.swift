@@ -57,7 +57,7 @@ final class DirectStream {
   /// The connection dropped mid-share and is being tried again; [onWaiting] false follows when it's back.
   var onLost: (() -> Void)?
   static let lostNote = "Lost SprigCast. Trying again…"
-  static let waitingNote = "SprigCast isn't showing this leaf right now. Waiting…"
+  static let waitingNote = "SprigCast isn't showing this sprig right now. Waiting…"
   /// The sound's loudest sample (0...1) about 10 times a second, for the app's meter (0 while paused or silent).
   var onLevel: ((Float) -> Void)?
   private var meterTicks = 0

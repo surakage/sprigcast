@@ -47,7 +47,8 @@ EXTRA = [
      "full notice is NOTICE.txt beside the word list in the plugin store's assets/word_bloom folder. Source: "
      "http://wordlist.aspell.net/"),
     ("Free meme templates (Critter Memes plugin)", "CC0 or public domain",
-     "Old paintings, prints and photos from Wikimedia Commons, cut and made smaller. Each one's artist, licence and "
+     "Old paintings, prints and photos from Wikimedia Commons, cut and made smaller (the critter scenes among them "
+     "are SprigCast's own). Each one's artist, licence and "
      "source is in NOTICE.txt beside them, in the plugin store's assets/critter_memes/templates folder. "
      "https://commons.wikimedia.org/"),
     ("Open Trivia Database questions (Canopy Quiz plugin)", "CC BY-SA 4.0",
@@ -55,6 +56,11 @@ EXTRA = [
      "(https://opentdb.com) while it runs and keeps them on your PC. The questions are by the database's "
      "contributors, used under Creative Commons Attribution-ShareAlike 4.0 "
      "(https://creativecommons.org/licenses/by-sa/4.0/), and credited on the quiz board."),
+    ("Phishing.Database domain list (Auto Mod scam links)", "MIT",
+     "Not shipped with SprigCast: when Auto Mod's scam link rule is on, SprigCast downloads "
+     "phishing-domains-ACTIVE.txt from the Phishing.Database project (https://github.com/Phishing-Database/"
+     "Phishing.Database, phish.co.za) about once a day and checks chat links against it on your PC. "
+     "Copyright Mitchell Krog, Nissar Chababy and the Phishing.Database contributors, MIT License."),
     ("WordNet 3.0 (Letter Race plugin)", "WordNet license (permissive, keep the notice)",
      "Letter Race's lists of right answers are made from WordNet 3.0 (Copyright 2006 by Princeton University. All "
      "rights reserved). The full notice is NOTICE.txt beside the lists in the plugin store's assets/letter_race "

@@ -59,7 +59,7 @@ WORDS = {  # what the streamer sees for each state the host page reports
     "unknown": "Can't reach the guest link right now. Trying again.",
     # the guest is on the link but SprigCast's guest leaf isn't (removed, or its page still loading on a slow PC):
     # the call can't start without it (Mike's build 13 log 2026-12-13: links made and ended, no call ever started)
-    "no_leaf": "{name} is waiting for your guest leaf to load. If it isn't in a bloom, press Add to This Bloom.",
+    "no_leaf": "{name} is waiting for your guest sprig to load. If it isn't in a bloom, press Add to This Bloom.",
 }
 
 

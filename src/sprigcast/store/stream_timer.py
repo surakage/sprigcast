@@ -53,11 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 72, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 73, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
-                 "it."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -66,7 +65,7 @@ OLD_W = 640  # the box before version 3, with the card at its left
 MOST_MINUTES = 24 * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
 
-MODES = (("uptime", "Time Live"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
+MODES = (("uptime", "Uptime"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
 COUNT_FROM = (("stream", "Going Live"), ("record", "Recording"), ("either", "Live or Recording"))
 
 
@@ -341,9 +340,10 @@ class StreamTimerSource(Source):
                   "until": ("mode", ("countdown",)), "done_text": ("mode", ("countdown",))}
     units = {"minutes": "min"}
     # (user 2026-12-22 "with this style") the step page
-    steps = (("The Timer", ("mode", "count_from", "minutes", "until")),
-             ("What It Says", ("label", "done_text")),
-             ("When It Shows", ("restart_on_show", "hide_when_stopped")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    pick_pills = ("mode",)
+    steps = (("Quick Start", ("mode",)),
+             ("Counting", ("count_from", "minutes", "until")))
     labels = {"mode": "Timer", "count_from": "Count From", "minutes": "Count Down From", "until": "Or Until",
               "label": "Words Above the Time", "done_text": "Words at Zero", "restart_on_show": "Start Over When Shown",
               "hide_when_stopped": "Hide When Stopped"}

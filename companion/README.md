@@ -1,7 +1,11 @@
 # SprigCast Companion
 
-The streamer's phone app for SprigCast (Android and iPhone, Flutter). It talks only to SprigCast on your own PC over
-your home Wi-Fi: no accounts and no outside servers.
+The phone app for SprigCast (Android and iPhone, Flutter). It has two sides:
+
+- **I Stream**, the streamer's side, links to SprigCast on your own computer. No SprigCast account is needed.
+- **I Watch**, the viewer's side, signs in with Twitch or Kick and reads that viewer's critters, items and points through
+  the channel helper ([integrations/twitch-extension](../integrations/twitch-extension/README.md)). Switch > This App >
+  Delete My Data deletes them.
 
 | Tab | What it does |
 | --- | --- |

@@ -48,12 +48,13 @@ def status_words() -> tuple[bool, str]:
 
 class ExtensionCard(BadgedGroup):
     def __init__(self, parent: QWidget | None = None):
-        super().__init__(tt("Twitch extension"), "", theme.SELECT_TEXT, parent)
+        super().__init__(tt("Twitch extension"), "", theme.SELECT_TEXT, parent, chip=True)
         box = QVBoxLayout(self)
         box.setSpacing(12)
         self.about = QLabel()
         self.about.setWordWrap(True)
-        self.about.setStyleSheet(f"color: {theme.TEXT}")
+        self.about.setObjectName("setRowHint")  # (Soft Panels, Petal) the row's hint: muted, on the title's edge
+        self.about.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding-left: 2px;")
         box.addWidget(self.about)
 
         self.code_row = QWidget()
@@ -93,6 +94,7 @@ class ExtensionCard(BadgedGroup):
 
     def refresh(self) -> None:
         paired, line = status_words()
+        self.badge.set_on(paired)
         self.set_badge("Connected" if paired else "Not Connected")
         self.about.setText(tr(
             "While you're live, viewers see your leaderboards, Chat Bot points and commands in the SprigCast"

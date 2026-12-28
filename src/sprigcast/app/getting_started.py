@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core.scene import Output, SceneCollection
 from sprigcast.output.stream import SERVICES, preset_size
 from sprigcast.core.lang import tr, tt
@@ -890,6 +891,8 @@ class GettingStartedDialog(QDialog):
         need = max(holder.layout().totalHeightForWidth(inner), holder.minimumSizeHint().height())
         chrome = h - self.pages_scroll.height()
         self.resize(w, min(h, need + chrome))
+        # (user 12-27 size limits) laid out for this width once: never narrower than it opened
+        self.setMinimumWidth(self.width())
 
     # Step 1: your show ----------------------------------------------------------------------------------
 
@@ -1026,7 +1029,8 @@ class GettingStartedDialog(QDialog):
             line.setContentsMargins(20, 8, 20, 8)  # (Petal 12-23) as tall as a Places row
             line.setSpacing(12)
             mark = QLabel()
-            mark.setPixmap(icons.tile_icon(icon_name, size=36).pixmap(QSize(36, 36)))
+            mark.setFixedSize(36, 36)
+            line_mark(mark, icon_name, 26)  # (user 12-26) plain line icons
             mark.setStyleSheet("background: transparent;")
             line.addWidget(mark)
             words = QVBoxLayout()
@@ -1207,7 +1211,8 @@ class GettingStartedDialog(QDialog):
             row = QHBoxLayout()
             row.setSpacing(10)
             mark = QLabel()
-            mark.setPixmap(icons.tile_icon(icon_name, size=24).pixmap(QSize(24, 24)))
+            mark.setFixedSize(24, 24)
+            line_mark(mark, icon_name, 18)
             mark.setStyleSheet("background: transparent;")
             row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
             line = _plain(QLabel(text), theme.TEXT, 600)

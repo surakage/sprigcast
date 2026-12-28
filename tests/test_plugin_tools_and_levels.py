@@ -35,36 +35,22 @@ def test_tools_entries_are_listed_a_to_z_once(monkeypatch):
     assert [label for label, _ in plugin_hooks.tools()] == ["Apple…", "Zebra…"]
 
 
-def test_the_tools_menu_shows_plugin_entries(tmp_path, monkeypatch):
-    import keyring
-    from PySide6.QtWidgets import QApplication
+def test_a_plugins_tools_entry_is_a_button_on_its_card(monkeypatch):
+    """(user 12-27 "the cards") Tools › Plugins is one row; a plugin's own entry (register_tool) is on its card."""
+    import types
 
-    from sprigcast.app.main import load_collection
-    from sprigcast.app.main_window import MainWindow
-
-    QApplication.instance() or QApplication([])
-    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
     monkeypatch.setattr(plugin_hooks, "_TOOLS", [])
-    ran = []
-    plugin_hooks.register_tool("My window…", lambda api: ran.append(api))
-    w = MainWindow(load_collection(tmp_path / "scenes.json"), tmp_path / "scenes.json")
-    try:
-        w._plugins_menu.aboutToShow.emit()
-        w._plugins_menu.aboutToShow.emit()  # filled again, not twice
-        actions = [a for a in w._plugins_menu.actions() if a.text() == "My window…"]
-        assert len(actions) == 1
-        actions[0].trigger()
-        assert ran == [w.api]
-        # (Dew, 0.7 test build 4) an entry Qt already deleted: no error, and the plugin's entry comes back
-        import shiboken6
+    mine = types.ModuleType("sprigcast_plugin_my_game")
+    exec("def open_it(api):\n    api.append('opened')", mine.__dict__)
+    import sys
 
-        shiboken6.delete(actions[0])
-        plugin_hooks.register_tool("Another window…", lambda api: None)
-        w._plugins_menu.aboutToShow.emit()
-        names = [a.text() for a in w._plugins_menu.actions()]
-        assert names.count("My window…") == 1 and names.count("Another window…") == 1
-    finally:
-        w.close()
+    monkeypatch.setitem(sys.modules, "sprigcast_plugin_my_game", mine)
+    plugin_hooks.register_tool("My Game", mine.open_it)
+    plugin_hooks.register_tool("Not Mine", lambda api: None)
+    from sprigcast.app.plugins_window import plugin_tools
+
+    assert [label for label, _ in plugin_tools("my_game")] == ["My Game"]
+    assert plugin_tools("other") == []
 
 
 def test_plugin_uses_and_failures_are_logged(caplog):

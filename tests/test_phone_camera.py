@@ -220,7 +220,8 @@ def test_add_phone_camera_puts_in_a_phone_leaf_and_starts_its_page(tmp_path, mon
     try:
         w.selected_scene_id = "a"
         w._add_blank("browser:phone", "Phone Camera")
-        leaf = next(c for c in col.sources if c.name == "Phone Camera")
+        # (left column 12-27) a thing added to a bloom comes in its own sprig of the same name: the thing itself
+        leaf = next(c for c in col.sources if c.name == "Phone Camera" and c.kind != "scene")
         assert leaf.kind == "browser" and leaf.settings["phone"] and w._look_kind(leaf) == "phone"
         assert phone_camera._server.running
         assert leaf.settings["url"] == phone_camera._server.view_url(leaf.settings["phone"])

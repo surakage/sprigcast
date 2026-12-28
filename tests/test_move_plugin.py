@@ -23,10 +23,11 @@ def move_added(tmp_path):
 
     QApplication.instance() or QApplication([])
     plugins = tmp_path / "plugins"
-    store = next(p for p in plugin_store.catalog() if p.id == "move")
-    assert plugin_store.install(plugins, store) is None
+    from sprigcast import effects
+
+    assert effects.load("move") is None  # built in now (user 2026-12-27)
     yield
-    plugin_store.remove(plugins, "move")
+    effects.unload("move")
 
 
 class Host(FakeHost):
@@ -115,7 +116,7 @@ def test_an_obs_move_source_filter_comes_over_as_a_move():
     s = moves[0].settings
     assert s["relative"] and s["x"] > 0 and s["y"] == 0 and s["size"] == 150
     assert (s["seconds"], s["easing"]) == (0.8, "bounce")
-    assert any("now a Move" in n for n in notes)
+    assert any("now a Glide" in n for n in notes)
     json.dumps(s)  # saved with the garden
 
 
@@ -266,6 +267,29 @@ def test_a_sound_move_bounces_while_its_sound_is_loud(move_added):
     assert move.pulse_of({"react": "bounce", "amount": 12.0}) == [0.0, -12.0, 1.0, 0.0]
 
 
+def test_the_built_in_move_asks_for_every_sound_reading_only_while_a_move_needs_it(move_added):
+    """Move is part of SprigCast, so it always listens: a weak PC's window must still be able to check less often."""
+    from sprigcast import plugin_hooks
+    move = _mod()
+
+    move._WATCH.clear()
+    move._WATCH["tick"] = 0
+    col = _collection()
+    api = NativeApi(Host(col))
+    _watch(api)
+    assert move._watch in plugin_hooks._LEVEL_WATCHERS and not plugin_hooks.levels_followed()
+    talk = Filter(id="f-snd", kind="move_sound", name="Talk", settings={"sound_id": "mic", "react": "grow"})
+    col.source("cam").filters.append(talk)
+    _watch(api)
+    assert plugin_hooks.levels_followed()
+    talk.enabled = False
+    _watch(api)
+    assert not plugin_hooks.levels_followed()
+    col.source("cam").filters.append(Filter(id="f-move", kind="move", name="In", settings={"when": "shown"}))
+    _watch(api)
+    assert plugin_hooks.levels_followed()
+
+
 class FakeCamera:
     def __init__(self):
         self.values = {3: 100}
@@ -350,7 +374,7 @@ def test_obs_move_triggers_swaps_and_value_moves_come_over():
     assert swap["swap"] == b and swap["seconds"] == 0.5
     values = [f for s in garden.sources for f in s.filters if f.kind == "move_value"]
     assert len(values) == 1 and values[0].settings["setting"] == "size" and values[0].settings["to"] == 72.0
-    assert any("Move Value" in n for n in notes)
+    assert any("is now a Slide" in n for n in notes)
 
 
 def test_one_key_moves_a_sprig_there_and_back_and_flips_its_camera(move_added):

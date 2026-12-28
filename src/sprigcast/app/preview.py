@@ -129,6 +129,37 @@ def kept_copy(kept: QImage | None, data, width: int, height: int, fmt) -> QImage
     bits[:size] = memoryview(data).cast("B")[:size]
     return kept
 
+
+def ready_picture(kept: QImage | None, data, width: int, height: int):
+    """`data` (RGBA) in the form Qt copies straight to the window, kept in one picture: (picture, the box of pixels
+    that changed or None, whether nothing in it is see-through). None without the engine's library, and with
+    SPRIGCAST_OLD_PREVIEW_PAINT=1: then the preview shows the RGBA picture as before, which Qt converts and blends
+    pixel by pixel on several threads at every paint (about 40% of a core on the 2018 MacBook Pro with nothing live,
+    0.7 test build 5, 2026-12-26)."""
+    if os.environ.get("SPRIGCAST_OLD_PREVIEW_PAINT", "0") not in ("", "0"):
+        return None
+    from sprigcast import sprigcore
+
+    fresh = kept is None or kept.isNull() or kept.width() != width or kept.height() != height or kept.depth() != 32
+    if fresh:
+        kept = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    if kept.isNull() or kept.bytesPerLine() != width * 4:
+        return None
+    try:
+        got = sprigcore.preview_keep(data, kept.bits(), width, height)
+    except (TypeError, ValueError, BufferError):
+        return None
+    if got is None:
+        return None
+    box, solid = got
+    # Nothing see-through: a plain copy, and no checkerboard under it
+    form = QImage.Format.Format_RGB32 if solid else QImage.Format.Format_ARGB32_Premultiplied
+    if kept.format() != form:
+        kept.reinterpretAsFormat(form)
+        fresh = True
+    return kept, ((0, 0, width, height) if fresh else box), solid
+
+
 class _Pinch(QObject):
     """A touchpad pinch on an editable preview zooms it at the fingers (see Preview.editable)."""
 
@@ -269,6 +300,7 @@ class Preview(QWidget):
         self._hint_button_rect: QRectF | None = None
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
+        self.edge_only: set[str] = set()  # shown samples the plugin draws itself: only their edge and chip here
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.names: dict[str, str] = {}  # source id -> its name, for the picked leaf's label
@@ -289,6 +321,8 @@ class Preview(QWidget):
         # paintEvent fills every pixel, so Qt needn't paint what's behind: without this each frame (30-60 a second)
         # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self._ready = False  # _image is ready_picture's: only it may write there
+        self._solid = False  # and nothing in it is see-through
         self._held = False  # the picture shown was kept but not painted yet (a pop-up was being made)
         self.same_frames = 0  # pictures skipped because nothing on the canvas changed (U2)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -300,6 +334,10 @@ class Preview(QWidget):
 
     def set_frame(self, data: bytes, width: int, height: int, canvas_size: tuple[int, int] | None = None) -> None:
         """An image of the canvas; it may be smaller than the canvas (shrunk to fit on screen)."""
+        if self._set_ready(data, width, height, canvas_size or (width, height)):
+            return
+        if self._ready:
+            self._image, self._ready, self._solid = None, False, False
         fmt = QImage.Format.Format_RGBA8888_Premultiplied if self.transparent else QImage.Format.Format_RGBA8888
         if not self._held and same_picture(self._image, self._image_data, data, width, height, fmt):
             # Nothing on the canvas moved (U2, quiet when idle): no copy, no repaint. Overlays (selection, guides,
@@ -320,6 +358,32 @@ class Preview(QWidget):
         self._held = theme.bursting()  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC),
         if not self._held:  # even when it's the same picture (it was never painted)
             self.update()
+
+    def _set_ready(self, data, width: int, height: int, aspect: tuple[int, int]) -> bool:
+        """set_frame by ready_picture: only the part of the canvas that changed is painted again. False: not here."""
+        got = ready_picture(self._image if self._ready else None, data, width, height)
+        if got is None:
+            return False
+        shown, moved = self._ready and self._image is not None, self.aspect != aspect
+        self._image, box, self._solid = got
+        self._image_data, self._ready, self.aspect = None, True, aspect
+        if box is None and not self._held and os.environ.get("SPRIGCAST_REPAINT_EVERY_FRAME", "0") in ("", "0"):
+            self.same_frames += 1
+            return True
+        whole = not shown or moved or self._held or box is None or box == (0, 0, width, height)
+        self._held = theme.bursting()  # as in set_frame
+        if self._held:
+            return True
+        if whole:
+            self.update()
+            return True
+        r = self.canvas_rect()
+        kx, ky = r.width() / width, r.height() / height
+        # (two picture pixels more each way: a smoothed picture's edge reaches into the next one)
+        part = QRectF(r.x() + (box[0] - 2) * kx, r.y() + (box[1] - 2) * ky,
+                      (box[2] - box[0] + 4) * kx, (box[3] - box[1] + 4) * ky)
+        self.update(part.toAlignedRect().adjusted(-1, -1, 1, 1).intersected(self.rect()))
+        return True
 
     def set_inner_frame(self, data: bytes, width: int, height: int) -> None:
         """The part being edited in place, rendered alone (premultiplied RGBA)."""
@@ -493,7 +557,7 @@ class Preview(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         p = QPainter(self)
         rect = self.canvas_rect()
-        covered = self._image is not None and not self.paused and not self.transparent
+        covered = self._image is not None and not self.paused and (self._solid or not self.transparent)
         if covered:
             # The opaque canvas paints over its own area: only the margins around it are filled. Filling the whole
             # widget too was a third of the idle Mac's preview time (Bramble, build 41, 2026-12-04).
@@ -512,7 +576,7 @@ class Preview(QWidget):
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        (tr("Preview off") if self.paused else tr(self.empty_text)))
         else:
-            if self.transparent:
+            if self.transparent and not self._solid:
                 self._paint_checker(p, rect)
             self._draw_image(p, rect)
         p.restore()
@@ -630,12 +694,6 @@ class Preview(QWidget):
             action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
-        samples = menu.addAction(tt("Plugin Samples"))
-        samples.setCheckable(True)
-        samples.setChecked(self.show_samples)
-        samples.setToolTip(tr("Samples in sprigs. Off: a plugin shows only when it pops up, or while picked"))
-        samples.triggered.connect(set_show_samples)
-        menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
         menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
@@ -735,6 +793,7 @@ class Preview(QWidget):
         cards stacked, a chip above one sat on the card over it (Dew, 0.6 test build 5: over the Ads Soon card).
         Above, below, right or left of its box, else inside its own bottom-right corner."""
         boxes, self._chips = self._chips, []
+        self._sample_boxes = list(boxes)  # (the size chip stays off a shown sample's words)
         if not boxes:
             return
         text = tr("Sample")
@@ -763,7 +822,7 @@ class Preview(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 160))
             p.drawRoundedRect(placed, 9, 9)
-            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.setPen(QColor("#ffffff"))  # (white on its own dark chip in both looks: Light drew dark on dark)
             p.drawText(placed, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
@@ -773,11 +832,12 @@ class Preview(QWidget):
             # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
             # blooms so i can organize them in my nested scenes"); on a bloom, only the picked one's. Switch off:
             # only the picked one's anywhere.
-            in_sprig = self.scene.kind == "part"
-            sample = (self.show_samples and in_sprig) or index == self.selected_index
+            # (user 12-27 20:07Z) each plugin's own right-click Show Sample: samples holds only those turned on
+            sample = (index == self.selected_index or item.source in self.samples
+                      or item.source in self.sprig_insides)
             # (or one the engine hasn't opened, so it has no status: the window painted its sample all the same;
             # Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal, Dew build 18)
-            if status == "idle" or (item.visible and (item.source in self.idle_ids
+            if status == "idle" or (item.visible and (item.source in self.idle_ids or item.source in self.edge_only
                                                       or (status is None and item.source in self.samples))):
                 if sample:
                     self._paint_sample(p, item)
@@ -888,7 +948,9 @@ class Preview(QWidget):
             path = QPainterPath()
             path.addPolygon(clip)
             p.setClipPath(path, Qt.ClipOperation.IntersectClip)
-        if picture is not None and not picture.isNull():
+        if source_id in self.edge_only:
+            pass  # its card is in the canvas picture already
+        elif picture is not None and not picture.isNull():
             p.setOpacity(0.82)
             k = min(box.width() / picture.width(), box.height() / picture.height())
             w, h = picture.width() * k, picture.height() * k
@@ -1482,6 +1544,10 @@ class Preview(QWidget):
         if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
             return
         words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        spot = QRectF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8,
+                      p.fontMetrics().horizontalAdvance(words) + 24, 26)
+        if any(spot.intersects(b) for b in getattr(self, "_sample_boxes", ())):  # (Petal) a sample shows there
+            return
         self._size_chip = self._pill(p, words, lambda _w, _h: QPointF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8))
 
     def _paint_name(self, p: QPainter, item, size, corners) -> None:

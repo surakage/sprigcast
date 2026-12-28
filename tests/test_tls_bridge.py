@@ -1,5 +1,5 @@
 """(Maple, build 22) rtmps on a Mac goes through Python's TLS: FFmpeg's SecureTransport layer stalled after a few
-frames. The bridge carries every byte both ways, checks the certificate, and is only used on a Mac."""
+frames. The bridge carries every byte both ways and checks the certificate. YouTube goes through it on every computer."""
 import shutil
 import socket
 import ssl
@@ -11,9 +11,38 @@ import pytest
 from sprigcast.output import tls_bridge
 
 
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    from sprigcast.output import rtmp_pieces
+
+    monkeypatch.delenv("SPRIGCAST_RTMP_SMALL_PIECES", raising=False)
+    monkeypatch.setattr(rtmp_pieces, "_as_before", set())
+    monkeypatch.setattr(tls_bridge, "_own_way", set())
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_youtube_goes_through_the_bridge_on_every_computer(monkeypatch, platform):
+    """(SC-QEEB52: over half a core of a 4-thread PC went on YouTube's 128-byte pieces) Only YouTube: Kick and Twitch
+    ask for bigger ones themselves."""
+    from sprigcast.output import rtmp_pieces
+
+    youtube, kick = "rtmps://a.rtmps.youtube.com:443/live2/key", "rtmps://fa7.global-contribute.live-video.net/app/key"
+    assert tls_bridge.needed(youtube, platform)
+    assert not tls_bridge.needed(kick, platform) and not tls_bridge.needed("rtmp://a.rtmp.youtube.com/live2/k", platform)
+    assert not tls_bridge.needed("rtmps://notyoutube.com/live2/key", platform)
+    rtmp_pieces._as_before.add("a.rtmps.youtube.com")  # it closed at once, or its words weren't understood
+    assert not tls_bridge.needed(youtube, platform) and tls_bridge.needed(youtube, "darwin")
+    rtmp_pieces._as_before.clear()
+    tls_bridge._own_way.add("a.rtmps.youtube.com")
+    assert not tls_bridge.needed(youtube, platform) and tls_bridge.needed(youtube, "darwin")
+    tls_bridge._own_way.clear()
+    monkeypatch.setenv("SPRIGCAST_RTMP_SMALL_PIECES", "1")
+    assert tls_bridge.through(youtube, platform) == youtube and tls_bridge.needed(youtube, "darwin")
+
+
 def test_only_rtmps_on_a_mac_goes_through_the_bridge():
-    assert tls_bridge.through("rtmps://a.rtmps.youtube.com:443/live2/key", "linux") == \
-        "rtmps://a.rtmps.youtube.com:443/live2/key"
+    assert tls_bridge.through("rtmps://live.example.com:443/live2/key", "linux") == \
+        "rtmps://live.example.com:443/live2/key"
     assert tls_bridge.through("rtmp://a.rtmp.youtube.com/live2/key", "darwin") == "rtmp://a.rtmp.youtube.com/live2/key"
     assert tls_bridge.needed("RTMPS://x/app/k", "darwin") and not tls_bridge.needed("srt://x:9000", "darwin")
 
@@ -81,6 +110,7 @@ def test_a_server_with_a_wrong_certificate_is_not_trusted(tls_server):
         assert plain.recv(10) == b""  # closed: nothing reaches the server
     bridge.thread.join(5)
     assert "couldn't reach the server" in bridge.ended and not got
+    assert tls_bridge._own_way == {"localhost"}  # on a PC, the next try is FFmpeg's own
 
 
 def test_a_bridge_nobody_takes_closes(monkeypatch):
@@ -92,8 +122,10 @@ def test_a_bridge_nobody_takes_closes(monkeypatch):
         socket.create_connection(("127.0.0.1", bridge.port), timeout=1)
 
 
-def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkeypatch):
-    """The whole way: FFmpeg's RTMP -> the bridge -> TLS -> an RTMP server, every frame arrives."""
+@pytest.mark.parametrize("small", ["0", "1"])
+def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkeypatch, small):
+    """The whole way: FFmpeg's RTMP -> the bridge -> TLS -> an RTMP server, every frame arrives. Asked for bigger
+    pieces (rtmp_pieces.py), FFmpeg tells the server so."""
     import time
 
     import av
@@ -114,6 +146,7 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
     server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_ctx.load_cert_chain(cert, key)
     front = socket.create_server(("127.0.0.1", 0))
+    said = bytearray()
 
     def terminate():  # TLS in, plain RTMP on to ffmpeg (what YouTube's ingest does on its side)
         conn, _ = front.accept()
@@ -123,6 +156,8 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
         def copy(a, b):
             try:
                 while data := a.recv(65536):
+                    if a is tls:
+                        said.extend(data)
                     b.sendall(data)
             except OSError:
                 pass
@@ -138,6 +173,7 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
 
     threading.Thread(target=terminate, daemon=True).start()
     time.sleep(0.5)
+    monkeypatch.setenv("SPRIGCAST_RTMP_SMALL_PIECES", small)
     monkeypatch.setattr(tls_bridge, "needed", lambda url, platform=None: url.startswith("rtmps://"))
     trusted = ssl.create_default_context(cafile=str(cert))
     monkeypatch.setattr(tls_bridge.ssl, "create_default_context", lambda: trusted)
@@ -157,3 +193,6 @@ def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkey
     server.wait(15)
     with av.open(str(out)) as got:
         assert sum(1 for _ in got.decode(video=0)) == frames
+    from sprigcast.output import rtmp_pieces
+
+    assert (rtmp_pieces.ask(rtmp_pieces.PIECE)[8:] in bytes(said)) is (small == "0")

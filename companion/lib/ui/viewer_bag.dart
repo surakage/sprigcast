@@ -37,11 +37,20 @@ class ItemArt extends StatelessWidget {
   final bool faded;
 
   static const _icons = {
+    // healing grows from a drop to a full tonic, moves (leaf green, so gold stays with
+    // honey) from a seed to a bloom (Critter Catch 101, 2026-12-27)
+    'dewdrop': (Icons.opacity_rounded, Color(0xFF7FA3E8)),
     'dewberry': (Icons.water_drop_rounded, Color(0xFF5B7FDB)),
+    'honeyberry': (Icons.hive_rounded, Color(0xFFD9A320)),
     'sunpetal': (Icons.local_florist_rounded, Color(0xFFE0922F)),
-    'zestroot': (Icons.bolt_rounded, Color(0xFFB9A21E)),
+    'zestseed': (Icons.grain_rounded, Color(0xFF7DA83A)),
+    'zestsprig': (Icons.grass_rounded, Color(0xFF6E9E2E)),
+    'zestroot': (Icons.bolt_rounded, Color(0xFF5F8F24)),
+    'zestbloom': (Icons.filter_vintage_rounded, Color(0xFF4F7F1C)),
     'coolmint': (Icons.eco_rounded, Color(0xFF2FA98C)),
     'warmstone': (Icons.local_fire_department_rounded, Color(0xFFD9653B)),
+    'drymoss': (Icons.wb_sunny_rounded, Color(0xFF8A9A4B)),
+    'wakepepper': (Icons.alarm_rounded, Color(0xFFC94A3A)),
     'shears': (Icons.content_cut_rounded, Color(0xFF7D8C99)),
     'clearbell': (Icons.notifications_rounded, Color(0xFFC79A2B)),
     'bravenut': (Icons.shield_rounded, Color(0xFFA0703F)),
@@ -312,31 +321,55 @@ class _ViewerBagState extends State<ViewerBag> with UsesItems {
       for (final i in critterGuide.items)
         if (s.have(i) > 0 || s.prices.containsKey(i.id) || i.basket) i,
     ];
-    final p = s.partner;
-    return [
-      Group(
-        label: t('Baskets'),
-        keep: true,
-        child: ListCard(
-          children: [
-            for (final i in known)
-              if (i.basket) _Owned(i, s.have(i), usable: false),
+    final p = s.partner,
+        owned = [
+          for (final i in known)
+            if (s.have(i) > 0) i,
+        ];
+    // what they have comes first: with every Basket listed, the healing ones would sit far below the fold
+    final groups = [
+      (
+        t('Baskets'),
+        [
+          for (final i in owned)
+            if (i.basket) i,
+        ],
+      ),
+      for (final (label, kind) in _kinds)
+        (
+          label,
+          [
+            for (final i in owned)
+              if (i.kind == kind) i,
           ],
         ),
+      (
+        t('Not In Your Bag Yet'),
+        [
+          for (final i in known)
+            if (s.have(i) == 0) i,
+        ],
       ),
-      SizedBox(height: small(context) ? 8 : 14),
-      if (known.any((i) => !i.basket))
+    ].where((g) => g.$2.isNotEmpty);
+    return [
+      for (final (n, (label, items)) in groups.indexed) ...[
+        if (n > 0) SizedBox(height: small(context) ? 8 : 14),
         Group(
-          label: t('Healing'),
+          label: label,
           keep: true,
           child: ListCard(
             children: [
-              for (final i in known)
-                if (!i.basket)
-                  _Owned(i, s.have(i), onUse: !busy && s.live && (p?.helps(i) ?? false) ? () => use(v, i) : null),
+              for (final i in items)
+                _Owned(
+                  i,
+                  s.have(i),
+                  usable: !i.basket,
+                  onUse: !i.basket && !busy && s.live && (p?.helps(i) ?? false) ? () => use(v, i) : null,
+                ),
             ],
           ),
         ),
+      ],
     ];
   }
 
@@ -354,22 +387,25 @@ class _ViewerBagState extends State<ViewerBag> with UsesItems {
     ),
   );
 
+  /// The items after the Baskets, each kind under its own heading: move refills and remedies don't heal (Petal).
+  static List<(String, String)> get _kinds => [(t('Healing'), 'healing'), (t('Moves'), 'energy'), (t('Cures'), 'cure')];
+
   List<Widget> _shop(ViewerState s) {
     final sold = [
       for (final i in critterGuide.items)
         if (s.prices.containsKey(i.id)) i,
     ];
     return [
-      for (final (label, basket) in [(t('Baskets'), true), (t('Healing'), false)])
-        if (sold.any((i) => i.basket == basket)) ...[
-          if (!basket) SizedBox(height: small(context) ? 8 : 14),
+      for (final (n, (label, kind)) in [(t('Baskets'), 'basket'), ..._kinds].indexed)
+        if (sold.any((i) => i.kind == kind)) ...[
+          if (n > 0) SizedBox(height: small(context) ? 8 : 14),
           Group(
             label: label,
             keep: true,
             child: ListCard(
               children: [
                 for (final i in sold)
-                  if (i.basket == basket) _forSale(s, i),
+                  if (i.kind == kind) _forSale(s, i),
               ],
             ),
           ),
@@ -622,18 +658,20 @@ class _HealSheetState extends State<HealSheet> with UsesItems {
 
 /// The Basket the next throw takes, on On Stream: whatever kinds the streamer has.
 class BasketPicks extends StatelessWidget {
-  const BasketPicks({super.key, required this.state, required this.picked, required this.onPick});
+  const BasketPicks({super.key, required this.state, required this.picked, required this.onPick, this.tight});
   final ViewerState state;
   final String? picked;
   final ValueChanged<String> onPick;
 
+  /// One low line of chips; null: on small phones.
+  final bool? tight;
+
   @override
   Widget build(BuildContext context) {
-    final tight = small(context);
-    final kinds = [
-      for (final i in critterGuide.items)
-        if (i.basket) i,
-    ];
+    final tight = this.tight ?? small(context), roomy = MediaQuery.sizeOf(context).height >= 1100;
+    final all = critterGuide.items.where((i) => i.basket);
+    // what they can throw first: more kinds than fit slide, and theirs could be the last
+    final kinds = [...all.where((i) => state.have(i) > 0), ...all.where((i) => state.have(i) == 0)];
     Widget chip(Item i) {
       final n = state.have(i), on = i.id == picked;
       return Semantics(
@@ -664,9 +702,9 @@ class BasketPicks extends StatelessWidget {
                     )
                   : Column(
                       children: [
-                        ItemArt(i, 40, faded: n == 0),
+                        ItemArt(i, roomy ? 58 : 40, faded: n == 0),
                         const SizedBox(height: 2),
-                        OneLine(i.name, least: 0.8, style: quietWords(13)),
+                        Text(i.name, textAlign: TextAlign.center, style: quietWords(13)),
                         Text('× $n', style: strongWords(14).copyWith(color: n == 0 ? Canopy.muted : null)),
                       ],
                     ),
@@ -680,12 +718,22 @@ class BasketPicks extends StatelessWidget {
       builder: (context, box) {
         // three fill the row; more kinds than fit slide
         final wide = (box.maxWidth - 20) / 3;
+        Widget line(Iterable<Item> some) => IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (n, i) in some.indexed) ...[if (n > 0) const SizedBox(width: 10), Expanded(child: chip(i))],
+            ],
+          ),
+        );
         return kinds.length <= 3
-            ? Row(
+            ? line(kinds)
+            : roomy
+            ? Column(
                 children: [
-                  for (final (n, i) in kinds.indexed) ...[
-                    if (n > 0) const SizedBox(width: 10),
-                    Expanded(child: chip(i)),
+                  for (var n = 0; n < kinds.length; n += 3) ...[
+                    if (n > 0) const SizedBox(height: 10),
+                    line(kinds.skip(n).take(3)),
                   ],
                 ],
               )
@@ -695,7 +743,10 @@ class BasketPicks extends StatelessWidget {
                   children: [
                     for (final (n, i) in kinds.indexed) ...[
                       if (n > 0) const SizedBox(width: 10),
-                      SizedBox(width: wide * 0.92, child: chip(i)),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: wide * 0.92),
+                        child: chip(i),
+                      ),
                     ],
                   ],
                 ),

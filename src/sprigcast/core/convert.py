@@ -541,15 +541,14 @@ def _filters(obs: dict[str, Any], notes: list[str]) -> list[Filter]:
             mapped = "shape", {"shape": "image", "mask_file": str(s.get("image_path"))}
         elif kind in ("move_value_filter", "move_audio_value_filter"):  # OBS's Move plugin: slide a setting
             mapped = "move_value", _move_value_settings(s)
-            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Move Value (it needs the Move "
-                         f"plugin).")
+            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Slide.")
         elif kind == "move_directshow_filter":
             mapped = "move_camera", {**_move_timing(s), "use_zoom": False}
-            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Camera move; pick its pan, tilt "
-                         f"or zoom again (it needs the Move plugin).")
+            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Pan & Zoom; pick its pan, tilt "
+                         f"or zoom again.")
         elif kind == "audio_move_filter":
-            notes.append(f"{obs.get('name')}: for {f.get('name') or kind}, add a Sound move to what should react "
-                         f"and have it listen to {obs.get('name')} (the Move plugin).")
+            notes.append(f"{obs.get('name')}: for {f.get('name') or kind}, add a Bounce to what should react "
+                         f"and have it listen to {obs.get('name')}.")
             _missed("filter", kind)
             continue
         if mapped is None:
@@ -797,6 +796,9 @@ def from_obs(data: dict[str, Any], like: SceneCollection, size_of: SizeOf | None
     col.wrap_blooms()
     set_aside_unused(col, notes)
     sort_by_content(col)
+    col.flatten_bloom_folders()  # blooms are one list, in the order OBS listed them (a divider's scenes stay together)
+    for scene in col.scenes:
+        scene.show_on_live = True  # OBS has no Live list: every bloom is a Live button
     plays_in(col)
     drop_sound_sprigs(col, notes)
     if not any(s.kind == "show" for s in col.scenes):
@@ -1198,8 +1200,7 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                     id=f"f-{len(item.effects)}", kind="barrel_roll", name=str(label), enabled=False,
                     settings={"seconds": secs, "turns": turns, "speed": round(turns / secs, 2),
                               "direction": "anticlockwise" if s.get("rot_sign") == "-" else "clockwise"}))
-                notes.append(f"{label}: now a Barrel roll on {target.name} in {here.name} (it needs the Barrel Roll "
-                             f"plugin).")
+                notes.append(f"{label}: now a Spin on {target.name} in {here.name}.")
                 continue
             if kind == "move_source_filter" and item is not None:
                 name = str(s.get("source", ""))
@@ -1209,8 +1210,8 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                 item.effects.append(Filter(id=f"f-{len(item.effects)}", kind="move", name=str(label), enabled=False,
                                            settings=_move_settings(s, obs_item, (scales or {}).get(id(scene), 1.0))))
                 starts = item.effects[-1].settings["when"] != "asked"
-                notes.append(f"{label}: now a Move on {target.name} in {here.name}"
-                             + ("" if starts else "; give it a hotkey in Settings → Hotkeys") + " (it needs the Move plugin).")
+                notes.append(f"{label}: now a Glide on {target.name} in {here.name}"
+                             + ("" if starts else "; give it a hotkey in Settings → Hotkeys") + ".")
                 continue
             if kind == "move_source_swap_filter" and here is not None:
                 a = sources.get(id(by_name.get(str(s.get("source_a", "")), {})))
@@ -1219,8 +1220,7 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                 if first is not None and b is not None and any(i.source == b.id for i in here.items):
                     first.effects.append(Filter(id=f"f-{len(first.effects)}", kind="move", name=str(label),
                                                 enabled=False, settings={**_move_timing(s), "swap": b.name}))
-                    notes.append(f"{label}: now a Move where {a.name} trades places with {b.name} in {here.name} "
-                                 f"(it needs the Move plugin).")
+                    notes.append(f"{label}: now a Glide where {a.name} trades places with {b.name} in {here.name}.")
                     continue
             notes.append(f"{scene.get('name')}: the {label} filter has no match yet.")
             _missed("scene filter", kind)

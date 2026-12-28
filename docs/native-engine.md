@@ -45,6 +45,12 @@ frame.
 - **Sprigs' pictures go with them.** A sprig is drawn to a picture as big as its canvas (8 MB at 1080p). One that no
   bloom has shown for 30 seconds gives it back, and is drawn afresh the next time (`sc::parts_rest`, both engines).
   `SPRIGCAST_SPRIGS_KEPT_S` sets the seconds; 999999 keeps them.
+- **Windows: the driver gives its share back too.** The graphics driver keeps the memory of pictures let go. Once the
+  engine holds 32 MB less than it did, and nothing is live or recording, it asks for it back (`card_tidy.h`,
+  `IDXGIDevice3::Trim`). `SPRIGCAST_CARD_TIDY_MB` sets how much less; 999999 never asks.
+- **The window's previews are plain copies.** Each preview picture is kept as Qt draws it (BGRA, `sc_preview_keep`), only
+  the box that changed is painted, and a picture with nothing see-through has no checkerboard under it.
+  `SPRIGCAST_OLD_PREVIEW_PAINT=1` hands Qt the RGBA picture whole, as before.
 - **Old PCs first.** Direct3D 11 at feature level 10.0 or better, no runtime to install (static C runtime), and
   every part checked on the AMD E2-7110 and the 2013 all-in-one as well as the main PC.
 - **Safety nets.** Warnings are errors, every check also runs under AddressSanitizer in CI, Release builds keep a
@@ -659,6 +665,15 @@ picture with each of the 468 points moved to the plugin's new place. A ring of t
 join up and fades out 1.7 face sizes from its middle, stopping at the leaf's edge.
 `src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
 Checked by `tests/test_native_face_draw.py`.
+
+**Something worn on a camera** (`core/worn.py`; Critter Faces): a plugin with no leaf hands over a drawing for a camera,
+and the camera is then drawn as a small sprig of its own at the camera's size, the drawing on top (`render/worn_feed.py`,
+`native_snapshot.build`'s `worn`). The leaf shows that sprig in the camera's place, so its crop, place, shape and colour
+filters work on both, what is over the camera stays over it, and one drawing serves every canvas. Background and the
+keys stay on the camera underneath (`worn_split`). The face finder then looks at the whole camera picture, not the
+leaf's crop. The engine has no calls of its own for it. Limits: Python's compositor draws the camera plain; faces are
+looked for while the camera shows on a canvas; one camera item frozen on its own keeps the plain picture. Checked by
+`tests/test_worn.py`.
 
 **One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
 pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.

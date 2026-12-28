@@ -19,10 +19,8 @@ jobs:
           channel: stable
           flutter-version: "3.50.2"
           cache: true
-      - name: Build both apps for the simulator
-        run: |
-          flutter build ios --simulator --debug -t test/sim_viewer_demo.dart && cp -R build/ios/iphonesimulator/Runner.app /tmp/Viewer.app
-          flutter build ios --simulator --debug && cp -R build/ios/iphonesimulator/Runner.app /tmp/Real.app
+      - name: Build the Deck for the simulator
+        run: flutter build ios --simulator --debug -t test/sim_deck_demo.dart && cp -R build/ios/iphonesimulator/Runner.app /tmp/Deck.app
       - run: bash tool/viewer_pictures.sh /tmp/pics
       - name: Push the pictures
         if: always()

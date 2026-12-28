@@ -164,14 +164,24 @@ List<TourStop> tourStops({
           ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
           : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
     ),
-    TourStop(6, 'nav', 'with-sloth', t('Need Me Again?'), t('Replay the tour any time from Me, then Help And Logs.')),
+    TourStop(
+      6,
+      'nav',
+      'with-sloth',
+      t('Need Me Again?'),
+      t(
+        'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.',
+      ),
+    ),
   ] else ...[
     TourStop(
       6,
       'me',
       'hello',
       t('Everything Else Is Here'),
-      t('Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.'),
+      t(
+        'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.',
+      ),
     ),
     TourStop(
       0,
@@ -195,13 +205,21 @@ List<TourStop> viewerStops() => [
     t('Catch From Here'),
     t('When a critter shows up on stream, send your partner in, then throw a Basket.'),
   ),
-  TourStop(3, 'bag', 'idle', t('Your Bag'), t('Baskets and healing items. Get more in the shop with your points.')),
+  TourStop(
+    3,
+    'bag',
+    'idle',
+    t('Your Bag'),
+    t(
+      'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.',
+    ),
+  ),
   TourStop(
     0,
     'switch',
     'with-sloth',
     t('Do You Stream Too?'),
-    t('Tap your name to switch to your own stream. Help and this tour are there too.'),
+    t('Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.'),
   ),
 ];
 

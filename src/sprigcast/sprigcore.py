@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 58  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 59  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -380,7 +380,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency", "sc_debug_frame"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -1850,7 +1850,7 @@ class LinkConfig(ctypes.Structure):
     _fields_ = [("url", ctypes.c_char_p), ("format", ctypes.c_char_p), ("kbps", ctypes.c_int),
                 ("delay_s", ctypes.c_double), ("max_backlog_s", ctypes.c_double),
                 ("resume_backlog_s", ctypes.c_double), ("connect_timeout_ms", ctypes.c_int),
-                ("send_timeout_ms", ctypes.c_int), ("behind_s", ctypes.c_double)]
+                ("send_timeout_ms", ctypes.c_int), ("behind_s", ctypes.c_double), ("place", ctypes.c_char_p)]
 
 
 class LinkStats(ctypes.Structure):
@@ -1966,6 +1966,7 @@ def _media_sigs() -> dict:
     c_int, vp = ctypes.c_int, ctypes.c_void_p
     text = ctypes.c_char_p
     return {
+        "sc_preview_keep": (c_int, [vp, vp, c_int, c_int, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]),
         "sc_media_ffmpeg_load": (c_int, [text, text, text, text, text]),
         "sc_media_ffmpeg_ready": (c_int, []),
         "sc_media_create": (c_int, [c_int, ctypes.POINTER(vp)]),
@@ -2115,6 +2116,26 @@ def _media_lib():
     log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; Python draws)",
              Path(path).name)
     return lib
+
+
+def preview_keep(data, kept, width: int, height: int) -> tuple[tuple[int, int, int, int] | None, bool] | None:
+    """A preview's picture (RGBA, any buffer) put into `kept` (a writable buffer) as BGRA: the box that changed
+    (left, top, right, bottom; None when it is the same picture) and whether nothing in it is see-through. None when
+    the engine's library can't (not built, or older)."""
+    lib = _media_lib()
+    if lib is None or not hasattr(lib, "sc_preview_keep"):
+        return None
+    import numpy as np
+
+    size = width * height * 4
+    theirs, mine = np.frombuffer(data, np.uint8), np.frombuffer(kept, np.uint8)
+    if theirs.size < size or mine.size < size or not mine.flags.writeable:
+        return None
+    box, solid = (ctypes.c_int * 4)(), ctypes.c_int(0)
+    code = lib.sc_preview_keep(theirs.ctypes.data, mine.ctypes.data, width, height, box, ctypes.byref(solid))
+    if code < 0:
+        return None
+    return (tuple(box) if code else None), bool(solid.value)
 
 
 def ffmpeg_libraries() -> list[str] | None:
@@ -2569,11 +2590,13 @@ class Writer:
 
     def link(self, url: str, kbps: int, delay_s: float = 0.0, container: str | None = None,
              max_backlog_s: float = 0.0, resume_backlog_s: float = 0.0, connect_timeout_s: float = 0.0,
-             send_timeout_s: float = 0.0, behind_s: float = 0.0) -> "StreamLinkSender":
-        """A connection the engine sends this writer's packets to itself (packets mode; sc_link_open)."""
+             send_timeout_s: float = 0.0, behind_s: float = 0.0, place: str = "") -> "StreamLinkSender":
+        """A connection the engine sends this writer's packets to itself (packets mode; sc_link_open). ``place``: the
+        place's own address when ``url`` is a bridge on this computer, so the log can name it."""
         config = LinkConfig(str(url).encode("utf-8"), container.encode() if container else None, int(kbps),
                             float(delay_s), float(max_backlog_s), float(resume_backlog_s),
-                            int(connect_timeout_s * 1000), int(send_timeout_s * 1000), float(behind_s))
+                            int(connect_timeout_s * 1000), int(send_timeout_s * 1000), float(behind_s),
+                            str(place).encode("utf-8") if place else None)
         handle = ctypes.c_void_p()
         _check(self._call(self._lib.sc_link_open, ctypes.byref(config), ctypes.byref(handle)))
         return StreamLinkSender(self._lib, handle)

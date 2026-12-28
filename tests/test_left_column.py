@@ -1,0 +1,212 @@
+"""(Petal left-column-final, user 12-27) Build's one list: the open bloom's sprigs right under it, a group's things
+under the group, Group for several picked, Ungroup on a group."""
+
+import os
+
+import pytest
+
+from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+
+def _collection():
+    def item(s, **k):
+        return SceneItem(source=s, x=0, y=0, width=400, height=300, **k)
+
+    things = [SourceConfig(id="cam", kind="camera", name="Facecam", settings={}),
+              SourceConfig(id="art", kind="color", name="Frame Art", settings={"color": "#112233"}),
+              SourceConfig(id="txt", kind="color", name="Name Text", settings={"color": "#223344"}),
+              SourceConfig(id="bd", kind="color", name="Backdrop", settings={"color": "#334455"})]
+    parts = [Scene(id="pcam", name="Facecam", canvas="horizontal", kind="part", items=[item("cam")]),
+             Scene(id="pframe", name="Chatting Frame", canvas="horizontal", kind="part", items=[item("art"), item("txt")])]
+    places = [SourceConfig(id="s_cam", kind="scene", name="Facecam", settings={"scene": "pcam"}),
+              SourceConfig(id="s_frame", kind="scene", name="Chatting Frame", settings={"scene": "pframe"})]
+    return SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=things + places,
+        scenes=parts + [Scene(id="b1", name="Starting Soon", canvas="horizontal"),
+                        Scene(id="b2", name="Just Chatting", canvas="horizontal",
+                              items=[item("bd"), item("s_frame"), item("s_cam")]),
+                        Scene(id="v1", name="Vertical", canvas="vertical")],
+        active_scenes={"horizontal": "b2", "vertical": "v1"})
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("LeftColumn")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    col = _collection()
+    w = MainWindow(col, tmp_path / "scenes.json")
+    w._set_mode("build")
+    w._pick_bloom("b2")
+    app.processEvents()
+    w._refresh_kids()
+    yield col, w, app
+    w.close()
+
+
+def _kids(w, bloom_id="b2"):
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    row = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == bloom_id)
+    return row, [row.child(i) for i in range(row.childCount())]
+
+
+def test_open_bloom_lists_its_sprigs_front_first(window):
+    from sprigcast.app.library import ROLE_GROUP, ROLE_NAME, ROLE_OPEN, ROLE_ROW
+
+    _col, w, _app = window
+    assert w.build_stage.inside_card.isHidden()  # one list: no second pane
+    assert not w.library.tab_buttons  # no Blooms | Sprigs tabs
+    bloom, kids = _kids(w)
+    assert bloom.data(0, ROLE_OPEN)
+    assert [k.data(0, ROLE_NAME) for k in kids] == ["Facecam", "Chatting Frame", "Backdrop", "Add a Sprig"]
+    assert [k.data(0, ROLE_ROW) for k in kids] == ["item", "item", "item", "add"]
+    assert not kids[0].data(0, ROLE_GROUP) and kids[0].childCount() == 0  # one thing: shows as the thing
+    assert kids[1].data(0, ROLE_GROUP)
+    assert [kids[1].child(i).data(0, ROLE_NAME) for i in range(kids[1].childCount())] == ["Name Text", "Frame Art"]
+    other, others = _kids(w, "b1")
+    assert others == [] and not other.data(0, ROLE_OPEN)
+    assert not hasattr(w.library, "count")  # (one plain list: no count on the title)
+
+
+def test_picking_a_row_picks_it_for_the_canvas(window):
+    _col, w, _app = window
+    _bloom, kids = _kids(w)
+    w._focus_tree_row(w._tree_row_key(kids[2]))
+    assert w._item().source == "bd"
+
+
+def test_eye_hides_and_a_groups_thing_hides_here(window):
+    col, w, _app = window
+    _bloom, kids = _kids(w)
+    key = w._tree_row_key(kids[2])
+    w._tree_icon_act("eye", key)
+    bloom = col.scene("b2")
+    assert next(i for i in bloom.items if i.source == "bd").visible is False
+    _bloom, kids = _kids(w)
+    inner = w._tree_row_key(kids[1].child(0))
+    w._tree_icon_act("eye", inner)
+    assert "txt" in col.hidden_here(col.source("s_frame"))
+
+
+def test_group_then_ungroup(window):
+    """(Petal ONE-PANEL-SPEC) Group ticks the sprigs in the list (the picked ones come ticked); Group N makes the
+    group where they were, its row shows how many things it holds; with it picked the button reads Ungroup."""
+    from sprigcast.app.library import ROLE_COUNT, ROLE_NAME, ROLE_ROW, ROLE_TICK, ROLE_UNGROUP
+
+    col, w, app = window
+    _bloom, kids = _kids(w)
+    picks = [w._tree_row_key(kids[0])]
+    w._focus_tree_row(picks[0], picks)
+    for k in kids:
+        if k.data(0, ROLE_ROW) == "item" and k.data(0, ROLE_NAME) == "Facecam":
+            k.setSelected(True)
+    w._group_button()
+    app.processEvents()
+    _bloom, kids = _kids(w)
+    rows = {k.data(0, ROLE_NAME): k for k in kids if k.data(0, ROLE_ROW) == "item"}
+    assert rows["Facecam"].data(0, ROLE_TICK) is True
+    assert rows["Backdrop"].data(0, ROLE_TICK) is False
+    assert rows["Chatting Frame"].data(0, ROLE_TICK) is None  # a group doesn't go in a group
+    assert rows["Chatting Frame"].data(0, ROLE_COUNT) == 2
+    assert kids[-1].data(0, ROLE_ROW) == "grouping"
+    assert not w._grouping_widgets[1].isEnabled()  # one ticked: not yet
+    w._tree_icon_clicked("tick", w.scene_tree.indexFromItem(rows["Backdrop"]))
+    assert w._grouping_widgets[1].text() == "Group 2" and w._grouping_widgets[1].isEnabled()
+    w._grouping_widgets[0].setText("Cam and Back")
+    w._finish_grouping()
+    bloom = col.scene("b2")
+    assert len(bloom.items) == 2
+    _bloom, kids = _kids(w)
+    group = next(k for k in kids if k.data(0, ROLE_NAME) == "Cam and Back")
+    assert group.data(0, ROLE_COUNT) == 2
+    w._focus_tree_row(w._tree_row_key(group))
+    w._refresh_kids()
+    _bloom, kids = _kids(w)
+    assert kids[-1].data(0, ROLE_ROW) == "add" and kids[-1].data(0, ROLE_UNGROUP)
+    w._group_button()
+    assert len(col.scene("b2").items) == 3
+
+
+def test_ticking_is_called_off_and_esc_stops_it(window):
+    from sprigcast.app.library import ROLE_ROW, ROLE_TICK
+
+    col, w, app = window
+    w._start_grouping(set())
+    _bloom, kids = _kids(w)
+    assert any(k.data(0, ROLE_TICK) is not None for k in kids)
+    w.scene_tree.escaped.emit()
+    _bloom, kids = _kids(w)
+    assert all(k.data(0, ROLE_TICK) is None for k in kids)
+    assert kids[-1].data(0, ROLE_ROW) == "add"
+    assert len(col.scene("b2").items) == 3
+
+
+def test_drag_restacks_sprigs_in_the_open_bloom(window):
+    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front."""
+    col, w, app = window
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    bloom = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == "b2")
+    rows = [bloom.child(k) for k in range(bloom.childCount())]
+    assert [r.data(0, ROLE_ID) for r in rows if r.data(0, ROLE_ROW) == "item"] == ["s_cam", "s_frame", "bd"]
+    first = bloom.takeChild(0)  # Facecam, the front one, dropped under Backdrop
+    bloom.insertChild(2, first)
+    w._scenes_dropped()
+    app.processEvents()
+    scene = next(s for s in col.scenes if s.id == "b2")
+    assert [i.source for i in scene.items] == ["s_cam", "bd", "s_frame"]  # back to front
+
+
+def test_one_plain_list_no_bloom_folders_and_show_on_live(window):
+    """(user 12-28 "we dont need bloom folder") no folder rows and no New Folder for blooms; each bloom has Show on
+    Live in its menu instead of a folder's Live switch."""
+    col, w, app = window
+    from sprigcast.app.library import ROLE_ROW
+
+    rows = w._library_rows()
+    assert not any(r.data(0, ROLE_ROW) == "folder" for r in rows)
+    assert not any("folder" in a.text().lower() for a in w.new_menu.actions() if "{" not in a.text()
+                   and "sprig" not in a.text().lower())
+    w._show_on_live("b1", False)
+    assert col.scene("b1").show_on_live is False
+    assert "b1" not in [s.id for _f, blooms in col.live_scenes("horizontal") for s in blooms]
+
+
+def test_a_sprig_renames_and_removes_from_the_list(window, monkeypatch):
+    """(Dew, build 6) F2 / right-click Rename / double-click rename a bloom's sprig on its own row, and Delete /
+    right-click Remove take it out: both read the hidden Inside list before and did nothing."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.library import ROLE_ID
+
+    col, w, app = window
+    _bloom, kids = _kids(w)
+    back = next(k for k in kids if k.data(0, ROLE_ID) == "bd")
+    w._focus_tree_row(w._tree_row_key(back))
+    w.scene_tree.setFocus()
+    app.processEvents()
+    monkeypatch.setattr(mw.QApplication, "focusWidget", staticmethod(lambda: w.scene_tree))
+    monkeypatch.setattr(mw.popups, "ask_text", lambda *a, **k: ("Paper Backdrop", True))  # (the window isn't shown)
+    w._rename_selected()
+    app.processEvents()
+    assert col.source("bd").name == "Paper Backdrop"
+    monkeypatch.setattr(mw.msgbox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    _bloom, kids = _kids(w)
+    back = next(k for k in kids if k.data(0, ROLE_ID) == "bd")
+    w._focus_tree_row(w._tree_row_key(back))
+    w._delete_key()
+    app.processEvents()
+    assert [i.source for i in col.scene("b2").items] == ["s_frame", "s_cam"]

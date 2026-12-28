@@ -26,46 +26,39 @@ def heard():
     EVENTS.unlisten(got.append)
 
 
-def _member(id_, header="", months_text=""):
-    body = {"id": id_, "authorName": {"simpleText": "@Fern"}, "authorExternalChannelId": "UCfern",
-            "headerSubtext": {"simpleText": header or "Welcome to Sloth Club!"}}
-    if months_text:
-        body["headerPrimaryText"] = {"runs": [{"text": months_text}]}
-        body["message"] = {"runs": [{"text": "still here"}]}
-    return {"liveChatMembershipItemRenderer": body}
+def _item(id_, kind, **details):
+    snippet = {"type": kind, **details}
+    return {"id": id_, "snippet": snippet,
+            "authorDetails": {"displayName": "Fern", "channelId": "UCfern", "isChatSponsor": True}}
 
 
 def test_youtube_chat_items_become_stream_events():
-    sub = youtube.event_from_item(_member("a1"))
+    sub = youtube.event_from_api(_item("a1", "newSponsorEvent", newSponsorDetails={"memberLevelName": "Sloth Club"}))
     assert (sub.kind, sub.platform, sub.user, sub.user_id, sub.id) == ("sub", "youtube", "Fern", "UCfern", "yt-a1")
-    resub = youtube.event_from_item(_member("a2", months_text="Member for 6 months"))
+    resub = youtube.event_from_api(_item("a2", "memberMilestoneChatEvent", memberMilestoneChatDetails={
+        "memberMonth": 6, "userComment": "still here"}))
     assert (resub.kind, resub.amount, resub.text) == ("resub", 6, "still here")
-    assert youtube.event_from_item(_member("a3", months_text="Member for 2 years")).amount == 24
-    gift = youtube.event_from_item({"liveChatSponsorshipsGiftPurchaseAnnouncementRenderer": {
-        "id": "g1", "authorExternalChannelId": "UCmoss",
-        "header": {"liveChatSponsorshipsHeaderRenderer": {
-            "authorName": {"simpleText": "@Moss"}, "primaryText": {"runs": [{"text": "Gifted "}, {"text": "5"},
-                                                                            {"text": " Sloth Club memberships"}]}}}}})
-    assert (gift.kind, gift.user, gift.amount) == ("gift", "Moss", 5)
-    paid = youtube.event_from_item({"liveChatPaidMessageRenderer": {
-        "id": "p1", "authorName": {"simpleText": "Moss"}, "purchaseAmountText": {"simpleText": "$1,234.50"},
-        "message": {"runs": [{"text": "love it"}]}}})
+    gift = youtube.event_from_api(_item("g1", "membershipGiftingEvent",
+                                        membershipGiftingDetails={"giftMembershipsCount": 5}))
+    assert (gift.kind, gift.user, gift.amount) == ("gift", "Fern", 5)
+    paid = youtube.event_from_api(_item("p1", "superChatEvent", superChatDetails={
+        "amountMicros": "1234500000", "amountDisplayString": "$1,234.50", "userComment": "love it"}))
     assert (paid.kind, paid.amount, paid.money, paid.text) == ("cheer", 1234, "$1,234.50", "love it")
-    sticker = youtube.event_from_item({"liveChatPaidStickerRenderer": {
-        "id": "s1", "authorName": {"simpleText": "Moss"}, "purchaseAmountText": {"simpleText": "€2.00"}}})
+    sticker = youtube.event_from_api(_item("s1", "superStickerEvent", superStickerDetails={
+        "amountMicros": "2000000", "amountDisplayString": "€2.00"}))
     assert (sticker.kind, sticker.money) == ("cheer", "€2.00")
-    assert youtube.event_from_item({"liveChatTextMessageRenderer": {"id": "t1", "message": {"runs": []}}}) is None
-    assert youtube.event_from_item({"liveChatSponsorshipsGiftRedemptionAnnouncementRenderer": {"id": "r1"}}) is None
+    assert youtube.event_from_api(_item("t1", "textMessageEvent", textMessageDetails={"messageText": "hi"})) is None
+    assert youtube.event_from_api(_item("r1", "giftMembershipReceivedEvent")) is None
 
 
 def test_youtube_reader_sends_new_events_once_and_none_for_what_chat_already_held(heard):
     reader = youtube.YouTubeChat()
-    old = [{"addChatItemAction": {"item": _member("old-1")}}]
-    reader._handle(old, fresh=False)  # opening chat: an old Super Chat or member gets no alert
+    reader.chats["AAAAAAAAAAA"] = "chat-1"
+    reader._handle("AAAAAAAAAAA", [_item("old-1", "newSponsorEvent")], False)  # what chat held: no alert
     assert not [e for e in heard if e.id == "yt-old-1"]
-    new = [{"addChatItemAction": {"item": _member("new-1")}}]
-    reader._handle(new)
-    reader._handle(new)  # read again after a reconnect: once
+    new = [_item("new-1", "newSponsorEvent")]
+    reader._handle("AAAAAAAAAAA", new, True)
+    reader._handle("AAAAAAAAAAA", new, True)  # read again after a reconnect: once
     assert [e.id for e in heard if e.id.startswith("yt-new")] == ["yt-new-1"]
 
 

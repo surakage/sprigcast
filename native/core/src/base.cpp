@@ -3,6 +3,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
 #endif
 
 #include <cstring>
@@ -28,7 +30,16 @@ void name_thread(const wchar_t *name) {
     FARPROC found = GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
     if (found) reinterpret_cast<Describe>(reinterpret_cast<void (*)()>(found))(GetCurrentThread(), name);
 #else
-    (void)name;
+    std::string plain;  // (every name is plain ASCII)
+    for (const wchar_t *c = name; *c; ++c) plain += static_cast<char>(*c);
+#ifdef __APPLE__
+    pthread_setname_np(plain.c_str());
+#else
+    // Linux keeps 15 characters, so "SprigCast recording file" goes in as "recording file".
+    for (const char *ours : {"SprigCast ", "sprigcore ", "sprigcast-"})
+        if (plain.rfind(ours, 0) == 0) plain.erase(0, std::strlen(ours));
+    pthread_setname_np(pthread_self(), plain.substr(0, 15).c_str());
+#endif
 #endif
 }
 

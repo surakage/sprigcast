@@ -94,6 +94,9 @@ def went_live() -> None:
         data["streams"] += 1
         STREAM.__init__()
         _save()
+    from sprigcast import viewer_requests
+
+    viewer_requests.new_stream()  # the Points Shop's "each viewer, each stream" starts over
 
 
 # On air ------------------------------------------------------------------------------------------------------

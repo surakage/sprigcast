@@ -216,11 +216,16 @@ private:
         const Mark m = nearest(next_);
         const double wide = m.period / size_, step = m.voiced ? m.period / pitch_ : m.period;
         const float loud = static_cast<float>(std::sqrt(std::min(step / wide, 2.0)));  // as loud as it came
-        const auto first = std::max(from, static_cast<int64_t>(std::ceil(next_ - wide)));
+        // What is before `from` has gone out already. A puff found wider than it was when its turn was worked out
+        // (a voice starting: 5 ms puffs, then its own period) would begin there part of the way up, a tick: it
+        // rises from `from` instead.
+        const double rise = std::min(wide, std::max(next_ - static_cast<double>(from), 1.0));
+        const auto first = std::max(from, static_cast<int64_t>(std::ceil(next_ - rise)));
         const auto last = static_cast<int64_t>(std::floor(next_ + wide));
         for (int64_t s = first; s <= last; ++s) {
             const double off = static_cast<double>(s) - next_;
-            const float w = loud * (0.5f + 0.5f * static_cast<float>(std::cos(off / wide * 3.14159265358979)));
+            const double part = off < 0.0 ? off / rise : off / wide;
+            const float w = loud * (0.5f + 0.5f * static_cast<float>(std::cos(part * 3.14159265358979)));
             const double where = m.at + off * size_;
             const double whole = std::floor(where);
             const auto i = static_cast<int64_t>(whole);

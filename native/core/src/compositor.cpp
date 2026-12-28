@@ -255,7 +255,9 @@ struct Renderer {
         if (face_scene && !in_drawn && face::faces_active()) {  // the face finder: a camera, or where a sprig lands
             const sc_item &shown = shown_by(it);
             if (shown.part) {
-                face::faces_place(face_scene, shown.part, face_parent, face_corners(q, canvas_w, canvas_h));
+                Corner whole[4];
+                sc::whole_quad(q, whole);
+                face::faces_place(face_scene, shown.part, face_parent, face_corners(whole, canvas_w, canvas_h));
             } else if (shown.source) {
                 if (dev.comp.face_leaf.size() > 64) dev.comp.face_leaf.clear();
                 sc::face::LeafSpot &leaf = dev.comp.face_leaf[{shown.source, face_scene}];

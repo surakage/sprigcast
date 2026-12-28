@@ -22,6 +22,7 @@ import 'viewer_fake.dart';
 const sizes = [
   ('phone', Size(412, 892)),
   ('little', Size(320, 568)),
+  ('se', Size(375, 667)),
   ('duo', Size(466, 678)),
   ('duo-open', Size(669, 951)),
   ('duo-side', Size(951, 669)),
@@ -29,6 +30,7 @@ const sizes = [
   ('fold-open', Size(768, 840)),
   ('flip-cover', Size(360, 400)),
   ('ipad', Size(820, 1180)),
+  ('ipad-13', Size(1032, 1376)),
   ('ipad-side', Size(1180, 820)),
   ('ipad-split', Size(639, 1180)),
   ('tablet', Size(800, 1280)),
@@ -61,6 +63,9 @@ void main() {
   final pages = <(String, {int tab, Map<String, dynamic> Function() state, Then? then})>[
     ('welcome', tab: -1, state: viewerState, then: null),
     ('signin', tab: -2, state: viewerState, then: null),
+    ('demo-stream', tab: 2, state: viewerState, then: null),
+    ('demo-bag', tab: 3, state: viewerState, then: null),
+    ('demo-switch', tab: 0, state: viewerState, then: (tester, h, v) => tap(tester, 'viewerChip')),
     ('starter', tab: 0, state: () => viewerState(partner: false, caught: []), then: null),
     ('partner', tab: 0, state: viewerState, then: null),
     (
@@ -106,6 +111,21 @@ void main() {
     ('stream', tab: 2, state: viewerState, then: null),
     ('bag', tab: 3, state: full, then: null),
     ('shop', tab: 3, state: full, then: (tester, h, v) => tapWord(tester, t('Shop'))),
+    (
+      'shop-end',
+      tab: 3,
+      state: full,
+      then: (tester, h, v) async {
+        await tapWord(tester, t('Shop'));
+        // the shop list builds lazily: scroll its own list until the last item is on screen
+        final list = Scrollable.of(tester.element(find.byKey(const Key('sale-jar')))).position;
+        for (var i = 0; i < 6 && list.pixels < list.maxScrollExtent; i++) {
+          list.jumpTo(list.maxScrollExtent);
+          await settle(tester);
+        }
+        expect(find.byKey(const Key('sale-balm')), findsOneWidget);
+      },
+    ),
     ('shop-closed', tab: 3, state: () => viewerState(prices: null), then: (tester, h, v) => tapWord(tester, t('Shop'))),
     (
       'buy',
@@ -211,6 +231,7 @@ void main() {
           await v.signIn('twitch');
           await v.watch(const Streamer('101', 'WWWWWWWWWWWWWWWWWWWWWWWWW')); // Twitch's longest name
           await v.watch(const Streamer('100', 'SlothBloom'));
+          if (name.startsWith('demo')) await v.startDemo(); // (I Watch's own pretend streamer)
         });
         await tester.pumpWidget(
           RepaintBoundary(

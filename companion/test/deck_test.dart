@@ -427,7 +427,7 @@ void main() {
       expect(model.lights.map((l) => l.name), ['Key Light', 'Strip']);
       await tester.tap(find.bySemanticsLabel(t('Add a button here')).first);
       await settle(tester);
-      await tester.enterText(find.byType(TextField), 'l');
+      await tester.enterText(find.byType(TextField), 'light'); // just the lights: many keys have an l now
       await settle(tester);
       expect(find.text(t('Lights').toUpperCase()), findsOneWidget);
       expect(find.text(t('All Lights')), findsOneWidget);

@@ -42,6 +42,38 @@ def modal(dialog, keep: bool = False) -> int:
             _close_when_free()
 
 
+_ALONGSIDE: dict[str, object] = {}  # name -> the one open window of that name (alongside)
+
+
+def alongside(name: str, make):
+    """A window that stays open beside the main window and the others (user 2026-12-27: "Voice and filter should
+    be able to work together ... they should go hand in hand"): not modal, deleted once closed, and opened once:
+    asked again while it shows, it comes to the front. make() builds it."""
+    from PySide6.QtCore import Qt
+
+    from sprigcast.app import privacy
+    from sprigcast.app.theme import ui_burst
+
+    was = _ALONGSIDE.get(name)
+    try:
+        if was is not None and was.isVisible():
+            was.raise_()
+            was.activateWindow()
+            return was
+    except RuntimeError:  # (closed: Qt already deleted it)
+        pass
+    ui_burst()
+    dialog = make()
+    if privacy.hidden():
+        privacy.apply_to(dialog, True)
+    dialog.setWindowModality(Qt.WindowModality.NonModal)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    _keep_on_screen(dialog)
+    _ALONGSIDE[name] = dialog
+    dialog.show()
+    return dialog
+
+
 SLOW_SHOW_MS = 100.0
 
 
@@ -95,6 +127,10 @@ _going = None  # the same window between its last pop-up closing and its own clo
 WM_CLOSE = 0x0010
 WM_SYSCOMMAND, SC_CLOSE = 0x0112, 0xF060
 WM_ENABLE = 0x000A
+_WATCHED = frozenset((WM_CLOSE, WM_SYSCOMMAND, WM_ENABLE))
+import ctypes as _ctypes  # noqa: E402
+
+_MSG_AT = _ctypes.sizeof(_ctypes.c_void_p)  # MSG: hwnd (a pointer), then the message number
 
 
 def _main_window():
@@ -235,9 +271,14 @@ class _CloseWatch:
         try:
             if self.fired or bytes(event_type) != b"windows_generic_MSG":
                 return
+            # (Dew, build 6 log 2026-12-28) this runs in Python for every Windows message while a pop-up is up, and
+            # a busy page showed it held the window: read the message number alone, the whole MSG only for ours
+            addr = int(message)
+            if _ctypes.c_uint.from_address(addr + _MSG_AT).value not in _WATCHED:
+                return
             from ctypes import wintypes
 
-            msg = wintypes.MSG.from_address(int(message))
+            msg = wintypes.MSG.from_address(addr)
             if msg.message == WM_ENABLE and not msg.wParam and int(msg.hWnd or 0) == self.hwnd:
                 self.free_frame_soon()  # Qt turned the window off under the pop-up: its frame is turned back on
                 return

@@ -145,7 +145,7 @@ class GuestLinkCard(CardDialog):
         self.copy = pop_look.button("Copy Link", pop_look.PLAIN_PILL)
         self.copy.clicked.connect(self._copy)
         self.end = pop_look.button("End Link", pop_look.REMOVE_PILL)
-        self.end.setToolTip(tr("End the link: your guest is told, and their leaf goes"))
+        self.end.setToolTip(tr("End the link: your guest is told, and their sprig goes"))
         self.end.clicked.connect(self._end)
         self.again = pop_look.button("New Link", pop_look.GO_PILL)
         self.again.clicked.connect(self._start)
@@ -292,6 +292,10 @@ class GuestLinkCard(CardDialog):
         on = self.session is not None
         self.link.setText(self.session.guest_url if on else "")
         self.copy.setEnabled(on)
+        # (Dew, 0.7 build 5 PC) after End Link, Copy Link still looked pressable beside an empty box: with no link
+        # it goes, and the box says there's none
+        self.copy.setVisible(on)
+        self.link.setPlaceholderText("" if on else tr("No link right now."))
         self.end.setVisible(on)
         self.again.setVisible(not on)
         self.add_here.setVisible(on)
@@ -640,7 +644,7 @@ class CoStreamCard(CardDialog):
         self.window_ = window
         self.partner = partner if partner in (HERE, LINK) else HERE
         self.body.addWidget(pop_look.text(tr("Two people, two cameras, two screens, one stream. Every box is a normal "
-                                             "leaf: move, resize or hide any of them."), pop_look.NOTE))
+                                             "sprig: move, resize or hide any of them."), pop_look.NOTE))
         self.body.addWidget(field_label("Partner Is"))
         from sprigcast.app.segmented import Segmented
 
