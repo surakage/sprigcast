@@ -122,6 +122,7 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(warm, "keyring_loading", threading.Event())
     try:
         w.show()
+        w._ready_live_cheer()  # the window makes this 4 s in: on a slow runner that fell between the two counts
         w.warm_settings()  # made in parts, like a real open, then let go
         settle()
         before = _count(w)
