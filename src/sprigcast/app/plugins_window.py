@@ -331,7 +331,7 @@ class PluginsWindow(RailWindow):
         foot.addWidget(settings)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
             button = _foot_button(tt(words))
-            button.clicked.connect(lambda _=False, m=method, t=tool: getattr(t, m)(self.window_))
+            button.clicked.connect(lambda _=False, m=method, t=tool: self._run_page_button(t, m))
             foot.addWidget(button)
         for label, fn in plugin_tools(plugin.id):  # (its old Tools › Plugins entry, now on its card)
             button = _foot_button(tt(label) if label != plugin.name else tt("Open"))
@@ -503,6 +503,12 @@ class PluginsWindow(RailWindow):
         self._after.append((lambda: run(fn)) if run is not None else (lambda: fn(getattr(self.window_, "api", None))))
         self.accept()
 
+    def _run_page_button(self, tool, method: str) -> None:
+        """A Tool plugin's own window (the Filter Gallery, Voices). It stays open beside the main window, so this one,
+        which blocks every other window while it's up, closes first (user 2026-12-28: the gallery couldn't be used
+        "until i close the plugin page")."""
+        self._run_after(lambda _api: getattr(tool, method)(self.window_))
+
     def _tool_card(self, plugin, tool) -> QWidget:
         """A Tool plugin's Settings and its own page_buttons, as on its card (kept for the plugin's own tests)."""
         holder = QWidget()
@@ -512,7 +518,7 @@ class PluginsWindow(RailWindow):
         line.addWidget(settings)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
             button = _foot_button(tt(words))
-            button.clicked.connect(lambda _=False, m=method: getattr(tool, m)(self.window_))
+            button.clicked.connect(lambda _=False, m=method: self._run_page_button(tool, m))
             line.addWidget(button)
         return holder
 

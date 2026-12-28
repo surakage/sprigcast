@@ -357,19 +357,111 @@ def reaction(cf, monkeypatch, name, change):
 
 def test_reactions_wait_for_the_face_to_do_something(cf, monkeypatch):
     """user 2026-12-24: "the more filters": an open mouth pours a rainbow, a blink sends up hearts, raised brows spark."""
-    still = lambda look: look.v.update(open=0.0)  # noqa: E731
     for name in cf.REACTIONS:
-        assert reaction(cf, monkeypatch, name, still) == [], name
-    assert reaction(cf, monkeypatch, "rainbow", lambda look: look.v.update(open=0.4))
+        assert reaction(cf, monkeypatch, name, lambda look: None) == [], name
+    assert reaction(cf, monkeypatch, "rainbow", lambda look: setattr(look, "pour", 1.0))
     assert reaction(cf, monkeypatch, "blinks", lambda look: setattr(look, "blink_at", 0.2))
+    assert reaction(cf, monkeypatch, "sparks", lambda look: setattr(look, "brow_up", 1.0))
 
-    def raised(look):
-        cf.brows_up(look)  # learns where they rest
-        look.mesh = look.mesh.copy()
-        for brow, eye in ((105, 159), (334, 386)):  # a quarter further from the eye
-            look.mesh[brow] = look.mesh[eye] + (look.mesh[brow] - look.mesh[eye]) * 1.25
 
-    assert reaction(cf, monkeypatch, "sparks", raised)
+def with_eyes(**more):
+    """meshed(), its eyes and brows as a face has them (eye corners apart, lids open, brows over them)."""
+    found = meshed(**more)
+    mesh = [list(p) for p in found["mesh"]]
+    for middle, inner, outer, up, down, brows in ((0.48, 133, 33, 159, 145, (105, 66)), (0.52, 362, 263, 386, 374, (334, 296))):
+        side = 1 if middle > 0.5 else -1
+        mesh[inner], mesh[outer] = [middle - side * 0.01, 0.42, 0.0], [middle + side * 0.012, 0.42, 0.0]
+        mesh[up], mesh[down] = [middle, 0.413, 0.0], [middle, 0.427, 0.0]
+        for brow in brows:
+            mesh[brow] = [middle, 0.385, 0.0]
+    return {**found, "mesh": [tuple(p) for p in mesh], "local": {"mesh": [tuple(p) for p in mesh]}}
+
+
+def followed(cf, change, looks=90, every=1 / 30, **extra):
+    """A Look that has followed the mesh for a while, then `change(mesh, i)` for each of the next looks."""
+    look, at = cf.Look(), 100.0
+    rest = np.array([(p[0], p[1], p[2]) for p in with_eyes()["mesh"]])
+    out = []
+    for i in range(looks):
+        m = rest.copy()
+        if i >= 30:
+            change(m, i - 30)
+        look.follow({**with_eyes(), "mesh": [tuple(p) for p in m], "time": at + i * every, **extra}, at + i * every, 1280, 720)
+        out.append((look.blink_at, look.brow_up, look.pour))
+    return look, out[30:]
+
+
+def test_a_blink_is_read_from_the_lids_and_sets_off_only_the_hearts(cf):
+    """(the user, 2026-12-28: "reactions ... are buggy") On their webcam a real blink left the finder's eye_open at 0.95,
+    so Heart Blink missed it, and pulled the lids from the brows, so Spark Brows took it for a raise."""
+    def blink(m, i):
+        if i in (20, 21):
+            for up, down in ((159, 145), (386, 374)):
+                m[up, 1] = m[down, 1] - (m[down, 1] - m[up, 1]) * 0.5
+
+    look, out = followed(cf, blink, eye_open=(1.0, 0.95))
+    blinks = sorted({b for b, _up, _pour in out if b > 0})
+    assert len(blinks) == 1 and blinks[0] == pytest.approx(100 + 50 / 30)
+    assert max(up for _b, up, _pour in out) == 0
+
+
+def test_raised_brows_spark_until_they_come_down(cf):
+    def raise_brows(m, i):
+        if 10 <= i < 30:
+            for brow in set(cf.BROWS):
+                m[brow, 1] -= 0.012
+
+    _look, out = followed(cf, raise_brows)
+    ups = [up for _b, up, _pour in out]
+    assert ups[9] == 0 and max(ups[14:30]) > 0.8 and ups[-1] < 0.05
+    assert all(b < 0 for b, _up, _pour in out)
+
+
+def test_a_face_without_its_mesh_does_not_blink_or_shut_its_mouth(cf):
+    """The finder gives eyes and mouth as 0 on a look without the mesh (a fast move): that is not a blink."""
+    look = cf.Look()
+    look.follow({**with_eyes(), "mouth_open": 0.5, "time": 100.0}, 100.0, 1280, 720)
+    look.follow({**with_eyes(), "mouth_open": 0.5, "time": 100.03}, 100.03, 1280, 720)
+    was = look.v["open"]
+    bare = {**with_eyes(), "detail": False, "eye_open": (0.0, 0.0), "mouth_open": 0.0, "time": 100.07}
+    bare.pop("mesh")
+    look.follow(bare, 100.07, 1280, 720)
+    assert look.blink_at < 0 and look.v["open"] == was > 0.2
+
+
+def test_the_rainbow_waits_for_a_wide_open_mouth(cf):
+    """Talking (up to 0.23 on the user's webcam) pours nothing; wide open pours, and it runs out again after."""
+    look, at = cf.Look(), 100.0
+    seen = {}
+    for i in range(120):
+        opened = 0.22 if i < 40 else 0.4 if i < 80 else 0.05
+        look.follow({**meshed(), "mouth_open": opened, "time": at + i / 30}, at + i / 30, 1280, 720)
+        seen[i] = look.pour
+    assert seen[39] == 0 and seen[60] == 1 and 0 < seen[86] < 1 and seen[119] == 0
+
+
+def test_a_reshaped_face_is_taken_from_where_it_is_now(cf, monkeypatch):
+    """(the user, 2026-12-28: "face shapes are buggy") On a moving head the face was cut from where the finder had seen
+    it and drawn where it is now, so the room and shoulders round it moved along. Both are the same place now."""
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "WARP", True, raising=False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    look, at = cf.Look(), 100.0
+    leaf = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
+    for i in range(12):  # moving right, looks at 15 a second
+        m = [(p[0] + i * 0.02, p[1], p[2]) for p in meshed()["mesh"]]
+        found = {**meshed(), "mesh": m, "local": {"mesh": m}, "leaf": leaf, "source": "cam", "canvas": "h", "time": at + i / 15}
+        look.follow(found, at + i / 15, 1280, 720)
+    look.follow(found, at + 11 / 15 + 0.05, 1280, 720)  # drawn a little after the finder saw it
+    d = drawn.Drawn(1280, 720)
+    cf.touch_up(d, "", look, 1.0, "bigeyes")
+    on, = d.faces
+    assert np.allclose(on.seen * (1280, 720), np.asarray(on.came_from)[:, :2], atol=0.05)
+    assert on.seen[1, 0] > m[1][0] + 0.005  # led on, past where the finder saw it
+    # a mirrored leaf in part of the drawing: the same spot of the camera's own picture
+    corners = ((0.8, 0.1), (0.2, 0.1), (0.8, 0.7), (0.2, 0.7))
+    got = cf.Look._in_picture({"leaf": corners}, np.array([[0.5 * 1280, 0.4 * 720, 0], [0.8 * 1280, 0.1 * 720, 0]]), 1280, 720)
+    assert np.allclose(got[:, :2], [(0.5, 0.5), (0, 0)])
 
 
 def test_a_guest_wears_a_filter_of_their_own(cf, monkeypatch):
@@ -474,15 +566,15 @@ def test_it_is_worn_on_the_camera_picked_in_its_settings(cf):
     assert cf.cameras_of(garden) == ["cam-1", "cam-2"]
     assert cf.put_on(cf.cameras_of(garden)) == ["cam-1", "cam-2"]  # "Any Camera"
     assert sorted(w.camera for w in on_camera.all_on()) == ["cam-1", "cam-2"]
-    cf.CritterFaces.save_settings({**cf.settings(), "camera": "cam-2", "filter": "fox"})
+    cf.CritterFaces.save_settings({**cf.settings(), "cameras": ["cam-2"], "filter": "fox"})
     assert [w.camera for w in on_camera.all_on()] == ["cam-2"] and cf.settings()["filter"] == "fox"
-    assert cf.CritterFaces.load_settings()["camera"] == "cam-2" and cf._file().exists()
-    cf.change("camera", "gone")  # a camera that isn't in the garden: kept, and worn by nothing
-    assert on_camera.all_on() == [] and cf.settings()["camera"] == "gone"
-    cf.change("camera", "")
+    assert cf.CritterFaces.load_settings()["cameras"] == ["cam-2"] and cf._file().exists()
+    cf.change("cameras", ["gone"])  # a camera that isn't in the garden: kept, and worn by nothing
+    assert on_camera.all_on() == [] and cf.settings()["cameras"] == ["gone"]
+    cf.change("cameras", [])
     assert len(on_camera.all_on()) == 2
     assert cf.put_on([]) == [] and on_camera.all_on() == []  # the garden has no camera any more
-    assert cf.CritterFaces.camera_keys == {"camera"} and cf.CritterFaces.defaults["camera"] == ""
+    assert cf.CritterFaces.camera_keys == {"cameras"} and cf.CritterFaces.defaults["cameras"] == []
 
 
 def test_a_drawing_that_fails_is_tried_again(cf, monkeypatch, caplog):
@@ -522,7 +614,7 @@ def test_gardens_from_before_it_was_a_tool_lose_the_leaf_and_keep_its_settings(c
     assert again.retired == c.retired
     # the tool carries on with what the leaf had, once: what's saved after that stays
     cf.read_chat(SimpleNamespace(col=again), 5.0)
-    assert cf.settings()["filter"] == "fox" and cf.settings()["size"] == 120 and cf.settings()["camera"] == ""
+    assert cf.settings()["filter"] == "fox" and cf.settings()["size"] == 120 and cf.settings()["cameras"] == []
     assert sorted(cf.WEARERS) == ["cam"]
     cf.change("filter", "bear")
     cf.read_chat(SimpleNamespace(col=again), 6.0)
@@ -692,7 +784,7 @@ def test_its_page_in_tools_plugins_has_the_camera_and_the_gallery(cf, monkeypatc
 
     assert plugins_window.tool_class("critter_faces") is cf.CritterFaces
     assert cf.CritterFaces.page_buttons == (("Filter Gallery", "open_gallery"),)
-    assert cf.CritterFaces.steps[0][1][0] == "camera" and cf.CritterFaces.camera_blank == "Any Camera"
+    assert cf.CritterFaces.steps[0][1][0] == "cameras"
     opened = []
     monkeypatch.setattr(cf, "_open_gallery", opened.append)
     cf.CritterFaces.open_gallery("window")
@@ -785,3 +877,55 @@ def test_an_old_leaf_is_asked_about_once_not_every_second(cf, caplog):
     assert caplog.text.count("keeps what is set") == 2  # one line for each garden's leaf
     assert cf.settings()["filter"] == "fox"
     assert test.col.retired == {cf.KIND: {"filter": "sloth"}}  # the garden itself isn't changed
+
+
+def test_it_is_worn_on_several_picked_cameras_at_once(cf):
+    """(user 2026-12-28: "the option to add both vertical and horizontal so they both get trigger")"""
+    import json
+
+    from sprigcast.core import worn as on_camera
+
+    for one in on_camera.all_on():
+        on_camera.take_off(one.owner)
+    cf.CritterFaces.save_settings({**cf.settings(), "cameras": ["wide", "tall"]})
+    assert cf.put_on(["wide", "tall", "capture"]) == ["wide", "tall"]
+    cf.wear("fox", "Fern")  # a viewer's pick shows on both
+    for camera in ("wide", "tall"):
+        cf.WEARERS[camera].draw([face()], 1280, 720, 10.0)
+        assert "Fox" in cf.WEARERS[camera].status
+    # the one camera picked in 0.7 test build 7 (v77) stays picked, and its Any Camera stays any
+    for old, now in (("tall", ["tall"]), ("", [])):
+        cf._file().write_text(json.dumps({"camera": old, "filter": "fox"}), "utf-8")
+        cf._SAVED.clear()
+        assert cf.settings()["cameras"] == now and cf.settings()["filter"] == "fox"
+    cf.put_on([])
+
+
+def test_a_filter_can_have_a_reward_of_its_own(cf, monkeypatch):
+    """(user 2026-12-28: "option to add rewards for different filters")"""
+    community = cf.community
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "gated", lambda event, group, reward: "")
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, keep: settled.append((self.id, ref, keep)))
+    before = len(community._REWARDS)
+    s = {**cf.settings(), "reward_id": "typed",
+         "filter_rewards": "sloth | r-sloth\nbanana | r-banana\nsloth | r-sloth-2\nfox | \nnot_a_filter | r-x"}
+    cf._SETTINGS.update(s)
+    cf.hold_rewards(s)
+    cf.hold_rewards(s)  # (once a second) nothing piles up
+    assert {k: r.id for k, r in cf.FILTER_REWARDS.items()} == {"sloth": "r-sloth", "banana": "r-banana", "sloth:2": "r-sloth-2"}
+    assert len(community._REWARDS) == before + 3 and cf.REWARD.id == "typed"
+
+    def redeem(reward, text="", platform="twitch"):
+        return cf.heard(SimpleNamespace(kind="redeem", platform=platform, reward_id=reward, text=text, user="Fern", ref="1"))
+
+    assert redeem("r-banana", "sloth") == "banana" and cf.PICK["name"] == "banana"  # its own filter, whatever is typed
+    assert redeem("r-sloth-2") == "sloth" and settled == [("r-banana", "1", True), ("r-sloth-2", "1", True)]
+    assert redeem("typed", "fox") == "fox" and redeem("someone-elses") is None and redeem("") is None
+    assert redeem("r-sloth", platform="kick") is None
+    s["filter_rewards"] = "banana | r-banana"  # rows taken out: those rewards do nothing any more
+    cf.hold_rewards(s)
+    assert redeem("r-sloth") is None and redeem("r-banana") == "banana" and len(community._REWARDS) == before + 1
+    s["filter_rewards"] = ""
+    cf.hold_rewards(s)

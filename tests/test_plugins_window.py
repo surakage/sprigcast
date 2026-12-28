@@ -107,6 +107,50 @@ def test_a_plugin_added_in_the_store_joins_the_cards_and_a_removed_one_leaves(tm
     w.done(0)
 
 
+def test_a_tools_own_window_can_be_used_the_moment_it_opens(tmp_path, monkeypatch):
+    # (user 2026-12-28, 0.7 test build 7: "the plugin page stays open and makes it impossible to access the filter
+    # gallery until i close the plugin page") Plugins blocks every other window while it's up, so it closes first
+    app = _app()
+    import sys
+
+    from PySide6.QtCore import QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app import face_filters_window, modal, plugins_window
+    from sprigcast.plugins import load_plugins
+
+    win = _window(tmp_path, ids=("critter_faces",))
+    win.plugin_report = load_plugins(tmp_path)
+    cf = sys.modules["sprigcast_plugin_critter_faces"]
+    monkeypatch.setattr(cf, "_file", lambda: tmp_path / "critter-faces.json")
+    cf._SAVED.clear()
+    win.engine = None
+    win.show()
+    card = plugins_window.PluginsWindow(win)
+
+    def press():
+        _wait(card, lambda: _cards(card))
+        button = next(b for b in _cards(card)[0].findChildren(QPushButton) if b.text() == "Filter Gallery")
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        QTimer.singleShot(1500, lambda: card.isVisible() and card.reject())  # (never hangs the run if it stays open)
+
+    QTimer.singleShot(0, press)
+    seen = []
+    real = modal.alongside
+    monkeypatch.setattr(modal, "alongside", lambda name, make: seen.append(app.activeModalWidget()) or real(name, make))
+    modal.modal(card)
+    _wait(card, lambda: seen)
+    assert seen == [None]  # nothing blocks it
+    gallery = modal._ALONGSIDE["filter gallery"]
+    assert isinstance(gallery, face_filters_window.FaceFiltersWindow) and gallery.isVisible()
+    QTest.mouseClick(gallery.tiles["bunny"], Qt.MouseButton.LeftButton)  # a real click lands
+    assert cf.settings()["filter"] == "bunny"
+    gallery.done(0)
+    cf._SAVED.clear()
+
+
 def test_no_card_shows_as_a_window_of_its_own(tmp_path):
     """(Dew, build 7) Tools > Plugins blinked white: each new card was shown before it was in the grid, so it came up
     as a small window of its own (some 25 for 0.7 s). No card is ever a window."""
