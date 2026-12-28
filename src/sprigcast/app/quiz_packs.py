@@ -154,7 +154,7 @@ class ClueTile(QFrame):
         self.value.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.acorn = QLabel()
         self.acorn.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.acorn.setPixmap(icons.pixmap("pack:star", theme.GOLD if hasattr(theme, "GOLD") else "#f2c14e", 12, 2.0))
+        self.acorn.setPixmap(icons.pixmap("pack:star", theme.WARN, 12, 2.0))
         for label in (self.value, self.acorn):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             box.addWidget(label)
