@@ -100,11 +100,14 @@ class ChatWindow(RailWindow):
 
         for i in range(self.rail.count()):  # the line before Bot Account: 1 px in the middle of its row
             row = self.rail.item(i)
-            if self.rail.itemWidget(row) is not None:
-                self.rail.setItemWidget(row, _MiddleRule())
+            if row not in self._headings and self.rail.itemWidget(row) is not None:
+                self.swap_row_widget(row, _MiddleRule())
                 row.setSizeHint(QSize(0, 20))
         self._show(first)
         self._show_badge()
+
+    def _rule_widget(self) -> QWidget:
+        return _MiddleRule()  # (the old full-row block left grey patches over the icons-only rail)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
