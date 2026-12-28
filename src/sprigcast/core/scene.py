@@ -195,6 +195,7 @@ def align_share(align: str) -> tuple[float, float]:
 
 
 HUG = "hug"  # a plugin sprig's placement: the crop SprigCast last set so its box hugs the card (hug_cards)
+HUG_OFF = "hug_off"  # ...the user uncropped it by hand: its box stays the whole canvas (fit_box)
 HUG_PAD = 2  # canvas pixels kept round the card, so an edge's soft shadow isn't cut
 CARD_H = "card_h"  # the same for its height, for a box that is each picture's own (box_follows)
 CARD_PUSHED = "card_pushed"  # a corner card's settings: how far each place was pushed left to stay on the canvas
@@ -2343,7 +2344,8 @@ class SceneCollection(BaseModel):
         HUG_PAD round it. None while no size is known or it already fills the canvas."""
         shape = self.shape_for(part, canvas_id)
         canvas = self.canvas(shape.canvas)
-        points = [p for i in shape.items if i.visible and sizes.get(i.source) for p in i.box(tuple(sizes[i.source]))]
+        points = [p for i in shape.items if i.visible and min(sizes.get(i.source) or (0, 0)) > 0
+                  for p in i.box(tuple(sizes[i.source]))]
         if not points or canvas.width <= 0 or canvas.height <= 0:
             return None
         left = max(0, math.floor(min(x for x, _ in points)) - HUG_PAD)
@@ -2360,6 +2362,83 @@ class SceneCollection(BaseModel):
         items = self.shape_for(part, canvas_id).items
         config = next((c for c in self.sources if len(items) == 1 and c.id == items[0].source), None)
         return config is not None and _box_follows(source_class(config.kind))
+
+    def _plugin_sizes(self, shape: Scene, sizes: dict, start: dict, configs: dict) -> dict | None:
+        """The picture sizes of a sprig that is a plugin's own: only plugins in it, or what a plugin that sets itself
+        up put there (Video Requests' player). One that hasn't drawn yet counts at the size it starts at. None for
+        any other sprig, or while something that shows in it has no size at all."""
+        from sprigcast.core.source import source_class
+
+        found: dict[str, tuple[int, int]] = {}
+        plugins, sets_up = [], False
+        for item in shape.items:
+            config = configs.get(item.source)
+            cls = source_class(config.kind) if config is not None else None
+            plugins.append(cls is not None and (bool(getattr(cls, "own_sprig", None) or getattr(cls, "own_sprig_corner", None))
+                                                or str(getattr(cls, "__module__", "")).startswith("sprigcast_plugin_")))
+            sets_up = sets_up or callable(getattr(cls, "place_new", None))
+            size = sizes.get(item.source)
+            if size is None and getattr(cls, "own_sprig", None):
+                size = self._card_size(config, cls)[0]
+            if size is None:
+                size = item.bounds_size if item.bounded else start.get(item.source)
+            if size is None:
+                if item.visible:
+                    return None
+                continue
+            found[item.source] = (max(0, int(size[0])), max(0, int(size[1])))
+        return found if plugins and (all(plugins) or sets_up) else None
+
+    def fit_box(self, config: SourceConfig, scene: Scene, sizes: dict[str, tuple[int, int]],
+                start: dict[str, tuple[int, int]] | None = None, configs: dict | None = None) -> bool:
+        """A plugin's sprig placed whole (its box is the canvas, its card a small part of it) is cropped to what's in
+        it, and hugs it from then on (hug_cards). Nothing moves on the canvas. (user 2026-12-28 "the box to resize
+        does not match the size of the overlay": one added from + Add › Plugin Sprig was placed before its card had
+        said its size, so it never got its hug.) A plugin that fills the canvas, one turned, flipped, boxed or
+        cropped by hand stays as it is. Returns whether its place changed."""
+        if config.settings.get(HUG) or config.settings.get(HUG_OFF):
+            return False
+        item = next((i for i in scene.items if i.source == config.id), None)
+        part = self.part_of(config)
+        if (item is None or part is None or any(item.crop) or item.rotation or item.bounded
+                or item.flip_x or item.flip_y):
+            return False
+        shape = self.shape_for(part, scene.canvas)
+        found = self._plugin_sizes(shape, sizes, start or {}, configs or {c.id: c for c in self.sources})
+        crop = self.hug_crop(part, scene.canvas, found) if found else None
+        if crop is None or not any(crop):
+            return False
+        item.x += crop[0] * item.scale
+        item.y += crop[1] * item.sy
+        item.crop = crop
+        config.settings = {**config.settings, HUG: list(crop)}
+        return True
+
+    def fit_boxes(self, sizes: dict[str, tuple[int, int]], start: dict[str, tuple[int, int]] | None = None) -> bool:
+        """fit_box for every placed sprig that has no hug yet: ones already in a garden too."""
+        configs = {c.id: c for c in self.sources}
+        loose = {c.id for c in self.sources
+                 if c.kind == PART_KIND and not c.settings.get(HUG) and not c.settings.get(HUG_OFF)}
+        changed = False
+        for scene in self.scenes if loose else ():
+            for item in scene.items:
+                if item.source in loose and not any(item.crop):
+                    changed = self.fit_box(configs[item.source], scene, sizes, start, configs) or changed
+        return changed
+
+    def hugging(self, item: SceneItem) -> bool:
+        """Whether its crop is only SprigCast's own, hugging a plugin's sprig: it cuts nothing (hug_cards)."""
+        config = next((c for c in self.sources if c.id == item.source), None) if any(item.crop) else None
+        return config is not None and config.kind == PART_KIND and list(config.settings.get(HUG) or ()) == list(item.crop)
+
+    def uncrop(self, item: SceneItem) -> None:
+        """Reset Crop. A plugin's sprig goes back to hugging what's in it (fit_boxes), its card where it was."""
+        if self.hugging(item):
+            return  # nothing cut to bring back
+        config = next((c for c in self.sources if c.id == item.source), None)
+        if config is not None and HUG_OFF in config.settings:
+            config.settings = {k: v for k, v in config.settings.items() if k != HUG_OFF}
+        item.crop = (0, 0, 0, 0)
 
     def hug_cards(self, sizes: dict[str, tuple[int, int]]) -> bool:
         """A plugin sprig cropped to its card (own_sprig) keeps hugging it as the card grows, shrinks or moves in
@@ -2379,6 +2458,8 @@ class SceneCollection(BaseModel):
                         continue
                     if tuple(item.crop) != last:  # cropped by hand: leave it be from now on
                         config.settings = {k: v for k, v in config.settings.items() if k != HUG}
+                        if not any(item.crop):
+                            config.settings[HUG_OFF] = True  # uncropped: fit_boxes leaves it whole too
                         break
                     crop = self.hug_crop(part, scene.canvas, sizes)
                     if crop is None or crop == last or item.rotation or item.bounded:
@@ -2975,7 +3056,10 @@ class SceneCollection(BaseModel):
                 part = self.part_of(source) if source is not None else None
                 shrinks = part is not None and self.shape_for(part, scene.canvas).canvas == canvas_id
                 if shrinks:  # crop is in the sprig's own pixels, which scaled too
+                    hugs = any(item.crop) and list(item.crop) == list(source.settings.get(HUG) or ())
                     item.crop = tuple(round(c * f) for c in item.crop)  # type: ignore[assignment]
+                    if hugs:  # still SprigCast's crop, not one cut by hand: it keeps following the card
+                        source.settings = {**source.settings, HUG: list(item.crop)}
                 if here:
                     item.x, item.y = item.x * f + ox, item.y * f + oy
                     item.bounds_size = (item.bounds_size[0] * f, item.bounds_size[1] * f)
@@ -2995,7 +3079,7 @@ class SceneCollection(BaseModel):
         canvas = self.canvas(canvas_id)
         fit_old = min(canvas.width / old[0], canvas.height / old[1])
         fit_new = min(canvas.width / new[0], canvas.height / new[1])
-        placements = {s.id for s in self.sources if self.part_of(s) is part}
+        placements = {s.id: s for s in self.sources if self.part_of(s) is part}
         for scene in self.scenes:
             if scene.canvas != canvas_id:
                 continue
@@ -3004,6 +3088,12 @@ class SceneCollection(BaseModel):
                     continue
                 if item.bounded:  # its box stays; the new layout fits into it
                     continue
+                config = placements[item.source]
+                if any(item.crop) and list(item.crop) == list(config.settings.get(HUG) or ()):
+                    # hugging its card in the old layout: placed whole again, then fit_boxes hugs the new one's
+                    item.x, item.y = item.x - item.crop[0] * item.scale, item.y - item.crop[1] * item.sy
+                    item.crop = (0, 0, 0, 0)
+                    config.settings = {k: v for k, v in config.settings.items() if k != HUG}
                 w, h = item.cropped_size(old)
                 cx, cy = item.x + w * item.scale / 2, item.y + h * item.sy / 2
                 item.crop = (0, 0, 0, 0)

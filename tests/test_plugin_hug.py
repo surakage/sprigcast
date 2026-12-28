@@ -365,3 +365,90 @@ def test_a_stretch_made_for_the_last_picture_ends_with_it(follows):
         col.keep_cards_put({"card": size})
         col.hug_cards({"card": size})
     assert abs(placed.x - before[0]) <= 1 and abs(placed.y - before[1]) <= 1
+
+
+def _loose_world(monkeypatch, own_sprig=(400, 200), corner="top_left", extra=None):
+    """A bloom with a plugin's sprig placed whole, its card's size not known yet: + Add › Plugin Sprig."""
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.scene import PART_KIND, SceneItem
+
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: SimpleNamespace(
+        own_sprig=own_sprig, own_sprig_corner=corner) if kind == "fan_crown" else SimpleNamespace())
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="fan_crown", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", own_sprig, "Card", corner, canvases=["c"])
+    config = SourceConfig(id="p", kind=PART_KIND, name="Card", settings={"scene": part.id})
+    col.sources.append(config)
+    if extra is not None:
+        col.sources.append(extra)
+        part.items.append(SceneItem(source=extra.id))
+    col.scene("b").items.append(SceneItem(source="p"))
+    return col, part, config, col.scene("b").items[-1]
+
+
+def test_a_card_placed_before_its_size_is_known_gets_its_box(monkeypatch):
+    """(user 2026-12-28) "the box to resize does not match the size of the overlay": 1920x1080 round a small card."""
+    col, part, config, placed = _loose_world(monkeypatch)
+    placed.scale, placed.x, placed.y = 0.8, 60.0, 40.0  # moved and resized in a garden saved that way
+    before = _on_canvas(col, part, placed, (400, 200))
+    assert col.fit_boxes({})  # nothing has drawn yet
+    assert config.settings[HUG] == list(placed.crop)
+    w, h = placed.drawn_size((1920, 1080))
+    card_w, card_h = part.items[0].drawn_size((400, 200))
+    assert abs(w - (card_w + 2 * HUG_PAD) * 0.8) <= 2 and abs(h - (card_h + 2 * HUG_PAD) * 0.8) <= 2
+    after = _on_canvas(col, part, placed, (400, 200))
+    assert all(abs(a - b) < 0.01 for a, b in zip(before, after))  # nothing moved on the canvas
+    assert not col.fit_boxes({"card": (400, 200)})
+    assert col.hug_cards({"card": (520, 200)})  # and it follows the card from now on
+
+
+def test_a_plugin_that_fills_the_canvas_keeps_its_box(monkeypatch):
+    col, _part, config, placed = _loose_world(monkeypatch, own_sprig=(1920, 1080), corner=None)
+    assert not col.fit_boxes({"card": (1920, 1080)})
+    assert placed.crop == (0, 0, 0, 0) and HUG not in config.settings
+
+
+@pytest.mark.parametrize("change", [{"rotation": 10.0}, {"flip_x": True}, {"crop": (5, 0, 0, 0)},
+                                    {"bounds": "fit", "bounds_size": (300.0, 300.0)}])
+def test_a_place_the_user_shaped_is_left_alone(monkeypatch, change):
+    col, _part, config, placed = _loose_world(monkeypatch)
+    for key, value in change.items():
+        setattr(placed, key, value)
+    was = placed.model_copy(deep=True)
+    assert not col.fit_boxes({"card": (400, 200)}) and placed == was and HUG not in config.settings
+
+
+def test_a_sprig_with_something_else_in_it_keeps_its_box(monkeypatch):
+    col, _part, _config, placed = _loose_world(monkeypatch, extra=SourceConfig(id="cam", kind="camera", name="Cam"))
+    assert not col.fit_boxes({"card": (400, 200), "cam": (640, 360)}) and placed.crop == (0, 0, 0, 0)
+
+
+def test_uncropped_by_hand_stays_whole_until_reset(monkeypatch):
+    col, _part, config, placed = _loose_world(monkeypatch)
+    col.fit_boxes({})
+    hug = placed.crop
+    col.uncrop(placed)
+    assert placed.crop == hug  # only the hug: Uncrop has nothing to bring back
+    placed.crop = (0, 0, 0, 0)  # Alt-dragged open
+    assert not col.hug_cards({"card": (400, 200)}) and not col.fit_boxes({"card": (400, 200)})
+    assert placed.crop == (0, 0, 0, 0)
+    col.uncrop(placed)
+    assert col.fit_boxes({"card": (400, 200)}) and placed.crop == hug
+
+
+def test_the_hug_lasts_through_another_canvas_size(monkeypatch):
+    col, _part, config, placed = _loose_world(monkeypatch)
+    col.fit_boxes({})
+    col.resize_canvas("c", 1280, 720)
+    assert col.hugging(placed) and config.settings[HUG] == list(placed.crop)
+
+
+def test_the_app_fits_the_boxes():
+    from pathlib import Path
+
+    import sprigcast.app.main_window as main_window
+
+    assert "self.collection.fit_boxes(card_sizes, event.sizes)" in Path(main_window.__file__).read_text(encoding="utf-8")
