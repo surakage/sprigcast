@@ -152,6 +152,14 @@ def names_of(tiers: Tiers | None) -> tuple[str, ...]:
     return tuple(name for name, _color in tiers) if tiers else TIERS
 
 
+def name_ink(color: str) -> str:
+    """A tier's color for its name written on a dark panel: a dark color (navy) is lifted until it reads."""
+    if dark_words(color):
+        return color
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(c + (255 - c) * 0.45):02x}" for c in (r, g, b))
+
+
 def dark_words(color: str) -> bool:
     """Words on this tier color read better dark (else white)."""
     try:
@@ -1498,14 +1506,15 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
             fill.setAlpha(255 if leads else 150)
             p.setBrush(fill)
             p.drawRoundedRect(QRectF(bar_x, y, max(24.0, bar_w * share), tall), round_, round_)
-        pen.text(QRectF(884, y, name_w, tall), tier, tall * (0.78 if len(tier) <= 2 else 0.62), color,
-                 center if longest <= 2 else Qt.AlignmentFlag.AlignLeft, black)
+        pen.text(QRectF(884, y, name_w, tall), tier, min(22.0, tall * 0.82) if longest > 2 else tall * 0.78,
+                 QColor(name_ink(tint)), center if longest <= 2 else Qt.AlignmentFlag.AlignLeft, black)
         if n:
             words = f"{round(now * 100)}%"
             inside = bar_w * share > 74
             pen.text(QRectF(bar_x + 12, y, 200, tall) if inside
                      else QRectF(bar_x + max(24.0, bar_w * share) + 8, y, 100, tall),
-                     words, tall * 0.56, QColor("#1b1b12" if dark_words(tint) else "#ffffff") if inside
+                     words, max(tall * 0.56, min(tall * 0.8, 12.0)),
+                     QColor("#1b1b12" if dark_words(tint) else "#ffffff") if inside
                      else pen.text_color, weight=black)
     words = f"{total} vote{'' if total == 1 else 's'}" if total else "Be the first to vote"
     if v.get("picked"):
@@ -2471,7 +2480,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 line.setSpacing(8)
                 letter = QLabel(tier)
                 letter.setFixedWidth(14 if longest <= 2 else min(96, 12 + longest * 8))
-                letter.setStyleSheet(f"color: {theme.TEXT_BRIGHT if pale else tint}; font-weight: 800;"
+                letter.setStyleSheet(f"color: {theme.TEXT_BRIGHT if pale else name_ink(tint)}; font-weight: 800;"
                                      " background: transparent;")
                 bar = _Bar(tint)
                 share = QLabel("0%")
