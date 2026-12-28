@@ -1169,6 +1169,7 @@ class MainWindow(QMainWindow):
 
     def _build_scenes_dock(self) -> None:
         self.scene_tree.dropped.connect(lambda: QTimer.singleShot(0, self._scenes_dropped))
+        self.scene_tree.restacked.connect(lambda *where: QTimer.singleShot(0, self, lambda: self._restack(*where)))
         self.scene_tree.delegate.plus_clicked.connect(self._library_plus)
         self.scene_tree.delegate.icon_clicked.connect(self._tree_icon_clicked)
         self.scene_tree.escaped.connect(lambda: self._grouping is not None and self._stop_grouping())
@@ -3292,8 +3293,6 @@ class MainWindow(QMainWindow):
                 or sorted(got_shows[1]) != sorted(show_folders) or sorted(got_parts[1]) != sorted(part_folders)):
             self._refresh_scenes()  # dropped somewhere it can't go (a bloom among sprigs, onto a row): put it back
             return
-        if self._restack_dropped():
-            return
         for group, placed in ((shows, got_shows[0]), (parts, got_parts[0])):
             slots = [i for i, s in enumerate(self.collection.scenes) if s in group]
             by_id = {s.id: s for s in group}
@@ -3312,29 +3311,26 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self.live_panel.show_scenes(self.collection)
 
-    def _restack_dropped(self) -> bool:
-        """(Petal) a sprig dragged up or down in the open bloom: the bloom's stack takes the rows' order (top = front).
-        True when it changed (the list is made again); a sprig dropped anywhere else was already refused."""
-        open_id = self._open_bloom_id()
-        bloom = next((s for s in self.collection.scenes if s.id == open_id), None)
-        row = next((r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == open_id),
-                   None)
-        if bloom is None or row is None:
-            return False
-        ids = [row.child(k).data(0, ROLE_ID) for k in range(row.childCount()) if row.child(k).data(0, ROLE_ROW) == "item"]
-        now = [i.source for i in reversed(bloom.items)]
-        if ids == now:
-            return False
-        if sorted(ids) != sorted(now) or len(set(now)) != len(now):
-            self._refresh_scenes()
-            return True
-        by_source = {i.source: i for i in bloom.items}
-        bloom.items = [by_source[sid] for sid in reversed(ids)]
+    def _restack(self, bloom_id: str, placed: str, ids: list) -> None:
+        """Sprigs dragged into a new order (top = front): a bloom's own, or the things in one of its groups. A lock
+        keeps a sprig's place on the canvas, not its place in the list, so locked ones move here too."""
+        scene = next((s for s in self.collection.scenes if s.id == bloom_id), None)
+        if scene is not None and placed:
+            config = next((c for c in self.collection.sources if c.id == placed), None)
+            scene = self._group_inside(config, scene.canvas)
+        now = [i.source for i in reversed(scene.items)] if scene is not None else []
+        shown = set(ids)
+        if ids == [i for i in now if i in shown] or len(shown) != len(ids) or len(set(now)) != len(now) \
+                or not shown <= set(now):
+            return
+        order = iter(ids)  # (while the list is searched, the ones not shown keep their places)
+        order = [next(order) if i in shown else i for i in now]
+        by_source = {i.source: i for i in scene.items}
+        scene.items = [by_source[i] for i in reversed(order)]
         self._changed()
         self._refresh_sources()
         self._refresh_scenes()
         self._refresh_previews()
-        return True
 
     def _folder_expanded(self, item: QTreeWidgetItem, expanded: bool) -> None:
         # (user 2026-12-28, build 6) a folded group kept its open card's foot: a cut-off sliver under it. The tree
@@ -6562,7 +6558,8 @@ class MainWindow(QMainWindow):
         """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder). Never while a row is being
         dragged: drag.exec runs its own event loop, and a rebuild there deleted the rows Qt's drop then moved, a
         crash in Qt6Widgets (SC-XJR3BE, 0.6 test build 1). It's rebuilt once the drag ends."""
-        if getattr(self.scene_tree, "dragging", False):
+        # (held too: a rebuild between the press and the release lost the row pressed, so its click or drag did nothing)
+        if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
             self._scenes_after_drag = True
             return
         self._updating = True
@@ -8548,10 +8545,11 @@ class MainWindow(QMainWindow):
                 kid.setData(0, ROLE_BLOOM, bloom.id)
                 kid.setData(0, ROLE_PLACED, item.source)
                 kid.setToolTip(0, inner_config.name)
-                kid.setFlags(flags)
+                kid.setFlags(flags | Qt.ItemFlag.ItemIsDragEnabled)  # (dragged up or down inside its group)
                 row.addChild(kid)
                 if in_place is not None and in_place[2] == item.source and thing.source in inner_picked:
                     kid.setSelected(True)
+                    group_picked = ticking is None  # Ungroup takes apart the group you're in, too
             opened = item.source in self._open_groups or (in_place is not None and in_place[2] == item.source)
             row.setData(0, ROLE_UNFOLDED, opened)
             row.setExpanded(opened)
@@ -8714,7 +8712,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_kids(self) -> None:
         """The open bloom's rows again (a sprig added, hidden, locked, picked): only those, not the whole list."""
-        if getattr(self.scene_tree, "dragging", False) or self._updating:
+        if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
+            self._kids_after_drag = True  # (once the mouse is up)
+            return
+        if self._updating:
             self._kids_soon.start()
             return
         open_id = self._open_bloom_id()
@@ -8761,9 +8762,12 @@ class MainWindow(QMainWindow):
         return {r.data(0, ROLE_ID) for r in rows if not r.data(0, ROLE_GROUP)}
 
     def _group_button(self) -> None:
-        """Group under the open bloom's sprigs: Ungroup with one group picked, else tick the sprigs to put together
+        """Group under the open bloom's sprigs: Ungroup with one group (or a thing in one) picked, else tick the sprigs to put together
         (the ones already picked come ticked; two or more picked and it's straight to the name)."""
         rows = [r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == "item"]
+        if not rows:
+            rows = list({id(r.parent()): r.parent() for r in self.scene_tree.selectedItems()
+                         if r.data(0, ROLE_ROW) == "inner"}.values())
         if len(rows) == 1 and rows[0].data(0, ROLE_GROUP):
             if self._focus_tree_row(self._tree_row_key(rows[0])) is not None:
                 self._ungroup_picked()
@@ -8872,7 +8876,7 @@ class MainWindow(QMainWindow):
         try:
             self.collection.ungroup(scene, index)
         except ValueError as exc:  # worded for the streamer: turned, cropped, has filters...
-            self.statusBar().showMessage(str(exc), 8000)
+            msgbox.information(self, tt("Ungroup"), tr(str(exc)))  # (in the status bar it looked like nothing happened)
             return
         self._open_groups.discard(item.source)
         self._changed()
@@ -8882,6 +8886,12 @@ class MainWindow(QMainWindow):
 
     def _list_let_go(self) -> None:
         """A click on the list ended without a drag: now open the row it picked."""
+        if getattr(self, "_scenes_after_drag", False):
+            self._scenes_after_drag = False
+            QTimer.singleShot(0, self, self._refresh_scenes)
+        if getattr(self, "_kids_after_drag", False):
+            self._kids_after_drag = False
+            self._kids_soon.start()
         if self._open_on_release:
             self._open_on_release = False
             self._on_scene_selected()
@@ -8891,6 +8901,9 @@ class MainWindow(QMainWindow):
         rebuild asked for during the drag happens now)."""
         waiting = getattr(self, "_scenes_after_drag", False)
         self._scenes_after_drag = False
+        if getattr(self, "_kids_after_drag", False):
+            self._kids_after_drag = False
+            self._kids_soon.start()
         if self._open_on_release or waiting:
             self._open_on_release = False
             QTimer.singleShot(0, self._refresh_scenes)  # after the drop has been read back from the rows
