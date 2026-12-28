@@ -260,3 +260,30 @@ def test_the_sample_shows_its_critters_even_while_the_engine_draws(cb, monkeypat
     assert {"bellowhound", "kilnling"} <= set(asked)
     source = create_source("critter_battles", "b", {})
     assert source.simulate("twitch:battle") and not source.simulate("nowhere:nothing")
+
+
+def test_a_strike_names_its_own_critter_while_it_flies(cb):
+    """(Dew, build 6: "Lunatide used Water Jet!" was up while the jet flew from the other critter) a strike's words
+    come up as it starts flying, and the animation before it stops when the next move starts."""
+    from sprigcast import critter_move_fx, team_battle
+
+    battle = team_battle.start("test:a", "test:b", {"test:a": "A", "test:b": "B"}, 0.0,
+                               {"test:a": [(5, False, 20)], "test:b": [(8, False, 20)]})
+    rnd, t, seen = random.Random(3), 0.0, []
+    while not battle.winner and t < 200:
+        t += 0.1
+        team_battle.tick(battle, t, rnd)
+        bout = battle.bout
+        if bout is None:
+            continue
+        for blow in bout["blows"]:
+            if blow[2] == "hit" and blow[3] and blow[0] < 1e5 and blow[0] - t > critter_move_fx.lands(blow[3]) * 0.5:
+                seen.append((list(blow), bout))
+        if seen:
+            break
+    assert seen, "no strike planned ahead"
+    blow, bout = seen[0]
+    at, key, _how, move = blow[:4]
+    flying = at - critter_move_fx.lands(move) / 2
+    name = cb._name(bout["fighters"][key])
+    assert cb.lines_at(battle, flying)[0].startswith(f"{name} used {move}")
