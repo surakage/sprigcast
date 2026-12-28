@@ -160,9 +160,26 @@ class PluginsWindow(RailWindow):
         from sprigcast.core.source import known_kinds, source_class
 
         module = f"sprigcast_plugin_{plugin_id}"
-        kinds = {k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module}
         sources = getattr(getattr(self.window_, "collection", None), "sources", None) or []
+        by_module = getattr(self, "_by_module", None)
+        if by_module is not None:  # (while the cards are made: every kind and leaf sorted once, not once a card)
+            return [s for k in by_module.get(module, ()) for s in by_module["\0leaves"].get(k, ())]
+        kinds = {k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module}
         return [s for s in sources if s.kind in kinds]
+
+    def _sort_leaves(self) -> None:
+        """Every kind by its plugin's module and every leaf by its kind, for one fill of the cards."""
+        from sprigcast.core.source import known_kinds, source_class
+
+        sources = getattr(getattr(self.window_, "collection", None), "sources", None) or []
+        by_module: dict = {}
+        for k in known_kinds():
+            by_module.setdefault(str(getattr(source_class(k), "__module__", "")), []).append(k)
+        leaves: dict = {}
+        for leaf in sources:
+            leaves.setdefault(leaf.kind, []).append(leaf)
+        by_module["\0leaves"] = leaves
+        self._by_module = by_module
 
     # Pages ----------------------------------------------------------------------------------------------------
 
@@ -245,12 +262,17 @@ class PluginsWindow(RailWindow):
 
     def _fill_yours(self) -> None:
         self._where = None  # (the garden may have changed: walked again for these cards)
+        self._placed = None
+        self._sort_leaves()
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
-        self._cards = [self._card(p) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
-        self._cards += self._own_cards()
-        self._cards.append(self._more_card())
+        try:
+            self._cards = [self._card(p) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
+            self._cards += self._own_cards()
+            self._cards.append(self._more_card())
+        finally:
+            self._placed = self._by_module = None  # (kept only while the cards are made: later reads see the garden)
         self._columns = 0
         self._lay_cards()
 
@@ -379,7 +401,13 @@ class PluginsWindow(RailWindow):
         col = getattr(self.window_, "collection", None)
         if not ids or col is None:
             return []
-        return [item for scene in col.scenes for item in scene.items if item.source in ids]
+        placed = getattr(self, "_placed", None)
+        if placed is None:  # (Dew, build 6: every card walked every bloom) one walk for all the cards
+            placed = self._placed = {}
+            for scene in col.scenes:
+                for item in scene.items:
+                    placed.setdefault(item.source, []).append(item)
+        return [item for i in ids for item in placed.get(i, ())]
 
     def _switch(self, plugin, tool, on: bool) -> None:
         if tool is not None:

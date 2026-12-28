@@ -236,9 +236,20 @@ def reading_off() -> bool:
 
 
 def _live() -> bool:
+    return sending_to_youtube()
+
+
+def sending_to_youtube() -> bool:
+    """Live, and one of the places being sent to is YouTube (its own place, or a custom server on youtube.com).
+    Streaming to Twitch only asks YouTube nothing. When the places can't be told yet, any stream counts.
+    The window's thread only."""
+    from sprigcast.chat_extras import live_places
     from sprigcast.plugin_hooks import output_since
 
-    return output_since("stream") is not None
+    if output_since("stream") is None:
+        return False
+    places = live_places()
+    return places is None or "youtube" in places
 
 
 class YouTubeChat(QObject):

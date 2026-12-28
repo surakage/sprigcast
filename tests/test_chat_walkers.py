@@ -1205,3 +1205,25 @@ def test_a_name_at_the_edge_stays_whole_on_screen(cw):
     assert len(names) == 2
     for _key, _image, x, _y, w, *_ in names:
         assert x >= 0 and x + w <= 1920
+
+
+def test_the_preview_paints_again_until_every_critter_is_in(monkeypatch):
+    """(Lichen, 0.7-6 on Ubuntu: the Preview showed five names and only Moplet) a sample drawn while the critters'
+    moves are still being painted says so, and the pop-up's Preview doesn't keep that picture."""
+    from sprigcast import critter_rig
+    from sprigcast.app import source_preview
+    from sprigcast.core import drawn
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    painted = [False]
+    real = critter_rig.strip
+    monkeypatch.setattr(critter_rig, "ready", lambda *a, **k: real(*a, **k) if painted[0] else None)
+    grab = source_preview.SampleGrab(cls)
+    grab.show(dict(cls.defaults))
+    grab("x", lambda _p: None, False, 0)
+    assert cls.sample_waiting() and grab._key is None  # not kept: painted again on the next look
+    painted[0] = True
+    grab("x", lambda _p: None, False, 0)
+    assert not cls.sample_waiting() and grab._key is not None

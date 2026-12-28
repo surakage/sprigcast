@@ -57,7 +57,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
+  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.special`](#acornsspecial), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
@@ -3324,6 +3324,22 @@ Take viewers' throws again.
 
 ```json
 {"id": "1", "do": "acorns.resume"}
+```
+
+#### `acorns.special`
+
+Play one of Acorn Toss's specials on the stream, as a test (nothing is paid).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `special` | yes | string | owl, rain, tar, barrage, quake and the rest (an Acorn Toss special's id (acorns.special)) |
+| `x` | no | number, 0.0 to 1.0 | 0 to 1 across |
+| `y` | no | number, 0.0 to 1.0 | 0 to 1 down |
+| `name` | no | string | who threw it |
+| `note` | no | string | its message, where it has one |
+
+```json
+{"id": "1", "do": "acorns.special", "special": "Name"}
 ```
 
 #### `acorns.throw`

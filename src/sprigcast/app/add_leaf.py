@@ -551,13 +551,21 @@ class AddLeafSheet(CardDialog):
 
 # What's offered ---------------------------------------------------------------------------------------------
 
+def _plugins_folder(collection) -> str | None:
+    """The sprig folder plugins' own sprigs are filed in: "Plugins", or (Dew, build 6: a garden's "T Plugins") the one
+    whose name ends in Plugins and holds plugin sprigs."""
+    folders = collection.part_folders()
+    exact = next((f.id for f in folders if f.name.strip().lower() == "plugins"), None)
+    return exact or next((f.id for f in folders if f.name.strip().lower().endswith("plugins")), None)
+
+
 def loose_sprigs(window) -> list[Chip]:
     """Sprigs used in no bloom, for this shape (never a plugin's own sprig, nor the one open)."""
     collection = window.collection
     scene = window._scene()
     if scene is None:
         return []
-    plugins_folder = next((f.id for f in collection.part_folders() if f.name.strip().lower() == "plugins"), None)
+    plugins_folder = _plugins_folder(collection)
     out = []
     for part in sorted(collection.parts(), key=lambda p: p.name.lower()):
         if part.id == scene.id or (plugins_folder is not None and part.folder == plugins_folder):
@@ -584,7 +592,7 @@ def offers(window) -> tuple[list[Chip], list[Chip]]:
     scene = window._scene()
     if scene is None:
         return [], []
-    plugins_folder = next((f.id for f in collection.part_folders() if f.name.strip().lower() == "plugins"), None)
+    plugins_folder = _plugins_folder(collection)
     by_id = {c.id: c for c in collection.sources}
     here_parts = set()
     for item in scene.items:

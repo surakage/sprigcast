@@ -169,3 +169,18 @@ def test_the_panel_says_sign_in_and_the_pause_above_chat(app):
                          ("offline: couldn't reach YouTube", ""), ("live", "")):
         fake = SimpleNamespace(hub=SimpleNamespace(states={"youtube": state}, readers={"youtube": object()}))
         assert ChatPanel._youtube_note(fake).startswith(shown) and bool(ChatPanel._youtube_note(fake)) == bool(shown)
+
+
+def test_youtube_is_asked_only_while_sending_to_youtube(monkeypatch):
+    from sprigcast import chat_extras, plugin_hooks
+    from sprigcast.chat import youtube
+
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: 100.0)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})
+    assert not youtube.sending_to_youtube()  # Twitch only: no units spent
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
+    assert youtube.sending_to_youtube()
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)  # can't tell yet: any stream counts
+    assert youtube.sending_to_youtube()
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: None)
+    assert not youtube.sending_to_youtube()

@@ -2095,7 +2095,7 @@ class SceneCollection(BaseModel):
         configs = {c.id: c for c in self.sources}
         given: list[str] = []
         for part in self._own_sprigs_of(kind):
-            for scene in self.scenes:
+            for scene in list(self.scenes):  # (add_shape adds layouts to it)
                 if scene.kind != "show" or any(s.canvas == scene.canvas for s in self.shapes(part)):
                     continue
                 if not any(self.part_of(configs[i.source]) is part for i in scene.items if i.source in configs):
@@ -2418,6 +2418,7 @@ class SceneCollection(BaseModel):
         canvas, else its top, and the bar's flat side follows (ticker_edge: top or bottom, by where most of its places
         sit). Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
         changed = False
+        shown: dict[str, dict] = {}  # canvas id: shown_all, walked once (nothing below moves a sprig)
         for config in self.sources:
             if config.kind != "chat" or config.settings.get("chat_look") != "ticker":
                 continue
@@ -2425,7 +2426,9 @@ class SceneCollection(BaseModel):
                       if item.source == config.id and not item.rotation and not item.bounded]
             if not places:
                 continue
-            regions = [self.view_region(scene) for scene, _item in places]
+            regions = [self.view_region(scene, shown.get(scene.canvas) if scene.canvas in shown
+                                        else shown.setdefault(scene.canvas, self.shown_all(scene.canvas)))
+                       for scene, _item in places]
             wide = max(120, round(max(r[5] for r in regions)))
             if int(config.settings.get("width", 0) or 0) != wide:
                 config.settings = {**config.settings, "width": wide}
@@ -2626,23 +2629,41 @@ class SceneCollection(BaseModel):
         (left, top, right, bottom) its place shows it in, or None."""
         if layout.kind != "part":
             return 1.0, 0.0, 0.0, None
-        configs = {s.id: s for s in self.sources}
-        canvases = {c.id: (c.width, c.height) for c in self.canvases}
-        found: list[tuple] = []
+        return self.shown_all(layout.canvas).get(layout.id, (1.0, 0.0, 0.0, None))
 
-        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip=None) -> None:
+    def shown_all(self, canvas_id: str) -> dict[str, tuple[float, float, float, tuple | None]]:
+        """_shown for every sprig layout on a canvas, from one walk of its blooms (Dew, build 6: Bottom Ticker
+        fitting walked the whole garden again for each of a ticker's places, and part_of and shape_for searched it
+        again for each placed sprig, so it held the window 2.2 s in a big garden). Layouts no bloom shows are left
+        out. Make it again after anything moves."""
+        configs, by_scene = self._by_id()
+        canvases = {c.id: (c.width, c.height) for c in self.canvases}
+        shapes_of: dict[str, dict[str, Scene]] = {}
+        for scene in reversed(self.scenes):  # (the first of each, as shape_for finds it)
+            if scene.shape_of is not None:
+                shapes_of.setdefault(scene.shape_of, {})[scene.canvas] = scene
+        on_air = self.active_scenes.get(canvas_id)
+        found: dict[str, list[tuple]] = {}  # layout id: its views, in the order the walks find them
+        aired: dict[str, tuple] = {}  # layout id: its first view in the bloom on air
+
+        def part_of(config: SourceConfig) -> Scene | None:
+            if config.kind != PART_KIND:
+                return None
+            part = by_scene.get(config.settings.get("scene"))
+            return part if part is not None and part.kind == "part" and part.shape_of is None else None
+
+        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip, live: bool) -> None:
             for placed in scene.items:
                 config = configs.get(placed.source)
-                part = self.part_of(config) if config is not None else None
+                part = part_of(config) if config is not None else None
                 if part is None or part.id in path or len(path) >= 16:
                     continue
-                shape = self.shape_for(part, scene.canvas)
+                shape = part if part.canvas == scene.canvas else shapes_of.get(part.id, {}).get(scene.canvas, part)
                 size = canvases.get(shape.canvas)
                 if not size:
                     continue
                 left, top, _, _ = placed.picture_rect(size)
-                sx, _ = placed.picture_scale(size)
-                _, sy = placed.picture_scale(size)
+                sx, sy = placed.picture_scale(size)
                 view = (k * abs(sx), x + k * (placed.x + left - sx * placed.crop[0]),
                         y + k * (placed.y + top - sy * placed.crop[1]))
                 # what of it shows: its box (crop and all) on the canvas, inside the boxes it sits in (placement
@@ -2656,25 +2677,25 @@ class SceneCollection(BaseModel):
                                 min(here[3], clip[3]))
                 else:
                     here = clip
-                if shape.id == layout.id:
-                    found.append((*view, here))
-                else:
-                    walk(shape, *view, (*path, part.id), here)
+                found.setdefault(shape.id, []).append((*view, here))
+                if live:
+                    aired.setdefault(shape.id, (*view, here))
+                walk(shape, *view, (*path, part.id), here, live)
 
-        on_air = self.active_scenes.get(layout.canvas)
-        blooms = [b for b in self.scenes if b.kind == "show" and b.canvas == layout.canvas]
-        blooms.sort(key=lambda b: b.id != on_air)
-        for bloom in blooms:
-            walk(bloom, 1.0, 0.0, 0.0, (bloom.id,))
-            if found and bloom.id == on_air:
-                return found[0]
-        return max(found, key=lambda v: v[0]) if found else (1.0, 0.0, 0.0, None)
+        for bloom in self.scenes:
+            if bloom.kind == "show" and bloom.canvas == canvas_id:
+                walk(bloom, 1.0, 0.0, 0.0, (bloom.id,), None, bloom.id == on_air)
+        return {lid: aired.get(lid) or max(views, key=lambda v: v[0]) for lid, views in found.items()}
 
-    def view_region(self, layout: Scene) -> tuple[float, float, float, float, float, float, float]:
+    def view_region(self, layout: Scene, shown: dict | None = None) -> tuple[float, float, float, float, float, float,
+                                                                           float]:
         """Where a layout shows on its canvas: (k, x, y) from shown_view, and the part of the canvas it covers
-        (left, top, width, height), in canvas pixels."""
+        (left, top, width, height), in canvas pixels. shown: shown_all for its canvas, when asking about many."""
         canvas = self.canvas(layout.canvas)
-        k, x, y, clip = self._shown(layout)
+        if shown is not None and layout.kind == "part":
+            k, x, y, clip = shown.get(layout.id, (1.0, 0.0, 0.0, None))
+        else:
+            k, x, y, clip = self._shown(layout)
         left, top = max(0.0, x), max(0.0, y)
         right, bottom = min(float(canvas.width), x + k * canvas.width), min(float(canvas.height), y + k * canvas.height)
         if clip is not None:  # only what its place (and crop) shows
@@ -3142,7 +3163,7 @@ class SceneCollection(BaseModel):
     @classmethod
     def from_json(cls, text: str | bytes) -> "SceneCollection":
         """A garden from its saved text (a file, a pack, a backup). One saved before plugins were placed by hand only
-        has no "sprigs_by_hand": it reads as 0, so place_by_hand takes its turn (a garden made now starts at 1)."""
+        has no "sprigs_by_hand": it reads as 0, so place_by_hand takes its turn (a garden made now starts at 2)."""
         collection = cls.model_validate_json(text)
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:

@@ -1197,3 +1197,55 @@ def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_insi
         toss.THROWS.clear()
         toss.PLAYING.clear()
         toss.rest()
+
+
+def test_acorn_toss_previews_throw_real_things_and_every_kind_of_special(monkeypatch):
+    """(Dew, 0.7 test build 6) Preview > A Viewer Throws showed nothing: it picked from the viewers' whole menu,
+    specials included, and a special has no picture to throw. And no special could be seen before a viewer paid."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    monkeypatch.setattr(toss, "_soon", lambda: None)
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", dict(cls.defaults))
+    try:
+        sims = [s[0] for s in cls.simulations(dict(cls.defaults))]
+        assert sims[0] == "twitch:throw" and len(sims) == 1 + len(toss.PREVIEWS) + len(toss.PREVIEW_GROUPS)
+        for _ in range(20):
+            assert leaf.simulate("twitch:throw")
+        assert len(toss.THROWS) == 60 and all(t.item in toss.NAMES for t in toss.THROWS)
+        toss.THROWS.clear()
+        seen = set()
+        for sim in sims[1:]:
+            toss.PLAYING.clear()
+            assert leaf.simulate(sim), sim
+            seen.add(acorn_specials.GROUP[toss.PLAYING[-1].kind])
+            if toss.PLAYING[-1].kind in acorn_trouble.STICKY:
+                assert toss.PLAYING[-1].lasts == toss.PREVIEW_MESS_S  # a mess in a preview goes by itself
+        assert seen == set(acorn_specials.GROUP.values())
+        assert not leaf.simulate("twitch:sp:nope") and not leaf.simulate("twitch:other")
+        # the specials, a kind to a step: every special's rows are in exactly one of the three
+        rows = [k for name, keys in cls.steps if name in ("Specials and Shows", "Scares and Memes", "Pranks and Messes")
+                for k in keys if k.startswith("on_sp_")]
+        assert sorted(rows) == sorted(f"on_sp_{sid}" for sid in acorn_specials.IDS)
+        assert max(sum(k.startswith("on_sp_") for k in keys) for _n, keys in cls.steps) <= 16
+
+        class Api:
+            col = type("Col", (), {"sources": [type("S", (), {"kind": toss.KIND})()]})()
+
+        toss.PLAYING.clear()
+        assert toss._special(Api, {"special": "rain"}) == {"played": "rain"} and toss.PLAYING[-1].kind == "rain"
+        import pytest
+
+        with pytest.raises(toss.ApiError):
+            toss._special(Api, {"special": "acorn"})
+    finally:
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss._TROUBLE_WAITING.clear()
+        toss.rest()

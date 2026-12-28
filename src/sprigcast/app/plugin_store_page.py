@@ -909,6 +909,13 @@ class PluginStorePage(QWidget):
             self.grid.setColumnMinimumWidth(c, 0)
         if self.banner is not None:
             self.banner.setVisible(not words and self.shelf == "all")
+        hold = getattr(self, "_hold_row", None)
+        if hold is not None:  # (Dew, build 6) a setting, not a result: it shows with the whole store, not a search
+            browsing = not words and self.shelf == "all"
+            for i in range(hold.count()):
+                widget = hold.itemAt(i).widget()
+                if widget is not None and widget.isVisibleTo(self) != browsing:
+                    widget.setVisible(browsing)
         self.empty.setVisible(not shown and not self._rows_waiting)
         self._count(len(shown))
 
