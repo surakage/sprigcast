@@ -1805,6 +1805,7 @@
     "chatbot.saps",
     "chatbot.extras",
     "points",
+    "chatbot.draws",
     "chatbot.quotes",
     "sprouts",
     "chatbot.unfollows",
@@ -1938,6 +1939,10 @@
   },
   "actionAliases": [
     {
+      "name": "doodles.takeDown",
+      "sameAs": "doodles.take_down"
+    },
+    {
       "name": "filter.share",
       "sameAs": "filters.share"
     },
@@ -1968,6 +1973,14 @@
     {
       "name": "record.togglePause",
       "sameAs": "record.toggle_pause"
+    },
+    {
+      "name": "voiceChanger.get",
+      "sameAs": "voice_changer.get"
+    },
+    {
+      "name": "voiceChanger.switch",
+      "sameAs": "voice_changer.switch"
     }
   ],
   "idFields": [
@@ -2707,6 +2720,126 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Critter Battles"
+    },
+    {
+      "name": "bet.cancel",
+      "group": "bet",
+      "about": "Cancel the bet, as !bet cancel: every bet given back. Answers how many.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "returned",
+          "type": "integer",
+          "about": "how many bets were given back"
+        }
+      ]
+    },
+    {
+      "name": "bet.get",
+      "group": "bet",
+      "about": "The Chat Bot's bet (!bet): title, locked, and choices [{name, points, people}], or null when none runs.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.lock",
+      "group": "bet",
+      "about": "Stop new bets, as !bet lock (it still waits to be settled).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.open",
+      "group": "bet",
+      "about": "Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice.",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question, e.g. Will we win?",
+          "type": "string"
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "about": "2 to 5 choices, e.g. [\"Yes\", \"No\"]",
+          "type": "array",
+          "items": "string",
+          "minItems": 2,
+          "maxItems": 5
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.settle",
+      "group": "bet",
+      "about": "Say which choice won, as !bet win: the pool is split by what each winner put in (nobody on it: every bet given back). Answers choice (its name), pool, winners, top {user, points} or null, and returned.",
+      "fields": [
+        {
+          "name": "choice",
+          "required": true,
+          "about": "1 for the first choice",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "choice",
+          "type": "string",
+          "about": "the winning choice's name"
+        },
+        {
+          "name": "pool",
+          "type": "integer",
+          "about": "points put in, in all"
+        },
+        {
+          "name": "winners",
+          "type": "integer",
+          "about": "how many were on it"
+        },
+        {
+          "name": "top",
+          "type": "object",
+          "about": "{user, points}: the biggest winner, or null"
+        },
+        {
+          "name": "returned",
+          "type": "boolean",
+          "about": "nobody was on it: every bet given back"
+        }
+      ]
     },
     {
       "name": "bingo.call",
@@ -5532,6 +5665,118 @@
           "name": "gardens",
           "type": "array",
           "about": "every garden's name"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.close",
+      "group": "giveaway",
+      "about": "Close the giveaway to new tickets, as !giveaway close (draw still works).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.draw",
+      "group": "giveaway",
+      "about": "Pick a winner, as !giveaway draw: each ticket one chance (times Sub and VIP luck); their tickets leave, so drawing again picks another. Answers winner {user, platform, tickets}, or null when nobody holds a ticket.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "winner",
+          "type": "object",
+          "about": "{user, platform, tickets}, or null when nobody holds a ticket"
+        },
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.end",
+      "group": "giveaway",
+      "about": "End the giveaway, as !giveaway end (points spent on tickets stay spent), or with refund true as !giveaway cancel (every ticket paid back). Answers how many people were still in.",
+      "fields": [
+        {
+          "name": "refund",
+          "required": false,
+          "about": "true: give the points back",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "people",
+          "type": "integer",
+          "about": "how many were still in"
+        },
+        {
+          "name": "refunded",
+          "type": "boolean",
+          "about": "points given back"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.get",
+      "group": "giveaway",
+      "about": "The Chat Bot's ticket giveaway (!giveaway, !ticket): open, cost, most (per viewer), tickets and people, or null when none runs.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.open",
+      "group": "giveaway",
+      "about": "Open a ticket giveaway, as !giveaway open (a closed one opens again, keeping its tickets).",
+      "fields": [
+        {
+          "name": "cost",
+          "required": false,
+          "about": "points a ticket (0: free; default the Chat Bot's)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        {
+          "name": "most",
+          "required": false,
+          "about": "most tickets one viewer holds, 1 to 1000 (default the Chat Bot's)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "min": 1,
+          "max": 1000
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
         }
       ]
     },

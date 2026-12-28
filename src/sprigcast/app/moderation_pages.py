@@ -58,6 +58,7 @@ NEEDS = {
     "unban": ("Unban Request", ("Unban", "good"), "Keep Ban"),
     "suspicious": ("Likely Ban Evader", ("Ban", "bad"), "Leave Alone"),
     "golive": ("Go Live Check", ("Turn Off", "good"), "Leave On"),  # (Petal seven-golive) a mode left on
+    "reconnect": ("", ("Connect", "good"), "Later"),  # (Petal: its words say why: no gray label)  # (Fir/Dew build 7) a sign-in from before 2791
 }
 DONE_WORDS = {"warn": "Warned", "delete": "Deleted", "timeout": "Timeout", "ban": "Banned", "unban": "Unbanned",
               "untimeout": "Timeout Ended", "clear": "Chat Cleared", "permit": "Link Allowed", "lock": "Locked",
@@ -89,6 +90,40 @@ def helpers():
     return chat_aids.one()
 
 
+# (Fir, Dew build 7) a Twitch sign-in from before the moderation tools lacks their scopes: Twitch leaves held lines
+# and unban requests out without a word, so Needs You looked empty. Read on a worker (the password store), kept here.
+_reconnect = {"need": False, "later": False}
+
+
+def twitch_needs_reconnect() -> bool:
+    """Signed in to Twitch, but without the moderation (or polls, predictions, blocked words) scopes. Worker."""
+    from sprigcast.output import twitch_auth
+
+    try:
+        if not twitch_auth.connected_account():
+            return False
+        return any(not twitch_auth.has_scope(s)
+                   for s in twitch_auth.TWITCH_MOD_SCOPES + twitch_auth.CHAT_TOOL_SCOPES)
+    except Exception:  # noqa: BLE001 - an unreadable sign-in asks nothing
+        return False
+
+
+def check_reconnect(done: Callable[[], None] | None = None, run: Callable | None = None) -> None:
+    """Read it again on a worker; done() (on that worker) once it's known."""
+    def job():
+        _reconnect["need"] = twitch_needs_reconnect()
+        return _reconnect["need"]
+
+    (run or _thread_run)(job, (lambda _r, _e: done()) if done is not None else None)
+
+
+def reconnect_rows() -> list[dict[str, Any]]:
+    if not _reconnect["need"] or _reconnect["later"]:
+        return []
+    return [{"kind": "reconnect", "id": "twitch", "user_id": "", "user": "Twitch", "platform": "twitch", "at": 0.0,
+             "text": tr("Connect again to use the new moderation tools.")}]
+
+
 def golive_rows() -> list[dict[str, Any]]:
     """(Petal seven-golive) one row per chat mode the go-live check found still on, on top of Needs You."""
     aids = helpers()
@@ -105,12 +140,12 @@ def needs_rows() -> list[dict[str, Any]]:
     rows first, then the rest oldest first."""
     store = needs_store()
     if store is None:
-        return golive_rows()
+        return reconnect_rows() + golive_rows()
     try:
         snap = store.snapshot() or {}
     except Exception:  # noqa: BLE001 - a store that can't be read shows nothing waiting
         log.debug("moderation: needs store couldn't be read", exc_info=True)
-        return []
+        return reconnect_rows()
     rows = []
     for kind in NEEDS:
         for item in snap.get(kind) or []:
@@ -120,7 +155,7 @@ def needs_rows() -> list[dict[str, Any]]:
                          "user_id": str(item.get("user_id") or ""), "user": str(item.get("user", "")),
                          "text": str(text or ""), "platform": "twitch", "at": float(item.get("at", 0) or 0)})
     rows.sort(key=lambda r: r["at"])
-    return golive_rows() + rows
+    return reconnect_rows() + golive_rows() + rows
 
 
 def needs_count() -> int:
@@ -129,7 +164,7 @@ def needs_count() -> int:
         held = int(store.count()) if store is not None else 0
     except Exception:  # noqa: BLE001
         held = 0
-    return held + len(golive_rows())
+    return held + len(golive_rows()) + len(reconnect_rows())
 
 
 def own_twitch() -> str:
@@ -159,6 +194,19 @@ def answer(item: dict[str, Any], yes: bool) -> None:
         twitch_mod.NEEDS.drop("suspicious", item["user_id"])
     else:  # Leave Alone: Twitch stops treating them as suspicious
         twitch_mod.mark_suspicious(item["user_id"], "")
+
+
+def reconnect_answer(parent, yes: bool, done: Callable[[], None]) -> None:
+    """Connect opens Twitch's sign-in, then reads the scopes again; Later hides the row until SprigCast restarts."""
+    if not yes:
+        _reconnect["later"] = True
+        done()
+        return
+    from sprigcast.app.modal import modal
+    from sprigcast.app.twitch_connect import TwitchConnectDialog
+
+    modal(TwitchConnectDialog(parent.window() if parent is not None else None))
+    check_reconnect(done)
 
 
 def recent_rows(limit: int = RECENT_SHOWN) -> list[dict[str, Any]]:
@@ -451,7 +499,7 @@ class HomePage(ModPage):
         row.setContentsMargins(0, 8, 0, 8)
         row.setSpacing(0)
         self.counts: list[QLabel] = []
-        for i, name in enumerate(("Caught", "Deleted", "Banned")):
+        for i, name in enumerate(("Caught", "Deleted", "Banned||count")):
             if i:
                 rule = QFrame()
                 rule.setFixedWidth(1)
@@ -560,7 +608,8 @@ class HomePage(ModPage):
         said.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         said.setToolTip(item["text"])
         lay.addWidget(said, 1)
-        lay.addWidget(words(tt(what), 13, 600, theme.MUTED))
+        if what:
+            lay.addWidget(words(tt(what), 13, 600, theme.MUTED))
         lay.addSpacing(24)
         for text, look, said_yes in ((main, kind, True), (other, "plain", False)):
             b = button(text, look, 30)
@@ -569,6 +618,10 @@ class HomePage(ModPage):
         return line
 
     def _answer(self, item: dict[str, Any], yes: bool) -> None:
+        if item["kind"] == "reconnect":  # (on this thread: it opens the sign-in window)
+            reconnect_answer(self, yes, self._needs_moved.emit)
+            return
+
         def job():
             answer(item, yes)
             return ""
@@ -758,6 +811,7 @@ class HomePage(ModPage):
         self._show_live_check()
         self.show_level()
         self.refresh()
+        check_reconnect(self._needs_moved.emit, self._run)  # (the row shows once that's read)
         self._read_modes()
         self._tick.start()
 

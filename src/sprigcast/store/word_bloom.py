@@ -57,7 +57,7 @@ from sprigcast.word_bloom_words import card_words
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 85, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 86, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -65,7 +65,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 85, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "With Language set to Español or Français, the card's own words are in Spanish or French too, and found words show their accents."}
+          "new": "A Practice Round's results no longer name a level reached, and always say that nothing was saved."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -1830,7 +1830,7 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
              Qt.AlignmentFlag.AlignCenter)
     count = say("{found} of {all} found", found=result["found"], all=result["rows"])
     found = f"{count} · {say('the bloom word was {word}', word=result['root'])}"
-    if over:
+    if over and not result.get("practice"):  # a practice round borrows a level: nobody climbed to it
         found = f"{say('Reached level {number}', number=number)} · {found}"
     if result.get("pass_bonus") and stars:
         found = f"{count} · {result['root']} · {say('+{leaves} Leaves a word', leaves=result['pass_bonus'])}"
@@ -1865,7 +1865,7 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
         after = f"{say('Same letters on every stream today')} · {after}"
     if result.get("practice"):
         after = say("Practice round: nothing was saved")
-    if over:
+    elif over:
         after = say("New game in {time}", time=wait) if wait is not None else \
             say("A new game starts when the streamer says")
     text(QRectF(panel.x(), panel.y() + panel.height() - 62, panel.width(), 44), after,

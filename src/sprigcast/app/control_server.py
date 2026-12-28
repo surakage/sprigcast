@@ -814,9 +814,9 @@ class ControlServer(QObject):
         self.ready = True
         self._held: list[tuple[QWebSocket, str]] = []
 
-    def _stored_devices(self) -> tuple[str, list | None]:
+    def _stored_devices(self, raw: str | None = None) -> tuple[str, list | None]:
         """The saved value as it is now, and its devices (None if it can't be read here)."""
-        raw = str(_own_settings().value(DEVICES, "") or "")
+        raw = str(_own_settings().value(DEVICES, "") or "") if raw is None else raw
         if not raw:
             return raw, []
         text = secret_store.unprotect(raw)
@@ -831,9 +831,12 @@ class ControlServer(QObject):
         or two copies at once) wrote its own list over the first one's: a device paired in one was lost, or came
         back with the other's key (PC test 2026-11-16: StreamBridge paired but gone after the update, the harness
         listed but its key refused). Now the saved list is read first and merged."""
-        raw, stored = self._stored_devices()
+        # The saved value first: unchanged, nothing to unlock. Unlocking it on every sign-in held the window 513 ms
+        # on the first app's connection (Dew, build 7, PC), for a list that hadn't changed.
+        raw = str(_own_settings().value(DEVICES, "") or "")
         if raw == self._devices_raw and not save:
             return
+        raw, stored = self._stored_devices(raw)
         if stored is None:  # can't be decrypted here: only a change made here writes over it (kept aside at start)
             if not save:
                 return

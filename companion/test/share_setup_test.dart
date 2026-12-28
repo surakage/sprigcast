@@ -163,7 +163,7 @@ void main() {
       await _settle(tester);
       expect(
         tester.widget<Text>(find.byKey(const Key('shareNote'))).data,
-        t('The garden open in SprigCast has no Phone Camera leaf.'),
+        t('The garden open in SprigCast has no Phone Camera sprig.'),
       );
       expect(find.text(t('Add My Camera')), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -183,9 +183,9 @@ void main() {
       await _settle(tester);
       expect(
         tester.widget<Text>(find.byKey(const Key('shareNote'))).data,
-        t("This phone's leaf isn't in the garden open in SprigCast."),
+        t("This phone's sprig isn't in the garden open in SprigCast."),
       );
-      expect(find.text(t('Pick A Leaf')), findsOneWidget);
+      expect(find.text(t('Pick A Sprig')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shot(tester, 'share-other-leaf-$lang');
       // the kept link is still there: back in the first garden it works again
