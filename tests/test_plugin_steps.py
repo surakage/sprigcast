@@ -215,6 +215,18 @@ def test_goal_tracker_goals_are_one_line_each_with_add_and_remove():
     assert shown() == [False, True, True] and d.values()["goal_1"] == ""
     d._set("goal_2_target", 25)
     assert d.values()["goal_2_target"] == 25
+def test_style_rules_and_font_file_close_pick_a_look_and_more_goes():
+    """(Petal check 421, Hickory/Violet) no More step only for Style Rules: they sit last in Pick a Look."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("goal_tracker").GoalTrackerSource
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    look = d.step_cards.get("Pick a Look")
+    assert look is not None and "More" not in d.step_cards
+    rules = d.rows["custom_look"]
+    lay = rules.parentWidget().layout()
+    at = lay.indexOf(rules)
+    assert at == lay.count() - 1  # last in its card, after Colors and Font File
     d.close()
 
 

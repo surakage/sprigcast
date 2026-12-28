@@ -49,6 +49,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast import community
+from sprigcast import stream_games as sg
 from sprigcast import wheel_puzzle as wp
 from sprigcast import wheel_puzzle_sound as wps
 from sprigcast.chat.feed import CHAT_READERS, FEED
@@ -60,12 +61,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 76, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: Twitch viewers can play from the SprigCast extension: tap a letter, send an answer."}
+          "new": "A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -82,6 +83,9 @@ SOLVED_WORDS = "{who} solved it: {answer}! +{bonus} points."
 OVER_WORDS = "{name} is over! {top}"
 
 GAME = wp.Game()
+# This month's board, kept between games per Twitch account (user 2026-12-27: wins and points that last): each
+# viewer's points and games this month, with their wins; the month's winner is kept when the month turns
+BOARD = sg.account_board("wheel_puzzle.json")
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -157,30 +161,61 @@ def _blocked() -> frozenset[str]:
     return frozenset(out)
 
 
+def packs_on(settings: dict[str, Any]) -> tuple[bool, bool, bool]:
+    """Which puzzle packs are in play: (Built-In, Sayings, Yours). At least one stays on: with all three off, or
+    Yours on alone with no puzzle typed, the Built-In pack plays. Settings saved before the packs were cards had
+    Only My Puzzles, which is Yours alone."""
+    yours = bool(settings.get("own_pack", True)) and bool(wp.puzzles_from(str(settings.get("own_puzzles") or "")))
+    if settings.get("only_own") and yours:
+        return False, False, True
+    built_in, sayings = bool(settings.get("builtin_pack", True)), bool(settings.get("online_sayings", True))
+    return (built_in or not (sayings or yours)), sayings, yours
+
+
 def pack(settings: dict[str, Any]) -> list[wp.Puzzle]:
-    """The puzzles in play: the streamer's own (when given), then, unless Only Mine is on, the real sayings from
-    Wiktionary (while Sayings From Wiktionary is on) and SprigCast's pack. Read once and kept until the settings for
-    it, or the streamer's blocked words, change."""
+    """The puzzles in play, from the packs that are on: the streamer's own (Yours), the real sayings from
+    Wiktionary (Sayings) and SprigCast's pack (Built-In). Read once and kept until the settings for it, or the
+    streamer's blocked words, change."""
     own = str(settings.get("own_puzzles") or "")
-    online = bool(settings.get("online_sayings", True))
+    built_in, online, yours = packs_on(settings)
     blocked = _blocked() if online else frozenset()
-    key = (own, bool(settings.get("only_own")), online, blocked)
+    key = (own, built_in, online, yours, blocked)
     if _STATE["pack_key"] == key and _STATE["pack"] is not None:
         return _STATE["pack"]
-    mine = wp.puzzles_from(own)
+    mine = wp.puzzles_from(own) if yours else []
     ours: list[wp.Puzzle] = []
     theirs: list[wp.Puzzle] = []
-    if not (mine and settings.get("only_own")):
-        try:
+    try:
+        if built_in:
             ours = wp.puzzles_from((_art_folder() / "puzzles.txt").read_text(encoding="utf-8"))
-            if online:
-                theirs = wp.sayings_from((_art_folder() / "sayings.txt").read_text(encoding="utf-8"), blocked)
-        except OSError:
-            log.warning("wheel: a puzzle pack is missing")
-        have = {p.answer for p in theirs}
-        ours = [p for p in ours if p.answer not in have]  # the same saying keeps its credit
+        if online:
+            theirs = wp.sayings_from((_art_folder() / "sayings.txt").read_text(encoding="utf-8"), blocked)
+    except OSError:
+        log.warning("wheel: a puzzle pack is missing")
+    have = {p.answer for p in theirs}
+    ours = [p for p in ours if p.answer not in have]  # the same saying keeps its credit
     _STATE["pack"], _STATE["pack_key"] = mine + theirs + ours, key
     return _STATE["pack"]
+
+
+# Ready-made setups (user 2026-12-27, from the free games online: a streamer picks a game's length, not ten boxes).
+# Pressing one on Quick Start fills these settings in; when one is changed by hand later, no setup is picked.
+SETUPS = (("quick", "Quick Game", {"rounds": 1, "opener": False, "speed_final": False, "bonus_round": False}),
+          ("full", "Full Show", {"rounds": 3, "opener": True, "speed_final": True, "bonus_round": True}),
+          ("marathon", "Marathon", {"rounds": wp.MOST_ROUNDS, "opener": True, "speed_final": True, "bonus_round": True}))
+
+
+def setup_of(settings: dict[str, Any]) -> str:
+    """The ready-made setup these settings are ("" when something was changed by hand)."""
+    for name, _title, values in SETUPS:
+        if all(settings.get(key, WheelPuzzleSource.defaults[key]) == value for key, value in values.items()):
+            return name
+    return ""
+
+
+def use_setup(settings: dict[str, Any], name: str) -> dict[str, Any]:
+    """These settings with a ready-made setup filled in (an unknown name changes nothing)."""
+    return {**settings, **next((values for key, _title, values in SETUPS if key == name), {})}
 
 
 # The game's moments ---------------------------------------------------------------------------------------------
@@ -194,12 +229,14 @@ def start_game(settings: dict[str, Any], now: float) -> None:
     rounds = int(community.number(settings, "rounds", 3, 1, wp.MOST_ROUNDS))
     played = set(_STATE["played"][-200:])
     extra = 1 if settings.get("bonus_round", True) else 0  # one more for the Bonus Round
-    puzzles = wp.pick_puzzles(pack(settings), rounds + extra, GAME.rng, played)
+    opens = bool(settings.get("opener", True)) and settings.get("mode") != "tossup"  # and one to open the game
+    puzzles = wp.pick_puzzles(pack(settings), rounds + extra + opens, GAME.rng, played)
     if not puzzles:
         log.warning("wheel: no puzzles to play")
         return
     _STATE["played"] = (_STATE["played"] + [p.answer for p in puzzles])[-400:]
-    _happened(GAME.start(puzzles, now, settings), settings)
+    opener = puzzles.pop() if opens and len(puzzles) == rounds + extra + 1 else None  # only with a puzzle to spare
+    _happened(GAME.start(puzzles, now, settings, opener=opener), settings)
     log.info("wheel: a game starts (%s, %d puzzles)", GAME.mode, len(puzzles))
 
 
@@ -249,7 +286,15 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
             _say("Nobody joined this time.", settings)
         elif kind == "round" and settings.get("say_rounds", True):
             what = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(event["type"], f"Puzzle {event['round']}")
-            _say(f"{what}: the category is {event['category']}.", settings)
+            if event.get("opener"):
+                _say(f"Opening Toss-Up, for everyone: the category is {event['category']}. Letters turn one by one. "
+                     "Know it? Type !solve and the answer.", settings)
+            else:
+                _say(f"{what}: the category is {event['category']}.", settings)
+        elif kind == "letter" and event.get("helped") and settings.get("say_rounds", True):
+            n = event["count"]
+            _say(f"Quiet out there, so here's a free letter: {event['letter']} ({n} tile{'' if n == 1 else 's'}).",
+                 settings)
         elif kind == "turn" and event.get("name"):
             _say(f"@{event['name']} it's your turn: !spin, !buy <vowel> or !solve <answer>.", settings)
         elif kind == "claim":
@@ -295,11 +340,55 @@ def _finish(results: list[dict], settings: dict[str, Any]) -> None:
         row["leaves"] = given
         paid += given
     log.info("wheel: game over, %d players, %d Leaves paid", len(results), paid)
+    _keep(results, settings, time.time())
     best = ", ".join(f"{i}. {r['name']} {r['score']:,}" for i, r in enumerate(results[:3], 1))
     if team:
         best = f"Team {PLACE_NAMES[team]} wins! " + best
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), name=_title(settings),
                          top=(f"{best}. Leaves are paid out." if best else "Nobody scored this time.")), settings)
+
+
+def _keep(results: list[dict], settings: dict[str, Any], now_wall: float) -> None:
+    """A finished game onto this month's board: every scorer's points and one more game, and a win for the top
+    scorer. A new month starts the board again first (Reset Board Each Month), keeping last month's winner."""
+    sg.turn_month(BOARD, settings, _title(settings), now_wall)
+    scored = [row for row in results if row.get("score", 0) > 0]
+    for row in scored:
+        BOARD.add(row["key"], row["name"], int(row["score"]), now_wall)
+    if scored:
+        won = BOARD.rows[scored[0]["key"]]
+        won["wins"] = int(won.get("wins", 0)) + 1
+        BOARD.save()
+
+
+def board_rows() -> list[tuple]:
+    """This month's board for its settings, best first: who, their points, games played and games won."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", str(int(row.get("plays", 0))),
+             str(int(row.get("wins", 0)))) for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    from sprigcast.core.lang import tt
+
+    return [(community.month_name(w.get("month", "")), w.get("name", ""),
+             tt("{points} points", points=f"{int(w.get('score', 0)):,}")) for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now in its settings: this month's board starts again (nobody is made the month's winner; each
+    viewer's best game stays)."""
+    BOARD.rows = {}
+    BOARD.save()
+
+
+def _stats(key: str, name: str) -> str:
+    row, rank = BOARD.rows.get(key), BOARD.rank(key)
+    if not row or not rank:
+        return f"@{name} you aren't on this month's board yet. Score in a game to get on it."
+    games, wins = int(row.get("plays", 0)), int(row.get("wins", 0))
+    best = int((BOARD.best.get(key) or {}).get("best", 0))
+    return (f"@{name} this month: #{rank} with {int(row.get('score', 0)):,} points in {games} game"
+            f"{'' if games == 1 else 's'}, {wins} win{'' if wins == 1 else 's'}. Your best game: {best:,}.")
 
 
 def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
@@ -337,6 +426,14 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         _say(f"@{name} " + (f"you have {player.total:,} points, #{rank} this game." if player
                             else "you haven't scored yet this game."), settings, here)
         return "score"
+    if sub == "stats":
+        _say(_stats(key, name), settings, here)
+        return "stats"
+    if sub == "top":
+        top = " · ".join(f"{i}. {row['name']} {row['score']:,}" for i, row in enumerate(BOARD.top(5), 1))
+        _say(f"{_title(settings)}, this month: {top}." if top else "Nobody is on this month's board yet.",
+             settings, here)
+        return "top"
     if not sub:
         _say(f"@{name} {_title(settings)}: when the wheel stops, type one letter. Everyone who typed the letter "
              "chat picks scores. Know the answer? Type !solve, then the whole thing.", settings, here)
@@ -734,6 +831,8 @@ def view(now: float) -> dict[str, Any]:
         out["solver"] = (solver.name, solver.platform) if solver else None
     if GAME.last_letter is not None and GAME.state == "turning":
         out["last"] = GAME.last_letter
+        if GAME.helped:
+            out["helped"] = True
     if GAME.state == "over" and GAME.results is not None:
         out["results"] = tuple((r["name"], r["score"], r["platform"], int(r.get("leaves") or 0))
                                for r in GAME.results[:5])
@@ -764,6 +863,18 @@ def _image(name: str):
     return image
 
 
+def wedge_colors(wedges: tuple) -> tuple[str, ...]:
+    """Each wedge's colour on the wheel, in wheel order (the wheel's face and the wedge tiles in its settings)."""
+    out, plain = [], 0
+    for wedge in wedges:
+        if isinstance(wedge, str):
+            out.append(SPECIAL_COLORS.get(wedge, "#888888"))
+        else:
+            out.append("#c9a227" if wedge >= 2000 else WEDGE_COLORS[plain % len(WEDGE_COLORS)])
+            plain += 1
+    return tuple(out)
+
+
 def wheel_face(wedges: tuple, family: str):
     """The wheel's turning part with this set of wedges: the lacquered disc tinted wedge by wedge, each wedge's
     label, then the pegs and the hub. Made once for a set of wedges and kept."""
@@ -786,15 +897,9 @@ def wheel_face(wedges: tuple, family: str):
     if not base.isNull():
         p.drawImage(QRectF(0, 0, size, size), base)
     count = len(wedges)
-    plain = 0
     p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
     p.setPen(Qt.PenStyle.NoPen)
-    for i, wedge in enumerate(wedges):
-        if isinstance(wedge, str):
-            color = QColor(SPECIAL_COLORS.get(wedge, "#888888"))
-        else:
-            color = QColor("#c9a227" if wedge >= 2000 else WEDGE_COLORS[plain % len(WEDGE_COLORS)])
-            plain += 1
+    for i, color in enumerate(map(QColor, wedge_colors(wedges))):
         # the wedge's slice: Qt's angles run counter-clockwise from 3 o'clock, like the art's
         path = QPainterPath()
         outer = QRectF(c - unit * 0.96, c - unit * 0.96, unit * 1.92, unit * 1.92)
@@ -928,6 +1033,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     if v.get("rounds") and state not in ("stopped", "over", "joining"):
         sub = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(v.get("kind"), "Puzzle") + \
               f" {v['round']} of {v['rounds']}"
+        if not v["round"]:
+            sub = "Opening Toss-Up"
         if v.get("kind") == "bonus":
             sub = "Bonus Round"
     if state == "paused":
@@ -1059,6 +1166,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         if last and last[0]:
             head = f"{last[0]}  ×  {last[1]}" if last[1] else f"No {last[0]}"
             line = "On the board!" if last[1] else "Not in this one"
+            if v.get("helped"):
+                line = "A free letter, because chat was quiet"
         else:
             head = str(v.get("wedge") or "")
             line = {"wilt": "This puzzle's points wilt away", "nap": "The wheel naps: no letter this spin"}.get(
@@ -1140,6 +1249,8 @@ def _sample(state: str = "calling") -> dict[str, Any]:
 class WheelPuzzleSource(Source):
     label = NAME
     defaults = {"mode": "everyone", "rounds": 3, "command": "wheel", "speed_final": True, "auto_spin": True,
+                "opener": True, "stuck_help": True, "stuck_after": wp.STUCK_AFTER_DEFAULT,
+                "monthly_reset": True, "say_winner": True,
                 "call_s": wp.CALL_S_DEFAULT, "fair_start_s": wp.FAIR_START_S_DEFAULT,
                 "solve_bonus": wp.SOLVE_BONUS_DEFAULT, "solve_wait_s": wp.SOLVE_WAIT_S_DEFAULT,
                 "solve_lock": True, "solve_lock_s": wp.SOLVE_LOCK_S_DEFAULT,
@@ -1149,8 +1260,8 @@ class WheelPuzzleSource(Source):
                 "between_s": wp.BETWEEN_S_DEFAULT, "tossup_value": wp.TOSSUP_VALUE_DEFAULT,
                 "seats": 3, "seat_by": "draw", "join_s": wp.JOIN_S_DEFAULT, "turn_s": wp.TURN_LIMIT_S_DEFAULT,
                 "vowel_cost": wp.VOWEL_COST_DEFAULT,
-                "wedges": ", ".join(str(w) for w in wp.DEFAULT_WEDGES), "own_puzzles": "", "only_own": False,
-                "online_sayings": True,
+                "wedges": ", ".join(str(w) for w in wp.DEFAULT_WEDGES), "own_puzzles": "",
+                "builtin_pack": True, "online_sayings": True, "own_pack": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True,
                 "give_leaves": True, "leaf_rate": wp.LEAF_RATE_DEFAULT, "top1_leaves": wp.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": wp.TOP_LEAVES_DEFAULT[1], "top3_leaves": wp.TOP_LEAVES_DEFAULT[2],
@@ -1162,68 +1273,99 @@ class WheelPuzzleSource(Source):
                 "value_color": "#f4c03c", "font": ""}
     choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("tossup", "Toss-Up Race")],
                "seat_by": [("draw", "A Lucky Draw"), ("first", "First to Join")]}
-    ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "bonus_pick_s": (10, 120, 1, "s"),
-              "bonus_solve_s": (5, 60, 1, "s"), "bonus_leaves": (0, 10000, 5, ""), "team_leaves": (0, 10000, 1, ""), "between_s": (3, 60, 1, "s"),
-              "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
-              "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
-              "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
-              "acorn_leaves": (0, 10000, 5, ""), "sound_level": (0, 200, 5, "%"),
+    ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "stuck_after": (1, 10, 1, " quiet turns"), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
+              "solve_bonus": (0, 100000, 50, " points"), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "bonus_pick_s": (10, 120, 1, "s"),
+              "bonus_solve_s": (5, 60, 1, "s"), "bonus_leaves": (0, 10000, 5, " leaves"), "team_leaves": (0, 10000, 1, " leaves"), "between_s": (3, 60, 1, "s"),
+              "tossup_value": (0, 100000, 50, " points"), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
+              "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, " points"), "leaf_rate": (1, 1000, 1, " points"),
+              "top1_leaves": (0, 10000, 5, " leaves"), "top2_leaves": (0, 10000, 5, " leaves"), "top3_leaves": (0, 10000, 5, " leaves"),
+              "acorn_leaves": (0, 10000, 5, " leaves"), "sound_level": (0, 200, 5, "%"),
               **{f"sound_{n}": (0, 200, 5, "%") for n in wps.NAMES}}
-    labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
-              "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
+    labels = {"mode": "How It's Played", "rounds": "Puzzles per Game", "command": "Chat Command",
+              "speed_final": "Speed Round Last", "auto_spin": "Spins on Its Own",
+              "opener": "Toss-Up Opener", "stuck_help": "Help When Chat Is Stuck",
+              "stuck_after": "Help After",
+              "monthly_reset": "Reset Board Each Month", "say_winner": "Say the Month's Winner",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
-              "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
-              "solve_lock_s": "Time to Type the Answer", "bonus_round": "Bonus Round for the Top Scorer",
-              "bonus_pick_s": "Time to Pick Letters", "bonus_solve_s": "Time to Solve the Bonus",
-              "bonus_leaves": "Leaves for a Bonus Round Win", "teams": "Platform Teams",
-              "team_leaves": "Leaves for Each Winning Teammate", "between_s": "Show the Answer For",
+              "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock to the Solver",
+              "solve_lock_s": "Time to Type the Answer", "bonus_round": "Bonus Round",
+              "bonus_pick_s": "Time to Pick Letters", "bonus_solve_s": "Time to Solve",
+              "bonus_leaves": "Bonus Round Win", "teams": "Platform Teams",
+              "team_leaves": "Each Winning Teammate", "between_s": "Show the Answer For",
               "tossup_value": "Toss-Up Prize", "seats": "Seats", "seat_by": "Seats Go To", "join_s": "Time to Join",
               "turn_s": "Time for Each Move", "vowel_cost": "A Vowel Costs", "wedges": "Wedges",
-              "own_puzzles": "Your Puzzles", "only_own": "Only Mine",
-              "online_sayings": "Sayings From Wiktionary",
+              "own_puzzles": "Your Puzzles", "builtin_pack": "Built-In", "online_sayings": "Sayings",
+              "own_pack": "Yours",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
-              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
-              "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn Leaves",
+              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "First Place", "top2_leaves": "Second Place",
+              "top3_leaves": "Third Place", "acorn_leaves": "Golden Acorn",
               "say_in_chat": "Talk in Chat", "say_rounds": "Say Each Puzzle's Category",
               "start_words": "Start Words", "solved_words": "Solved Words", "over_words": "End Words",
               "title": "Title", "value_color": "Value Color",
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": wps.LABELS[n] for n in wps.NAMES}}
-    hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
-             "give_leaves": "Chat Bot Points, Never Taken Away",
-             "bonus_round": "One More Puzzle, Alone: R S T L N E Free, Then 3 Consonants and a Vowel",
-             "teams": "Twitch, YouTube and Kick as Rivals, Scored by Their Average",
-             "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
-             "own_puzzles": "One a Line: Category | ANSWER",
-             "online_sayings": "Real Published Proverbs, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
+    # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit, and an
+    # empty box shows how to fill it
+    placeholders = {"own_puzzles": "One a Line: Category | ANSWER"}
     shows_when = {"seats": ("mode", ("contestants",)), "seat_by": ("mode", ("contestants",)),
                   "join_s": ("mode", ("contestants",)), "turn_s": ("mode", ("contestants",)),
                   "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),
                   "auto_spin": ("mode", ("everyone",)), "speed_final": ("mode", ("everyone", "contestants")),
-                  "tossup_value": ("mode", ("tossup",)), "solve_bonus": ("mode", ("everyone", "contestants")),
+                  "opener": ("mode", ("everyone", "contestants")),
+                  "stuck_after": ("stuck_help", (True,)), "solve_bonus": ("mode", ("everyone", "contestants")),
                   "solve_lock_s": ("solve_lock", (True,)), "bonus_pick_s": ("bonus_round", (True,)),
                   "bonus_solve_s": ("bonus_round", (True,)),
                   "leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
                   "acorn_leaves": ("give_leaves", (True,)), "bonus_leaves": ("give_leaves", (True,)),
-                  "team_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
+                  "team_leaves": ("teams", (True,)), "say_rounds": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "solved_words": ("say_in_chat", (True,)),
-                  "over_words": ("say_in_chat", (True,)),
+                  "over_words": ("say_in_chat", (True,)), "say_winner": ("say_in_chat", (True,)),
+                  "own_puzzles": ("own_pack", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in wps.NAMES}}
     long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Wheel & Puzzles": "Wheel", "Leaves": "Leaves",
-                 "Chat": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
-             ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
-                           "solve_wait_s", "solve_lock", "solve_lock_s", "between_s", "bonus_round",
-                           "bonus_pick_s", "bonus_solve_s", "teams", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
-                           "vowel_cost")),
-             ("Wheel & Puzzles", ("wedges", "online_sayings", "own_puzzles", "only_own")),
-             ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves",
-                        "bonus_leaves", "team_leaves")),
-             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
-             ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
+    # (user 2026-12-27 "looks good" on Petal's card drawing, petal/pc-08/LEAF-WHEEL-SPEC.md) eight short steps,
+    # each about one thing, in cards of a few rows. Nothing was removed, only moved: the clocks fill a step of
+    # their own, sounds and chat lines share one, and Only My Puzzles became the three packs' switches.
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Clocks": "Clocks", "Wheel and Puzzles": "Wheel",
+                 "Leaves": "Leaves", "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("mode", "seats", "seat_by", "command", "play_twitch", "play_youtube", "play_kick")),
+             ("The Game", ("rounds", "stuck_help", "stuck_after", "solve_bonus", "vowel_cost", "tossup_value",
+                           "auto_spin", "speed_final", "opener", "teams", "solve_lock")),
+             ("Clocks", ("fair_start_s", "call_s", "solve_lock_s", "solve_wait_s", "between_s", "join_s", "turn_s",
+                         "bonus_round", "bonus_pick_s", "bonus_solve_s")),
+             ("Wheel and Puzzles", ("wedges", "builtin_pack", "online_sayings", "own_pack", "own_puzzles")),
+             ("Leaves", ("give_leaves", "leaf_rate", "acorn_leaves", "bonus_leaves", "team_leaves",
+                        "top1_leaves", "top2_leaves", "top3_leaves")),
+             ("Sound and Chat", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES),
+                                 "say_in_chat", "say_rounds", "say_winner", "start_words", "solved_words",
+                                 "over_words")),
+             ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
+    # Each step's cards, by the row that heads one (the pop-up draws them). Each Sound opens from a Choose button.
+    step_bars = {"mode": "Quick Start", "play_twitch": "Chat Plays", "rounds": "Game", "auto_spin": "Extras",
+                 "fair_start_s": "Letters and Answers", "bonus_round": "Bonus Round",
+                 "wedges": "Wedges", "builtin_pack": "Puzzles", "give_leaves": "Leaves", "top1_leaves": "Winners",
+                 "sounds": "Sounds", "say_in_chat": "Chat Lines"}
+    # The cards of Petal's drawing, drawn by the shared pop-up (Thyme's step cards): on/off extras and the puzzle
+    # packs as switch cards, where chat plays as three logo cards, the ready-made setups, the wheel as 24 tiles,
+    # and the long lists behind a button in the same panel
+    switch_cards = {"auto_spin": "refresh", "speed_final": "stopwatch", "opener": "bulb", "teams": "people",
+                    "solve_lock": "lock", "builtin_pack": ("bloom", "Comes With the Game"),
+                    "online_sayings": ("globe", "From Wiktionary"),
+                    "own_pack": ("edit", ("own_puzzles", lambda text: len(wp.puzzles_from(str(text or ""))),
+                                          "{n} Puzzles", "1 Puzzle"))}
+    place_cards = ("play_twitch", "play_youtube", "play_kick")
+    row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
+    setups = {"step": "Quick Start",
+              "cards": tuple((title, "1 puzzle" if values["rounds"] == 1 else f"{values['rounds']} puzzles", icon,
+                              values) for (_name, title, values), icon in zip(SETUPS, ("next", "star", "stopwatch")))}
+    tile_grid = {"wedges": {"across": 6, "count": wp.WEDGE_COUNT, "reset": "Reset Wedges", "edit": "This Wedge",
+                            "kinds": (("points", "Points"), *wp.WEDGE_NAMES.items()),
+                            "short": {"free": "Free", "acorn": "Acorn"}, "number": (50, 100000, 50),
+                            "start": ", ".join(str(w) for w in wp.DEFAULT_WEDGES),
+                            "colors": lambda text: wedge_colors(wp.wedges_of(text))}}
+    edit_words = {"say_in_chat": ("start_words", "solved_words", "over_words")}
+    opens = {f"sound_{wps.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in wps.NAMES))}
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True
@@ -1313,3 +1455,8 @@ class WheelPuzzleSource(Source):
 moments.add(WheelPuzzleSource, (("letters", "Calling a Letter"), ("solved", "A Puzzle Solved")),
             lambda settings, moment, _gone, detail, _size: paint(
                 _sample("solved" if moment == "solved" else "calling"), settings, detail))
+
+
+# The Leaderboard step in its settings, with Back Up, Restore and Clear Data (the shared plugin pop-up draws them)
+WheelPuzzleSource.leaderboard = community.Leaderboard("Leaderboard", ("Points", "Games", "Wins"), board_rows,
+                                                      past_winners, reset_month_now, files=("wheel_puzzle.json",))
