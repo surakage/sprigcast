@@ -1270,7 +1270,7 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
         if numbered:  # the line says "or its number": each tier shows its own, small, at the left of its block
             lead = min(22.0, row_h * 0.62)
             faint = QColor(ink)
-            faint.setAlpha(170)
+            faint.setAlpha(235)
             pen.text(QRectF(52, y, lead, row_h), str(i + 1), min(15.0, row_h * 0.42), faint, center, black, fit=False)
         pen.text(QRectF(54 + lead, y, block - 12 - lead, row_h), tier,
                  min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6), ink, center, black)
