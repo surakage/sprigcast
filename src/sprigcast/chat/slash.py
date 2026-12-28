@@ -256,10 +256,13 @@ def _youtube(command: Command, video: str) -> str:
 RUNNERS = {"twitch": _twitch, "kick": _kick, "youtube": _youtube}
 
 
+LOGGED = {"ban", "unban", "timeout", "untimeout", "clear", "mod", "unmod", "vip", "unvip"}  # kept in the moderation log
+
+
 def run(command: Command, sends: list[tuple[str, str]]) -> tuple[str, bool]:
     """Runs `command` on each (place, channel) of `sends` (YouTube's channel is the live video's id). Worker.
     -> (the note for the panel, whether anything went wrong)."""
-    from sprigcast.chat import moderation
+    from sprigcast.chat import mod_log, moderation
     from sprigcast.output import twitch_auth
 
     if not known(command.name):
@@ -274,6 +277,8 @@ def run(command: Command, sends: list[tuple[str, str]]) -> tuple[str, bool]:
             continue
         try:
             done.append(f"{site}: {RUNNERS[platform](command, channel)}")
+            if command.name in LOGGED:
+                mod_log.note(command.name, platform, by="you", user=_name(command.args))
             log.info("chat slash: /%s done on %s", command.name, platform)  # no names or words
         except twitch_auth.MissingScope:
             problems.append(f"{site}: sign in to Twitch again once to allow /{command.name} (Settings › Going Live › Destinations)")

@@ -422,6 +422,25 @@ def act(platform: str, channel: str, action: str, *, user_id: str = "", message_
         raise ModerationError(str(exc)) from exc
 
 
+def warn(platform: str, channel: str, *, user_id: str, reason: str) -> bool:
+    """The platform's own warning (Twitch's: the chatter must accept it before chatting again). True when it was
+    given; False where there is none, or the sign-in doesn't allow it yet, and the caller says the warning in chat
+    instead. Worker."""
+    if platform != "twitch":
+        return False
+    try:  # Twitch's warnings come with its new permissions (chat/twitch_mod.py, Root's): until that is in, chat
+        from sprigcast.chat import twitch_mod
+    except ImportError:
+        return False
+    try:
+        twitch_mod.warn(channel, user_id, reason)
+    except ModerationError as exc:  # (NeedsAllow too: an older sign-in)
+        log.info("twitch chat: its own warning couldn't be given (%s), so it is said in chat", type(exc).__name__)
+        return False
+    log.info("twitch chat: warning given")  # no names
+    return True
+
+
 # Who wrote it ------------------------------------------------------------------------------------------
 
 

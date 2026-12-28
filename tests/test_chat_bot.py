@@ -826,3 +826,107 @@ def test_a_send_is_one_log_line_naming_its_places(monkeypatch, caplog):
     lines = [r.getMessage() for r in caplog.records if "line sent" in r.getMessage()]
     assert lines == ["chat bot: line sent on twitch, youtube x2 (critter_catch)", "chat bot: line sent on twitch (timer:t1)"]
     assert "wandered" not in caplog.text and "Hello" not in caplog.text  # never the words
+
+
+@pytest.fixture
+def mods(monkeypatch):
+    """Auto Mod and the moderation log in memory, and helper-thread jobs run at once."""
+    from sprigcast.chat import automod, mod_log, moderation
+    from sprigcast.core import workers
+
+    mod = automod.AutoMod(path=None)
+    mod.apply({"on": True, "act": True, "rules": {"links": True}, "max_links": 0}, save=False)
+    mod.channel = lambda platform: "mychannel"
+    book = mod_log.ModLog(path=None)
+    mod.logged = book.note
+    monkeypatch.setitem(automod._ONE, "it", mod)
+    monkeypatch.setitem(mod_log._ONE, "it", book)
+    monkeypatch.setattr(workers, "run", lambda job, *args, name="": job(*args))
+    calls = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, *a: calls.append(("said", text)))
+    monkeypatch.setattr(moderation, "act", lambda platform, channel, action, **k: calls.append(
+        (action, platform, k.get("user_id"))))
+    monkeypatch.setattr(moderation, "say", lambda platform, channel, text, **k: calls.append(("said", text)))
+    chat_bot.RUN.reset()
+    return mod, book, calls
+
+
+def test_a_moderators_permit_really_lets_the_link_through(sent, mods):
+    mod, book, _ = mods
+    setup()
+    assert chat_bot.heard(msg("!permit @Moss", user="Fern")) == ""  # a viewer can't
+    assert not mod.permitted("moss")
+    answer = chat_bot.heard(msg("!permit @Moss", user="Mod", badges=("moderator",)))
+    assert "Moss" in answer and "60 seconds" in answer and sent[-1][0] == answer
+    assert mod.check(ChatMessage(platform="twitch", user="Moss", text="https://clips.example/1", user_id="u9", id="m1")) == ""
+    assert [(r["action"], r["by"], r["mod"], r["user"]) for r in book.rows()] == [("permit", "mod", "Mod", "Moss")]
+
+
+def test_the_ready_made_permit_keeps_its_own_words_and_gives_the_pass(sent, mods):
+    mod, _, _ = mods
+    setup([{"name": "permit", "reply": "{target}, go ahead 🔗", "who": "moderators"}])
+    assert chat_bot.heard(msg("!permit Moss", user="Mod", badges=("moderator",))) == "Moss, go ahead 🔗"
+    assert mod.permitted("moss")
+    mod.apply({"mod_commands": False}, save=False)
+    chat_bot.heard(msg("!permit Reed", user="Mod", badges=("moderator",)))
+    assert not mod.permitted("reed")  # turned off: only your own command's words
+
+
+def test_a_nuke_asks_once_then_times_out_who_typed_the_word(sent, mods):
+    mod, book, calls = mods
+    setup()
+    for n, (user, text) in enumerate((("Ann", "free raffle"), ("Cat", "raffle now"), ("Ben", "hello"))):
+        mod.check(ChatMessage(platform="twitch", user=user, text=text, user_id=f"u{n}", id=f"m{n}"))
+    boss = {"user": "Mod", "badges": ("moderator",), "user_id": "mod1"}
+    assert chat_bot.heard(msg("!nuke raffle", user="Ann", user_id="u0")) == "" and calls == []  # a viewer can't
+    asked = chat_bot.heard(msg("!nuke raffle", **boss), now=100.0)
+    assert asked.startswith("2 lines from 2 chatters") and "raffle" not in asked and calls == []
+    assert chat_bot.heard(msg("!nuke raffle", user="Other", badges=("moderator",), user_id="mod2"), now=101.0) == asked
+    assert chat_bot.heard(msg("!nuke raffle", **boss), now=200.0) == asked and calls == []  # too late: asked again
+    assert chat_bot.heard(msg("!nuke raffle", **boss), now=210.0) == ""
+    assert calls == [("timeout", "twitch", "u0"), ("timeout", "twitch", "u1"),
+                     ("said", "2 chatters timed out for 1 minute.")]
+    assert [r["user"] for r in book.rows(action="timeout")] == ["Cat", "Ann"]
+    assert chat_bot.heard(msg("!nuke nothinghere", **boss)) == "No line in the last few minutes has that."
+
+
+def test_a_moderators_warn_reaches_the_chatter_and_never_another_moderator(sent, mods, monkeypatch):
+    from sprigcast.chat import to_apps
+
+    mod, book, calls = mods
+    setup()
+    monkeypatch.setattr(to_apps, "seen", lambda name: {
+        "moss": {"twitch": ("u9", ())}, "helper": {"twitch": ("u8", ("moderator",))}}.get(name.lower(), {}))
+    boss = {"user": "Mod", "badges": ("moderator",)}
+    assert chat_bot.heard(msg("!warn @Moss no spoilers please", **boss)) == ""
+    assert calls == [("said", "@Moss no spoilers please")]
+    assert [(r["action"], r["mod"], r["user"], r["why"]) for r in book.rows()] == [
+        ("warn", "Mod", "Moss", "no spoilers please")]
+    assert chat_bot.heard(msg("!warn Helper stop", **boss)) == "" and len(calls) == 1
+    assert chat_bot.heard(msg("!warn Nobody stop", **boss)) == "SprigCast hasn't seen Nobody in this chat."
+    chat_bot.heard(msg("!warn Moss", **boss))
+    assert calls[-1] == ("said", "@Moss " + mod.settings["warning"])
+
+
+def test_lock_makes_twitch_chat_followers_only_for_ten_minutes(sent, mods, monkeypatch):
+    from sprigcast import chat_actions, chat_modes
+
+    _, book, calls = mods
+    setup()
+    state, later = {"followersOnly": -1}, []
+    monkeypatch.setattr(chat_modes, "get", lambda: {"places": {"twitch": dict(state)}})
+    monkeypatch.setattr(chat_modes, "set_modes", lambda changes, place="": state.update(changes))
+    monkeypatch.setattr(chat_actions, "_later", lambda seconds, job, what: later.append((seconds, job)))
+    boss = {"user": "Mod", "badges": ("moderator",)}
+    assert chat_bot.heard(msg("!lock", user="Viewer")) == "" and state["followersOnly"] == -1
+    chat_bot.heard(msg("!lock", **boss))
+    assert state["followersOnly"] == 0 and calls == [("said", "Chat is followers-only for 10 minutes.")]
+    chat_bot.heard(msg("!lock", **boss))  # already on: nothing more
+    assert len(calls) == 1 and len(later) == 1 and later[0][0] == 600
+    later[0][1]()  # ten minutes on
+    assert state["followersOnly"] == -1 and calls[-1] == ("said", "Chat is open to everyone again.")
+    assert [r["action"] for r in book.rows()] == ["unlock", "lock"]
+    state["followersOnly"] = 30  # your own followers-only: a lock leaves it, and unlock doesn't end it
+    chat_bot.heard(msg("!lock", **boss))
+    chat_bot.heard(msg("!unlock", **boss))
+    assert state["followersOnly"] == 30 and len(calls) == 2

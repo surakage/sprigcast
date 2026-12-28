@@ -59,7 +59,10 @@ def test_acting_on_the_platform_is_asked_first(page, monkeypatch):
     assert not page.act.isChecked()  # Not Now
     answers[0] = True
     page.act.setChecked(True)
-    assert page.act.isChecked() and page.action.isEnabled()
+    assert page.act.isChecked() and not page.action.isEnabled()  # the ladder decides while it's on...
+    assert not page.warning.isHidden()  # ...and its first step is the warning
+    page.offender.setChecked(False)
+    assert page.action.isEnabled() and page.wanted()["ladder"] is False
     page.action.setCurrentIndex(page.action.findData("timeout"))
     assert not page.timeout_row.isHidden() and page.warning.isHidden()
     page.action.setCurrentIndex(page.action.findData("warn"))
