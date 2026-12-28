@@ -472,7 +472,7 @@ def test_obs_scene_filters_and_monitoring():
     assert not any(f.kind == "barrel_roll" for f in page.filters)
     assert page.settings["monitor"] is True
     assert "Overlay: the Sparkle filter has no match yet." in notes
-    assert any(n.startswith("Roll: now a Barrel roll on Chat in Overlay") for n in notes)
+    assert any(n.startswith("Roll: now a Spin on Chat in Overlay") for n in notes)
 
 
 def test_obs_scene_transitions_on_sprigs_and_vertical_blooms():

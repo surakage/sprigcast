@@ -441,6 +441,7 @@ KIND_ICONS = {
     "color_correction": "tone", "color_key": "colorcut", "lut": "mood", "freeze": "freeze", "glow": "glow",
     "luma_key": "lightcut", "pixelate": "mosaic", "scroll": "drift", "shadow": "shadow", "shape": "frame",
     "sharpen": "crisp", "stroke": "outline", "background_effect": "backdrop",
+    "move": "pack:glide", "move_value": "pack:slide", "move_sound": "pack:bounce", "move_camera": "pack:panzoom",
 }
 
 
@@ -460,7 +461,12 @@ def paint_filter_tile(p: QPainter, tile: QRectF, kind: str) -> None:
     # (user 2026-12-04: no glow on Build or in pop-ups) the button tiles' flat look with the darker rim
     icons.paint_bubble_tile(p, tile, top, mid, QColor(edge).darker(135).name(), max(1.0, p.device().devicePixelRatioF()),
                             bold=True, glow=False)
-    icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), "#ffffff", 1.6)
+    name, inside = icon_name(kind), tile.adjusted(6, 6, -6, -6)
+    if name.startswith("pack:"):  # from the icon pack: a picture at this screen's scale
+        ratio = max(1.0, p.device().devicePixelRatioF())
+        p.drawPixmap(inside.topLeft(), icons.pixmap(name, "#ffffff", round(inside.width()), ratio))
+    else:
+        icons.paint_icon(p, inside, name, "#ffffff", 1.6)
 
 
 class FilterRow(QStyledItemDelegate):
@@ -552,6 +558,7 @@ KIND_GROUPS = {
     "sharpen": "Look", "shape": "Look", "glow": "Look", "blur": "Look", "pixelate": "Look", "stroke": "Look",
     "shadow": "Look",
     "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion", "hang": "Motion",
+    "move": "Motion", "move_value": "Motion", "move_sound": "Motion", "move_camera": "Motion",
 }
 GROUP_ORDER = ("Color", "Cut out", "Look", "Motion", "More")
 
@@ -634,7 +641,7 @@ class AddPicker(QFrame):
                 tile = QToolButton()
                 tile.setParent(self.box)  # styled now, so its name is measured in the font it's drawn in
                 tile.ensurePolished()
-                tile.setText(self.fit_name(info.label, tile.font()))
+                tile.setText(self.fit_name(info.label, tile.font()).replace("&", "&&"))  # "Pan & Zoom", not a shortcut
                 # greyed when already added; drawn once per run, not each time the window fills (row 201)
                 tile.setIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22, greyed=theme.MUTED))
                 tile.setIconSize(QSize(22, 22))

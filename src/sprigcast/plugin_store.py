@@ -39,7 +39,7 @@ class StorePlugin:
     adds: str
     file: Path
     new: str = ""  # what changed in this version, said when it updates
-    works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Leaf or sprig"), shown on its card
+    works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Sprig"), shown on its card
     platforms: tuple[str, ...] = ()  # it needs a sign-in on one of these ("twitch", "youtube", "kick"); () none
     # (user 2026-12-24 "for each plugin list system requirements in the plugin store") rows of (label, words) for
     # its page's System Requirements: Systems always, then Sign-In, Needs and Download when it has them
@@ -375,6 +375,8 @@ def refresh_installed(plugins_dir: Path | None) -> list[str]:
     """Bring store plugins you added up to the version that ships with this SprigCast (before they
     load, at start), and delete retired ones. Your own plugins and ones you never added are left alone.
     Returns the ids updated."""
+    global PLUGINS_DIR
+    PLUGINS_DIR = plugins_dir
     if plugins_dir is None or not plugins_dir.is_dir():
         return []
     for plugin_id in RETIRED:
@@ -385,6 +387,7 @@ def refresh_installed(plugins_dir: Path | None) -> list[str]:
                 log.info("plugin store: removed %s (retired from SprigCast)", plugin_id)
             except OSError as exc:
                 log.warning("plugin store: couldn't remove retired %s: %s", plugin_id, exc)
+    _built_in_now(plugins_dir)
     updated = []
     for plugin in catalog():
         have = installed_version(plugins_dir, plugin.id)
@@ -399,6 +402,63 @@ def refresh_installed(plugins_dir: Path | None) -> list[str]:
             log.info("plugin store: %s v%d matched to this build's copy", plugin.id, have)
     updated_at_start[:] = updated
     return updated
+
+
+PLUGINS_DIR: Path | None = None  # the plugins folder, as refresh_installed was given it at start
+HAD_FILE = ".built_in_filters_had.json"  # which of the old filter plugins this PC had added, kept for its gardens
+
+
+def _built_in_now(plugins_dir: Path) -> None:
+    """(user 2026-12-27) the filter plugins are part of SprigCast now (sprigcast/effects): a copy added from the store
+    is deleted, so only the built-in one loads. Which ones this PC had is kept (HAD_FILE): a garden's filters of a
+    plugin that was never added did nothing, and are switched off once rather than starting to draw
+    (SceneCollection.adopt_built_in_filters, Oak's note)."""
+    from sprigcast.effects import BUILT_IN
+
+    had_path = plugins_dir / HAD_FILE
+    had = set(built_in_had(plugins_dir))
+    found = False
+    for plugin_id in BUILT_IN:
+        target = installed_path(plugins_dir, plugin_id)
+        if not target.exists():
+            continue
+        found = True
+        had.add(plugin_id)
+        try:
+            target.unlink()
+            log.info("plugin store: removed %s (built into SprigCast now)", plugin_id)
+        except OSError as exc:
+            log.warning("plugin store: couldn't remove %s, now built in: %s", plugin_id, exc)
+    if found or not had_path.exists():
+        try:
+            import json
+
+            had_path.write_text(json.dumps(sorted(had)), encoding="utf-8")
+        except OSError as exc:
+            log.warning("plugin store: couldn't note which filter plugins were added: %s", exc)
+
+
+def built_in_had(plugins_dir: Path | None) -> list[str]:
+    """The old filter plugins this PC had added before they were built in ([] when none, or not known)."""
+    if plugins_dir is None:
+        return []
+    try:
+        import json
+
+        got = json.loads((plugins_dir / HAD_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(g) for g in got] if isinstance(got, list) else []
+
+
+def adopt_built_in(collection) -> list[str]:
+    """A garden opened: its filters of old filter plugins this PC never added switched off, once (see
+    SceneCollection.adopt_built_in_filters). Returns their names; logged."""
+    off = collection.adopt_built_in_filters(built_in_had(PLUGINS_DIR))
+    if off:
+        log.info("garden: %d filter%s of plugins never added left off, now they're built in: %s", len(off),
+                 "" if len(off) == 1 else "s", ", ".join(off))
+    return off
 
 
 def update_note(plugin_ids: list[str]) -> tuple[str, str] | None:
@@ -418,6 +478,15 @@ def remove(plugins_dir: Path, plugin_id: str, report: PluginReport | None = None
     if target.exists():
         target.unlink()
         log.info("plugin store: removed %s", plugin_id)
+    forget(plugin_id)
+    if report is not None:
+        if target.name in report.loaded:
+            report.loaded.remove(target.name)
+        report.failed.pop(target.name, None)
+
+
+def forget(plugin_id: str) -> None:
+    """A loaded plugin's sources, filters, actions, hotkeys and menus taken away now."""
     from sprigcast.core.source import unregister_module
 
     unregister_module(f"sprigcast_plugin_{plugin_id}")  # leaves the + → Plugins menu now
@@ -429,10 +498,6 @@ def remove(plugins_dir: Path, plugin_id: str, report: PluginReport | None = None
     from sprigcast.control.native import unregister_actions
 
     unregister_actions(f"sprigcast_plugin_{plugin_id}")
-    if report is not None:
-        if target.name in report.loaded:
-            report.loaded.remove(target.name)
-        report.failed.pop(target.name, None)
 
 
 _REGISTERS = re.compile(r"""(?:@register|register_filter)\(\s*["'](\w+)["']""")

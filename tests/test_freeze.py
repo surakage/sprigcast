@@ -18,7 +18,10 @@ from test_control_api import FakeHost, _collection, _wait  # noqa: E402
 from test_store_effects import Host, _shot, added, app  # noqa: E402,F401
 
 
-def test_without_the_plugin_a_saved_freeze_does_nothing():
+def test_unloaded_a_saved_freeze_does_nothing():
+    from sprigcast import effects
+
+    effects.unload("freeze")  # a window opened by an earlier test loads every built-in filter
     """User, 2026-11-20: Freeze is in Filters only when its plugin is added."""
     from sprigcast.core.filters import filter_kinds
 
@@ -495,14 +498,15 @@ def test_an_items_own_blackout_draws_through_the_engine(compositor):
     from sprigcast import plugin_store
     from sprigcast.core.scene import item_key
 
-    hide = next(p for p in plugin_store.catalog() if p.id == "hide_it")
     col = _world()
     col.scene("show").items[1].effects = [Filter(id="b", kind="blackout", name="Blackout", settings={"amount": 100})]
     import tempfile
     from pathlib import Path
 
     folder = Path(tempfile.mkdtemp()) / "plugins"
-    assert plugin_store.install(folder, hide) is None
+    from sprigcast import effects
+
+    assert effects.load("hide_it") is None
     try:
         engine = _engine(compositor, col)
         engine._sync_filters(compositor, {s.id: s for s in col.sources})

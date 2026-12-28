@@ -9,6 +9,7 @@ import pytest
 
 from sprigcast.control import native
 from sprigcast.control.native import EVENT_GROUPS, ApiError, NativeApi, NativeSession
+from test_client_contracts import built_in_filter_actions
 from test_control_api import FakeHost, _collection
 
 DECK = Path(__file__).resolve().parents[1] / "integrations" / "streamdeck" / "src"
@@ -16,11 +17,9 @@ PROTOCOL = Path(__file__).resolve().parents[1] / "docs" / "api" / "protocol.json
 PLUGIN_ACTIONS = {"deaths.add", "deaths.remove", "deaths.reset", "deaths.show", "deaths.get",  # Death count plugin
                   "timer.toggle", "timer.reset", "timer.add", "timer.get",  # Stream timer plugin
                   "replay.play",  # Instant replay plugin
-                  "freeze.start", "freeze.stop", "freeze.toggle",  # Freeze plugin
                   "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset",  # PNGtuber
                   "countdown.toggle", "countdown.start", "countdown.pause", "countdown.reset", "countdown.add",
                   "countdown.get",  # Countdown plugin
-                  "move.toggle",  # Move plugin (Show or hide key, Go there or come back)
                   "lights.set", "lights.color", "lights.list"}  # Tools > Lights, once a light is added (0.7)
 
 
@@ -46,7 +45,7 @@ def test_every_action_the_plugin_sends_exists():
     api, _ = _api()
     # Store plugins' actions are there only while the plugin is added: the published protocol lists them all
     store = {a["name"] for a in json.loads(PROTOCOL.read_text(encoding="utf-8"))["actions"] if a.get("plugin")}
-    known = {a["do"] for a in _ok(api, "app.actions")["actions"]} | PLUGIN_ACTIONS | store
+    known = {a["do"] for a in _ok(api, "app.actions")["actions"]} | PLUGIN_ACTIONS | store | built_in_filter_actions()
     code = "".join(p.read_text(encoding="utf-8") for p in DECK.glob("*.js"))
     events = set(re.findall(r'event === "([a-z]+\.[a-zA-Z]+)"', code))
     files = {"api.json"}  # file names in the code, not actions
