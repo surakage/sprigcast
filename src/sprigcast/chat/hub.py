@@ -15,10 +15,19 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, QSettings, Signal
 
 from sprigcast import ignored
-from sprigcast.chat import PLATFORMS, ChatMessage, automod, follows, hidden, make_reader, word_filter
-from sprigcast.chat.follows import FollowWatch
+from sprigcast.chat import (
+    PLATFORMS,
+    ChatMessage,
+    automod,
+    follows,
+    hidden,
+    make_reader,
+    word_filter,
+)
 from sprigcast.chat.extra_emotes import EXTRA
 from sprigcast.chat.feed import FEED
+from sprigcast.chat.follows import FollowWatch
+from sprigcast.chat.polls import POLLS
 from sprigcast.core import privacy
 from sprigcast.core.quiet import Every
 
@@ -165,6 +174,8 @@ class ChatHub(QObject):
         rule = mod.check(message)  # Auto Mod: a matched line stays off your stream; acting goes to a worker
         if rule and message.user_id and mod.sweeps(rule):  # a spam bot: its earlier lines go too, before this shows
             self._cleared(message.platform, message.user_id)
+        if POLLS.poll is not None:  # a Kick or TikTok line that's a poll choice's number is a vote
+            POLLS.chat_line(message)
         if EXTRA.enabled:  # 7TV, BetterTTV and FrankerFaceZ words become pictures
             self._extra(message.platform)
             EXTRA.apply(message)

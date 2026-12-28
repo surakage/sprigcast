@@ -126,6 +126,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "note": {"type": "string"},
     "reason": {"type": "string"},
     "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
+    "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -176,6 +177,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "automod": "boolean",
     "games": "boolean",
     "what": "array",
+    "count": "integer",  # moderation.needs
+    "totals": "array", "byPlace": "object", "open": "boolean", "winners": "array", "state": "string",  # poll.changed
 }
 
 
@@ -193,6 +196,8 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("twitch.pin", "id"): {"type": "string", "accepts": "a Twitch chat line's id (chat.recent)"},
+    ("twitch.unpin", "id"): {"type": "string", "accepts": "the pinned line's id"},
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
     ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
     ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
@@ -387,6 +392,10 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
+    "poll.changed": {"group": "chat", "about": "The poll started, got votes or ended: as poll.status's poll.",
+                     "fields": ["title", "choices", "totals", "byPlace", "open", "winners"]},
+    "prediction.changed": {"group": "chat", "about": "The Twitch prediction changed: as poll.status's prediction.",
+                           "fields": ["id", "title", "outcomes", "state", "winner"]},
     "moderation.needs": {"group": "chat", "about": "What waits on you as a Twitch moderator changed (moderation.needs "
                          "has the list): kind is held, unban, suspicious or warned.", "fields": ["kind", "count"]},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
@@ -608,6 +617,13 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                          ("unban", "array", "{id, userId, user, text, at}: unban requests"),
                          ("suspicious", "array", "{userId, user, status, why, evader, sharedBans, lines, at}"),
                          ("warned", "integer", "how many still have to accept a warning")],
+    "poll.status": [("poll", "object", "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, "
+                                       "winners} or null"),
+                    ("prediction", "object", "{id, title, outcomes [{id, title, users, points}], window, started, "
+                                             "state, winner} or null")],
+    "blockedWords.sync": [("toTwitch", "integer", "words added to Twitch"),
+                          ("fromTwitch", "integer", "words added to Auto Mod"),
+                          ("failed", "integer", "words Twitch turned down")],
     "moderation.channels": [("channels", "array", "{id, login, name}: channels your Twitch account moderates")],
     "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "

@@ -1106,10 +1106,7 @@
         "id": "string",
         "file": "string",
         "loop": "boolean",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "position": "number",
         "duration": "number"
       }
@@ -1231,10 +1228,7 @@
         "code": "string",
         "on": "boolean",
         "room": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1308,10 +1302,7 @@
         "name": "string",
         "service": "string",
         "shape": "string",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "was": "string",
         "reconnects": "integer",
         "dropped": "boolean"
@@ -1342,6 +1333,46 @@
       ],
       "fieldTypes": {
         "expression": "string"
+      }
+    },
+    {
+      "name": "poll.changed",
+      "group": "chat",
+      "about": "The poll started, got votes or ended: as poll.status's poll.",
+      "fields": [
+        "title",
+        "choices",
+        "totals",
+        "byPlace",
+        "open",
+        "winners"
+      ],
+      "fieldTypes": {
+        "title": "string",
+        "choices": "array",
+        "totals": "array",
+        "byPlace": "object",
+        "open": "boolean",
+        "winners": "array"
+      }
+    },
+    {
+      "name": "prediction.changed",
+      "group": "chat",
+      "about": "The Twitch prediction changed: as poll.status's prediction.",
+      "fields": [
+        "id",
+        "title",
+        "outcomes",
+        "state",
+        "winner"
+      ],
+      "fieldTypes": {
+        "id": "string",
+        "title": "string",
+        "outcomes": "array",
+        "state": "string",
+        "winner": "string"
       }
     },
     {
@@ -1506,10 +1537,7 @@
       "fieldTypes": {
         "sprig": "string",
         "sprigId": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1764,6 +1792,9 @@
     "sound.type",
     "clips.length",
     "automod.bans",
+    "chat.polls",
+    "twitch.pins",
+    "blocked.sync",
     "twitch.moderation",
     "chatbot.phone",
     "chat.modes",
@@ -2675,6 +2706,31 @@
       "plugin": "Critter Bingo"
     },
     {
+      "name": "blockedWords.sync",
+      "group": "blockedWord",
+      "about": "Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words (nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "toTwitch",
+          "type": "integer",
+          "about": "words added to Twitch"
+        },
+        {
+          "name": "fromTwitch",
+          "type": "integer",
+          "about": "words added to Auto Mod"
+        },
+        {
+          "name": "failed",
+          "type": "integer",
+          "about": "words Twitch turned down"
+        }
+      ]
+    },
+    {
       "name": "bloom.current",
       "group": "bloom",
       "about": "The bloom on air in each shape.",
@@ -2982,6 +3038,27 @@
       "group": "camera",
       "about": "Turn SprigCast Camera on if it's off, off if it's on.",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chat.announce",
+      "group": "chat",
+      "about": "A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "what to announce (500 at most)",
+          "type": "string"
+        },
+        {
+          "name": "color",
+          "required": true,
+          "about": "optional: primary, blue, green, orange or purple",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false
     },
@@ -8862,6 +8939,77 @@
       ]
     },
     {
+      "name": "poll.end",
+      "group": "poll",
+      "about": "End the running poll everywhere and count it.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.start",
+      "group": "poll",
+      "about": "Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and TikTok chatters type the choice's number. Votes add up into one result.",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (60 at most)",
+          "type": "string"
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "about": "2 to 5 choices (25 characters each; YouTube takes 4)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long, 15 to 1800 (default 120)",
+          "type": "number",
+          "min": 15.0,
+          "max": 1800.0
+        },
+        {
+          "name": "places",
+          "required": true,
+          "about": "optional: twitch, youtube, kick, tiktok",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "pointsPerVote",
+          "required": true,
+          "about": "optional: Twitch channel points for each extra vote (0 off)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.status",
+      "group": "poll",
+      "about": "The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, winners, open, ends...}, prediction {id, title, outcomes, state, winner}.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "poll",
+          "type": "object",
+          "about": "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, winners} or null"
+        },
+        {
+          "name": "prediction",
+          "type": "object",
+          "about": "{id, title, outcomes [{id, title, users, points}], window, started, state, winner} or null"
+        }
+      ]
+    },
+    {
       "name": "pondcast.book",
       "group": "pondcast",
       "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
@@ -8946,6 +9094,63 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Pond Cast"
+    },
+    {
+      "name": "prediction.settle",
+      "group": "prediction",
+      "about": "Lock the running Twitch prediction (no more guesses), pay out the outcome that won, or cancel it (points go back).",
+      "fields": [
+        {
+          "name": "settle",
+          "required": true,
+          "about": "lock, resolve or cancel",
+          "type": "string",
+          "values": [
+            "lock",
+            "resolve",
+            "cancel"
+          ]
+        },
+        {
+          "name": "outcome",
+          "required": true,
+          "about": "resolve: the winning outcome's id or title",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "prediction.start",
+      "group": "prediction",
+      "about": "Start a Twitch prediction (channel points).",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (45 at most)",
+          "type": "string"
+        },
+        {
+          "name": "outcomes",
+          "required": true,
+          "about": "2 to 10 outcomes (25 characters each)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long guesses are taken, 30 to 1800",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "punish.add",
@@ -11011,6 +11216,46 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Text to Speech"
+    },
+    {
+      "name": "twitch.pin",
+      "group": "twitch",
+      "about": "Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream ends. Pinning on your stream is chat.pin.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the Twitch line's id",
+          "type": "string",
+          "accepts": "a Twitch chat line's id (chat.recent)"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "optional: 30 to 1800; leave out for until the stream ends",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "twitch.unpin",
+      "group": "twitch",
+      "about": "Unpin the line pinned in your Twitch chat.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the pinned line's id",
+          "type": "string",
+          "accepts": "the pinned line's id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "viewers.counts",

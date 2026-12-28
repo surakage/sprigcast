@@ -75,6 +75,15 @@ MODERATION = (
         ("moderator:read:moderators", "channel:manage:moderators"), ("moderator:read:vips", "channel:manage:vips")]),
 )
 MODERATION_KINDS = frozenset(kind for kind, *_ in MODERATION)
+# One poll everywhere and Twitch predictions (chat/polls.py)
+READ_POLLS = ("channel:read:polls", "channel:manage:polls")
+READ_PREDICTIONS = ("channel:read:predictions", "channel:manage:predictions")
+VOTES = (
+    *(("channel.poll." + w, "1", ("broadcaster_user_id",), READ_POLLS) for w in ("begin", "progress", "end")),
+    *(("channel.prediction." + w, "1", ("broadcaster_user_id",), READ_PREDICTIONS)
+      for w in ("begin", "progress", "lock", "end")),
+)
+VOTE_KINDS = frozenset(kind for kind, *_ in VOTES)
 
 
 def allowed(need, scopes: set[str]) -> bool:
@@ -95,7 +104,7 @@ def subscriptions(user_id: str, scopes: set[str]) -> tuple[list[dict], list[str]
             continue
         bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
     bodies += [{"type": kind, "version": version, "condition": {k: user_id for k in keys}}
-               for kind, version, keys, need in EXTRA + MODERATION if allowed(need, scopes)]
+               for kind, version, keys, need in EXTRA + MODERATION + VOTES if allowed(need, scopes)]
     return bodies, missing
 
 
@@ -275,6 +284,11 @@ class TwitchEvents(QObject):
                 self._url = URL
         elif kind == "notification":
             sub = payload.get("subscription") or {}
+            if str(sub.get("type") or "") in VOTE_KINDS:
+                from sprigcast.chat import polls
+
+                polls.POLLS.handle(str(sub.get("type")), payload.get("event") or {})
+                return
             if str(sub.get("type") or "") in MODERATION_KINDS:
                 from sprigcast.chat import twitch_mod
 
