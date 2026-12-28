@@ -75,7 +75,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/browser_quick.py`](../src/sprigcast/app/browser_quick.py) [645] | Browser pages drawn straight onto the graphics card (native engine, Windows): the page is a Qt Quick WebEngineView drawn by a QQuickRenderControl on a Direct3D 11 device on the engine's own card, into a texture the engine opens by name and copies on the card … |
 | [`app/build_stage.py`](../src/sprigcast/app/build_stage.py) [851] | Build mode's own screen: every bloom and sprig on the left, the canvas in the middle, and what's inside the picked one on the right with the inspector under it. |
 | [`app/busy_pc.py`](../src/sprigcast/app/busy_pc.py) [318] | Say so when the PC itself is busy, and name the other apps keeping it busy. |
-| [`app/by_bloom.py`](../src/sprigcast/app/by_bloom.py) [462] | Change by bloom: a video, image or color that shows another file or color in some blooms. |
+| [`app/by_bloom.py`](../src/sprigcast/app/by_bloom.py) [391] | Change by bloom: a video or image that shows another file in some blooms (a color's is in color_leaf.py). |
 | [`app/camera_dialog.py`](../src/sprigcast/app/camera_dialog.py) [432] | Pick a camera, the size and frame rate SprigCast takes from it, and how light it should run. |
 | [`app/camera_popup.py`](../src/sprigcast/app/camera_popup.py) [119] | The Live screen's Virtual camera pop-up: what SprigCast Camera shows, in two drop-downs. |
 | [`app/canvas_card.py`](../src/sprigcast/app/canvas_card.py) [215] | Right-click a canvas on Live: one small card with everything for that canvas (user's pick, 2026-11-27, "B"). |
@@ -88,6 +88,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/chat_user_card.py`](../src/sprigcast/app/chat_user_card.py) [156] | A chatter's card: click a name in the Chat panel. |
 | [`app/clear_data.py`](../src/sprigcast/app/clear_data.py) [152] | Clear all my data: everything SprigCast keeps on this PC goes, then SprigCast closes (the user's rule, 2026-11-17: no data left behind). |
 | [`app/click_menu.py`](../src/sprigcast/app/click_menu.py) [22] | A menu whose submenus open on a click as well as on hover. |
+| [`app/color_leaf.py`](../src/sprigcast/app/color_leaf.py) [356] | The Color sprig's settings: one color, or a gradient. |
 | [`app/color_picker.py`](../src/sprigcast/app/color_picker.py) [434] | SprigCast's own color picker (user 2026-11-28: "a better color picker"), in place of the system's. |
 | [`app/connections_page.py`](../src/sprigcast/app/connections_page.py) [667] | Settings → Connections: let Streamer.bot, Stream Deck and other apps control SprigCast. |
 | [`app/control_server.py`](../src/sprigcast/app/control_server.py) [1409] | The remote control server: one WebSocket on the UI thread with two doors. |
@@ -122,7 +123,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/inline_rename.py`](../src/sprigcast/app/inline_rename.py) [58] | (user 2026-12-03) Renaming right where the name is: a bloom, sprig or folder in Build's library, or a leaf in Inside, a bloom tile on Live, or a sound's name at the top of its pop-up turns into a text box right there, like a sound's strip. Enter or clicking … |
 | [`app/inspector_fields.py`](../src/sprigcast/app/inspector_fields.py) [322] | Build inspector pieces: number pills with their label inside, titled rounded cards, and the sprig's "Also in" pill. |
 | [`app/labels.py`](../src/sprigcast/app/labels.py) [6] | Text for Qt buttons, tick boxes and menu items, which read a single & as "underline the next letter". |
-| [`app/leaf_pops.py`](../src/sprigcast/app/leaf_pops.py) [796] | V1 pop-ups for the Chat Box and Gradient leaves (Petal's mockups 49, 50 and 53). |
+| [`app/leaf_pops.py`](../src/sprigcast/app/leaf_pops.py) [694] | V1 pop-up for the Chat Box leaf (Petal's mockups 49 and 50), and the pieces other pop-ups share. |
 | [`app/leftovers.py`](../src/sprigcast/app/leftovers.py) [121] | Tidy up after features taken out of SprigCast (docs/REVISIT.md), once per PC. |
 | [`app/library.py`](../src/sprigcast/app/library.py) [507] | Build's left rail: every bloom and sprig, grouped in folders you can fold away. |
 | [`app/linux_desktop.py`](../src/sprigcast/app/linux_desktop.py) [118] | SprigCast's name, icon and launcher entry on a Linux desktop. |
@@ -310,7 +311,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 | [`sources/camera_control.py`](../src/sprigcast/sources/camera_control.py) [380] | A webcam's own pan, tilt and zoom, for the Move plugin's camera moves (Windows, Linux and macOS). |
 | [`sources/capture.py`](../src/sprigcast/sources/capture.py) [956] | Display and window capture through Windows Graphics Capture. |
 | [`sources/chat.py`](../src/sprigcast/sources/chat.py) [541] | Chat on your stream: the same mixed chat as the Chat panel, drawn straight onto the canvas. |
-| [`sources/color.py`](../src/sprigcast/sources/color.py) [71] | A solid color rectangle. Settings: color ("#RRGGBB" or "#RRGGBBAA"), width, height. |
+| [`sources/color.py`](../src/sprigcast/sources/color.py) [158] | A color: solid, or fading into another (straight at any angle, or round). |
 | [`sources/fonts.py`](../src/sprigcast/sources/fonts.py) [143] | The fonts on this PC as families with their bold and italic files, for the text leaf. |
 | [`sources/image.py`](../src/sprigcast/sources/image.py) [245] | A still image from disk (PNG, JPEG, WebP, ...). Settings: path. |
 | [`sources/mac_desktop_sound.py`](../src/sprigcast/sources/mac_desktop_sound.py) [249] | A Mac's desktop sound: everything the Mac plays except SprigCast's own sound, as on Windows. |
@@ -441,7 +442,6 @@ Each file is one plugin from Tools → Plugins → Plugin store. They ship switc
 | [`store/first_five.py`](../src/sprigcast/store/first_five.py) [426] | First Five: the first viewers each stream claim 1st to 5th place with channel points (1 to 5 places, you pick). |
 | [`store/freeze.py`](../src/sprigcast/store/freeze.py) [224] | Freeze: hold a sprig (or anything in a bloom) still on one frame for a while, then it moves on its own again. |
 | [`store/goal_tracker.py`](../src/sprigcast/store/goal_tracker.py) [395] | Goal tracker: up to three goals in one small card, each a line with its count and a bar. |
-| [`store/gradient.py`](../src/sprigcast/store/gradient.py) [124] | Gradient: a background that fades from one color to another, straight across at any angle or out from the middle. |
 | [`store/hang.py`](../src/sprigcast/store/hang.py) [214] | Hang: flip a game (or anything) sideways or hang it upside down, for a while or until let go. |
 | [`store/hide_it.py`](../src/sprigcast/store/hide_it.py) [175] | Hide it: pixelate a source or black it out for a while, then it comes back on its own. |
 | [`store/hydration.py`](../src/sprigcast/store/hydration.py) [266] | Hydration: a small "Time for a sip" card that shows up every so often while you're live, then hides. |

@@ -75,16 +75,29 @@ def register_place_menu(fn: Callable[[Any, Any, Callable[[str, Callable[[], None
 
 
 _LEVEL_WATCHERS: list[Callable[[Any, dict], None]] = []
+_LEVELS_NEEDED: dict[tuple[str, str], Callable[[], bool] | None] = {}  # (module, name) -> register_level_watcher's needed
 _TOOLS: list[tuple[str, Callable[[Any], None]]] = []
 
 
-def register_level_watcher(fn: Callable[[Any, dict], None]) -> None:
+def register_level_watcher(fn: Callable[[Any, dict], None], needed: Callable[[], bool] | None = None) -> None:
     """fn(api, levels) about 15 times a second, on the UI thread, with the levels the meters show:
     {source id: (peak dBFS, RMS dBFS)} after volume, plus "master". Keep it very quick.
-    A plugin loaded again (an update) replaces its own watcher rather than adding a second."""
+    A plugin loaded again (an update) replaces its own watcher rather than adding a second.
+    needed() says whether it follows anything now (very quick, asked at every poll): while nobody does, a weak PC's
+    window may hand the levels over a few at a time (levels_followed). Without it, always."""
+    _LEVELS_NEEDED[(getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""))] = needed
     key = (getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""))
     _LEVEL_WATCHERS[:] = [f for f in _LEVEL_WATCHERS
                           if (getattr(f, "__module__", ""), getattr(f, "__qualname__", "")) != key] + [fn]
+
+
+def levels_followed() -> bool:
+    """Whether something moves with the sound now, so each reading has to be heard in time."""
+    for fn in _LEVEL_WATCHERS:
+        needed = _LEVELS_NEEDED.get((getattr(fn, "__module__", ""), getattr(fn, "__qualname__", "")))
+        if needed is None or needed():
+            return True
+    return False
 
 
 def levels_heard(api, levels: dict) -> None:

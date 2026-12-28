@@ -267,6 +267,29 @@ def test_a_sound_move_bounces_while_its_sound_is_loud(move_added):
     assert move.pulse_of({"react": "bounce", "amount": 12.0}) == [0.0, -12.0, 1.0, 0.0]
 
 
+def test_the_built_in_move_asks_for_every_sound_reading_only_while_a_move_needs_it(move_added):
+    """Move is part of SprigCast, so it always listens: a weak PC's window must still be able to check less often."""
+    from sprigcast import plugin_hooks
+    move = _mod()
+
+    move._WATCH.clear()
+    move._WATCH["tick"] = 0
+    col = _collection()
+    api = NativeApi(Host(col))
+    _watch(api)
+    assert move._watch in plugin_hooks._LEVEL_WATCHERS and not plugin_hooks.levels_followed()
+    talk = Filter(id="f-snd", kind="move_sound", name="Talk", settings={"sound_id": "mic", "react": "grow"})
+    col.source("cam").filters.append(talk)
+    _watch(api)
+    assert plugin_hooks.levels_followed()
+    talk.enabled = False
+    _watch(api)
+    assert not plugin_hooks.levels_followed()
+    col.source("cam").filters.append(Filter(id="f-move", kind="move", name="In", settings={"when": "shown"}))
+    _watch(api)
+    assert plugin_hooks.levels_followed()
+
+
 class FakeCamera:
     def __init__(self):
         self.values = {3: 100}

@@ -5588,7 +5588,7 @@ class MainWindow(QMainWindow):
             watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
-        may_ease = not watched and not plugin_hooks._LEVEL_WATCHERS  # (one moves things on air to the sound: in time)
+        may_ease = not watched and not plugin_hooks.levels_followed()  # (a move on air to the sound: in time)
         if self._may_ease != may_ease:
             self._may_ease = may_ease
             self._pace_poll()
@@ -7539,6 +7539,7 @@ class MainWindow(QMainWindow):
 
         from sprigcast.app.build_stage import KIND_NAMES
         from sprigcast.app.inspector_fields import set_elided
+        from sprigcast.sources.color import is_gradient
 
         filters_of = config  # Filters are the placement's own, whatever it shows
         only = self._only_thing(config)
@@ -7568,7 +7569,7 @@ class MainWindow(QMainWindow):
         elif kind == "browser":
             value = re.sub(r"^https?://", "", str(st.get("url", "") or ""))
         elif kind == "color":
-            value = str(st.get("color", "") or "")
+            value = tr("Gradient") if is_gradient(st) else str(st.get("color", "") or "")
         card.show_row(self.prop_pick_row, bool(label))
         self.prop_pick.chevron.setVisible(kind not in ("text", "browser", "color"))
         if label:
@@ -7576,15 +7577,9 @@ class MainWindow(QMainWindow):
             room = self.prop_pick.width() - 40 if self.prop_pick.width() > 60 else 170
             set_elided(self.prop_pick, value, room)
             if kind == "color" and value:
-                swatch = QPixmap(14, 14)
-                swatch.fill(Qt.GlobalColor.transparent)
-                paint = QPainter(swatch)
-                paint.setRenderHint(QPainter.RenderHint.Antialiasing)
-                paint.setBrush(QColor(value))
-                paint.setPen(QColor(theme.PANE_LINE))
-                paint.drawEllipse(1, 1, 12, 12)
-                paint.end()
-                self.prop_pick.setIcon(QIcon(swatch))
+                from sprigcast.app.color_leaf import color_dot
+
+                self.prop_pick.setIcon(QIcon(color_dot(st)))
             else:
                 self.prop_pick.setIcon(QIcon())
         font = str(st.get("font", "") or st.get("font_family", "") or "") if kind == "text" else ""
@@ -12136,8 +12131,10 @@ class MainWindow(QMainWindow):
         if config.kind in ("color", "image"):
             # Its colour or file, and another one in some blooms (Color / File per bloom).
             from sprigcast.app.by_bloom import PictureCard, bloom_list
+            from sprigcast.app.color_leaf import ColorCard
 
-            dialog = PictureCard(config.kind, config.name, config.settings, bloom_list(self.collection), self)
+            card = ColorCard if config.kind == "color" else PictureCard
+            dialog = card(config.settings, bloom_list(self.collection), self)
             if not modal(dialog):
                 return False
             changes = dialog.values()
@@ -12274,10 +12271,6 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.leaf_pops import ChatBoxDialog
 
                 dialog = ChatBoxDialog(config.name, config.settings, self)
-            elif config.kind == "gradient":  # (V1 mockups 49, 53) its strip on top, looks, colors, shape
-                from sprigcast.app.leaf_pops import GradientDialog
-
-                dialog = GradientDialog(config.name, config.settings, self)
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
@@ -15139,7 +15132,7 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
-    _may_ease = False  # no preview shows and no plugin follows the sound (_poll_engine)
+    _may_ease = False  # no preview shows and nothing moves to the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
