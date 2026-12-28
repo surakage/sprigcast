@@ -405,7 +405,8 @@ def refresh_installed(plugins_dir: Path | None) -> list[str]:
 
 
 PLUGINS_DIR: Path | None = None  # the plugins folder, as refresh_installed was given it at start
-HAD_FILE = ".built_in_filters_had.json"  # which of the old filter plugins this PC had added, kept for its gardens
+HAD_FILE = ".built_in_filters_had.json"  # which of the now built-in plugins this PC had added, kept for its gardens
+GRADIENT = "gradient"  # (user 2026-12-28) part of the Color source now (sources/color.py)
 
 
 def _built_in_now(plugins_dir: Path) -> None:
@@ -418,7 +419,7 @@ def _built_in_now(plugins_dir: Path) -> None:
     had_path = plugins_dir / HAD_FILE
     had = set(built_in_had(plugins_dir))
     found = False
-    for plugin_id in BUILT_IN:
+    for plugin_id in (*BUILT_IN, GRADIENT):
         target = installed_path(plugins_dir, plugin_id)
         if not target.exists():
             continue
@@ -452,13 +453,21 @@ def built_in_had(plugins_dir: Path | None) -> list[str]:
 
 
 def adopt_built_in(collection) -> list[str]:
-    """A garden opened: its filters of old filter plugins this PC never added switched off, once (see
-    SceneCollection.adopt_built_in_filters). Returns their names; logged."""
-    off = collection.adopt_built_in_filters(built_in_had(PLUGINS_DIR))
+    """A garden opened: what it had from plugins that are built in now. Filters of ones this PC never added are
+    switched off, once (SceneCollection.adopt_built_in_filters); a Gradient plugin's sources are Colors
+    (SceneCollection.adopt_gradients). Returns the names of all it changed; logged."""
+    had = built_in_had(PLUGINS_DIR)
+    off = collection.adopt_built_in_filters(had)
     if off:
         log.info("garden: %d filter%s of plugins never added left off, now they're built in: %s", len(off),
                  "" if len(off) == 1 else "s", ", ".join(off))
-    return off
+    known = PLUGINS_DIR is None or GRADIENT in had  # (no plugins folder, as in safe mode: nothing to go by)
+    gradients = collection.adopt_gradients(known)
+    if gradients:
+        log.info("garden: %d Gradient source%s now Color%s: %s", len(gradients),
+                 " is" if len(gradients) == 1 else "s are", "" if known else ", hidden (the plugin was never added)",
+                 ", ".join(gradients))
+    return off + gradients
 
 
 def update_note(plugin_ids: list[str]) -> tuple[str, str] | None:

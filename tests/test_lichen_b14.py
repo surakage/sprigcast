@@ -18,7 +18,7 @@ def _add_box(lib):
 
 def test_blooms_sprigs_add_stays_whole_with_wider_type(qapp):
     """The green + by Blooms came out a sliver in the narrow column with Ubuntu's type. (Left column 12-27: one
-    list, the Blooms bar's quiet + is 24 px.) Wider type never squeezes it or pushes it past the card."""
+    list, the Blooms bar's quiet + is 24 px; one plain list 12-28: 28 px, Petal ONE-PANEL-SPEC.) Wider type never squeezes it or pushes it past the card."""
     from PySide6.QtGui import QFont
 
     from sprigcast.app.library import Library, LibraryTree
@@ -32,7 +32,7 @@ def test_blooms_sprigs_add_stays_whole_with_wider_type(qapp):
     for _ in range(3):
         qapp.processEvents()
     add = _add_box(lib)
-    assert add.width() == 24 and add.height() == 24 and add.right() <= lib.width() - 4
+    assert add.width() == 28 and add.height() == 28 and add.right() <= lib.width() - 4
     lib.close()
 
 
@@ -53,7 +53,7 @@ def test_blooms_sprigs_add_keeps_30_px_when_the_buttons_have_wider_type(qapp):
     for _ in range(3):
         qapp.processEvents()
     add = _add_box(lib)
-    assert add.width() == 24 and add.right() <= lib.width() - 4
+    assert add.width() == 28 and add.right() <= lib.width() - 4
     lib.close()
     qapp.setFont(was, "QPushButton")
 

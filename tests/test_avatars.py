@@ -24,11 +24,10 @@ def test_kick_and_youtube_events_carry_the_picture():
                                                                             "profile_picture": "https://x/y.png"},
                                                                  "giftees": [{}]})
     assert hidden.picture == ""
-    item = {"liveChatPaidMessageRenderer": {"id": "a1", "authorName": {"simpleText": "@Moss"},
-                                            "authorExternalChannelId": "UC1", "purchaseAmountText": {"simpleText": "$5.00"},
-                                            "authorPhoto": {"thumbnails": [{"url": "//yt.example/s32.jpg"},
-                                                                           {"url": "//yt.example/s64.jpg"}]}}}
-    event = youtube.event_from_item(item)
+    item = {"id": "a1", "snippet": {"type": "superChatEvent", "superChatDetails": {
+        "amountMicros": "5000000", "amountDisplayString": "$5.00"}},
+        "authorDetails": {"displayName": "Moss", "channelId": "UC1", "profileImageUrl": "https://yt.example/s64.jpg"}}
+    event = youtube.event_from_api(item)
     assert event is not None and event.picture == "https://yt.example/s64.jpg"
 
 

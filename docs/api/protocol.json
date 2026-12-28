@@ -2079,6 +2079,51 @@
       "plugin": "Acorn Toss"
     },
     {
+      "name": "acorns.special",
+      "group": "acorn",
+      "about": "Play one of Acorn Toss's specials on the stream, as a test (nothing is paid).",
+      "fields": [
+        {
+          "name": "special",
+          "required": true,
+          "about": "owl, rain, tar, barrage, quake and the rest",
+          "type": "string",
+          "accepts": "an Acorn Toss special's id (acorns.special)"
+        },
+        {
+          "name": "x",
+          "required": false,
+          "about": "0 to 1 across",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "y",
+          "required": false,
+          "about": "0 to 1 down",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who threw it",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "required": false,
+          "about": "its message, where it has one",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
       "name": "acorns.throw",
       "group": "acorn",
       "about": "Throw something at the stream with Acorn Toss.",
@@ -2929,7 +2974,7 @@
         {
           "name": "blooms",
           "type": "array",
-          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"
+          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)}"
         },
         {
           "name": "onAir",

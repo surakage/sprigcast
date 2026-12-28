@@ -274,7 +274,7 @@ class LeafGrab:
 # settings alone and that start nothing else: a draft of one in the engine is safe while the form is open. One that
 # acts on the stream (Break & End Guard ends it), listens to chat or opens a device never gets a draft: it shows
 # its sample (Source.sample) instead, painted here, with no engine at all.
-DRAFT_KINDS = frozenset({"gradient", "local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
+DRAFT_KINDS = frozenset({"local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
                          "next_stream", "name_tag"})
 
 
@@ -329,6 +329,8 @@ class SampleGrab:
         key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
             self._key, self._frame = key, _with_air(_as_rgba(self.cls, settings, simulation))
+            if sample_waiting(self.cls):  # part of it still being painted: painted again on the next look
+                self._key = None
         back(self._frame)
 
     def stop(self) -> None:
@@ -368,6 +370,17 @@ def _drawn_part(rgba):
     if (bottom - top) * (right - left) >= 0.9 * alpha.size:
         return rgba
     return np.ascontiguousarray(rgba[top:bottom, left:right])
+
+
+def sample_waiting(cls) -> bool:
+    """(Lichen, 0.7-6: Chat Walkers' Preview kept a first picture with names and no critters, painted while their
+    moves were still being painted on a thread) a plugin's `sample_waiting()`: True when its last sample is missing
+    something still on its way, so the picture isn't kept and is painted again."""
+    waiting = getattr(cls, "sample_waiting", None)
+    try:
+        return bool(waiting()) if callable(waiting) else False
+    except Exception:  # noqa: BLE001 (a preview never gets in the way)
+        return False
 
 
 def _as_rgba(cls, settings: dict, simulation: str | None = None):

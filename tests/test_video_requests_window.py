@@ -127,8 +127,8 @@ def test_a_dropped_row_lands_where_it_was_let_go(vr, window):
 def test_you_add_a_link(vr, window):
     window.link.setText("https://example.com/song")
     assert not window.add.isEnabled()
-    window.link.setText("lofi beats")  # a song's name is looked for
-    assert window.add.isEnabled()
+    window.link.setText("lofi beats")  # by link only
+    assert not window.add.isEnabled()
     window.link.setText("https://youtu.be/aaaaaaaaaaa")
     assert window.add.isEnabled()
     window.add.click()

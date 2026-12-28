@@ -57,6 +57,7 @@ NEEDS = {
     "held": ("Held by AutoMod", ("Allow", "good"), "Deny"),
     "unban": ("Unban Request", ("Unban", "good"), "Keep Ban"),
     "suspicious": ("Likely Ban Evader", ("Ban", "bad"), "Leave Alone"),
+    "golive": ("Go Live Check", ("Turn Off", "good"), "Leave On"),  # (Petal seven-golive) a mode left on
 }
 DONE_WORDS = {"warn": "Warned", "delete": "Deleted", "timeout": "Timeout", "ban": "Banned", "unban": "Unbanned",
               "untimeout": "Timeout Ended", "clear": "Chat Cleared", "permit": "Link Allowed", "lock": "Locked",
@@ -79,11 +80,32 @@ def needs_store():
     return getattr(twitch_mod, "NEEDS", None)
 
 
+def helpers():
+    """Fir's Stream Helpers (chat_aids.one()), or None when they can't load."""
+    try:
+        from sprigcast import chat_aids
+    except ImportError:
+        return None
+    return chat_aids.one()
+
+
+def golive_rows() -> list[dict[str, Any]]:
+    """(Petal seven-golive) one row per chat mode the go-live check found still on, on top of Needs You."""
+    aids = helpers()
+    try:
+        modes = aids.modes_on() if aids is not None else []
+    except Exception:  # noqa: BLE001
+        return []
+    return [{"kind": "golive", "id": m["key"], "user_id": "", "user": tr(m["name"]),
+             "text": tr("still on from last stream"), "platform": "", "at": 0.0} for m in modes]
+
+
 def needs_rows() -> list[dict[str, Any]]:
-    """[{"kind": held|unban|suspicious, "id", "user", "text", "platform", "at"}, ...] oldest first."""
+    """[{"kind": golive|held|unban|suspicious, "id", "user", "text", "platform", "at"}, ...]: the go-live check's
+    rows first, then the rest oldest first."""
     store = needs_store()
     if store is None:
-        return []
+        return golive_rows()
     try:
         snap = store.snapshot() or {}
     except Exception:  # noqa: BLE001 - a store that can't be read shows nothing waiting
@@ -98,15 +120,16 @@ def needs_rows() -> list[dict[str, Any]]:
                          "user_id": str(item.get("user_id") or ""), "user": str(item.get("user", "")),
                          "text": str(text or ""), "platform": "twitch", "at": float(item.get("at", 0) or 0)})
     rows.sort(key=lambda r: r["at"])
-    return rows
+    return golive_rows() + rows
 
 
 def needs_count() -> int:
     store = needs_store()
     try:
-        return int(store.count()) if store is not None else 0
+        held = int(store.count()) if store is not None else 0
     except Exception:  # noqa: BLE001
-        return 0
+        held = 0
+    return held + len(golive_rows())
 
 
 def own_twitch() -> str:
@@ -120,6 +143,11 @@ def answer(item: dict[str, Any], yes: bool) -> None:
     from sprigcast.chat import twitch_mod
 
     kind = item["kind"]
+    if kind == "golive":  # Turn Off asks Twitch on Fir's own helper thread; Leave On only drops the row
+        aids = helpers()
+        if aids is not None:
+            (aids.turn_off if yes else aids.leave_on)(item["id"])
+        return
     if kind == "held":
         twitch_mod.held_answer(item["id"], yes)
     elif kind == "unban":
@@ -490,6 +518,8 @@ class HomePage(ModPage):
         """(Petal) whole rows only: three while the page has the room, two on a short window, then it scrolls."""
         rows = getattr(self, "_needs_rows", 0)
         room = NEEDS_SHOWN if self.height() >= 620 or not self.isVisible() else 2
+        if self.height() >= 820:  # (Petal 1920) a tall window shows a fourth row before it scrolls
+            room += 1
         tall = self.height() >= 800  # (Petal 1920) rows 56 to 60 high on a tall window
         need_h, recent_h = (58, 52) if tall else (NEED_H, RECENT_H)
         for box, high in ((self.needs_box, need_h), (self.recent_box, recent_h)):
@@ -513,7 +543,16 @@ class HomePage(ModPage):
         lay = QHBoxLayout(line)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
-        lay.addWidget(logo(item["platform"], 20))
+        if item["kind"] == "golive":  # a clock: it's about how the stream started, not a viewer
+            from sprigcast.app import icons
+
+            mark = QLabel()
+            mark.setPixmap(icons.icon("clock", theme.TEXT, 20).pixmap(20, 20))
+            mark.setFixedSize(20, 20)
+            mark.setStyleSheet("background: transparent;")
+            lay.addWidget(mark)
+        else:
+            lay.addWidget(logo(item["platform"], 20))
         who = words(item["user"], 14, 800, theme.TEXT_BRIGHT)
         who.setFixedWidth(130)
         lay.addWidget(who)
@@ -549,6 +588,16 @@ class HomePage(ModPage):
         mark.setToolTip(tr("Twitch only"))
         card.bar.addWidget(mark)
         card.bar.addStretch(1)
+        if helpers() is not None:  # (Petal seven-golive) the go-live check's one switch, in the title bar
+            from sprigcast.app.live_stage import Switch
+
+            card.bar.addWidget(words(tt("Check at Go Live"), 14, 800, theme.TEXT_BRIGHT))
+            self.live_check = Switch()
+            self.live_check.setAccessibleName(tr("Check at Go Live"))
+            self.live_check.setToolTip(tr("When you go live, see if Slow Mode or another chat mode is still on "
+                                          "from last time. Nothing is said in chat."))
+            self.live_check.toggled.connect(self._live_check)
+            card.bar.addWidget(self.live_check)
         grid = QGridLayout()
         grid.setContentsMargins(0, 10, 0, 10)
         grid.setHorizontalSpacing(10)
@@ -570,6 +619,24 @@ class HomePage(ModPage):
             self.mode_buttons[key] = b
         card.body.addLayout(grid)
         return card
+
+    def _live_check(self, on: bool) -> None:
+        from sprigcast import chat_bot
+
+        try:
+            chat_bot.set_helpers(live_check=bool(on))
+        except Exception as error:  # noqa: BLE001 - a settings file that can't be written
+            log.info("moderation: go-live check not saved (%s)", error)
+
+    def _show_live_check(self) -> None:
+        switch = getattr(self, "live_check", None)
+        if switch is None:
+            return
+        from sprigcast import chat_bot
+
+        switch.blockSignals(True)
+        switch.setChecked(bool(chat_bot.helpers().get("live_check")))
+        switch.blockSignals(False)
 
     def _twitch_channel(self) -> str:
         return self.picked_channel() or own_twitch()
@@ -684,6 +751,11 @@ class HomePage(ModPage):
         if store is not None and not self._listening:
             store.listen(self._store_changed)
             self._listening = True
+        aids = helpers()
+        if aids is not None and not getattr(self, "_noting", False):  # the go-live check's rows come and go
+            aids.on_note(self._store_changed)
+            self._noting = True
+        self._show_live_check()
         self.show_level()
         self.refresh()
         self._read_modes()
@@ -771,7 +843,9 @@ class LogPage(ModPage):
 
         self._run = run or _thread_run
         self.find = search_field("Find a Name")
-        self.find.setFixedSize(170, 32)
+        self.find.setFixedHeight(32)  # (Poppy, es/fr at 1024) the head's boxes give a little before they crowd
+        self.find.setMinimumWidth(140)
+        self.find.setMaximumWidth(170)
         self.find.textChanged.connect(lambda _t: self.refresh())
         self.picks: dict[str, QComboBox] = {}
         for at, (key, choices) in enumerate((("action", ACTION_PICKS), ("place", PLACE_PICKS), ("by", BY_PICKS))):
@@ -779,11 +853,13 @@ class LogPage(ModPage):
             for value, name in choices:
                 pick.addItem(tt(name), value)
             pick.setFixedHeight(32)
-            pick.setFixedWidth(150)
+            pick.setMinimumWidth(120)
+            pick.setMaximumWidth(150)
             pick.currentIndexChanged.connect(lambda _i: self.refresh())
             self.picks[key] = pick
         if self.channel is not None:
-            self.channel.setFixedWidth(170)
+            self.channel.setMinimumWidth(130)
+            self.channel.setMaximumWidth(170)
         spot = self.head.indexOf(self.channel) if self.channel is not None else self.head.count()
         for widget in (self.find, *self.picks.values()):
             self.head.insertWidget(spot, widget)
@@ -843,6 +919,13 @@ class LogPage(ModPage):
             label.setToolTip(text if len(text) > 18 else "")
             inner.addWidget(label, 1)
             if width:
+                if _column == "Today":  # (Poppy) fr "Aujourd'hui" was cut at 72 px: as wide as its word
+                    from PySide6.QtGui import QFont, QFontMetrics
+
+                    bold = QFont(label.font())
+                    bold.setPixelSize(14)
+                    bold.setWeight(QFont.Weight(800))
+                    width = max(width, QFontMetrics(bold).horizontalAdvance(tt(_column)) + 6)
                 cell.setFixedWidth(width)
                 lay.addWidget(cell)
             else:

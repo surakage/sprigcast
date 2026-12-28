@@ -816,7 +816,10 @@ class PluginStorePage(QWidget):
         outer.addWidget(self.details)
         self._refresh_mine()
 
-    ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
+    # cards made with the page itself (it's put in its scroll in the same go). (Dew filmed build 6, 2026-12-28: with
+    # one, a lone card sat top left and the page re-laid itself in 28 steps over 2 s, the user's "blink".) A first
+    # screen of them now, so the rest arrive below what's in view.
+    ROWS_FIRST = 9
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
     CARD_NARROW = 230  # 3 columns only while each card keeps this much, else 2
@@ -906,6 +909,13 @@ class PluginStorePage(QWidget):
             self.grid.setColumnMinimumWidth(c, 0)
         if self.banner is not None:
             self.banner.setVisible(not words and self.shelf == "all")
+        hold = getattr(self, "_hold_row", None)
+        if hold is not None:  # (Dew, build 6) a setting, not a result: it shows with the whole store, not a search
+            browsing = not words and self.shelf == "all"
+            for i in range(hold.count()):
+                widget = hold.itemAt(i).widget()
+                if widget is not None and widget.isVisibleTo(self) != browsing:
+                    widget.setVisible(browsing)
         self.empty.setVisible(not shown and not self._rows_waiting)
         self._count(len(shown))
 

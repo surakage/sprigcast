@@ -7,7 +7,9 @@ keywords: twitch chat, youtube chat, kick chat, chat overlay
 opens: screen:live
 ---
 
-The **Chat** panel mixes Twitch, YouTube and Kick in one place. The channel name is all it needs: reading chat doesn't need a sign-in.
+The **Chat** panel mixes Twitch, YouTube and Kick in one place. Twitch and Kick need only the channel name.
+
+YouTube chat is read with YouTube's own API, so it needs your YouTube sign-in (Settings › Going Live › Destinations), and it is read only while you're live. Every SprigCast shares one daily YouTube limit. When it runs out, the panel says so and YouTube chat comes back at midnight Pacific time. A quiet chat is read a little less often, so a line there can show up to 20 seconds late.
 
 ![The Chat panel with messages from several platforms](placeholder)
 
