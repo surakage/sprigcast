@@ -34,13 +34,14 @@ from __future__ import annotations
 import html
 import json
 import logging
+import random
 import re
 import threading
 import time
 import urllib.parse
 import urllib.request
-from typing import Any
 from collections.abc import Callable
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -49,12 +50,25 @@ MAX_BYTES = 64 * 1024
 QUICK_MAX = 400  # the quick way's text, like Nightbot's urlfetch
 CACHE_DEFAULT_S = 30
 CACHE_LOW_S, CACHE_HIGH_S = 10, 600
-STYLES = ("plain", "commas", "short")  # 12394 / 12,394 / 12.4k
+STYLES = ("plain", "commas", "short", "time")  # 12394 / 12,394 / 12.4k / 3:26:34 (from seconds)
 NAME_RE = re.compile(r"^[a-z0-9_]{1,20}$")
 MODS = ("gained", "start", "high", "low")
 SAP_MAX = 20
 FIELDS_MAX = 200  # fields shown in the picker; a huge reply doesn't flood the window
-USER_AGENT = "SprigCast (https://sprigcast.slothbloom.com) Chat Bot Sap"
+METHODS = ("GET", "POST")
+HEADERS_MAX = 8
+BODY_MAX = 2000
+LIST_WORDS = ("count", "random", "last", "join")  # on a list: {sap:name.items.count}, .random.title, .join.word
+JOIN_MOST = 10
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,60}$")
+_HEADERS_NOT_YOURS = ("host", "content-length", "connection", "transfer-encoding", "user-agent")
+
+
+def _user_agent() -> str:
+    """Who is asking and where to find them: Wikimedia, Chess.com and others turn a nameless one away."""
+    from sprigcast import __version__
+
+    return f"SprigCast/{__version__} (https://sprigcast.slothbloom.com) Chat Bot Sap"
 KEY_PREFIX = "chatbot-sap-"  # the credential store entry: chatbot-sap-<name>
 
 # Ready-made Saps (free; a free key from the site where needed). "asks": what the window asks you for, put into
@@ -93,6 +107,22 @@ PRESETS: tuple[dict[str, Any], ...] = (
      "asks": {"latitude": "Latitude", "longitude": "Longitude"},
      "needs_key": False, "key_in": "", "key_link": "",
      "fields_hint": {"temp": "current.temperature_2m", "wind": "current.wind_speed_10m"}},
+    # Free, no key, no account (checked against each service's docs 2026-12). {1} is the command's first word.
+    {"preset": "dadjoke", "label": "Dad Joke", "site": "icanhazdadjoke",
+     "url": "https://icanhazdadjoke.com/", "asks": {}, "needs_key": False, "key_in": "", "key_link": "",
+     "headers": {"Accept": "application/json"}, "fields_hint": {"joke": "joke"}},
+    {"preset": "rhyme", "label": "Rhymes", "site": "Datamuse",
+     "url": "https://api.datamuse.com/words?rel_rhy={1}&max=5", "asks": {}, "needs_key": False, "key_in": "",
+     "key_link": "", "fields_hint": {"words": "join.word"}},
+    {"preset": "chess", "label": "Chess.com Rating", "site": "Chess.com",
+     "url": "https://api.chess.com/pub/player/{player}/stats", "asks": {"player": "Chess.com username"},
+     "needs_key": False, "key_in": "", "key_link": "",
+     "fields_hint": {"rapid": "chess_rapid.last.rating", "blitz": "chess_blitz.last.rating",
+                     "bullet": "chess_bullet.last.rating"}},
+    {"preset": "lichess", "label": "Lichess Rating", "site": "Lichess",
+     "url": "https://lichess.org/api/user/{player}", "asks": {"player": "Lichess username"},
+     "needs_key": False, "key_in": "", "key_link": "",
+     "fields_hint": {"rapid": "perfs.rapid.rating", "blitz": "perfs.blitz.rating", "bullet": "perfs.bullet.rating"}},
 )
 
 
@@ -112,6 +142,7 @@ def from_preset(name: str, sap_name: str = "", answers: dict[str, str] | None = 
     for ask in item["asks"]:
         url = url.replace("{" + ask + "}", urllib.parse.quote(str(answers.get(ask, "")).strip(), safe=""))
     return clean_one({"name": sap_name or item["preset"], "url": url, "key_in": item["key_in"],
+                      "headers": item.get("headers") or {},
                       "preset": item["preset"], "style": "commas"})
 
 
@@ -138,7 +169,24 @@ def clean_one(raw: dict) -> dict[str, Any]:
         cache = CACHE_DEFAULT_S
     return {"name": name, "url": url[:1000], "cache_s": max(CACHE_LOW_S, min(CACHE_HIGH_S, cache)),
             "style": raw.get("style") if raw.get("style") in STYLES else "plain", "key_in": key_in,
-            "has_key": bool(raw.get("has_key")) and bool(key_in), "preset": str(raw.get("preset") or "")[:20]}
+            "has_key": bool(raw.get("has_key")) and bool(key_in), "preset": str(raw.get("preset") or "")[:20],
+            **clean_request(raw)}
+
+
+def clean_request(raw: dict) -> dict[str, Any]:
+    """How a Sap asks and what it keeps of the answer: "method" (GET or POST), "body" (what a POST sends; JSON when
+    it starts with { or [, else a form), "headers" ({name: value}, up to 8: an Accept, a Client-ID; a secret key
+    still goes in key_in, never here), "after" and "before" (keep only the answer's text between these words)."""
+    headers: dict[str, str] = {}
+    given = raw.get("headers")
+    for name, value in (given.items() if isinstance(given, dict) else ()):
+        name, value = str(name).strip(), " ".join(str(value).split())[:200]
+        if (_HEADER_NAME.match(name) and name.lower() not in _HEADERS_NOT_YOURS and value
+                and len(headers) < HEADERS_MAX):
+            headers[name] = value
+    method = str(raw.get("method") or "GET").upper()
+    return {"method": method if method in METHODS else "GET", "body": str(raw.get("body") or "").strip()[:BODY_MAX],
+            "headers": headers, "after": str(raw.get("after") or "")[:100], "before": str(raw.get("before") or "")[:100]}
 
 
 def clean(raw_list: Any) -> list[dict[str, Any]]:
@@ -256,8 +304,8 @@ class SapError(Exception):
 
 
 def _with_key(url: str, sap: dict | None, key: str | None = None) -> tuple[str, dict[str, str]]:
-    # (Wikimedia and others turn away a user agent that doesn't say who it is and where to find them)
-    headers = {"User-Agent": USER_AGENT, "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    headers = {"User-Agent": _user_agent(), "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    headers.update((sap or {}).get("headers") or {})  # the Sap's own (an Accept of its own replaces ours)
     if not sap or not sap.get("key_in"):
         return url, headers
     key = _key(sap["name"]) if key is None else key
@@ -271,7 +319,13 @@ def _with_key(url: str, sap: dict | None, key: str | None = None) -> tuple[str, 
     return url, headers
 
 
+_HIDDEN = re.compile(r"<(script|style|head|noscript)\b.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_BREAK = re.compile(r"<(?:br|/p|/div|/li|/tr|/h[1-6])\b[^>]{0,300}>", re.IGNORECASE)
+
+
 def _parse(body: bytes, kind: str) -> Any:
+    """JSON and feeds (XML, RSS, Atom) as fields; a web page as the text you'd read on it, a line per paragraph;
+    anything else as its text."""
     text = body.decode("utf-8", errors="replace")
     stripped = text.strip()
     if "json" in kind or stripped[:1] in ("{", "["):
@@ -279,35 +333,96 @@ def _parse(body: bytes, kind: str) -> Any:
             return json.loads(stripped)
         except ValueError:
             pass
+    start = stripped[:200].lower()
+    if "html" in kind or start.startswith(("<!doctype html", "<html")):
+        lines = (plain(line) for line in _BREAK.sub("\n", _HIDDEN.sub("", stripped)).splitlines())
+        return "\n".join(line for line in lines if line)
+    if "xml" in kind or start.startswith(("<?xml", "<rss", "<feed")):
+        fields = _xml(stripped)
+        if fields is not None:
+            return fields
     return stripped
 
 
-def _get(url: str, sap: dict | None, key: str | None = None) -> Any:
-    """The parsed answer (dict/list for JSON, text otherwise). Raises SapError."""
+def _xml(text: str) -> Any:
+    """A feed as fields: {"channel": {"item": [{"title": ..}, ..]}}. Tags that repeat are a list, attributes are
+    "@name". None when it can't be read (or declares entities of its own: never expanded)."""
+    if "<!ENTITY" in text or "<!DOCTYPE" in text:
+        return None
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return None
+
+    def node(element: Any, depth: int = 0) -> Any:
+        out: dict[str, Any] = {"@" + k.rsplit("}", 1)[-1]: v for k, v in element.attrib.items()}
+        for child in (element if depth < 30 else ()):
+            tag, value = child.tag.rsplit("}", 1)[-1], node(child, depth + 1)
+            if tag in out:
+                out[tag] = [*out[tag], value] if isinstance(out[tag], list) else [out[tag], value]
+            else:
+                out[tag] = value
+        words = (element.text or "").strip()
+        if not out:
+            return words
+        if words:
+            out["#text"] = words
+        return out
+
+    found = node(root)
+    return found if isinstance(found, dict) else {root.tag.rsplit("}", 1)[-1]: found}
+
+
+def _between(parsed: Any, sap: dict | None) -> Any:
+    """A text answer cut to what's between the Sap's "after" and "before" words (either may be empty)."""
+    after, before = (sap or {}).get("after") or "", (sap or {}).get("before") or ""
+    if not isinstance(parsed, str) or not (after or before):
+        return parsed
+    if after:
+        _, found, parsed = parsed.partition(after)
+        if not found:
+            return ""
+    if before:
+        parsed = parsed.partition(before)[0]
+    return parsed.strip()
+
+
+def _get(url: str, sap: dict | None, key: str | None = None, body: str | None = None) -> Any:
+    """The parsed answer (dict/list for JSON and feeds, text otherwise). Raises SapError."""
     if not _is_link(url):
         raise SapError("Only https:// links can be used.")
     full, headers = _with_key(url, sap, key)
-    request = urllib.request.Request(full, headers=headers)
+    data = None
+    if (sap or {}).get("method") == "POST":
+        body = (sap or {}).get("body", "") if body is None else body
+        data = body.encode("utf-8")
+        if not any(name.lower() == "content-type" for name in headers):
+            headers["Content-Type"] = ("application/json" if body[:1] in ("{", "[")
+                                       else "application/x-www-form-urlencoded")
+    request = urllib.request.Request(full, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
         with _OPEN[0](request, timeout=TIMEOUT_S) as reply:
             body = reply.read(MAX_BYTES + 1)
             kind = str(reply.headers.get("Content-Type") or "") if getattr(reply, "headers", None) else ""
     except urllib.error.HTTPError as exc:
         raise SapError(f"The site said {exc.code}" + (" (check the key)" if exc.code in (401, 403) else "")) from exc
-    except Exception as exc:  # noqa: BLE001 (offline, slow, a bad name: all the same to chat)
+    except Exception as exc:
         raise SapError("The site didn't answer in time" if "timed out" in str(exc).lower()
                        else "The site couldn't be reached") from exc
     if len(body) > MAX_BYTES:
         raise SapError("The site's answer is too big (over 64 KB)")
-    return _parse(body, kind.lower())
+    return _between(_parse(body, kind.lower()), sap)
 
 
 def read(url: str, sap: dict | None = None, now: float | None = None, fetch: bool = True,
-         key: str | None = None) -> tuple[Any, float]:
+         key: str | None = None, body: str | None = None, track: bool = True) -> tuple[Any, float]:
     """(parsed answer, its time.monotonic()) from the cache while it's fresh, else fetched (fetch=False: the last
     answer however old, never waiting). One fetch at a time per link: others asking meanwhile wait for it.
     Raises SapError."""
     cache_s = (sap or {}).get("cache_s", CACHE_DEFAULT_S)
+    link, url = url, url + ("\n" + body if body else "")  # (kept by the link and what was sent with it)
     now = time.monotonic() if now is None else now
     with _LOCK:
         kept = _CACHE.get(url)
@@ -326,13 +441,13 @@ def read(url: str, sap: dict | None = None, now: float | None = None, fetch: boo
             return kept[1], kept[0]
         raise SapError("The site didn't answer in time")
     try:
-        parsed = _get(url, sap, key)
+        parsed = _get(link, sap, key, body)
         with _LOCK:
             _CACHE[url] = (time.monotonic(), parsed, (sap or {}).get("name", ""))
             if len(_CACHE) > 200:  # quick links with {user} in them: never grows without end
                 for old in sorted(_CACHE, key=lambda u: _CACHE[u][0])[:50]:
                     del _CACHE[old]
-        if sap and sap.get("name"):
+        if track and sap and sap.get("name"):
             _track(sap["name"], parsed)
         return parsed, _CACHE[url][0]
     finally:
@@ -366,11 +481,29 @@ def _field(parsed: Any, path: str) -> str | None:
     if path == "":
         return flatten(parsed).get("") if not isinstance(parsed, (dict, list)) else None
     node = parsed
-    for part in path.split("."):
+    parts = path.split(".")
+    for at, part in enumerate(parts):
         if isinstance(node, dict) and part in node:
             node = node[part]
         elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
             node = node[int(part)]
+        elif isinstance(node, list) and part in LIST_WORDS:
+            if part == "count":
+                return str(len(node)) if at == len(parts) - 1 else None
+            if part == "join":  # every item (its field after .join, when the items have fields), with commas
+                rest = ".".join(parts[at + 1:])
+                found = [_field(item, rest) if rest or isinstance(item, (dict, list)) else flatten(item, "x")["x"]
+                         for item in node[:JOIN_MOST]]
+                return ", ".join(f for f in found if f) or None
+            if not node:
+                return None
+            node = random.choice(node) if part == "random" else node[-1]
+        elif isinstance(node, str) and at == len(parts) - 1 and part in ("all", "random") and at == 0:
+            lines = [line.strip() for line in node.splitlines() if line.strip()]
+            return (" ".join(lines) if part == "all" else random.choice(lines)) if lines else None
+        elif isinstance(node, str) and at == 0 and part == "line" and len(parts) == 2 and parts[1].isdigit():
+            lines = [line.strip() for line in node.splitlines() if line.strip()]
+            return lines[int(parts[1]) - 1] if 1 <= int(parts[1]) <= len(lines) else None
         else:
             return None
     if isinstance(node, (dict, list)):
@@ -390,6 +523,10 @@ def styled(value: str | float, style: str) -> str:
     if number is None or (style == "plain" and isinstance(value, str)):
         return str(value)
     whole = number == int(number)
+    if style == "time":  # seconds as 3:26:34 (a speedrun, a video's length)
+        left = int(abs(number))
+        hours, minutes, seconds = left // 3600, left % 3600 // 60, left % 60
+        return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
     if style == "plain":
         return str(int(number)) if whole else f"{number:.2f}".rstrip("0").rstrip(".")
     if style == "short" and abs(number) >= 1000:
@@ -486,11 +623,22 @@ def plain(text: str) -> str:
     return " ".join(html.unescape(_TAG.sub("", text)).split())
 
 
+Filler = Callable[[str, Callable[[str], str]], str]  # (text, make-safe) -> text with {user}, {1}... filled in
+
+
+def _json_safe(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)[1:-1]
+
+
+def _link_safe(value: str) -> str:
+    return urllib.parse.quote(value, safe="")
+
+
 def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None,
-         ok: Callable[[str], bool] | None = None) -> str:
+         ok: Callable[[str], bool] | None = None, fill_with: Filler | None = None) -> str:
     """One {sap:...}'s words. ok: the Chat Bot's check of anything a site sent (Auto Mod's blocked words); words
     that fail it are swapped for the fallback, so a site can't make the bot say them."""
-    said = _read_one(inside, fill_link, fetch, now)
+    said = _read_one(inside, fill_link, fetch, now, fill_with)
     if ok is None or not said or ok(said):
         return said
     log.info("chat bot: a Sap's answer held a blocked word, so the fallback was said instead")
@@ -498,7 +646,8 @@ def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float |
     return "" if fallback is None else fallback.strip()
 
 
-def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None) -> str:
+def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None,
+              fill_with: Filler | None = None) -> str:
     ref, fallback = _split_fallback(inside)
     ref = ref.strip()
     fallback = "" if fallback is None else fallback.strip()
@@ -506,8 +655,8 @@ def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: fl
         if _is_link(ref) or ref.lower().startswith("http://"):  # the quick way
             ref, _, field = ref.partition("#")  # link#field: one field of a link that sends JSON back
             parsed, _ = read(fill_link(ref), None, now, fetch)
-            if field:
-                value = _field(parsed, field) if isinstance(parsed, (dict, list)) else None
+            if field:  # (a field name can come from the command too: #rates.{3})
+                value = _field(parsed, fill_with(field, str) if fill_with else field)
                 return plain(value)[:QUICK_MAX] if value else fallback
             text = parsed if isinstance(parsed, str) else json.dumps(parsed, ensure_ascii=False)
             line = text.strip().splitlines()[0] if text.strip() else ""
@@ -516,7 +665,15 @@ def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: fl
         sap = _saps().get(name.lower())
         if sap is None:
             return fallback or "{sap:" + inside + "}"
-        parsed, at = read(sap["url"], sap, now, fetch)
+        # A Sap's own link (and what a POST sends) can hold {1}, {args}, {user}, {target}: filled in when asked,
+        # link-safe (JSON-safe inside a JSON body). Such a Sap has no "this stream" numbers: each ask differs.
+        url, body = sap["url"], sap.get("body") or None
+        if fill_with is not None:
+            url = fill_with(url, _link_safe)
+            body = fill_with(body, _json_safe if body[:1] in ("{", "[") else _link_safe) if body else body
+            path = fill_with(path, str)
+        parsed, at = read(url, sap, now, fetch, body=body if sap.get("method") == "POST" else None,
+                          track=url == sap["url"] and body == (sap.get("body") or None))
         if path == "age" and _field(parsed, "age") is None:
             return ago((time.monotonic() if now is None else now) - at)
         path = _hinted(sap, parsed, path)
@@ -532,7 +689,8 @@ def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: fl
         if value is None or value == "":
             return fallback
         if not mod:
-            return styled(value, sap["style"])
+            said = styled(value, sap["style"])
+            return plain(said) if "<" in said or "&" in said or "\n" in said else said
         key = (sap["name"], path)
         with _LOCK:
             seen = {"start": STREAM.start, "high": STREAM.high, "low": STREAM.low,
@@ -549,7 +707,7 @@ def _read_one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: fl
 
 
 def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now: float | None = None,
-         ok: Callable[[str], bool] | None = None) -> str:
+         ok: Callable[[str], bool] | None = None, fill_with: Filler | None = None) -> str:
     """template with each {sap:...} filled. fill_link fills a quick link's own fill-ins ({user}...) link-safe.
     fetch False (the UI thread): only answers already read; never waits."""
     found = spans(template)
@@ -558,7 +716,7 @@ def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now
     out, at = [], 0
     for start, end, inside in found:
         out.append(template[at:start])
-        out.append(_one(inside, fill_link, fetch, now, ok))
+        out.append(_one(inside, fill_link, fetch, now, ok, fill_with))
         at = end
     out.append(template[at:])
     return "".join(out)
