@@ -12781,6 +12781,8 @@ class MainWindow(QMainWindow):
             return {"problem": f"Could not start recording: {exc}"}
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()), self.recording)
         self._start_source_record()
+        if getattr(self, "updater", None) is not None:
+            self.updater.on_air()
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
                  recording_start_words(self.recording, settings))
         self._chapters_marked = 0
@@ -12824,6 +12826,8 @@ class MainWindow(QMainWindow):
 
         self._space_watch = storage.SpaceWatch(self._recordings_folder(), 1411 if settings.sound_only == "wav" else 320)
         plugin_hooks.output_changed("record", self.recording.started_at, self.recording)
+        if getattr(self, "updater", None) is not None:
+            self.updater.on_air()
         log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
                  settings.sound_only.upper())
         self._chapters_marked = 0
@@ -13819,6 +13823,8 @@ class MainWindow(QMainWindow):
         self.live_side.set_live(True)
         self._note_viewers()
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
+        if getattr(self, "updater", None) is not None:  # an update pop-up that opened by itself doesn't stay up on air
+            self.updater.on_air()
         from sprigcast.app import transitions_panel
 
         transitions_panel.set_quiet(True)  # its picture plays only when pointed at while live
