@@ -73,7 +73,7 @@ def test_cancel_gives_every_ticket_back_and_luck_makes_a_ticket_count_for_more(t
         wins[again.draw()["name"]] += 1
         again.giveaway["tickets"] = tickets
     assert wins["Sue"] > wins["Ann"] * 1.5  # 1 ticket at 10 times the luck against 4 plain ones
-    assert "cancelled" in say(again, purse, MOD, "!giveaway cancel") and purse.have == {"twitch:ann": 50, "twitch:sue": 50}
+    assert "canceled" in say(again, purse, MOD, "!giveaway cancel") and purse.have == {"twitch:ann": 50, "twitch:sue": 50}
     again.backup(tmp_path / "copy.json")
     assert (tmp_path / "copy.json").exists()
 
@@ -111,7 +111,7 @@ def test_a_bet_nobody_won_or_one_that_is_cancelled_gives_the_points_back():
     assert purse.have == {"twitch:ann": 100, "twitch:ben": 100}
     say(book, purse, MOD, "!bet open Again? | Yes | No")
     say(book, purse, who("Ann"), "!bet 1 100")
-    assert say(book, purse, MOD, "!bet cancel") == "The bet is cancelled. Everyone's Leaves are back."
+    assert say(book, purse, MOD, "!bet cancel") == "The bet is canceled. Everyone's Leaves are back."
     assert purse.have["twitch:ann"] == 100
     book.apply({"bets": False, "giveaway": False})
     assert say(book, purse, MOD, "!bet open A | B | C") is None and say(book, purse, MOD, "!giveaway open") is None

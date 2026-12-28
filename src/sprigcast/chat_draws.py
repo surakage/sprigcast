@@ -246,7 +246,7 @@ class Draws:
             for key, row in b["bets"].items():
                 wallet.give(key, row["points"], row["name"])
             self._save()
-        log.info("chat draws: a bet was cancelled (%d given back)", len(b["bets"]))
+        log.info("chat draws: a bet was canceled (%d given back)", len(b["bets"]))
         return len(b["bets"])
 
     # the file ----------------------------------------------------------------------------------------------------
@@ -320,7 +320,7 @@ def command(word: str, args: list[str], who: dict[str, Any], wallet: Wallet, boo
         return "The giveaway is closed to new tickets. !giveaway draw picks a winner."
     if first == "cancel":
         book.giveaway_end(wallet)
-        return f"The giveaway is cancelled. Everyone's {unit} are back."
+        return f"The giveaway is canceled. Everyone's {unit} are back."
     if first == "end":
         book.giveaway_end()
         return "The giveaway is over. Thanks for entering!"
@@ -346,7 +346,7 @@ def _bet(book: Draws, first: str, args: list[str], who: dict[str, Any], wallet: 
         return "Bets are locked. Good luck!"
     if boss and first == "cancel":
         book.bet_cancel(wallet)
-        return f"The bet is cancelled. Everyone's {unit} are back."
+        return f"The bet is canceled. Everyone's {unit} are back."
     if boss and first in ("win", "pay", "result"):
         choice = _number(args[1]) if len(args) > 1 else None
         done = book.bet_settle(choice or 0, wallet)
