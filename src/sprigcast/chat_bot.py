@@ -217,11 +217,11 @@ PRESETS = (
      None, ""),
     ("join", "{user} is in the raffle! ({join} in so far) 🎟️", "everyone", "Fun", None, ""),
     ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
-    ("joke", "{sap:https://v2.jokeapi.dev/joke/Any?safe-mode&type=single"
-             "&blacklistFlags=nsfw,religious,political,racist,sexist,explicit#joke|No joke right now, try again soon.}",
+    ("joke", ("{sap:https://v2.jokeapi.dev/joke/Any?safe-mode&type=single"
+              "&blacklistFlags=nsfw,religious,political,racist,sexist,explicit#joke|No joke right now, try again soon.}"),
      "everyone", "Fun", None, ""),
-    ("define", "📖 {1}: {sap:https://en.wiktionary.org/api/rest_v1/page/definition/{1}#en.0.definitions.0.definition"
-               "|I couldn't find that word.}", "everyone", "Fun", None, ""),
+    ("define", ("📖 {1}: {sap:https://en.wiktionary.org/api/rest_v1/page/definition/{1}#en.0.definitions.0.definition"
+                "|I couldn't find that word.}"), "everyone", "Fun", None, ""),
     ("quote", "{quote}", "everyone", "Fun", None, ""),
     ("addquote", "{addquote}", "moderators", "Fun", None, ""),
     ("editquote", "{editquote}", "moderators", "Fun", None, ""),
@@ -301,7 +301,13 @@ class BotError(Exception):
 
 POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min": 5, "active_min": 15,
                   "per_message": 1, "places": list(PLACES), "points_word": "points", "top_word": "top",
-                  "give_word": "givepoints", "top_count": 5}
+                  "give_word": "givepoints", "top_count": 5, "stats_word": "watchtime",
+                  # Earn More: subscribers, VIPs and moderators earn this many times the points (1 = the same)
+                  "earn_more": {"subscribers": 1, "vips": 1, "moderators": 1},
+                  # more kinds of points beside the main one: [{"key", "name", "word", "per_message", "amount"}]
+                  "extra": []}
+EARN_MORE_MOST = 10
+EXTRA_KINDS_MOST = 3
 
 
 LIVE_TEXT = "We're live! {title}"
@@ -373,6 +379,7 @@ def _command(raw: dict) -> dict:
             "viewer_cooldown_s": _int(raw.get("viewer_cooldown_s"), 5, 0, 3600),
             "enabled": bool(raw.get("enabled", True)), "count": _int(raw.get("count"), 0, 0, 10 ** 9),
             "cost": _int(raw.get("cost"), 0, 0, 10 ** 9),
+            "cost_kind": re.sub(r"[^a-z0-9]", "", str(raw.get("cost_kind") or "").lower())[:20],  # "" = the main points
             "location": raw.get("location") if raw.get("location") in LOCATIONS else "start",
             "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
             "group": str(raw.get("group") or "").strip()[:GROUP_MAX],
@@ -450,9 +457,23 @@ def _also_of(raw: dict, name: str) -> dict:
 def _points(raw: dict) -> dict:
     base = dict(POINT_DEFAULTS)
     words = {}
-    for key in ("points_word", "top_word", "give_word"):
+    for key in ("points_word", "top_word", "give_word", "stats_word"):
         word = _word(raw.get(key) or base[key])
         words[key] = word if NAME_RE.match(word) else base[key]
+    more = raw.get("earn_more") if isinstance(raw.get("earn_more"), dict) else {}
+    words["earn_more"] = {who: _int(more.get(who), 1, 1, EARN_MORE_MOST) for who in base["earn_more"]}
+    kinds, seen = [], {words[key] for key in ("points_word", "top_word", "give_word", "stats_word")}
+    for item in (raw.get("extra") if isinstance(raw.get("extra"), list) else []):
+        name = str((item or {}).get("name") or "").strip()[:20] if isinstance(item, dict) else ""
+        key = re.sub(r"[^a-z0-9]", "", name.lower())[:20]
+        word = _word(item.get("word") or key) if name else ""
+        if not key or not NAME_RE.match(word) or word in seen or key in {k["key"] for k in kinds}:
+            continue
+        seen.add(word)
+        kinds.append({"key": key, "name": name, "word": word,
+                      "per_message": _int(item.get("per_message"), 0, 0, 1000),
+                      "amount": _int(item.get("amount"), 0, 0, 100000)})
+    words["extra"] = kinds[:EXTRA_KINDS_MOST]
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
             "name": (str(raw.get("name") or "").strip() or base["name"])[:20],
             "amount": _int(raw.get("amount"), base["amount"], 0, 100000),
@@ -1579,6 +1600,9 @@ def _row(v: dict) -> dict:
             "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12),
             "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False)),
             **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in GAME_FIELDS if v.get(k)},  # only for viewers who played
+            **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in STAT_FIELDS if v.get(k)},
+            **({"extra": more} if (more := {str(k)[:20]: _int(n, 0, 0, 10 ** 12) for k, n in v["extra"].items()}
+                                   if isinstance(v.get("extra"), dict) else {}) else {}),
             **({"spent": kept} if (kept := _spent(v.get("spent"))) else {})}  # and only for ones who spent
 
 
@@ -1617,6 +1641,9 @@ _SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend on: the pl
 # biggest single win this month, streak: wins in a row now, streak_best: the longest this month. The month's two
 # start again with the month's points board; win_ever is the biggest win of all time.
 GAME_FIELDS = ("win_best", "win_ever", "streak", "streak_best")
+# A viewer's stats: chat lines typed while you were live, minutes watched (counted with the points clock), and when
+# they were first and last seen (epoch seconds).
+STAT_FIELDS = ("lines", "watch_min", "first", "last")
 _MONTH_GAME_FIELDS = ("win_best", "streak_best")
 
 
@@ -2010,12 +2037,118 @@ def _find_viewer(platform: str, name: str) -> str:
     return ""
 
 
+def earn_more(badges, points: dict) -> int:
+    """Earn More: how many times the points this chatter earns (the biggest of what their badges give)."""
+    badges, more = set(badges or ()), points["earn_more"]
+    return max(1, more["subscribers"] if badges & SUBS else 1, more["vips"] if badges & VIPS else 1,
+               more["moderators"] if badges & MODS else 1)
+
+
+def _stat(key: str, name: str = "", lines: int = 0, watch_min: int = 0) -> None:
+    """A viewer's stats move: a line typed, minutes watched; first and last seen are kept with them."""
+    with _LEDGER_LOCK:
+        if not _owned(key):
+            return
+        row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
+                                                    "month": 0})
+        now = int(time.time())
+        row.setdefault("first", now)
+        row["last"] = now
+        if lines:
+            row["lines"] = int(row.get("lines", 0)) + lines
+        if watch_min:
+            row["watch_min"] = int(row.get("watch_min", 0)) + watch_min
+
+
+def viewer_stats(key: str) -> dict[str, Any] | None:
+    """One viewer, for their card on Leaderboards: {name, points, earned, month, xp, lines, watch_min, first, last
+    (epoch seconds, 0 unknown), extra ({kind: points}), spends (their last ones)}; None when they aren't known."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].get(key)
+        if row is None:
+            return None
+        out = {k: row.get(k, 0) for k in ("points", "earned", "month", "xp", *STAT_FIELDS)}
+        out.update(name=row["name"], extra=dict(row.get("extra") or {}))
+    out["spends"] = spends(key)
+    return out
+
+
+def _watched(minutes: int) -> str:
+    hours, minutes = divmod(int(minutes), 60)
+    return f"{hours:,} h {minutes} min" if hours else f"{minutes} min"
+
+
+def extra_of(key: str, kind: str) -> int:
+    """A viewer's balance of one of the extra kinds of points."""
+    with _LEDGER_LOCK:
+        return int(((_ledger()["viewers"].get(key) or {}).get("extra") or {}).get(kind, 0))
+
+
+def add_extra(key: str, kind: str, amount: int, name: str = "") -> int:
+    """Give (or, below 0, take) one of the extra kinds of points; never below 0. The new balance."""
+    with _LEDGER_LOCK:
+        if not _owned(key):
+            return 0
+        row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
+                                                    "month": 0})
+        have = row.setdefault("extra", {})
+        have[kind] = max(0, int(have.get(kind, 0)) + int(amount))
+        return have[kind]
+
+
+def spend_extra(key: str, kind: str, amount: int) -> bool:
+    """Take `amount` of an extra kind if the viewer has them."""
+    with _LEDGER_LOCK:
+        if amount <= 0:
+            return True
+        if not _owned(key) or extra_of(key, kind) < amount:
+            return False
+        add_extra(key, kind, -amount)
+        return True
+
+
+def _extra_command(word: str, args: list[str], message, points: dict) -> str | None:
+    """An extra kind's own word: !gems shows yours (or !gems @name), and a moderator's !gems give @name 50 gives
+    (below 0 takes). None when the word isn't one."""
+    kind = next((k for k in points["extra"] if k["word"] == word), None)
+    if kind is None:
+        return None
+    if args and args[0].lower() == "give":
+        if not (set(getattr(message, "badges", ()) or ()) & MODS):
+            return ""
+        key = _find_viewer(message.platform, args[1]) if len(args) > 2 else ""
+        if len(args) < 3 or not re.fullmatch(r"-?\d{1,9}", args[2]):
+            return f"Use !{word} give @name amount"
+        if not key:
+            return f"No {kind['name']} yet for {args[1].lstrip('@')}."
+        left = add_extra(key, kind["key"], int(args[2]))
+        save_points()
+        log.info("chat bot: a moderator gave an extra kind of points")
+        return f"{_ledger()['viewers'][key]['name']} now has {left:,} {kind['name']}."
+    key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
+    if not key:
+        return f"No {kind['name']} yet for {args[0].lstrip('@')}."
+    row = _ledger()["viewers"].get(key)
+    return f"{row['name'] if row else message.user} has {extra_of(key, kind['key']):,} {kind['name']}."
+
+
 def _points_command(word: str, args: list[str], message, data: dict) -> str | None:
     """!points, !top and the moderators' !givepoints: the answer, or None when the word isn't one of them."""
     points = data["points"]
     if not points["enabled"] or message.platform not in points["places"]:
         return None
     unit = points["name"]
+    extra = _extra_command(word, args, message, points)
+    if extra is not None:
+        return extra
+    if word == points["stats_word"]:
+        key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
+        stats = viewer_stats(key) if key else None
+        if stats is None:
+            return f"Nothing yet for {args[0].lstrip('@') if args else message.user}."
+        since = time.strftime("%b %Y", time.localtime(stats["first"])) if stats["first"] else ""
+        return (f"{stats['name']} has watched for {_watched(stats['watch_min'])} and typed {stats['lines']:,} "
+                f"line{'' if stats['lines'] == 1 else 's'}" + (f" (here since {since})." if since else "."))
     if word == points["points_word"]:
         key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
         if not key:
@@ -2161,9 +2294,14 @@ def _earn(now: float) -> None:
         if at < recent:
             del RUN.active[key]
             continue
+        boost = RUN.boost.get(key, 1)
         if points["enabled"] and points["amount"]:
-            add_points(key, points["amount"], name)
+            add_points(key, points["amount"] * boost, name)
             given += 1
+        for kind in points["extra"] if points["enabled"] else ():
+            if kind["amount"]:
+                add_extra(key, kind["key"], kind["amount"] * boost, name)
+        _stat(key, name, watch_min=points["every_min"])
     for key, (name, at) in list(RUN.watching.items()):
         if at < recent:
             del RUN.watching[key]
@@ -2188,6 +2326,7 @@ class _Run:
         self.info: dict[str, dict[str, str]] = {}  # place -> {"game", "title", "viewers"} as last read
         self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
+        self.boost: dict[str, int] = {}  # viewer -> their Earn More multiplier (from their last line's badges)
         self.watching: dict[str, tuple[str, float]] = {}  # the same for XP (levels on without points too)
         self.xp_at: dict[str, float] = {}  # viewer -> when a chat line last gave XP
         self.walked: set[str] = set()  # viewers whose walk-on sound played this stream
@@ -2253,7 +2392,8 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
              and not situational(c, platform)}
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
-        words |= {points["points_word"], points["top_word"]}
+        words |= {points["points_word"], points["top_word"], points["stats_word"]}
+        words |= {k["word"] for k in points["extra"]}
         words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
         words |= set(plugin_words()) - SITUATIONAL  # Chat Walkers' !accept and !royale only mean something mid-game
@@ -3002,9 +3142,13 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         if now - RUN.viewer.get(viewer, -1e9) < command["viewer_cooldown_s"]:
             return ""
     cost = command.get("cost", 0) if data["points"]["enabled"] and not boss else 0
-    if cost and not spend(viewer_key(message), cost, why=f"!{command['name']}"):
-        unit = data["points"]["name"]
-        answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
+    kind = next((k for k in data["points"]["extra"] if k["key"] == command.get("cost_kind")), None)
+    paid = (spend_extra(viewer_key(message), kind["key"], cost) if kind
+            else spend(viewer_key(message), cost, why=f"!{command['name']}")) if cost else True
+    if not paid:
+        unit = kind["name"] if kind else data["points"]["name"]
+        have = extra_of(viewer_key(message), kind["key"]) if kind else points_of(viewer_key(message))
+        answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {have:,})."
         say(answer, (reply_place(message),))
         return answer
     RUN.used[command["name"]] = RUN.viewer[viewer] = now
@@ -3057,7 +3201,8 @@ def _typo(text: str, message, data: dict, taken: dict, now: float) -> str:
     word = text[1:].split()[0].lower() if text[1:].split() else ""
     points = data["points"]
     if not word or word in taken or (points["enabled"] and word in (points["points_word"], points["top_word"],
-                                                                     points["give_word"])):
+                                                                     points["give_word"], points["stats_word"],
+                                                                     *(k["word"] for k in points["extra"]))):
         return ""
     mine = [c for c in data["commands"] if c["enabled"] and message.platform in c["places"]
             and _rank_ok(c["who"], getattr(message, "badges", ()) or ())]
@@ -3128,7 +3273,11 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 if said:
                     _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
                 if paid and item is runners[0][0]:
-                    refund(viewer_key(message), paid, message.user)
+                    kind = next((k for k in load()["points"]["extra"] if k["key"] == command.get("cost_kind")), None)
+                    if kind:
+                        add_extra(viewer_key(message), kind["key"], paid, message.user)
+                    else:
+                        refund(viewer_key(message), paid, message.user)
                     log.info("chat bot: !%s's points given back", command["name"])
                 return
             if extra:
@@ -3373,8 +3522,15 @@ def _chatted(message, now: float) -> None:
     key = viewer_key(message)
     if points["enabled"] and message.platform in points["places"]:
         RUN.active[key] = (message.user, now)
+        RUN.boost[key] = boost = earn_more(getattr(message, "badges", ()), points)
         if points["per_message"]:
-            add_points(key, points["per_message"], message.user)
+            add_points(key, points["per_message"] * boost, message.user)
+        for kind in points["extra"]:
+            if kind["per_message"]:
+                add_extra(key, kind["key"], kind["per_message"] * boost, message.user)
+        _stat(key, message.user, lines=1)
+    elif levels["enabled"] and message.platform in levels["places"]:
+        _stat(key, message.user, lines=1)
     if levels["enabled"] and message.platform in levels["places"]:
         RUN.watching[key] = (message.user, now)
         if levels["per_message"] and now - RUN.xp_at.get(key, -1e9) >= levels["message_gap_s"]:
