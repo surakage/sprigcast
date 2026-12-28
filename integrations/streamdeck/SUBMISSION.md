@@ -81,7 +81,17 @@ to 1920×960, makes a strong fifth one.
 `npm ci && npm run build && npm test && npm run validate && npm run pack` → `dist/com.slothbloom.sprigcast.streamDeckPlugin`.
 (`validate` needs internet to check the website link.)
 
-## Release notes for 0.6.0 (next upload, as a new version in the Maker Console; at most 1500 characters)
+## Release notes for 0.6.1 (next upload, as a new version in the Maker Console; at most 1500 characters)
+
+For SprigCast 0.7, and now on Mac too.
+
+New:
+- Plugin action (was Run action): pick any SprigCast or plugin action from a list grouped by plugin, games, moderation and polls included. It fills in what the action needs.
+- SprigCast key: your Wi-Fi lights (on, off, brighter, warmer, a color; lit while on), points games on or off, end the Critter Battle, pause or resume Acorn Toss throws or swipe them off the screen, End Poll, Lock Prediction and Cancel Prediction.
+- Media: a playlist's next, previous or shuffle.
+- SprigCast's new words: Show or hide lists Groups and the Sprigs in them; Sprig state is now Live state.
+
+## Release notes for 0.6.0 (packed 2026-12-27, replaced by 0.6.1)
 
 Now on Mac too.
 
