@@ -1,12 +1,22 @@
 """Hang switched on by hand in the Filters window flips back after its time (Dew's row 105)."""
 
+import pytest
+
 from sprigcast.core import filters
+
+
+@pytest.fixture(autouse=True)
+def _hang_loaded():
+    """Flip (was Hang) for each test, forgotten after: loaded straight in it stayed for every later test."""
+    from sprigcast import effects
+
+    effects.load("hang")
+    yield
+    effects.unload("hang")
 from sprigcast.core.scene import Filter as SourceFilter
 
 
 def test_a_hang_switched_on_by_hand_flips_back(monkeypatch):
-    import sprigcast.store.hang  # noqa: F401  (registers the filter)
-
     now = [1000.0]
     monkeypatch.setattr(filters.time, "time", lambda: now[0])
     flt = SourceFilter(id="h1", kind="hang", name="Hang", settings={"how": "upside_down", "seconds": 30.0})
@@ -25,7 +35,6 @@ def test_a_hang_switched_on_by_hand_flips_back(monkeypatch):
 def test_the_window_switches_a_hand_hang_off_once_its_time_is_up(monkeypatch):
     """Ubuntu test PC, build 25, row 105: still upside down at 37 s of 30. The picture changes only when the engine
     is handed new filters, so the window switches the filter off (found by id: the engine draws from a copy)."""
-    import sprigcast.store.hang  # noqa: F401
     from types import SimpleNamespace
 
     from sprigcast.app.main_window import MainWindow

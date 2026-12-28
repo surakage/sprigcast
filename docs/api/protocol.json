@@ -5264,8 +5264,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.stop",
@@ -5295,8 +5294,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "freeze.toggle",
@@ -5326,8 +5324,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Freeze"
+      "oneStep": false
     },
     {
       "name": "garden.new",
@@ -5598,8 +5595,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.stop",
@@ -5629,8 +5625,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hang.toggle",
@@ -5671,8 +5666,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hang"
+      "oneStep": false
     },
     {
       "name": "hide.blackout",
@@ -5708,8 +5702,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.pixelate",
@@ -5751,8 +5744,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.show",
@@ -5782,8 +5774,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hide.toggle",
@@ -5824,8 +5815,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Hide It"
+      "oneStep": false
     },
     {
       "name": "hotkey.list",
@@ -7682,8 +7672,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.play",
@@ -7719,8 +7708,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.toggle",
@@ -7750,8 +7738,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "move.value",
@@ -7787,8 +7774,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Move"
+      "oneStep": false
     },
     {
       "name": "nametag.show",
@@ -9397,8 +9383,7 @@
         }
       ],
       "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Barrel Roll"
+      "oneStep": false
     },
     {
       "name": "rollcall.get",
