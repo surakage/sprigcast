@@ -113,6 +113,7 @@ FEATURES = (
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
     "chat.polls",          # poll.start/end/status, prediction.start/settle; events poll.changed, prediction.changed (group "chat")
     "twitch.pins",         # twitch.pin, twitch.unpin, chat.announce
+    "points.shop",         # shop.get, shop.set, shop.answer: the Points Shop (Viewer Requests grown)
     "blocked.sync",        # blockedWords.sync: Auto Mod's Blocked Words <-> Twitch's blocked terms
     "twitch.moderation",   # moderation.needs/held/unban/suspicious/warn/channels; event moderation.needs (group "chat")
     "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
@@ -3178,6 +3179,44 @@ class NativeApi:
         from sprigcast.chat import blocked_terms
 
         return self._chat_tool_call(blocked_terms.sync)
+
+
+    # The Points Shop (viewer_requests.py): Viewer Requests grown into a shop ---------------------------------
+
+    @action("shop.get", "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock "
+            "(-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).")
+    def shop_get(self, data):
+        from sprigcast import viewer_requests
+
+        found = viewer_requests.load()
+        return {"on": bool(found.get("enabled")), "sayInChat": bool(found.get("say", True)),
+                "items": list(found.get("shop") or []), "waiting": viewer_requests.waiting()}
+
+    @action("shop.set", "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+            on="optional: the shop is open", sayInChat="optional: yes and no are said in chat",
+            shopItems="optional: every item (replaces the list)")
+    def shop_set(self, data):
+        from sprigcast import viewer_requests
+
+        on = _get(data, "on", bool, optional=True)
+        say = _get(data, "sayInChat", bool, optional=True)
+        rows = _get(data, "shopItems", list, optional=True)
+        if rows is not None:
+            viewer_requests.set_shop(rows)
+        if on is not None or say is not None:
+            viewer_requests.set_settings(enabled=on, say=say)
+        return self.shop_get({})
+
+    @action("shop.answer", "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+            waitingId="its n from shop.get's waiting", yes="true: yes")
+    def shop_answer(self, data):
+        from sprigcast import viewer_requests
+
+        n, yes = _get(data, "waitingId", int), _get(data, "yes", bool)
+        done = viewer_requests.approve(n) if yes else viewer_requests.decline(n)
+        if not done:
+            raise _missing(f"Nothing is waiting with n {n}.", "waitingId", n)
+        return {"done": True}
 
     @action("automod.addDefaults", "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's "
             "Add Missing Defaults). Answers what was added.",
