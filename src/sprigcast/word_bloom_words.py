@@ -1,0 +1,118 @@
+"""The Word Bloom card's own words in the languages the game plays in (word_bloom.LANGUAGES).
+
+The card is read by viewers, so it follows the game's Language, not the language SprigCast's window is in
+(core/lang.py). Each English line is written where it's drawn, as say("..."); a line with no translation shows in
+English. Chat lines stay English. Spanish says "tu" and French says "vous", as the window does, and Leaves keep
+their name. Checked by the localization office.
+"""
+
+from __future__ import annotations
+
+CARD: dict[str, dict[str, str]] = {
+    "es": {
+        "Type any word you see in chat": "Escribe en el chat cualquier palabra que veas",
+        "New here? Type a word made from the petals": "¿Es tu primera vez? Escribe una palabra con los pétalos",
+        "New here? Type a word made from the petals, like {word}":
+            "¿Es tu primera vez? Escribe una palabra con los pétalos, como {word}",
+        "PRACTICE": "PRÁCTICA",
+        "DAILY BLOOM": "BLOOM DEL DÍA",
+        "BOSS LEVEL {number}": "NIVEL JEFE {number}",
+        "Level {number}": "Nivel {number}",
+        "{found} of {all} found": "{found} de {all}",
+        "{time} left": "quedan {time}",
+        "waiting for a guess": "esperando una palabra",
+        "Double Leaves!": "¡Leaves dobles!",
+        "Goal": "Meta",
+        "Leaves": "Leaves",
+        "ON A ROLL": "EN RACHA",
+        "+1 bonus word": "+1 palabra extra",
+        "+{count} bonus words": "+{count} palabras extra",
+        "only {name}": "solo {name}",
+        "missed": "sin hallar",
+        "Time's up! Here's what was left to find": "¡Se acabó el tiempo! Esto faltaba por encontrar",
+        "{name} found {word} +{leaves}": "{name} encontró {word} +{leaves}",
+        "{name} also found {word} +{leaves}": "{name} también encontró {word} +{leaves}",
+        "{name} found a bonus word: {word} +{leaves}": "{name} encontró una palabra extra: {word} +{leaves}",
+        "{name} is on a roll +{leaves}": "{name} está en racha +{leaves}",
+        "More time! {leaves} more Leaves to pass": "¡Más tiempo! Faltan {leaves} Leaves para pasar",
+        "Paused": "En pausa",
+        "Level {number} carries on soon": "El nivel {number} sigue pronto",
+        "Level {number} is next": "Ahora viene el nivel {number}",
+        "Level {number} starts when you go live": "El nivel {number} empieza con el directo",
+        "A new game starts when the streamer says": "El streamer empezará otra partida",
+        "Practice over": "Fin de la práctica",
+        "Game ended": "Partida terminada",
+        "Game over": "Fin de la partida",
+        "Daily Bloom done!": "¡Bloom del día superado!",
+        "Daily Bloom: time's up!": "Bloom del día: ¡se acabó el tiempo!",
+        "Boss level {number} beaten!": "¡Nivel jefe {number} superado!",
+        "Level {number} passed!": "¡Nivel {number} superado!",
+        "Time's up!": "¡Se acabó el tiempo!",
+        "the bloom word was {word}": "la palabra del bloom era {word}",
+        "Reached level {number}": "Nivel {number} alcanzado",
+        "+{leaves} Leaves a word": "+{leaves} Leaves por palabra",
+        "Leaves doubled": "Leaves dobles",
+        "everyone's Leaves doubled": "Leaves dobles para todos",
+        "Level {number} in {time}": "Nivel {number} en {time}",
+        "Level {number} starts when the streamer says": "El streamer empezará el nivel {number}",
+        "Same letters on every stream today": "Mismas letras hoy en cada directo",
+        "Practice round: nothing was saved": "Ronda de práctica: no se guardó nada",
+        "New game in {time}": "Nueva partida en {time}",
+    },
+    "fr": {
+        "Type any word you see in chat": "Écrivez dans le chat les mots que vous voyez",
+        "New here? Type a word made from the petals": "Première visite ? Écrivez un mot avec les pétales",
+        "New here? Type a word made from the petals, like {word}":
+            "Première visite ? Écrivez un mot avec les pétales, comme {word}",
+        "PRACTICE": "ENTRAÎNEMENT",
+        "DAILY BLOOM": "BLOOM DU JOUR",
+        "BOSS LEVEL {number}": "NIVEAU BOSS {number}",
+        "Level {number}": "Niveau {number}",
+        "{found} of {all} found": "{found} sur {all}",
+        "{time} left": "reste {time}",
+        "waiting for a guess": "en attente d'un mot",
+        "Double Leaves!": "Leaves doublées !",
+        "Goal": "Objectif",
+        "Leaves": "Leaves",
+        "ON A ROLL": "EN SÉRIE",
+        "+1 bonus word": "+1 mot bonus",
+        "+{count} bonus words": "+{count} mots bonus",
+        "only {name}": "réservé à {name}",
+        "missed": "manqué",
+        "Time's up! Here's what was left to find": "Temps écoulé ! Voici ce qu'il restait à trouver",
+        "{name} found {word} +{leaves}": "{name} a trouvé {word} +{leaves}",
+        "{name} also found {word} +{leaves}": "{name} a aussi trouvé {word} +{leaves}",
+        "{name} found a bonus word: {word} +{leaves}": "{name} a trouvé un mot bonus : {word} +{leaves}",
+        "{name} is on a roll +{leaves}": "{name} enchaîne +{leaves}",
+        "More time! {leaves} more Leaves to pass": "Plus de temps ! Encore {leaves} Leaves pour passer",
+        "Paused": "En pause",
+        "Level {number} carries on soon": "Le niveau {number} reprend bientôt",
+        "Level {number} is next": "Prochain : niveau {number}",
+        "Level {number} starts when you go live": "Le niveau {number} commence avec le direct",
+        "A new game starts when the streamer says": "Le streamer lancera une nouvelle partie",
+        "Practice over": "Fin de l'entraînement",
+        "Game ended": "Partie arrêtée",
+        "Game over": "Partie terminée",
+        "Daily Bloom done!": "Bloom du jour réussi !",
+        "Daily Bloom: time's up!": "Bloom du jour : temps écoulé !",
+        "Boss level {number} beaten!": "Niveau boss {number} vaincu !",
+        "Level {number} passed!": "Niveau {number} réussi !",
+        "Time's up!": "Temps écoulé !",
+        "the bloom word was {word}": "le mot du bloom était {word}",
+        "Reached level {number}": "Niveau {number} atteint",
+        "+{leaves} Leaves a word": "+{leaves} Leaves par mot",
+        "Leaves doubled": "Leaves doublées",
+        "everyone's Leaves doubled": "Leaves doublées pour tous",
+        "Level {number} in {time}": "Niveau {number} dans {time}",
+        "Level {number} starts when the streamer says": "Le streamer lancera le niveau {number}",
+        "Same letters on every stream today": "Mêmes lettres sur chaque direct",
+        "Practice round: nothing was saved": "Entraînement : rien n'a été enregistré",
+        "New game in {time}": "Nouvelle partie dans {time}",
+    },
+}
+
+
+def card_words(code: str, text: str, /, **values) -> str:
+    """The card's line `text` in the language `code` (English when it has none), {names} filled in."""
+    out = CARD.get(code, {}).get(text, text)
+    return out.format(**values) if values else out
