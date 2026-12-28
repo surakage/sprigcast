@@ -286,10 +286,16 @@ class PluginsWindow(RailWindow):
         columns = max(1, min(MOST_ACROSS, (room - 2 * (GAP + 4) + GAP) // (CARD_W + GAP)))
         while grid.count():
             grid.takeAt(0)
-        for card in self._cards:
-            card.setVisible(card in shown)
+        # (Dew, build 7: a white blink on Tools > Plugins, some 25 card-sized windows for 0.7 s) a new card has no
+        # parent yet, and showing it before it was in the grid made it a window of its own: in the grid first
+        page = grid.parentWidget()
         for at, card in enumerate(shown):
+            if card.parentWidget() is None and page is not None:
+                card.setParent(page)
             grid.addWidget(card, at // columns, at % columns)
+        for card in self._cards:
+            if card.parentWidget() is not None or card not in shown:
+                card.setVisible(card in shown)
         for column in range(MOST_ACROSS):
             grid.setColumnStretch(column, 1 if column < columns else 0)
         self._columns = columns
