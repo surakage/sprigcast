@@ -357,19 +357,111 @@ def reaction(cf, monkeypatch, name, change):
 
 def test_reactions_wait_for_the_face_to_do_something(cf, monkeypatch):
     """user 2026-12-24: "the more filters": an open mouth pours a rainbow, a blink sends up hearts, raised brows spark."""
-    still = lambda look: look.v.update(open=0.0)  # noqa: E731
     for name in cf.REACTIONS:
-        assert reaction(cf, monkeypatch, name, still) == [], name
-    assert reaction(cf, monkeypatch, "rainbow", lambda look: look.v.update(open=0.4))
+        assert reaction(cf, monkeypatch, name, lambda look: None) == [], name
+    assert reaction(cf, monkeypatch, "rainbow", lambda look: setattr(look, "pour", 1.0))
     assert reaction(cf, monkeypatch, "blinks", lambda look: setattr(look, "blink_at", 0.2))
+    assert reaction(cf, monkeypatch, "sparks", lambda look: setattr(look, "brow_up", 1.0))
 
-    def raised(look):
-        cf.brows_up(look)  # learns where they rest
-        look.mesh = look.mesh.copy()
-        for brow, eye in ((105, 159), (334, 386)):  # a quarter further from the eye
-            look.mesh[brow] = look.mesh[eye] + (look.mesh[brow] - look.mesh[eye]) * 1.25
 
-    assert reaction(cf, monkeypatch, "sparks", raised)
+def with_eyes(**more):
+    """meshed(), its eyes and brows as a face has them (eye corners apart, lids open, brows over them)."""
+    found = meshed(**more)
+    mesh = [list(p) for p in found["mesh"]]
+    for middle, inner, outer, up, down, brows in ((0.48, 133, 33, 159, 145, (105, 66)), (0.52, 362, 263, 386, 374, (334, 296))):
+        side = 1 if middle > 0.5 else -1
+        mesh[inner], mesh[outer] = [middle - side * 0.01, 0.42, 0.0], [middle + side * 0.012, 0.42, 0.0]
+        mesh[up], mesh[down] = [middle, 0.413, 0.0], [middle, 0.427, 0.0]
+        for brow in brows:
+            mesh[brow] = [middle, 0.385, 0.0]
+    return {**found, "mesh": [tuple(p) for p in mesh], "local": {"mesh": [tuple(p) for p in mesh]}}
+
+
+def followed(cf, change, looks=90, every=1 / 30, **extra):
+    """A Look that has followed the mesh for a while, then `change(mesh, i)` for each of the next looks."""
+    look, at = cf.Look(), 100.0
+    rest = np.array([(p[0], p[1], p[2]) for p in with_eyes()["mesh"]])
+    out = []
+    for i in range(looks):
+        m = rest.copy()
+        if i >= 30:
+            change(m, i - 30)
+        look.follow({**with_eyes(), "mesh": [tuple(p) for p in m], "time": at + i * every, **extra}, at + i * every, 1280, 720)
+        out.append((look.blink_at, look.brow_up, look.pour))
+    return look, out[30:]
+
+
+def test_a_blink_is_read_from_the_lids_and_sets_off_only_the_hearts(cf):
+    """(the user, 2026-12-28: "reactions ... are buggy") On their webcam a real blink left the finder's eye_open at 0.95,
+    so Heart Blink missed it, and pulled the lids from the brows, so Spark Brows took it for a raise."""
+    def blink(m, i):
+        if i in (20, 21):
+            for up, down in ((159, 145), (386, 374)):
+                m[up, 1] = m[down, 1] - (m[down, 1] - m[up, 1]) * 0.5
+
+    look, out = followed(cf, blink, eye_open=(1.0, 0.95))
+    blinks = sorted({b for b, _up, _pour in out if b > 0})
+    assert len(blinks) == 1 and blinks[0] == pytest.approx(100 + 50 / 30)
+    assert max(up for _b, up, _pour in out) == 0
+
+
+def test_raised_brows_spark_until_they_come_down(cf):
+    def raise_brows(m, i):
+        if 10 <= i < 30:
+            for brow in set(cf.BROWS):
+                m[brow, 1] -= 0.012
+
+    _look, out = followed(cf, raise_brows)
+    ups = [up for _b, up, _pour in out]
+    assert ups[9] == 0 and max(ups[14:30]) > 0.8 and ups[-1] < 0.05
+    assert all(b < 0 for b, _up, _pour in out)
+
+
+def test_a_face_without_its_mesh_does_not_blink_or_shut_its_mouth(cf):
+    """The finder gives eyes and mouth as 0 on a look without the mesh (a fast move): that is not a blink."""
+    look = cf.Look()
+    look.follow({**with_eyes(), "mouth_open": 0.5, "time": 100.0}, 100.0, 1280, 720)
+    look.follow({**with_eyes(), "mouth_open": 0.5, "time": 100.03}, 100.03, 1280, 720)
+    was = look.v["open"]
+    bare = {**with_eyes(), "detail": False, "eye_open": (0.0, 0.0), "mouth_open": 0.0, "time": 100.07}
+    bare.pop("mesh")
+    look.follow(bare, 100.07, 1280, 720)
+    assert look.blink_at < 0 and look.v["open"] == was > 0.2
+
+
+def test_the_rainbow_waits_for_a_wide_open_mouth(cf):
+    """Talking (up to 0.23 on the user's webcam) pours nothing; wide open pours, and it runs out again after."""
+    look, at = cf.Look(), 100.0
+    seen = {}
+    for i in range(120):
+        opened = 0.22 if i < 40 else 0.4 if i < 80 else 0.05
+        look.follow({**meshed(), "mouth_open": opened, "time": at + i / 30}, at + i / 30, 1280, 720)
+        seen[i] = look.pour
+    assert seen[39] == 0 and seen[60] == 1 and 0 < seen[86] < 1 and seen[119] == 0
+
+
+def test_a_reshaped_face_is_taken_from_where_it_is_now(cf, monkeypatch):
+    """(the user, 2026-12-28: "face shapes are buggy") On a moving head the face was cut from where the finder had seen
+    it and drawn where it is now, so the room and shoulders round it moved along. Both are the same place now."""
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "WARP", True, raising=False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    look, at = cf.Look(), 100.0
+    leaf = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
+    for i in range(12):  # moving right, looks at 15 a second
+        m = [(p[0] + i * 0.02, p[1], p[2]) for p in meshed()["mesh"]]
+        found = {**meshed(), "mesh": m, "local": {"mesh": m}, "leaf": leaf, "source": "cam", "canvas": "h", "time": at + i / 15}
+        look.follow(found, at + i / 15, 1280, 720)
+    look.follow(found, at + 11 / 15 + 0.05, 1280, 720)  # drawn a little after the finder saw it
+    d = drawn.Drawn(1280, 720)
+    cf.touch_up(d, "", look, 1.0, "bigeyes")
+    on, = d.faces
+    assert np.allclose(on.seen * (1280, 720), np.asarray(on.came_from)[:, :2], atol=0.05)
+    assert on.seen[1, 0] > m[1][0] + 0.005  # led on, past where the finder saw it
+    # a mirrored leaf in part of the drawing: the same spot of the camera's own picture
+    corners = ((0.8, 0.1), (0.2, 0.1), (0.8, 0.7), (0.2, 0.7))
+    got = cf.Look._in_picture({"leaf": corners}, np.array([[0.5 * 1280, 0.4 * 720, 0], [0.8 * 1280, 0.1 * 720, 0]]), 1280, 720)
+    assert np.allclose(got[:, :2], [(0.5, 0.5), (0, 0)])
 
 
 def test_a_guest_wears_a_filter_of_their_own(cf, monkeypatch):
