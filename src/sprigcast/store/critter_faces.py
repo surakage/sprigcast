@@ -87,7 +87,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 76, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 77, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1224,7 +1224,10 @@ def from_chat(message, now: float) -> str:
 
 def read_chat(api, now: float) -> None:
     """!face in chat, on the UI thread once a second (only while Critter Faces is added)."""
-    adopt((getattr(getattr(api, "col", None), "retired", None) or {}).get(KIND))  # (a garden from before it was a tool)
+    old = (getattr(getattr(api, "col", None), "retired", None) or {}).get(KIND)  # (a garden from before it was a tool)
+    if old and (leaf := json.dumps(old, sort_keys=True, default=str)) not in _ASKED:  # once for each old leaf: the
+        _ASKED.add(leaf)  # garden keeps it, and asking every second filled the log (Dew, 0.7 test build 7)
+        adopt(old)
     s = settings()
     _SETTINGS.clear()
     _SETTINGS.update(s)
@@ -1479,6 +1482,9 @@ def change(key: str, value: Any) -> None:
     now = settings()
     if now.get(key) != value:
         save({**now, key: value})
+
+
+_ASKED: set[str] = set()  # the old leaves adopt() has answered for since SprigCast started
 
 
 def adopt(old: dict[str, Any] | None) -> bool:
