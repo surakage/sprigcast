@@ -4109,6 +4109,8 @@ class MainWindow(QMainWindow):
 
         Editing a bloom doesn't put it on air: the engine draws it for the preview only, so you can build "Be right back" while "Just Chatting" stays live."""
         scene = self._scene()
+        if getattr(self, "in_place", None) is not None:  # a sprig open in place: its bloom stays on the canvas
+            scene = self.collection.scene(self.in_place[1])
         if getattr(self, "mode", "build") != "build" or scene is None or scene.kind != "show":
             return {}
         view = {}
@@ -9476,7 +9478,11 @@ class MainWindow(QMainWindow):
         part = self.collection.part_of(self.collection.source(item.source))
         if part is None:
             return
-        if self.collection.active_scenes.get(scene.canvas) == scene.id:
+        # (user 2026-12-28, build 6: "i literally cant edit any of the sprigs") Build shows the bloom you picked, on
+        # air or not: a group's things open in place in it. Only the on-air bloom did, so a thing in any other bloom
+        # jumped to the sprig's own page and nothing was picked.
+        if scene.kind == "show" and (self.collection.active_scenes.get(scene.canvas) == scene.id
+                                     or self.mode == "build"):
             self._enter_in_place(scene.canvas, scene, item)
             return
         if self.in_place is not None:
