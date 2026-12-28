@@ -182,11 +182,14 @@ def test_no_card_shows_as_a_window_of_its_own(tmp_path):
         app.removeEventFilter(watch)
 
 
-def test_the_window_comes_into_sight_with_its_cards_in(tmp_path):
+def test_the_window_comes_into_sight_with_its_cards_in(tmp_path, monkeypatch):
     # (user 2026-12-28, build 7: "the loading bug is back") a quick read of the store showed the empty shell first
     _app()
     from sprigcast import plugin_store
+    from sprigcast.app import plugins_window
     from sprigcast.app.plugins_window import PluginsWindow
+
+    monkeypatch.setattr(plugins_window, "REVEAL_MS", 60_000)  # (a loaded test machine: not the late way in, below)
 
     ids = [p.stem for p in sorted(plugin_store.STORE_DIR.glob("*.py")) if not p.stem.startswith("_")]
     w = PluginsWindow(_window(tmp_path, ids=ids))
@@ -205,6 +208,26 @@ def test_the_window_comes_into_sight_with_its_cards_in(tmp_path):
     assert w._cards[-1].property("more")  # Get More stays last
     spots = [w._grid.getItemPosition(w._grid.indexOf(c))[:2] for c in w._cards]
     assert spots == [divmod(i, w._columns) for i in range(len(spots))]
+    w.done(0)
+
+
+def test_a_slow_pc_makes_its_cards_a_screen_at_a_time_too(tmp_path):
+    # shown by REVEAL_MS before the store was read: all 50 cards were then made in one go, which held the app
+    _app()
+    from sprigcast import plugin_store
+    from sprigcast.app.plugins_window import PluginsWindow
+
+    ids = [p.stem for p in sorted(plugin_store.STORE_DIR.glob("*.py")) if not p.stem.startswith("_")]
+    w = PluginsWindow(_window(tmp_path, ids=ids))
+    w._known = w._psp.read_store(tmp_path)
+    w._reveal()
+    w.show()
+    _wait(w, lambda: w._cards)
+    w._fill_yours()  # read again before the rest are in: still a screen first
+    assert w._cards_waiting
+    _wait(w, lambda: not w._cards_waiting)
+    w._fill_yours()  # a plugin added or removed later: all at once, nothing jumps
+    assert not w._cards_waiting
     w.done(0)
 
 
