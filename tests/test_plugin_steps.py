@@ -279,3 +279,40 @@ def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugi
     button.click()
     assert called == ["Games, Movies"]
     d.close()
+
+
+@pytest.mark.parametrize(("stem", "wide", "tall"), [("video_requests", 1366, 728), ("video_requests", 1920, 1040),
+                                                     ("tier_vote", 1366, 728), ("sponsors", 1920, 1040)])
+def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, monkeypatch):
+    """(Dew, 0.7 build 6) the pop-up changed height on each step: the Steps list moved under the mouse, so the wrong
+    step was clicked, and a tall step put Cancel and Save under the screen."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import card
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+
+    room = QRect(0, 0, wide, tall)
+    for module in list(sys.modules.values()):  # (some modules hold it by name)
+        if getattr(module, "screen_room", None) is card.screen_room and module is not card:
+            monkeypatch.setattr(module, "screen_room", lambda widget: room)
+    monkeypatch.setattr(card, "screen_room", lambda widget: room)
+    mod = _plugin(stem)
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog(mod.PLUGIN["name"], dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    QTest.qWait(150)  # (it's put back in its place up to 80 ms later)
+    seen = set()
+    for line, *_rest in d.step_lines:
+        line.click()
+        QTest.qWait(120)
+        QApplication.processEvents()
+        frame = d.frameGeometry()
+        assert room.contains(frame), (line.text(), frame)
+        seen.add((frame.x(), frame.y(), frame.width(), frame.height(), d.step_lines[0][0].mapTo(d, QPoint()).y()))
+    assert len(d.step_lines) > 1
+    assert len(seen) == 1, seen
+    d.close()
