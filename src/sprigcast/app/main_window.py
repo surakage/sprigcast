@@ -3489,7 +3489,7 @@ class MainWindow(QMainWindow):
         info.addStretch(1)
         from sprigcast.app.empty import EmptyState
 
-        self.prop_empty = EmptyState(tr("Click something on the canvas or in Sprigs to move it, change its look, "
+        self.prop_empty = EmptyState(tr("Click something on the canvas or in the list to move it, change its look, "
                                      "or see which shapes show it."), scale=0.8)
         top.addWidget(self.prop_empty)
         col.addLayout(top)
@@ -6542,7 +6542,7 @@ class MainWindow(QMainWindow):
         self.no_match.setText(tr("No sprig here matches. Clear the search to see them all."))
         self.inside_empty.set_text(tr("Add a sprig to this bloom.") if bloom else
                                    tr("Add a camera, screen, text or sprig."), tt("Add a Sprig"))
-        self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
+        self.prop_empty.set_text(tr("Click something on the canvas or in the list to move it, change its look, or see "
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
@@ -10162,7 +10162,7 @@ class MainWindow(QMainWindow):
             set_capture_sound(self.collection, config, APP)  # like OBS's Capture audio: the game's own sound
             self._changed()
             self._refresh_audio()
-        self.statusBar().showMessage(tr("{label} added. Double-click it in Sprigs to choose what it shows.", label=label), 6000)
+        self.statusBar().showMessage(tr("{label} added. Double-click it in the list to choose what it shows.", label=label), 6000)
 
     def _name_after_pick(self, config, label: str) -> None:
         """A leaf added from + Add keeps its entry's name until you first pick what it shows: then it's named
