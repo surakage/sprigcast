@@ -210,21 +210,25 @@ def _updater(qt, monkeypatch, busy=False):
     state = {"busy": busy}
     updater = updates.Updater(window, busy=lambda: state["busy"], installed=True)
     shown, messages = [], []
-    monkeypatch.setattr(updater, "show_prompt", shown.append)
+    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False, by_itself=False: shown.append(release))
     monkeypatch.setattr(updater, "_message", lambda title, text: messages.append(title))
     return updater, state, shown, messages
 
 
-def test_a_new_version_waits_until_you_are_off_air(qt, monkeypatch):
+def test_a_new_version_found_while_live_never_pops_up(qt, monkeypatch):
+    """User 2026-12-28 (24/7 Mac, live): "it should only pop up automatically when the app first open after that it
+    will need to be manually updated". Settings still says it's there, and Check now shows it."""
+    from sprigcast.app import updates
+
     updater, state, shown, _ = _updater(qt, monkeypatch, busy=True)
     release = update.release_from_json(_release_json())
     updater._on_checked(release, False, "")
-    assert shown == [] and updater._waiting is release
-    updater._show_waiting()
-    assert shown == []  # still live
+    assert shown == [] and updates.found_this_run() == release.label
     state["busy"] = False
-    updater._show_waiting()
-    assert shown == [release] and updater._waiting is None
+    qt[0].processEvents()
+    assert shown == []  # not later either, once off air
+    updater.offer(release)  # a connected app asked, now off air: shown as a check by hand
+    assert shown == [release]
 
 
 def test_skipped_versions_only_hide_automatic_checks(qt, monkeypatch):
@@ -536,7 +540,7 @@ def test_a_failed_check_says_why_and_where_to_get_it_by_hand():
 
 def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
     """User 2026-12-02: updates are looked for two ways only: once when SprigCast opens, and when you ask. Both are
-    made even while live (an update found by the opening check is offered once you're off air)."""
+    made even while live (an update found by the opening check while live isn't popped up; user 2026-12-28)."""
     import threading
 
     updater, state, _shown, _ = _updater(qt, monkeypatch, busy=True)
@@ -553,7 +557,6 @@ def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
     updater.check(manual=False)  # the check when SprigCast opens
     assert asked == [(False,)]
     updater._checking = False
-    updater._show_waiting()
     updater.check(manual=False)
     assert asked == [(False,)]  # never a second automatic one in the same run
     updater.check(manual=True)
@@ -667,7 +670,7 @@ def test_back_to_stable_offers_the_stable_version_and_pins_it(qt, monkeypatch):
 
     updater, _state, _shown, messages = _updater(qt, monkeypatch)
     offered = []
-    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False: offered.append((release, back)))
+    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False, by_itself=False: offered.append((release, back)))
     stable = update.release_from_json(_release_json("0.5.0"))
     updater._on_stable_found(stable, "")
     assert offered == [(stable, True)]
@@ -707,3 +710,20 @@ def test_settings_offers_go_back_to_stable_on_a_test_build(qt, monkeypatch):
     w.stable_button.click()
     assert asked == [1]
     assert not window(True, recording=True).stable_button.isEnabled()
+
+
+def test_the_opening_pop_up_closes_when_you_go_live(qt, monkeypatch):
+    """24/7 Mac (user 2026-12-28): the opening check's pop-up opened off air and stayed up once it went live."""
+    updater, _state, _shown, _ = _updater(qt, monkeypatch)
+    closed = []
+
+    class Dialog:
+        def reject(self):
+            closed.append(True)
+
+    updater._dialog, updater._by_itself = Dialog(), True
+    updater.on_air()
+    assert closed == [True]
+    updater._by_itself = False  # one you asked for stays
+    updater.on_air()
+    assert closed == [True]

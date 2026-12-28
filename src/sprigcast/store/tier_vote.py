@@ -74,7 +74,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 81, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -2113,6 +2113,9 @@ def open_board(api) -> None:
         except RuntimeError:  # its Qt side was deleted
             _TOOL["window"] = None
     window = _TOOL["window"] = BoardWindow(api)
+    from sprigcast.app.modal import over_popup
+
+    over_popup(window)  # (opened from its settings pop-up: takes clicks while that is open)
     window.show()
 
 
