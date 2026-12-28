@@ -14,7 +14,8 @@ import logging
 from typing import Any, Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout,
+                               QWidget)
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
@@ -24,7 +25,7 @@ log = logging.getLogger(__name__)
 EDGE = 14  # the columns' room left and right, inside the bar and the lines (as All Sounds)
 NAME_W = 190  # "Thank You (Gift)" whole
 ROW_H = 56
-ROW_SNUG = 48
+ROW_SNUG = 44
 WORDS_MAX = 520
 WHY_TIPS = {"ai_off": "AI Replies is off or not set up, so the Chat Bot sends this one",
             "bot_off": "Turn the Chat Bot on in Setup", "levels_off": "Turn Levels on in Levels & Leaderboards",
@@ -59,8 +60,6 @@ def _style() -> str:
             f"QLabel#msgHead {{ color: {head}; font-size: 12px; font-weight: 700; background: transparent; }}"
             f"QLabel#msgName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}"
             f"QLabel#msgWhy {{ color: {t.LABEL}; font-size: 12px; font-weight: 600; background: transparent; }}"
-            f"QLabel#msgTitle {{ color: {t.TEXT_BRIGHT}; font-size: 17px; font-weight: 800; background: transparent; }}"
-            f"QLabel#msgHint {{ color: {t.LABEL}; font-weight: 600; background: transparent; }}"
             # the words read as words; a box only when you point at them or type
             f"QLineEdit#msgWords {{ background: transparent; color: {t.TEXT}; border: 1px solid transparent;"
             " border-radius: 9px; padding: 4px 8px; font-weight: 600; }"
@@ -196,23 +195,34 @@ class MessageRow(QFrame):
             self.page.change(self.kind, words=text)
 
 
+class _TableScroll(QScrollArea):
+    """Asks for every row (its maximum height), and gives way to a short window: the card ends after Shoutout."""
+
+    def sizeHint(self):  # noqa: N802 (Qt's name)
+        hint = super().sizeHint()
+        hint.setHeight(self.maximumHeight() if self.maximumHeight() < 16777215 else hint.height())
+        return hint
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt's name)
+        hint = super().minimumSizeHint()
+        hint.setHeight(ROW_SNUG * 3)
+        return hint
+
+
 class MessagesPage(QWidget):
     """Petal's approved table: one card, Message | Words | Sent By. (Raids & Ads waits for the user's OK.)"""
 
     def __init__(self, run: Callable | None = None, parent: QWidget | None = None):
         super().__init__(parent)
-        from PySide6.QtWidgets import QScrollArea
-
-        from sprigcast.app.moderation_pages import Card, words
+        from sprigcast.app.moderation_pages import Card, ModPage, words
 
         self.run = _runner(self, run)
         self.setStyleSheet(_style())
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(8)
-        title = QLabel(tt("Messages"))
-        title.setObjectName("msgTitle")
-        box.addWidget(title)
+        box.setSpacing(0)
+        frame = ModPage("Messages")  # (Petal) the same head bar and dark well as Home, Filters and Rewards
+        box.addWidget(frame)
         card = Card("Message")
         card.title.setFixedWidth(NAME_W)
         for text, stretch in (("Words", 1), ("Sent By", 0)):
@@ -225,7 +235,7 @@ class MessagesPage(QWidget):
                 self.by_head = head
                 card.bar.addWidget(head)
         # (Hemlock 12-25) the rows scroll under the heads: the page never asks for more height than the screen has
-        scroll = QScrollArea()
+        scroll = _TableScroll()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -243,6 +253,8 @@ class MessagesPage(QWidget):
         rows.addStretch(1)
         scroll.setWidget(inner)
         bar = scroll.verticalScrollBar()  # room for the scroll bar only while there is one: it never sits on Sent By
+        self.scroll = scroll
+
         def room(_lo: int, hi: int) -> None:
             rows.setContentsMargins(0, 0, 14 if hi > 0 else 0, 0)
             card.bar.setContentsMargins(14, 0, 28 + bar.sizeHint().width() if hi > 0 else 14, 0)
@@ -251,12 +263,13 @@ class MessagesPage(QWidget):
         card.body.setContentsMargins(14, 0, 14, 0)
         card.body.addWidget(scroll, 1)
         self.card = card
-        box.addWidget(card, 1)
+        frame.well.addWidget(card)  # the card ends after its last row; the well's room goes below (Petal)
         self.note = QLabel()
         self.note.setObjectName("msgWhy")
         self.note.setWordWrap(True)
         self.note.hide()
-        box.addWidget(self.note)
+        frame.well.addWidget(self.note)
+        frame.well.addStretch(1)
         self.rows: dict[str, MessageRow] = {}
         self.run(lambda: _bot().messages(), self._filled)
 
@@ -281,15 +294,26 @@ class MessagesPage(QWidget):
             row.style().unpolish(row)
             row.style().polish(row)
 
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().showEvent(event)
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, self._fit_rows)  # once laid out: the scroll bar's room is known
+
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().resizeEvent(event)
         self._fit_rows()
 
     def _fit_rows(self) -> None:
         """(Petal) the whole table shows at 1280 x 800: roomy rows on a tall window, snug ones on a short one."""
-        height = ROW_H if self.height() >= 760 else ROW_SNUG
+        room = self.height() - 52 - 28 - 42  # the head bar, the well's edges and the card's own bar
+        height = max(ROW_SNUG, min(ROW_H, room // max(1, len(self.rows))))
         for row in self.rows.values():
             row.setFixedHeight(height)
+        self.scroll.setMaximumHeight(max(height, height * len(self.rows)))
+        self.scroll.updateGeometry()
+        bar = self.scroll.verticalScrollBar()
+        bar.rangeChanged.emit(bar.minimum(), bar.maximum())  # Sent By's head lines up from the first look
 
     def change(self, kind: str, **what) -> None:
         """One row's sender or words, saved on a worker; the row shows what was kept."""

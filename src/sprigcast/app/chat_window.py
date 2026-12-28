@@ -79,7 +79,7 @@ class ChatWindow(RailWindow):
     ICON = "line:chat"  # (Petal) the title's plain chat line icon
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
-    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons", "rewards"}
+    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons", "rewards", "messages"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
