@@ -9831,5 +9831,19 @@
  "A Tier's Name or !tier": "El nombre de un nivel o !tier",
  "Only !tier": "Solo !tier",
  "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas.": "En Build, su tarjeta solo se muestra mientras haces clic derecho en ella y eliges Mostrar ejemplo, así nunca tapa el lienzo.",
- "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Inicio rápido abre la Tabla de niveles, y Arrastro yo elige allí su Primera lista. Tus propios niveles: ponles nombre y color, reordénalos, añádelos o quítalos (de 2 a 10) en el paso Los niveles."
+ "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Inicio rápido abre la Tabla de niveles, y Arrastro yo elige allí su Primera lista. Tus propios niveles: ponles nombre y color, reordénalos, añádelos o quítalos (de 2 a 10) en el paso Los niveles.",
+ "Heist": "Atraco",
+ "Emote Bingo": "Bingo de emotes",
+ "Give Items": "Regalar objetos",
+ "Trade Items": "Intercambiar objetos",
+ "Heist Chance": "Probabilidad del atraco",
+ "Heist Crew Gathers For": "El equipo se reúne durante",
+ "Emote Bingo Prize": "Premio del bingo de emotes",
+ "Emote Bingo Lasts": "El bingo de emotes dura",
+ "Bingo Emotes": "Emotes del bingo",
+ "Each one's chance to make it out; a bigger crew and a partner critter add a little": "La probabilidad de cada uno de escapar; un equipo más grande y un critter compañero suman un poco",
+ "Your emotes or emoji, apart by spaces": "Tus emotes o emojis, separados por espacios",
+ "Heists and Emote Bingo from the Chat Bot show on the card too.": "Los atracos y el bingo de emotes del bot de chat también salen en la tarjeta.",
+ "Jackpots, Wins Of 500 Or More And Emote Bingo": "Botes, premios de 500 o más y bingo de emotes",
+ "Pots And Heists With A Timer, Then Who Won": "Botes y atracos con temporizador, y luego quién ganó"
 }

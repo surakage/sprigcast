@@ -1000,6 +1000,7 @@ _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_o
                              "title_rows", "titles_replies", "level_places", "level_tabs", "level_stack"), "levels"),
             **dict.fromkeys(("walk_on", "walk_rows", "walk_box"), "walkons"),
             **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "loss_limit", "win_chance", "pot_open",
+                             "heist_chance", "heist_open", "bingo_prize", "bingo_open", "bingo_emotes",
                              "game_switches", "game_words"), "games")}
 
 
@@ -2560,6 +2561,24 @@ class ChatBotWindow(CardDialog):
         self.pot_open = _number(60, 15, 600)
         self.pot_open.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Pot Stays Open", self.pot_open, unit="s"))
+        # (user 2026-12-28, the chat bot review) Heist and Emote Bingo
+        self.heist_chance = _number(50, 1, 90)
+        self.heist_chance.setToolTip(tr("Each one's chance to make it out; a bigger crew and a partner critter add a little"))
+        self.heist_chance.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Heist Chance", self.heist_chance, unit="%"))
+        self.heist_open = _number(60, 15, 600)
+        self.heist_open.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Heist Crew Gathers For", self.heist_open, unit="s"))
+        self.bingo_prize = _number(200, 1, 1_000_000)
+        self.bingo_prize.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Emote Bingo Prize", self.bingo_prize))
+        self.bingo_open = _number(120, 15, 900)
+        self.bingo_open.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Emote Bingo Lasts", self.bingo_open, unit="s"))
+        self.bingo_emotes = _line(chat_games.BINGO_EMOTES, 150)
+        self.bingo_emotes.setToolTip(tr("Your emotes or emoji, apart by spaces"))
+        self.bingo_emotes.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Bingo Emotes", self.bingo_emotes))
         for words in ("Slots: a pair pays 1.5x, three alike 5x, three sloths 15x.",
                       "Duel and Pot: the winner takes what the others put in.",
                       "With Chat Walkers duels on, its !duel answers instead."):
@@ -2846,6 +2865,11 @@ class ChatBotWindow(CardDialog):
         self.loss_limit.setValue(games["loss_limit"])
         self.win_chance.setValue(games["win_chance"])
         self.pot_open.setValue(games["pot_join_s"])
+        self.heist_chance.setValue(games["heist_chance"])
+        self.heist_open.setValue(games["heist_join_s"])
+        self.bingo_prize.setValue(games["bingo_prize"])
+        self.bingo_open.setValue(games["bingo_s"])
+        self.bingo_emotes.setText(games["bingo_emotes"])
         for game, switch in self.game_switches.items():
             switch.setChecked(games["on"][game])
             self.game_words[game].setText(games["words"][game])
@@ -3553,6 +3577,9 @@ class ChatBotWindow(CardDialog):
                      "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
                      "loss_limit": self.loss_limit.value(),
                      "pot_join_s": self.pot_open.value(),
+                     "heist_chance": self.heist_chance.value(), "heist_join_s": self.heist_open.value(),
+                     "bingo_prize": self.bingo_prize.value(), "bingo_s": self.bingo_open.value(),
+                     "bingo_emotes": self.bingo_emotes.text(),
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
                      "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or _bot().chat_games.DEFAULTS["words"][g]
                                for g, e in self.game_words.items()}}

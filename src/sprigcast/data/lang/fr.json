@@ -9815,5 +9815,19 @@
  "A Tier's Name or !tier": "Le nom d'un rang ou !tier",
  "Only !tier": "Seulement !tier",
  "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas.": "Dans Build, sa carte ne s'affiche que lorsque vous faites un clic droit dessus et choisissez Afficher un exemple, pour ne jamais couvrir le canevas.",
- "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Démarrage rapide ouvre le Tableau des rangs, et Je fais glisser y choisit sa Première liste. Vos propres rangs : nommez-les, colorez-les, réordonnez-les, ajoutez-en ou retirez-en (de 2 à 10) dans l'étape Les rangs."
+ "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Démarrage rapide ouvre le Tableau des rangs, et Je fais glisser y choisit sa Première liste. Vos propres rangs : nommez-les, colorez-les, réordonnez-les, ajoutez-en ou retirez-en (de 2 à 10) dans l'étape Les rangs.",
+ "Heist": "Braquage",
+ "Emote Bingo": "Bingo d'émotes",
+ "Give Items": "Donner des objets",
+ "Trade Items": "Échanger des objets",
+ "Heist Chance": "Chance du braquage",
+ "Heist Crew Gathers For": "L'équipe se forme pendant",
+ "Emote Bingo Prize": "Prix du bingo d'émotes",
+ "Emote Bingo Lasts": "Le bingo d'émotes dure",
+ "Bingo Emotes": "Émotes du bingo",
+ "Each one's chance to make it out; a bigger crew and a partner critter add a little": "La chance de chacun de s'en sortir ; une équipe plus grande et un critter compagnon ajoutent un peu",
+ "Your emotes or emoji, apart by spaces": "Tes émotes ou emojis, séparés par des espaces",
+ "Heists and Emote Bingo from the Chat Bot show on the card too.": "Les braquages et le bingo d'émotes du bot de chat s'affichent aussi sur la carte.",
+ "Jackpots, Wins Of 500 Or More And Emote Bingo": "Jackpots, gains de 500 ou plus et bingo d'émotes",
+ "Pots And Heists With A Timer, Then Who Won": "Cagnottes et braquages avec minuteur, puis qui a gagné"
 }
