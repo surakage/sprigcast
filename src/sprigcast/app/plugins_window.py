@@ -23,6 +23,7 @@ from sprigcast.core.lang import tr, tt
 CARD_W = 268  # a card's least width: three across in the usual window, fewer when narrow, never cut
 GAP = 14  # (Petal) between cards
 MOST_ACROSS = 3  # (Petal: three across at the usual width; a wider window gives roomier cards, not a fourth)
+REVEAL_MS = 1500  # the window shows by then even if the store read is slow (its cards follow)
 ICON = 18
 
 
@@ -110,6 +111,10 @@ class PluginsWindow(RailWindow):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         if self._known is None and not getattr(self, "_reading", False):
+            # (user 2026-12-28, build 6: "a mini pop up that blinks before the page loads") the empty shell showed,
+            # then its cards: the window shows once they're in (or after REVEAL_MS, whatever happens)
+            self.setWindowOpacity(0.0)
+            QTimer.singleShot(REVEAL_MS, self, self._reveal)
             self._reading = True
             from sprigcast.core import workers
 
@@ -130,6 +135,11 @@ class PluginsWindow(RailWindow):
         holder = getattr(self, "_store_holder", None)
         if holder is not None and getattr(self, "store", None) is None:
             self._make_store(holder)
+        QTimer.singleShot(0, self, self._reveal)  # (after the cards' first layout)
+
+    def _reveal(self) -> None:
+        if self.windowOpacity() < 1.0:
+            self.setWindowOpacity(1.0)
 
     def added(self) -> list:
         plugins, versions = self._known if self._known is not None else ([], {})
@@ -234,6 +244,7 @@ class PluginsWindow(RailWindow):
         return scroll
 
     def _fill_yours(self) -> None:
+        self._where = None  # (the garden may have changed: walked again for these cards)
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
@@ -400,6 +411,22 @@ class PluginsWindow(RailWindow):
                 switch.setChecked(bool(on))
                 switch.blockSignals(False)
 
+    _where = None  # leaf id -> the bloom it shows in, for every plugin's leaves: one walk of the garden a fill
+
+    def _where_leaves(self) -> dict:
+        """(Dew, build 6 on the user's big garden: the cards' lines walked every bloom once a card, 2.2 s) where
+        every plugin leaf shows, walked once and kept until the cards are made again."""
+        if self._where is None:
+            from sprigcast.app.phone_camera import blooms_of
+            from sprigcast.core.source import known_kinds, source_class
+
+            kinds = {k for k in known_kinds()
+                     if str(getattr(source_class(k), "__module__", "")).startswith("sprigcast_plugin_")}
+            col = getattr(self.window_, "collection", None)
+            ids = [c.id for c in (getattr(col, "sources", None) or []) if c.kind in kinds]
+            self._where = blooms_of(col, ids) if ids and col is not None else {}
+        return self._where
+
     def _state_line(self, plugin, tool, leaves, on) -> str:
         """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
         parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
@@ -418,9 +445,8 @@ class PluginsWindow(RailWindow):
         elif not leaves:
             parts.append(tt("Not on Screen"))
         else:
-            from sprigcast.app.phone_camera import blooms_of
-
-            blooms = list(dict.fromkeys(blooms_of(self.window_.collection, [s.id for s in leaves]).values()))
+            where = self._where_leaves()
+            blooms = list(dict.fromkeys(where[s.id] for s in leaves if s.id in where))
             if not blooms:
                 parts.append(tt("Not in a Bloom"))
             else:
