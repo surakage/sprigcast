@@ -41,6 +41,8 @@ SprigCast shows chat messages. For alerts, redeems and gifts, let a tool such as
 
 With **Warn First, Then Time Out** on (Auto Mod → Repeat Offenders), a chatter's first match is warned, the next is timed out for 1 minute, then 10 minutes, then banned, and the line is deleted each time. A day without a match starts them over. Spam bots are still banned at once.
 
+A filter can have its own action instead (Hide on Stream, Warn, Delete, Timeout or Ban) and its own warning words. A filter with its own action always does that, and its matches don't climb the ladder.
+
 Your moderators can type these in chat on any place SprigCast reads:
 
 - `!permit name` lets that chatter past every Auto Mod rule for 60 seconds, so they can post a link.
