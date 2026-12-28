@@ -210,3 +210,32 @@ def test_a_sprig_renames_and_removes_from_the_list(window, monkeypatch):
     w._delete_key()
     app.processEvents()
     assert [i.source for i in col.scene("b2").items] == ["s_frame", "s_cam"]
+
+
+def test_the_rows_own_add_a_sprig_opens_add_a_sprig(window, monkeypatch):
+    """(Dew, build 7) a click on "+ Add a Sprig" under a bloom opened nothing: the bloom's Scene went where its id
+    belongs (StopIteration). A real click on the row's words opens Add a Sprig for that bloom."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStyleOptionViewItem
+
+    from sprigcast.app.library import ROLE_ROW
+
+    col, w, app = window
+    opened = []
+    monkeypatch.setattr(w, "open_add_leaf", lambda *a, **k: opened.append(w.selected_scene_id))
+    bloom, kids = _kids(w)
+    add = kids[-1]
+    assert add.data(0, ROLE_ROW) == "add"
+    tree = w.scene_tree
+    tree.scrollToItem(add)
+    app.processEvents()
+    index = tree.indexFromItem(add)
+    option = QStyleOptionViewItem()
+    option.rect = tree.visualRect(index)
+    hit = tree.itemDelegate().geometry(option, index)["sprig_hit"].center()
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(int(hit.x()), int(hit.y())))
+    for _ in range(5):
+        app.processEvents()
+    assert opened == ["b2"]

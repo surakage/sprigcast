@@ -8651,7 +8651,7 @@ class MainWindow(QMainWindow):
         if row is None:
             return
         if part == "add_sprig":
-            bloom = self.collection.scene(row.data(0, ROLE_BLOOM) or "")
+            bloom = row.data(0, ROLE_BLOOM) or ""  # (Dew, build 7) the bloom's id: its Scene found nothing
             QTimer.singleShot(0, self, lambda: self._tree_row_picked(("add", bloom), []))
             return
         if part == "group":
