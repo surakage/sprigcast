@@ -1156,7 +1156,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         dialog.step_pill.hide()
     left.addStretch(1)
     if getattr(dialog, "_flat", False):
+        dialog.breathe()
         _go_flat(dialog, row, left, column, holder)
+        dialog.breathe()
         _middle_scrolls(dialog, row, page, mid)
     for frame in dialog.step_cards.values():
         box = frame.layout()
@@ -1194,6 +1196,7 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     flatten_all(holder, edge=True)
     flatten_all(dialog.step_page)
     _even_bars(holder, dialog.step_page)
+    dialog.breathe()
     dialog.flat_bar_h = FLAT_BAR_H  # (the Preview comes in later: source_preview gives its bar this height too)
     # (user 12-27 cleared Petal's plugins5 C / plugins10-12, PLUGIN-POPUP-SPEC.md) the step's panel says only its name
     # (its number is in the list); the Steps list has no bar and no count, its rows rounded picks
@@ -1204,6 +1207,7 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     _steps_column(dialog)
     column.setContentsMargins(MID_PAD, MID_PAD, MID_PAD, MID_PAD)
     _panel_cards(dialog)
+    dialog.breathe()
     _preview_under_steps(dialog, left)
     if getattr(dialog, "preview_right", False):
         _preview_column(dialog, row)
@@ -1943,6 +1947,7 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
+    dialog.breathe()
     if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
         dialog.rows[key] = widget
         return widget
