@@ -124,6 +124,7 @@ FEATURES = (
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "points",              # points.get, points.top, points.give, points.games, points.bigWins
+    "chatbot.draws",       # giveaway.get/open/close/draw/end, bet.get/open/lock/settle/cancel (Chat Bot Points)
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
     "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
@@ -337,7 +338,10 @@ ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "
                   # group.* names act on sprigs, with a "group" (or groupId) field in place of "sprig" (sprigId)
                   "group.addToBlooms": "sprig.addToBlooms", "group.copyForBloom": "sprig.copyForBloom",
                   "group.remove": "sprig.remove", "group.state": "sprig.state", "group.rename": "sprig.rename",
-                  "groups.list": "sprigs.list"}
+                  "groups.list": "sprigs.list",
+                  # camelCase spellings of plugin actions registered with an underscore (build 7)
+                  "voiceChanger.get": "voice_changer.get", "voiceChanger.switch": "voice_changer.switch",
+                  "doodles.takeDown": "doodles.take_down"}
 GROUP_FIELDS = {"group": "sprig", "groupId": "sprigId"}  # in a group.* action named after a sprig.* one
 
 
@@ -2787,6 +2791,123 @@ class NativeApi:
                          for w in board["wins"]],
                 "streak": None if board["streak"] is None else {"user": board["streak"]["name"],
                                                                 "best": board["streak"]["best"]}}
+
+    # The Chat Bot's ticket giveaway and bets (!giveaway, !ticket, !bet), for deck keys (build 7). Nothing is said in
+    # chat: the answer carries what !giveaway draw and !bet win would say, and chat.send can say it.
+    def _draws(self):
+        from sprigcast import chat_bot, chat_draws
+
+        data = chat_bot.load()
+        if not data["points"]["enabled"]:
+            raise ApiError("not_allowed", "Turn on Chat Bot Points first: giveaways and bets use them.",
+                           reason="points_off")
+        return chat_draws.one(), chat_bot._draws_wallet(data)
+
+    @staticmethod
+    def _giveaway_out(book) -> dict[str, Any]:
+        return {"giveaway": book.get()["giveaway"]}
+
+    @action("giveaway.get", "The Chat Bot's ticket giveaway (!giveaway, !ticket): open, cost, most (per viewer), "
+            "tickets and people, or null when none runs.")
+    def giveaway_get(self, data):
+        from sprigcast import chat_draws
+
+        return self._giveaway_out(chat_draws.one())
+
+    @action("giveaway.open", "Open a ticket giveaway, as !giveaway open (a closed one opens again, keeping its "
+            "tickets).", cost="?points a ticket (0: free; default the Chat Bot's)",
+            most="?most tickets one viewer holds, 1 to 1000 (default the Chat Bot's)")
+    def giveaway_open(self, data):
+        book, _ = self._draws()
+        cost = _get(data, "cost", int, optional=True)
+        most = _get(data, "most", int, optional=True)
+        if cost is not None and not 0 <= cost <= 1_000_000:
+            raise _bad("cost must be 0 to 1000000.", field="cost", reason="out_of_range")
+        if most is not None and not 1 <= most <= 1000:
+            raise _bad("most must be 1 to 1000.", field="most", reason="out_of_range")
+        book.giveaway_open(cost, most)
+        return self._giveaway_out(book)
+
+    @action("giveaway.close", "Close the giveaway to new tickets, as !giveaway close (draw still works).")
+    def giveaway_close(self, data):
+        book, _ = self._draws()
+        if not book.giveaway_close():
+            raise _missing("No giveaway is running.", "giveaway")
+        return self._giveaway_out(book)
+
+    @action("giveaway.draw", "Pick a winner, as !giveaway draw: each ticket one chance (times Sub and VIP luck); "
+            "their tickets leave, so drawing again picks another. Answers winner {user, platform, tickets}, or null "
+            "when nobody holds a ticket.")
+    def giveaway_draw(self, data):
+        book, _ = self._draws()
+        if book.giveaway is None:
+            raise _missing("No giveaway is running.", "giveaway")
+        won = book.draw()
+        return {"winner": None if won is None else {"user": won["name"], "platform": won["place"],
+                                                     "tickets": won["count"]}, **self._giveaway_out(book)}
+
+    @action("giveaway.end", "End the giveaway, as !giveaway end (points spent on tickets stay spent), or with "
+            "refund true as !giveaway cancel (every ticket paid back). Answers how many people were still in.",
+            refund="?true: give the points back")
+    def giveaway_end(self, data):
+        book, wallet = self._draws()
+        refund = _get(data, "refund", bool, optional=True, default=False)
+        if book.giveaway is None:
+            raise _missing("No giveaway is running.", "giveaway")
+        return {"people": book.giveaway_end(wallet if refund else None), "refunded": refund}
+
+    @staticmethod
+    def _bet_out(book) -> dict[str, Any]:
+        return {"bet": book.get()["bet"]}
+
+    @action("bet.get", "The Chat Bot's bet (!bet): title, locked, and choices [{name, points, people}], or null "
+            "when none runs.")
+    def bet_get(self, data):
+        from sprigcast import chat_draws
+
+        return self._bet_out(chat_draws.one())
+
+    @action("bet.open", "Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice.",
+            title="the question, e.g. Will we win?", choices="2 to 5 choices, e.g. [\"Yes\", \"No\"]")
+    def bet_open(self, data):
+        book, _ = self._draws()
+        title = _get(data, "title", str).strip()
+        choices = _get(data, "choices", list)
+        if not title:
+            raise _bad("title can't be empty.", field="title")
+        if not all(isinstance(c, str) for c in choices) or not 2 <= len([c for c in choices if c.strip()]) <= 5:
+            raise _bad("choices must be 2 to 5 names.", field="choices")
+        if not book.bet_open(title, choices):
+            raise ApiError("busy", "A bet is running: settle or cancel it first.")
+        return self._bet_out(book)
+
+    @action("bet.lock", "Stop new bets, as !bet lock (it still waits to be settled).")
+    def bet_lock(self, data):
+        book, _ = self._draws()
+        if not book.bet_lock():
+            raise _missing("No bet is running.", "bet")
+        return self._bet_out(book)
+
+    @action("bet.settle", "Say which choice won, as !bet win: the pool is split by what each winner put in (nobody "
+            "on it: every bet given back). Answers choice (its name), pool, winners, top {user, points} or null, "
+            "and returned.", choice="1 for the first choice")
+    def bet_settle(self, data):
+        book, wallet = self._draws()
+        choice = _get(data, "choice", int)
+        if book.bet is None:
+            raise _missing("No bet is running.", "bet")
+        out = book.bet_settle(choice, wallet)
+        if out is None:
+            raise _bad(f"choice must be 1 to {len(book.bet['choices'])}.", field="choice", reason="out_of_range")
+        top = out["top"]
+        return {**out, "top": None if top is None else {"user": top[0], "points": top[1]}}
+
+    @action("bet.cancel", "Cancel the bet, as !bet cancel: every bet given back. Answers how many.")
+    def bet_cancel(self, data):
+        book, wallet = self._draws()
+        if book.bet is None:
+            raise _missing("No bet is running.", "bet")
+        return {"returned": book.bet_cancel(wallet)}
 
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
