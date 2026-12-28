@@ -35,6 +35,9 @@ RULES = (
      (("caps_percent", "%"), ("caps_min_letters", "letters"))),
     ("letters", "Stretched Letters", "One letter repeated more times than this (sooooo)",
      (("max_repeat_letters", "in a row"),)),
+    ("emotes", "Too Many Emotes", "More emotes and emoji in one line than this", (("max_emotes", "emotes"),)),
+    ("symbols", "Too Many Symbols", "A line mostly symbols (counted from this many symbols)",
+     (("symbols_percent", "%"), ("symbols_min", "symbols"))),
     ("long", "Long Messages", "A line longer than this", (("max_length", "characters"),)),
     ("repeat", "Same Message Again", "The same line this many times within this long",
      (("repeat_count", "times"), ("repeat_window_s", "s"))),
@@ -49,7 +52,7 @@ RECENT_BANS = 20  # rows in Recent Bans
 # (user 2026-12-15 "organize it as well ... utilize spacing so it's not so cluttered", "entire mod page") the rules
 # in three cards of their own, by what they catch
 GROUPS = (("Bots and Sellers", ("bot", "sales")), ("Words and Links", ("word", "site", "first_link", "links")),
-          ("How It's Typed", ("caps", "letters", "long", "repeat")))
+          ("How It's Typed", ("caps", "letters", "emotes", "symbols", "long", "repeat")))
 LIST_NAMES = {"bot_phrases": "Spam Bot Lines", "bot_sales": "Seller's Words", "words": "Blocked Words",
               "sites": "Blocked Sites"}
 LIST_TIPS = {
@@ -246,29 +249,12 @@ class AutoModPage(QWidget):
         side.addWidget(frame)
 
         frame, box = section(tt("Repeat Offenders"), 10)
-        self.offender = _switch_row(box, "Time Out Repeat Offenders", "Someone matched this many times within this "
-                                                                      "long is timed out")
+        # (the ladder took the place of the one fixed timeout: chat/automod.py "ladder"; its steps get their own
+        # card on the new Filters page)
+        self.offender = _switch_row(box, "Warn First, Then Time Out", "A first match is warned, the next timed out "
+                                                                      "for longer each time, then banned")
         self.offender.toggled.connect(self.changed)
-        box.addWidget(_tip("Someone caught this many times within this long is timed out."))
-        self.offender_row = QWidget()
-        lines = QVBoxLayout(self.offender_row)
-        lines.setContentsMargins(0, 0, 0, 0)
-        lines.setSpacing(8)
-        for parts in ((("", "offender_count", "times within"), ("", "offender_window_s", "s")),
-                      (("Timed out for", "offender_timeout_s", "s"),)):  # two short lines, never too wide
-            line = QHBoxLayout()
-            line.setSpacing(6)
-            for before, key, unit in parts:
-                if before:
-                    line.addWidget(_unit(before))
-                spin = _number(self._limits[key][0], *self._limits[key])
-                spin.valueChanged.connect(self.changed)
-                self.numbers[key] = spin
-                line.addWidget(spin)
-                line.addWidget(_unit(unit))
-            line.addStretch(1)
-            lines.addLayout(line)
-        box.addWidget(self.offender_row)
+        box.addWidget(_tip("Warned, then 1 minute, then 10 minutes, then banned. A day without a match starts over."))
         side.addWidget(frame)
 
         if _floods() is not None:
@@ -509,7 +495,7 @@ class AutoModPage(QWidget):
             self.trust_subs.setChecked(s["trust_subs"])
             if hasattr(self, "regulars"):
                 self.regulars.setChecked(s["trust_regulars"])
-            self.offender.setChecked(s["offender_timeout"])
+            self.offender.setChecked(s["ladder"])
             self.bot_ban.setChecked(s["bot_ban"])
             for rule, switch in self.switches.items():
                 switch.setChecked(bool(s["rules"].get(rule)))
@@ -530,7 +516,7 @@ class AutoModPage(QWidget):
                 "action": self.action.currentData(), "timeout_s": self.timeout_s.value(),
                 "warning": self.warning.toPlainText(), "trust_subs": self.trust_subs.isChecked(),
                 **({"trust_regulars": self.regulars.isChecked()} if hasattr(self, "regulars") else {}),
-                "offender_timeout": self.offender.isChecked(), "bot_ban": self.bot_ban.isChecked(),
+                "ladder": self.offender.isChecked(), "bot_ban": self.bot_ban.isChecked(),
                 "rules": {rule: switch.isChecked() for rule, switch in self.switches.items()},
                 **{key: spin.value() for key, spin in self.numbers.items()},
                 **{key: list(words) for key, words in self.lists.items()}}
@@ -563,10 +549,10 @@ class AutoModPage(QWidget):
             self.regular_row.setEnabled(self.regulars.isChecked())
         action = self.action.currentData()
         self.timeout_row.setVisible(action == "timeout")
-        self.warning.setVisible(action == "warn")
-        self.offender_row.setEnabled(self.offender.isChecked())
+        ladder = self.offender.isChecked()  # the ladder decides then: its first step is the warning
+        self.warning.setVisible(action == "warn" or ladder)
         acting = self.act.isChecked()
-        self.action.setEnabled(acting)
+        self.action.setEnabled(acting and not ladder)
         self.action.setToolTip("" if acting else tr("Turn on Act on the Platform first: until then a matched line "
                                                      "is only kept off your stream"))
 

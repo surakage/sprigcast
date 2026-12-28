@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     # The tests alone took about 22 minutes and the whole job 29 of 30 by 2026-12-19 (a PR was cancelled at the
     # limit in its start-up check); each group's slowest tests are listed so they can be trimmed.
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       QT_QPA_PLATFORM: offscreen
       QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
