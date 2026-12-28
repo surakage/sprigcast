@@ -1,0 +1,25 @@
+name: mac-climb-check
+on:
+  push:
+    branches: ["claude/mac-climb-check-*"]
+jobs:
+  read:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env: {PYTHONPATH: src, QT_QPA_PLATFORM: offscreen, SPRIGCAST_ENGINE: native}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          cmake -S native/core -B build/core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core --config Release --target sprigcore -j 4
+          echo "SPRIGCAST_MEDIA_LIB=$(ls "$PWD"/build/core/libsprigcore.* | head -1)" >> "$GITHUB_ENV"
+          uv sync --frozen
+      - run: bash scratch/look.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "climb-${{ matrix.os }}", path: out}
