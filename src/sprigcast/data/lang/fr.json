@@ -10301,5 +10301,15 @@
  "Unban": "Débannir",
  "Unban Request": "Demande de débannissement",
  "Unlocked": "Déverrouillé",
- "VIP Removed": "VIP retiré"
+ "VIP Removed": "VIP retiré",
+ "Banned||count": "Bannis",
+ "That isn't a group.": "Ce n'est pas un groupe.",
+ "The group has its own filters: remove them first.": "Le groupe a ses propres filtres : retirez-les d'abord.",
+ "The group is turned: turn it straight first.": "Le groupe est pivoté : redressez-le d'abord.",
+ "The group is mirrored: undo the flip first.": "Le groupe est retourné : annulez le retournement d'abord.",
+ "The group sits in a box (Bounds): turn Bounds off first.": "Le groupe est dans un cadre (Limites) : désactivez Limites d'abord.",
+ "The group is cropped: uncrop it first.": "Le groupe est rogné : annulez le rognage d'abord.",
+ "The group has its own effects or transitions: remove them first.": "Le groupe a ses propres effets ou transitions : retirez-les d'abord.",
+ "The group is stretched and holds a turned thing: unstretch it first.": "Le groupe est étiré et contient un élément pivoté : annulez l'étirement d'abord.",
+ "The group has Live states: remove them first.": "Le groupe a des états en direct : retirez-les d'abord."
 }
