@@ -316,7 +316,7 @@ class PlatformTab(QWidget):
         self.run = run
         self.collection = collection
         self.found: list | None = None
-        self.find = ""
+        self.find_text = ""
         self._busy = False
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -379,7 +379,7 @@ class PlatformTab(QWidget):
         if out:
             self._signed_out(out)
             return
-        found = [r for r in (self.found or []) if not self.find or self.find.lower() in r.title.lower()]
+        found = [r for r in (self.found or []) if not self.find_text or self.find_text.lower() in r.title.lower()]
         folders = reward_folders.Folders(self.place)
         folders.prune({r.id for r in (self.found or []) if r.id})
         ours = [r for r in found if r.ours]
@@ -394,7 +394,7 @@ class PlatformTab(QWidget):
             groups.append((tt(reward_folders.OTHER), others))
         shown = 0
         for name, rows in groups:
-            if not rows and self.find:
+            if not rows and self.find_text:
                 continue
             if name:
                 head = folder_line(name)
@@ -413,7 +413,7 @@ class PlatformTab(QWidget):
             self.box.addLayout(cards)
             shown += len(rows)
         if not shown:
-            self.box.addWidget(words(tr("Nothing matches.") if self.find else
+            self.box.addWidget(words(tr("Nothing matches.") if self.find_text else
                                      tr("No rewards yet. Press + Add to make one."), 14, 600, theme.MUTED))
         self.box.addStretch(1)
 
@@ -1082,20 +1082,20 @@ class RewardsPage(QWidget):
         self.page = ModPage("Rewards")
         box.addWidget(self.page)
         head = self.page.head
-        self.find = QLineEdit()
-        self.find.setPlaceholderText(tt("Find a Reward"))
-        self.find.setClearButtonEnabled(True)
+        self.find_text = QLineEdit()
+        self.find_text.setPlaceholderText(tt("Find a Reward"))
+        self.find_text.setClearButtonEnabled(True)
         from PySide6.QtWidgets import QLineEdit as _Line
 
         from sprigcast.app import icons
 
-        self.find.addAction(icons.icon("search", theme.MUTED, 16), _Line.ActionPosition.LeadingPosition)
-        self.find.setFixedSize(QSize(200, 32))
+        self.find_text.addAction(icons.icon("search", theme.MUTED, 16), _Line.ActionPosition.LeadingPosition)
+        self.find_text.setFixedSize(QSize(200, 32))
         from sprigcast.app.settings_dialog import FIELD_STYLE
 
-        self.find.setStyleSheet(FIELD_STYLE.replace("padding: 6px 12px", "padding: 4px 8px"))
-        self.find.textChanged.connect(self._find)
-        head.addWidget(self.find)
+        self.find_text.setStyleSheet(FIELD_STYLE.replace("padding: 6px 12px", "padding: 4px 8px"))
+        self.find_text.textChanged.connect(self._find)
+        head.addWidget(self.find_text)
         self.shop_words = words(tt("Shop On"), 14, 800, theme.TEXT_BRIGHT)
         head.addWidget(self.shop_words)
         self.shop_on = Switch()
@@ -1146,7 +1146,7 @@ class RewardsPage(QWidget):
         QSettings().setValue(SUB, tab)
         place = tab in self.places
         self.stack.setCurrentWidget(self.places[tab] if place else self.shop if tab == "shop" else self.queues)
-        self.find.setVisible(place)
+        self.find_text.setVisible(place)
         self.add.setVisible(place)
         self.shop_words.setVisible(tab == "shop")
         self.shop_on.setVisible(tab == "shop")
@@ -1164,7 +1164,7 @@ class RewardsPage(QWidget):
 
     def _find(self, text: str) -> None:
         for tab in self.places.values():
-            tab.find = text.strip()
+            tab.find_text = text.strip()
         self._place_tab().fill()
 
     def _add(self) -> None:

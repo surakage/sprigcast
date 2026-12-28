@@ -253,7 +253,7 @@ class MessagesPage(QWidget):
         rows.addStretch(1)
         scroll.setWidget(inner)
         bar = scroll.verticalScrollBar()  # room for the scroll bar only while there is one: it never sits on Sent By
-        self.scroll = scroll
+        self.table_scroll = scroll
 
         def room(_lo: int, hi: int) -> None:
             rows.setContentsMargins(0, 0, 14 if hi > 0 else 0, 0)
@@ -310,9 +310,9 @@ class MessagesPage(QWidget):
         height = max(ROW_SNUG, min(ROW_H, room // max(1, len(self.rows))))
         for row in self.rows.values():
             row.setFixedHeight(height)
-        self.scroll.setMaximumHeight(max(height, height * len(self.rows)))
-        self.scroll.updateGeometry()
-        bar = self.scroll.verticalScrollBar()
+        self.table_scroll.setMaximumHeight(max(height, height * len(self.rows)))
+        self.table_scroll.updateGeometry()
+        bar = self.table_scroll.verticalScrollBar()
         bar.rangeChanged.emit(bar.minimum(), bar.maximum())  # Sent By's head lines up from the first look
 
     def change(self, kind: str, **what) -> None:

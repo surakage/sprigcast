@@ -64,7 +64,7 @@ def test_find_narrows_the_cards(page):
 
     tab = page.places["twitch"]
     tab.load()
-    page.find.setText("hydr")
+    page.find_text.setText("hydr")
     from PySide6.QtCore import QCoreApplication, QEvent
 
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # the cards cleared away

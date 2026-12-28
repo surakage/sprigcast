@@ -737,7 +737,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
                             "Voices", "Plugins"]
         inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
         assert inside == {
-            "Chat": ["Chat Bot…", "AI…", "Rewards…",
+            "Chat": ["Moderation…", "Chat Bot…", "AI…", "Rewards…",
                      *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])],
             "Brand Kit": ["Brand Kit…", "Seeds…", "Lights…"]}
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
