@@ -148,3 +148,21 @@ def test_folders_are_cards_with_a_foot(window):
                if head.child(k).data(0, ROLE_ROW) not in ("folder", "end"))
     w.library.set_folded(False)
     assert not head.child(0).isHidden()
+
+
+def test_the_open_blooms_old_rows_are_let_go(window):
+    """Each change to the open bloom makes its rows again. The old ones stayed for good (takeChildren keeps them alive
+    in PySide): a 24/7 show kept every row it ever made, about 2 KB each."""
+    import gc
+
+    from PySide6.QtWidgets import QTreeWidgetItem
+
+    def rows():
+        gc.collect()
+        return sum(type(o) is QTreeWidgetItem for o in gc.get_objects())
+
+    _col, w, _app = window
+    before = rows()
+    for _ in range(5):
+        w._refresh_kids()
+    assert before > 0 and rows() == before
