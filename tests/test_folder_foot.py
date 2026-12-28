@@ -1,5 +1,6 @@
 """(user 2026-12-28, build 6) folding a group left its open card's foot under it: a cut-off sliver. The rows are
-measured again once the group folds or opens."""
+measured again once something folds or opens. (One plain Blooms list, 2818: no bloom folders or card feet are
+drawn any more, so an old folder's blooms sit in the list, and folding a bloom leaves nothing under it.)"""
 
 import os
 
@@ -37,13 +38,16 @@ def test_a_folded_group_keeps_no_foot(tmp_path, monkeypatch, folded):
         tree = w.scene_tree
         head = tree.topLevelItem(0)
         kids = [head.child(i) for i in range(head.childCount())]
-        group = next(k for k in kids if k.data(0, ROLE_ROW) == "folder")
+        assert not [k for k in kids if k.data(0, ROLE_ROW) == "folder"]  # the old folder isn't drawn
+        assert [k.text(0).lstrip("▶ ") for k in kids if k.data(0, ROLE_ROW) == "bloom"] == [f"Bloom {i}" for i in range(7)]
         end = next(k for k in kids if k.data(0, ROLE_ROW) == "end")
+        bloom = next(k for k in kids if k.data(0, ROLE_ROW) == "bloom" and k.childCount())
         for _ in range(2):
-            group.setExpanded(not group.isExpanded())
+            bloom.setExpanded(not bloom.isExpanded())
             for _ in range(5):
                 app.processEvents()
-            foot = tree.visualItemRect(end).height()
-            assert (foot > 0) == group.isExpanded()  # no foot under a folded group
+            assert tree.visualItemRect(end).height() == 0  # no card foot, folded or open
+            add = bloom.child(bloom.childCount() - 1)
+            assert (tree.visualItemRect(add).height() > 0) == bloom.isExpanded()
     finally:
         w.close()
