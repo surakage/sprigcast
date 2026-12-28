@@ -3294,6 +3294,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _folder_expanded(self, item: QTreeWidgetItem, expanded: bool) -> None:
+        # (user 2026-12-28, build 6) a folded group kept its open card's foot: a cut-off sliver under it. The tree
+        # keeps each row's height until told, so the feet and gaps are measured again once it has folded.
+        QTimer.singleShot(0, self.scene_tree, self.scene_tree.doItemsLayout)
         folder = self.collection.find_folder(item.data(0, ROLE_FOLDER))
         if self._updating or folder is None:
             return
