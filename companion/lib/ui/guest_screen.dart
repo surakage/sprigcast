@@ -376,7 +376,7 @@ class _GuestScreenState extends State<GuestScreen> {
           widget.away
               ? t(
                   'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.',
-                  [widget.leaf ?? t('your Phone Camera leaf')],
+                  [widget.leaf ?? t('your Phone Camera sprig')],
                 )
               : t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
           textAlign: TextAlign.center,

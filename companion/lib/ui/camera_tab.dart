@@ -214,7 +214,7 @@ class _CameraTabState extends State<CameraTab> {
     final l = CameraLink.fromQr(text);
     setState(() {
       scanned = l;
-      note = l == null ? t("That isn't a Phone Camera leaf's code.") : t('Now type the 6-digit code under it.');
+      note = l == null ? t("That isn't a Phone Camera sprig's code.") : t('Now type the 6-digit code under it.');
     });
   }
 
@@ -324,10 +324,10 @@ class _CameraTabState extends State<CameraTab> {
   String _said(CameraSender s, bool sending, String? time) {
     if (!sending && leafHere == false) {
       return otherLeaves > 0
-          ? t("This phone's leaf isn't in the garden open in SprigCast.")
+          ? t("This phone's sprig isn't in the garden open in SprigCast.")
           : screen
-          ? t('The garden open in SprigCast has no Phone Screen leaf.')
-          : t('The garden open in SprigCast has no Phone Camera leaf.');
+          ? t('The garden open in SprigCast has no Phone Screen sprig.')
+          : t('The garden open in SprigCast has no Phone Camera sprig.');
     }
     final off = _offAir;
     if (off != null && !sending && s.state != Sending.failed) return t("{0} isn't on air right now.", [off]);
@@ -656,7 +656,7 @@ class _CameraTabState extends State<CameraTab> {
                     // only an older SprigCast without the direct share really goes without sound
                     ? (s.direct || !sending
                           ? t(
-                              "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can't be shared.",
+                              "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can't be shared.",
                             )
                           : t(
                               'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.',
@@ -781,7 +781,7 @@ class _CameraTabState extends State<CameraTab> {
         child: SmallButton(
           key: const Key('leafFix'),
           label: otherLeaves > 0
-              ? t('Pick A Leaf')
+              ? t('Pick A Sprig')
               : adding
               ? t('Adding…')
               : (screen ? t('Add My Screen') : t('Add My Camera')),
@@ -814,7 +814,7 @@ class _CameraTabState extends State<CameraTab> {
               : const <Bloom>[];
           return KitSheet(
             title: t('Goes To'),
-            sub: t('Your phone shows up as a leaf in this bloom.'),
+            sub: t('Your phone shows up as a sprig in this bloom.'),
             closeLabel: t('Done'),
             children: [
               if (snap.connectionState != ConnectionState.done)
@@ -1090,14 +1090,14 @@ class _CameraTabState extends State<CameraTab> {
         else
           Group(
             keep: true,
-            label: t('Scan The Leaf'),
+            label: t('Scan The Sprig'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   screen
-                      ? t('In SprigCast, double-click your Phone Screen leaf. Its pop-up shows the code.')
-                      : t('In SprigCast, double-click your Phone Camera leaf. Its pop-up shows the code.'),
+                      ? t('In SprigCast, double-click your Phone Screen sprig. Its pop-up shows the code.')
+                      : t('In SprigCast, double-click your Phone Camera sprig. Its pop-up shows the code.'),
                   style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
                 ),
                 const SizedBox(height: 12),

@@ -120,7 +120,7 @@ class CameraSignal {
       if (response.statusCode == 401) throw CameraError('unpaired', t('SprigCast forgot this phone. Connect again.'));
       // the leaf (or the whole SprigCast setup) is gone: reset, deleted, or a new install
       if (response.statusCode == 404 && what != 'caps') {
-        throw CameraError('gone', t("This leaf isn't in SprigCast anymore. Link it again."));
+        throw CameraError('gone', t("This sprig isn't in SprigCast anymore. Link it again."));
       }
       return (response.statusCode, text);
     } on CameraError {
@@ -132,7 +132,7 @@ class CameraSignal {
       if (_certificateChanged) {
         throw CameraError(
           'changedCertificate',
-          t("This PC's camera link changed since you connected. Connect the leaf again."),
+          t("This PC's camera link changed since you connected. Connect the sprig again."),
         );
       }
       throw CameraError('unreachable', t("SprigCast didn't answer. Is it open, on the same Wi-Fi?"));

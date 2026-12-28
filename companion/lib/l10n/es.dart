@@ -160,6 +160,7 @@ const es = <String, String>{
   'Can\'t reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)':
       'No se encuentra SprigCast. Reintentando… (¿mismo Wi-Fi? ¿SprigCast abierto?)',
   'Cancel': 'Cancelar',
+  'Cancel Prediction': 'Cancelar predicción',
   'Canopy Dark': 'Canopy oscuro',
   'Canopy Light': 'Canopy claro',
   'Canopy Quiz': 'Canopy Quiz',
@@ -333,6 +334,7 @@ const es = <String, String>{
   'End Battles': 'Terminar batallas',
   'End Break': 'Terminar descanso',
   'End Later': 'Terminar más tarde',
+  'End Poll': 'Terminar encuesta',
   'End Quiz': 'Terminar quiz',
   'End Stream?': '¿Terminar directo?',
   'End Visit': 'Terminar visita',
@@ -504,10 +506,10 @@ const es = <String, String>{
   'If your phone leaves Wi-Fi, sharing stops and tells you why.':
       'Si tu teléfono sale del Wi-Fi, se deja de compartir y te dice por qué.',
   'In Review': 'En revisión',
-  'In SprigCast, double-click your Phone Camera leaf. Its pop-up shows the code.':
-      'En SprigCast, haz doble clic en tu leaf Cámara del teléfono. Su ventana muestra el código.',
-  'In SprigCast, double-click your Phone Screen leaf. Its pop-up shows the code.':
-      'En SprigCast, haz doble clic en tu leaf Pantalla del teléfono. Su ventana muestra el código.',
+  'In SprigCast, double-click your Phone Camera sprig. Its pop-up shows the code.':
+      'En SprigCast, haz doble clic en tu sprig Cámara del teléfono. Su ventana muestra el código.',
+  'In SprigCast, double-click your Phone Screen sprig. Its pop-up shows the code.':
+      'En SprigCast, haz doble clic en tu sprig Pantalla del teléfono. Su ventana muestra el código.',
   'In use now.': 'En uso ahora.',
   'In {0}': 'En {0}',
   'Instant Replay': 'Repetición instantánea',
@@ -521,7 +523,7 @@ const es = <String, String>{
   'It moves slower.': 'Se mueve más lento.',
   'It needs some health back before it can help.': 'Necesita recuperar algo de salud para poder ayudar.',
   'It skips turns until it wakes.': 'Pierde turnos hasta que despierta.',
-  'It starts empty. Add leaves to it on your PC.': 'Empieza vacío. Añádele leaves en tu PC.',
+  'It starts empty. Add sprigs to it on your PC.': 'Empieza vacío. Añádele sprigs en tu PC.',
   'It streams by itself with its camera or screen. No PC needed.':
       'Emite por sí solo con su cámara o pantalla. Sin PC.',
   'It takes more damage.': 'Recibe más daño.',
@@ -571,8 +573,6 @@ const es = <String, String>{
   'Leave': 'Salir',
   'Leave Any Time': 'Sal cuando quieras',
   'Leaves In': 'Se va en',
-  'Leaves in {0}': 'Leaves en {0}',
-  'Leaves · Pick a Bloom': 'Leaves · Elige un bloom',
   'Left {0}': 'Se fue {0}',
   'Left {0}, followed again {1}': 'Se fue {0}, volvió a seguir {1}',
   'Let Viewers Rewind': 'Dejar que los espectadores rebobinen',
@@ -601,6 +601,7 @@ const es = <String, String>{
   'Live|state': 'En directo',
   'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.': 'Red local está desactivada para esta app, así que tu iPhone no la deja llegar a SprigCast. Toca para abrir Ajustes.',
   'Lock': 'Bloquear',
+  'Lock Prediction': 'Bloquear predicción',
   'Lock Screen Controls': 'Controles en pantalla bloqueada',
   'Lock Screen Controls: Mute, Clip and Stand By without unlocking your phone.':
       'Controles en pantalla bloqueada: Silenciar, Clip y En Espera sin desbloquear el teléfono.',
@@ -913,10 +914,10 @@ const es = <String, String>{
   'Phone\'s Language': 'Idioma del teléfono',
   'Pick A Basket': 'Elige una Cesta',
   'Pick A Fix': 'Elige un arreglo',
-  'Pick A Leaf': 'Elegir una leaf',
   'Pick A Place First': 'Elige antes un sitio',
   'Pick A Single App (your game) when you share, so only you see the bubble.':
       'Elige Una sola app (tu juego) al compartir, para que solo tú veas la burbuja.',
+  'Pick A Sprig': 'Elegir un sprig',
   'Pick What Viewers See': 'Elige lo que se ve',
   'Pick Your Places': 'Elige tus sitios',
   'Pick Your Starter': 'Elige tu critter inicial',
@@ -1056,7 +1057,7 @@ const es = <String, String>{
   'Scan The Code': 'Escanear el código',
   'Scan The Code Instead': 'Escanear el código',
   'Scan The Key': 'Escanear la clave',
-  'Scan The Leaf': 'Escanear la leaf',
+  'Scan The Sprig': 'Escanear el sprig',
   'Scan the code on that PC': 'Escanea el código en ese PC',
   'Scanned. Scan Again?': 'Escaneado. ¿Escanear de nuevo?',
   'Science & Technology': 'Ciencia y tecnología',
@@ -1123,7 +1124,7 @@ const es = <String, String>{
   'Shop': 'Tienda',
   'Shop Prices': 'Precios de la tienda',
   'Show': 'Mostrar',
-  'Show / Hide a Leaf': 'Mostrar / ocultar una leaf',
+  'Show / Hide a Sprig': 'Mostrar / ocultar un sprig',
   'Show Another Sound Here': 'Mostrar otro sonido aquí',
   'Show Bloom': 'Mostrar bloom',
   'Show Chat': 'Mostrar chat',
@@ -1224,12 +1225,12 @@ const es = <String, String>{
       'SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento.',
   'SprigCast didn\'t answer. Is it open, on the same Wi-Fi?':
       'SprigCast no respondió. ¿Está abierto y en el mismo Wi-Fi?',
-  'SprigCast didn\'t answer. Is the Phone Camera leaf in a bloom?':
-      'SprigCast no respondió. ¿La leaf Cámara del teléfono está en un bloom?',
+  'SprigCast didn\'t answer. Is the Phone Camera sprig in a bloom?':
+      'SprigCast no respondió. ¿El sprig Cámara del teléfono está en un bloom?',
   'SprigCast didn\'t answer. Try again.': 'SprigCast no respondió. Inténtalo de nuevo.',
   'SprigCast didn\'t take the camera.': 'SprigCast no aceptó la cámara.',
   'SprigCast forgot this phone. Connect again.': 'SprigCast olvidó este teléfono. Conéctalo de nuevo.',
-  'SprigCast forgot this phone. Connect the leaf again.': 'SprigCast olvidó este teléfono. Conecta la leaf de nuevo.',
+  'SprigCast forgot this phone. Connect the sprig again.': 'SprigCast olvidó este teléfono. Conecta el sprig de nuevo.',
   'SprigCast has no home network address right now.': 'SprigCast no tiene dirección en la red de casa ahora mismo.',
   'SprigCast hasn\'t answered for a minute, so sharing stopped. Tap Send Again to try again.':
       'SprigCast lleva un minuto sin responder, así que se dejó de compartir. Toca Enviar de nuevo para reintentar.',
@@ -1237,7 +1238,7 @@ const es = <String, String>{
       'SprigCast lleva un minuto sin responder, así que se dejó de compartir. Toca Compartir de nuevo para reintentar.',
   'SprigCast hasn\'t answered for a minute, so sharing stopped. Tap Start to try again.':
       'SprigCast lleva un minuto sin responder, así que se dejó de compartir. Toca Iniciar para reintentar.',
-  'SprigCast isn\'t showing this leaf right now. Waiting…': 'SprigCast no está mostrando esta leaf ahora. Esperando…',
+  'SprigCast isn\'t showing this sprig right now. Waiting…': 'SprigCast no está mostrando este sprig ahora. Esperando…',
   'SprigCast may not use the camera. Paste the key instead.': 'SprigCast no puede usar la cámara. Pega la clave.',
   'SprigCast may not use the camera. Type the code instead.': 'SprigCast no puede usar la cámara. Escribe el código.',
   'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…': 'SprigCast en tu PC aún no responde. Asegúrate de que esté abierto y de que Cámara Desde Donde Sea esté activada para este teléfono. Seguimos esperando…',
@@ -1250,6 +1251,8 @@ const es = <String, String>{
   'SprigCast stopped taking the screen.': 'SprigCast dejó de recibir la pantalla.',
   'SprigCast took too long to answer.': 'SprigCast tardó demasiado en responder.',
   'SprigCast\'s sign-in helper': 'Asistente de inicio de sesión de SprigCast',
+  'Sprigs in {0}': 'Sprigs en {0}',
+  'Sprigs · Pick a Bloom': 'Sprigs · Elige un bloom',
   'Stand By': 'En Espera',
   'Stand By, Privacy and more': 'En Espera, Privacidad y más',
   'Star Basket': 'Cesta estelar',
@@ -1371,7 +1374,7 @@ const es = <String, String>{
   'That code was wrong or ran out. Press Pair A Device again for a new one.':
       'Ese código era incorrecto o caducó. Pulsa Emparejar un dispositivo otra vez para obtener otro.',
   'That didn\'t work. Try again in a moment.': 'No ha funcionado. Prueba otra vez en un momento.',
-  'That isn\'t a Phone Camera leaf\'s code.': 'Ese no es el código de una leaf Cámara del teléfono.',
+  'That isn\'t a Phone Camera sprig\'s code.': 'Ese no es el código de un sprig Cámara del teléfono.',
   'That isn\'t a SprigCast code.': 'Ese no es un código de SprigCast.',
   'That isn\'t a SprigCast guest link. It looks like guest.slothbloom.com/g/…':
       'Ese no es un enlace de invitado de SprigCast. Se parece a guest.slothbloom.com/g/…',
@@ -1406,10 +1409,10 @@ const es = <String, String>{
   'The code is 6 digits.': 'El código tiene 6 dígitos.',
   'The connection dropped. Try again.': 'Se cortó la conexión. Prueba otra vez.',
   'The file is saved and closed.': 'El archivo está guardado y cerrado.',
-  'The garden open in SprigCast has no Phone Camera leaf.':
-      'El garden abierto en SprigCast no tiene una leaf Cámara del teléfono.',
-  'The garden open in SprigCast has no Phone Screen leaf.':
-      'El garden abierto en SprigCast no tiene una leaf Pantalla del teléfono.',
+  'The garden open in SprigCast has no Phone Camera sprig.':
+      'El garden abierto en SprigCast no tiene un sprig Cámara del teléfono.',
+  'The garden open in SprigCast has no Phone Screen sprig.':
+      'El garden abierto en SprigCast no tiene un sprig Pantalla del teléfono.',
   'The hamster that powers the camera is on break.': 'El hámster que mueve la cámara está en su descanso.',
   'The internet is catching its breath.': 'Internet está recuperando el aliento.',
   'The list empties. Tracking stays on.': 'La lista se vacía. El seguimiento sigue activo.',
@@ -1442,10 +1445,10 @@ const es = <String, String>{
   'This Is A Test Copy, So Google Play Can\'t Update It.':
       'Esta es una copia de prueba, así que Google Play no puede actualizarla.',
   'This Month: {0}': 'Este mes: {0}',
-  'This PC\'s camera link changed since you connected. Connect the leaf again.':
-      'El enlace de cámara de este PC cambió desde que te conectaste. Conecta la leaf de nuevo.',
-  'This PC\'s camera link changed since you connected. Link the leaf again.':
-      'El enlace de cámara de este PC cambió desde que te conectaste. Vincula la leaf de nuevo.',
+  'This PC\'s camera link changed since you connected. Connect the sprig again.':
+      'El enlace de cámara de este PC cambió desde que te conectaste. Conecta el sprig de nuevo.',
+  'This PC\'s camera link changed since you connected. Link the sprig again.':
+      'El enlace de cámara de este PC cambió desde que te conectaste. Vincula el sprig de nuevo.',
   'This Phone': 'Este teléfono',
   'This Phone Could Not Speak': 'Este teléfono no pudo hablar',
   'This Phone Only': 'Solo este teléfono',
@@ -1458,7 +1461,6 @@ const es = <String, String>{
   'This guest link has ended.': 'Este enlace de invitado ha terminado.',
   'This iPad': 'Este iPad',
   'This iPad Only': 'Solo este iPad',
-  'This leaf isn\'t in SprigCast anymore. Link it again.': 'Esta leaf ya no está en SprigCast. Vincúlala de nuevo.',
   'This needs a newer SprigCast.': 'Esto necesita un SprigCast más nuevo.',
   'This part is above your clearance level.': 'Esta parte supera tu nivel de autorización.',
   'This phone can\'t run two cameras at once.': 'Este teléfono no puede usar dos cámaras a la vez.',
@@ -1468,9 +1470,10 @@ const es = <String, String>{
       'Este teléfono no está en Wi-Fi. Conéctate al mismo Wi-Fi que tu PC y vuelve a escanear el código.',
   'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.': 'Parece que este teléfono está en una red distinta a la de tu PC. Conéctate al mismo Wi-Fi (no a una red de invitados) y vuelve a escanear el código.',
   'This phone was removed in SprigCast. Pair it again.': 'Este teléfono se quitó en SprigCast. Emparéjalo de nuevo.',
-  'This phone\'s leaf isn\'t in the garden open in SprigCast.':
-      'La leaf de este teléfono no está en el garden abierto en SprigCast.',
+  'This phone\'s sprig isn\'t in the garden open in SprigCast.':
+      'El sprig de este teléfono no está en el garden abierto en SprigCast.',
   'This scene was cut for being too classified.': 'Esta escena se cortó por ser demasiado secreta.',
+  'This sprig isn\'t in SprigCast anymore. Link it again.': 'Este sprig ya no está en SprigCast. Vincúlalo de nuevo.',
   'This stopped working. Turn it off and on again here at home.':
       'Dejó de funcionar. Apágalo y vuelve a activarlo aquí en casa.',
   'Thoughtful software that grows with you.': 'Software hecho con cariño que crece contigo.',
@@ -1725,7 +1728,7 @@ const es = <String, String>{
       'Tu amigo abre Herramientas > Enlace de invitado en SprigCast y te enseña su código.',
   'Your game or any app': 'Tu juego o cualquier app',
   'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.': 'Tu iPhone no deja que esta app use tu red de casa. En Ajustes, abre esta app y activa Red local; luego vuelve a escanear el código.',
-  'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can\'t be shared.': 'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para esta leaf en SprigCast. Apple Music no se puede compartir.',
+  'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can\'t be shared.': 'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
   'Your logs arrived. An answer shows here.': 'Tus registros llegaron. La respuesta aparecerá aquí.',
   'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.': 'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
@@ -1740,7 +1743,7 @@ const es = <String, String>{
       'Tu teléfono está caliente, así que compartir es más ligero hasta que se enfríe.',
   'Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.': 'Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.',
   'Your phone screen': 'La pantalla de tu teléfono',
-  'Your phone shows up as a leaf in this bloom.': 'Tu teléfono aparece como una leaf en este bloom.',
+  'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
@@ -1770,7 +1773,7 @@ const es = <String, String>{
   'says it on {0}': 'lo dice en {0}',
   'the recording': 'la grabación',
   'yesterday': 'ayer',
-  'your Phone Camera leaf': 'tu leaf Cámara del teléfono',
+  'your Phone Camera sprig': 'tu sprig Cámara del teléfono',
   '{0}\nPhone sound didn\'t start (it needs Android 10 or later).':
       '{0}\nEl sonido del teléfono no se inició (necesita Android 10 o posterior).',
   '{0} Banned': '{0} baneado',
