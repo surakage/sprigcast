@@ -129,7 +129,7 @@ def marker(message: Any, args: list[str]) -> str | None:
 
 
 def _moderate(message: Any, args: list[str], action: str) -> str | None:
-    from sprigcast.chat import automod, moderation, to_apps
+    from sprigcast.chat import automod, mod_log, moderation, to_apps
 
     name = _target(args, message)
     seconds = 0
@@ -161,6 +161,8 @@ def _moderate(message: Any, args: list[str], action: str) -> str | None:
         try:
             moderation.act(platform, channel, action, user_id=user_id, seconds=seconds)
             done.append(platform)
+            mod_log.note(action, platform, by="mod", mod=str(getattr(message, "user", "")), user=name,
+                         seconds=seconds if action == "timeout" else 0)
         except moderation.ModerationError as exc:
             failed.append(f"{platform.title()}: {exc}")
     log.info("chat bot: %s done on %s%s", action, ", ".join(done) or "no place",

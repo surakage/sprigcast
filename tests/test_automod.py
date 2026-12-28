@@ -17,7 +17,7 @@ class Clock:
 def _mod(**settings):
     clock = Clock()
     mod = automod.AutoMod(path=None, clock=clock)
-    mod.apply({"on": True, **settings}, save=False)
+    mod.apply({"on": True, "ladder": False, **settings}, save=False)  # (the ladder has its own tests below)
     done = []
     mod.run = lambda message, rule, action, seconds: done.append((rule, action, seconds))
     return mod, done, clock
@@ -98,16 +98,157 @@ def test_a_first_time_chatters_link():
     assert mod.check(_line("look thing.com", platform="kick", user="regular")) == ""
 
 
-def test_someone_who_keeps_at_it_is_timed_out():
-    mod, done, clock = _mod(act=True, action="delete", words=["badword"], cooldown_s=10)
-    for _ in range(3):
+def test_the_ladder_warns_first_then_times_out_longer_then_bans():
+    mod, done, clock = _mod(act=True, ladder=True, action="ban", words=["badword"], cooldown_s=10)
+    for _ in range(5):
         mod.check(_line("badword"))
         clock.now += 11
-    assert done == [("word", "delete", 0), ("word", "delete", 0), ("word", "timeout", 600)]
+    assert done == [("word", "warn", 0), ("word", "timeout", 60), ("word", "timeout", 600), ("word", "ban", 0),
+                    ("word", "ban", 0)]  # past the last step it stays there
+    clock.now += 61  # (past the actions-a-minute limit)
+    mod.check(_line("badword", user_id="someone-else"))
+    assert done[-1] == ("word", "warn", 0)  # everyone climbs their own
+
+
+def test_the_ladder_starts_over_after_a_day_and_a_held_back_match_climbs_nothing():
+    mod, done, clock = _mod(act=True, ladder=True, words=["badword"], cooldown_s=60)
+    mod.check(_line("badword"))
+    mod.check(_line("badword"))  # at once: held back by the one-a-chatter limit
+    assert done == [("word", "warn", 0)] and mod.ladder_step("twitch", "u1") == 1
+    clock.now += 86400 + 1
+    assert mod.ladder_step("twitch", "u1") == 0
+    mod.check(_line("badword"))
+    assert done[-1] == ("word", "warn", 0)
+
+
+def test_the_ladder_never_slows_a_spam_bots_ban_and_sellers_words_stay_a_delete():
+    mod, done, _ = _mod(act=True, ladder=True)
+    mod.check(_line("Best viewers on streamboo .com", user_id="bot"))
+    mod.check(_line("do people really buy followers", user_id="asker"))
+    assert done == [("bot", "ban", 0), ("sales", "delete", 0)] and mod.ladder_step("twitch", "asker") == 0
+
+
+def test_the_ladders_steps_are_yours_and_an_old_file_keeps_its_choice():
+    mod, _, _ = _mod(act=True, ladder=True, words=["badword"], cooldown_s=10,
+                     ladder_steps=[{"action": "delete"}, {"action": "timeout", "seconds": 5},
+                                   {"action": "explode"}])
+    assert mod.get()["ladder_steps"] == [{"action": "delete", "seconds": 0}, {"action": "timeout", "seconds": 10}]
+    assert mod.apply({"ladder_steps": []}, save=False)["ladder_steps"] == [dict(s) for s in automod.LADDER]
+    assert automod.with_new_defaults({"on": True, "offender_timeout": False})["ladder"] is False
+    assert automod.tidy(automod.with_new_defaults({"on": True, "offender_timeout": True}))["ladder"] is True
+
+
+def test_a_ladder_step_takes_the_line_off_chat_and_is_logged(monkeypatch):
+    from sprigcast.chat import moderation
+
+    calls, logged = [], []
+    monkeypatch.setattr(moderation, "act", lambda platform, channel, action, **k: calls.append((platform, action)))
+    monkeypatch.setattr(moderation, "say", lambda platform, channel, text, **k: calls.append((platform, "say", text)))
+    monkeypatch.setattr(moderation, "warn", lambda platform, channel, **k: platform == "twitch")
+    mod, _, _ = _mod(act=True, ladder=True)
+    mod.logged = lambda action, place, **more: logged.append((action, place, more["by"], more["user"], more["why"]))
+    assert mod.act(_line("badword"), "word", "warn", 0, "mychannel")
+    assert calls == [("twitch", "delete")]  # Twitch's own warning was given, so nothing is said in chat
+    calls.clear()
+    assert mod.act(_line("badword", platform="youtube"), "word", "warn", 0, "video1")
+    assert calls == [("youtube", "delete"), ("youtube", "say", "@viewer1 " + mod.settings["warning"])]
+    assert logged == [("warn", "twitch", "sprigcast", "viewer1", "blocked word"),
+                      ("warn", "youtube", "sprigcast", "viewer1", "blocked word")]
+    assert mod.status()["warn"] == 2
+
+
+def test_light_balanced_and_strict_set_every_rule_and_any_change_makes_it_custom():
+    mod, _, _ = _mod()
+    assert mod.get()["level"] == "light"  # how Auto Mod comes
+    out = mod.apply({"level": "strict"}, save=False)
+    assert out["level"] == "strict" and all(out["rules"].values()) and out["max_links"] == 1
+    out = mod.apply({"level": "balanced"}, save=False)
+    assert out["level"] == "balanced" and out["rules"]["emotes"] and not out["rules"]["long"] and out["max_links"] == 2
+    out = mod.apply({"level": "balanced", "rules": {"caps": False}}, save=False)  # the page sends the level back too
+    assert out["level"] == "custom" and not out["rules"]["caps"] and out["rules"]["links"]
+    assert mod.apply({"rules": {"caps": True}}, save=False)["level"] == "balanced"  # put back by hand: it matches again
+    assert mod.apply({"max_emotes": 30}, save=False)["level"] == "custom"
+    assert mod.apply({"level": "light", "words": ["mine"]}, save=False)["words"] == ["mine"]  # lists are never a level's
+    assert mod.apply({"level": "nonsense"}, save=False)["level"] == "light"
+
+
+def test_too_many_emotes_counts_each_places_emotes_the_extra_ones_and_emoji():
+    mod, _, _ = _mod(rules={"emotes": True}, max_emotes=3)
+    assert mod.rules_for("Kappa Kappa Kappa", emotes=[(0, 4, "25"), (6, 10, "25"), (12, 16, "25")]) == []
+    assert mod.rules_for("Kappa Kappa Kappa 😂", emotes=[(0, 4, "25"), (6, 10, "25"), (12, 16, "25")]) == ["emotes"]
+    assert mod.rules_for("😂😂😂😂") == ["emotes"] and mod.rules_for("so funny 😂😂😂") == []
+    assert mod.rules_for("👨‍👩‍👧 hi") == []  # one family, held together by joiners, is three emoji and no symbols
+    line = _line("catJAM catJAM catJAM catJAM")
+    line.emotes = [(0, 5, "7tv-1"), (7, 12, "7tv-1"), (14, 19, "7tv-1"), (21, 26, "7tv-1")]
+    assert mod.check(line) == "emotes"
+
+
+def test_too_many_symbols_leaves_normal_lines_emotes_and_other_alphabets_alone():
+    mod, _, _ = _mod(rules={"symbols": True, "emotes": False})
+    assert mod.rules_for("▓▓▓▒▒▒░░░ ★彡 ░░░▒▒▒▓▓▓") == ["symbols"]
+    assert mod.rules_for("$$$ !!! ### @@@") == ["symbols"]
+    assert mod.rules_for("wait, what?! no way... really?!") == []  # everyday punctuation is a small part of it
+    assert mod.rules_for("?!?!") == []  # too few to count
+    assert mod.rules_for("これは日本語のメッセージです、よろしく！") == []
+    assert mod.rules_for("😂😂😂😂😂😂😂😂😂😂") == []  # emoji are emotes, not symbols
+    assert automod.emotes_and_symbols("Kappa !!", [(0, 4, "25")]) == (1, 2, 2)
+
+
+def test_a_permit_lets_one_chatter_past_every_rule_for_a_while():
+    mod, _, clock = _mod(act=True, rules={"links": True, "first_link": True}, max_links=0, sites=["bad.example"])
+    assert mod.check(_line("see https://clips.example/1", user="Fern")) != ""
+    assert mod.permit("@Fern") == 60 and mod.permitted("fern")
+    assert mod.check(_line("see https://bad.example/1", user="Fern")) == ""
+    assert mod.check(_line("see https://bad.example/1", user="Moss", user_id="u2")) == "site"  # only who was named
+    clock.now += 61
+    assert not mod.permitted("fern") and mod.check(_line("see https://bad.example/1", user="Fern")) == "site"
+    assert mod.permit("") == 0
+
+
+def test_a_nuke_finds_the_word_in_recent_lines_and_times_out_who_typed_it(monkeypatch):
+    from sprigcast.chat import moderation
+
+    calls, logged = [], []
+    monkeypatch.setattr(moderation, "act", lambda platform, channel, action, **k: calls.append(
+        (platform, action, k.get("user_id"), k.get("seconds"))))
+    mod, _, clock = _mod(on=False)  # !nuke works with Auto Mod's own checks off too
+    mod.channel = lambda platform: "mychannel"
+    mod.logged = lambda action, place, **more: logged.append((action, place, more["by"], more["mod"], more["user"]))
+
+    def said(text, user, user_id, badges=()):
+        mod.check(ChatMessage(platform="twitch", user=user, text=text, user_id=user_id, id=f"m{len(mod._lines)}",
+                              badges=badges))
+
+    said("old line with Raffle", "Early", "u0")
+    clock.now += automod.NUKE_LOOK_S + 1
+    said("free raffle here", "Ann", "u1")
+    said("RAFFLE raffle", "Ann", "u1")
+    said("the raffles are fun", "Ben", "u2")  # whole words only
+    said("raffle", "Mod", "u3", badges=("moderator",))
+    said("join the raffle", "Cat", "u4")
+    assert [m.user for m in mod.nuke_find("raffle")] == ["Ann", "Ann", "Cat"]
+    assert mod.nuke_find("") == [] and mod.nuke_find("nothing") == []
+    assert mod.nuke("Raffle", mod="Mod") == (2, 3)
+    assert calls == [("twitch", "timeout", "u1", 60), ("twitch", "timeout", "u4", 60)]
+    assert logged == [("timeout", "twitch", "mod", "Mod", "Ann"), ("timeout", "twitch", "mod", "Mod", "Cat")]
+
+
+def test_the_logbook_has_no_names_or_words_for_the_new_parts(caplog, monkeypatch):
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(moderation, "act", lambda *a, **k: "")
+    monkeypatch.setattr(moderation, "say", lambda *a, **k: None)
+    mod, _, _ = _mod(act=True, ladder=True, words=["secretword"])
+    mod.channel = lambda platform: "mychannel"
+    with caplog.at_level(logging.INFO):
+        mod.check(ChatMessage(platform="twitch", user="NamedViewer", text="a secretword", user_id="u1", id="m1"))
+        mod.act(_line("a secretword", user="NamedViewer"), "word", "warn", 0, "mychannel")
+        mod.nuke("secretword", mod="NamedMod")
+    assert "NamedViewer" not in caplog.text and "secretword" not in caplog.text and "NamedMod" not in caplog.text
 
 
 def test_at_most_so_many_actions_a_minute_and_one_a_chatter():
-    mod, done, clock = _mod(act=True, words=["badword"], per_minute=2, offender_timeout=False)
+    mod, done, clock = _mod(act=True, words=["badword"], per_minute=2)
     mod.check(_line("badword", user_id="a"))
     mod.check(_line("badword", user_id="a"))  # the same chatter again at once: held back
     mod.check(_line("badword", user_id="b"))

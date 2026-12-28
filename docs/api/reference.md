@@ -356,8 +356,8 @@ Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done si
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `settings` | object | Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits |
-| `done` | object | since SprigCast opened: matched, acted, failed, held_back, rules (by rule) |
+| `settings` | object | Auto Mod's settings: on, act, places, level (light, balanced, strict or custom; setting one of the first three sets every rule and its numbers), action, timeout_s, warning, rules, ladder, ladder_steps, bot_ban, bot_phrases, words, sites and the limits |
+| `done` | object | since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, ban (how many of each), rules (by rule) |
 | `rules` | array | the rule keys, in the order they're checked |
 | `actions` | array | observe, warn, delete, timeout, ban |
 

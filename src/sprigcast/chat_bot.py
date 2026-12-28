@@ -225,7 +225,8 @@ PRESETS = (
     ("marker", "Marked this moment for the VOD 📍", "moderators", "Mod Tools", None, "marker"),
     ("timeout", "{target} is timed out everywhere.", "moderators", "Mod Tools", None, "timeout"),
     ("ban", "{target} is banned everywhere.", "moderators", "Mod Tools", None, "ban"),
-    ("permit", "{target}, you can post one link in the next 60 seconds 🔗", "moderators", "Mod Tools", None, ""),
+    ("permit", "{target}, Auto Mod lets your lines through for the next 60 seconds 🔗", "moderators", "Mod Tools", None,
+     ""),
     ("raidwelcome", "Welcome raiders from {target}'s channel! Thanks for the raid, {target} 🎉", "moderators",
      "Mod Tools", None, ""),
 )
@@ -2156,6 +2157,8 @@ class _Run:
         self.greet = ""  # a hello waiting for the AI to put it in its answer to the same line
         self.spoke = -1e9  # time.monotonic() of the last line that went out
         self.thanked: dict[tuple[str, str], float] = {}  # (kind, place) -> when it last thanked
+        self.nuke: tuple[str, str, float] = ("", "", -1e9)  # a moderator's !nuke waiting for its second go
+        self.locked = False  # a moderator's !lock is on (so !unlock and its timer only undo ours)
 
     def reset(self) -> None:
         self.__init__()
@@ -2652,12 +2655,135 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
     return None
 
 
+MOD_WORDS = ("permit", "nuke", "warn", "lock", "unlock")
+NUKE_ASK_S = 30  # how long a !nuke waits for the same moderator to type it again
+LOCK_MINUTES = 10  # how long !lock keeps Twitch chat followers-only
+
+
+def _mod_command(word: str, args: list[str], message, data: dict, now: float) -> str | None:
+    """Moderators' !permit, !nuke, !warn, !lock and !unlock (Auto Mod's "mod_commands"): the answer ("" for one
+    that says nothing), or None when the word isn't one of them or isn't theirs to use. A command of yours with
+    the same name wins, except !permit: the pass is given and your command still answers. Everything that asks a
+    platform runs on a helper thread and says its own line when it's done."""
+    if word not in MOD_WORDS or not set(message.badges or ()) & MODS:
+        return None
+    from sprigcast.chat import automod, mod_log
+    from sprigcast.core import workers
+
+    mod = automod.one()
+    if not mod.settings["mod_commands"]:
+        return None
+    own = _find(word, data)
+    name = (args[0] if args else "").lstrip("@")
+    place, platform = reply_place(message), message.platform
+    if word == "permit":
+        seconds = mod.permit(name)
+        if not seconds:
+            return None if own else ""
+        mod_log.note("permit", platform, by="mod", mod=message.user, user=name, seconds=seconds)
+        log.info("chat bot: a moderator's permit on %s (%d s)", platform, seconds)  # no names
+        return None if own else f"@{name}, Auto Mod lets your lines through for the next {seconds} seconds."
+    if own is not None:
+        return None
+    if word == "nuke":
+        phrase = " ".join(args).lower()
+        if not phrase:
+            return ""
+        asked, who, until = RUN.nuke
+        if (asked, who) == (phrase, viewer_key(message)) and now <= until:
+            RUN.nuke = ("", "", -1e9)
+
+            def nuke() -> None:
+                people, _lines = mod.nuke(phrase, mod=message.user)
+                if people:
+                    _send_now(f"{people} chatter{'' if people == 1 else 's'} timed out for "
+                              f"{_moderation.length_words(automod.NUKE_TIMEOUT_S)}.", (place,), True)
+
+            workers.run(nuke, name="chat-bot-nuke")
+            return ""
+        found = mod.nuke_find(phrase)
+        if not found:
+            return "No line in the last few minutes has that."
+        RUN.nuke = (phrase, viewer_key(message), now + NUKE_ASK_S)
+        people = len({(m.platform, m.user_id) for m in found})
+        return (f"{len(found)} line{'' if len(found) == 1 else 's'} from {people} chatter{'' if people == 1 else 's'} "
+                f"{'has' if len(found) == 1 else 'have'} that. Type the same !nuke again within {NUKE_ASK_S} seconds "
+                f"to time them out.")
+    if word == "warn":
+        return _mod_warn(mod, name, " ".join(args[1:]), message)
+    off = word == "unlock" or (args[:1] and args[0].lower() in ("off", "end", "stop"))
+    workers.run(lock_chat, not off, message.user, place, name="chat-bot-lock")
+    return ""
+
+
+def _mod_warn(mod, name: str, reason: str, message) -> str:
+    """!warn name reason: the place's own warning where it has one, else a chat line as you. Never the channel's
+    owner or a moderator; someone chat hasn't seen on that place gets nothing."""
+    from sprigcast.chat import mod_log, to_apps
+    from sprigcast.core import workers
+
+    platform = message.platform
+    user_id, badges = to_apps.seen(name).get(platform, ("", ()))
+    if not name or not user_id:
+        return f"SprigCast hasn't seen {name} in this chat." if name else ""
+    if set(badges) & MODS:
+        return ""
+    channel = (str(getattr(message, "room", "") or "") if platform == "youtube" else "") or mod.channel(platform)
+    reason = " ".join(reason.split())[:300] or mod.settings["warning"]
+
+    def warn() -> None:
+        try:
+            mod.warn(platform, channel, name, user_id, reason)
+        except Exception as exc:  # noqa: BLE001 (worded for the logbook: no name, no words)
+            log.info("chat bot: a moderator's warning on %s didn't work (%s)", platform,
+                     str(exc) if isinstance(exc, _moderation.ModerationError) else type(exc).__name__)
+            return
+        mod_log.note("warn", platform, by="mod", mod=message.user, user=name, why=reason)
+        log.info("chat bot: a moderator's warning on %s", platform)
+
+    workers.run(warn, name="chat-bot-warn")
+    return ""
+
+
+def lock_chat(on: bool = True, mod: str = "", place: str = "twitch") -> bool:
+    """Lock 10 Min (a moderator's !lock, or the Quick Mode: mod "" = you): Twitch chat followers-only for
+    LOCK_MINUTES, then open again; off ends it early. Asks Twitch, so call it on a helper thread. Only Twitch lets
+    an app change this. A followers-only chat that was on already is left as it is. True when it changed."""
+    from sprigcast import chat_actions, chat_modes
+    from sprigcast.chat import mod_log
+
+    by = "mod" if mod else "you"
+    try:
+        if not on:
+            if not RUN.locked:
+                return False
+            RUN.locked = False
+            chat_modes.set_modes({"followersOnly": -1}, "twitch")
+            mod_log.note("unlock", "twitch", by=by, mod=mod)
+            _send_now("Chat is open to everyone again.", (place,), True)
+            return True
+        if (chat_modes.get()["places"].get("twitch") or {}).get("followersOnly", -1) >= 0:
+            return False  # followers-only already (yours, or a lock still running)
+        chat_modes.set_modes({"followersOnly": 0}, "twitch")
+        RUN.locked = True
+        mod_log.note("lock", "twitch", by=by, mod=mod, seconds=LOCK_MINUTES * 60)
+        log.info("chat bot: lock: Twitch chat followers-only for %d minutes", LOCK_MINUTES)
+        _send_now(f"Chat is followers-only for {LOCK_MINUTES} minutes.", (place,), True)
+        chat_actions._later(LOCK_MINUTES * 60, lambda: lock_chat(False, mod, place), "followers-only chat")
+        return True
+    except Exception as exc:  # noqa: BLE001 (not signed in to Twitch, an old sign-in, offline)
+        log.info("chat bot: lock didn't work (%s)", str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+        return False
+
+
 def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
     if parts and parts[0].lower() == "recap" and _find("recap", data) is None:
         return _ai_recap(message, now)  # Tools > AI's !recap (a command of yours named recap wins)
     if parts:
-        answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        answer = _mod_command(parts[0].lower(), parts[1:], message, data, now)
+        if answer is None:
+            answer = _points_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
