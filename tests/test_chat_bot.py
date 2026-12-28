@@ -930,3 +930,31 @@ def test_lock_makes_twitch_chat_followers_only_for_ten_minutes(sent, mods, monke
     chat_bot.heard(msg("!lock", **boss))
     chat_bot.heard(msg("!unlock", **boss))
     assert state["followersOnly"] == 30 and len(calls) == 2
+
+
+def test_a_timed_message_on_a_schedule_is_said_at_its_clock_time_and_leaves_the_rotation(sent, monkeypatch):
+    clock = ["17:59"]
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot.time, "strftime", lambda fmt, *a: clock[0] if fmt == "%H:%M" else "x")
+    setup(every_min=10, min_lines=0, shuffle=False,
+          items=[{"text": "Raffle at six!", "at": ["18:00", "9:05", "25:00", "nope", "18:00"]}, {"text": "Follow!"}])
+    assert chat_bot.load()["timed"]["items"][0]["at"] == ["09:05", "18:00"]
+    assert chat_bot.timed(0.0) == "" and chat_bot.timed(1.0) == ""
+    clock[0] = "18:00"
+    assert chat_bot.timed(30.0) == "Raffle at six!"
+    assert chat_bot.timed(31.0) == "" and chat_bot.timed(59.0) == ""  # once for that minute
+    assert chat_bot.timed(601.0) == "Follow!" and chat_bot.timed(1202.0) == "Follow!"  # the rotation is the rest
+    clock[0] = "18:01"
+    assert chat_bot.timed(1203.0) == ""
+
+
+def test_math_fill_in_works_out_small_sums_and_nothing_else(sent):
+    assert chat_bot.math_words("2+3*4") == "14" and chat_bot.math_words("(1,000 + 500) / 4") == "375"
+    assert chat_bot.math_words("10 / 4") == "2.5" and chat_bot.math_words("2^10") == "1,024"
+    assert chat_bot.math_words("7 x 6") == "42" and chat_bot.math_words("-3 + 1") == "-2"
+    for bad in ("1/0", "__import__('os')", "9**9**9", "2**999", "abc", "", "1+", "9" * 90):
+        assert chat_bot.math_words(bad) == ""
+    setup([{"name": "double", "reply": "{1} doubled is {math:{1}*2} and {math:oops} is nothing"}])
+    assert chat_bot.heard(msg("!double 21"), taken={}) == "21 doubled is 42 and is nothing"
+    chat_bot.RUN.reset()
+    assert chat_bot.heard(msg("!double __class__"), taken={}) == "__class__ doubled is and is nothing"

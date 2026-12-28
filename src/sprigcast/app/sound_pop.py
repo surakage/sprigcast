@@ -319,6 +319,7 @@ class MoreBar(QAbstractButton):
                    p.fontMetrics().elidedText(self.holds, Qt.TextElideMode.ElideRight, int(room)))
 
 
+_MORE_PARTS: set[str] = set()  # the names More makes, learned the first time it is made (SoundPop.__getattr__)
 _HEIGHTS: dict[tuple, int] = {}  # how tall each kind of sound's window is with More made (SoundPop._need_more)
 
 
@@ -512,7 +513,9 @@ class SoundPop(CardDialog):
         if self._more_made:
             return
         self._more_made = True
+        had = set(self.__dict__)
         self._more_page(self._on_filters)
+        _MORE_PARTS.update(set(self.__dict__) - had)
         if self._flat:
             card.flatten_all(self.pages, edge=True)
             _pad_loose(self.pages)
@@ -524,6 +527,9 @@ class SoundPop(CardDialog):
         """A part of More asked for before More was opened: make it now."""
         if name.startswith("_") or not self.__dict__.get("_kind") or self.__dict__.get("_more_made", True):
             raise AttributeError(name)
+        if _MORE_PARTS and name not in _MORE_PARTS:
+            raise AttributeError(name)  # not a part of More: a look like getattr(window, "flat_title", None) by the
+            # app's event filter (lift.py) made More for every sound window as it opened (CI, 2026-12-28)
         self._need_more()
         return object.__getattribute__(self, name)
 

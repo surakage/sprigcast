@@ -161,7 +161,8 @@ def test_light_balanced_and_strict_set_every_rule_and_any_change_makes_it_custom
     mod, _, _ = _mod()
     assert mod.get()["level"] == "light"  # how Auto Mod comes
     out = mod.apply({"level": "strict"}, save=False)
-    assert out["level"] == "strict" and all(out["rules"].values()) and out["max_links"] == 1
+    assert out["level"] == "strict" and out["max_links"] == 1
+    assert all(on for rule, on in out["rules"].items() if rule != "language")  # (Language is never a level's)
     out = mod.apply({"level": "balanced"}, save=False)
     assert out["level"] == "balanced" and out["rules"]["emotes"] and not out["rules"]["long"] and out["max_links"] == 2
     out = mod.apply({"level": "balanced", "rules": {"caps": False}}, save=False)  # the page sends the level back too
@@ -478,3 +479,81 @@ def test_the_hub_takes_a_swept_bots_earlier_lines_off_stream_first(monkeypatch):
     hub._message(ChatMessage(platform="kick", user="bot1", text="simply type !noads", user_id="b1", id="s1"))
     lines = FEED.snapshot()[1]
     assert [line.message.id for line in lines] == ["s1"] and lines[0].message.ignored == "auto mod"
+
+
+def test_the_language_rule_catches_lines_mostly_in_an_alphabet_you_didnt_pick():
+    mod, _, _ = _mod(rules={"language": True})
+    assert mod.rules_for("Привет всем, как дела сегодня") == ["language"]
+    assert mod.rules_for("hello everyone, how are you today") == []
+    assert mod.rules_for("thanks! спасибо") == []  # mostly yours
+    assert mod.rules_for("да") == []  # too short to count
+    assert mod.rules_for("café señor über naïve") == []  # accents are still Latin
+    assert mod.rules_for("😂😂😂 !!! 12345") == []  # no letters at all
+    assert mod.apply({"languages": ["latin", "cyrillic", "klingon"]}, save=False)["languages"] == ["latin", "cyrillic"]
+    assert mod.rules_for("Привет всем, как дела сегодня") == [] and mod.rules_for("こんにちは、みなさん元気ですか") == ["language"]
+    assert mod.apply({"languages": []}, save=False)["languages"] == ["latin"]
+
+
+def test_no_level_turns_the_language_rule_on_or_off():
+    mod, _, _ = _mod(rules={"language": True})
+    assert mod.get()["level"] == "light"
+    out = mod.apply({"level": "strict"}, save=False)
+    assert out["level"] == "strict" and out["rules"]["language"] is True
+    out = mod.apply({"rules": {"language": False}}, save=False)
+    assert out["level"] == "strict" and out["rules"]["language"] is False
+
+
+def test_a_filter_can_have_its_own_action_and_warning_and_then_skips_the_ladder():
+    mod, done, clock = _mod(act=True, ladder=True, cooldown_s=0, rules={"caps": True, "links": True},
+                            rule_actions={"caps": {"action": "timeout", "seconds": 30}, "links": "observe",
+                                          "bot": "warn", "nothing": "ban", "letters": {"action": "nope"}},
+                            rule_warnings={"caps": "  Easy on   the caps.  ", "links": "", "bot": "x"})
+    s = mod.get()
+    assert s["rule_actions"] == {"caps": {"action": "timeout", "seconds": 30}, "links": {"action": "observe", "seconds": 0}}
+    assert s["rule_warnings"] == {"caps": "Easy on the caps."} and s["level"] == "custom"
+    for _ in range(3):  # its own action every time: no step up the ladder
+        clock.now += 61
+        assert mod.check(_line("THIS IS ALL IN CAPITAL LETTERS OK")) == "caps"
+    assert done == [("caps", "timeout", 30)] * 3 and mod.ladder_step("twitch", "u1") == 0
+    line = _line("one.example.com two.example.com three.example.com four.example.com")
+    assert mod.check(line) == "links" and line.ignored == "auto mod" and len(done) == 3  # Hide on Stream only
+    assert mod.rule_action("caps") == {"action": "timeout", "seconds": 30, "own": True, "ladder": False}
+    assert mod.rule_action("word") == {"action": "warn", "seconds": 0, "own": False, "ladder": True}
+    assert mod.rule_action("bot")["action"] == "ban" and mod.rule_action("sales")["action"] == "delete"
+    mod.apply({"rule_actions": {"caps": {"action": "default"}}}, save=False)  # back to the ladder; links stays
+    assert set(mod.get()["rule_actions"]) == {"links"} and mod.rule_action("caps")["ladder"]
+    mod.apply({"level": "balanced"}, save=False)  # a level starts every filter's action over
+    assert mod.get()["rule_actions"] == {} and mod.get()["level"] == "balanced"
+    mod.apply({"ladder": False, "action": "delete"}, save=False)
+    assert mod.rule_action("word") == {"action": "delete", "seconds": 0, "own": False, "ladder": False}
+
+
+def test_a_filters_own_warning_is_what_the_chatter_is_told(monkeypatch):
+    mod, _, _ = _mod(act=True, rule_actions={"caps": "warn"}, rule_warnings={"caps": "Easy on the caps."})
+    told, gone = [], []
+    monkeypatch.setattr(mod, "warn", lambda platform, channel, user, user_id, reason: told.append(reason) or True)
+    monkeypatch.setattr(mod, "_delete", lambda *a, **k: gone.append(a) or True)
+    assert mod.act(_line("SHOUTING A LOT IN CHAT"), "caps", "warn", 0, "channel")
+    assert mod.act(_line("a blocked word"), "word", "warn", 0, "channel")
+    assert told == ["Easy on the caps.", mod.get()["warning"]] and len(gone) == 1  # (its own action takes the line)
+
+
+def test_a_link_on_the_scam_list_is_a_scam_link_and_the_list_is_only_asked_for_while_the_rule_is_on(monkeypatch):
+    from sprigcast.chat import scam_sites
+
+    asked = []
+    monkeypatch.setattr(scam_sites, "has", lambda host: host == "free-drops.example")
+    monkeypatch.setattr(scam_sites, "refresh_if_due", lambda: asked.append(1))
+    mod, done, clock = _mod(act=True, rules={"scam": True})
+    assert mod.check(_line("claim it at https://free-drops.example/login now")) == "scam"
+    assert mod.check(_line("my clip https://clips.example/abc")) == "" and automod.RULE_WORDS["scam"] == "scam link"
+    mod.scam_tick()
+    mod.scam_tick()  # at most once a minute
+    clock.now += 61
+    mod.scam_tick()
+    assert len(asked) == 2
+    mod.apply({"rules": {"scam": False}}, save=False)
+    clock.now += 61
+    mod.scam_tick()
+    assert len(asked) == 2 and mod.check(_line("https://free-drops.example")) == ""  # off: no download, no match
+    assert automod.LEVEL_SETTINGS["balanced"]["rules"]["scam"] and not automod.LEVEL_SETTINGS["light"]["rules"]["scam"]

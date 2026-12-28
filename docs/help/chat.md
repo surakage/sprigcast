@@ -41,6 +41,10 @@ SprigCast shows chat messages. For alerts, redeems and gifts, let a tool such as
 
 With **Warn First, Then Time Out** on (Auto Mod → Repeat Offenders), a chatter's first match is warned, the next is timed out for 1 minute, then 10 minutes, then banned, and the line is deleted each time. A day without a match starts them over. Spam bots are still banned at once.
 
+**Scam Links** checks every link in chat against a free list of phishing sites (Phishing.Database). SprigCast downloads the list about once a day, only while this filter is on, and checks links on your computer, so nothing from your chat is sent anywhere. Big everyday sites such as YouTube, Twitch and Discord are never flagged.
+
+A filter can have its own action instead (Hide on Stream, Warn, Delete, Timeout or Ban) and its own warning words. A filter with its own action always does that, and its matches don't climb the ladder.
+
 Your moderators can type these in chat on any place SprigCast reads:
 
 - `!permit name` lets that chatter past every Auto Mod rule for 60 seconds, so they can post a link.
@@ -49,6 +53,14 @@ Your moderators can type these in chat on any place SprigCast reads:
 - `!lock` makes Twitch chat followers-only for 10 minutes. `!unlock` ends it early.
 
 Every action by SprigCast, you or a moderator is kept in the moderation log on your computer.
+
+## Hate raids, Offline Lock and Mod Notes
+
+**Hate Raids** (off until you turn it on): when the same line comes from 5 different first-time chatters within a minute, SprigCast turns Twitch's Shield Mode on, keeps those lines off your stream and bans the accounts the platform says are new. Older accounts are left alone, and so is everyone on Kick, which doesn't say how old an account is. Shield Mode goes off again 10 minutes after the last one. Each ban can be undone in Recent Bans. Real newcomers typing together are left alone: nothing counts for 5 minutes after a raid lands, a `!command` never counts, and neither does a line you or a moderator just said.
+
+**Offline Lock** (off until you turn it on): 5 minutes after your stream ends, SprigCast turns Twitch's Shield Mode on, and off again when you go live. It works while SprigCast is open.
+
+**Mod Notes** are your own notes on a chatter, one per place. They stay on your computer.
 
 ## Follow floods
 

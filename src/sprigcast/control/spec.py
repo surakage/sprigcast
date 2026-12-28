@@ -127,6 +127,10 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "reason": {"type": "string"},
     "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
     "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
+    "sayInChat": {"type": "boolean"},
+    "shopItems": {"type": "array", "items": "object"},
+    "waitingId": {"type": "integer"},
+    "yes": {"type": "boolean"},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -582,7 +586,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "true when chat.send takes tiktok"))],
     "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, level (light, balanced, strict or "
                                            "custom; setting one of the first three sets every rule and its numbers), "
-                                           "action, timeout_s, warning, rules, ladder, ladder_steps, bot_ban, "
+                                           "action, timeout_s, warning, rules, rule_actions (a filter's own "
+                                           "action: {rule: {action, seconds}}; action \"default\" takes it out), "
+                                           "rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, "
                                            "bot_phrases, words, sites and the limits"),
                     ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, "
                                        "ban (how many of each), rules (by rule)"),
@@ -624,6 +630,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                        "winners} or null"),
                     ("prediction", "object", "{id, title, outcomes [{id, title, users, points}], window, started, "
                                              "state, winner} or null")],
+    "shop.get": [("on", "boolean", "the shop is open"), ("sayInChat", "boolean", "yes and no are said in chat"),
+                 ("items", "array", "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"),
+                 ("waiting", "array", "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK")],
     "blockedWords.sync": [("toTwitch", "integer", "words added to Twitch"),
                           ("fromTwitch", "integer", "words added to Auto Mod"),
                           ("failed", "integer", "words Twitch turned down")],

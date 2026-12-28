@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from shiboken6 import delete, isValid  # noqa: E402
 
@@ -25,6 +25,10 @@ def app():
         if isValid(effect):
             effect.deleteLater()
     he._shown.clear()
+    # Deleted now, not at some later test's first event loop: a lights-window test that opened a menu right after
+    # these (the same CI group since 2026-12-28) ended Python with a segmentation fault.
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
     QSettings().clear()
 
 
