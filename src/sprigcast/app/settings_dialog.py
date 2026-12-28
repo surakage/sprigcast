@@ -2521,6 +2521,7 @@ class SettingsDialog(CardDialog):
             button.setStyleSheet(theme.button_style(14, "6px 14px"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
+            button.setAutoDefault(False)  # Enter means Save
             button.clicked.connect(lambda _=False, call=fn: call(self.values(), self))
             self.labels.setdefault(key, name)
             rows.append((key, button))
