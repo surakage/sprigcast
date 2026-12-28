@@ -24,6 +24,7 @@ def cf(tmp_path, monkeypatch):
     module = sys.modules["sprigcast_plugin_critter_faces"]
     monkeypatch.setattr(module, "_file", lambda: tmp_path / "critter-faces.json")  # (never the real settings folder)
     module._SAVED.clear()
+    module._ASKED.clear()
     module.WEARERS.clear()
     del module._CAMERAS[:]
     module._SETTINGS.clear()
@@ -770,3 +771,17 @@ def test_a_setting_the_streamer_changed_is_never_taken_over_by_an_old_leaf(cf):
     cf.change("size", 90)  # their own choice, with no filter on
     assert not cf.adopt({"filter": "sloth"})
     assert cf.settings()["filter"] == "" and cf.FROM_LEAF not in cf.settings()
+
+
+def test_an_old_leaf_is_asked_about_once_not_every_second(cf, caplog):
+    # (Dew, 0.7 test build 7: "a garden's old leaf had Sloth Face" came once a second while that garden was open)
+    from types import SimpleNamespace
+
+    cf.save({**cf.CritterFaces.defaults, "filter": "fox"})
+    main, test = (SimpleNamespace(col=SimpleNamespace(sources=[], retired={cf.KIND: {"filter": f}})) for f in ("bear", "sloth"))
+    with caplog.at_level("INFO"):
+        for second, api in enumerate((test, test, test, main, main, test)):
+            cf.read_chat(api, float(second))
+    assert caplog.text.count("keeps what is set") == 2  # one line for each garden's leaf
+    assert cf.settings()["filter"] == "fox"
+    assert test.col.retired == {cf.KIND: {"filter": "sloth"}}  # the garden itself isn't changed
