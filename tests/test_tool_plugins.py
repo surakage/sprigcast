@@ -68,11 +68,16 @@ def test_tool_plugin_page_has_settings_and_its_buttons(monkeypatch):
     assert plugins_window.tool_class("faces_tool") is _Tool
     assert plugins_window.tool_class("nothing_here") is None
     window = types.SimpleNamespace(collection=_garden())
-    host = types.SimpleNamespace(window_=window, changed_any=False)
+    closed = []
+    host = types.SimpleNamespace(window_=window, changed_any=False, _after=[], accept=lambda: closed.append(True))
+    host._run_after = lambda fn: plugins_window.PluginsWindow._run_after(host, fn)
+    host._run_page_button = lambda tool, method: plugins_window.PluginsWindow._run_page_button(host, tool, method)
     card = plugins_window.PluginsWindow._tool_card(host, types.SimpleNamespace(name="Faces"), _Tool)
     from PySide6.QtWidgets import QPushButton
 
     words = [b.text() for b in card.findChildren(QPushButton)]
     assert words == ["Settings", "Filter Gallery"]
     card.findChildren(QPushButton)[1].click()
-    assert _Tool.opened == [window]
+    assert closed and not _Tool.opened  # Plugins closes first...
+    host._after[0]()
+    assert _Tool.opened == [window]  # ...then the tool's own window opens
