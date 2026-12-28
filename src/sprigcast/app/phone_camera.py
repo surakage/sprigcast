@@ -341,6 +341,8 @@ class LiveView(QWidget):
             if self._play_timer is not None:
                 self._play_timer.stop()
             self.ask()
+        elif getattr(self.fetch, "film", None) is not None:
+            self.ask()  # a plugin's preview that moves: its next picture
         self.update()
 
     def _play_look(self) -> tuple[float, float]:
