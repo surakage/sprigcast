@@ -140,7 +140,9 @@ class FilterCard(QFrame):
         self.rule = rule
         self.setObjectName("modCard")
         self.setStyleSheet(card_style())
-        self.setFixedHeight(132)
+        self.setMinimumHeight(122)  # (Petal) 122 on a short window, up to 150 on a tall one
+        self.setMaximumHeight(150)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 12, 14, 12)
         box.setSpacing(4)
@@ -285,10 +287,10 @@ class FiltersPage(ModPage):
             card = FilterCard(rule, self.open_settings, self._switched)
             grid.addWidget(card, i // 4, i % 4)
             self.cards[rule] = card
-        self.well.addLayout(grid)
+        self.well.addLayout(grid, 1)
         self.ladder = LadderCard(self.open_ladder, lambda on: self._apply(ladder=on))
         self.well.addWidget(self.ladder)
-        self.well.addStretch(1)
+        self.well.addStretch(0)
 
     def refresh(self) -> None:
         s = settings()

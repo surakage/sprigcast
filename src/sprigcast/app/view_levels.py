@@ -436,6 +436,9 @@ class BoardsTab(QWidget):
         card.body.setContentsMargins(14, 10, 14, 10)
         card.body.setSpacing(6)
         box = QLineEdit()
+        from sprigcast.app.settings_dialog import FIELD_STYLE
+
+        box.setStyleSheet(FIELD_STYLE)
         box.setPlaceholderText(tr("Type a name"))
         box.setMinimumHeight(34)
         card.body.addWidget(box)

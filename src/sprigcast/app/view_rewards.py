@@ -931,6 +931,9 @@ class RewardsPage(QWidget):
 
         self.find.addAction(icons.icon("search", theme.MUTED, 16), _Line.ActionPosition.LeadingPosition)
         self.find.setFixedSize(QSize(200, 32))
+        from sprigcast.app.settings_dialog import FIELD_STYLE
+
+        self.find.setStyleSheet(FIELD_STYLE.replace("padding: 6px 12px", "padding: 4px 8px"))
         self.find.textChanged.connect(self._find)
         head.addWidget(self.find)
         self.shop_words = words(tt("Shop On"), 14, 800, theme.TEXT_BRIGHT)

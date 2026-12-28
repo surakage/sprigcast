@@ -432,13 +432,16 @@ class _BadgeRows(QStyledItemDelegate):
         side = 20
         rect = option.rect
         disc = QRectF(rect.right() - side - 12, rect.center().y() - side / 2 + 1, side, side)
+        if not index.data(Qt.ItemDataRole.DisplayRole):  # (Petal) icons only: a small disc at the icon's top right
+            side = 14
+            disc = QRectF(rect.left() + 26, rect.top() + 2, side, side)
         painter.setPen(Qt.PenStyle.NoPen)
         from sprigcast.app.moderation_pages import AMBER, AMBER_TEXT
 
         painter.setBrush(QColor(AMBER))
         painter.drawEllipse(disc)
         font = QFont(option.font)
-        font.setPixelSize(12)
+        font.setPixelSize(12 if side > 14 else 9)
         font.setWeight(QFont.Weight.Black)
         painter.setFont(font)
         painter.setPen(QColor(AMBER_TEXT))

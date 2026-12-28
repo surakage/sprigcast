@@ -28,7 +28,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok"))
-CARD_H = 210  # (Petal) the four cards' least height (they share what the page has beyond it)
+CARD_H = 194  # (Petal) the four cards' least height (they share what the page has beyond it)
 LAST_POLL = "chat_window/run/last_poll"  # the last poll started here, for Run Again
 QUEUE_SHOWN = 3  # rows before the queue scrolls inside its card
 ORDINALS = ("Now", "Next")
@@ -76,7 +76,9 @@ class FillBar(QWidget):
     def __init__(self, name: str, right: str, share: float, lit: bool = False):
         super().__init__()
         self.name, self.right, self.share, self.lit = name, right, max(0.0, min(1.0, share)), lit
-        self.setFixedHeight(28)
+        self.setMinimumHeight(24)  # (Petal) 24 high with 4 between on a short window, up to 44 on a tall one
+        self.setMaximumHeight(44)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumWidth(120)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -122,7 +124,7 @@ def foot_line(*parts) -> QWidget:
     foot = QFrame()
     foot.setObjectName("runFoot")
     foot.setStyleSheet(f"#runFoot {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
-    foot.setFixedHeight(46)
+    foot.setFixedHeight(40)
     row = QHBoxLayout(foot)
     row.setContentsMargins(16, 0, 16, 0)
     row.setSpacing(8)
@@ -273,6 +275,9 @@ def line_box(text: str = "", hint: str = "", most: int = 60) -> QLineEdit:
     field.setPlaceholderText(hint)
     field.setMaxLength(most)
     field.setMinimumHeight(34)
+    from sprigcast.app.settings_dialog import FIELD_STYLE
+
+    field.setStyleSheet(FIELD_STYLE)  # (Petal) the same field as the number boxes, both looks
     return field
 
 
@@ -399,7 +404,7 @@ class RunNowPage(QWidget):
 
     def _fill_poll(self, poll: dict | None) -> None:
         card = self.poll
-        card.fresh()
+        card.fresh((16, 4, 16, 4))
         if not poll:
             last = self._last_poll()
             card.idle(tr("Last: {title}", title=last["title"]) if last else tr("Nothing running"))
@@ -435,7 +440,7 @@ class RunNowPage(QWidget):
             bar = FillBar(choice, f"{count} · {round(share * 100)}%", share,
                           lit=not poll["open"] and n in poll["winners"])
             grid.addWidget(bar, n // 2 if two else n, n % 2 if two else 0)
-        card.inside.addLayout(grid)
+        card.inside.addLayout(grid, 4)  # (Petal 1920) the bars grow first, to 44; what's left goes under them
         card.inside.addStretch(1)
         if poll["open"]:
             card.show_state(left_words(poll["left"]))
@@ -538,7 +543,7 @@ class RunNowPage(QWidget):
                 won = button("Won", "good", height=28)
                 won.clicked.connect(lambda _=False, i=n, name=choice["name"]: self._bet_won(i, name))
                 line.addWidget(won)
-            card.inside.addLayout(line)
+            card.inside.addLayout(line, 2)
         card.inside.addStretch(1)
         card.show_state(tr("Locked") if bet["locked"] else tr("Open"), theme.WARN if bet["locked"] else None)
         said = unit(tr("The winning side shares {n}", n=f"{pool:,}"))

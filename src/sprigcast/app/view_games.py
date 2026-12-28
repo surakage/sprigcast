@@ -178,7 +178,10 @@ class GameCard(QFrame):
         self.game, self.icon, self.page = game, icon, page
         self.setObjectName("modCard")
         self.setStyleSheet(card_style())
-        self.setFixedHeight(48 if one_line else 88)
+        # (Petal) taller on a tall window: 88 to 112 (one-line cards 48 to 60), the room shared evenly
+        self.setMinimumHeight(48 if one_line else 88)
+        self.setMaximumHeight(60 if one_line else 112)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 6 if one_line else 8, 14, 6 if one_line else 8)
         box.setSpacing(4)
@@ -193,7 +196,7 @@ class GameCard(QFrame):
         line.addWidget(words(tt(game_name(game)), 15, 800, theme.TEXT_BRIGHT))
         self.word = words("", 13, 600, theme.MUTED)
         self.word.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.word.setMinimumWidth(40)
+        self.word.setMinimumWidth(0)
         line.addWidget(self.word, 1)
         if one_line:
             pencil = QPushButton()
@@ -225,18 +228,30 @@ class GameCard(QFrame):
             low.addWidget(more)
             box.addWidget(foot)
 
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_word()
+
+    def _fit_word(self) -> None:
+        """(Petal) the chat word shows whole or not at all, never cut ("!bigwir")."""
+        text = self.word.property("full") or ""
+        fits = self.word.fontMetrics().horizontalAdvance(text) <= self.word.width()
+        self.word.setText(text if fits else "")
+
     def show_game(self, g: dict[str, Any]) -> None:
         from sprigcast.app import icons
 
         if self.game in EMOTE_GAMES:
             row = g["emote"][self.game]
             on = bool(row["enabled"])
+            self.word.setProperty("full", "")
             self.word.setText("")
             number = tr("{n} {what} · Wins {prize}", n=row["min"], what=tt(EMOTE_GAMES[self.game][1]),
                         prize=f"{row['prize']:,}")
         else:
             on = bool(g["on"].get(self.game, True))
-            self.word.setText("!" + str(g["words"].get(self.game, self.game)))
+            self.word.setProperty("full", "!" + str(g["words"].get(self.game, self.game)))
+            self._fit_word()
             number = line_for(self.game, g)
         self.switch.blockSignals(True)
         self.switch.setChecked(on)
@@ -253,6 +268,7 @@ def heading(text: str, icon: str) -> QWidget:
 
     row = QWidget()
     row.setStyleSheet("background: transparent;")
+    row.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # (the cards take a tall page's room)
     lay = QHBoxLayout(row)
     lay.setContentsMargins(2, 2, 0, 0)
     lay.setSpacing(10)
@@ -288,17 +304,16 @@ class GamesPage(QWidget):
                 self.cards[game] = card
         for column in range(3):
             grid.setColumnStretch(column, 1)
-        box.addLayout(grid)
-        box.addWidget(heading("Items and Wins", "pack:folder"))
-        items = QHBoxLayout()
-        items.setSpacing(CARD_GAP)
-        for game, icon in ITEMS:
+        # (Petal) Items and Wins in the same columns as the three above
+        under = grid.rowCount()
+        grid.addWidget(heading("Items and Wins", "pack:folder"), under, 0, 1, 3)
+        for column, (game, icon) in enumerate(ITEMS):
             card = GameCard(game, icon, self, one_line=True)
-            items.addWidget(card, 1)
+            grid.addWidget(card, under + 1, column % 3)
             self.cards[game] = card
-        box.addLayout(items)
+        box.addLayout(grid, 1)
         box.addWidget(self._every())
-        box.addStretch(1)
+        box.addStretch(0)
 
     def _every(self) -> QFrame:
         from PySide6.QtWidgets import QSpinBox

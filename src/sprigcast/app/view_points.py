@@ -58,6 +58,9 @@ def text_box(value: str, most: int, word: bool = False) -> QLineEdit:
     field = QLineEdit(("!" if word else "") + str(value))
     field.setMaxLength(most + (1 if word else 0))
     field.setFixedSize(QSize(200, 34))
+    from sprigcast.app.settings_dialog import FIELD_STYLE
+
+    field.setStyleSheet(FIELD_STYLE)  # (Petal) the same field as the number boxes, both looks
     return field
 
 

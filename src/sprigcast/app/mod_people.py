@@ -256,6 +256,9 @@ class PeoplePage(ModPage):
             at += 1
         if typing:
             field = QLineEdit()
+            from sprigcast.app.settings_dialog import FIELD_STYLE
+
+            field.setStyleSheet(FIELD_STYLE)
             field.setPlaceholderText(tt("Type a name, then Enter"))
             field.setFixedHeight(40)
             field.setMaxLength(50)

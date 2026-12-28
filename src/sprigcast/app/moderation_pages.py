@@ -369,6 +369,7 @@ class HomePage(ModPage):
 
         s = automod().get()
         card = Card("Protection")
+        self.protection_card = card
         self.on = Switch()
         self.on.setChecked(bool(s.get("on")))
         self.on.setAccessibleName(tr("Protection"))
@@ -473,16 +474,40 @@ class HomePage(ModPage):
                 item.widget().deleteLater()
         for i, item in enumerate(rows):
             self.needs_box.addWidget(self._need_row(item, last=i == len(rows) - 1))
-        self.needs_scroll.setFixedHeight(min(len(rows), NEEDS_SHOWN) * NEED_H + 2)
+        self._needs_rows = len(rows)
+        self._fit_needs()
         self.needs_badge.setText(str(len(rows)))
         self.needs_badge.setVisible(bool(rows))
         self.needs.setVisible(bool(rows))  # (Petal home-clear) hidden while nothing waits
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_needs()
+
+    def _fit_needs(self) -> None:
+        """(Petal) whole rows only: three while the page has the room, two on a short window, then it scrolls."""
+        rows = getattr(self, "_needs_rows", 0)
+        room = NEEDS_SHOWN if self.height() >= 620 or not self.isVisible() else 2
+        tall = self.height() >= 800  # (Petal 1920) rows 56 to 60 high on a tall window
+        need_h, recent_h = (58, 52) if tall else (NEED_H, RECENT_H)
+        for box, high in ((self.needs_box, need_h), (self.recent_box, recent_h)):
+            for at in range(box.count()):
+                row = box.itemAt(at).widget()
+                if isinstance(row, QFrame):
+                    row.setFixedHeight(high)
+        self.needs_scroll.setFixedHeight(min(rows, room) * need_h + 2)
+        self.recent_holder.setFixedHeight(3 * recent_h)
+        for row in self.protection_card.findChildren(QFrame):
+            if row.objectName() in ("modRow", "modRowLast"):
+                row.setFixedHeight(56 if tall else ROW_H)
+        for b in getattr(self, "mode_buttons", {}).values():
+            b.setFixedHeight(40 if tall else 36)
 
     def _need_row(self, item: dict[str, Any], last: bool) -> QFrame:
         what, (main, kind), other = NEEDS[item["kind"]]
         line = QFrame()
         line.setObjectName("modRowLast" if last else "modRow")
-        line.setFixedHeight(NEED_H)
+        line.setFixedHeight(58 if self.height() >= 800 else NEED_H)
         lay = QHBoxLayout(line)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -608,6 +633,7 @@ class HomePage(ModPage):
         self.recent_box.setContentsMargins(0, 0, 0, 0)
         self.recent_box.setSpacing(0)
         holder.setFixedHeight(3 * RECENT_H)
+        self.recent_holder = holder
         card.body.addWidget(holder)
         return card
 
@@ -624,7 +650,7 @@ class HomePage(ModPage):
         for i, row in enumerate(rows):
             line = QFrame()
             line.setObjectName("modRowLast" if i == len(rows) - 1 else "modRow")
-            line.setFixedHeight(RECENT_H)
+            line.setFixedHeight(52 if self.height() >= 800 else RECENT_H)
             lay = QHBoxLayout(line)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(12)
