@@ -1411,6 +1411,19 @@ class _MidScroll(QScrollArea):
         steps (a quarter of the time a pop-up took to open)."""
         self.setWidget(self.page)
         self.page.installEventFilter(self)
+        self.verticalScrollBar().rangeChanged.connect(lambda *_range: self._bar_room())
+
+    def _bar_room(self) -> None:
+        """(Petal 12-28) where one step scrolls, the scroll bar's room is kept on the others too, so the panels'
+        right edge doesn't shift from step to step."""
+        bar = self.verticalScrollBar()
+        spare = bar.sizeHint().width() if self.steady >= self.cap and bar.maximum() == 0 else 0
+        if self.viewportMargins().right() != spare:
+            self.setViewportMargins(0, 0, spare, 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._bar_room()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         from PySide6.QtCore import QEvent

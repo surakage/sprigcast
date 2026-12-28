@@ -312,7 +312,8 @@ def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, m
         QApplication.processEvents()
         frame = d.frameGeometry()
         assert room.contains(frame), (line.text(), frame)
-        seen.add((frame.x(), frame.y(), frame.width(), frame.height(), d.step_lines[0][0].mapTo(d, QPoint()).y()))
+        seen.add((frame.x(), frame.y(), frame.width(), frame.height(), d.step_lines[0][0].mapTo(d, QPoint()).y(),
+                  d.step_page.width()))  # (the panels' right edge too, beside a scroll bar or not)
     assert len(d.step_lines) > 1
     assert len(seen) == 1, seen
     d.close()
