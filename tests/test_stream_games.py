@@ -329,7 +329,9 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Lists", "The Tiers", "The Game", "Leaves and Ideas", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
+    # (the Tier Board's row is a button, not a setting: it sits after First List, in the first panel)
+    assert steps["Quick Start"] == ["mode", "first_list", "play_twitch", "play_youtube", "play_kick", "play_tiktok",
+                                    "vote_how"]
     for key in ("play_twitch", "vote_how", "vote_s", "score", "my_pick", "give_leaves", "ideas"):
         assert cls.shows_when[key] == ("mode", ("chat",)), key  # only chat's votes use it: hidden in I Drag
     assert steps["The Game"][-1] == "say_rounds" and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
@@ -2418,6 +2420,54 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     board.add("twitch:1", "Fern", 10, 4.0)
     shown.clear()  # Clear Data: the boards start again; what viewers own and found stays
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
+
+
+def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypatch):
+    """Petal's Tier Vote spec: in I Drag, Quick Start asks which list comes first (from the lists as they are now)
+    and has a Tier Board row with Open Board; Open Board shows in Chat Votes too. The first list plays once, then
+    the lists go on in order; a new pick counts again."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    cls = tv.TierVoteSource
+    assert cls.shows_when["first_list"] == ("mode", ("mine",)) and "board" not in cls.shows_when
+    assert cls.labels["first_list"] == "First List" and cls.row_buttons["board"][:2] == ("Tier Board", "Open Board")
+    lists = "Snacks: Chips, Cookies\nGames: Chess, Tag\nPets: Cat, Dog"
+    assert tv.first_lists({"lists": lists, "pictures": False}) == [("Snacks", "Snacks"), ("Games", "Games"),
+                                                                   ("Pets", "Pets")]
+    game = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    settings = {**cls.defaults, "lists": lists, "pictures": False, "mode": "mine", "first_list": "Games"}
+    tv.start_now(settings, 0.0)
+    assert game.topic == "Games"
+    tv.start_now(settings, 1.0)
+    assert game.topic == "Pets"  # once: then on in order
+    tv.start_now({**settings, "first_list": "Snacks"}, 2.0)
+    assert game.topic == "Snacks"  # a new pick counts again
+    tv.start_now({**settings, "first_list": "Gone"}, 3.0)
+    assert game.topic == "Games"  # a list that isn't there any more: the next in order
+    game2 = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game2)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    tv.start_now({**settings, "mode": "chat"}, 4.0)
+    assert game2.topic == "Snacks"  # chat's votes start at the top, whatever First List holds
+
+    opened = []
+    monkeypatch.setattr(tv, "open_board", lambda api: opened.append(api))
+    d = SettingsDialog("Tier Vote", dict(cls.defaults), {**cls.defaults, "lists": lists, "pictures": False,
+                                                         "mode": "mine", "first_list": "Games"}, None, cls=cls)
+    pick = d.fields["first_list"]
+    assert [pick.itemText(i) for i in range(pick.count())] == ["Snacks", "Games", "Pets"]
+    assert pick.currentData() == "Games" and d.values()["first_list"] == "Games"
+    assert "board" in d.rows and "board" not in d.values()
+    from PySide6.QtWidgets import QPushButton
+
+    d.rows["board"].findChild(QPushButton).click()
+    assert len(opened) == 1
+    d.close()
 
 
 def test_tier_vote_tiers_can_be_renamed_recolored_added_and_removed():
