@@ -84,6 +84,9 @@ VOTES = (
       for w in ("begin", "progress", "lock", "end")),
 )
 VOTE_KINDS = frozenset(kind for kind, *_ in VOTES)
+# Your own raid of another channel: no stream event of ours, it goes straight to the Chat Bot's Stream Helpers
+# (chat_aids.raided_out: "We're raiding ..."), which stay quiet until that's turned on.
+RAID_OUT = ("channel.raid", "1", ("from_broadcaster_user_id",), None)
 
 
 def allowed(need, scopes: set[str]) -> bool:
@@ -105,7 +108,20 @@ def subscriptions(user_id: str, scopes: set[str]) -> tuple[list[dict], list[str]
         bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
     bodies += [{"type": kind, "version": version, "condition": {k: user_id for k in keys}}
                for kind, version, keys, need in EXTRA + MODERATION + VOTES if allowed(need, scopes)]
+    kind, version, keys, _need = RAID_OUT
+    bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
     return bodies, missing
+
+
+def _raided_out(event: dict) -> None:
+    """You raided a channel. Never raises."""
+    try:
+        from sprigcast import chat_aids
+
+        chat_aids.one().raided_out(str(event.get("to_broadcaster_user_name") or ""),
+                                   str(event.get("to_broadcaster_user_login") or ""))
+    except Exception:
+        log.debug("twitch events: a raid out couldn't be told", exc_info=True)
 
 
 def missing_words(missing: list[str]) -> str:
@@ -293,6 +309,9 @@ class TwitchEvents(QObject):
                 from sprigcast.chat import twitch_mod
 
                 twitch_mod.NEEDS.handle(str(sub.get("type")), payload.get("event") or {})
+                return
+            if sub.get("type") == "channel.raid" and "from_broadcaster_user_id" in (sub.get("condition") or {}):
+                _raided_out(payload.get("event") or {})
                 return
             event = from_twitch(str(sub.get("type") or ""), payload.get("event") or {}, str(meta.get("message_id") or ""))
             if event is not None:

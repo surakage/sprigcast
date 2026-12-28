@@ -51,10 +51,12 @@ from typing import Any, Callable
 
 from sprigcast import (
     chat_ai,
+    chat_aids,
     chat_counters,
     chat_draws,
     chat_emote_games,
     chat_extras,
+    chat_facts,
     chat_games,
     chat_levels,
     chat_queue,
@@ -123,6 +125,7 @@ FILLS = (
     ("{raffle}", "Draws the raffle's winner from every place"),
     ("{time}", "Your local time"),
     ("{math:2+2}", "A sum worked out (+ - * / and brackets); fill-ins work inside: {math:{1}*2}"),
+    ("{fact}", "A sloth or critter fact from SprigCast's own list; {fact:sloth} for a sloth one"),
 )
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 RECENT_S = 600.0  # {randomuser}: who chatted this long ago at most
@@ -2522,6 +2525,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
     user = str(getattr(message, "user", "") or "") if message is not None else ""
     data = load() if data is None else data
     template = chat_counters.fill(template)  # {count:name}: one of your counters
+    template = chat_facts.fill(template)  # {fact}, {fact:sloth}: from our own list
 
     def one(match: re.Match) -> str:
         key, extra = match.group(1).lower(), match.group(2)
@@ -3135,6 +3139,9 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
                 answer = _queue_command(parts[0].lower(), parts[1:], message, data)
             if answer is None:
                 answer = _draws_command(parts[0].lower(), parts[1:], message, data)
+            if answer is None:  # Stream Helpers: !nextad, !fact, and the moderators' !timer, !soall, !raiders
+                answer = chat_aids.one().command(parts[0].lower(), parts[1:], bool(set(message.badges or ()) & MODS),
+                                                 reply_place(message), message.platform)
         if answer is None:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
@@ -3698,6 +3705,7 @@ def tick(now: float | None = None) -> None:
     timed(now)
     _earn(now)
     _games_tick(now)
+    chat_aids.one().tick(now)  # moderators' timers, raid shoutouts, ad notices
     chat_unfollows.tick(now)
 
 
@@ -3873,6 +3881,22 @@ def thanks_wanted() -> None:
     data = load()
     EVENTS.want("chat bot thanks", any(_sends(kind, place, data) for kind in THANKS_KINDS
                                              for place in SAY_PLACES))
+    EVENTS.want("chat bot helpers", chat_aids.one().wants_events())
+    from sprigcast.chat import bot_defense
+
+    EVENTS.want("hate raids", bool(bot_defense.one().settings["hate_raid"]))  # a raid landing excuses its guests
+
+
+def helpers() -> dict[str, Any]:
+    """Stream Helpers' settings (chat_aids.py), for the page."""
+    return chat_aids.one().get()
+
+
+def set_helpers(**values) -> dict[str, Any]:
+    """Change Stream Helpers' switches, lines and numbers; the stream events link follows what's on now."""
+    kept = chat_aids.one().apply(**values)
+    thanks_wanted()
+    return kept
 
 
 def _welcome_back(message) -> None:
@@ -3992,6 +4016,7 @@ def _say_live(data: dict) -> None:
 def _went_live() -> None:
     """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
     chat_games.TABLE.reset()  # last stream's cooldowns, duels and pots
+    chat_aids.one().went_live()  # last stream's raiders go; the go-live check looks at Twitch chat
     data = load()
     _say_live(data)
     if chat_ai.on():
@@ -4060,6 +4085,10 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
 
     EVENTS.gate = follow_flood.one().allow  # follow floods reach no alert, goal or thank-you
     EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
+    EVENTS.listen(chat_aids.one().event)  # Stream Helpers: raids and ad breaks (each off until turned on)
+    from sprigcast import community
+
+    community.on_ending(chat_aids.one().ending)  # the raiders' thank-you as your ending starts
     thanks_wanted()
     from sprigcast.core import workers
 

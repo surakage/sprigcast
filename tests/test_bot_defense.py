@@ -63,7 +63,7 @@ def test_regulars_short_lines_and_different_lines_are_never_a_raid(defense):
     for n in range(8):
         assert mod.check(_line("hello all", n)) == ""  # what newcomers type together after a raid
         assert mod.check(_line(HATE, 100 + n, badges=())) == ""  # not first-time chatters
-        assert mod.check(_line(f"{HATE} {n}", 200 + n)) == ""  # not the same line
+        assert mod.check(_line(f"{n} sloths {HATE}", 200 + n)) == ""  # not the same line
         assert mod.check(_line(HATE, 300 + n, badges=("first", "vip"))) == ""
     for n in range(8):  # the same line, but too far apart
         clock.now += 61
@@ -160,3 +160,46 @@ def test_mod_notes_keep_one_note_a_chatter_a_place_with_back_up_and_clear(tmp_pa
     assert again.set("kick", "Fern", "") is None and len(again.all()) == 1  # empty words remove it
     assert again.clear() == 1 and again.all() == [] and mod_notes.ModNotes(path=tmp_path / "mod-notes.json").all() == []
     assert (tmp_path / "copy.json").read_text(encoding="utf-8").count("Fern") >= 2
+
+
+def _newcomer(n, text, place="twitch"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(platform=place, user=f"new{n}", user_id=f"id{n}", text=text, badges=("first",), room="")
+
+
+def test_a_friendly_raids_viewers_are_not_a_hate_raid():
+    from sprigcast.chat import bot_defense
+
+    guard = bot_defense.BotDefense(path=None)
+    guard.apply({"hate_raid": True}, save=False)
+    guard.run = lambda *a, **k: None
+    guard.friendly_raid("twitch")
+    line = "fern raid fern raid fern raid"
+    assert not any(guard.line(_newcomer(n, line), line) for n in range(8))
+    assert not guard.raids
+    assert any(guard.line(_newcomer(n, line, "kick"), line) for n in range(8))  # no raid landed on Kick
+
+
+def test_commands_and_lines_a_moderator_asked_for_never_count():
+    from sprigcast.chat import bot_defense
+
+    guard = bot_defense.BotDefense(path=None)
+    guard.apply({"hate_raid": True}, save=False)
+    guard.run = lambda *a, **k: None
+    assert not any(guard.line(_newcomer(n, "!jointhegiveaway"), "!jointhegiveaway") for n in range(8))
+    guard.staff_said("twitch", "Type sloths are the best to enter")
+    line = "sloths are the best to enter"
+    asked = "type sloths are the best to enter"
+    assert not any(guard.line(_newcomer(n, asked), asked) for n in range(8))
+    assert any(guard.line(_newcomer(n, line), line) for n in range(8))  # not what was asked for
+
+
+def test_a_random_tail_does_not_hide_a_hate_raid():
+    from sprigcast.chat import bot_defense
+
+    guard = bot_defense.BotDefense(path=None)
+    guard.apply({"hate_raid": True}, save=False)
+    guard.run = lambda *a, **k: None
+    lines = [f"this streamer is the worst ever go away x{n}f{n * 7}" for n in range(6)]
+    assert any(guard.line(_newcomer(n, text), text) for n, text in enumerate(lines))
