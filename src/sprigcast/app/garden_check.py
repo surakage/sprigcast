@@ -555,12 +555,24 @@ class GardenCheckPage(QWidget):
 
             self._health = HealthPage(self._records, self._open_logs, fill_later=True)
             self._health.filled.connect(self._fit_health)
-            self.stack.addWidget(self._health)
+            # (as "now") on a screen shorter than the page it scrolls: capped to the screen, the pop-up had squashed
+            # the tiles below their height
+            self._health_scroll = scroll = QScrollArea(self.stack)
+            scroll.setObjectName("gardenHealthScroll")
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setStyleSheet("#gardenHealthScroll, #gardenHealthScroll > QWidget > QWidget"
+                                 " { background: transparent; }")
+            scroll.setWidget(self._health)
+            self.stack.addWidget(scroll)
         return self._health
 
     def show_view(self, view: str, fill: bool = True) -> None:
         """"now" or "health" (the last streams). `fill`: False leaves an unfilled "now" for the caller to fill."""
-        self.stack.setCurrentWidget(self.page if view == "health" else self.stack.widget(0))
+        if view == "health":
+            self.page  # (made the first time)
+        self.stack.setCurrentWidget(self._health_scroll if view == "health" else self.stack.widget(0))
         if view != "health" and not self._filled and fill:
             self.refresh()
         self.history.setText((tt("Back to now") if view == "health" else tt("Last streams")))
@@ -796,7 +808,7 @@ class GardenCheckPage(QWidget):
 
         def grow() -> None:
             page = self._health
-            if not shiboken6.isValid(self) or page is None or self.stack.currentWidget() is not page:
+            if not shiboken6.isValid(self) or page is None or self.stack.currentWidget() is not self._health_scroll:
                 return
             layout = page.layout()
             layout.activate()
