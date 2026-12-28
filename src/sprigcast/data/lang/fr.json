@@ -9809,5 +9809,11 @@
  "The Winner": "Le gagnant",
  "Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data.": "Ses réglages sont de courtes étapes de cartes : choisissez la façon de jouer et où le chat joue dans Démarrage rapide, puis Manches, Catégories, Leaves, Son et chat, et le Classement avec Sauvegarder, Restaurer et Effacer les données.",
  "Its settings are three short steps now, and what viewers caption is a row of cards.": "Ses réglages tiennent maintenant en trois courtes étapes, et ce que légendent les spectateurs est une rangée de cartes.",
- "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a list yourself on the Tier Board, or let chat vote by a tier's name or its row's number.": "Vos propres rangs : nommez-les, colorez-les, réordonnez-les, ajoutez-en ou retirez-en (de 2 à 10) dans la nouvelle étape Les rangs. Classez une liste vous-même sur le Tableau des rangs, ou laissez le chat voter par le nom d'un rang ou le numéro de sa ligne."
+ "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a list yourself on the Tier Board, or let chat vote by a tier's name or its row's number.": "Vos propres rangs : nommez-les, colorez-les, réordonnez-les, ajoutez-en ou retirez-en (de 2 à 10) dans la nouvelle étape Les rangs. Classez une liste vous-même sur le Tableau des rangs, ou laissez le chat voter par le nom d'un rang ou le numéro de sa ligne.",
+ "First List": "Première liste",
+ "Open Board": "Ouvrir le tableau",
+ "A Tier's Name or !tier": "Le nom d'un rang ou !tier",
+ "Only !tier": "Seulement !tier",
+ "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas.": "Dans Build, sa carte ne s'affiche que lorsque vous faites un clic droit dessus et choisissez Afficher un exemple, pour ne jamais couvrir le canevas.",
+ "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Démarrage rapide ouvre le Tableau des rangs, et Je fais glisser y choisit sa Première liste. Vos propres rangs : nommez-les, colorez-les, réordonnez-les, ajoutez-en ou retirez-en (de 2 à 10) dans l'étape Les rangs."
 }
