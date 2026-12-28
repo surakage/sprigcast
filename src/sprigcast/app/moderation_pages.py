@@ -190,7 +190,8 @@ def button(text: str, kind: str = "plain", height: int = 30) -> QPushButton:
         style += theme.APPLY_COLORS
     elif kind == "bad":
         style = theme.REMOVE_PILL + f"QPushButton {{ padding: 0px 14px; border-radius: {height // 2}px; }}"
-    b.setStyleSheet(style)
+    # (a window's own sheet holds some buttons to 20 px: the height in the button's own sheet wins)
+    b.setStyleSheet(style + f"QPushButton {{ min-height: {height - 2}px; max-height: {height - 2}px; }}")
     b.setFixedHeight(height)
     return b
 

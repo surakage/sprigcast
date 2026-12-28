@@ -67,7 +67,6 @@ HOSTED = {
     "levels": ("bot", (("levels", "Levels"), ("leaders", "Leaderboards"))),
     "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
-    "filters": ("bot", (("automod", "Auto Mod"),)),
     "people": ("bot", (("ignore", "Ignore List"),)),
     "bots": ("bot", (("unfollows", "Unfollows"),)),
 }
@@ -232,6 +231,10 @@ class ChatWindow(RailWindow):
             page = mp.HomePage(run=self._run_back, open_page=self.open_page)
             page.changed.connect(self._show_badge)
             return page
+        if key == "filters":
+            from sprigcast.app.mod_filters import FiltersPage
+
+            return FiltersPage()
         if key == "log":
             page = mp.LogPage(run=self._run_back)
             for at, widget in enumerate(page.foot_widgets):  # (Petal) the foot's left while Log shows
