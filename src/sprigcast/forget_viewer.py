@@ -84,7 +84,7 @@ def _boards(key: str) -> int:
     return changed
 
 
-def forget(key: str) -> None:
+def forget(key: str, why: str = "as they asked in the phone app") -> None:
     """On the UI thread. Each part on its own: trouble with one never keeps the others."""
     from sprigcast import acorn_extras, chat_bot, critter_items, extension_link
 
@@ -101,4 +101,4 @@ def forget(key: str) -> None:
             part()
         except Exception:  # noqa: BLE001
             log.warning("forget viewer: the %s part didn't go", what, exc_info=True)
-    log.info("forget viewer: a viewer's data was deleted, as they asked in the phone app")  # (no name, no id)
+    log.info("forget viewer: a viewer's data was deleted, %s", why)  # (no name, no id)
