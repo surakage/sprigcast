@@ -1798,7 +1798,7 @@ def tier_tiles(text: str, dialog):
             pill.setFixedWidth(200)
             inside.addWidget(rule())
             inside.addWidget(settings_parts.SetRow("Color", pill))
-            self.earlier, self.later = small("Earlier"), small("Later")
+            self.earlier, self.later = small("Earlier||order"), small("Later||order")  # (Poppy) not "later in time"
             self.earlier.clicked.connect(lambda: self.move(-1))
             self.later.clicked.connect(lambda: self.move(1))
             order = QHBoxLayout()
