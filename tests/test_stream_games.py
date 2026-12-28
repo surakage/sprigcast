@@ -2141,9 +2141,23 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     pond, fights = steps["The Pond"], steps["Fights"]
     assert pond.index("say_catches") == pond.index("say_spot") + 1
     assert fights[fights.index("help_share"):] == ["help_share", "help_leaves", "monster_leaves"]
-    assert cls.zero_words == {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}
+    # (user 2026-12-27) no words in a number box: Cast Delay shows 0 s; tournaments on a timer are a switch
+    assert not getattr(cls, "zero_words", None) and cls.defaults["auto_tournaments"] is False
+    assert cls.ranges["auto_tournament_min"][0] == 5 and cls.shows_when["auto_tournament_min"] == ("auto_tournaments", (True,))
+    old, off, new = {"auto_tournament_min": 30}, {"auto_tournament_min": 0}, {"auto_tournaments": False, "auto_tournament_min": 30}
+    for saved in (old, off, new):
+        pc.mend_saved(saved)  # saved before the switch: a time above 0 meant on
+    assert old["auto_tournaments"] is True and "auto_tournaments" not in off and new["auto_tournaments"] is False
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
+    monkeypatch.setitem(pc._STATE, "tourney_at", 5.0)
+    pc._tournament_clock({**cls.defaults}, 10.0)  # the switch off: no timer, whatever the minutes say
+    assert pc._STATE["tourney_at"] is None
+    pc._tournament_clock({**cls.defaults, "auto_tournaments": True}, 10.0)
+    assert pc._STATE["tourney_at"] == 10.0 + 30 * 60
+    tour = steps["Tournaments"]
+    assert tour[-2:] == ["auto_tournaments", "auto_tournament_min"]
     assert cls.board_above == ("show_book",) and steps["Leaderboard"][0] == "show_book"
-    assert all(cls.ranges[k][0] == 0 for k in cls.zero_words) and cls.labels["own_folder"] == "Your Own Catches"
+    assert cls.labels["own_folder"] == "Your Own Catches"
     for key in ("cast_cost", "page_bonus", "help_leaves", "monster_leaves", "tournament_big_fish"):
         assert cls.ranges[key][3] == " leaves", key  # with no grey line, a number's unit says what it is
     assert max(len(words) for _k, words in cls.choices["season"]) <= 27  # the long one was cut off in its box
