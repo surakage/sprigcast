@@ -29,6 +29,7 @@ RULES = (
      ("bot_sales",)),
     ("word", "Blocked Words", "Whole words or phrases you don't want in your chat", ("words",)),
     ("site", "Blocked Sites", "Links to these sites (and their subdomains)", ("sites",)),
+    ("scam", "Scam Links", "Links on today's free list of phishing sites, checked on your computer", ()),
     ("first_link", "First-Time Chatter Links", "A link in someone's first line in your chat", ()),
     ("links", "Too Many Links", "More links in one line than this", (("max_links", "links"),)),
     ("caps", "Too Many Capitals", "A line mostly in capitals (counted from this many letters)",
@@ -53,7 +54,7 @@ NAME = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; backgrou
 RECENT_BANS = 20  # rows in Recent Bans
 # (user 2026-12-15 "organize it as well ... utilize spacing so it's not so cluttered", "entire mod page") the rules
 # in three cards of their own, by what they catch
-GROUPS = (("Bots and Sellers", ("bot", "sales")), ("Words and Links", ("word", "site", "first_link", "links")),
+GROUPS = (("Bots and Sellers", ("bot", "sales")), ("Words and Links", ("word", "site", "scam", "first_link", "links")),
           ("How It's Typed", ("caps", "letters", "emotes", "symbols", "language", "long", "repeat")))
 LIST_NAMES = {"bot_phrases": "Spam Bot Lines", "bot_sales": "Seller's Words", "words": "Blocked Words",
               "sites": "Blocked Sites"}

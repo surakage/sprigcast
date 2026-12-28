@@ -40,7 +40,7 @@ from collections import deque
 from typing import Any
 
 from sprigcast import community
-from sprigcast.chat import bot_defense, word_filter
+from sprigcast.chat import bot_defense, scam_sites, word_filter
 from sprigcast.core.quiet import Every
 
 log = logging.getLogger(__name__)
@@ -49,10 +49,11 @@ FILE = "auto-mod.json"
 PLACES = ("twitch", "youtube", "kick")
 ACTIONS = ("observe", "warn", "delete", "timeout", "ban")
 # Rule keys, the order they're checked in (the first that matches is the one acted on).
-RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "emotes", "symbols", "language",
+RULES = ("bot", "sales", "word", "site", "scam", "first_link", "links", "caps", "letters", "emotes", "symbols", "language",
          "long", "repeat")
 RULE_WORDS = {
-    "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
+    "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site",
+    "scam": "scam link", "first_link": "first-time chatter's link",
     "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "emotes": "too many emotes",
     "symbols": "too many symbols", "language": "another alphabet", "long": "long message",
     "repeat": "same message again",
@@ -126,8 +127,8 @@ DEFAULTS: dict[str, Any] = {
     "action": "delete",  # what a matched line gets: observe, warn, delete, timeout or ban
     "timeout_s": 60,
     "warning": "Please keep chat friendly and follow the channel rules.",
-    "rules": {"bot": True, "sales": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
-              "letters": False, "emotes": False, "symbols": False, "language": False, "long": False,
+    "rules": {"bot": True, "sales": True, "word": True, "site": True, "scam": False, "first_link": False, "links": False,
+              "caps": False, "letters": False, "emotes": False, "symbols": False, "language": False, "long": False,
               "repeat": False},
     "bot_ban": True,  # spam-bot phrases ban at once
     "bot_phrases": list(SPAM_BOT_PHRASES),
@@ -177,7 +178,7 @@ LEVELS = ("light", "balanced", "strict")
 _LEVEL_RULES = {rule: on for rule, on in DEFAULTS["rules"].items() if rule != "language"}  # (Language is yours)
 LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
     "light": {"rules": dict(_LEVEL_RULES), "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "balanced": {"rules": {**_LEVEL_RULES, "first_link": True, "links": True, "caps": True, "letters": True,
+    "balanced": {"rules": {**_LEVEL_RULES, "scam": True, "first_link": True, "links": True, "caps": True, "letters": True,
                            "emotes": True, "symbols": True, "repeat": True},
                  "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
     "strict": {"rules": dict.fromkeys(_LEVEL_RULES, True), "rule_actions": {},
@@ -417,6 +418,7 @@ class AutoMod:
     """The checks and what they lead to. One for the app (AUTOMOD); tests make their own."""
 
     def __init__(self, path: Any = "file", clock=time.monotonic):
+        self._scam_asked = -60.0
         self._path = community.data_file(FILE) if path == "file" else path
         self._clock = clock
         self._lock = threading.Lock()
@@ -527,6 +529,8 @@ class AutoMod:
             out.append("word")
         if rules["site"] and site:
             out.append("site")
+        if rules["scam"] and hosts and any(scam_sites.has(h) for h in hosts):
+            out.append("scam")  # on today's list of phishing sites (checked here, in memory: nothing is sent)
         links = sum(1 for _ in _HOST.finditer(text)) if word_filter.has_link(text) else 0
         key = (platform, user.lower())
         first = "first" in badges or (platform != "twitch" and bool(user) and key not in self._chatted)
@@ -807,6 +811,21 @@ class AutoMod:
         if len(self._ladder) > 5000:  # a very busy day: the ones past their reset go
             self._ladder = {k: v for k, v in self._ladder.items() if now - v[1] <= s["ladder_reset_s"]}
         return step["action"], step["seconds"]
+
+    def listed(self, text: str) -> bool:
+        """Does this hold one of your blocked words or spam-bot lines? (The Chat Bot asks before saying anything a
+        web service sent back.) The lists as they are, whether Auto Mod or those rules are on or not."""
+        text = clean(str(text))
+        return bool((self._word is not None and self._word.search(text))
+                    or (self._bot is not None and self._bot.search(text)))
+
+    def scam_tick(self) -> None:
+        """Once a second from the Chat Bot (the UI thread): at most once a minute, and only while the Scam Links
+        rule is on, asks for today's list (a worker fetches it, once a day). Off: nothing is ever downloaded."""
+        s, now = self.settings, self._clock()
+        if s["on"] and s["rules"]["scam"] and now - self._scam_asked >= 60:
+            self._scam_asked = now
+            scam_sites.refresh_if_due()
 
     def rule_action(self, rule: str) -> dict[str, Any]:
         """What a filter's match gets now, for its card: {"action", "seconds", "own" (its own action is set),

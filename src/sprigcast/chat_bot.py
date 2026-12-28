@@ -217,6 +217,11 @@ PRESETS = (
      None, ""),
     ("join", "{user} is in the raffle! ({join} in so far) 🎟️", "everyone", "Fun", None, ""),
     ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
+    ("joke", "{sap:https://v2.jokeapi.dev/joke/Any?safe-mode&type=single"
+             "&blacklistFlags=nsfw,religious,political,racist,sexist,explicit#joke|No joke right now, try again soon.}",
+     "everyone", "Fun", None, ""),
+    ("define", "📖 {1}: {sap:https://en.wiktionary.org/api/rest_v1/page/definition/{1}#en.0.definitions.0.definition"
+               "|I couldn't find that word.}", "everyone", "Fun", None, ""),
     ("quote", "{quote}", "everyone", "Fun", None, ""),
     ("addquote", "{addquote}", "moderators", "Fun", None, ""),
     ("editquote", "{editquote}", "moderators", "Fun", None, ""),
@@ -243,6 +248,8 @@ PRESETS = (
 )
 # A line the Ready-Made list shows under a preset that needs more than the command itself.
 PRESET_NOTES = {
+    "joke": "A joke from JokeAPI (free, safe mode). Anything with one of your blocked words is never said.",
+    "define": "Type !define and a word: its meaning from Wiktionary (free).",
     "join": "Works only while a raffle is open: a moderator types !raffle open first.",
     "raffle": "Moderators type !raffle open to start one, then !raffle to draw a winner (that closes it).",
     "addquote": "Moderators type !addquote and the words to save a quote; !quote shows one.",
@@ -2415,7 +2422,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         at = end
     pieces.append(template[at:])
     filled = _FILL.sub(one, "".join(pieces))
-    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow) for sap in held]
+    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow, ok=_sap_ok) for sap in held]
     filled = re.sub("\x00(\\d+)\x00", lambda m: answers[int(m.group(1))].replace("\x00", ""), filled)
     return " ".join(filled.split())
 
@@ -2713,6 +2720,17 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
                 and any(f" {phrase} " in line for phrase in command["says"]):
             return command
     return None
+
+
+def _sap_ok(words: str) -> bool:
+    """May the bot say what a site sent back? Not when it holds one of Auto Mod's blocked words or spam-bot lines
+    (whether Auto Mod is on or not: the lists are yours)."""
+    try:
+        from sprigcast.chat import automod
+
+        return not automod.one().listed(words)
+    except Exception:  # noqa: BLE001 (the check never stops a reply)
+        return True
 
 
 def _draws_wallet(data: dict) -> chat_draws.Wallet:
@@ -3443,6 +3461,9 @@ def tick(now: float | None = None) -> None:
         follow_flood.one().tick()  # a quiet flood ends (Shield Mode off again)
     from sprigcast.chat import bot_defense
 
+    from sprigcast.chat import automod
+
+    automod.one().scam_tick()  # today's scam list, only while that rule is on
     bot_defense.one().tick(_live_since() is not None)  # a hate raid gone quiet ends; Offline Lock follows the stream
     if _new_stream_check():
         chat_extras.went_live()

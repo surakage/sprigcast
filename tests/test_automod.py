@@ -536,3 +536,24 @@ def test_a_filters_own_warning_is_what_the_chatter_is_told(monkeypatch):
     assert mod.act(_line("SHOUTING A LOT IN CHAT"), "caps", "warn", 0, "channel")
     assert mod.act(_line("a blocked word"), "word", "warn", 0, "channel")
     assert told == ["Easy on the caps.", mod.get()["warning"]] and len(gone) == 1  # (its own action takes the line)
+
+
+def test_a_link_on_the_scam_list_is_a_scam_link_and_the_list_is_only_asked_for_while_the_rule_is_on(monkeypatch):
+    from sprigcast.chat import scam_sites
+
+    asked = []
+    monkeypatch.setattr(scam_sites, "has", lambda host: host == "free-drops.example")
+    monkeypatch.setattr(scam_sites, "refresh_if_due", lambda: asked.append(1))
+    mod, done, clock = _mod(act=True, rules={"scam": True})
+    assert mod.check(_line("claim it at https://free-drops.example/login now")) == "scam"
+    assert mod.check(_line("my clip https://clips.example/abc")) == "" and automod.RULE_WORDS["scam"] == "scam link"
+    mod.scam_tick()
+    mod.scam_tick()  # at most once a minute
+    clock.now += 61
+    mod.scam_tick()
+    assert len(asked) == 2
+    mod.apply({"rules": {"scam": False}}, save=False)
+    clock.now += 61
+    mod.scam_tick()
+    assert len(asked) == 2 and mod.check(_line("https://free-drops.example")) == ""  # off: no download, no match
+    assert automod.LEVEL_SETTINGS["balanced"]["rules"]["scam"] and not automod.LEVEL_SETTINGS["light"]["rules"]["scam"]

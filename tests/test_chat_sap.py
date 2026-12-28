@@ -262,3 +262,41 @@ def test_a_ready_made_saps_short_names_work_with_their_endings(web, sent, monkey
     chat_bot.tick(now=6.0)
     chat_bot.heard(msg("!rp"), taken={})
     assert sent[-1] == "900 Gold +0 ?"
+
+
+def test_a_quick_link_can_name_one_field_and_tags_never_reach_chat(web, sent):
+    answers, asked = web
+    answers["https://dict.example/sloth"] = {"en": [{"definitions": [
+        {"definition": 'A <a href="/wiki/x">slow</a> mammal &amp; a\ngreat <b>friend</b>.'}]}]}
+    setup([{"name": "define", "reply": "📖 {1}: {sap:https://dict.example/{1}#en.0.definitions.0.definition|No idea.}"}])
+    chat_bot.heard(msg("!define sloth"), taken={})
+    assert sent[-1] == "📖 sloth: A slow mammal & a great friend." and asked[-1][0] == "https://dict.example/sloth"
+    answers["https://dict.example/nothing"] = {"en": []}
+    chat_bot.RUN.reset()
+    chat_bot.heard(msg("!define nothing"), taken={})
+    assert sent[-1] == "📖 nothing: No idea."
+
+
+def test_what_a_site_sends_is_never_said_when_it_holds_a_blocked_word(web, sent, monkeypatch):
+    from sprigcast.chat import automod
+
+    mod = automod.AutoMod(path=None)
+    mod.apply({"words": ["badword"]}, save=False)  # Auto Mod is off: the list still counts
+    monkeypatch.setattr(automod, "one", lambda: mod)
+    answers, _ = web
+    answers["https://jokes.example/one"] = {"joke": "A joke with a BadWord in it."}
+    setup([{"name": "joke", "reply": "{sap:https://jokes.example/one#joke|No joke right now.}"}])
+    chat_bot.heard(msg("!joke"), taken={})
+    assert sent[-1] == "No joke right now."
+    answers["https://jokes.example/one"] = {"joke": "Why did the sloth cross the road?\nIt didn't."}
+    chat_sap.reset()
+    chat_bot.RUN.reset()
+    chat_bot.heard(msg("!joke"), taken={})
+    assert sent[-1] == "Why did the sloth cross the road? It didn't."
+
+
+def test_the_ready_made_joke_and_define_ask_free_services_for_one_field():
+    rows = {row[0]: row[1] for row in chat_bot.PRESETS}
+    assert "v2.jokeapi.dev" in rows["joke"] and "safe-mode" in rows["joke"] and "#joke|" in rows["joke"]
+    assert "en.wiktionary.org" in rows["define"] and rows["define"].count("{1}") == 2
+    assert all(len(rows[name]) <= chat_bot.REPLY_MAX for name in ("joke", "define"))
