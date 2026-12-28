@@ -602,7 +602,7 @@ class LivePanel(QWidget):
             self.on_scene(self.number_order[n - 1])
 
     def show_scenes(self, collection: SceneCollection) -> None:
-        signature = (tuple((s.id, s.name, s.canvas, s.kind, s.folder, s.linked_to) for s in collection.scenes),
+        signature = (tuple((s.id, s.name, s.canvas, s.kind, s.folder, s.linked_to, s.show_on_live) for s in collection.scenes),
                      tuple((f.id, f.name, f.colour, f.live) for f in collection.folders),
                      tuple((p.id, p.name, tuple(s.name for s in p.states)) for p in collection.parts()),
                      tuple(c.id for c in collection.canvases if c.enabled), self.view,
