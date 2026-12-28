@@ -5527,7 +5527,7 @@ class MainWindow(QMainWindow):
             watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
-        may_ease = not watched and not plugin_hooks._LEVEL_WATCHERS  # (one moves things on air to the sound: in time)
+        may_ease = not watched and not plugin_hooks.levels_followed()  # (a move on air to the sound: in time)
         if self._may_ease != may_ease:
             self._may_ease = may_ease
             self._pace_poll()
@@ -14924,7 +14924,7 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
-    _may_ease = False  # no preview shows and no plugin follows the sound (_poll_engine)
+    _may_ease = False  # no preview shows and nothing moves to the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
