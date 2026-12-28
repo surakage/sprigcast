@@ -1,8 +1,9 @@
 """New YouTube subscribers as stream events (a "follow" from YouTube), for Alerts and the other event plugins.
 
 YouTube's live chat says nothing when someone subscribes, so this asks the Data API for the channel's newest
-subscribers (subscriptions?myRecentSubscribers: 1 unit of the day's 10,000) every POLL_S, only while you're
-streaming, something wants stream events and you're signed in to YouTube (Settings › Going Live › Destinations). The first answer of
+subscribers (subscriptions?myRecentSubscribers: 1 unit of the day's 10,000, one read shared with the Activity tab's)
+every POLL_S, only while you're streaming, something wants stream events and you're signed in to YouTube
+(Settings › Going Live › Destinations). The first answer of
 each stream is who was there already: no alerts for them. Only subscribers who keep their subscriptions public are
 listed (YouTube's rule), so some new subscribers never show. Nothing personal goes to the log.
 """
@@ -16,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 log = logging.getLogger(__name__)
 
-POLL_S = 90
+POLL_S = 120  # the Activity tab's pace too (chat/follows.py): both share one read, ~720 units a day
 KEEP = 500  # ids remembered, so a subscriber listed again isn't new again
 
 
@@ -40,13 +41,9 @@ def new_subscribers(items: list, known: set[str] | None) -> tuple[list, set[str]
 
 
 def _read() -> list:
-    from sprigcast.output import stream_details as sd
+    from sprigcast.output import stream_details
 
-    def call(token: str) -> list:
-        reply = sd._yt(token, "GET", "subscriptions?part=subscriberSnippet&myRecentSubscribers=true&maxResults=50")
-        return reply.get("items") or []
-
-    return sd._with_token("youtube", call)
+    return stream_details.youtube_recent_subscribers()  # one read shared with the Activity tab's
 
 
 class SubscriberWatch(QObject):
