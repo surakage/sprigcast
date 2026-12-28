@@ -15,7 +15,7 @@ Viewers play two ways:
 
     Card Size        3 x 3, 4 x 4 or 5 x 5 (the middle is free) for the extension's cards
     Way to Win       any line, four corners, an X, the full card, or a different one each game
-    Critters a Game  how many critters can be called in a game (30): fewer, Bingo comes sooner
+    Critters per Game how many critters can be called in a game (30): fewer, Bingo comes sooner
     Calls Every      seconds between calls (15)
     First Prize      points for the first Bingo (500); the next places get half the one before
     Winners          how many Bingos end the game (3)
@@ -70,14 +70,14 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 74, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "New: your own squares and viewers' squares (!bingo add), ticked by you or your mods."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Cards, The Game and Sounds."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -237,7 +237,8 @@ def prize_for(settings: dict[str, Any], place: int) -> int:
 def _say(text: str, places: tuple[str, ...] = ("twitch", "kick")) -> None:
     """A bot line (a helper thread). The game's own lines go to Twitch and Kick: YouTube's bot lines cost its daily
     quota, so YouTube only gets the answers its own players asked for."""
-    if not text:
+    places = tuple(p for p in places if _SETTINGS.get(f"play_{p}", True))  # only where chat plays (Quick Start)
+    if not text or not places:
         return
     try:
         from sprigcast import chat_bot
@@ -729,6 +730,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES:
             continue
+        if not settings.get(f"play_{message.platform}", True):  # Quick Start: chat plays only where it's on
+            continue
         key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
         chat_command(said, message.user or "Someone", key, message.platform,
                      bool(MODS & set(message.badges or ())), settings, now)
@@ -959,27 +962,43 @@ def board_view(now: float) -> dict[str, Any]:
 @register(KIND)
 class CritterBingoSource(Source):
     label = "Critter Bingo"
-    defaults = {"deck": "critters", "squares": "", "folder": "", "viewer_squares": "ask", "blocked": "", "size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
-                "again_s": 60, "chat_cards": True, "command": "bingo", "say_chat": True, "sounds": True,
-                "sound_level": 80, "card_color": "#151c19e8", "accent_color": "#f5c842"}
-    ranges = {"pool": (12, 80, 1, ""), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, ""),
-              "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
+    defaults = {"play_twitch": True, "play_youtube": True, "play_kick": True, "command": "bingo",
+                "deck": "critters", "squares": "", "folder": "", "chat_cards": True, "viewer_squares": "ask",
+                "blocked": "", "size": "4", "win": "line", "pool": 30, "call_s": 15, "again": False, "again_s": 60,
+                "prize": 500, "winners": 3, "say_chat": True, "sounds": True, "sound_level": 80,
+                "card_color": "#151c19e8", "accent_color": "#f5c842"}
+    ranges = {"pool": (12, 80, 1, " critters"), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, " points"),
+              "winners": (1, 20, 1, " winners"), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"size": SIZES, "win": WINS, "deck": DECKS, "viewer_squares": VIEWER_MODES}
     long_text = ("squares", "blocked")
-    hints = {"squares": "One a Line: What Might Happen on Stream", "folder": "Optional: a Picture Named Like a Square",
-             "viewer_squares": "Viewers Type !bingo add <what might happen>; OK Each in Waiting for You, or Mods: !bingo ok, !bingo no",
-             "blocked": "Words Kept Off the Cards, Split by Commas"}
-    labels = {"deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures (a folder)",
-              "viewer_squares": "Viewers' Squares", "blocked": "Blocked Words",
-              "size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
-              "prize": "First Prize (points)", "winners": "Winners a Game", "again": "Play Again By Itself",
-              "again_s": "Break Between Games", "chat_cards": "Cards in Chat (Twitch, YouTube, Kick)",
-              "command": "Chat Command", "say_chat": "Say It In Chat", "sounds": "Sounds",
+    labels = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "command": "Chat Command",
+              "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
+              "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Add Squares", "blocked": "Blocked Words",
+              "size": "Card Size", "win": "Way to Win", "pool": "Critters per Game", "call_s": "Calls Every",
+              "prize": "First Prize", "winners": "Winners per Game", "again": "Restart on Its Own",
+              "again_s": "Break Between Games", "say_chat": "Say It In Chat", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
-    cards = (("The Cards", ("deck", "squares", "folder")), ("Viewers' Squares", ("viewer_squares", "blocked")), ("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
-             ("Chat", ("chat_cards", "command", "say_chat")), ("Play Again", ("again", "again_s")),
+    cards = (("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "say_chat")),
+             ("The Cards", ("deck", "squares", "folder", "chat_cards")),
+             ("Viewers' Squares", ("viewer_squares", "blocked")), ("The Game", ("size", "win", "pool", "call_s")),
+             ("Play Again", ("again", "again_s")), ("Prizes", ("prize", "winners")),
              ("Sound", ("sounds", "sound_level")))
-    steps = cards
+    # (user 2026-12-27, Petal's drawing for the shared pop-up) Quick Start is all a new streamer needs: where chat
+    # plays and the command. Then a step for each thing the rest is about (Petal: Prizes is The Game's third panel,
+    # and no More step for one row); the colors fall into Pick a Look by themselves (plugin_steps.plan). No grey
+    # lines under rows: a number's meaning is its unit. Critter Bingo keeps no counts between games, so it has no
+    # Leaderboard step.
+    step_tabs = {"Quick Start": "Start", "The Cards": "Cards", "The Game": "Game", "Sounds": "Sounds",
+                 "Pick a Look": "Look"}
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
+             ("The Cards", ("deck", "squares", "folder", "chat_cards", "viewer_squares", "blocked")),
+             ("The Game", ("size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners")),
+             ("Sounds", ("sounds", "sound_level")))
+    # rows that only matter once their switch or pick is on stay away till then (Petal: Break Between Games)
+    shows_when = {"again_s": ("again", (True,)), "blocked": ("viewer_squares", ("ask",)),
+                  "squares": ("deck", ("own", "mixed")), "folder": ("deck", ("own", "mixed"))}
+    step_bars = {"deck": "Your Cards", "viewer_squares": "Viewers' Squares",  # The Cards' two panels
+                 "size": "Rules", "again": "Play Again", "prize": "Prizes"}  # The Game's three
     sleeps = True
     keeps_picture = True
     sharp = True
