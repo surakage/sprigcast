@@ -78,8 +78,8 @@ PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 80, "adds": "Source
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and how chat votes, then The Lists, The Game, "
-                 "Leaves and Ideas and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a "
+                 "list yourself on the Tier Board, or let chat vote by a tier's name or its row's number."}
 
 KIND = "tier_vote"
 CHAT_READERS.add(KIND)
