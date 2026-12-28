@@ -53,6 +53,7 @@ from sprigcast import (
     chat_ai,
     chat_counters,
     chat_draws,
+    chat_emote_games,
     chat_extras,
     chat_games,
     chat_levels,
@@ -2268,7 +2269,21 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
     return answer
 
 
+def _emote_game_done(done: dict, place: str, data: dict) -> None:
+    """An Emote Combo ended or an Emote Pyramid was finished: the prize is paid (where points are on) and it's said."""
+    points = data["points"]
+    pays = bool(done["prize"] and points["enabled"] and place in points["places"])
+    if pays:
+        winners = done["who"] if done["game"] == "combo" else {done["key"]: done["name"]}
+        for key, name in winners.items():
+            add_points(key, done["prize"], name)
+        save_points()
+    say(chat_emote_games.words(done, points["name"] if pays else ""), (place,))
+
+
 def _games_tick(now: float) -> None:
+    for done in chat_emote_games.one().tick(now):
+        _emote_game_done(done, done["place"], load())
     if chat_games.TABLE.duels or chat_games.TABLE.pots:
         chat_games.tick(now, _bank() if load()["points"]["enabled"] else None,
                         lambda text, place: say(text, (place,)))
@@ -2614,6 +2629,9 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         answer = _bang(text, message, data, now, taken)
         if answer:
             return answer
+    if not getattr(message, "ignored", ""):
+        for done in chat_emote_games.one().line(message, viewer_key(message), message.user, now):
+            _emote_game_done(done, message.platform, data)
     found = _says(text, message, data, now)
     return _answer(found, message, data, now, taken) if found else _ai_reply(text, message, data, now)
 
