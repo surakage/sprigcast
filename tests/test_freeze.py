@@ -18,7 +18,10 @@ from test_control_api import FakeHost, _collection, _wait  # noqa: E402
 from test_store_effects import Host, _shot, added, app  # noqa: E402,F401
 
 
-def test_without_the_plugin_a_saved_freeze_does_nothing():
+def test_unloaded_a_saved_freeze_does_nothing():
+    from sprigcast import effects
+
+    effects.unload("freeze")  # a window opened by an earlier test loads every built-in filter
     """User, 2026-11-20: Freeze is in Filters only when its plugin is added."""
     from sprigcast.core.filters import filter_kinds
 

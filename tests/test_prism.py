@@ -1,4 +1,4 @@
-"""Prism (store/prism.py): shader looks and shader files as a filter."""
+"""Prism (effects/prism.py): shader looks and shader files as a filter."""
 
 import pytest
 
@@ -34,7 +34,10 @@ def prism(tmp_path, app):
     effects.unload("prism")
 
 
-def test_prism_does_nothing_until_its_plugin_is_added():
+def test_prism_does_nothing_until_it_is_loaded():
+    from sprigcast import effects
+
+    effects.unload("prism")  # a window opened by an earlier test loads every built-in filter
     assert filter_kind("shader") is None
     flt = Filter(id="f", kind="shader", name="Prism", settings={"look": "crt"})
     assert video_effects([flt]).shader == ""

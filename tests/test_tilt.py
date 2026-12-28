@@ -1,4 +1,4 @@
-"""Tilt (store/tilt.py): a picture leaned, turned and rolled in depth."""
+"""Tilt (effects/tilt.py): a picture leaned, turned and rolled in depth."""
 
 import math
 
@@ -25,7 +25,10 @@ def _filter(**settings) -> Filter:
     return Filter(id="f", kind="tilt", name="Tilt", settings=settings)
 
 
-def test_tilt_does_nothing_until_its_plugin_is_added():
+def test_tilt_does_nothing_until_it_is_loaded():
+    from sprigcast import effects
+
+    effects.unload("tilt")  # a window opened by an earlier test loads every built-in filter
     assert filter_kind("tilt") is None
     assert not leans(video_effects([_filter(turn=30)]).tilt)
 
