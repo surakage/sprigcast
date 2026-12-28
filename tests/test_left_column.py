@@ -210,3 +210,21 @@ def test_a_sprig_renames_and_removes_from_the_list(window, monkeypatch):
     w._delete_key()
     app.processEvents()
     assert [i.source for i in col.scene("b2").items] == ["s_frame", "s_cam"]
+
+
+def test_the_open_blooms_old_rows_are_let_go(window):
+    """Each change to the open bloom makes its rows again. The old ones stayed for good (takeChildren keeps them alive
+    in PySide): a 24/7 show kept every row it ever made, about 2 KB each."""
+    import gc
+
+    from PySide6.QtWidgets import QTreeWidgetItem
+
+    def rows():
+        gc.collect()
+        return sum(type(o) is QTreeWidgetItem for o in gc.get_objects())
+
+    _col, w, _app = window
+    before = rows()
+    for _ in range(5):
+        w._refresh_kids()
+    assert before > 0 and rows() == before

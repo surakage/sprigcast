@@ -8724,7 +8724,8 @@ class MainWindow(QMainWindow):
             return
         was, self._updating = self._updating, True
         try:
-            target.takeChildren()
+            while target.childCount():  # not takeChildren(): Qt lets those rows go, but PySide keeps them for good
+                target.removeChild(target.child(0))
             self._fill_bloom_kids(target, bloom)
             target.setExpanded(bloom.id not in self._shut_blooms)
             self._light_bloom(target)
