@@ -63,7 +63,7 @@ HOSTED = {
     "sap": ("bot", (("sap", "Sap"),)),
     "ai": ("ai", (("replies", "Your AI"), ("join", "Join In"))),
     "memory": ("ai", (("summary", "Chat Summary"), ("memory", "Memory"))),
-    "points": ("bot", (("points", "Points"), ("games", "Games"))),
+    "points": ("bot", (("points", "Points"),)),  # its Points tab (Games and Run Now are made here)
     "levels": ("bot", (("levels", "Levels"), ("leaders", "Leaderboards"))),
     "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
@@ -83,7 +83,7 @@ class ChatWindow(RailWindow):
     ICON = ("chat", START)
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
-    EDGE_PAGES = frozenset(MODERATION)
+    EDGE_PAGES = frozenset(MODERATION) | {"points"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
@@ -189,6 +189,8 @@ class ChatWindow(RailWindow):
     def make_page(self, key: str) -> QWidget:
         if key in MODERATION:
             return self._moderation_page(key)
+        if key == "points":
+            return self._points_page()
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         box = QVBoxLayout(page)
@@ -256,6 +258,32 @@ class ChatWindow(RailWindow):
         if pick is not None:
             at = pick.findData(action)
             pick.setCurrentIndex(max(0, at))
+
+    def _points_page(self) -> QWidget:
+        """(Petal view-games) Points & Games: Run Now, Games and Points as tabs in its head."""
+        from sprigcast.app.view_games import PointsGamesPage
+
+        def points_tab() -> QWidget:
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            spot = QVBoxLayout(holder)
+            spot.setContentsMargins(0, 0, 0, 0)
+            self._spots["points"] = spot
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(0, self, lambda: self._put("points"))
+            return holder
+
+        page = PointsGamesPage(points_tab)
+        page.games.saved.connect(self._bot_saved)
+        return page
+
+    def _bot_saved(self, data: dict) -> None:
+        """A page here kept the Chat Bot's settings: the Chat Bot window's copy (if made) is those now, so its own
+        save later never puts back what it had."""
+        made = self._hosts.get("bot")
+        if made is not None:
+            made.data = data
 
     def _run_back(self, job, done=None) -> None:
         """A web call for a Moderation page on a worker; done(result, error) on that worker."""

@@ -1,0 +1,381 @@
+"""Viewers › Points & Games › Games (Petal pc-08 view-games-*.png, VIEWERS-SPEC.md; user "looks good" 2026-12-28 on
+"today's is a long list").
+
+Three columns of game cards (Play Alone, With Others, Whole Chat), then Items and Wins as one-line cards, then Every
+Game: the bets, wait and loss limit set once for all of them. A card: its icon, name, chat word and switch, the one
+number that matters, and Settings (the shared pop-up: the chat word and that game's own numbers only).
+
+The games are the Chat Bot's (sprigcast/chat_games.py, Hickory); they keep in the Chat Bot's settings."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from sprigcast.app import theme
+from sprigcast.app.moderation_pages import CARD_GAP, button, card_style, words
+from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
+
+# (Petal) the columns, and each game: (key, line icon). Emote Combo and Pyramid join Whole Chat once they're built.
+COLUMNS = (("Play Alone", "pack:smile", (("roulette", "pack:target"), ("slots", "pack:star"),
+                                          ("coinflip", "pack:refresh"))),
+           ("With Others", "pack:people", (("duel", "pack:swords"), ("pot", "pack:cup"), ("heist", "pack:lock"))),
+           ("Whole Chat", "pack:chat", (("bingo", "pack:smile"),)))
+ITEMS = (("give", "pack:share"), ("trade", "pack:undo"), ("wins", "pack:bars"))
+EVERY = (("min_bet", "Smallest Bet", ""), ("max_bet", "Biggest Bet", ""), ("cooldown_s", "Wait Between Plays", "s"),
+         ("loss_limit", "Loss Limit per Stream", ""))
+# Each game's own Settings: the keys after its chat word
+OWN_KEYS = {"roulette": ("win_chance",), "pot": ("pot_join_s",), "heist": ("heist_join_s", "heist_chance"),
+            "bingo": ("bingo_prize", "bingo_s")}
+LABELS = {"word": "Chat Word", "win_chance": "Win Chance", "pot_join_s": "Pot Open For",
+          "heist_join_s": "Crew Gathers For", "heist_chance": "Win Chance", "bingo_prize": "Prize", "bingo_s": "Lasts",
+          "bingo_emotes": "Emotes"}
+UNITS = {"win_chance": "%", "pot_join_s": "s", "heist_join_s": "s", "heist_chance": "%", "bingo_s": "s"}
+TYPED = {"win_chance": (1, 99, 1), "pot_join_s": (15, 600, 5), "heist_join_s": (15, 600, 5),
+         "heist_chance": (1, 90, 1), "bingo_prize": (1, 10 ** 6, 10), "bingo_s": (15, 900, 5)}
+
+
+def games() -> dict[str, Any]:
+    from sprigcast import chat_bot
+
+    return dict(chat_bot.load()["games"])
+
+
+def line_for(game: str, g: dict[str, Any]) -> str:
+    """(Petal) the one number that matters on a card."""
+    if game == "roulette":
+        return tr("{n}% Win", n=g["win_chance"])
+    if game == "slots":
+        return tr("Up to 15x")
+    if game == "coinflip":
+        return tr("Heads or Tails")
+    if game == "duel":
+        if walkers_duel():
+            return tr("Chat Walkers")  # (Petal) its !duel answers while its own duels are on
+        return tr("Winner Takes All")
+    if game == "pot":
+        return tr("Winner Takes All")
+    if game == "heist":
+        return tr("{n}% Win", n=g["heist_chance"])
+    if game == "bingo":
+        return tr("Wins {n}", n=f"{g['bingo_prize']:,}")
+    return ""
+
+
+def walkers_duel() -> bool:
+    try:
+        from sprigcast import chat_bot
+
+        return "duel" in chat_bot.plugin_words()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class GameCard(QFrame):
+    def __init__(self, game: str, icon: str, page: "GamesPage", one_line: bool = False):
+        super().__init__()
+        from sprigcast.app.live_stage import Switch
+
+        self.game, self.icon, self.page = game, icon, page
+        self.setObjectName("modCard")
+        self.setStyleSheet(card_style())
+        self.setFixedHeight(48 if one_line else 88)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(16, 6 if one_line else 8, 14, 6 if one_line else 8)
+        box.setSpacing(4)
+        top = QWidget()
+        top.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(top)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(10)
+        self.mark = QLabel()
+        self.mark.setStyleSheet("background: transparent;")
+        line.addWidget(self.mark)
+        from sprigcast import chat_games
+
+        line.addWidget(words(tt(chat_games.GAME_NAMES[game]), 15, 800, theme.TEXT_BRIGHT))
+        self.word = words("", 13, 600, theme.MUTED)
+        self.word.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.word.setMinimumWidth(40)
+        line.addWidget(self.word, 1)
+        if one_line:
+            pencil = QPushButton()
+            from sprigcast.app import icons
+
+            pencil.setIcon(icons.icon("pencil", theme.MUTED, 16))
+            pencil.setFixedSize(QSize(28, 28))
+            pencil.setCursor(Qt.CursorShape.PointingHandCursor)
+            pencil.setToolTip(tr("Change the Chat Word"))
+            pencil.setAccessibleName(tr("Change the Chat Word"))
+            pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px; }")
+            pencil.clicked.connect(lambda: page.open_settings(game))
+            line.addWidget(pencil)
+        self.switch = Switch()
+        self.switch.setAccessibleName(tt(chat_games.GAME_NAMES[game]))
+        self.switch.toggled.connect(lambda on: page.switched(game, bool(on)))
+        line.addWidget(self.switch)
+        box.addWidget(top)
+        self.number = None
+        if not one_line:
+            foot = QWidget()
+            foot.setStyleSheet("background: transparent;")
+            low = QHBoxLayout(foot)
+            low.setContentsMargins(0, 0, 0, 0)
+            self.number = words("", 14, 800, theme.TEXT_BRIGHT)
+            low.addWidget(self.number, 1)
+            more = button("Settings", height=30)
+            more.clicked.connect(lambda: page.open_settings(game))
+            low.addWidget(more)
+            box.addWidget(foot)
+
+    def show_game(self, g: dict[str, Any]) -> None:
+        from sprigcast.app import icons
+
+        on = bool(g["on"].get(self.game, True))
+        self.switch.blockSignals(True)
+        self.switch.setChecked(on)
+        self.switch.blockSignals(False)
+        self.mark.setPixmap(icons.pixmap(self.icon, theme.TEXT_BRIGHT if on else theme.MUTED, 18))
+        self.word.setText("!" + str(g["words"].get(self.game, self.game)))
+        if self.number is not None:
+            self.number.setText(line_for(self.game, g))
+            self.number.setStyleSheet(f"color: {theme.TEXT_BRIGHT if on else theme.MUTED}; font-size: 14px;"
+                                      " font-weight: 800; background: transparent;")
+
+
+def heading(text: str, icon: str) -> QWidget:
+    from sprigcast.app import icons
+
+    row = QWidget()
+    row.setStyleSheet("background: transparent;")
+    lay = QHBoxLayout(row)
+    lay.setContentsMargins(2, 2, 0, 0)
+    lay.setSpacing(10)
+    mark = QLabel()
+    mark.setPixmap(icons.pixmap(icon, theme.TEXT, 18))
+    mark.setStyleSheet("background: transparent;")
+    lay.addWidget(mark)
+    lay.addWidget(words(tt(text), 15, 800, theme.TEXT_BRIGHT))
+    lay.addStretch(1)
+    return row
+
+
+class GamesPage(QWidget):
+    """The Games tab's body (the page's head, with Games On and the tabs, is Points & Games')."""
+
+    saved = Signal(dict)  # the Chat Bot's settings as kept (the Chat Bot window, if made, takes them as its own)
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setStyleSheet("background: transparent;")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(CARD_GAP)
+        grid.setVerticalSpacing(10)
+        self.cards: dict[str, GameCard] = {}
+        for column, (title, icon, listed) in enumerate(COLUMNS):
+            grid.addWidget(heading(title, icon), 0, column)
+            for row, (game, game_icon) in enumerate(listed, start=1):
+                card = GameCard(game, game_icon, self)
+                grid.addWidget(card, row, column)
+                self.cards[game] = card
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        box.addLayout(grid)
+        box.addWidget(heading("Items and Wins", "pack:folder"))
+        items = QHBoxLayout()
+        items.setSpacing(CARD_GAP)
+        for game, icon in ITEMS:
+            card = GameCard(game, icon, self, one_line=True)
+            items.addWidget(card, 1)
+            self.cards[game] = card
+        box.addLayout(items)
+        box.addWidget(self._every())
+        box.addStretch(1)
+
+    def _every(self) -> QFrame:
+        from PySide6.QtWidgets import QSpinBox
+
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.moderation_pages import Card
+        from sprigcast.app.settings_dialog import CENTRED
+
+        card = Card("Every Game")
+        card.bar.addStretch(1)
+        card.bar.addWidget(words(tt("Only While Live"), 14, 800, theme.TEXT_BRIGHT))
+        self.live_only = Switch()
+        self.live_only.setAccessibleName(tr("Only While Live"))
+        self.live_only.toggled.connect(lambda on: self._keep(live_only=bool(on)))
+        card.bar.addWidget(self.live_only)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 6, 0, 8)
+        row.setSpacing(0)
+        self.every: dict[str, QSpinBox] = {}
+        for i, (key, name, unit) in enumerate(EVERY):
+            if i:
+                rule = QFrame()
+                rule.setFixedWidth(1)
+                rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+                row.addWidget(rule)
+            cell = QVBoxLayout()
+            cell.setSpacing(6)
+            label = words(tt(name), 13, 600, theme.MUTED)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cell.addWidget(label)
+            spin = QSpinBox()
+            spin.setRange(0, 10 ** 9)
+            spin.setGroupSeparatorShown(True)
+            spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+            spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            spin.setStyleSheet(CENTRED)
+            spin.setFixedSize(96, 32)
+            spin.editingFinished.connect(lambda k=key, s=spin: self._keep(**{k: int(s.value())}))
+            spin.setAccessibleName(tt(name))
+            line = QHBoxLayout()
+            line.addStretch(1)
+            line.addWidget(spin)
+            if unit:
+                line.addWidget(words(unit, 13, 600, theme.MUTED))
+            line.addStretch(1)
+            cell.addLayout(line)
+            row.addLayout(cell, 1)
+            self.every[key] = spin
+        card.body.addLayout(row)
+        return card
+
+    def refresh(self) -> None:
+        g = games()
+        for card in self.cards.values():
+            card.show_game(g)
+        self.live_only.blockSignals(True)
+        self.live_only.setChecked(bool(g["live_only"]))
+        self.live_only.blockSignals(False)
+        for key, spin in self.every.items():
+            spin.blockSignals(True)
+            spin.setValue(int(g[key]))
+            spin.blockSignals(False)
+
+    def _keep(self, **changes) -> dict[str, Any]:
+        from sprigcast import chat_bot
+
+        data = chat_bot.load()
+        data["games"] = {**data["games"], **changes}
+        try:
+            kept = chat_bot.save(data)
+        except ValueError as exc:  # a chat word a plugin owns
+            log.info("games: not kept (%s)", exc)
+            from sprigcast.app import message
+
+            message.inform(self, tr("Games"), str(exc)) if hasattr(message, "inform") else None
+            self.refresh()
+            return {}
+        self.saved.emit(kept)
+        self.refresh()
+        return kept
+
+    def switched(self, game: str, on: bool) -> None:
+        self._keep(on={**games()["on"], game: on})
+
+    def set_all(self, on: bool) -> None:
+        self._keep(enabled=bool(on))
+
+    def open_settings(self, game: str) -> None:
+        from sprigcast import chat_games
+        from sprigcast.app.mod_filter_settings import WordCards, keys_popup
+
+        g = games()
+        own = OWN_KEYS.get(game, ())
+        values: dict[str, Any] = {"word": str(g["words"].get(game, game)), **{k: g[k] for k in own}}
+        steps: list = [("Quick Start", ("word", *own))]
+        own_fields = {}
+        if game == "bingo":
+            values["bingo_emotes"] = "\n".join(str(g["bingo_emotes"]).split())
+            steps.append(("The Emotes", ("bingo_emotes",)))
+            own_fields["bingo_emotes"] = lambda text, _d: WordCards(text, "")
+        icon = dict(ITEMS).get(game) or next(i for _t, _c, listed in COLUMNS for k, i in listed if k == game)
+        got = keys_popup(self, chat_games.GAME_NAMES[game], icon, values, tuple(steps), dict(LABELS), dict(UNITS),
+                         {k: TYPED[k] for k in own}, on=bool(g["on"].get(game, True)),
+                         panel_titles={"Quick Start": chat_games.GAME_NAMES[game]}, own_fields=own_fields)
+        if got is None:
+            return
+        new, on = got
+        word = str(new.pop("word", "") or "").strip().lstrip("!").lower()
+        changes: dict[str, Any] = {k: new[k] for k in own if k in new}
+        if game == "bingo" and "bingo_emotes" in new:
+            changes["bingo_emotes"] = " ".join(str(new["bingo_emotes"]).split())
+        changes["words"] = {**g["words"], game: word or g["words"].get(game, game)}
+        changes["on"] = {**g["on"], game: bool(on)}
+        self._keep(**changes)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.refresh()
+
+
+class PointsGamesPage(QWidget):
+    """Viewers › Points & Games: the head (Games On, Run Now / Games / Points) over the picked tab."""
+
+    def __init__(self, show_points: Callable[[], QWidget], parent: QWidget | None = None):
+        super().__init__(parent)
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QStackedWidget
+
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.moderation_pages import ModPage
+        from sprigcast.app.segmented import Segmented
+
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.page = ModPage("Points & Games")
+        box.addWidget(self.page)
+        self.page.head.addWidget(words(tt("Games On"), 14, 800, theme.TEXT_BRIGHT))
+        self.games_on = Switch()
+        self.games_on.setAccessibleName(tr("Games On"))
+        self.page.head.addWidget(self.games_on)
+        self.page.head.addSpacing(8)
+        last = str(QSettings().value("chat_window/sub/points", "games") or "games")
+        tabs = [("run", tt("Run Now")), ("games", tt("Games")), ("points", tt("Points"))]
+        self.tabs = Segmented(tabs, last if last in dict(tabs) else "games")
+        self.page.head.addWidget(self.tabs)
+        self.stack = QStackedWidget()
+        self.stack.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.page.well.addWidget(self.stack, 1)
+        self.games = GamesPage()
+        self.games_on.toggled.connect(self.games.set_all)
+        self.games.saved.connect(lambda _d: self._show_on())
+        self._made: dict[str, QWidget] = {"games": self.games}
+        self.stack.addWidget(self.games)
+        self._show_points = show_points
+        self.tabs.picked.connect(self._picked)
+        self._picked(self.tabs.value())
+        self._show_on()
+
+    def _show_on(self) -> None:
+        self.games_on.blockSignals(True)
+        self.games_on.setChecked(bool(games()["enabled"]))
+        self.games_on.blockSignals(False)
+
+    def _picked(self, tab: str) -> None:
+        from PySide6.QtCore import QSettings
+
+        QSettings().setValue("chat_window/sub/points", tab)
+        made = self._made.get(tab)
+        if made is None:
+            if tab == "points":
+                made = self._show_points()
+            else:
+                from sprigcast.app.view_run import RunNowPage
+
+                made = RunNowPage()
+            self._made[tab] = made
+            self.stack.addWidget(made)
+        self.stack.setCurrentWidget(made)
+        self.games_on.setVisible(tab == "games")
+        self.page.head.itemAt(self.page.head.indexOf(self.games_on) - 1).widget().setVisible(tab == "games")

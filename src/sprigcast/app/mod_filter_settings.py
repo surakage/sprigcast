@@ -103,10 +103,11 @@ class WordCards(QWidget):
         line = QHBoxLayout(card)
         line.setContentsMargins(12, 0, 6, 0)
         line.setSpacing(8)
-        mark = QLabel()
-        mark.setPixmap(icons.pixmap(self._icon, theme.TEXT, 16))
-        mark.setStyleSheet("background: transparent;")
-        line.addWidget(mark)
+        if self._icon:
+            mark = QLabel()
+            mark.setPixmap(icons.pixmap(self._icon, theme.TEXT, 16))
+            mark.setStyleSheet("background: transparent;")
+            line.addWidget(mark)
         name = QLabel(entry)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 700; background: transparent;")
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -331,15 +332,17 @@ def open_ladder(parent: QWidget) -> bool:
 
 def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], steps: tuple, labels: dict[str, str],
                units: dict[str, str] | None = None, typed: dict[str, tuple] | None = None, on: bool | None = None,
-               choices: dict | None = None, panel_titles: dict | None = None) -> tuple[dict[str, Any], bool] | None:
-    """A Bot Defense card's Settings in the same frame (no preview): (values, on) when saved, else None."""
+               choices: dict | None = None, panel_titles: dict | None = None,
+               own_fields: dict | None = None) -> tuple[dict[str, Any], bool] | None:
+    """A card's Settings (Bot Defense, a game, a note) in the same frame (no preview): (values, on) when saved, else None."""
     from sprigcast.app import plugin_steps
     from sprigcast.app.modal import modal
     from sprigcast.app.settings_dialog import SettingsDialog
 
     attrs = {"__module__": "sprigcast.store.mod_filters", "label": tt(title), "kind": "mod_filter",
              "defaults": dict(values), "steps": steps, "labels": labels, "units": units or {}, "typed": typed or {},
-             "choices": choices or {}, "panel_titles": panel_titles or {}, "sliders": ()}
+             "choices": choices or {}, "panel_titles": panel_titles or {}, "sliders": (),
+             "own_fields": own_fields or {}}
     cls = type("ModCard", (), attrs)
     state = {"on": bool(on)}
     plugin_steps.FRAME_HOOKS.clear()
