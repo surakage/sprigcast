@@ -7421,7 +7421,11 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return None, None
-        others = [c.id for c in self.collection.canvases if c.enabled and c.id != scene.canvas]
+        here = scene.canvas
+        if self.in_place is not None:  # (Dew, build 6) a group open in place: the canvas showing is its bloom's, so
+            bloom = self.collection.scene(self.in_place[1])  # "Also in" names the other one, never this one
+            here = bloom.canvas if bloom is not None else here
+        others = [c.id for c in self.collection.canvases if c.enabled and c.id != here]
         if not others:
             return None, None
         other = others[0]
