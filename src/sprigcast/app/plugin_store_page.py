@@ -816,7 +816,10 @@ class PluginStorePage(QWidget):
         outer.addWidget(self.details)
         self._refresh_mine()
 
-    ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
+    # cards made with the page itself (it's put in its scroll in the same go). (Dew filmed build 6, 2026-12-28: with
+    # one, a lone card sat top left and the page re-laid itself in 28 steps over 2 s, the user's "blink".) A first
+    # screen of them now, so the rest arrive below what's in view.
+    ROWS_FIRST = 9
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
     CARD_NARROW = 230  # 3 columns only while each card keeps this much, else 2
