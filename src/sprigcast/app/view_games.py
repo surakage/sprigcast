@@ -370,7 +370,7 @@ class GamesPage(QWidget):
 class PointsGamesPage(QWidget):
     """Viewers › Points & Games: the head (Games On, Run Now / Games / Points) over the picked tab."""
 
-    def __init__(self, show_points: Callable[[], QWidget], parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QStackedWidget
@@ -383,8 +383,9 @@ class PointsGamesPage(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         self.page = ModPage("Points & Games")
         box.addWidget(self.page)
-        self.page.head.addWidget(words(tt("Games On"), 14, 800, theme.TEXT_BRIGHT))
-        self.games_on = Switch()
+        self.on_words = words(tt("Games On"), 14, 800, theme.TEXT_BRIGHT)
+        self.page.head.addWidget(self.on_words)
+        self.games_on = Switch()  # (Petal) Games On on Games, Points On on Points, none on Run Now
         self.games_on.setAccessibleName(tr("Games On"))
         self.page.head.addWidget(self.games_on)
         self.page.head.addSpacing(8)
@@ -396,18 +397,31 @@ class PointsGamesPage(QWidget):
         self.stack.setStyleSheet("QStackedWidget { background: transparent; }")
         self.page.well.addWidget(self.stack, 1)
         self.games = GamesPage()
-        self.games_on.toggled.connect(self.games.set_all)
+        from sprigcast.app.view_points import PointsTab
+
+        self.points = PointsTab()
+        self.games_on.toggled.connect(self._switched)
         self.games.saved.connect(lambda _d: self._show_on())
-        self._made: dict[str, QWidget] = {"games": self.games}
+        self.points.saved.connect(lambda _d: self._show_on())
+        self._made: dict[str, QWidget] = {"games": self.games, "points": self.points}
         self.stack.addWidget(self.games)
-        self._show_points = show_points
+        self.stack.addWidget(self.points)
         self.tabs.picked.connect(self._picked)
         self._picked(self.tabs.value())
         self._show_on()
 
+    def _switched(self, on: bool) -> None:
+        if self.tabs.value() == "points":
+            self.points.set_on(on)
+        else:
+            self.games.set_all(on)
+
     def _show_on(self) -> None:
+        from sprigcast.app.view_points import points
+
+        on = points()["enabled"] if self.tabs.value() == "points" else games()["enabled"]
         self.games_on.blockSignals(True)
-        self.games_on.setChecked(bool(games()["enabled"]))
+        self.games_on.setChecked(bool(on))
         self.games_on.blockSignals(False)
 
     def _picked(self, tab: str) -> None:
@@ -416,14 +430,15 @@ class PointsGamesPage(QWidget):
         QSettings().setValue("chat_window/sub/points", tab)
         made = self._made.get(tab)
         if made is None:
-            if tab == "points":
-                made = self._show_points()
-            else:
-                from sprigcast.app.view_run import RunNowPage
+            from sprigcast.app.view_run import RunNowPage
 
-                made = RunNowPage()
+            made = RunNowPage()
             self._made[tab] = made
             self.stack.addWidget(made)
         self.stack.setCurrentWidget(made)
-        self.games_on.setVisible(tab == "games")
-        self.page.head.itemAt(self.page.head.indexOf(self.games_on) - 1).widget().setVisible(tab == "games")
+        name = {"games": "Games On", "points": "Points On"}.get(tab, "")
+        self.on_words.setText(tt(name))
+        self.games_on.setAccessibleName(tt(name))
+        self.on_words.setVisible(bool(name))
+        self.games_on.setVisible(bool(name))
+        self._show_on()
