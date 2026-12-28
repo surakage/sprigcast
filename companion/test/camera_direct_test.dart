@@ -76,9 +76,9 @@ void main() {
     expect(sender.state, Sending.waiting);
     expect(sender.liveSince, since); // the share timer runs on through a pause
     // SprigCast isn't showing the leaf (503 + Retry-After): waiting, not lost
-    await event({'state': 'waiting', 'note': "SprigCast isn't showing this leaf right now. Waiting…"});
+    await event({'state': 'waiting', 'note': "SprigCast isn't showing this sprig right now. Waiting…"});
     expect(sender.state, Sending.waiting);
-    expect(sender.note, contains("isn't showing this leaf"));
+    expect(sender.note, contains("isn't showing this sprig"));
     expect(sender.lost, isFalse);
 
     await sender.pause(true);
@@ -108,7 +108,7 @@ void main() {
       }),
     );
     await sender.start();
-    await event({'state': 'ended', 'note': "This leaf isn't in SprigCast anymore. Link it again.", 'forget': true});
+    await event({'state': 'ended', 'note': "This sprig isn't in SprigCast anymore. Link it again.", 'forget': true});
     expect(sender.state, Sending.failed);
     expect(sender.lost, isTrue);
     expect(sender.cameraDirect, isFalse);

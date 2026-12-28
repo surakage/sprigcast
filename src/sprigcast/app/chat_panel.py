@@ -63,6 +63,7 @@ KEEP = 300  # messages kept on screen
 FLUSH_MS = 100  # new lines are drawn together this often
 MENU_READY_MS = 5000  # after the panel is made: its ⋯ menu made ready (ChatPanel._ready_menu)
 EMOTE_CACHE = 600  # distinct emote pictures handed to the page before it starts over (long streams stay flat)
+DRAWN_MOST = 8000  # emotes and logos drawn before it starts over: Qt keeps about 1.2 KB for each, its line gone or not
 EMOTE_KEEP = 400  # pictures kept in memory across a start-over, newest used first, so it fetches nothing again
 EMOTE_FETCHES = 4  # pictures downloading at once; the rest wait their turn (one request each is UI-thread work)
 EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"  # sharp on a 4K screen too
@@ -465,6 +466,7 @@ class ChatView(QTextBrowser):
         self._asked: set[str] = set()  # emote ids waiting, downloading, or that failed
         self._pictures: OrderedDict[str, object] = OrderedDict()  # emote id -> QImage, newest used last
         self._given = 0  # pictures handed to the page since it last started over
+        self._drawn = 0  # emotes and logos drawn since then
         self._queue: deque[QUrl] = deque()
         self._loading = 0
         # Animated emotes: emote id -> (its pictures, when each ends, how long it all takes), newest used last
@@ -704,7 +706,8 @@ class ChatView(QTextBrowser):
         if not pending:
             return
         stay = self.at_bottom()
-        if self._given > EMOTE_CACHE:
+        self._drawn += sum(len(m.emotes) + self.mixed for m in pending)
+        if self._given > EMOTE_CACHE or (stay and self._drawn > DRAWN_MOST):  # (not while you read further up)
             self._fresh_cache()  # redraws every kept line, the waiting ones included
         else:
             document = self.document()
@@ -748,7 +751,7 @@ class ChatView(QTextBrowser):
         """Start the page over (the document keeps every picture it was given), then redraw what's on screen.
         The pictures still in use come straight from memory, so nothing is downloaded again: before this,
         a start-over re-requested every emote on the UI thread and froze the window for 2 s (2026-11-18)."""
-        self._given = 0
+        self._given = self._drawn = 0
         self._urls = {k: v for m in self.messages for k, v in m.images.items()}
         self.document().clear()  # also drops the pictures it holds
         self.redraw()

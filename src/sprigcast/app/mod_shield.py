@@ -268,7 +268,8 @@ class ShieldCard(mp.HomePage):
             top.addWidget(mp.logo(item["platform"], 20))
         who = mp.words(item["user"], 14, 800, theme.TEXT_BRIGHT)
         top.addWidget(who, 1)
-        top.addWidget(mp.words(tt(what), 13, 600, theme.MUTED))
+        if what:
+            top.addWidget(mp.words(tt(what), 13, 600, theme.MUTED))
         box.addLayout(top)
         said = mp.words(item["text"], 13, 600, theme.TEXT)
         said.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

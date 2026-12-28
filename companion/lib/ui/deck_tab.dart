@@ -868,6 +868,9 @@ class _Key extends StatelessWidget {
         final (IconData i, Color c) = switch (k.id) {
           'record-pause' => (Icons.pause_circle_outline_rounded, Canopy.standBy), // amber like every pause
           'chapter' => (Icons.bookmark_add_outlined, Canopy.quiet),
+          'poll-end' => (Icons.how_to_vote_outlined, Canopy.chat.fill),
+          'prediction-lock' => (Icons.lock_clock_outlined, Canopy.standBy),
+          'prediction-cancel' => (Icons.undo_rounded, Canopy.remove.fill),
           'screenshot' => (Icons.photo_camera_outlined, Canopy.camera),
           'camera' => (Icons.videocam_outlined, Canopy.camera),
           'replay' => (Icons.replay_circle_filled_rounded, Canopy.clip.fill),
@@ -919,6 +922,9 @@ class _Key extends StatelessWidget {
           under = t('Paused');
         }
     }
+    // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
+    // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
+    if (small) under = null;
     return Semantics(
       button: true,
       label: [k.title, ?under].join(', '),
@@ -1107,7 +1113,7 @@ class _AddPanelState extends State<_AddPanel> {
       (t('Gardens'), [for (final g in o.gardens) DeckKey(KeyKind.garden, id: g, label: g)]),
       (t('Paths'), [for (final p in o.paths) DeckKey(KeyKind.path, id: p, label: p)]),
       (t('Places'), [for (final p in o.places) DeckKey(KeyKind.place, id: p.$1, label: p.$2)]),
-      for (final g in const [jobRecording, jobCounters, jobGames, jobPlugins])
+      for (final g in const [jobRecording, jobCounters, jobChat, jobGames, jobPlugins])
         (t(g), [for (final j in jobs.where((j) => j.group == g)) DeckKey(KeyKind.job, id: j.id)]),
       // a PC hotkey that does what a job key above does is left out, so the same button isn't offered twice
       (
@@ -1163,7 +1169,7 @@ class _AddPanelState extends State<_AddPanel> {
               _tiles(keys.where(fits).toList()),
           ],
         if (m.blooms.isNotEmpty && find.isEmpty) ...[
-          _head(itemsOf == null ? t('Leaves · Pick a Bloom') : t('Leaves in {0}', [itemsOf])),
+          _head(itemsOf == null ? t('Sprigs · Pick a Bloom') : t('Sprigs in {0}', [itemsOf])),
           if (itemsOf == null)
             Wrap(
               spacing: 8,
@@ -1283,7 +1289,7 @@ class _KeyPanelState extends State<_KeyPanel> {
     KeyKind.mark => t('Mark'),
     KeyKind.bloom => t('Show Bloom'),
     KeyKind.sound => t('Mute / Unmute'),
-    KeyKind.item => t('Show / Hide a Leaf'),
+    KeyKind.item => t('Show / Hide a Sprig'),
     KeyKind.action => t('Run Action'),
     KeyKind.media => t('Play a File'),
     KeyKind.light => t('Light'),
