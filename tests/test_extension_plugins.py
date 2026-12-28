@@ -392,6 +392,47 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
     viewer_requests._DATA.clear()
 
 
+def test_bingo_settings_follow_the_shared_pop_up():
+    """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command;
+    then The Cards (two panels), The Game (Rules, Play Again, Prizes) and Sounds; the colors fall to Pick a Look and
+    there is no More step. Every setting has one place, none is lost, and no row has a grey line."""
+    from sprigcast.app import plugin_steps
+
+    cls = _plugin("critter_bingo").CritterBingoSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Cards", "The Game", "Sounds", "Pick a Look"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert steps["Pick a Look"] == ["card_color", "accent_color"]
+    assert steps["The Game"] == ["size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None) and set(cls.labels) == set(cls.defaults)
+    assert cls.step_bars == {"deck": "Your Cards", "viewer_squares": "Viewers' Squares", "size": "Rules",
+                             "again": "Play Again", "prize": "Prizes"}
+    assert steps["The Cards"][0] == "deck" and steps["The Game"][0] == "size"
+    assert cls.labels["again"] == "Restart on Its Own" and cls.labels["pool"] == "Critters per Game"  # the shared words
+    assert cls.shows_when["again_s"] == ("again", (True,))  # no break row while it doesn't restart
+
+
+def test_bingo_in_chat_plays_only_where_quick_start_has_it_on(monkeypatch):
+    from types import SimpleNamespace
+
+    bingo, _said, _paid = _bingo_game(monkeypatch, play_youtube=False)
+
+    def line(at, platform, text):
+        message = SimpleNamespace(text=text, notice=False, ignored="", platform=platform, user_id=platform + "1",
+                                  user="Moss", badges=())
+        return SimpleNamespace(at=at, message=message)
+
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, feed.lines), lines=[])
+    monkeypatch.setattr(bingo, "FEED", feed)
+    bingo.CHAT.update(version=None, seen=None, same=[])
+    bingo.read_chat(bingo._SETTINGS, 1.0)  # (what chat said before isn't read)
+    feed.version, feed.lines = 2, [line(2.0, "youtube", "!bingo"), line(3.0, "kick", "!bingo")]
+    bingo.read_chat(bingo._SETTINGS, 4.0)
+    assert list(bingo.CHAT["players"]) == ["kick:kick1"]
+
+
 def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
     """40 own squares of 28 letters, all ticked, on a 5 x 5 card, beside full boards, a long Punishments menu and the
     Acorn Storm: the snapshot stays under the helper's 4 KB (over it, every viewer's view stops) and keeps Bingo."""
@@ -1080,6 +1121,66 @@ def test_acorn_toss_shows_who_threw_it_and_pausing_takes_nothing_from_anyone(mon
         assert toss._state(None, {})["paused"] is True and toss._paused(True)(None, {}) == {"paused": True}
     finally:
         toss.PAUSE["on"] = False
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss.rest()
+
+
+def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_inside(monkeypatch):
+    """(user 2026-12-27: "Sprig only", "make sure it size properly when resized", "Works for both horizontal n
+    vertical") no Show on Every Bloom; a vertical twin draws the same throws for its own shape; a throw aimed at an
+    edge lands far enough inside that the splat shows, whatever size the streamer gave the sprig."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    assert not getattr(cls, "everywhere", False) and "every_bloom" not in cls.defaults
+    assert cls.steps[0] == ("Quick Start", ("size_pick",)) and cls.tall_twin == (toss.H, toss.W)
+    clock = [9000.0]
+    monkeypatch.setattr(toss.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(toss, "PAUSE", {"on": False})
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", {**cls.defaults, "size_pick": "small"})
+    twin = cls("tall", {"follows": "wide"})
+    try:
+        assert leaf.size == (toss.W, toss.H) and twin.size == (toss.H, toss.W)
+        assert twin.look["size_pick"] == "small" and toss._SETTINGS["size_pick"] == "small"  # the twin never speaks for it
+        t = toss.throw("mud", 1.0, 0.0, "Pip", now=9000.0)
+        keep = toss.size_px(leaf.settings) * toss.KEEP
+        for size in ((toss.W, toss.H), (toss.H, toss.W)):
+            x, y = toss.spot(t, size, keep)
+            assert x == size[0] - keep and y == keep  # in from the corner by the splat's half width: it lands whole
+            assert toss.place(t, 9000.0 + toss.FLY_S + 1, 8, size, keep)[1:3] == (x, y)
+        assert toss.spot(t, (200, 100), 500) == (100.0, 50.0)  # no room for a whole one: the middle
+        view = (960.0, 0.0, 1920.0, 1080.0)  # the streamer cropped the sprig to its right half
+        assert toss.spot(t, (toss.W, toss.H), keep, view) == (1920.0 - keep, keep)
+        t.x = 0.0
+        assert toss.spot(t, (toss.W, toss.H), keep, view)[0] == 960.0 + keep
+        at = toss.tag_place(t, 9000.0 + toss.FLY_S + 1, 8, 280, 300, 46, (toss.W, toss.H), keep, view)
+        assert at is not None and at[0] >= 968  # the name stays inside what is in view too
+        t.x = 1.0
+        # what is in view, read from the garden: resized to a third and cropped on Build
+        from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+        col = SceneCollection(canvases=[Canvas(id="h", name="Main", width=1920, height=1080)], sources=[
+            SourceConfig(id="wide", kind=toss.KIND, name="Acorn Toss"),
+            SourceConfig(id="placed", kind="scene", name="Acorn Toss", settings={"scene": "p"})], scenes=[
+            Scene(id="p", name="Acorn Toss", canvas="h", kind="part", items=[SceneItem(source="wide", align="top_left")]),
+            Scene(id="main", name="Main", canvas="h", items=[
+                SceneItem(source="placed", align="top_left", scale=1 / 3, crop=(960, 0, 0, 80))])],
+            active_scenes={"h": "main"})
+        assert toss.boxes(col) == {"wide": (960.0, 0.0, 1920.0, 1000.0, 1 / 3)}
+        monkeypatch.setattr(toss, "BOXES", toss.boxes(col))
+        clock[0] = 9000.0 + toss.FLY_S + 1
+        wide, tall = leaf.video_frame(), twin.video_frame()
+        shape = lambda f: (f.width, f.height) if hasattr(f, "places") else (f.shape[1], f.shape[0])  # noqa: E731
+        assert shape(wide) == (toss.W, toss.H) and shape(tall) == (toss.H, toss.W)
+        assert toss.showing()
+    finally:
+        toss.BOXES.clear()
         toss.THROWS.clear()
         toss.PLAYING.clear()
         toss.rest()

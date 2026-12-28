@@ -53,13 +53,13 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 74, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 75, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -355,13 +355,9 @@ class ClipPlayerSource(MediaSource):
               "shortest": "Shortest Clip", "longest": "Longest Clip", "gap": "Gap Between Clips",
               "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Border"}
     # (user 2026-12-22 "with this style") the 3-step page; file path and decoding stay under More
-    steps = (
-        ("Your Clips", ("count", "shortest", "longest", "gap", "raid_clips")),
-        ("How They Play", ("only_live", "play_on_start", "restart_on_show", "loop", "clear_on_end", "speed")),
-        ("Pick a Look", ("border", "border_width", "border_color", "cover_at", "cover_place", "cover_size",
-                         "title_style", "title_seconds")),
-    )
-    step_platforms = {"Your Clips": "twitch"}
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("count", "gap")),)
+    step_platforms = {"Quick Start": "twitch"}
     hints = {"count": "Picked From Your Most Watched Clips", "raid_clips": "When Someone Raids, One of Their Clips Plays"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 

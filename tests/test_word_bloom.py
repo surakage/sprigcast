@@ -10,7 +10,7 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
+SETTINGS = {"trick_petal": False, "level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
             "when_failed": "again"}
 
 
@@ -1367,3 +1367,148 @@ def test_a_practice_after_an_ended_game_shows_its_board_and_next_level_ends_the_
     assert plugin._practicing() and not late.get("reveal") and late["result"]["practice"]  # the result has its time
     plugin.tick(settings, 20.0 + plugin.PRACTICE_SHOW_S + 1)
     assert not plugin._practicing() and plugin.view(1.0) == before and not saved and not plugin.given
+
+
+def test_its_settings_follow_the_shared_pop_up(plugin):
+    """User 2026-12-27 (Petal's plugins10 drawing): Quick Start holds only where chat plays and the command; then
+    The Game, Leaves and Hints, Sounds and Leaderboard; the chat lines fall to More and the colors to Pick a Look.
+    Every setting has one place, and none is lost."""
+    from sprigcast.app import plugin_steps
+
+    cls = plugin.WordBloomSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
+    assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"] == ["difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
+    assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
+    assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick") and cls.pick_pills == ("difficulty",)
+    assert all(k in cls.defaults and all(w in cls.long_text for w in ws) for k, ws in cls.edit_words.items())
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    plugin.BOOK.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 1200, "words": 31},
+                           {"key": "kick:2", "name": "Moss", "leaves": 40, "words": 5}], 3, 100.0)
+    assert plugin.board_rows() == [("Fern", "1,200", "31"), ("Moss", "40", "5")]
+    plugin.BOOK.winners = [{"month": "2026-11", "name": "Fern", "leaves": 5600}]
+    assert plugin.past_winners() == [("November 2026", "Fern", "5,600 Leaves")]
+    plugin.reset_month_now()
+    assert not plugin.BOOK.rows and plugin.BOOK.best and plugin.BOOK.winners
+
+
+def test_every_step_is_small_named_cards_and_no_row_has_a_grey_line(plugin):
+    """Petal 2026-12-27: each step is cards of a few rows with a plain title (the pop-up draws them from step_bars,
+    tested in test_plugin_frame); no hint lines under rows."""
+    cls = plugin.WordBloomSource
+    assert not getattr(cls, "hints", None)
+    firsts = {keys[0] for _name, keys in cls.steps}
+    placed = [k for _name, keys in cls.steps for k in keys]
+    assert set(cls.step_bars) <= set(placed) and {"difficulty", "level_s", "daily_bloom", "give_leaves", "sounds"} <= firsts
+    assert cls.step_bars["level_s"] == "Clock" and cls.step_bars["when_failed"] == "Levels"
+
+
+def test_a_trick_petal_is_in_no_word_and_never_counts():
+    import random
+    from sprigcast import word_bloom as wb
+
+    rng = random.Random(7)
+    assert wb.make_level(3, rng, trick=True).trick == -1  # the first levels have none
+    level = wb.make_level(6, rng, trick=True)
+    extra = level.letters[level.trick]
+    assert extra not in level.root and sorted(level.real_letters()) == sorted(level.root)
+    assert level.trick not in level.hiddens and all(extra not in w for w in level.rows)
+    level.shuffle(rng)
+    assert level.letters[level.trick] == extra and sorted(level.real_letters()) == sorted(level.root)
+    back = wb.Level.from_kept(level.kept(0.0), 0.0)
+    assert back is not None and back.trick == level.trick and back.letters == level.letters
+    game = wb.Game(rng)
+    game.level, game.state = level, "playing"
+    _easy, every = wb.words()
+    with_it = [w for w in wb._inside(level.root + extra, wb.accepted(), len(level.root)) if extra in w]
+    for word in with_it[:3]:  # a real word that needs the trick petal: never a find, never a bonus word
+        assert game.guess(word, "twitch:1", "Fern", "twitch", 1.0, {}) is None
+    assert not level.bonus
+    result = game.end_level(5.0, {})
+    assert result["letters"] and sorted(result["letters"]) == sorted(level.root) and result["trick"] == extra
+
+
+def test_difficulty_sets_the_clock_the_goal_and_the_hidden_petals_together():
+    import random
+    from sprigcast import word_bloom as wb
+
+    def started(pick):
+        game = wb.Game(random.Random(3))
+        return game.start(100.0, {"difficulty": pick, "level_s": 200, "trick_petal": False}, number=2)
+
+    relaxed, normal, hard = started("relaxed"), started("normal"), started("hard")
+    assert relaxed.ends - 100.0 == normal.ends - 100.0 == hard.ends - 100.0 == 200  # the time is Level Time as typed
+    assert (len(relaxed.hiddens), len(normal.hiddens), len(hard.hiddens)) == (0, 1, 2)
+    assert relaxed.goal_share < normal.goal_share < hard.goal_share
+    assert wb.Level.from_kept(hard.kept(100.0), 100.0).goal() == hard.goal()
+    daily = wb.Game(random.Random(3)).start(100.0, {"difficulty": "hard", "level_s": 200}, number=2, daily="2026-12-27")
+    assert daily.trick == -1 and daily.goal_share == wb.GOAL_SHARE and daily.ends - 100.0 == 200  # same for everyone
+
+
+def test_levels_passed_in_a_row_give_every_finder_more_and_a_miss_starts_over():
+    import random
+    from sprigcast import word_bloom as wb
+
+    game = wb.Game(random.Random(5))
+    settings = {"level_s": 0, "pass_bonus": 0, "trick_petal": False, "when_failed": "again"}
+    gains = []
+    for _n in range(3):
+        level = game.start(0.0, settings)
+        for word in level.rows:
+            game.guess(word, "twitch:1", "Fern", "twitch", 1.0, settings)
+        before = level.scores["twitch:1"]["leaves"]
+        result = game.end_level(2.0, settings)
+        gains.append((result["run"], level.scores["twitch:1"]["leaves"] - before - level.scores["twitch:1"].get("boss", 0)))
+    assert gains == [(1, 0), (2, 1), (3, 2)]
+    game.start(0.0, settings)
+    assert game.end_level(2.0, settings)["run"] == 0 and game.run == 0  # nothing found: the streak is over
+    level = game.start(0.0, {**settings, "level_run": False})
+    game.guess(level.root, "twitch:1", "Fern", "twitch", 1.0, settings)
+    assert "run" not in level.scores["twitch:1"]
+
+
+def test_rare_letters_give_two_leaves_more_each_when_on():
+    from sprigcast import word_bloom as wb
+
+    level = wb.Level(1, "quizes", list("quizes"), ["quiz", "sue"], [])
+    plain = level.worth("quiz")
+    level.letter_bonus = True
+    assert level.worth("quiz") == plain + 4 and level.worth("sue") == wb.points("sue", "quizes")
+    level.golden = "quiz"
+    assert level.worth("quiz") == (plain + 4) * wb.GOLDEN_TIMES
+
+
+def test_it_plays_in_spanish_and_french_and_takes_a_word_typed_with_or_without_accents(plugin):
+    """User 2026-12-27 (idea 5): Spanish and French word lists. A guess counts typed either way, ñ is its own letter,
+    the real spelling shows in chat, and the Daily Bloom and the global board stay English."""
+    import random
+    from sprigcast import word_bloom as wb
+
+    try:
+        for code, typed, plain, real in (("es", "Canción!", "cancion", "canción"), ("fr", "été", "ete", "été")):
+            assert wb.set_language(code) and wb.language() == code
+            easy, every = wb.words()
+            assert len(easy) > 5000 and len(every) > 20000 and easy <= every
+            assert wb.guess_of(typed) == plain == wb.guess_of(plain) and plain in every and wb.shown(plain) == real
+            assert all(3 <= len(w) <= 8 and all(c in wb.ALPHABET[code] for c in w) for w in every)
+            level = wb.make_level(12, random.Random(2), trick=True)
+            assert level is not None and len(level.rows) >= wb.FEWEST_SLOTS and level.root in easy
+            assert wb.make_daily(1, "2026-12-27") is None or code == "en"
+        wb.set_language("es")
+        assert "año" in wb.words()[1] and wb.guess_of("AÑO") == "año" != wb.guess_of("ano")
+        assert not {"puta", "negro", "culo", "ano"} & wb.accepted()
+        assert wb.letter_leaves("niño") == 2 and wb.letter_leaves("jota") == 0
+        wb.set_language("fr")
+        assert not {"pute", "con", "bite", "rape", "retard"} & wb.accepted()
+        assert wb.guess_of("año") == ""  # ñ is no French letter
+    finally:
+        wb.set_language("en")
+    assert wb.guess_of("café") == "" and wb.letter_leaves("quiz") == 4
+    cls = plugin.WordBloomSource
+    assert cls.defaults["language"] == "en" and [c for c, _n in cls.choices["language"]] == ["en", "es", "fr"]
+    assert cls.fills["difficulty"]["relaxed"]["level_s"] > cls.fills["difficulty"]["hard"]["level_s"]

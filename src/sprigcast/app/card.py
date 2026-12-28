@@ -709,6 +709,15 @@ class CardDialog(QDialog):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
             event.accept()
             return
+        main = getattr(self, "_main_button", None)
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() and main is not None
+                and main.isVisible() and main.isEnabled()
+                and not any(b.isDefault() and b.isVisible() for b in self.findChildren(QPushButton))):
+            # Qt let the main button stop being Enter's once focus left it for a box inside a scroll area of its
+            # own (the plugin pop-up's middle pane): Enter there still means the main button, as everywhere else
+            main.click()
+            event.accept()
+            return
         super().keyPressEvent(event)
 
 
@@ -895,6 +904,7 @@ class CardDialog(QDialog):
                           else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
                           else PRIMARY_PILL)
         yes.setDefault(True)
+        self._main_button = yes
         yes.clicked.connect(self.accept)
         buttons.append(yes)
         for button in buttons:
@@ -1260,3 +1270,45 @@ def snug_text(field, least: int = 160, most: int = 380) -> None:
 
     field.textChanged.connect(fit)
     fit()
+
+
+def bold_plus(ink: str, size: int, width: float):
+    """(user 12-27 19:27Z, Petal left-column-final) the bold plus with no ring, as a pixmap."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+
+    scale = 2
+    pix = QPixmap(size * scale, size * scale)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(ink), width * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    edge, mid, far = width * scale / 2 + 1, size * scale / 2, size * scale - width * scale / 2 - 1
+    p.drawLine(QPointF(mid, edge), QPointF(mid, far))
+    p.drawLine(QPointF(edge, mid), QPointF(far, mid))
+    p.end()
+    pix.setDevicePixelRatio(scale)
+    return pix
+
+
+def plus_button(tip: str, width: int = 26, height: int = 24) -> QPushButton:
+    """(user 12-27 "this add looks clunky", and "plus is too bulky" in Build) a list's add: a quiet green plus and
+    the word Add, no block or ring; a soft fill only on hover, in both looks."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QIcon
+
+    button = QPushButton(tt("Add"))
+    button.setObjectName("plusButton")
+    button.setIcon(QIcon(bold_plus(theme.ACCENT, 13, 2.6)))
+    button.setIconSize(QSize(13, 13))
+    button.setStyleSheet(f"#plusButton {{ background: transparent; border: none; border-radius: 8px; color: {theme.ACCENT};"
+                         " font-weight: 800; padding: 4px 10px 4px 6px; min-height: 0px; }"
+                         f"#plusButton:hover {{ background: {theme.RAISED}; }}")
+    button.setFixedHeight(28)
+    button.setToolTip(tt(tip))
+    button.setAccessibleName(tt(tip))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button

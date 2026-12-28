@@ -1,4 +1,12 @@
-"""RTMPS on a Mac through Python's own TLS (Maple, build 22: YouTube over rtmps sent 4 to 8 frames, then "the server
+"""RTMPS through Python's own TLS: every place on a Mac, and YouTube everywhere.
+
+On a PC and Linux, FFmpeg's TLS works, but YouTube never asks for bigger RTMP pieces (rtmp_pieces.py), so FFmpeg sent it
+about 11,000 little encrypted writes a second: over half a core of a 4-thread AMD E2-7110, where Kick and Twitch, which
+do ask, took about 6% each (Mikedog151, 0.7 test build 5, SC-QEEB52). Asking FFmpeg for bigger ones takes a bridge, so
+YouTube goes through this one there too. A server whose certificate or words the bridge can't take goes FFmpeg's own way
+from the next try on, and so does everything with SPRIGCAST_RTMP_SMALL_PIECES=1 (not on a Mac).
+
+RTMPS on a Mac (Maple, build 22: YouTube over rtmps sent 4 to 8 frames, then "the server
 took nothing for 5 s", again and again; a local test server showed the same, plain RTMP sent everything).
 
 Why: the Mac FFmpeg in PyAV has no OpenSSL or GnuTLS, so its TLS is Apple's SecureTransport (tls_securetransport.c).
@@ -24,33 +32,47 @@ import threading
 import time
 from urllib.parse import urlsplit, urlunsplit
 
+from sprigcast.output import rtmp_pieces
 from sprigcast.output.rtmp_pieces import FromServer
 
 log = logging.getLogger(__name__)
 
 ACCEPT_S = 30.0  # FFmpeg connects right after the address is made: a bridge nobody takes closes after this
-CONNECT_S = 10.0  # the TCP connection and TLS handshake to the real server
-SEND_ROOM = 256 * 1024  # bytes the bridge holds for the server, at most (then it stops reading from FFmpeg)
+CONNECT_S = 10.0  # the TLS handshake with the real server
+CONNECT_EACH_S = 4.0  # each of its addresses (an IPv6 one that never answers can't use up FFmpeg's 10 s)
+# Bytes the bridge holds for the server, at most (then it stops reading from FFmpeg). Less on a PC, whose own send
+# buffers are bigger here (writer.cpp send_room): what waits should be seen, and dropped, in the engine.
+SEND_ROOM = (64 if sys.platform == "win32" else 256) * 1024
+WINDOWS_SEND_BUFFER = 256 * 1024  # writer.cpp send_room's least: Windows starts at 64 KB, too little far from a server
 CHUNK = 64 * 1024
 TICK_S = 0.5
 SERVER_CLOSED = "the server closed"
 FLUSH_S = 2.0  # FFmpeg closed: its last bytes go and the server's goodbye is read, this long at most
 
 
+_own_way: set[str] = set()  # servers the bridge couldn't make a TLS connection to: FFmpeg's own TLS next time
+
+
 def needed(url: str, platform: str | None = None) -> bool:
-    """An rtmps:// address on a Mac (where FFmpeg's own TLS stalls RTMP)."""
-    return (platform or sys.platform) == "darwin" and str(url or "").lower().startswith("rtmps://")
+    """An rtmps:// address on a Mac (where FFmpeg's own TLS stalls RTMP), or YouTube's anywhere (small pieces)."""
+    if not str(url or "").lower().startswith("rtmps://"):
+        return False
+    if (platform or sys.platform) == "darwin":
+        return True
+    host = (urlsplit(url).hostname or "").lower()
+    return host.endswith(".youtube.com") and rtmp_pieces.on() and not rtmp_pieces.left_alone(host) \
+        and host not in _own_way
 
 
 def through(url: str, platform: str | None = None) -> str:
-    """The address to give FFmpeg: rtmp://127.0.0.1:<port>/... through a new bridge on a Mac; else the same url."""
+    """The address to give FFmpeg: rtmp://127.0.0.1:<port>/... through a new bridge if needed; else the same url."""
     if not needed(url, platform):
         return url
     parts = urlsplit(url)
     host, port = parts.hostname or "", parts.port or 443
     bridge = Bridge(host, port)
     netloc = f"127.0.0.1:{bridge.port}"
-    log.info("stream link: rtmps to %s:%d through SprigCast's own TLS (port %d on this Mac)", host, port, bridge.port)
+    log.info("stream link: rtmps to %s:%d through SprigCast's own TLS (port %d on this computer)", host, port, bridge.port)
     return urlunsplit(("rtmp", netloc, parts.path, parts.query, parts.fragment))
 
 
@@ -71,6 +93,10 @@ class Bridge:
     def _run(self) -> None:
         local = server = None
         try:
+            if sys.platform == "win32":
+                from sprigcast.core.pacing import ABOVE_NORMAL, raise_thread_priority
+
+                raise_thread_priority(ABOVE_NORMAL)  # as the engine's own links (base.cpp sender_thread_priority)
             self.listener.settimeout(ACCEPT_S)
             try:
                 local, _ = self.listener.accept()
@@ -80,10 +106,15 @@ class Bridge:
             finally:
                 self.listener.close()
             try:
-                raw = socket.create_connection((self.host, self.server_port), timeout=CONNECT_S)
+                raw = socket.create_connection((self.host, self.server_port), timeout=CONNECT_EACH_S)
+                raw.settimeout(CONNECT_S)
+                if sys.platform == "win32":
+                    raw.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, WINDOWS_SEND_BUFFER)
                 server = self.context.wrap_socket(raw, server_hostname=self.host)
             except (OSError, ssl.SSLError) as exc:
                 self.ended = f"couldn't reach the server: {exc}"
+                if isinstance(exc, ssl.SSLError):
+                    _own_way.add(self.host.lower())
                 log.warning("stream link: rtmps to %s:%d didn't connect (%s)", self.host, self.server_port,
                             type(exc).__name__)
                 return

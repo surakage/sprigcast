@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 58
+#define SC_INTERFACE_VERSION 59
 
 enum {
     SC_OK = 0,
@@ -921,6 +921,8 @@ typedef struct sc_link_config {
     double max_backlog_s, resume_backlog_s;   /* 0 = 4 and 2 */
     int connect_timeout_ms, send_timeout_ms;  /* 0 = 10000 and 20000 */
     double behind_s;       /* a backlog of this much counts as waiting on the network (0 = 0.25) */
+    const char *place;     /* the place's own address when url is a bridge on this computer, for names in the log
+                            * (only its host is used); NULL = url (interface 59) */
 } sc_link_config;
 enum { SC_LINK_CONNECTING = 0, SC_LINK_READY = 1, SC_LINK_LIVE = 2, SC_LINK_FINISHED = 3, SC_LINK_FAILED = 4 };
 typedef struct sc_link_stats {
