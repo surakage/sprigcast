@@ -155,11 +155,11 @@ def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
     assert len(col.scene("main").items) == 2  # where it was already: not twice
     top = col.scene("chat").items[-1]  # on top, as a placed sprig the streamer can move, resize and take off
     assert col.source(top.source).kind == "scene" and not top.locked
-    tall = col.scene("tall").items[-1]  # a canvas the sprig has no layout for: fitted whole and centered
-    k = min(36 / 64, 64 / 36)
-    assert abs(tall.scale - k) < 1e-9 and abs(tall.x) < 1e-6 and abs(tall.y - (64 - 36 * k) / 2) < 1e-6
+    tall = col.scene("tall").items[-1]  # the vertical canvas: the sprig gets a layout of its own there and fills it
+    assert tall.scale == 1 and (tall.x, tall.y) == (0, 0)
+    assert [s.canvas for s in col.shapes(col.scene("p-toss"))] == ["h", "v"]
     assert top.scale == 1 and (top.x, top.y) == (0, 0)
-    assert col.source("toss").settings == {"size_pick": "huge"} and col.sprigs_by_hand == 1
+    assert col.source("toss").settings == {"size_pick": "huge"} and col.sprigs_by_hand == 2
     col.scene("chat").items.clear()  # the streamer takes it off a bloom: it stays off
     assert col.place_by_hand() == [] and not shows(col, "chat")
     again = SceneCollection.model_validate_json(col.to_text())
@@ -190,17 +190,43 @@ def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
     assert acorns.KIND in LAID_OVER and LAID_OVER[acorns.KIND] == (acorns.W, acorns.H)  # no plugin class is asked
 
     new = _garden()  # a garden made now never had one laid over: nothing is ever put anywhere
-    assert new.sprigs_by_hand == 1
-    twins = col.tall_twins()  # and on the vertical canvas a twin of its own fills that shape
-    assert twins and any(s.kind == acorns.KIND and s.settings.get("follows") == "toss" for s in col.sources)
+    assert new.sprigs_by_hand == 2
+    twins = col.tall_twins()  # and on the vertical canvas a twin of its own fills that layout
+    twin = next(s for s in col.sources if s.kind == acorns.KIND and s.settings.get("follows") == "toss")
+    assert twins and [i.source for i in col.shape_for(col.scene("p-toss"), "v").items] == [twin.id]
+
+    # (Lichen, 0.7 test build 6) two Acorn Toss leaves draw the same throws: the plugin counts as one, so a bloom
+    # that shows either gets nothing more, and the rest get one sprig
+    two = garden()
+    two.sources.append(SourceConfig(id="toss-b", kind=acorns.KIND, name="Acorn Toss B"))
+    two.scenes.append(Scene(id="p-group", name="Group", canvas="h", kind="part", items=[
+        SceneItem(source="blue", align="top_left"), SceneItem(source="toss-b"), SceneItem(source="toss-b")]))
+    two.sources.append(SourceConfig(id="group-in-chat", kind="scene", name="Group", settings={"scene": "p-group"}))
+    two.scene("chat").items.append(SceneItem(source="group-in-chat"))
+    assert two.place_by_hand() == ["Main (v)"]
+    assert len(two.scene("chat").items) == 1 and len(two.scene("main").items) == 2
+    assert two.part_of(two.source(two.scene("tall").items[-1].source)).id == "p-toss"
+
+    # a garden that build 6 moved (1): its vertical bloom shows the horizontal layout small in the middle, with no
+    # layout for the twin. It gets the layout, and fills the canvas
+    moved = garden()
+    moved.sprigs_by_hand = 1
+    k = 36 / 64
+    moved.sources.append(SourceConfig(id="toss-in-tall", kind="scene", name="Acorn Toss", settings={"scene": "p-toss"}))
+    moved.scene("tall").items.append(SceneItem(source="toss-in-tall", x=0, y=(64 - 36 * k) / 2, scale=k, align="top_left"))
+    assert moved.place_by_hand() == [] and moved.sprigs_by_hand == 2
+    placed = moved.scene("tall").items[-1]
+    assert abs(placed.scale - 1) < 1e-9 and abs(placed.x) < 1e-6 and abs(placed.y) < 1e-6
+    assert moved.tall_twins() and moved.source(moved.shape_for(moved.scene("p-toss"), "v").items[0].source).settings.get("follows") == "toss"
+    assert not shows(moved, "chat")  # nothing is placed anew
 
 
 def test_a_garden_file_from_before_reads_as_not_yet_placed_by_hand(tmp_path):
     col = _garden()
     path = tmp_path / "garden.json"
-    path.write_text(col.to_text().replace('"sprigs_by_hand": 1,', ""), encoding="utf-8")
+    path.write_text(col.to_text().replace('"sprigs_by_hand": 2,', ""), encoding="utf-8")
     assert '"sprigs_by_hand"' not in path.read_text(encoding="utf-8")
     assert SceneCollection.load(path).sprigs_by_hand == 0
     assert SceneCollection.from_json(path.read_bytes()).sprigs_by_hand == 0  # a pack's garden comes as bytes
     col.save(path)
-    assert SceneCollection.load(path).sprigs_by_hand == 1
+    assert SceneCollection.load(path).sprigs_by_hand == 2

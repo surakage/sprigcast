@@ -849,9 +849,9 @@ class SceneCollection(BaseModel):
     cards_fitted: int = 0
     filters_built_in: int = 0  # 1: adopt_built_in_filters has run (user 2026-12-27)
     # (user 2026-12-27 "Sprig only") a plugin the engine laid over every bloom was put there for real, once
-    # (place_by_hand). 1 in a garden made now, which never had one laid over; a file from before has no such key
-    # and reads as 0 (see load).
-    sprigs_by_hand: int = 1
+    # (place_by_hand): 1, and 2 once its sprig has a layout on every canvas it is shown on. 2 in a garden made now,
+    # which never had one laid over; a file from before has no such key and reads as 0 (see from_json).
+    sprigs_by_hand: int = 2
     # what the leaves of a plugin that became a tool had (retire_leaves): kind -> settings, for the tool to carry on from
     retired: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -2024,52 +2024,88 @@ class SceneCollection(BaseModel):
         it and still does), and those two settings go. The stream looks as it did; the streamer takes the sprig off
         the blooms where they don't want it, and moves or resizes it. kinds: plugin kind -> its size (LAID_OVER).
         Returns the blooms' names it was put on."""
-        if self.sprigs_by_hand >= 1:
-            return []
-        self.sprigs_by_hand = 1
         kinds = LAID_OVER if kinds is None else kinds
-        canvases = {c.id for c in self.canvases}
         put: list[str] = []
-        for config in list(self.sources):
-            if config.kind not in kinds or config.settings.get("follows"):
-                continue
-            every = config.settings.get("every_bloom", True) is not False
-            picks = config.settings.get("only_blooms")
-            only = {self.bloom_key(str(p)) for p in picks} if isinstance(picks, (list, tuple)) else set()
-            config.settings = {k: v for k, v in config.settings.items() if k not in ("every_bloom", "only_blooms")}
-            if not every and not only:
-                continue
-            kind_of = {c.id: c.kind for c in self.sources}
-            holders = [p for p in self.scenes if p.kind == "part" and any(i.source == config.id for i in p.items)]
-            homes = {self.main_part(p).id for p in holders}
-            # its own sprig: one that holds nothing but this plugin (and its vertical twin). Inside a bigger sprig
-            # (a whole show), only the plugin was laid over the other blooms, never that sprig (Alder), so it gets
-            # a sprig of its own, made when the first bloom needs it
-            home = next((self.main_part(p) for p in holders
-                         if all(kind_of.get(i.source) == config.kind for shape in self.shapes(self.main_part(p))
-                                for i in shape.items)), None)
-            for scene in self.scenes:
-                if scene.kind != "show" or not scene.overlay or scene.canvas not in canvases:
-                    continue
-                if not every and self.bloom_key(scene.id) not in only:
-                    continue
-                if any(i.source == config.id for i in scene.items) or any(self.contains(scene, h) for h in homes):
-                    continue  # it shows there already
-                if home is None:
-                    home = self.own_sprig(scene, config.id, tuple(kinds[config.kind]), config.name,
-                                          canvases=[c.id for c in self.canvases])
-                placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
-                                         settings={"scene": home.id})
-                self.sources.append(placement)
-                # last is on top; fitted whole and centered where the sprig's layout is for another canvas's size,
-                # as the engine's own pass did (Root)
-                at = self.canvas(self.shape_for(home, scene.canvas).canvas)
-                on = self.canvas(scene.canvas)
-                k = min(on.width / at.width, on.height / at.height) if at.width > 0 and at.height > 0 else 1.0
-                scene.items.append(SceneItem(source=placement.id, x=(on.width - at.width * k) / 2,
-                                             y=(on.height - at.height * k) / 2, scale=k, align="top_left"))
-                put.append(scene.name)
+        if self.sprigs_by_hand < 1:
+            for kind in kinds:
+                put += self._place_kind_by_hand(kind, tuple(kinds[kind]))
+        if self.sprigs_by_hand < 2:  # (also a garden 0.7 test build 6 moved: Lichen) see _layouts_where_placed
+            for kind in kinds:
+                self._layouts_where_placed(kind)
+        self.sprigs_by_hand = 2
         return put
+
+    def _own_sprigs_of(self, kind: str) -> list[Scene]:
+        """The sprigs (main parts) that hold nothing but this plugin's leaves, in every layout."""
+        kind_of = {c.id: c.kind for c in self.sources}
+        return [p for p in self.scenes if p.kind == "part" and p.shape_of is None and p.items
+                and all(kind_of.get(i.source) == kind for shape in self.shapes(p) for i in shape.items)]
+
+    def _place_kind_by_hand(self, kind: str, size: tuple[int, int]) -> list[str]:
+        """place_by_hand for one plugin. However many leaves of it a garden holds, they all draw the same throws,
+        so the plugin counts as one: a bloom that shows any of them, at any depth, already shows it and gets
+        nothing (Lichen: a garden with two got each one's sprig on the other's blooms). The rest get one sprig that
+        holds only the plugin: one the garden has, else one made for it (inside a bigger sprig that holds a whole
+        show, only the plugin was laid over the other blooms, never that sprig: Alder)."""
+        leaves = [c for c in self.sources if c.kind == kind and not c.settings.get("follows")]
+        every, only = False, set()
+        for config in leaves:
+            mine = config.settings.get("every_bloom", True) is not False
+            picks = config.settings.get("only_blooms")
+            every = every or mine
+            if not mine and isinstance(picks, (list, tuple)):
+                only |= {self.bloom_key(str(p)) for p in picks}
+            config.settings = {k: v for k, v in config.settings.items() if k not in ("every_bloom", "only_blooms")}
+        if not leaves or (not every and not only):
+            return []
+        ids = {c.id for c in self.sources if c.kind == kind}  # (a twin shows it too)
+        holders = {self.main_part(p).id for p in self.scenes
+                   if p.kind == "part" and any(i.source in ids for i in p.items)}
+        canvases = {c.id for c in self.canvases}
+        home = next(iter(self._own_sprigs_of(kind)), None)
+        put: list[str] = []
+        for scene in self.scenes:
+            if scene.kind != "show" or not scene.overlay or scene.canvas not in canvases:
+                continue
+            if not every and self.bloom_key(scene.id) not in only:
+                continue
+            if any(i.source in ids for i in scene.items) or any(self.contains(scene, h) for h in holders):
+                continue  # it shows there already
+            if home is None:
+                home = self.own_sprig(scene, leaves[0].id, size, leaves[0].name,
+                                      canvases=[c.id for c in self.canvases])
+            placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
+                                     settings={"scene": home.id})
+            self.sources.append(placement)
+            # last is on top; fitted whole and centered where the sprig's layout is for another canvas's size,
+            # as the engine's own pass did (Root), until _layouts_where_placed gives that canvas its own
+            at = self.canvas(self.shape_for(home, scene.canvas).canvas)
+            on = self.canvas(scene.canvas)
+            k = min(on.width / at.width, on.height / at.height) if at.width > 0 and at.height > 0 else 1.0
+            scene.items.append(SceneItem(source=placement.id, x=(on.width - at.width * k) / 2,
+                                         y=(on.height - at.height * k) / 2, scale=k, align="top_left"))
+            put.append(scene.name)
+        return put
+
+    def _layouts_where_placed(self, kind: str) -> list[str]:
+        """(user 2026-12-27: "Works for both horizontal n vertical") The plugin's own sprig gets a layout of its own
+        on every canvas a bloom shows it on, where it had only its first canvas's. Without one, a vertical bloom
+        showed the horizontal layout small in the middle and tall_twins, which works layout by layout, had nowhere
+        to put the vertical twin (Lichen, 0.7 test build 6). Returns the sprigs' names it gave a layout."""
+        configs = {c.id: c for c in self.sources}
+        given: list[str] = []
+        for part in self._own_sprigs_of(kind):
+            for scene in self.scenes:
+                if scene.kind != "show" or any(s.canvas == scene.canvas for s in self.shapes(part)):
+                    continue
+                if not any(self.part_of(configs[i.source]) is part for i in scene.items if i.source in configs):
+                    continue
+                try:
+                    self.add_shape(part, scene.canvas, self.new_id("part"))
+                except (KeyError, ValueError, ZeroDivisionError):
+                    continue  # (a canvas that is gone: the bloom keeps the layout it had)
+                given.append(part.name)
+        return given
 
     def tall_twins(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """A plugin that gained a vertical twin (tall_twin) after gardens already held it: on each vertical canvas
