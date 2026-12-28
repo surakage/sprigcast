@@ -451,7 +451,7 @@ class HomePage(ModPage):
         row.setContentsMargins(0, 8, 0, 8)
         row.setSpacing(0)
         self.counts: list[QLabel] = []
-        for i, name in enumerate(("Caught", "Deleted", "Banned")):
+        for i, name in enumerate(("Caught", "Deleted", "Banned||count")):
             if i:
                 rule = QFrame()
                 rule.setFixedWidth(1)
