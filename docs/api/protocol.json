@@ -1794,6 +1794,7 @@
     "automod.bans",
     "chat.polls",
     "twitch.pins",
+    "points.shop",
     "blocked.sync",
     "twitch.moderation",
     "chatbot.phone",
@@ -9815,6 +9816,85 @@
           "required": false,
           "about": "true: send the picture back as base64 PNG (for bots and pages; large)",
           "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.answer",
+      "group": "shop",
+      "about": "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+      "fields": [
+        {
+          "name": "waitingId",
+          "required": true,
+          "about": "its n from shop.get's waiting",
+          "type": "integer"
+        },
+        {
+          "name": "yes",
+          "required": true,
+          "about": "true: yes",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.get",
+      "group": "shop",
+      "about": "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock (-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the shop is open"
+        },
+        {
+          "name": "sayInChat",
+          "type": "boolean",
+          "about": "yes and no are said in chat"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK"
+        }
+      ]
+    },
+    {
+      "name": "shop.set",
+      "group": "shop",
+      "about": "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+      "fields": [
+        {
+          "name": "on",
+          "required": true,
+          "about": "optional: the shop is open",
+          "type": "boolean"
+        },
+        {
+          "name": "sayInChat",
+          "required": true,
+          "about": "optional: yes and no are said in chat",
+          "type": "boolean"
+        },
+        {
+          "name": "shopItems",
+          "required": true,
+          "about": "optional: every item (replaces the list)",
+          "type": "array",
+          "items": "object"
         }
       ],
       "looksOnly": false,
