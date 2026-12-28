@@ -27,5 +27,5 @@ Connections), `tool:rewards`, `tool:chat-bot`, `tool:ai`, `tool:sound`, `tool:au
 Links to other help pages and the website use full `https://sprigcast.slothbloom.com/...` addresses.
 Pictures marked `(placeholder)` aren't shown yet.
 
-`terms.json` maps words from other apps (scene, source, remux) to SprigCast's names (bloom, leaf, repot),
+`terms.json` maps words from other apps (scene, source, remux) to SprigCast's names (bloom, sprig, repot),
 so a search for either finds the same page.

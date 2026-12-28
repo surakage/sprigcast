@@ -986,7 +986,7 @@ class BeforeAfter(QWidget):
             # bloom on screen shows it) left the box empty and dark, with no word why
             p.setPen(QColor(theme.MUTED))
             p.drawText(box.adjusted(24, 0, -24, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                       tr("Nothing to see yet: this leaf is see-through right now"))
+                       tr("Nothing to see yet: this sprig is see-through right now"))
         # the split, its round handle, and the two chips
         p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
         p.drawLine(QPointF(split_x, box.top()), QPointF(split_x, box.bottom()))
@@ -1448,7 +1448,7 @@ def _what(source: SourceConfig, media: str) -> str:
     """What the list's filters are on, for "On This Camera" (Petal): its kind's plain name, Sound for sounds."""
     if media == "audio":
         return "Sound"
-    return _WHAT.get(source.kind, "Leaf")
+    return _WHAT.get(source.kind, "Sprig")
 
 
 def _tile_pixmap(kind: str, size: int):

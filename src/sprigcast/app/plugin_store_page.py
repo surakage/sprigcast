@@ -1066,12 +1066,12 @@ class PluginStorePage(QWidget):
             # how many leaves, and one leaf is "uses"
             others = [n for n in used if n != tt(plugin.name) and n != plugin.name]
             if len(used) == 1:
-                ask = (tr("Your {name} leaf will show nothing once the plugin is gone. Remove it?", name=tt(plugin.name))
+                ask = (tr("Your {name} sprig will show nothing once the plugin is gone. Remove it?", name=tt(plugin.name))
                        if not others else
                        tr("{leaf} uses {name}. It will show nothing once the plugin is gone. Remove it?",
                           leaf=used[0], name=tt(plugin.name)))
             else:
-                ask = tr("{count} leaves use {name}. They will show nothing once the plugin is gone. Remove it?",
+                ask = tr("{count} sprigs use {name}. They will show nothing once the plugin is gone. Remove it?",
                          count=len(used), name=tt(plugin.name))
             answer = msgbox.question(self, tr("Remove Plugin"), ask)
             if answer != QMessageBox.StandardButton.Yes:

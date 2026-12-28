@@ -295,7 +295,7 @@ class SimplePages:
         self.keep_original_size = _switch(keep_original_size_setting(),
                                           "Off: new cameras, captures and screens come in as big as fits the canvas. "
                                           "On: they come in at the size they're read, and only shrink to fit.")
-        new_leaves = rows_card("New Leaves", SetRow("Keep Original Size", self.keep_original_size))
+        new_leaves = rows_card("New Sprigs", SetRow("Keep Original Size", self.keep_original_size))
         page = sw.CardColumns()
         for card in (snapping, popouts, drawn, new_leaves):
             page.add(card)
@@ -816,7 +816,7 @@ class SimplePages:
         self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
                                          "shown.\nA paused camera takes about a second to come back, unless it's set to "
                                          "stay ready."))
-        hidden = SetRow("Hidden leaves", _snug(self.sleep_sources))  # (0.8) the app's word
+        hidden = SetRow("Hidden sprigs", _snug(self.sleep_sources))  # (0.8) the app's word
         hidden.label.setWordWrap(False)  # (Lichen b4) two short words: whole on one line, not wrapped
         rows.append(hidden)
 
