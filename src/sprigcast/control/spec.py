@@ -492,7 +492,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                   ("recordDirectory", "string", "where recordings go"),
                   ("helperRestarts", "integer", "times SprigCast's helper programs restarted since it opened")],
     "bloom.current": [("onAir", "object", "for each shape, {id, name} of the bloom on air, or null")],
-    "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"),
+    "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)}"),
                     ("onAir", "object", "for each shape, the id of the bloom on air")],
     "camera.status": [("on", "boolean", "SprigCast Camera is on")],
     "clips.status": [("on", "boolean", "clips are kept ready"), ("seconds", "integer", "how long a clip is (5-600)"),

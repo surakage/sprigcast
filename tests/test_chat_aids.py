@@ -129,6 +129,10 @@ def test_sprouts_are_asked_about_a_raid_this_size(monkeypatch):
     assert chat_aids._sprout_shouts("twitch", 24)
     assert not chat_aids._sprout_shouts("twitch", 5)
     assert not chat_aids._sprout_shouts("kick", 24)  # that Sprout is off
+    assert chat_aids.sprout_shouts_raiders() and chat_aids.sprout_shouts_raiders("twitch")
+    assert not chat_aids.sprout_shouts_raiders("kick")
+    rows[0]["do"] = [{"kind": "say"}]
+    assert not chat_aids.sprout_shouts_raiders()
 
 
 def test_ad_notices_before_at_the_start_and_at_the_end(aid):

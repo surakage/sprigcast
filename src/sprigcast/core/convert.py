@@ -796,6 +796,9 @@ def from_obs(data: dict[str, Any], like: SceneCollection, size_of: SizeOf | None
     col.wrap_blooms()
     set_aside_unused(col, notes)
     sort_by_content(col)
+    col.flatten_bloom_folders()  # blooms are one list, in the order OBS listed them (a divider's scenes stay together)
+    for scene in col.scenes:
+        scene.show_on_live = True  # OBS has no Live list: every bloom is a Live button
     plays_in(col)
     drop_sound_sprigs(col, notes)
     if not any(s.kind == "show" for s in col.scenes):

@@ -488,6 +488,8 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
 | `sources.list` | Every source (cameras, text, browser pages, images, sounds...). | none |
 
+A Color source's settings: `color`, `width`, `height` and `fill` (solid, straight, round). A straight or round fill fades from `color` to `end_color`, through `middle_color` when it isn't empty; `angle` (0 to 360) turns a straight one. A garden's old Gradient plugin sources are Colors now: their `shape` is `fill` and their `start_color` is `color`.
+
 A Text source's settings (`source.get` shows them all, `source.set` changes the ones you give): `text`, `font`, `size`, `color`, `bold`, `italic`, `letter_case` (as_typed, lower, upper), `align` (left, center, right), `wrap_width`, `line_spacing`, `outline_color`, `outline_width`, `gradient`, `gradient_color`, `gradient_direction` (across, down), `shadow`, `shadow_color`, `shadow_distance`, `shadow_blur`, `box`, `box_color`, `box_padding`, `box_corners`. To show a text file and follow it as it changes: `file` (its path), `read_file` (true) and `file_lines` (all, first, last). Colors are `#rrggbbaa`.
 
 ### sprig

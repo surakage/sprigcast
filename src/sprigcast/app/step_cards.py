@@ -112,6 +112,9 @@ class _Words(QLabel):
     def say(self, text: str) -> None:
         self.full = text
         self._fit()
+        grid = self.parent().parent() if self.parent() is not None else None
+        if isinstance(grid, Grid):  # (a longer second line may need a line more: the grid's cards grow together)
+            grid.fit()
 
     def _fit(self) -> None:
         self.setText("\n".join(self.split(max(20, self.width()))))
@@ -146,8 +149,8 @@ def _name(text: str, lines: int = 1) -> _Words:
     return _Words(text, f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;", lines)
 
 
-def _note(text: str) -> _Words:
-    return _Words(text, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;")
+def _note(text: str, lines: int = 1) -> _Words:
+    return _Words(text, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;", lines)
 
 
 class Card(QFrame):
@@ -247,7 +250,8 @@ def wide_card(name: str, note: str = "", icon: str = "", tip: str = "") -> Card:
     card.words = _name(name, 2)
     card.base, card.room = WIDE_H, 24 + (40 if icon else 0)
     words.addWidget(card.words)
-    card.note = _note(note)
+    # (Dew, build 6: a picked reward's name was cut, "Throw a Honey ...") the second line wraps once before it's cut
+    card.note = _note(note, 2)
     card.note.setVisible(bool(note))
     words.addWidget(card.note)
     words.addStretch(1)
@@ -292,18 +296,23 @@ class Grid(QFrame):
         self.updateGeometry()
 
     def fit(self) -> None:
-        """A grid's cards share one height, a line more when a name takes a second one."""
+        """A grid's cards share one height, a line more when a name or a second line takes another one."""
         shown = [c for c in self.dealt or () if hasattr(c, "words")]
         if not shown:
             return
         width = (self.width() - GAP * (self.across - 1)) // self.across
-        lines = 1
+        more = 0
         for card in shown:
             card.words.ensurePolished()
             if self.width() > 200:  # (laid out: before that its width says nothing)
-                lines = max(lines, len(card.words.split(max(20, width - card.room))))
-        line = shown[0].words.fontMetrics().height()
-        tall = max(c.base for c in shown) + line * (lines - 1)
+                room = max(20, width - card.room)
+                extra = card.words.fontMetrics().height() * (len(card.words.split(room)) - 1)
+                note = getattr(card, "note", None)
+                if note is not None and note.lines > 1 and not note.isHidden():
+                    note.ensurePolished()
+                    extra += note.fontMetrics().height() * (len(note.split(room)) - 1)
+                more = max(more, extra)
+        tall = max(c.base for c in shown) + more
         for card in shown:
             if card.height() != tall or card.minimumHeight() != tall:
                 card.setFixedHeight(tall)

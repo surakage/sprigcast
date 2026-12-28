@@ -752,3 +752,21 @@ def test_headwear_goes_by_how_the_whole_head_sits(cf):
         assert np.abs(middle - top[:2]).max() < 0.5
     mesh[list(cf.HEAD_AT), 0] = 1280 - mesh[list(cf.HEAD_AT), 0]  # a mirrored camera leans the other way
     assert abs(math.degrees(cf.head_fit(mesh)[0]) + 15.0) < 0.5
+
+
+def test_a_first_garden_with_nothing_on_gives_way_to_the_next_ones_filter(cf, caplog):
+    # (Dew, 0.7 test build 6: Main opened first with no filter, so Test Garden's Sloth Face was lost without a word)
+    assert cf.adopt({"filter": "", "size": 120})
+    assert cf.settings()["filter"] == "" and cf.settings()["size"] == 120
+    with caplog.at_level("INFO"):
+        assert cf.adopt({"filter": "sloth"})
+        assert not cf.adopt({"filter": "fox"})  # one garden's choice is enough
+    assert "Sloth" in caplog.text
+    assert cf.settings()["filter"] == "sloth" and "keeps what is set" in caplog.text
+
+
+def test_a_setting_the_streamer_changed_is_never_taken_over_by_an_old_leaf(cf):
+    assert cf.adopt({"filter": ""})
+    cf.change("size", 90)  # their own choice, with no filter on
+    assert not cf.adopt({"filter": "sloth"})
+    assert cf.settings()["filter"] == "" and cf.FROM_LEAF not in cf.settings()

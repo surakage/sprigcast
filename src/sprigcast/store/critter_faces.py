@@ -87,7 +87,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 75, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 76, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1451,9 +1451,13 @@ def settings() -> dict[str, Any]:
     return {**CritterFaces.defaults, **_SAVED["values"]}
 
 
-def save(values: dict[str, Any]) -> None:
+FROM_LEAF = "from_leaf"  # in the saved file only: "nothing on" while all it holds is an old leaf's empty choice
+
+
+def save(values: dict[str, Any], **notes: str) -> None:
     """Keep these settings (only the tool's own keys), and put them on the camera now."""
     kept = {k: values[k] for k in CritterFaces.defaults if k in values}
+    kept.update({k: v for k, v in notes.items() if v})
     path = _file()
     if path is not None:
         try:
@@ -1478,12 +1482,21 @@ def change(key: str, value: Any) -> None:
 
 
 def adopt(old: dict[str, Any] | None) -> bool:
-    """What a Critter Faces leaf had, from a garden made before it was a tool: taken once, when nothing is saved yet."""
+    """What a Critter Faces leaf had, from a garden made before it was a tool: taken when nothing is saved yet. A
+    first garden whose leaf had nothing on gives way to the next garden's that had (Dew, 0.7 test build 6: Main opened
+    first with no filter, so Test Garden's Sloth Face was lost), until the streamer changes a setting themselves."""
     path = _file()
-    if not old or path is None or path.exists():
+    if not old or path is None:
         return False
-    save({**CritterFaces.defaults, **{k: v for k, v in old.items() if k in CritterFaces.defaults}})
-    log.info("critter faces: carried on from the garden's old leaf (%s)", NAMES.get(str(old.get("filter") or ""), "no filter"))
+    worn_there = NAMES.get(str(old.get("filter") or "")) or dict(BEAUTY).get(str(old.get("beauty") or ""))
+    if path.exists():
+        if not (worn_there and settings().get(FROM_LEAF) == "nothing on"):
+            if worn_there:
+                log.info("critter faces: a garden's old leaf had %s; the tool keeps what is set in Tools > Plugins", worn_there)
+            return False
+    save({**CritterFaces.defaults, **{k: v for k, v in old.items() if k in CritterFaces.defaults}},
+         **{FROM_LEAF: "" if worn_there else "nothing on"})
+    log.info("critter faces: carried on from the garden's old leaf (%s)", worn_there or "no filter")
     return True
 
 

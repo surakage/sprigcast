@@ -833,9 +833,9 @@ class NativeApi:
     def _bloom_info(self, bloom: Scene) -> dict[str, Any]:
         family = self.col.linked_with(bloom.id)
         on_air = [s.canvas for s in family if self.col.active_scenes.get(s.canvas) == s.id]
-        folder = next((f for f in self.col.folders if f.id == bloom.folder), None)
+        # "folder" stays for older readers: blooms are one list now (user 2026-12-28), so it is always null
         return {"id": bloom.id, "name": bloom.name, "shapes": {s.canvas: s.id for s in family},
-                "onAir": on_air, "folder": folder.name if folder else None, "live": bool(folder and folder.live)}
+                "onAir": on_air, "folder": None, "live": bloom.show_on_live}
 
     def _blooms(self, families: dict[str, list[Scene]] | None = None) -> list[Scene]:
         families = self._families() if families is None else families

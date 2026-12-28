@@ -124,7 +124,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         w._disk_job.result(timeout=10)
         health.save(QSettings(), health.HealthRecord(started="2026-11-15 20:10", seconds=600))
         pop = w._open_health()  # Stream health: the Garden check, on the last streams
-        assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget() is pop.garden.page
+        assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget().widget() is pop.garden.page  # (in its scroll)
         pop.close()
         side.garden.click()  # (0.8, Petal set 6) the pill opens the status drop-down first
         drop = w._status_drop
@@ -146,7 +146,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         labels = [garden.checks.itemAt(i).widget().text() for i in range(garden.checks.count())]
         assert any("GPU Encoder" in t for t in labels) and any("Disk Has Room" in t for t in labels)
         garden.history.click()
-        assert garden.stack.currentWidget() is pop.garden.page
+        assert garden.stack.currentWidget().widget() is pop.garden.page
         garden.done.click()
         assert not pop.isVisible()
     finally:

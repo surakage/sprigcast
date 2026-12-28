@@ -1196,7 +1196,7 @@ def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
     card_before = plugin.view(0.5)
     plugin.practice(settings, 1.0)  # ...except a practice round
     level = plugin.GAME.level
-    assert plugin._practicing() and level.daily == "2026-12-24" and plugin._answer()["practice"]
+    assert plugin._practicing() and level.daily == "" and level.number == 9 and plugin._answer()["practice"]
     assert plugin.view(1.5)["practice"]
     feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
     monkeypatch.setattr(plugin, "FEED", feed)
@@ -1512,3 +1512,17 @@ def test_it_plays_in_spanish_and_french_and_takes_a_word_typed_with_or_without_a
     cls = plugin.WordBloomSource
     assert cls.defaults["language"] == "en" and [c for c, _n in cls.choices["language"]] == ["en", "es", "fr"]
     assert cls.fills["difficulty"]["relaxed"]["level_s"] > cls.fills["difficulty"]["hard"]["level_s"]
+
+
+def test_a_practice_round_is_far_enough_in_to_show_the_trick_petal(plugin, monkeypatch):
+    """Dew 2026-12-28: practice stayed on the real game's level, so on a new game the trick petal (level 4 on)
+    could never be seen before going live. It never uses the day's Daily Bloom letters."""
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: None)
+    plugin.BOOK.daily, plugin.BOOK.level = "", 1
+    settings = {**plugin.WordBloomSource.defaults, "idle_pause": False}
+    plugin.practice(settings, 1.0)
+    level = plugin.GAME.level
+    assert plugin._practicing() and level.number == plugin.word_bloom.TRICK_FROM and level.trick >= 0 and not level.daily
+    plugin.stop_practice(settings, 2.0)
+    assert plugin.GAME.number == 1 and plugin.BOOK.level == 1 and plugin.BOOK.daily == ""  # the real game is untouched

@@ -212,3 +212,26 @@ def test_the_last_one_on_stays_on(dialog):
     dialog.rows["kick"].pressed.emit()
     dialog.rows["twitch"].pressed.emit()
     assert dialog.values()["twitch"] is False and not dialog.fields["kick"].isEnabled()
+
+
+def test_a_card_s_second_line_wraps_once_before_it_is_cut(dialog):
+    """(Dew, build 6: a Basket card said "Throw a Honey ..." for the reward picked in it) What's picked in a card
+    takes a second line before it is cut, and the grid's cards grow by that line together."""
+    dialog.step_lines[2][0].click()
+    QApplication.processEvents()
+    grid = _grid(dialog, "page")
+    first, second = grid.cards
+    before = first.height()
+    width = max(20, (grid.width() - step_cards.GAP * (grid.across - 1)) // grid.across - first.room)
+    words = "Throw a Honey Basket at the Critter on the Stage"
+    assert first.note.fontMetrics().horizontalAdvance(words) > width  # (it needs the second line here)
+    box = dialog.fields["jar_a"]
+    if hasattr(box, "setText"):
+        box.setText(words)
+    else:
+        box.setEditText(words)
+    QApplication.processEvents()
+    assert first.note.full == words
+    lines = first.note.text().split("\n")
+    assert len(lines) == 2 and not lines[0].endswith("…")
+    assert first.height() == second.height() > before

@@ -288,3 +288,26 @@ def test_rename_in_place_then_dragging_a_bloom(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_bloom_folders_become_one_list_in_their_order_with_show_on_live():
+    col = _collection()
+    main = col.add_folder("horizontal", "Main Scenes")  # the first one is the Live folder
+    other = col.add_folder("horizontal", "Browser Scenes")
+    sprigs = col.add_folder("horizontal", "Overlays", holds="part")
+    col.scene("h1").folder = other.id
+    col.scene("h3").folder = main.id
+    # shown today: h2 (loose), then Main Scenes (h3), then Browser Scenes (h1); Live lists only h3
+    assert col.flatten_bloom_folders() == 2
+    assert [s.id for s in col.scenes_for("horizontal")] == ["h2", "h3", "h1"]
+    assert [s.id for s in col.scenes_for("horizontal") if s.show_on_live] == ["h3"]
+    assert col.scene("v1").show_on_live  # no Live folder on vertical: Live listed every bloom there
+    assert [f.id for f in col.folders] == [sprigs.id]  # sprig folders stay
+    assert all(s.folder is None for s in col.scenes)
+    assert [[s.id for s in shows] for _, shows in col.live_scenes("horizontal")] == [["h3"]]
+    assert col.flatten_bloom_folders() == 0  # once
+    again = SceneCollection.from_json(col.model_dump_json())
+    assert not again.scene("h2").show_on_live and again.scene("h3").show_on_live
+    for s in col.scenes_for("horizontal"):
+        s.show_on_live = False
+    assert [[s.id for s in shows] for _, shows in col.live_scenes("horizontal")] == [["h2", "h3", "h1"]]  # never empty
