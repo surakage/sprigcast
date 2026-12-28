@@ -81,8 +81,10 @@ class SubscriberWatch(QObject):
         from sprigcast.output import stream_details
         from sprigcast.plugin_hooks import output_since
 
+        from sprigcast.chat.youtube import sending_to_youtube
+
         since = output_since("stream")
-        if since is None or not stream_details.account("youtube"):
+        if since is None or not sending_to_youtube() or not stream_details.account("youtube"):
             self._known, self._stream_since = None, None  # off air: the next stream starts from who's there then
             return
         if since != self._stream_since:
