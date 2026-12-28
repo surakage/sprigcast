@@ -188,16 +188,30 @@ def _kick_ban(channel: str, user_id: str, seconds: int) -> None:
 # YouTube -----------------------------------------------------------------------------------------------
 
 _yt_chats: dict[str, str] = {}  # video id -> its live chat's id (it never changes)
+# (Mike SC-QEEB52) streams whose chat YouTube said has ended (YouTube switched off mid-stream): no more lines
+# are sent there, so a timer doesn't keep posting into a closed chat. A stream id is never live again.
+_yt_ended: set[str] = set()
 
 
-def _youtube(call, account: str = "youtube"):
-    """call(token) with the YouTube sign-in (account "youtube-bot": the Chat Bot's own), worded errors."""
+def _youtube(call, account: str = "youtube", video: str = ""):
+    """call(token) with the YouTube sign-in (account "youtube-bot": the Chat Bot's own), worded errors. A chat
+    YouTube says has ended is remembered for `video` (youtube_ended)."""
     from sprigcast.output import stream_details as sd
 
     try:
         return sd._with_token(account, call)
+    except sd.ChatEnded as exc:
+        if video and video not in _yt_ended:
+            _yt_ended.add(video)
+            log.info("chat: a YouTube stream's chat ended; no more lines go there")
+        raise ModerationError(str(exc)) from exc
     except sd.DetailsError as exc:
         raise ModerationError(str(exc)) from exc
+
+
+def youtube_ended(video: str) -> bool:
+    """True once YouTube said this stream's chat has ended."""
+    return video in _yt_ended
 
 
 def _youtube_chat_id(token: str, video: str) -> str:
@@ -218,6 +232,7 @@ def youtube_one_per_chat(videos: list[str], account: str = "youtube") -> list[st
     2026-12-26: a horizontal and a vertical broadcast) count as one, the first kept. Asks YouTube only for a stream
     not seen before (the same look-up a send does, kept after); when that can't be done the stream stays in, so a
     line is never lost. A helper thread."""
+    videos = [v for v in videos if v not in _yt_ended]
     if len(videos) < 2:
         return list(videos)
 
@@ -248,13 +263,15 @@ def _youtube_say(video: str, text: str, account: str = "youtube") -> None:
 
     if not video:
         raise ModerationError("SprigCast hasn't found the YouTube stream's chat yet.")
+    if video in _yt_ended:
+        raise ModerationError("That YouTube stream has ended, so its chat is closed.")
 
     def call(token: str) -> None:
         snippet = {"liveChatId": _youtube_chat_id(token, video), "type": "textMessageEvent",
                    "textMessageDetails": {"messageText": text[:YOUTUBE_TEXT_MAX]}}
         sd._yt(token, "POST", "liveChat/messages?part=snippet", {"snippet": snippet})
 
-    _youtube(call, account)
+    _youtube(call, account, video)
 
 
 def _youtube_ban(video: str, user_id: str, seconds: int) -> str:

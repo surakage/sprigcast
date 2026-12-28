@@ -3,6 +3,7 @@ file out, all on a thread of the engine's. Built with the media player on Linux 
 
 from __future__ import annotations
 
+import sys
 import time
 
 import av
@@ -486,8 +487,14 @@ def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path, c
     try:
         _fed(writer, 20)  # before anyone is connected: never sent
         _until(lambda: writer.stats().frames_written >= 20)
-        link = writer.link(str(sent), 300)
+        # (sent through a bridge on this computer: the log names the place itself, never the key)
+        link = writer.link(str(sent), 300, place="rtmps://a.rtmps.youtube.com:443/live2/secret")
         _until(lambda: link.stats().state_name == "ready")
+        if sys.platform != "darwin":
+            from sprigcast.tools.cpuwhere import CpuWatch, native_thread_label
+
+            names = {native_thread_label(tid) for tid in CpuWatch._times()}
+            assert ("SprigCast " if sys.platform == "win32" else "") + "link to YouTube" in names  # which costs what
         _fed(writer, 40, start=20)
         _until(lambda: link.stats().frames >= 39)  # the encoder may still hold the newest picture
         stats = link.stats()
@@ -501,7 +508,7 @@ def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path, c
             link.close()
         writer.close()
     sprigcore.drain_log()
-    sums = [r.getMessage() for r in caplog.records if "engine: stream link to a file at the end:" in r.getMessage()]
+    sums = [r.getMessage() for r in caplog.records if "engine: stream link to YouTube at the end:" in r.getMessage()]
     assert len(sums) == 1, [r.getMessage() for r in caplog.records]
     assert "1 keyframes" in sums[0] and ", 0 out of order, 0 keyframes a player can't start at, 0 skipped" in sums[0]
     assert not [r for r in caplog.records if "engine: stream link: " in r.getMessage()]
