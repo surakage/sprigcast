@@ -201,6 +201,35 @@ def test_a_month_signed_out_takes_the_names_and_keeps_the_points(home):
     assert wins.data["winners"][0]["name"] == yn.NO_NAME  # (no way to tell whose it was)
 
 
+def test_a_month_of_failed_looks_takes_the_names_too_and_a_good_one_brings_them_back(home):
+    points(home, youtube_me={ANN: row("Ann", 400), BO: row("Bo", 2)})
+
+    def broken(_ids):
+        raise OSError
+
+    for day in (0, 29):  # (Ann was away long before the first look: counted from that look)
+        run(at=NOW + day * DAY, asks=broken)
+        assert chat_bot._ledger()["viewers"][ANN]["name"] == "Ann"
+    run(at=NOW + 30 * DAY, asks=broken)
+    viewers = chat_bot._ledger()["viewers"]
+    assert viewers[ANN]["name"] == yn.NO_NAME and viewers[ANN]["points"] == 5
+    run(at=NOW + 31 * DAY, asks=of({ANN: ("Ann Lee", ""), BO: ("Bo", "")}))
+    assert chat_bot._ledger()["viewers"][ANN]["name"] == "Ann Lee"
+
+
+def test_the_ais_notes_about_youtube_viewers_go_after_a_month(tmp_path, monkeypatch):
+    from sprigcast import chat_ai
+
+    path = tmp_path / "memory.jsonl"
+    path.write_text("".join(json.dumps({"id": str(n), "text": f"note {n}", "about": about, "at": NOW - days * DAY}) + "\n"
+                            for n, (about, days) in enumerate((("youtube:ann", 31), ("youtube:ann", 29), ("twitch:di", 90), ("", 90)))))
+    monkeypatch.setattr(chat_ai, "_memory_path", lambda: path)
+    monkeypatch.setattr(chat_ai, "_MEM", [])
+    monkeypatch.setattr(chat_ai, "_MEM_READ", [False])
+    assert chat_ai.forget_old("youtube", NOW - 30 * DAY) == 1 and chat_ai.forget_old("youtube", NOW - 30 * DAY) == 0
+    assert [json.loads(line)["id"] for line in path.read_text().splitlines()] == ["1", "2", "3"]
+
+
 def test_a_name_two_viewers_share_stays_with_past_winners():
     data = {"rows": {ANN: {"name": "Ann"}, "twitch:1": {"name": "Ann"}}, "hall": [{"month": "2026-10", "name": "Ann"}]}
     assert yn.renamed(data, {ANN: "Di"}) == {"rows": {ANN: {"name": "Di"}, "twitch:1": {"name": "Ann"}},
@@ -226,13 +255,17 @@ def test_the_clock_looks_once_a_day_on_a_worker_and_changes_one_thing_a_second(h
     monkeypatch.setattr(youtube, "quota_paused", lambda: 5.0)
     yn.tick(0.0)
     yn.tick(yn.FIRST_AFTER_S)
-    assert not calls  # today's YouTube limit is used up: later
-    monkeypatch.setattr(youtube, "quota_paused", lambda: 0.0)
+    yn.tick(yn.FIRST_AFTER_S + 1)
+    assert not calls and not yn.RUN.todo  # today's YouTube limit is used up: tried again in a few hours
     yn.tick(4000.0)
+    assert not calls
+    monkeypatch.setattr(yn.time, "time", lambda: NOW + yn.RETRY_S)
+    monkeypatch.setattr(youtube, "quota_paused", lambda: 0.0)
+    yn.tick(8000.0)
     assert len(calls) == 1 and len(yn.RUN.todo) == 2 and chat_bot._ledger()["viewers"][ANN]["name"] == "Old Ann"
-    yn.tick(4001.0)
+    yn.tick(8001.0)
     assert chat_bot._ledger()["viewers"][ANN]["name"] == "Ann"
-    yn.tick(4002.0)
+    yn.tick(8002.0)
     yn.reset()  # a restart the same day
     yn.tick(0.0)
     yn.tick(9000.0)

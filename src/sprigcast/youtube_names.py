@@ -7,11 +7,12 @@ the Pouch and the games' boards, so once a day:
   daily limit, at most MOST_CALLS a day.
 - A channel YouTube no longer has, on two looks at least SURE_AFTER_S apart: that viewer's data is deleted, as Delete
   My Data does. One look is never enough, and a failed or odd answer deletes nothing.
-- No YouTube sign-in for KEEP_DAYS: names not seen in that time become NO_NAME. Points and progress stay under the
-  channel's id, and the viewer's next chat line brings the name back.
+- A name that couldn't be read again in KEEP_DAYS (no YouTube sign-in, or every look failed) becomes NO_NAME. Points
+  and progress stay under the channel's id, and the viewer's next chat line or a later look brings the name back.
+- The AI's notes about YouTube viewers go after KEEP_DAYS (chat_ai.forget_old).
 
 Files are read and YouTube is asked on a worker. The changes are made on the UI thread, one file a second, and only in
-files that need one. Kept in plugins-data/youtube-names.json: {"signed", "looked", "at": {key: when its name was last
+files that need one. Kept in plugins-data/youtube-names.json: {"since" (the first look: names from before it count from there), "looked", "at": {key: when its name was last
 read}, "missing": {key: when YouTube first didn't have it}}. The log gets counts, never a name or an id.
 """
 
@@ -158,6 +159,10 @@ def ask(ids: list[str]) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _paused(_ids: list[str]) -> dict:
+    raise Odd("YouTube's daily limit is used up")
+
+
 def name_now(old: set[str], title: str, handle: str) -> str:
     """What to call them: chat gives a handle for some and the channel's name for others, so whichever they had."""
     had = {n.lower() for n in old if n and n != NO_NAME}
@@ -202,7 +207,7 @@ def look(signed_in: bool, now: float, asks: Callable[[list[str]], dict] = ask) -
     state = community.load_json(_path())
     at = {k: float(v) for k, v in (state.get("at") or {}).items() if isinstance(v, (int, float))}
     missing = {k: float(v) for k, v in (state.get("missing") or {}).items() if isinstance(v, (int, float))}
-    signed = now if signed_in else float(state.get("signed") or now)  # (never signed in: from the first look)
+    since = float(state.get("since") or now)
     held, last, said = _ledger_file()
     in_files: dict[Path, dict[str, set[str]]] = {}
     pouch = community.account_file(acorn_extras.FILE)
@@ -238,8 +243,7 @@ def look(signed_in: bool, now: float, asks: Callable[[list[str]], dict] = ask) -
                         new[key] = name[:40]
                 elif now - missing.setdefault(key, now) >= SURE_AFTER_S:
                     gone.append(key)
-    elif now - signed >= KEEP_DAYS * DAY_S:
-        new.update({k: NO_NAME for k in held if now - fresh[k] >= KEEP_DAYS * DAY_S})
+    new.update({k: NO_NAME for k in held if now - max(at.get(k, 0.0), last.get(k, 0), since) >= KEEP_DAYS * DAY_S})
 
     # what doesn't match yet
     todo: list[Callable[[], None]] = []
@@ -255,7 +259,7 @@ def look(signed_in: bool, now: float, asks: Callable[[list[str]], dict] = ask) -
             change = _pouch if path == pouch else _file
             todo.append(lambda path=path, theirs=theirs, closed=closed, change=change: change(path, theirs, closed))
     left = set(held) - set(gone)
-    keep = {"signed": signed, "looked": looked, "at": {k: int(v) for k, v in at.items() if k in left},
+    keep = {"since": since, "looked": looked, "at": {k: int(v) for k, v in at.items() if k in left},
             "missing": {k: int(v) for k, v in missing.items() if k in left}}
     todo.append(lambda: community.save_json(_path(), keep))  # last: cut short, the day's look is made again
     if held:
@@ -359,14 +363,13 @@ def tick(now: float) -> None:
         RUN.next_at = now + FIRST_AFTER_S
     if now < RUN.next_at or _path() is None:
         return
-    from sprigcast import chat_bot
+    from sprigcast import chat_ai, chat_bot
     from sprigcast.chat import youtube
     from sprigcast.core import workers
 
     RUN.next_at = now + 3600.0  # (a look a day by the file's clock, so a restart doesn't make another)
     signed_in = bool(chat_bot._signed_in("youtube"))
-    if signed_in and youtube.quota_paused():
-        return
+    asks = (_paused,) if youtube.quota_paused() else ()  # (no calls now; names that got too old still go)
     RUN.busy = True
 
     def job() -> None:
@@ -374,7 +377,8 @@ def tick(now: float) -> None:
             wall = time.time()
             looked = community.load_json(_path()).get("looked")
             if not isinstance(looked, (int, float)) or not 0 <= wall - looked < DAY_S:
-                RUN.todo = look(signed_in, wall)
+                chat_ai.forget_old("youtube", wall - KEEP_DAYS * DAY_S)
+                RUN.todo = look(signed_in, wall, *asks)
         finally:
             RUN.busy = False
 

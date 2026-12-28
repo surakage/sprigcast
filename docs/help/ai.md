@@ -83,7 +83,7 @@ Summaries can miss a joke or get something wrong, so read them as a quick guide.
 
 While AI is on, the model reads the newest chat every 150 lines, or every 30 minutes in a quieter chat with at least 20 new lines, and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
 
-- The memory is locked: only the bot writes notes. In **Tools → Chat → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
+- The memory is locked: only the bot writes notes. In **Tools → Chat → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**. Notes about YouTube viewers are deleted after 30 days, as YouTube asks.
 - Notes are kept one per line in a small text file (`chat-ai-memory.jsonl`). Each new note is added to the end of it. Once the file passes about 5 MB (about 30,000 notes), the oldest notes go.
 - It never keeps things that look private, like e-mail addresses, phone numbers, where someone lives, their age or their health.
 - Turn **Learn From Chat** off to stop new notes. The ones you have are still used.
