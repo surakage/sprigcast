@@ -258,10 +258,12 @@ def place_chip(place: str, name: str, on: bool, toggled: Callable[[bool], None])
     if platform_logos.has_logo(place):
         chip.setIcon(QIcon(platform_logos.tile(place, 18)))
         chip.setIconSize(QSize(18, 18))
+    chip.setObjectName("placeChip")  # (its own name: a pop-up's sheet for every button never squares it)
     chip.setStyleSheet(
-        f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.EDGE};"
-        " border-radius: 14px; padding: 0px 12px 0px 6px; font-size: 13px; font-weight: 700; }"
-        + theme.pick_checked("QPushButton"))
+        f"QPushButton#placeChip {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.EDGE};"
+        " border-radius: 14px; padding: 0px 12px 0px 6px; font-size: 13px; font-weight: 700;"
+        " min-height: 28px; max-height: 28px; }"
+        + theme.pick_checked("QPushButton#placeChip"))
     chip.setFixedHeight(30)
     chip.toggled.connect(toggled)
     return chip

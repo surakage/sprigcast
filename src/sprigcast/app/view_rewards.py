@@ -92,6 +92,139 @@ def folder_line(name: str) -> QWidget:
     return line
 
 
+class BloomTicks(QWidget):
+    """(Petal; user 12-12 "show them in the ones you want") Show In: what's picked in muted words and a Pick Blooms
+    button whose list ticks several (none ticked = every bloom). Kept as JSON, so a bloom's comma is safe."""
+
+    textChanged = Signal(str)
+
+    def __init__(self, text: str, blooms: list[str]):
+        super().__init__()
+        import json
+
+        self.setStyleSheet("background: transparent;")
+        self.blooms = blooms
+        try:
+            self.picked = [str(n) for n in json.loads(text or "[]")]
+        except ValueError:
+            self.picked = []
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        self.note = words("", 13, 600, theme.MUTED)
+        self.note.setMinimumWidth(160)
+        self.note.setMaximumWidth(260)
+        self.note.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.note, 1)
+        self.pick = button("Pick Blooms", height=32)
+        self.pick.clicked.connect(self._menu)
+        lay.addWidget(self.pick)
+        self._say()
+
+    def text(self) -> str:
+        import json
+
+        return json.dumps(self.picked)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        import json
+
+        try:
+            self.picked = [str(n) for n in json.loads(text or "[]")]
+        except ValueError:
+            self.picked = []
+        self._say()
+
+    def _say(self) -> None:
+        shown = [n for n in self.picked]
+        self.note.setText(tt("Every Bloom") if not shown else ", ".join(shown))
+        self.note.setToolTip(", ".join(shown))
+        self.note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    def _menu(self) -> None:
+        from sprigcast.app.rewards_window import _stay_menu
+
+        menu = _stay_menu(self)
+        every = menu.addAction(tt("Every Bloom"))
+        every.setCheckable(True)
+        every.setChecked(not self.picked)
+        every.triggered.connect(lambda: (self.picked.clear(), self._changed(), menu.close()))
+        menu.addSeparator()
+        for name in self.blooms or []:
+            act = menu.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(name in self.picked)
+            act.toggled.connect(lambda on, n=name, e=every: self._tick(n, on, e))
+        if not self.blooms:
+            menu.addAction(tt("No blooms in this garden")).setEnabled(False)
+        menu.exec(self.pick.mapToGlobal(self.pick.rect().bottomLeft()))
+
+    def _tick(self, name: str, on: bool, every) -> None:
+        if on and name not in self.picked:
+            self.picked.append(name)
+        elif not on and name in self.picked:
+            self.picked.remove(name)
+        every.setChecked(not self.picked)
+        self._changed()
+
+    def _changed(self) -> None:
+        self._say()
+        self.textChanged.emit(self.text())
+
+
+class PlaceChips(QWidget):
+    """(Petal) where a shop item sells: Home's logo chips, filled while on. Kept as "twitch,kick"."""
+
+    textChanged = Signal(str)
+    NAMES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok"))
+
+    def __init__(self, text: str):
+        super().__init__()
+        from sprigcast.app.moderation_pages import place_chip
+
+        self.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addStretch(1)
+        on = set(str(text or "").split(","))
+        self.chips = {}
+        for key, name in self.NAMES:
+            chip = place_chip(key, name, key in on, lambda _on: self.textChanged.emit(self.text()))
+            self.chips[key] = chip
+            lay.addWidget(chip)
+
+    def text(self) -> str:
+        return ",".join(k for k, c in self.chips.items() if c.isChecked())
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        on = set(str(text or "").split(","))
+        for key, chip in self.chips.items():
+            chip.blockSignals(True)
+            chip.setChecked(key in on)
+            chip.blockSignals(False)
+
+
+def thousands(dialog, keys: tuple[str, ...]) -> None:
+    """(Petal) a price box shows 2,500, as the card does."""
+    from PySide6.QtWidgets import QAbstractSpinBox
+
+    for key in keys:
+        box = getattr(dialog, "fields", {}).get(key)
+        spins = [box] if isinstance(box, QAbstractSpinBox) else (box.findChildren(QAbstractSpinBox) if box else [])
+        for spin in spins:
+            spin.setGroupSeparatorShown(True)
+
+
+def even_columns(cards: QGridLayout, used: int) -> None:
+    """(Petal) a short last row keeps the three columns above: empty cells hold their place."""
+    for n in range(used, max(ACROSS, (used + ACROSS - 1) // ACROSS * ACROSS)):
+        spare = QWidget()
+        spare.setStyleSheet("background: transparent;")
+        spare.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        cards.addWidget(spare, n // ACROSS, n % ACROSS)
+
+
 class Dot(QWidget):
     """A reward's colour as Twitch shows it: a small disc."""
 
@@ -275,6 +408,8 @@ class PlatformTab(QWidget):
                 cards.addWidget(self._card(r, community), n // ACROSS, n % ACROSS)
             if not rows:
                 cards.addWidget(words(tr("Right-click a reward to move it here."), 13, 600, theme.MUTED), 0, 0, 1, 3)
+            else:
+                even_columns(cards, len(rows))
             self.box.addLayout(cards)
             shown += len(rows)
         if not shown:
@@ -372,15 +507,12 @@ class PlatformTab(QWidget):
         r = reward or rewards.Reward(platform=self.place, title="", cost=100,
                                      color=DEFAULT_COLOR.get(self.place, "#9146ff"), ours=True)
         twitch = self.place == "twitch"
+        import json
+
         shown_in = reward_blooms.blooms_of(r.platform, r.id) if r.id else []
         blooms = self._bloom_names()
-        show_choices = [("", tt("Every Bloom"))] + [(n, n) for n in blooms]
-        here = ", ".join(shown_in)
-        if len(shown_in) > 1:
-            show_choices.insert(1, (here, tr("{n} Blooms", n=len(shown_in))))
         values = {"title": r.title, "cost": int(r.cost), "prompt": r.prompt, "color": r.color or "#9146ff",
-                  "paused": bool(r.paused), "ask_text": bool(r.ask_text), "show_in": here if len(shown_in) > 1
-                  else (shown_in[0] if shown_in else "")}
+                  "paused": bool(r.paused), "ask_text": bool(r.ask_text), "show_in": json.dumps(shown_in)}
         steps = [("Quick Start", ("title", "cost", "prompt", "color")), ("Options", ("paused", "ask_text", "show_in"))]
         if twitch:
             values.update(skip_queue=bool(r.skip_queue), max_per_stream=int(r.max_per_stream),
@@ -394,7 +526,9 @@ class PlatformTab(QWidget):
                          units={"cost": "points", "cooldown_s": "s"},
                          typed={"cost": (1, 10_000_000, 50), "max_per_stream": (0, 1000, 1),
                                 "max_per_viewer": (0, 1000, 1), "cooldown_s": (0, 604_800, 30)},
-                         on=bool(r.enabled), choices={"show_in": show_choices},
+                         on=bool(r.enabled), own_fields={"show_in": lambda text, _d: BloomTicks(text, blooms)},
+                         tweak=lambda d: thousands(d, ("cost",)),
+                         remove=(lambda x=r: self._delete(x)) if r.id else None, remove_words="Delete Reward",
                          extra={"longest": {"title": rewards.TITLE_MAX[self.place], "prompt": rewards.PROMPT_MAX},
                                 "long_text": ("prompt",),
                                 "off_at_zero": {"max_per_stream": ("Limit Per Stream", 5),
@@ -410,7 +544,10 @@ class PlatformTab(QWidget):
         if twitch:
             made = replace(made, skip_queue=bool(v["skip_queue"]), max_per_stream=int(v["max_per_stream"]),
                            max_per_viewer=int(v["max_per_viewer"]), cooldown_s=int(v["cooldown_s"]))
-        picked = [n for n in str(v.get("show_in") or "").split(", ") if n]
+        try:
+            picked = [str(n) for n in json.loads(str(v.get("show_in") or "[]"))]
+        except ValueError:
+            picked = shown_in
         self._send(made, lambda saved: reward_blooms.set_blooms(saved.platform, saved.id, picked))
 
     def _bloom_names(self) -> list[str]:
@@ -636,6 +773,9 @@ class ShopTab(QWidget):
         if len(items) < viewer_requests.SHOP_MOST:
             n = len(items)
             cards.addWidget(add_card("Add", CARD_H, lambda: self.edit(None)), n // ACROSS, n % ACROSS)
+            even_columns(cards, n + 1)
+        else:
+            even_columns(cards, len(items))
         self.box.addLayout(cards)
         self.box.addStretch(1)
 
@@ -677,23 +817,28 @@ class ShopTab(QWidget):
         values = {"name": start["name"], "cost": int(start["cost"]), "about": start["about"],
                   "ok": start["ok"], "does": does, "stock": max(0, int(start["stock"])) if start["stock"] >= 0 else 0,
                   "each": int(start["each"]), "cooldown_s": int(start["cooldown_s"]), "level": int(start["level"]),
-                  **{f"on_{p}": p in places for p in viewer_requests.ITEM_DEFAULTS["places"]}}
-        place_keys = tuple(f"on_{p}" for p in viewer_requests.ITEM_DEFAULTS["places"])
-        steps = (("Quick Start", ("name", "cost", "about", *place_keys)), ("What It Does", ("ok", "does")),
+                  "places": ",".join(places)}
+        steps = (("Quick Start", ("name", "cost", "about", "places")), ("What It Does", ("ok", "does")),
                  ("Limits", ("stock", "each", "cooldown_s", "level")))
         labels = {"name": "Name", "cost": "Cost", "about": "What It Is", "ok": "When Bought", "does": "Also Does",
                   "stock": "In Stock", "each": "Each Viewer", "cooldown_s": "Wait Between", "level": "Level Needed",
-                  "on_twitch": "Twitch", "on_youtube": "YouTube", "on_kick": "Kick", "on_tiktok": "TikTok"}
-        names = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+                  "places": "Places"}
+        unit = viewer_requests._points()[1]
+        fresh = dict(viewer_requests.ITEM_DEFAULTS)
         got = keys_popup(self, start["name"] or "New Item", "cup", values, steps, labels,
-                         units={"cost": viewer_requests._points()[1], "cooldown_s": "s"},
+                         units={"cost": unit, "cooldown_s": "s"},
                          typed={"cost": (0, 10_000_000, 50), "stock": (0, 1_000_000, 1), "each": (0, 1000, 1),
                                 "cooldown_s": (0, 86_400, 30), "level": (0, 1000, 1)},
                          on=bool(start["on"]),
                          choices={"ok": (("ask", tt("Waits for My OK")), ("now", tt("Happens at Once"))),
                                   "does": does_choices},
+                         own_fields={"places": lambda text, _d: PlaceChips(text)},
+                         sample=lambda v: shop_sample(v, unit),
+                         reset={"ok": fresh["ok"], "does": "", "stock": 0, "each": 0, "cooldown_s": 0, "level": 0,
+                                "places": ",".join(fresh["places"])},
+                         tweak=lambda d: thousands(d, ("cost",)),
+                         remove=(lambda i=item: self._keep(i, None)) if item else None, remove_words="Delete Item",
                          extra={"longest": {"name": 60, "about": 120}, "pick_pills": ("ok",),
-                                "joined": {"on_twitch": ("Places", tuple((k, names[k[3:]]) for k in place_keys))},
                                 "off_at_zero": {"stock": ("Limited Stock", 10), "each": ("Limit Each Viewer", 1),
                                                 "cooldown_s": ("Wait Between Buys", 60),
                                                 "level": ("Needs a Level", 5)},
@@ -710,7 +855,7 @@ class ShopTab(QWidget):
                 "ok": v["ok"], "also": new_also, "stock": int(v["stock"]) if int(v["stock"]) > 0 else
                 (-1 if not item or item["stock"] != 0 else 0), "each": int(v["each"]),
                 "cooldown_s": int(v["cooldown_s"]), "level": int(v["level"]), "on": bool(on),
-                "places": [p for p in viewer_requests.ITEM_DEFAULTS["places"] if v.get(f"on_{p}")]}
+                "places": [p for p in str(v.get("places") or "").split(",") if p]}
         if item is None:
             made["id"] = ""
         self._keep(item, made)
@@ -722,6 +867,21 @@ class ShopTab(QWidget):
             return list(fn()) if fn is not None else []
         except Exception:  # noqa: BLE001
             return []
+
+
+def shop_sample(v: dict[str, Any], unit: str):
+    """(Petal) the item pop-up's Preview: a viewer's !buy and the bot's answer."""
+    from sprigcast.app.view_games import chat_picture
+
+    name = str(v.get("name") or tr("Sing a Song"))
+    cost = int(v.get("cost") or 0)
+    price = tr("free") if not cost else f"{cost:,} {unit}"
+    answer = (tr("@CozyFern sent! The streamer will say yes or no.") if v.get("ok") == "ask"
+              else tr("@CozyFern got {name}!", name=name))
+    return chat_picture([("CozyFern", "twitch", "!shop"),
+                         ("sprout_helper", "twitch", tr("1. {name}: {price}", name=name, price=price)),
+                         ("CozyFern", "twitch", "!buy 1"),
+                         ("sprout_helper", "twitch", answer)])
 
 
 # Queues -------------------------------------------------------------------------------------------------------

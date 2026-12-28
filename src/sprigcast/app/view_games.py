@@ -424,7 +424,10 @@ class GamesPage(QWidget):
             steps.append(("The Emotes", ("bingo_emotes",)))
             own_fields["bingo_emotes"] = lambda text, _d: WordCards(text, "", across=4, big=True)
         icon = dict(ITEMS).get(game) or next(i for _t, _c, listed in COLUMNS for k, i in listed if k == game)
-        got = keys_popup(self, chat_games.GAME_NAMES[game], icon, values, tuple(steps), dict(LABELS), dict(UNITS),
+        from sprigcast.app.view_run import points_name
+
+        units = {**UNITS, "bingo_prize": points_name()}  # (Petal) the prize box ends where the others do
+        got = keys_popup(self, chat_games.GAME_NAMES[game], icon, values, tuple(steps), dict(LABELS), units,
                          {k: TYPED[k] for k in own}, on=bool(g["on"].get(game, True)),
                          panel_titles={"Quick Start": chat_games.GAME_NAMES[game]}, own_fields=own_fields,
                          sample=lambda v, gm=game: game_sample(gm, v), reset=game_reset(game, own))

@@ -404,7 +404,7 @@ class RunNowPage(QWidget):
 
     def _fill_poll(self, poll: dict | None) -> None:
         card = self.poll
-        card.fresh((16, 4, 16, 4))
+        card.fresh((16, 14 if self.window().height() >= 900 else 4, 16, 4))  # (Petal 1920) room over the question
         if not poll:
             last = self._last_poll()
             card.idle(tr("Last: {title}", title=last["title"]) if last else tr("Nothing running"))
@@ -524,7 +524,7 @@ class RunNowPage(QWidget):
 
     def _fill_bet(self, bet: dict | None) -> None:
         card = self.bet
-        card.fresh()
+        card.fresh((16, 18, 16, 8) if self.window().height() >= 900 else (16, 8, 16, 8))
         if not bet:
             card.idle(tr("Nothing running"))
             new = button("New Bet", "good", height=34)

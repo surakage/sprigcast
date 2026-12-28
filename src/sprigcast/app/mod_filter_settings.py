@@ -340,7 +340,8 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
                units: dict[str, str] | None = None, typed: dict[str, tuple] | None = None, on: bool | None = None,
                choices: dict | None = None, panel_titles: dict | None = None,
                own_fields: dict | None = None, sample=None, reset: dict[str, Any] | None = None,
-               extra: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool] | None:
+               extra: dict[str, Any] | None = None, tweak=None, remove=None,
+               remove_words: str = "Delete") -> tuple[dict[str, Any], bool] | None:
     """A card's Settings (Bot Defense, a game, a note) in the same frame: (values, on) when saved, else None.
     sample(values) -> QImage: a Preview with Test beside the steps. reset: what Reset puts back (Reset shows)."""
     from sprigcast.app import plugin_steps
@@ -363,11 +364,19 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
     plugin_steps.FRAME_HOOKS.clear()
     if on is not None:
         plugin_steps.FRAME_HOOKS.update(on=bool(on), switch=lambda now: state.update(on=bool(now)))
+    if remove is not None:  # remove(): a red trash beside On (Delete, after the pop-up closes)
+        plugin_steps.FRAME_HOOKS["remove"] = remove
     try:
         dialog = SettingsDialog(cls.label, dict(values), dict(values), parent, cls=cls, grab=grab)
     finally:
         plugin_steps.FRAME_HOOKS.clear()
     _own_mark(dialog, icon)
+    trash = getattr(dialog, "frame_trash", None)
+    if trash is not None:
+        trash.setToolTip(tr(remove_words))
+        trash.setAccessibleName(tr(remove_words))
+    if tweak is not None:  # tweak(dialog): a caller's own touch (a trash beside On, a box's thousands)
+        tweak(dialog)
     asked = {"reset": False}
     if reset is not None and getattr(dialog, "button_row", None) is not None:
         again = QPushButton(tt("Reset"))
@@ -382,7 +391,8 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
     modal(dialog)
     if asked["reset"]:
         return keys_popup(parent, title, icon, {**values, **reset}, steps, labels, units, typed, state["on"]
-                          if on is not None else None, choices, panel_titles, own_fields, sample, reset, extra)
+                          if on is not None else None, choices, panel_titles, own_fields, sample, reset, extra, tweak,
+                          remove, remove_words)
     if dialog.result() != dialog.DialogCode.Accepted:
         return None
     return dialog.values(), state["on"]

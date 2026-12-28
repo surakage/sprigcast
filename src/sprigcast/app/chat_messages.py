@@ -23,14 +23,12 @@ log = logging.getLogger(__name__)
 
 EDGE = 14  # the columns' room left and right, inside the bar and the lines (as All Sounds)
 NAME_W = 190  # "Thank You (Gift)" whole
-BY_W = 168
-ON_W = 52
-WHY = {"ai_off": "AI is off: the Chat Bot sends it", "bot_off": "The Chat Bot is off",
-       "levels_off": "Levels is off", "no_command": "On adds the !so command"}
+ROW_H = 56
+ROW_SNUG = 48
+WORDS_MAX = 520
 WHY_TIPS = {"ai_off": "AI Replies is off or not set up, so the Chat Bot sends this one",
             "bot_off": "Turn the Chat Bot on in Setup", "levels_off": "Turn Levels on in Levels & Leaderboards",
             "no_command": "Turning this on adds the !so command"}
-FILTERS = (("all", "All"), ("bot", "Chat Bot"), ("ai", "AI"))
 
 
 def _bot():
@@ -50,9 +48,14 @@ def _runner(owner: QWidget, run: Callable | None) -> Callable:
 def _style() -> str:
     t = theme
     head = t.LABEL if t.mode_in_use == "light" else t.MUTED
+    gray = t.shade(t.MUTED, 0.2) if t.mode_in_use == "light" else t.MUTED  # an Off row reads as resting (Petal)
     return (f"QFrame#msgBar {{ background: {t.PANE_TITLE}; border: none; border-top: 1px solid {t.PANE_LINE};"
             f" border-bottom: 1px solid {t.PANE_LINE}; }}"
             f"QFrame#msgRow {{ background: transparent; border: none; border-bottom: 1px solid {t.PANE_LINE}; }}"
+            "QFrame#msgRowLast { background: transparent; border: none; }"
+            f"QLabel#msgAi {{ color: {t.MUTED}; font-weight: 600; background: transparent; }}"
+            f"QLabel#msgName[gray=\"true\"], QLabel#msgAi[gray=\"true\"] {{ color: {gray}; }}"
+            f"QLineEdit#msgWords[gray=\"true\"] {{ color: {gray}; }}"
             f"QLabel#msgHead {{ color: {head}; font-size: 12px; font-weight: 700; background: transparent; }}"
             f"QLabel#msgName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}"
             f"QLabel#msgWhy {{ color: {t.LABEL}; font-size: 12px; font-weight: 600; background: transparent; }}"
@@ -86,75 +89,106 @@ def _head_row(*columns) -> QFrame:
 
 
 class MessageRow(QFrame):
-    """One message: its name (and why it won't go as picked), its words, Sent By and its switch."""
+    """One message (Petal seven-messages): its name, its words with a pencil (or "Written by your AI"), and one
+    Sent By pick, Chat Bot / AI / Off. A row that won't go as picked is gray, and says why in its tooltip (Fir)."""
 
     def __init__(self, page: "MessagesPage", data: dict[str, Any]):
         super().__init__()
-        from sprigcast.app.live_stage import Switch
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QPushButton
+
+        from sprigcast.app import icons
         from sprigcast.app.segmented import Segmented, same_width
 
         self.page, self.kind = page, data["kind"]
         self.setObjectName("msgRow")
+        self.setFixedHeight(ROW_H)
         row = QHBoxLayout(self)
-        row.setContentsMargins(EDGE, 9, EDGE, 9)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
-        names = QVBoxLayout()
-        names.setSpacing(2)
         self.name = QLabel(tt(data["name"]))
         self.name.setObjectName("msgName")
-        names.addWidget(self.name)
-        self.why = QLabel()
-        self.why.setObjectName("msgWhy")
-        self.why.setWordWrap(True)
-        names.addWidget(self.why)
-        holder = QWidget()
-        holder.setFixedWidth(NAME_W)
-        holder.setStyleSheet("background: transparent;")
-        holder.setLayout(names)
-        names.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(holder)
+        self.name.setFixedWidth(NAME_W)
+        row.addWidget(self.name)
         self.words = QLineEdit()
         self.words.setObjectName("msgWords")
         self.words.setAccessibleName(tr("Words for {name}", name=tt(data["name"])))
-        self.words.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.words.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.words.editingFinished.connect(self._reworded)
-        row.addWidget(self.words, 1)
-        self.by = Segmented([("bot", "Chat Bot"), ("ai", "AI")], data["by"])
+        self.words.textChanged.connect(lambda _t: self._fit_words())
+        pair = QHBoxLayout()  # the pencil sits right after the words (Petal)
+        pair.setContentsMargins(0, 0, 0, 0)
+        pair.setSpacing(2)
+        pair.addWidget(self.words)
+        row.addLayout(pair)
+        self.pencil = QPushButton()
+        self.pencil.setIcon(icons.icon("pencil", theme.MUTED, 16))
+        self.pencil.setFixedSize(QSize(28, 28))
+        self.pencil.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pencil.setToolTip(tr("Edit Words"))
+        self.pencil.setAccessibleName(tr("Edit words for {name}", name=tt(data["name"])))
+        self.pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px;"
+                                  " max-height: 26px; padding: 0px; margin: 0px; }")
+        self.pencil.clicked.connect(self._edit)
+        pair.addWidget(self.pencil)
+        self.ai_words = QLabel(tr("Written by your AI"))
+        self.ai_words.setObjectName("msgAi")
+        self.ai_words.setIndent(9)
+        row.addWidget(self.ai_words)
+        row.addStretch(1)
+        self.by = Segmented([("bot", "Chat Bot"), ("ai", "AI"), ("off", "Off")], data["sent_by"])
         same_width(list(self.by.buttons.values()))
-        self.by.setFixedWidth(BY_W)
         self.by.setAccessibleName(tr("Who sends {name}", name=tt(data["name"])))
-        self.by.picked.connect(lambda by: self.page.change(self.kind, by=by))
+        self.by.picked.connect(self._picked)
         row.addWidget(self.by, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.on = Switch()
-        self.on.setAccessibleName(tr("{name} on", name=tt(data["name"])))
-        self.on.toggled.connect(lambda on: self.page.change(self.kind, on=on))
-        holder_on = QWidget()
-        holder_on.setFixedWidth(ON_W)
-        holder_on.setStyleSheet("background: transparent;")
-        line = QHBoxLayout(holder_on)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.addStretch(1)
-        line.addWidget(self.on)
-        row.addWidget(holder_on, 0, Qt.AlignmentFlag.AlignVCenter)
         self.show_row(data)
 
     def show_row(self, data: dict[str, Any]) -> None:
         self.data = data
+        sent_by = data.get("sent_by") or ("off" if not data["on"] else data["by"])
         self.words.blockSignals(True)
         self.words.setText(data["words"])
         self.words.blockSignals(False)
-        self.words.setToolTip(tr("Some places have their own words. Changing them here uses these words everywhere.")
-                              if data["own_words"] else "")
+        self._fit_words()
         self.by.blockSignals(True)
-        self.by.set_value(data["by"])
+        self.by.set_value(sent_by)
         self.by.blockSignals(False)
-        self.on.blockSignals(True)
-        self.on.setChecked(bool(data["on"]))
-        self.on.blockSignals(False)
-        why = WHY.get(data["why"], "")
-        self.why.setText(tr(why) if why else "")
-        self.why.setToolTip(tr(WHY_TIPS[data["why"]]) if why else "")
-        self.why.setVisible(bool(why))
+        ai_btn = self.by.buttons.get("ai")
+        if ai_btn is not None:
+            ai_btn.setEnabled(data.get("ai_ok", True))
+            ai_btn.setToolTip("" if data.get("ai_ok", True) else tr("Only the Chat Bot sends this one"))
+        by_ai = sent_by == "ai"
+        self.words.setVisible(not by_ai)
+        self.pencil.setVisible(not by_ai)
+        self.ai_words.setVisible(by_ai)
+        why = WHY_TIPS.get(data.get("why", ""), "")
+        gray = sent_by == "off" or bool(why)
+        self.setProperty("gray", gray)
+        for widget in (self.name, self.words, self.ai_words):
+            widget.setProperty("gray", gray)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+        tip = tr(why) if why else ""
+        if data["own_words"] and not by_ai:
+            own = tr("Some places have their own words. Changing them here uses these words everywhere.")
+            tip = f"{tip}\n{own}" if tip else own
+        for widget in (self, self.name, self.words, self.ai_words):
+            widget.setToolTip(tip)
+
+    def _fit_words(self) -> None:
+        """The words read as a line of text, the pencil right after them (Petal); never wider than the room."""
+        metrics = self.words.fontMetrics()
+        self.words.setFixedWidth(min(metrics.horizontalAdvance(self.words.text() or " ") + 22, WORDS_MAX))
+
+    def _edit(self) -> None:
+        self.words.setFocus()
+        self.words.selectAll()
+
+    def _picked(self, by: str) -> None:
+        if by == "off":
+            self.page.change(self.kind, by="off")
+        else:
+            self.page.change(self.kind, on=True, by=by)
 
     def _reworded(self) -> None:
         text = self.words.text().strip()
@@ -163,34 +197,34 @@ class MessageRow(QFrame):
 
 
 class MessagesPage(QWidget):
+    """Petal's approved table: one card, Message | Words | Sent By. (Raids & Ads waits for the user's OK.)"""
+
     def __init__(self, run: Callable | None = None, parent: QWidget | None = None):
         super().__init__(parent)
-        from sprigcast.app.segmented import Segmented, same_width
+        from PySide6.QtWidgets import QScrollArea
+
+        from sprigcast.app.moderation_pages import Card, words
 
         self.run = _runner(self, run)
         self.setStyleSheet(_style())
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
-        top = QHBoxLayout()
-        top.setContentsMargins(0, 0, 0, 12)
-        top.setSpacing(12)
+        box.setSpacing(8)
         title = QLabel(tt("Messages"))
         title.setObjectName("msgTitle")
-        top.addWidget(title)
-        hint = QLabel(tr("What chat hears, and who says it"))
-        hint.setObjectName("msgHint")
-        top.addWidget(hint, 1)
-        self.filter = Segmented(list(FILTERS), "all")
-        same_width(list(self.filter.buttons.values()))
-        self.filter.setAccessibleName(tr("Show messages sent by"))
-        self.filter.picked.connect(lambda _v: self._filter())
-        top.addWidget(self.filter)
-        box.addLayout(top)
-        box.addWidget(_head_row(("Message", NAME_W), ("Words", 0), ("Sent By", BY_W), ("On", ON_W)))
+        box.addWidget(title)
+        card = Card("Message")
+        card.title.setFixedWidth(NAME_W)
+        for text, stretch in (("Words", 1), ("Sent By", 0)):
+            head = words(tt(text), 14, 800, theme.TEXT_BRIGHT)
+            if text == "Words":
+                head.setIndent(9)
+                card.bar.addSpacing(8)
+                card.bar.addWidget(head, 1)
+            else:
+                self.by_head = head
+                card.bar.addWidget(head)
         # (Hemlock 12-25) the rows scroll under the heads: the page never asks for more height than the screen has
-        from PySide6.QtWidgets import QScrollArea
-
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -206,14 +240,23 @@ class MessagesPage(QWidget):
         self.table.setContentsMargins(0, 0, 0, 0)
         self.table.setSpacing(0)
         rows.addLayout(self.table)
+        rows.addStretch(1)
+        scroll.setWidget(inner)
+        bar = scroll.verticalScrollBar()  # room for the scroll bar only while there is one: it never sits on Sent By
+        def room(_lo: int, hi: int) -> None:
+            rows.setContentsMargins(0, 0, 14 if hi > 0 else 0, 0)
+            card.bar.setContentsMargins(14, 0, 28 + bar.sizeHint().width() if hi > 0 else 14, 0)
+
+        bar.rangeChanged.connect(room)
+        card.body.setContentsMargins(14, 0, 14, 0)
+        card.body.addWidget(scroll, 1)
+        self.card = card
+        box.addWidget(card, 1)
         self.note = QLabel()
         self.note.setObjectName("msgWhy")
         self.note.setWordWrap(True)
         self.note.hide()
-        rows.addWidget(self.note)
-        rows.addStretch(1)
-        scroll.setWidget(inner)
-        box.addWidget(scroll, 1)
+        box.addWidget(self.note)
         self.rows: dict[str, MessageRow] = {}
         self.run(lambda: _bot().messages(), self._filled)
 
@@ -229,15 +272,27 @@ class MessagesPage(QWidget):
                 self.table.addWidget(row)
             else:
                 row.show_row(data)
-        self._filter()
-
-    def _filter(self) -> None:
-        by = self.filter.value()
+        last = list(self.rows.values())[-1:]
+        if last:  # Sent By's head stands over the picks, as wide as one
+            self.by_head.setFixedWidth(last[0].by.sizeHint().width())
+        self._fit_rows()
         for row in self.rows.values():
-            row.setVisible(by == "all" or row.data["by"] == by)
+            row.setObjectName("msgRowLast" if row in last else "msgRow")
+            row.style().unpolish(row)
+            row.style().polish(row)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        self._fit_rows()
+
+    def _fit_rows(self) -> None:
+        """(Petal) the whole table shows at 1280 x 800: roomy rows on a tall window, snug ones on a short one."""
+        height = ROW_H if self.height() >= 760 else ROW_SNUG
+        for row in self.rows.values():
+            row.setFixedHeight(height)
 
     def change(self, kind: str, **what) -> None:
-        """One row's switch, sender or words, saved on a worker; the row shows what was kept."""
+        """One row's sender or words, saved on a worker; the row shows what was kept."""
         def back(data, error) -> None:
             if error is not None:
                 log.info("chat messages: %s not changed (%s)", kind, error)
