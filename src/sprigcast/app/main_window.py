@@ -1169,6 +1169,7 @@ class MainWindow(QMainWindow):
 
     def _build_scenes_dock(self) -> None:
         self.scene_tree.dropped.connect(lambda: QTimer.singleShot(0, self._scenes_dropped))
+        self.scene_tree.restacked.connect(lambda *where: QTimer.singleShot(0, self, lambda: self._restack(*where)))
         self.scene_tree.delegate.plus_clicked.connect(self._library_plus)
         self.scene_tree.delegate.icon_clicked.connect(self._tree_icon_clicked)
         self.scene_tree.escaped.connect(lambda: self._grouping is not None and self._stop_grouping())
@@ -2441,13 +2442,28 @@ class MainWindow(QMainWindow):
         row = item.data(0, ROLE_ROW)
         if row in ("bloom", "sprig"):
             self._rename_bloom(item.data(0, ROLE_ID))
-        elif row == "item" and item.data(0, ROLE_GROUP) or row == "inner":
-            return  # (a group's double-click opens it; a group's thing opens in place)
-        elif row == "item":
-            self._rename_tree_thing(item)
+        elif row == "item":  # after Qt is done with the press: both build the list's rows again
+            key, group = self._tree_row_key(item), bool(item.data(0, ROLE_GROUP))
+            QTimer.singleShot(0, self, lambda: self._tree_double(key, group))
+        elif row == "inner":
+            return  # (a group's thing opened in place with its first press)
         elif row == "folder":
             item.setExpanded(not item.isExpanded())  # the two clicks folded it and back: leave it as it was
             self._rename_folder(item.data(0, ROLE_FOLDER))
+
+    def _tree_double(self, key: tuple, group: bool) -> None:
+        """A double-click on a sprig in the open bloom: a group opens in place, as its Open Group; any other is renamed."""
+        if not self.scene_tree.isVisible():  # (the page changed since)
+            return
+        if group:
+            if self._focus_tree_row(key) is not None and self.in_place is None:
+                self._open_part_item()
+                self._refresh_scenes()
+            return
+        row = next((r for r in self._library_rows() if r.data(0, ROLE_ROW) == "item" and self._tree_row_key(r) == key),
+                   None)
+        if row is not None:
+            self._rename_tree_thing(row)
 
     def _rename_row(self, role, value: str, text: str, keep) -> bool:
         """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
@@ -2816,7 +2832,7 @@ class MainWindow(QMainWindow):
                 # bloom says it for itself
                 on_live = menu.addAction(tt("Show on Live"))
                 on_live.setCheckable(True)
-                on_live.setChecked(scene.show_on_live)
+                on_live.setChecked(any(s.show_on_live for s in self.collection.linked_with(scene.id)))
                 on_live.setToolTip(tr("A button for this {SHOW} in Live", SHOW=SHOW))
                 on_live.triggered.connect(lambda on, sid=scene.id: self._show_on_live(sid, on))
                 if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
@@ -3292,8 +3308,6 @@ class MainWindow(QMainWindow):
                 or sorted(got_shows[1]) != sorted(show_folders) or sorted(got_parts[1]) != sorted(part_folders)):
             self._refresh_scenes()  # dropped somewhere it can't go (a bloom among sprigs, onto a row): put it back
             return
-        if self._restack_dropped():
-            return
         for group, placed in ((shows, got_shows[0]), (parts, got_parts[0])):
             slots = [i for i, s in enumerate(self.collection.scenes) if s in group]
             by_id = {s.id: s for s in group}
@@ -3312,29 +3326,26 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self.live_panel.show_scenes(self.collection)
 
-    def _restack_dropped(self) -> bool:
-        """(Petal) a sprig dragged up or down in the open bloom: the bloom's stack takes the rows' order (top = front).
-        True when it changed (the list is made again); a sprig dropped anywhere else was already refused."""
-        open_id = self._open_bloom_id()
-        bloom = next((s for s in self.collection.scenes if s.id == open_id), None)
-        row = next((r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == open_id),
-                   None)
-        if bloom is None or row is None:
-            return False
-        ids = [row.child(k).data(0, ROLE_ID) for k in range(row.childCount()) if row.child(k).data(0, ROLE_ROW) == "item"]
-        now = [i.source for i in reversed(bloom.items)]
-        if ids == now:
-            return False
-        if sorted(ids) != sorted(now) or len(set(now)) != len(now):
-            self._refresh_scenes()
-            return True
-        by_source = {i.source: i for i in bloom.items}
-        bloom.items = [by_source[sid] for sid in reversed(ids)]
+    def _restack(self, bloom_id: str, placed: str, ids: list) -> None:
+        """Sprigs dragged into a new order (top = front): a bloom's own, or the things in one of its groups. A lock
+        keeps a sprig's place on the canvas, not its place in the list, so locked ones move here too."""
+        scene = next((s for s in self.collection.scenes if s.id == bloom_id), None)
+        if scene is not None and placed:
+            config = next((c for c in self.collection.sources if c.id == placed), None)
+            scene = self._group_inside(config, scene.canvas)
+        now = [i.source for i in reversed(scene.items)] if scene is not None else []
+        shown = set(ids)
+        if ids == [i for i in now if i in shown] or len(shown) != len(ids) or len(set(now)) != len(now) \
+                or not shown <= set(now):
+            return
+        order = iter(ids)  # (while the list is searched, the ones not shown keep their places)
+        order = [next(order) if i in shown else i for i in now]
+        by_source = {i.source: i for i in scene.items}
+        scene.items = [by_source[i] for i in reversed(order)]
         self._changed()
         self._refresh_sources()
         self._refresh_scenes()
         self._refresh_previews()
-        return True
 
     def _folder_expanded(self, item: QTreeWidgetItem, expanded: bool) -> None:
         # (user 2026-12-28, build 6) a folded group kept its open card's foot: a cut-off sliver under it. The tree
@@ -3393,6 +3404,10 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         config = self.collection.source(item.source)
+        listed = next((r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")), None)
+        if listed is not None and self.scene_tree.isVisible():  # on its own row in the Blooms list, as F2 does
+            self._rename_tree_thing(listed)
+            return
 
         def keep(name: str) -> None:
             if name.strip() and name.strip() != config.name:
@@ -3415,7 +3430,7 @@ class MainWindow(QMainWindow):
                 rename_in_place(rows, QRect(rect.x(), rect.y(), rect.width(), high), EYE_W + ICON + 8, config.name,
                                 keep)
                 return
-        name, ok = popups.ask_text(self, tr("Rename source"), tr("Name"), config.name, "Rename")
+        name, ok = popups.ask_text(self, tt("Rename {KIND}", KIND=cap(PART)), tr("Name"), config.name, "Rename")
         if ok:
             keep(name)
 
@@ -4955,7 +4970,7 @@ class MainWindow(QMainWindow):
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
         from sprigcast.app.chat_bot_here import has_chat_bot
-        from sprigcast.app.menu_look import NOTE, tiled, top_list
+        from sprigcast.app.menu_look import MAIN, NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
 
         tools = self._tools_menu = top_list(self)
@@ -5002,11 +5017,13 @@ class MainWindow(QMainWindow):
             return action
 
         def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
-            """An entry that opens a short list: (its tile, words, what it does) each."""
+            """An entry that opens a short list: (its tile, words, what it does) each. A press on the entry itself opens
+            the first one's window."""
             sub = tiled(tools.addMenu(words(text)))
             sub.before_ready = lambda: draw_tiles(sub)  # its rows' tiles even if opened before Tools drew them
             tiles[sub.menuAction().text()] = tile
             sub.menuAction().setProperty(NOTE, note)
+            sub.menuAction().setProperty(MAIN, lambda: inside[0][2]())
             for its_tile, label, slot in inside:
                 action = sub.addAction(label)
                 tiles[action.text()] = its_tile
@@ -6564,7 +6581,8 @@ class MainWindow(QMainWindow):
         """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder). Never while a row is being
         dragged: drag.exec runs its own event loop, and a rebuild there deleted the rows Qt's drop then moved, a
         crash in Qt6Widgets (SC-XJR3BE, 0.6 test build 1). It's rebuilt once the drag ends."""
-        if getattr(self.scene_tree, "dragging", False):
+        # (held too: a rebuild between the press and the release lost the row pressed, so its click or drag did nothing)
+        if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
             self._scenes_after_drag = True
             return
         self._updating = True
@@ -8355,7 +8373,7 @@ class MainWindow(QMainWindow):
             # as its inner gear does, not the sprig
             self._edit_source_settings(inner)
         elif action == "remove":
-            self._remove_item()
+            self._remove_item(ask=True)  # (as Delete and right-click do)
 
     def _row_more_menu(self, row: int) -> None:
         """A narrow Leaves row folds Lock, Settings and Remove into More (Petal pc-08): they open here, under it."""
@@ -8550,10 +8568,11 @@ class MainWindow(QMainWindow):
                 kid.setData(0, ROLE_BLOOM, bloom.id)
                 kid.setData(0, ROLE_PLACED, item.source)
                 kid.setToolTip(0, inner_config.name)
-                kid.setFlags(flags)
+                kid.setFlags(flags | Qt.ItemFlag.ItemIsDragEnabled)  # (dragged up or down inside its group)
                 row.addChild(kid)
                 if in_place is not None and in_place[2] == item.source and thing.source in inner_picked:
                     kid.setSelected(True)
+                    group_picked = ticking is None  # Ungroup takes apart the group you're in, too
             opened = item.source in self._open_groups or (in_place is not None and in_place[2] == item.source)
             row.setData(0, ROLE_UNFOLDED, opened)
             row.setExpanded(opened)
@@ -8716,7 +8735,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_kids(self) -> None:
         """The open bloom's rows again (a sprig added, hidden, locked, picked): only those, not the whole list."""
-        if getattr(self.scene_tree, "dragging", False) or self._updating:
+        if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
+            self._kids_after_drag = True  # (once the mouse is up)
+            return
+        if self._updating:
             self._kids_soon.start()
             return
         open_id = self._open_bloom_id()
@@ -8741,9 +8763,10 @@ class MainWindow(QMainWindow):
 
     def _show_on_live(self, scene_id: str, on: bool) -> None:
         scene = self.collection.scene(scene_id)
-        if scene is None or scene.show_on_live == bool(on):
+        if scene is None:
             return
-        scene.show_on_live = bool(on)
+        for one in self.collection.linked_with(scene.id):  # its other canvas's bloom shares its button (Lichen, build
+            one.show_on_live = bool(on)  # 7: off, the linked one's name still stood in Live)
         self._changed()
         self._refresh_scenes()
 
@@ -8763,9 +8786,12 @@ class MainWindow(QMainWindow):
         return {r.data(0, ROLE_ID) for r in rows if not r.data(0, ROLE_GROUP)}
 
     def _group_button(self) -> None:
-        """Group under the open bloom's sprigs: Ungroup with one group picked, else tick the sprigs to put together
+        """Group under the open bloom's sprigs: Ungroup with one group (or a thing in one) picked, else tick the sprigs to put together
         (the ones already picked come ticked; two or more picked and it's straight to the name)."""
         rows = [r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == "item"]
+        if not rows:
+            rows = list({id(r.parent()): r.parent() for r in self.scene_tree.selectedItems()
+                         if r.data(0, ROLE_ROW) == "inner"}.values())
         if len(rows) == 1 and rows[0].data(0, ROLE_GROUP):
             if self._focus_tree_row(self._tree_row_key(rows[0])) is not None:
                 self._ungroup_picked()
@@ -8874,7 +8900,7 @@ class MainWindow(QMainWindow):
         try:
             self.collection.ungroup(scene, index)
         except ValueError as exc:  # worded for the streamer: turned, cropped, has filters...
-            self.statusBar().showMessage(str(exc), 8000)
+            msgbox.information(self, tt("Ungroup"), tr(str(exc)))  # (in the status bar it looked like nothing happened)
             return
         self._open_groups.discard(item.source)
         self._changed()
@@ -8884,6 +8910,12 @@ class MainWindow(QMainWindow):
 
     def _list_let_go(self) -> None:
         """A click on the list ended without a drag: now open the row it picked."""
+        if getattr(self, "_scenes_after_drag", False):
+            self._scenes_after_drag = False
+            QTimer.singleShot(0, self, self._refresh_scenes)
+        if getattr(self, "_kids_after_drag", False):
+            self._kids_after_drag = False
+            self._kids_soon.start()
         if self._open_on_release:
             self._open_on_release = False
             self._on_scene_selected()
@@ -8893,6 +8925,9 @@ class MainWindow(QMainWindow):
         rebuild asked for during the drag happens now)."""
         waiting = getattr(self, "_scenes_after_drag", False)
         self._scenes_after_drag = False
+        if getattr(self, "_kids_after_drag", False):
+            self._kids_after_drag = False
+            self._kids_soon.start()
         if self._open_on_release or waiting:
             self._open_on_release = False
             QTimer.singleShot(0, self._refresh_scenes)  # after the drop has been read back from the rows
@@ -9836,7 +9871,9 @@ class MainWindow(QMainWindow):
             item = next((r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")),
                         item)
         if item is not None and item.data(0, ROLE_ROW) in ("item", "inner"):  # (Dew, build 6) a sprig in the list
-            if self._focus_tree_row(self._tree_row_key(item)) is not None:
+            kind = item.data(0, ROLE_ROW)  # every one picked goes, after one pop-up that names them all
+            picks = [self._tree_row_key(r) for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == kind]
+            if self._focus_tree_row(self._tree_row_key(item), picks) is not None:
                 self._remove_item(ask=True)
             return
         if item is None or item.data(0, ROLE_ROW) not in ("bloom", "sprig"):
@@ -9928,13 +9965,30 @@ class MainWindow(QMainWindow):
         if len(self.collection.scenes_for(scene.canvas)) == 1:
             msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one bloom."))
             return
+        twin = next((o for o in self.collection.linked_with(scene.id)[1:]
+                     if len(self.collection.scenes_for(o.canvas)) > 1), None)
+        gone = [scene]
+        if twin is not None:  # (Dew, build 7: "test" was removed, "test (Vertical)" stayed) both at once, or this one
+            where = self._remove_where(scene.name, scene, twin, self.collection.would_remove([scene, twin]))
+            if where is None:
+                return
+            if where == "both":
+                gone.append(twin)
         question = f"Remove {scene.name!r}?"
-        going = self.collection.would_remove([scene])
+        going = self.collection.would_remove(gone)
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
         # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
-        if msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
+        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
+        for one in gone:
+            self._drop_bloom(one)
+        self.selected_scene_id = self.collection.active_scenes.get(scene.canvas)
+        self._changed()
+        self._refresh_all()
+
+    def _drop_bloom(self, scene: Scene) -> None:
+        """One bloom out of the garden, with what only it used."""
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
         if "sprigcast.key_lights" in sys.modules:  # its Lights rule goes with it (a new bloom may get its id)
             sys.modules["sprigcast.key_lights"].forget_bloom(scene.id)
@@ -9945,9 +9999,6 @@ class MainWindow(QMainWindow):
             self.collection.active_scenes[scene.canvas] = self.collection.scenes_for(scene.canvas)[0].id
         for item in scene.items:
             self.collection.remove_source_if_unused(item.source)
-        self.selected_scene_id = self.collection.active_scenes.get(scene.canvas)
-        self._changed()
-        self._refresh_all()
 
     def _manage_loose_sprig(self, part_id: str, what: str, parent=None):
         """Add a Sprig's Not in a Bloom chips: "rename" gives the new name (or None), "delete" True once it's gone."""
@@ -11861,6 +11912,7 @@ class MainWindow(QMainWindow):
             self._refresh_sources()
             self._sounds_gone_with(had)
             return
+        also = None
         if ask:
             source_id = scene.items[index].source
             name = self.collection.source(source_id).name
@@ -11873,14 +11925,33 @@ class MainWindow(QMainWindow):
             if elsewhere:
                 question += "\n\n" + tr("It stays on {canvas}: remove it there too to take it away.",
                                           canvas=" and ".join(elsewhere))
-            if msgbox.question(self, tt("Remove Sprig"), question) != QMessageBox.StandardButton.Yes:
+            twin = self._also_twin()[1]
+            there = next((i for i in twin.items if self._same_leaf(i.source, source_id)), None) if twin else None
+            if there is not None:  # (Dew, build 7: it took two removes, one for each canvas) both at once, or this one
+                where = self._remove_where(name, scene, twin)
+                if where is None:
+                    return
+                also = (twin, there) if where == "both" else None
+            elif msgbox.question(self, tt("Remove Sprig"), question) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
+        if also is not None:
+            also[0].items.remove(also[1])
+            self.collection.remove_source_if_unused(also[1].source)
         self.collection.remove_source_if_unused(removed.source)
         self._changed()
         self._refresh_sources()
         self._sounds_gone_with(had)
+
+    def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = ()) -> str | None:
+        """A bloom or sprig that is on both canvases: "both", "here", or None to keep it. going: what only they use."""
+        here, there = (canvas_tab_text(self.collection.canvas(s.canvas)) for s in (scene, twin))
+        note = tr("These go with it (nothing else uses them): {names}.", names=", ".join(going)) if going else ""
+        at = popups.ask_choice(self, tr("Remove {value}?", value=repr(name)), tt("Remove From"),
+                               [tr("Both {here} and {there}", here=here, there=there), tr("Only {here}", here=here)],
+                               0, primary="Remove", note=note)
+        return None if at is None else "both" if at == 0 else "here"
 
     def _capture_sounds(self) -> set[str]:
         return {s.id for s in self.collection.sources if (s.settings or {}).get("capture_of")}

@@ -747,6 +747,11 @@ def test_delete_key_asks_before_removing_a_bloom_sprig_or_leaf(app, tmp_path, mo
     asked = []
     answer = [QMessageBox.StandardButton.No]
     monkeypatch.setattr(msgbox, "question", lambda *a, **k: (asked.append(a[1:]), answer[0])[1])
+    from sprigcast.app import card
+
+    # (0.7 build 8) one that's on both canvases asks which: Both is offered first
+    monkeypatch.setattr(card, "ask_choice", lambda *a, **k: (
+        asked.append(a[1:]), 0 if answer[0] == QMessageBox.StandardButton.Yes else None)[1])
     col = load_collection(tmp_path / "scenes.json")
     w = MainWindow(col, tmp_path / "scenes.json")
     try:

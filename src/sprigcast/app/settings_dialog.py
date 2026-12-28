@@ -950,6 +950,9 @@ class SettingsDialog(CardDialog):
         countdown, as H : M : S) and Options (its on/offs as switches); Style holds Colors (colour pills), Text and
         Shape (Font, Text Size, Corners, Show …) and Style Rules, folded, with a reset beside it."""
         super().__init__(title, parent, width=FORM_WIDTH)
+        from sprigcast.app.breathe import Breather
+
+        self.breathe = Breather(parent)  # between its rows, so a long form doesn't hold the app still
         self._grab = grab
         self.preview_focus: str | None = None  # the open tab's made-up event (Alerts' Follow tab: "twitch:follow")
         from sprigcast.app import alert_list
@@ -1080,6 +1083,7 @@ class SettingsDialog(CardDialog):
                 if key in later:
                     self._lazy_values[key] = settings.get(key, default)
                     continue
+                self.breathe()
                 widget = self._field(key, default, settings.get(key, default))
                 if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
                     widget.setParent(self)
@@ -1091,6 +1095,7 @@ class SettingsDialog(CardDialog):
             made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
             made.update(self._row_buttons())  # (Aster) a name and a plain button: "Tier Board"  [Open Board]
             plugin_steps.build(self, cls, made, off_form)
+            self.breathe()
             for key, (source, fill) in self.follows.items():  # (Petal) a voice list filled for the service picked
                 self._refill(key, fill, self._value_of(source))
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
@@ -1098,6 +1103,7 @@ class SettingsDialog(CardDialog):
             self._show_rows()
             step_cards.follow_fills(self)
             step_cards.keep_ones(self)
+            self.breathe()
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -1224,6 +1230,8 @@ class SettingsDialog(CardDialog):
                 punishment_cards.foot(self)
         from sprigcast.app.source_preview import wants_preview
 
+        self.breathe()
+        self.breathe.stop()  # the rest starts the pop-up's own timers: made in one piece, then shown
         if grab is not None and wants_preview(cls):
             from sprigcast.app.source_preview import add_preview
 

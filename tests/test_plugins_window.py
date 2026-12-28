@@ -180,3 +180,45 @@ def test_no_card_shows_as_a_window_of_its_own(tmp_path):
         w.done(0)
     finally:
         app.removeEventFilter(watch)
+
+
+def test_the_window_comes_into_sight_with_its_cards_in(tmp_path):
+    # (user 2026-12-28, build 7: "the loading bug is back") a quick read of the store showed the empty shell first
+    _app()
+    from sprigcast import plugin_store
+    from sprigcast.app.plugins_window import PluginsWindow
+
+    ids = [p.stem for p in sorted(plugin_store.STORE_DIR.glob("*.py")) if not p.stem.startswith("_")]
+    w = PluginsWindow(_window(tmp_path, ids=ids))
+    at_reveal = []
+    real = w._reveal
+    w._reveal = lambda: (at_reveal.append(len(_cards(w))), real())
+    w.show()
+    w._read_back(w._psp.read_store(tmp_path))  # the read back before the page is made
+    assert w._shown_whole is False and "yours" not in w._built
+    _wait(w, lambda: at_reveal)
+    first = w._first_screen()
+    assert first <= at_reveal[0] < len(ids)  # a screen of cards, and not all of them: that held the app
+    _wait(w, lambda: not w._cards_waiting)
+    names = [c.property("plugin") for c in _cards(w)]
+    assert len(names) == len(set(names)) == len(w.added())
+    assert w._cards[-1].property("more")  # Get More stays last
+    spots = [w._grid.getItemPosition(w._grid.indexOf(c))[:2] for c in w._cards]
+    assert spots == [divmod(i, w._columns) for i in range(len(spots))]
+    w.done(0)
+
+
+def test_a_search_finds_cards_still_to_come(tmp_path):
+    _app()
+    from sprigcast import plugin_store
+    from sprigcast.app.plugins_window import PluginsWindow
+
+    ids = [p.stem for p in sorted(plugin_store.STORE_DIR.glob("*.py")) if not p.stem.startswith("_")]
+    w = PluginsWindow(_window(tmp_path, ids=ids))
+    w.show()
+    _wait(w, lambda: w._cards_waiting)
+    last = sorted(w.added(), key=lambda p: p.name.lower())[-1]
+    w.search.setText(last.name)
+    assert not w._cards_waiting
+    assert last.id in [c.property("plugin") for c in _cards(w) if not c.isHidden()]
+    w.done(0)

@@ -153,20 +153,17 @@ def test_ticking_is_called_off_and_esc_stops_it(window):
     assert len(col.scene("b2").items) == 3
 
 
-def test_drag_restacks_sprigs_in_the_open_bloom(window):
-    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front."""
-    col, w, app = window
-    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+def test_a_new_order_restacks_the_open_bloom(window):
+    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front. (The drag itself:
+    test_row_icons.)"""
+    from sprigcast.app.library import ROLE_ID
 
-    bloom = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == "b2")
-    rows = [bloom.child(k) for k in range(bloom.childCount())]
-    assert [r.data(0, ROLE_ID) for r in rows if r.data(0, ROLE_ROW) == "item"] == ["s_cam", "s_frame", "bd"]
-    first = bloom.takeChild(0)  # Facecam, the front one, dropped under Backdrop
-    bloom.insertChild(2, first)
-    w._scenes_dropped()
+    col, w, app = window
+    w.scene_tree.restacked.emit("b2", "", ["s_frame", "bd", "s_cam"])
     app.processEvents()
     scene = next(s for s in col.scenes if s.id == "b2")
     assert [i.source for i in scene.items] == ["s_cam", "bd", "s_frame"]  # back to front
+    assert [k.data(0, ROLE_ID) for k in _kids(w)[1]][:3] == ["s_frame", "bd", "s_cam"]
 
 
 def test_one_plain_list_no_bloom_folders_and_show_on_live(window):
@@ -220,6 +217,8 @@ def test_a_double_click_on_a_sprig_renames_it(window, monkeypatch):
     from sprigcast.app.library import ROLE_GROUP, ROLE_NAME, ROLE_ROW
 
     col, w, app = window
+    w.show()  # (the rename starts once the press is over, if the list is still on screen)
+    app.processEvents()
     renamed = []
     monkeypatch.setattr(w, "_rename_tree_thing", lambda row: renamed.append(row.data(0, ROLE_NAME)))
     _bloom, kids = _kids(w)

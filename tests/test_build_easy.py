@@ -183,7 +183,13 @@ def test_tabs_hide_with_one_shape_and_hints_fade(tmp_path, monkeypatch):
         w.source_list.action_clicked.emit(0, "lock")
         assert not w._scene().items[-1].locked
         count = len(w._scene().items)
-        w.source_list.action_clicked.emit(0, "remove")  # the bin
+        from PySide6.QtWidgets import QMessageBox
+
+        from sprigcast.app import card, message
+
+        monkeypatch.setattr(message, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+        monkeypatch.setattr(card, "ask_choice", lambda *a, **k: 0)
+        w.source_list.action_clicked.emit(0, "remove")  # the bin asks, as Delete does
         assert len(w._scene().items) == count - 1
     finally:
         w.close()
