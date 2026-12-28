@@ -1608,7 +1608,7 @@ class TierVoteSource(Source):
     choices = {"mode": [("chat", "Chat Votes"), ("mine", "I Drag")],
                "score": [("most", "Most Votes"), ("average", "Average Vote")],
                "order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
-               "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
+               "vote_how": [("letters", "A Tier's Name or !tier"), ("command", "Only !tier")],
                "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
     labels = {"tiers": "", "mode": "Who Ranks", "first_list": "First List", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
