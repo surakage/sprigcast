@@ -9825,5 +9825,11 @@
  "The Winner": "El ganador",
  "Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data.": "Sus ajustes son pasos cortos con tarjetas: elige la forma de jugar y dónde juega el chat en Inicio rápido, luego Rondas, Categorías, Leaves, Sonido y chat, y la Clasificación con Hacer copia, Restaurar y Borrar datos.",
  "Its settings are three short steps now, and what viewers caption is a row of cards.": "Sus ajustes ahora son tres pasos cortos, y lo que escriben los espectadores es una fila de tarjetas.",
- "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a list yourself on the Tier Board, or let chat vote by a tier's name or its row's number.": "Tus propios niveles: ponles nombre y color, reordénalos, añádelos o quítalos (de 2 a 10) en el nuevo paso Los niveles. Clasifica una lista tú mismo en la Tabla de niveles, o deja que el chat vote por el nombre de un nivel o el número de su fila."
+ "Your own tiers: name, color, reorder, add or remove them (2 to 10) in the new step The Tiers. Rank a list yourself on the Tier Board, or let chat vote by a tier's name or its row's number.": "Tus propios niveles: ponles nombre y color, reordénalos, añádelos o quítalos (de 2 a 10) en el nuevo paso Los niveles. Clasifica una lista tú mismo en la Tabla de niveles, o deja que el chat vote por el nombre de un nivel o el número de su fila.",
+ "First List": "Primera lista",
+ "Open Board": "Abrir tabla",
+ "A Tier's Name or !tier": "El nombre de un nivel o !tier",
+ "Only !tier": "Solo !tier",
+ "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas.": "En Build, su tarjeta solo se muestra mientras haces clic derecho en ella y eliges Mostrar ejemplo, así nunca tapa el lienzo.",
+ "Quick Start opens the Tier Board, and I Drag picks its First List there. Your own tiers: name, color, reorder, add or remove them (2 to 10) in the step The Tiers.": "Inicio rápido abre la Tabla de niveles, y Arrastro yo elige allí su Primera lista. Tus propios niveles: ponles nombre y color, reordénalos, añádelos o quítalos (de 2 a 10) en el paso Los niveles."
 }
