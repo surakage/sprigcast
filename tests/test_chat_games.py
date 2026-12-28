@@ -31,6 +31,7 @@ class _Bank:
 @pytest.fixture(autouse=True)
 def table():
     g.TABLE.reset()
+    g.TABLE.given.clear()  # (kept per day, not per stream)
     g.show("", "")
     yield
     g.TABLE.reset()
@@ -327,6 +328,8 @@ class _Pouch:
         monkeypatch.setattr(critter_items, "inventory", lambda key: dict(self.have.get(key, {})))
         monkeypatch.setattr(critter_items, "take", self.take)
         monkeypatch.setattr(critter_items, "add", self.add)
+        monkeypatch.setattr(g, "caught_one", lambda key: key not in self.fresh)
+        self.fresh: set[str] = set()
 
     def take(self, key, item):
         if not self.have.get(key, {}).get(item):
@@ -378,3 +381,25 @@ def test_an_unanswered_offer_ends_and_nothing_moves(monkeypatch):
     out = []
     g.tick(100.0 + g.DUEL_ASK_S + 1, None, lambda text, place: out.append(text))
     assert "didn't answer Fern's gift" in out[0] and not g.TABLE.offers and pouch.have["twitch:1"]["honey"] == 1
+
+
+def test_a_fresh_account_cant_hand_on_its_free_baskets(monkeypatch):
+    pouch = _Pouch(monkeypatch, **{"twitch:1": {"jar": 10}})
+    pouch.fresh.add("twitch:1")
+    assert "catch a critter first" in _item_play("give", ["@Moss", "basket", "5"])
+    assert not g.TABLE.offers
+
+
+def test_one_viewer_hands_on_at_most_a_days_worth(monkeypatch):
+    pouch = _Pouch(monkeypatch, **{"twitch:1": {"jar": 40}})
+    _item_play("give", ["@Moss", "basket", "15"])
+    _item_play("accept", [], "twitch:2", "Moss", now=105.0)
+    assert g.given_today("twitch:1") == 15
+    assert "5 more items today" in _item_play("give", ["@Moss", "basket", "10"], now=200.0)
+    assert pouch.have["twitch:2"]["jar"] == 15
+
+
+def test_nothing_changes_hands_mid_battle(monkeypatch):
+    _Pouch(monkeypatch, **{"twitch:1": {"honey": 2}})
+    monkeypatch.setattr(g, "in_battle", lambda *keys: True)
+    assert "battle is over" in _item_play("give", ["@Moss", "honey"])

@@ -44,6 +44,8 @@ Together (user 2026-12-28, the chat bot review: "Add all the missing and partial
 Items (the critter Bag and Pouch, critter_items; nothing changes hands until the other one says yes):
     !give @name <item> [n]   offers them the item; they have DUEL_ASK_S to type !accept.
     !trade @name <item> [n] for <item> [n]   a swap: they !accept and both sides move at once, or nothing does.
+                             (Violet) Only a viewer who caught a critter beyond their starter can hand items on,
+                             at most GIVE_DAY_MOST a day, and nothing moves for someone in the team battle on now.
 Everything here uses the Chat Bot's own pieces: the points ledger, levels (XP for a play, not for a gift), the
 partner critter cheering, the card on stream and the Twitch extension's Commands list.
 
@@ -86,6 +88,9 @@ ITEM_GAMES = ("give", "trade")  # items move, never points: no bet, no loss limi
 HEIST_PAYS = 1.6  # what comes back to each one who makes it out, the bet included
 CREW_BONUS, CREW_MOST, PARTNER_BONUS = 2, 8, 4  # % added to each roll
 GIVE_MOST = 99  # of one item in one offer
+# (Violet 12-28) free daily Baskets must not be funnelled from new or alt accounts: a giver must have caught a critter
+# beyond their starter, and one viewer hands on at most GIVE_DAY_MOST items a day (a trade's side counts too)
+GIVE_DAY_MOST = 20
 BINGO_EMOTES = "🦥 🍃 🌸 🍯 ⭐ 🐸 🍄 🌙"
 BOARD_NAMES = 3  # names on the !bigwins line (YouTube's 200 characters)
 BIG_WIN = 500  # a win this big (or more) is a big moment on the card
@@ -231,6 +236,7 @@ class Table:
     heists: dict[str, Pot] = field(default_factory=dict)  # place -> its crew (a Pot: who put in how much)
     bingos: dict[str, Bingo] = field(default_factory=dict)  # place -> its Emote Bingo
     offers: dict[str, Offer] = field(default_factory=dict)  # asked key -> the gift or trade waiting for them
+    given: dict[str, tuple[str, int]] = field(default_factory=dict)  # key -> (day, items handed on that day)
 
     def busy(self) -> bool:
         """Something waits on the clock (tick has work)."""
@@ -592,6 +598,39 @@ def _item_and_count(words: list[str]) -> tuple[dict | None, int]:
     return (row, max(1, min(GIVE_MOST, count))) if row else (None, 0)
 
 
+def caught_one(key: str) -> bool:
+    """They have caught a critter beyond their starter (a fresh or alt account has only the starter)."""
+    try:
+        from sprigcast import partners
+
+        row = partners.PARTNERS.viewers.get(key) or {}
+        return len(row.get("own") or {}) >= 2
+    except Exception:  # noqa: BLE001 (no partner data: no catches)
+        return False
+
+
+def in_battle(*keys: str) -> bool:
+    """One of them is in the team battle on now (critter_battles): items don't change hands mid-fight."""
+    try:
+        from sprigcast import team_battle
+
+        battle = team_battle.BATTLES.battle
+        return battle is not None and bool({battle.a, battle.b} & set(keys))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _today() -> str:
+    import datetime
+
+    return datetime.date.today().isoformat()
+
+
+def given_today(key: str) -> int:
+    day, n = TABLE.given.get(key, ("", 0))
+    return n if day == _today() else 0
+
+
 def _offer(game: str, args: list[str], key: str, name: str, platform: str, now: float, answer, hint, find,
            games: dict[str, Any]) -> str:
     word = games["words"][game]
@@ -610,6 +649,14 @@ def _offer(game: str, args: list[str], key: str, name: str, platform: str, now: 
     want, m = _item_and_count(theirs) if game == "trade" else (None, 0)
     if give is None or (game == "trade" and want is None):
         return hint(f"Use {usage}.")
+    if not caught_one(key):
+        return hint(f"{name}, catch a critter first, then you can hand items on.")
+    if in_battle(key, other_key):
+        return hint(f"{name}, wait until the battle is over.")
+    if game == "trade" and not caught_one(other_key):
+        return hint(f"{other_name} needs to catch a critter before trading.")
+    if given_today(key) + n > GIVE_DAY_MOST:
+        return hint(f"{name}, you can hand on {max(0, GIVE_DAY_MOST - given_today(key))} more items today.")
     have = _items().inventory(key)
     if have.get(give["id"], 0) < n:
         return hint(f"{name}, you have {have.get(give['id'], 0)} {give['name']}.")
@@ -633,8 +680,13 @@ def _hand_over(offer: Offer) -> str:
     items = _items()
     del TABLE.offers[offer.b]
     sides = [(offer.a, offer.b, offer.give)] + ([(offer.b, offer.a, offer.want)] if offer.want else [])
+    if in_battle(offer.a, offer.b):
+        return "Items can't change hands during a battle, so nothing moved."
     for giver, getter, (item_id, n) in sides:
         row = items.item(item_id)
+        if given_today(giver) + n > GIVE_DAY_MOST:
+            who = offer.a_name if giver == offer.a else offer.b_name
+            return f"{who} has handed on all they can today, so nothing changed hands."
         if items.inventory(giver).get(item_id, 0) < n:
             who = offer.a_name if giver == offer.a else offer.b_name
             return f"{who} no longer has {n} {row['name']}, so nothing changed hands."
@@ -642,6 +694,7 @@ def _hand_over(offer: Offer) -> str:
             who = offer.b_name if getter == offer.b else offer.a_name
             return f"{who}'s Pouch has no room for {n} more {row['name']}, so nothing changed hands."
     for giver, getter, (item_id, n) in sides:
+        TABLE.given[giver] = (_today(), given_today(giver) + n)
         for _ in range(n):
             items.take(giver, item_id)
         items.add(getter, item_id, n, offer.b_name if getter == offer.b else offer.a_name)
