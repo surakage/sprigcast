@@ -26,6 +26,7 @@ EDGE = 14  # the columns' room left and right, inside the bar and the lines (as 
 NAME_W = 190  # "Thank You (Gift)" whole
 ROW_H = 56
 ROW_SNUG = 40
+TAB_KEY = "chat_window/sub/messages"
 WORDS_MAX = 520
 WHY_TIPS = {"ai_off": "AI Replies is off or not set up, so the Chat Bot sends this one",
             "bot_off": "Turn the Chat Bot on in Setup", "levels_off": "Turn Levels on in Levels & Leaderboards",
@@ -210,7 +211,7 @@ class _TableScroll(QScrollArea):
 
 
 class MessagesPage(QWidget):
-    """Petal's approved table: one card, Message | Words | Sent By. (Raids & Ads waits for the user's OK.)"""
+    """Petal's approved table: one card, Message | Words | Sent By; and the Raids & Ads tab (seven-raids)."""
 
     def __init__(self, run: Callable | None = None, parent: QWidget | None = None):
         super().__init__(parent)
@@ -263,15 +264,45 @@ class MessagesPage(QWidget):
         card.body.setContentsMargins(14, 0, 14, 0)
         card.body.addWidget(scroll, 1)
         self.card = card
-        frame.well.addWidget(card)  # the card ends after its last row; the well's room goes below (Petal)
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QStackedWidget
+
+        from sprigcast.app.segmented import Segmented, same_width
+
+        table_part = QWidget()
+        table_part.setStyleSheet("background: transparent;")
+        part = QVBoxLayout(table_part)
+        part.setContentsMargins(0, 0, 0, 0)
+        part.setSpacing(0)
+        part.addWidget(card)  # the card ends after its last row; the well's room goes below (Petal)
         self.note = QLabel()
         self.note.setObjectName("msgWhy")
         self.note.setWordWrap(True)
         self.note.hide()
-        frame.well.addWidget(self.note)
-        frame.well.addStretch(1)
+        part.addWidget(self.note)
+        part.addStretch(1)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(table_part)
+        self.raids = RaidsTab()
+        self.stack.addWidget(self.raids)
+        frame.well.addWidget(self.stack, 1)
+        # (Petal seven-raids) Messages | Raids & Ads in the head bar
+        self.tabs = Segmented([("messages", "Messages"), ("raids", "Raids && Ads")],
+                              str(QSettings().value(TAB_KEY, "messages")))
+        same_width(list(self.tabs.buttons.values()))
+        self.tabs.picked.connect(self._tab)
+        frame.head.addWidget(self.tabs)
+        self._tab(self.tabs.value())
         self.rows: dict[str, MessageRow] = {}
         self.run(lambda: _bot().messages(), self._filled)
+
+    def _tab(self, key: str) -> None:
+        from PySide6.QtCore import QSettings
+
+        QSettings().setValue(TAB_KEY, key)
+        self.stack.setCurrentIndex(1 if key == "raids" else 0)
+        if key == "raids":
+            self.raids.show_settings()
 
     def _filled(self, rows, error) -> None:
         if error is not None:
@@ -335,6 +366,289 @@ class MessagesPage(QWidget):
         self.note.setStyleSheet(f"color: {theme.WARN if warn else theme.LABEL}; padding: 10px {EDGE}px;"
                                 " font-weight: 600; background: transparent;")
         self.note.setVisible(bool(words))
+
+
+# Raids & Ads (Petal seven-raids, Fir's Stream Helpers: chat_bot.helpers() / set_helpers()) -------------------------
+
+AD_ROWS = (("ad_soon_text", "A Minute Before"), ("ad_start_text", "When Ads Start"), ("ad_end_text", "When Ads End"))
+AD_WORDS_KEY = "chat/ad_words/"  # a notice turned off keeps its words here, so On brings them back
+
+
+def _helpers() -> dict[str, Any]:
+    return _bot().helpers()
+
+
+def _keep_helpers(**values) -> None:
+    try:
+        _bot().set_helpers(**values)
+    except Exception as error:  # noqa: BLE001 - a settings file that can't be written
+        log.info("raids & ads: not saved (%s)", error)
+
+
+class _WordsEdit(QWidget):
+    """Words that read as a line of text, with a pencil right after them (as Messages); saved when you're done."""
+
+    def __init__(self, key: str, name: str):
+        super().__init__()
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QPushButton
+
+        from sprigcast.app import icons
+
+        self.key = key
+        self.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.edit = QLineEdit()
+        self.edit.setObjectName("msgWords")
+        self.edit.setMaxLength(300)
+        self.edit.setAccessibleName(tr("Words for {name}", name=tt(name)))
+        self.edit.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.edit.textChanged.connect(lambda _t: self._fit())
+        self.edit.editingFinished.connect(self._done)
+        lay.addWidget(self.edit)
+        pencil = QPushButton()
+        pencil.setIcon(icons.icon("pencil", theme.MUTED, 16))
+        pencil.setFixedSize(QSize(28, 28))
+        pencil.setCursor(Qt.CursorShape.PointingHandCursor)
+        pencil.setToolTip(tr("Edit Words"))
+        pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px;"
+                             " max-height: 26px; padding: 0px; margin: 0px; }")
+        pencil.clicked.connect(lambda: (self.edit.setFocus(), self.edit.selectAll()))
+        lay.addWidget(pencil)
+        lay.addStretch(1)
+        self.saved = ""
+
+    def show_words(self, text: str) -> None:
+        self.saved = text
+        self.edit.blockSignals(True)
+        self.edit.setText(text)
+        self.edit.blockSignals(False)
+        self._fit()
+
+    def _fit(self) -> None:
+        metrics = self.edit.fontMetrics()
+        self.edit.setFixedWidth(min(metrics.horizontalAdvance(self.edit.text() or " ") + 22, WORDS_MAX))
+
+    def _done(self) -> None:
+        text = self.edit.text().strip()
+        if text != self.saved:
+            self.saved = text
+            _keep_helpers(**{self.key: text or None})  # (Fir) None puts ours back
+            if not text:
+                self.show_words(_helpers().get(self.key, ""))
+
+    def set_gray(self, gray: bool) -> None:
+        self.edit.setProperty("gray", gray)
+        self.edit.style().unpolish(self.edit)
+        self.edit.style().polish(self.edit)
+
+
+class RaidsTab(QWidget):
+    """Someone Raids You, Ads, You Raid Someone and Ad Notices: Twitch only, everything off at first."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.moderation_pages import CARD_GAP, Card, button, logo, words
+        from sprigcast.app.view_points import spin_box
+
+        self.setStyleSheet("background: transparent;")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(CARD_GAP)
+        self.switches: dict[str, Any] = {}
+        self.numbers: dict[str, QSpinBox] = {}
+        self.texts: dict[str, _WordsEdit] = {}
+        self.names: dict[str, QLabel] = {}
+
+        def card(title: str) -> Card:
+            made = Card(title)
+            mark = logo("twitch", 20)
+            mark.setToolTip(tr("Twitch only"))
+            made.bar.addWidget(mark)
+            made.bar.addStretch(1)
+            return made
+
+        def switch(key: str, name: str, tip: str = "") -> Any:
+            made = Switch()
+            made.setAccessibleName(tr(name))
+            if tip:
+                made.setToolTip(tr(tip))
+            made.toggled.connect(lambda on, k=key: self._switched(k, on))
+            self.switches[key] = made
+            return made
+
+        def number(key: str, name: str, limits: tuple, unit: str, scale: int = 1) -> QWidget:
+            spin = spin_box(1, limits, 80)
+            spin.setAccessibleName(tr(name))
+            spin.editingFinished.connect(lambda k=key, sp=spin, f=scale: _keep_helpers(**{k: sp.value() * f}))
+            self.numbers[key] = spin
+            spin.scale = scale
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            lay = QHBoxLayout(holder)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(8)
+            lay.addWidget(spin)
+            unit_label = words(tr(unit), 13, 600, theme.MUTED)
+            unit_label.setMinimumWidth(50)
+            lay.addWidget(unit_label)
+            return holder
+
+        def named(made: Card, key: str, name: str, *right: QWidget, last: bool = False) -> None:
+            line = made.row(name, *right, last=last)
+            self.names[key] = line.findChild(QLabel)
+
+        def worded(made: Card, key: str, text_key: str, name: str, last: bool = False) -> None:
+            from sprigcast.app.moderation_pages import ROW_H
+
+            line = QFrame()
+            line.setObjectName("modRowLast" if last else "modRow")
+            line.setFixedHeight(ROW_H)
+            lay = QHBoxLayout(line)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(16)
+            label = words(tt(name), 14, 700, theme.TEXT_BRIGHT)
+            label.setObjectName("msgName")
+            label.setFixedWidth(NAME_W)
+            lay.addWidget(label)
+            self.names[text_key] = label
+            edit = self.texts[text_key] = _WordsEdit(text_key, name)
+            lay.addWidget(edit, 1)
+            lay.addWidget(self.switches[key])
+            made.body.addWidget(line)
+
+        top = QHBoxLayout()
+        top.setSpacing(CARD_GAP)
+        raided = card("Someone Raids You")
+        named(raided, "raid_shoutout", "Shout Them Out",
+              switch("raid_shoutout", "Shout Them Out", "Thank the raider in chat and send Twitch's shoutout"))
+        named(raided, "raid_shoutout_least", "Smallest Raid",
+              number("raid_shoutout_least", "Smallest Raid", (1, 100000, 1), "viewers"))
+        named(raided, "raid_shoutout_wait_s", "Wait First",
+              number("raid_shoutout_wait_s", "Wait First", (0, 300, 5), "s"), last=True)
+        top.addWidget(raided, 1)
+        ads = card("Ads")
+        named(ads, "raid_snooze", "Snooze Ads on a Raid",
+              switch("raid_snooze", "Snooze Ads on a Raid", "When someone raids you, push back an ad that's due soon"))
+        named(ads, "raid_snooze_within_s", "If One Is Due Within",
+              number("raid_snooze_within_s", "If One Is Due Within", (1, 15, 1), "min", 60))
+        named(ads, "next_ad", "Answer !nextad",
+              switch("next_ad", "Answer !nextad", "Viewers type !nextad to see when the next ad break is"), last=True)
+        top.addWidget(ads, 1)
+        box.addLayout(top)
+        out = card("You Raid Someone")
+        switch("raid_out", "Say Where We Raided", "Say in chat where you raided, with their link")
+        worded(out, "raid_out", "raid_out_text", "Say Where We Raided")
+        switch("raid_thanks", "Thank My Raiders", "Thank today's raiders when the stream ends; mods can type !raiders")
+        worded(out, "raid_thanks", "raid_thanks_text", "Thank My Raiders", last=True)
+        box.addWidget(out)
+        notices = card("Ad Notices")
+        for n, (text_key, name) in enumerate(AD_ROWS):
+            switch(text_key, name)
+            worded(notices, text_key, text_key, name, last=n == len(AD_ROWS) - 1)
+        box.addWidget(notices)
+        self.cards = (raided, ads, out, notices)
+        self.out_line = QWidget()
+        self.out_line.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(self.out_line)
+        line.setContentsMargins(4, 0, 0, 0)
+        line.setSpacing(12)
+        line.addWidget(words(tr("Sign in to Twitch to use raid and ad helpers."), 14, 600, theme.TEXT))
+        go = button("Sign In", "good", height=32)
+        go.clicked.connect(self._sign_in)
+        line.addWidget(go)
+        line.addStretch(1)
+        box.addWidget(self.out_line)
+        box.addStretch(1)
+
+    def _sign_in(self) -> None:
+        main = self.window().parent()
+        if hasattr(main, "_open_settings"):
+            main._open_settings("Destinations")
+            self.show_settings()
+
+    @staticmethod
+    def signed_in() -> bool:
+        try:
+            from sprigcast import community
+
+            return bool(community._account())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def show_settings(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        signed = self.signed_in()
+        for made in self.cards:
+            made.setVisible(signed)
+        self.out_line.setVisible(not signed)
+        h = _helpers()
+        on = dict(h)
+        for text_key, _name in AD_ROWS:  # a notice is on while its words are said
+            kept = str(QSettings().value(AD_WORDS_KEY + text_key, "") or "")
+            on[text_key] = bool(h.get("ad_notices") and h.get(text_key))
+            self.texts[text_key].show_words(h.get(text_key) or kept or _bot_texts().get(text_key, ""))
+        for key in ("raid_out_text", "raid_thanks_text"):
+            self.texts[key].show_words(h.get(key, ""))
+        for key, made in self.switches.items():
+            made.blockSignals(True)
+            made.setChecked(bool(on.get(key)))
+            made.blockSignals(False)
+        for key, spin in self.numbers.items():
+            spin.blockSignals(True)
+            spin.setValue(int(h.get(key, 0)) // spin.scale)
+            spin.blockSignals(False)
+        self._gray()
+
+    def _switched(self, key: str, on: bool) -> None:
+        from PySide6.QtCore import QSettings
+
+        if key in dict(AD_ROWS):  # one notice: its words come and go; the notices are on while any is
+            edit = self.texts[key]
+            if on:
+                words_now = edit.edit.text().strip() or None
+                QSettings().remove(AD_WORDS_KEY + key)
+                rest = any(self.switches[k].isChecked() for k, _n in AD_ROWS)
+                _keep_helpers(**{key: words_now, "ad_notices": rest})
+            else:
+                QSettings().setValue(AD_WORDS_KEY + key, edit.edit.text().strip())
+                rest = any(self.switches[k].isChecked() for k, _n in AD_ROWS)
+                _keep_helpers(**{key: "", "ad_notices": rest})
+        else:
+            _keep_helpers(**{key: bool(on)})
+        self._gray()
+
+    def _gray(self) -> None:
+        """(Petal) a number row is gray while its switch is off; so is a notice's name and words."""
+        follows = {"raid_shoutout_least": "raid_shoutout", "raid_shoutout_wait_s": "raid_shoutout",
+                   "raid_snooze_within_s": "raid_snooze"}
+        for key, owner in follows.items():
+            off = not self.switches[owner].isChecked()
+            self.numbers[key].setEnabled(not off)
+            self._gray_label(self.names.get(key), off)
+        for text_key, owner in (("raid_out_text", "raid_out"), ("raid_thanks_text", "raid_thanks"),
+                                *((k, k) for k, _n in AD_ROWS)):
+            off = not self.switches[owner].isChecked()
+            self.texts[text_key].set_gray(off)
+            self._gray_label(self.names.get(text_key), off)
+
+    @staticmethod
+    def _gray_label(label: QLabel | None, gray: bool) -> None:
+        if label is None:
+            return
+        colour = theme.shade(theme.MUTED, 0.2) if theme.mode_in_use == "light" and gray else (
+            theme.MUTED if gray else theme.TEXT_BRIGHT)
+        label.setStyleSheet(f"color: {colour}; font-size: 14px; font-weight: 700; background: transparent;")
+
+
+def _bot_texts() -> dict[str, str]:
+    from sprigcast import chat_aids
+
+    return dict(chat_aids.TEXTS)
 
 
 WHO_NAMES = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))

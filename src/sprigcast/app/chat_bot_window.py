@@ -491,84 +491,6 @@ def _group_box(groups):
     return box
 
 
-class PresetsDialog(CardDialog):
-    """(user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is universal") the ready-made
-    commands in their groups: tick the ones you want, Add puts them in your list (yours to change after)."""
-
-    def __init__(self, parent: QWidget | None, have: set[str]):
-        from PySide6.QtWidgets import QCheckBox
-
-        super().__init__(tr("Ready-Made Commands"), parent, width=600)
-        hint = QLabel(tr("Commands any streamer can use as they are. Tick the ones you want: they join your list, "
-                         "where you can change their words, places and waits."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
-        self.body.addWidget(hint)
-        self.ticks: dict[str, QCheckBox] = {}
-        bot = _bot()
-        groups: dict[str, list] = {}
-        for entry in bot.PRESETS:
-            groups.setdefault(entry[3], []).append(entry)
-        for group, entries in groups.items():
-            box = self.section(group, 6)
-            for name, reply, who, _group, places, action in entries:
-                tick = QCheckBox("!" + name)
-                tick.setStyleSheet(NAME_CSS.replace("background: transparent;", "") + "QCheckBox { spacing: 8px; }")
-                tick.setCursor(Qt.CursorShape.PointingHandCursor)
-                owned = name in have
-                tick.setChecked(owned)
-                tick.setEnabled(not owned)
-                if owned:
-                    tick.setToolTip(tr("Already in your list"))
-                line = QHBoxLayout()
-                line.setSpacing(8)
-                line.addWidget(tick)
-                tags = [tr(dict(WHO)[who])] if who != "everyone" else []
-                if places:
-                    tags.append(tr("Twitch only") if tuple(places) == ("twitch",) else "")
-                if action:
-                    tags.append(tr(bot.ACTION_NAMES[action]))
-                for tag in filter(None, tags):
-                    chip = QLabel(tag)
-                    chip.setStyleSheet(TAG_CSS)
-                    line.addWidget(chip)
-                if owned:
-                    chip = QLabel(tr("Added"))
-                    chip.setStyleSheet(TAG_CSS)
-                    line.addWidget(chip)
-                line.addStretch(1)
-                box.addLayout(line)
-                try:
-                    sample = sample_fill(reply, (places or ("twitch",))[0], name)
-                except Exception:  # noqa: BLE001
-                    sample = reply
-                words = QLabel(sample)
-                words.setWordWrap(True)
-                words.setTextFormat(Qt.TextFormat.PlainText)
-                words.setStyleSheet(QUIET.replace("font-size: 12px", "font-size: 13px") + "padding-left: 28px;")
-                box.addWidget(words)
-                note = getattr(bot, "PRESET_NOTES", {}).get(name)
-                if note:
-                    how = QLabel(tr(note))
-                    how.setWordWrap(True)
-                    how.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL}; padding-left: 28px;")
-                    box.addWidget(how)
-                self.ticks[name] = tick
-        self.go_flat(("chat", "green"))  # (0.8 flat, Hemlock 12-25)
-        self.add_button = self.add_buttons("Add")
-        for tick in self.ticks.values():
-            tick.toggled.connect(self._count)
-        self._count()
-
-    def chosen(self) -> list[str]:
-        return [n for n, t in self.ticks.items() if t.isChecked() and t.isEnabled()]
-
-    def _count(self) -> None:
-        n = len(self.chosen())
-        self.add_button.setText(tr("Add {count}", count=n) if n else tt("Add"))
-        self.add_button.setEnabled(bool(n))
-
-
 def _cancelled(error: Exception) -> bool:
     """A browser sign-in stopped by Cancel (or by closing the window): nothing to say."""
     from sprigcast.output import service_signin
@@ -3003,10 +2925,22 @@ class ChatBotWindow(CardDialog):
 
     def _add_presets(self) -> None:
         have = {w for c in self.data["commands"] for w in (c["name"], *c["aliases"])}
-        pop = PresetsDialog(self, have)
+        from sprigcast.app.ready_made import ReadyMadeDialog
+
+        try:
+            helpers_on = _bot().helpers()
+        except Exception:  # noqa: BLE001 - no Stream Helpers: the cards show the commands only
+            helpers_on = {}
+        pop = ReadyMadeDialog(self, have, helpers_on)  # (Petal seven-ready) cards, groups left, a sample right
         if not pop.exec():
             return
+        switches = pop.chosen_switches()
+        if switches:  # (Fir) a helper word is a switch, not a row in the list
+            _bot().set_helpers(**{key: True for key in switches})
         data, added = _bot().add_presets(self.data, pop.chosen())
+        if not added and switches:
+            self._say(tr("Turned on {count} chat words.", count=len(switches)) if len(switches) > 1
+                      else tr("Turned on that chat word."))
         if added and self._keep(data):
             self.fill_commands(added[0])
             self._say(tr("Added {count} commands.", count=len(added)) if len(added) > 1
