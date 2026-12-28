@@ -9,7 +9,9 @@
 - Tools → Check for updates… and the Check now button in Settings ask right away.
 - A rounded pop-up shows the new version and what's new. Update now downloads and checks the installer,
   closes SprigCast and lets Setup put the new version in and start it again.
-- Never offered while live or recording: an update found by the opening check waits until both are off, and
+- Never pops up by itself except right after opening (user 2026-12-28: "it should only pop up automatically when
+  the app first open after that it will need to be manually updated"). Found while live or recording, it isn't
+  shown later either: Settings > App says it's there, and Check now shows it. In a pop-up opened while live,
   Update now becomes "When I close", which installs as SprigCast quits.
 """
 
@@ -50,7 +52,6 @@ SKIPPED = "updates/skipped"
 LAST_CHECK = "updates/last_check"
 CHANNEL = "updates/channel"
 FIRST_CHECK_MS = 20_000  # after start, once the window and sources have settled
-BUSY_RETRY_MS = 60_000
 
 
 _found: str | None = None  # what this run's last good check found: "" up to date, a version's name, None not checked
@@ -378,15 +379,13 @@ class Updater(QObject):
         self._cancel = False
         self._dialog = None
         self._prompt: UpdatePrompt | None = None
-        self._waiting: update.Release | None = None  # found while live: shown once you're off air
+        self._by_itself = False  # the pop-up open now was shown by the opening check
         self.checked.connect(self._on_checked)
         self.progressed.connect(self._on_progress)
         self.downloaded.connect(self._on_downloaded)
         self.stable_found.connect(self._on_stable_found)
         self._pinned = False  # back to stable: install exactly that release, never a newer test build instead
         self._opened = False  # the check when SprigCast opens: made once a run
-        self._busy_timer = QTimer(self, interval=BUSY_RETRY_MS)
-        self._busy_timer.timeout.connect(self._show_waiting)
 
     def start(self) -> None:
         """The one automatic check: shortly after SprigCast opens. Installed copies only."""
@@ -474,11 +473,10 @@ class Updater(QObject):
             log.info("update check: %s was skipped here before, so it isn't offered again", release.label)
             return
         if not manual and self.busy():
-            log.info("update check: the offer waits until the stream and recording are off")
-            self._waiting = release  # never pop up on air: wait until stream and recording are off
-            self._busy_timer.start()
+            # never on air, and not later either: only right after opening (user 2026-12-28, on the 24/7 Mac)
+            log.info("update check: live or recording, so no pop-up; Settings shows it and Check now offers it")
             return
-        self.show_prompt(release)
+        self.show_prompt(release, by_itself=not manual)
 
     # Back to stable (user 2026-12-10) ----------------------------------------------------------------------
 
@@ -516,18 +514,9 @@ class Updater(QObject):
         if self._dialog is not None:
             self._dialog.raise_()
             return
-        if self.busy():
-            log.info("update check: the offer waits until the stream and recording are off")
-            self._waiting = release
-            self._busy_timer.start()
+        if self.busy():  # the app shows the answer; no pop-up on air, and none later
+            log.info("update check: live or recording, so no pop-up here; the app was told")
             return
-        self.show_prompt(release)
-
-    def _show_waiting(self) -> None:
-        if self._waiting is None or self.busy() or self._dialog is not None:
-            return
-        release, self._waiting = self._waiting, None
-        self._busy_timer.stop()
         self.show_prompt(release)
 
     # The pop-up ------------------------------------------------------------------
@@ -566,8 +555,18 @@ class Updater(QObject):
         finally:
             self._dialog = None
 
-    def show_prompt(self, release: update.Release, back: bool = False) -> None:
-        """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button)."""
+    def on_air(self) -> None:
+        """A stream or recording started. The pop-up the opening check showed by itself closes (the 24/7 Mac went
+        live 58 s after it opened, and it stayed up on air: user 2026-12-28); Settings and Check now still have it.
+        One you asked for, or one already downloading, stays."""
+        if self._dialog is not None and self._by_itself and not self._downloading():
+            log.info("update pop-up: closed because you went live or started recording")
+            self._dialog.reject()
+
+    def show_prompt(self, release: update.Release, back: bool = False, by_itself: bool = False) -> None:
+        """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button).
+        by_itself: shown by the opening check, not asked for (on_air closes it)."""
+        log.info("update pop-up: shown (%s, %s)", release.label, "by itself on opening" if by_itself else "asked for")
         dialog = self._popup("Update")
         prompt = UpdatePrompt(release, self.busy(), self.installed)
         if back:
@@ -583,7 +582,8 @@ class Updater(QObject):
         prompt.skip_button.clicked.connect(lambda: (QSettings().setValue(SKIPPED, release.skip_id), dialog.reject()))
         prompt.go_button.clicked.connect(lambda: self._go(release, pinned=back))
         dialog.finished.connect(lambda _code: setattr(self, "_cancel", self._downloading()))
-        self._dialog, self._prompt = dialog, prompt
+        dialog.finished.connect(lambda code: log.info("update pop-up: closed (%s)", "accepted" if code else "not now"))
+        self._dialog, self._prompt, self._by_itself = dialog, prompt, by_itself
         from sprigcast.core import pacing
 
         try:
