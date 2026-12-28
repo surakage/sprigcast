@@ -3343,8 +3343,8 @@ class MainWindow(QMainWindow):
         focus = QApplication.focusWidget()
         if focus is not None and (focus is tree or tree.isAncestorOf(focus)):
             row = tree.currentItem()
-            if row is None or not row.isSelected():  # (the list is built again after a pick: the picked row then)
-                row = next(iter(tree.selectedItems()), row)
+            if row is None or not row.isSelected():  # (the list is built again after a pick: the picked sprig then)
+                row = next((r for r in tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")), row)
             kind = row.data(0, ROLE_ROW) if row is not None else None
             if kind in ("bloom", "sprig"):
                 self._rename_bloom(row.data(0, ROLE_ID))
@@ -9827,8 +9827,9 @@ class MainWindow(QMainWindow):
             self._remove_picked()
             return
         item = self.scene_tree.currentItem()
-        if item is None or not item.isSelected():  # (the list is built again after a pick: the picked row then)
-            item = next(iter(self.scene_tree.selectedItems()), item)
+        if item is None or not item.isSelected():  # (the list is built again after a pick: the picked sprig then)
+            item = next((r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")),
+                        item)
         if item is not None and item.data(0, ROLE_ROW) in ("item", "inner"):  # (Dew, build 6) a sprig in the list
             if self._focus_tree_row(self._tree_row_key(item)) is not None:
                 self._remove_item(ask=True)
