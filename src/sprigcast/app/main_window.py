@@ -11549,12 +11549,9 @@ class MainWindow(QMainWindow):
                         reverse=True)
         if ask and len(picked) > 1:  # (user 2026-12-17) Shift/Ctrl picked several leaves: one pop-up for them all
             names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
-            sprigs = scene.kind == "show"
-            question = (tr("Remove these {count} sprigs?", count=len(names)) if sprigs else
-                        tr("Remove these {count} sprigs?", count=len(names))) + "\n\n" + \
+            question = tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + \
                 "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
-            if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)) if sprigs else
-                               tr("Remove {count} Sprigs", count=len(names)), question) \
+            if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
