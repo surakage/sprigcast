@@ -18,27 +18,27 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import icons, settings_parts, theme
 from sprigcast.app.card import FIELD_STYLE, combo
+from sprigcast.app.list_cards import CARD_H, Lines  # noqa: F401 (settings_dialog and tests take them from here)
+from sprigcast.app.list_cards import Card as _Card
+from sprigcast.app.list_cards import Short as _Short  # noqa: F401
+from sprigcast.app.list_cards import number as _number
 from sprigcast.core.lang import tr, tt
 
 ACROSS = 3
-CARD_H = 96
 FILTER, EXERCISE = "filter", "exercise"
 ICONS = {FILTER: "pack:funnel", EXERCISE: "pack:health"}
 # where each part sits in its line
@@ -52,25 +52,6 @@ OLD = "old:"  # a Filter pick's data for an effect from before filters could be 
 OLD_EFFECTS = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze Frame",
                "flip": "Hang"}
 PICK_W = 200
-
-
-class Lines(QWidget):
-    """The setting's text, held for the pop-up (its cards write it)."""
-
-    textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
-
-    def __init__(self, text: str):
-        super().__init__()
-        self._text = str(text or "")
-        self.hide()
-
-    def text(self) -> str:
-        return self._text
-
-    def setText(self, text: str) -> None:  # noqa: N802
-        if text != self._text:
-            self._text = str(text or "")
-            self.textChanged.emit(self._text)
 
 
 class Punishment:
@@ -118,133 +99,6 @@ def leaves(collection) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
     for sprig, (name, source) in placed.items():  # by kind: each place it's in has a filter of its own
         out.append((sprig, name, [(f.kind, named(f), f.kind) for f in source.filters]))
     return sorted(out, key=lambda row: (not row[2], row[1].lower()))
-
-
-class _Card(QFrame):
-    """A punishment's card: its kind's icon in a quiet square, its name and one short line. The empty one adds."""
-
-    clicked = Signal()
-
-    def __init__(self, icon: str, name: str, note: str = "", empty: bool = False, tall: int = CARD_H,
-                 middle: bool = False, tail: str = ""):
-        super().__init__()
-        self.setObjectName("punishCard")
-        self.setFixedHeight(tall)
-        self.setMinimumWidth(96)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        note += tail
-        self.setAccessibleName(f"{name}, {note}" if note else name)
-        self.setToolTip(name)
-        edge = f"1px dashed {theme.MUTED}" if empty else f"1px solid {theme.EDGE_STRONG}"
-        self.setStyleSheet(f"#punishCard {{ background: {'transparent' if empty else theme.RAISED}; border: {edge};"
-                           f" border-radius: 12px; }} #punishCard:hover, #punishCard:focus {{ border-color:"
-                           f" {theme.ACCENT}; }}")
-        box = QVBoxLayout(self)
-        box.setContentsMargins(12, 10, 12, 10)
-        box.setSpacing(3)
-        if empty:  # (user 12-27) a plain green "+ Add", no ring
-            box.addWidget(self._add(name), 0, Qt.AlignmentFlag.AlignCenter)
-            return
-        where = Qt.AlignmentFlag.AlignHCenter if middle else Qt.AlignmentFlag.AlignLeft
-        self.icon = QLabel()
-        self.icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.icon.setPixmap(icons.pixmap(icon, theme.TEXT_BRIGHT, 26 if middle else 16, 2.0))
-        self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        if middle:
-            self.icon.setStyleSheet("background: transparent; border: none;")
-            box.addStretch(1)
-        else:
-            self.icon.setFixedSize(30, 30)
-            self.icon.setStyleSheet(f"background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
-                                    " border-radius: 8px;")
-        box.addWidget(self.icon, 0, where)
-        self.words = []
-        for text, look in ((name, f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"),
-                           (note, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;")):
-            if not text:
-                continue
-            label = _Short(text, tail if text == note else "")
-            label.setStyleSheet(look + " background: transparent; border: none;")
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            if middle:
-                label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            box.addWidget(label)
-            self.words.append(label)
-        box.addStretch(1)
-
-    def _add(self, name: str) -> QWidget:
-        """The empty card's green plus and its word."""
-        holder = QWidget()
-        holder.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        holder.setStyleSheet("background: transparent; border: none;")
-        line = QHBoxLayout(holder)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(7)
-        self.icon = QLabel()
-        plus = QPixmap(26, 26)
-        plus.setDevicePixelRatio(2.0)
-        plus.fill(Qt.GlobalColor.transparent)
-        p = QPainter(plus)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.ACCENT), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(QPointF(6.5, 2.3), QPointF(6.5, 10.7))
-        p.drawLine(QPointF(2.3, 6.5), QPointF(10.7, 6.5))
-        p.end()
-        self.icon.setPixmap(plus)
-        word = QLabel(name)
-        word.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 800; font-size: 14px;")
-        line.addWidget(self.icon)
-        line.addWidget(word)
-        self.words = [word]
-        return holder
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
-            self.clicked.emit()
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.clicked.emit()
-        else:
-            super().keyPressEvent(event)
-
-
-class _Short(QLabel):
-    """Words that end in "…" when their card hasn't room (the whole name is the card's tooltip). `tail` always
-    shows: a long leaf's name is cut, never its seconds."""
-
-    def __init__(self, text: str, tail: str = ""):
-        super().__init__(text)
-        self.full, self.tail = text.removesuffix(tail), tail
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(20, super().minimumSizeHint().height())
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        fm = self.fontMetrics()
-        room = event.size().width() - (fm.horizontalAdvance(self.tail) if self.tail else 0)
-        self.setText(fm.elidedText(self.full, Qt.TextElideMode.ElideRight, room) + self.tail)
-
-
-def _number(least: int, most: int, unit: str) -> tuple[QSpinBox, QWidget]:
-    from sprigcast.app.settings_dialog import _snug_number
-
-    box = QSpinBox()
-    box.setRange(least, most)
-    _snug_number(box, str(most), "")
-    holder = QWidget()
-    line = QHBoxLayout(holder)
-    line.setContentsMargins(0, 0, 0, 0)
-    line.setSpacing(8)
-    line.addWidget(box)
-    words = QLabel(tr(unit))
-    words.setMinimumWidth(40)
-    words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-    line.addWidget(words)
-    holder.words = words
-    return box, holder
 
 
 class PunishmentCards:

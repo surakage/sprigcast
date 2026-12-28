@@ -1082,6 +1082,7 @@ class SettingsDialog(CardDialog):
             self._watch_drivers()
             self._show_rows()
             step_cards.follow_fills(self)
+            step_cards.keep_ones(self)
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -2563,6 +2564,12 @@ class SettingsDialog(CardDialog):
             from sprigcast.app.punishment_cards import Lines
 
             self.fields[key] = Lines(value)
+            return self.fields[key]
+        listed = getattr(self._cls, "list_cards", None) or {}
+        if key in listed and isinstance(default, str):  # (user 2026-12-27) a list of lists: cards, not a long table
+            from sprigcast.app.list_cards import ListCards
+
+            self.fields[key] = ListCards(str(value), listed[key])
             return self.fields[key]
         tables = dict(getattr(self._cls, "tables", None) or {})
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns

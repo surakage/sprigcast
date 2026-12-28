@@ -13,7 +13,7 @@ Teams:   !teams [entry]        (you or a mod; Team Battles, off) viewers !join (
 Cup:     !tourney [entry]      (you or a mod; Tournaments, off) up to CUP_MOST walkers join; they're drawn into a
                                bracket and box one match at a time (the bracket shows between matches); the last one
                                wins every entry.
-Viewers can open a Battle Royale too (Viewers Can Start One, off): !royale costs them Cost to Start, and nobody can
+Viewers can open a Battle Royale too (Viewers Start One, off): !royale costs them Cost to Start, and nobody can
 start another for Wait Between minutes.
 Wins (user 2026-12-23): every duel, royale, team and cup win is counted per viewer (this month and ever), kept in
 chat-walkers-wins.json beside the account's other boards: !wins says yours, !champions the month's top three.
@@ -88,6 +88,8 @@ WINS = "{name}: {month} win{ms} this month, {all} in all ({duels} duel, {royales
 NO_WINS = "{name}, no wins yet. Try !duel, or !join the next Battle Royale!"
 CHAMPS = "This month's champions: {rows}."
 NO_CHAMPS = "No wins this month yet. Be the first!"
+CHAMPS_ALL = "Champions: {rows}."  # with Reset Each Month off
+NO_CHAMPS_ALL = "No wins yet. Be the first!"
 PICK_MOVES = "Type a move's number (1 to 4) to pick your critter's move each turn, or let it choose. !moves lists yours."
 
 
@@ -165,13 +167,24 @@ class Wins:
         data = community.load_json(path)
         self.month = str(data.get("month") or "")
         self.rows: dict[str, dict] = dict(data.get("rows") or {})
+        # past months' winners, oldest first: {"month", "name", "wins"} (the settings' Leaderboard shows them)
+        self.winners: list[dict] = list(data.get("winners") or [])
+
+    def _save(self) -> None:
+        community.save_json(self.path, {"month": self.month, "rows": self.rows, "winners": self.winners[-24:]})
 
     def _roll(self, when: float) -> None:
         month = community.month_of(when)
         if month != self.month:  # a new month: this month's count starts again, the rest stays
+            best = self.top(1, monthly=True, roll=False)
+            if self.month and best:  # last month's winner is kept for Past Winners
+                self.winners.append({"month": self.month, "name": best[0].get("name", ""),
+                                     "wins": int(best[0].get("month", 0))})
             self.month = month
             for row in self.rows.values():
                 row["month"] = 0
+            if best:
+                self._save()
 
     def won(self, key: str, name: str, kind: str, when: float | None = None) -> dict:
         self._roll(time.time() if when is None else when)
@@ -181,17 +194,26 @@ class Wins:
             row[field_] = int(row.get(field_, 0)) + 1
         if len(self.rows) > 5000:  # the quietest go first
             del self.rows[min(self.rows, key=lambda k: (self.rows[k].get("all", 0), k))]
-        community.save_json(self.path, {"month": self.month, "rows": self.rows})
+        self._save()
         return row
 
     def of(self, key: str, when: float | None = None) -> dict | None:
         self._roll(time.time() if when is None else when)
         return self.rows.get(key)
 
-    def top(self, count: int = 3, when: float | None = None) -> list[dict]:
-        self._roll(time.time() if when is None else when)
-        rows = [r for r in self.rows.values() if int(r.get("month", 0)) > 0]
-        return sorted(rows, key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0)), r.get("name", "")))[:count]
+    def top(self, count: int = 3, when: float | None = None, monthly: bool = True, roll: bool = True) -> list[dict]:
+        """Most wins first: this month's (monthly), or in all (Reset Each Month off)."""
+        if roll:
+            self._roll(time.time() if when is None else when)
+        first, then = ("month", "all") if monthly else ("all", "month")
+        rows = [r for r in self.rows.values() if int(r.get(first, 0)) > 0]
+        return sorted(rows, key=lambda r: (-int(r.get(first, 0)), -int(r.get(then, 0)), r.get("name", "")))[:count]
+
+    def reset_month(self) -> None:
+        """Reset Now: this month's wins start again (nobody is made the month's winner; wins in all stay)."""
+        for row in self.rows.values():
+            row["month"] = 0
+        self._save()
 
 
 WINS_BOARD = community.board("chat-walkers-wins.json", Wins(community.account_file("chat-walkers-wins.json")),
@@ -217,12 +239,13 @@ def wins_line(key: str, name: str) -> str:
                        teams=int(row.get("team", 0)), cups=int(row.get("cup", 0)))
 
 
-def champions_line() -> str:
-    """!champions: this month's top three."""
-    rows = WINS_BOARD.top(3)
+def champions_line(monthly: bool = True) -> str:
+    """!champions: this month's top three (in all, with Reset Each Month off)."""
+    rows = WINS_BOARD.top(3, monthly=monthly)
     if not rows:
-        return NO_CHAMPS
-    return CHAMPS.format(rows=", ".join(f"{i + 1}. {r.get('name', '')} ({int(r.get('month', 0))})"
+        return NO_CHAMPS if monthly else NO_CHAMPS_ALL
+    field_ = "month" if monthly else "all"
+    return (CHAMPS if monthly else CHAMPS_ALL).format(rows=", ".join(f"{i + 1}. {r.get('name', '')} ({int(r.get(field_, 0))})"
                                         for i, r in enumerate(rows)))
 
 
@@ -350,7 +373,7 @@ def open_game(arena: Arena, mode: str, entry: int, now: float, settings: dict[st
 
 
 def viewer_royale(arena: Arena, key: str, name: str, now: float, settings: dict[str, Any], say) -> str:
-    """!royale from a viewer (Viewers Can Start One): it costs Cost to Start, and only one every Wait Between
+    """!royale from a viewer (Viewers Start One): it costs Cost to Start, and only one every Wait Between
     minutes, so chat can't keep the hill fighting. The one who paid is in it."""
     bank = _bank()
     if not settings.get("viewer_royale", False) or bank is None or key.startswith(HOUSE):

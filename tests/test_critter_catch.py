@@ -2160,17 +2160,40 @@ def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):
 
 def test_settings_are_sorted_for_the_shared_pop_up(cc):
     """(user 2026-12-27 "all plugin settings will need to have the same layout", Petal's rules) Quick Start holds only
-    the command and where chat can type it; no cost of a channel point reward is shown; no hint lines; every key a
-    step or a panel names is a real setting."""
+    the command, where it shows and where chat can type it; no cost of a channel point reward is shown; no hint lines;
+    every key a step or a panel names is a real setting."""
     cls = cc.CritterCatchSource
     steps = dict(cls.steps)
     assert list(steps)[0] == "Quick Start" and "Leaderboard" in steps
-    assert set(steps["Quick Start"]) <= {"command", "twitch_typed", "chat_throws", "kick_typed", "tiktok_typed"}
+    assert set(steps["Quick Start"]) <= {"command", "on_screen", "look", "twitch_typed", "chat_throws", "kick_typed",
+                                         "tiktok_typed"}
     named = [k for keys in steps.values() for k in keys]
     assert len(named) == len(set(named)) and all(k in cls.defaults or k.endswith("_reward_id") for k in named)
     assert not any(k.endswith(("_cost", "_title")) for k in named)
     assert all(first in named for first in cls.step_bars) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None)
+
+
+def test_the_settings_are_cards_and_every_setting_is_still_there(cc):
+    """(user 2026-12-27 "will need to update this as well to be organized like the other"; Petal's drawing, "looks
+    better") Each Basket is a card with its own picture that opens to its two rewards, extras are switch cards, the
+    places chat plays are logo cards, a visit's two waits share a row. Nothing a streamer could set before is gone."""
+    import os
+
+    cls = cc.CritterCatchSource
+    named = {k for _step, keys in cls.steps for k in keys}
+    hidden = set(cls.form_hides) | {"text_color", "card_color", "accent_color", "font", "text_scale", "corners",
+                                    "show_badge", "custom_look"}
+    assert set(cls.defaults) - hidden <= named | {"tiktok_typed"}
+    cards = cls.page_cards["jar_reward_id"]
+    assert [c[0] for c in cards] == ["Basket", "Honey Basket", "Moon Basket"]
+    assert all(os.path.exists(c[1]) for c in cards)
+    assert {k for c in cards for k in c[2]} == set(cls.reward_picks)
+    assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
+    assert set(cls.switch_cards) | set(cls.place_cards) | set(cls.number_pairs) <= named | {"tiktok_typed"}
+    assert cls.number_pairs == {"wait_min": ("wait_max", "to")}
+    assert cls.shows_when["say_helps"] == ("partner_help", (True,))
+    assert max(len(keys) for _step, keys in cls.steps) <= 13
 
 
 def test_the_leaderboard_and_clear_data_leave_field_journals_alone(cc):

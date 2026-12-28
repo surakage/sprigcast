@@ -699,10 +699,15 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `pondcast.resume` | Pond Cast | Carry on after a pause. | |
 | `pondcast.move` | Pond Cast | Move to the next fishing spot. | |
 | `pondcast.tournament` | Pond Cast | Start a tournament, or end the one on now. | |
-| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "month", "skipped", "picks", "ideas"}`, and `item`, `votes`, `pick`, `secondsLeft` while chat votes. `ideas` is `{"topic", "open", "in", "waiting": [{"item", "by"}]}`. | |
+| `tiervote.get` | Tier Vote | `{"state", "mode", "topic", "tiers", "month", "skipped", "picks", "ideas"}`, and `item`, `votes`, `pick`, `secondsLeft`, `clockPaused` while chat votes. `mode` is `chat` or `mine`; with `mine`, `state` is `ranking` while you sort and `tray` lists what has no tier yet. `ideas` is `{"topic", "open", "in", "waiting": [{"item", "by"}]}`. | |
 | `tiervote.start` | Tier Vote | The next list now, or the one named. | `list`? (its topic, or its number) |
 | `tiervote.next` | Tier Vote | Place this item now. | |
 | `tiervote.stop` | Tier Vote | Stop (the card waits). | |
+| `tiervote.pause` | Tier Vote | Pause this item's clock (votes still count). | |
+| `tiervote.resume` | Tier Vote | The clock goes on from where it stopped. | |
+| `tiervote.skip` | Tier Vote | Leave this item off the list, whatever its votes. | |
+| `tiervote.move` | Tier Vote | Put an item in a tier. With Who Ranks on I Drag any item moves, and no `tier` puts it back in the tray; in a list chat votes on, an item already placed moves to another tier. | `item`, `tier`? (S, A, B, C, D or F), `at`? (its place in the tier, from 0) |
+| `tiervote.finish` | Tier Vote | I Drag: my list is done (it's said in chat and saved as a picture). | |
 | `tiervote.pick` | Tier Vote | Your own tier for this item, beside chat's (hidden until it lands). | `tier` (S, A, B, C, D or F) |
 | `tiervote.ask` | Tier Vote | Ask chat for ideas for a list. | `topic`? |
 | `tiervote.approve` | Tier Vote | Let one of chat's ideas in, or all of them. | `item`? |
@@ -806,7 +811,7 @@ For an app with a Critter Catch page of its own (the companion phone app has one
 
 `crittercatch.changed` (event group `plugin`) says `what` to read again, at most once a second: `game`, `keepers` or both.
 
-**Chat Walkers** turns each chatter (Twitch, YouTube and Kick) into a Village Critter walking along the bottom of the stream while you're live; chat commands `!jump`, `!wave`, `!dance`, `!sleep`, `!cheer`, `!run`, `!guard`, `!dodge`, `!punch`, `!walker <critter>` (one caught in Critter Catch, unless Only caught critters is off), `!duel @name` (Duels, off), `!royale` (Battle Royale, off; a viewer's costs Cost to Start with Viewers Can Start One on), `!teams` (Team Battles, off), `!tourney` (Tournaments, off), `!wins` and `!champions`. `walkers.get` answers `walkers` (name, critter, glimmer); `walkers.test` {count} brings made-up walkers (even off air), `walkers.clear` sends them all off; `walkers.royale`, `walkers.teams` and `walkers.tourney` {entry} open one now.
+**Chat Walkers** turns each chatter (Twitch, YouTube and Kick) into a Village Critter walking along the bottom of the stream while you're live; chat commands `!jump`, `!wave`, `!dance`, `!sleep`, `!cheer`, `!run`, `!guard`, `!dodge`, `!punch`, `!walker <critter>` (one caught in Critter Catch, unless Only caught critters is off), `!duel @name` (Duels, off), `!royale` (Battle Royale, off; a viewer's costs Cost to Start with Viewers Start One on), `!teams` (Team Battles, off), `!tourney` (Tournaments, off), `!wins` and `!champions`. `walkers.get` answers `walkers` (name, critter, glimmer); `walkers.test` {count} brings made-up walkers (even off air), `walkers.clear` sends them all off; `walkers.royale`, `walkers.teams` and `walkers.tourney` {entry} open one now.
 
 **Text to Speech** reads chat (everyone or subs, VIPs or mods; every message or only `!tts`), one channel point reward's text and cheer/resub messages out loud, one line at a time, in your computer's own voices (free), Piper (free, offline) or a service with your own key (ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM Watson, Gemini, Acapela, CereProc, TTS Monster; keys kept encrypted, never in the garden file); a service that fails falls back to a free voice. `punish.add` puts one of Streamer Punishments' exercises on its owed list (`name`, optional `viewer`). `tts.say` takes `text`; `tts.skip`, `tts.clear`, `tts.pause` and `tts.resume` take nothing.
 

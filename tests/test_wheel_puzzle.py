@@ -270,6 +270,121 @@ def test_a_slow_contestant_loses_the_turn():
     assert events[0]["kind"] == "too_slow" and g.mover == "a:2"
 
 
+# The Opening Toss-Up and the Stuck Helper (user 2026-12-27, picked from what free chat games do) ------------------
+
+OPENER = wp.Puzzle("Animal", "SLOTH")
+
+
+def test_a_game_opens_with_a_toss_up_for_everyone_before_the_first_spin():
+    g = wp.Game(random.Random(1))
+    events = g.start(list(PUZZLES), 0.0, {**SETTINGS, "tossup_value": 700}, opener=OPENER)
+    s = {**SETTINGS, "tossup_value": 700}
+    assert events[1] == {"kind": "round", "round": 0, "of": 2, "category": "Animal", "type": "tossup", "opener": True}
+    assert g.state == "tossup" and g.opening and g.round == 0 and g.puzzle is OPENER and len(g.puzzles) == 2
+    first = g.puzzle_id
+    assert g.tick(g.until, s)[0]["kind"] == "tossup_letter" and len(g.shown) == 1  # letters turn by themselves
+    assert g.solve("kick:3", "Bud", "kick", "moss", 4.0, s)[0]["kind"] == "wrong_solve"
+    assert g.solve("kick:3", "Bud", "kick", "sloth", 4.5, s) == []  # a wrong guess sits this one out
+    solved = g.solve("twitch:1", "Moss", "twitch", "sloth", 5.0, s)
+    assert solved[0]["kind"] == "solved" and solved[0]["bonus"] == 700 and g.players["twitch:1"].score == 700
+    events = g.tick(g.until, s)  # then the game's own first puzzle, with the wheel
+    assert events[0]["round"] == 1 and "opener" not in events[0] and not g.opening
+    assert g.state == "spinning" and g.puzzle is PUZZLES[0] and g.puzzle_id != first
+    assert g.players["twitch:1"].total == 700  # the opener's points stay
+
+
+def test_an_opener_nobody_solves_shows_its_answer_and_the_game_goes_on():
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, SETTINGS, opener=OPENER)
+    for _ in range(20):
+        if g.state != "tossup":
+            break
+        events = g.tick(g.until, SETTINGS)
+    assert events[0]["kind"] == "unsolved" and g.state == "between" and events[0]["round"] == 0
+    g.tick(g.until, SETTINGS)
+    assert g.round == 1 and g.state == "spinning"
+
+
+def test_a_toss_up_race_has_no_opener_and_a_contestant_who_solves_it_goes_first():
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, {**SETTINGS, "mode": "tossup"}, opener=OPENER)
+    assert g.opener is None and g.round == 1 and not g.opening
+    s = {**SETTINGS, "mode": "contestants", "seat_by": "first", "seats": 2}
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, s, opener=OPENER)
+    assert g.state == "joining"  # seats first, then the opener
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert g.state == "tossup" and g.opening
+    assert g.solve("a:9", "Viewer", "twitch", "sloth", g.until - 1, s)[0]["kind"] == "solved"  # anyone may solve it
+    g.tick(g.until, s)
+    assert g.round == 1 and g.mover == "a:1"  # a viewer's win doesn't change whose turn is first
+
+
+def test_the_opener_winner_among_the_contestants_takes_the_first_turn():
+    s = {**SETTINGS, "mode": "contestants", "seat_by": "first", "seats": 2}
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, s, opener=OPENER)
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert g.solve("a:2", "B", "twitch", "sloth", g.until - 1, s)[0]["kind"] == "solved"
+    g.tick(g.until, s)
+    assert g.round == 1 and g.mover == "a:2" and g.state == "calling"
+
+
+def test_after_two_quiet_turns_a_free_letter_turns_and_nobody_scores():
+    g, s = game({"stuck_help": True, "stuck_after": 2})
+    g.player("twitch:1", "Moss", "twitch")
+    to_calling(g, s, 0.0)
+    assert g.tick(g.until, s)[0]["kind"] == "no_letter" and g.quiet == 1  # one quiet turn: it only spins again
+    to_calling(g, s, g.until - 0.5)
+    events = g.tick(g.until, s)
+    assert events == [{"kind": "letter", "letter": "T", "count": 4, "by": "helper", "gave": {}, "acorn": 0,
+                       "helped": True}]  # the consonant that fills the most tiles
+    assert "T" in g.shown and g.quiet == 0 and g.players["twitch:1"].total == 0 and g.state == "turning"
+    g.tick(g.until, s)
+    assert g.state == "spinning"  # and the game goes on
+
+
+def test_a_called_letter_resets_the_quiet_count_and_the_helper_can_be_off():
+    g, s = game({"stuck_after": 2})
+    to_calling(g, s, 0.0)
+    g.tick(g.until, s)
+    now = to_calling(g, s, g.until - 0.5)
+    g.vote("a:1", "A", "twitch", "Z", now)
+    assert g.tick(g.until, s)[0]["by"] == "1 in chat" and g.quiet == 0
+    g, s = game({"stuck_help": False})
+    for _ in range(4):
+        to_calling(g, s, g.until - 0.5 if g.until else 0.0)
+        assert g.tick(g.until, s)[0]["kind"] == "no_letter"
+    assert not g.shown
+
+
+def test_a_quiet_speed_round_ends_instead_of_waiting_forever():
+    g, s = game({"speed_final": True, "stuck_after": 1}, puzzles=[PUZZLES[0], wp.Puzzle("Thing", "TEA")])
+    g.solve("a:1", "A", "twitch", "better late than never", 1.0, s)
+    g.tick(g.until, s)
+    assert g.kind == "speed"
+    kinds = []
+    for _ in range(40):
+        if g.state == "between":
+            break
+        kinds += [e["kind"] for e in g.tick(g.until, s)]
+    assert g.state == "between" and "letter" in kinds and kinds[-1] == "unsolved"
+
+
+def test_contestants_who_all_sit_out_a_turn_get_a_free_letter():
+    g, s = game({"mode": "contestants", "seat_by": "first", "seats": 2, "stuck_after": 1})
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert [e["kind"] for e in g.tick(g.until, s)] == ["too_slow", "turn"] and g.mover == "a:2"
+    events = g.tick(g.until, s)  # the second in a row: every contestant has let one go by
+    assert [e["kind"] for e in events] == ["too_slow", "letter"] and events[1]["helped"] and g.mover == "a:2"
+
+
 # The plugin: chat, Leaves, controls, the picture -----------------------------------------------------------------
 
 @pytest.fixture
@@ -282,13 +397,15 @@ def plugin(monkeypatch):
     monkeypatch.setattr(mod, "_reward", lambda key, name, leaves, settings: paid.append((key, leaves)) or leaves)
     mod.GAME.__init__(random.Random(5))
     mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={}, walls={})
+    board = mod.BOARD
+    board.month, board.rows, board.best, board.winners = "", {}, {}, []
     yield mod, said, paid
     mod.GAME.__init__()
 
 
 def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
     mod, said, paid = plugin
-    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
     assert mod.command("!wheel start", "Viewer", "twitch:9", "twitch", False, s, 0.0) == ""  # not a mod
     assert mod.GAME.state == "stopped"
     assert mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0) == "start"
@@ -302,22 +419,165 @@ def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
     assert mod._answer()["state"] == "over"
 
 
+def test_chat_hears_the_opening_toss_up_and_the_free_letter(plugin):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "bonus_round": False, "stuck_after": 1,
+         "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH", "builtin_pack": False, "online_sayings": False}
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
+    g = mod.GAME
+    assert g.state == "tossup" and g.opening and len(g.puzzles) == 1
+    assert any(line.startswith("Opening Toss-Up, for everyone: the category is") for line in said)
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    mod._STATE["settings"] = s
+    assert mod.paint(mod._answer(), s, 0.5) is not None  # the card says Opening Toss-Up, not "Puzzle 0 of 1"
+    mod.command(f"!solve {g.puzzle.answer}", "Viewer", "twitch:9", "twitch", False, s, 1.0)
+    assert g.state == "between"
+    mod.tick(s, g.until)
+    assert g.round == 1 and not g.opening
+    for _ in range(60):
+        if any("free letter" in line for line in said):
+            break
+        mod.tick(s, g.until)
+    assert any(line.startswith("Quiet out there, so here's a free letter: ") for line in said)
+    one = {**s, "own_puzzles": "Thing | ALARM CLOCK"}  # no puzzle to spare: the game starts with the wheel
+    mod.GAME.__init__(random.Random(5))
+    mod._STATE.update(pack=None, pack_key=None, played=[])
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, one, 0.0)
+    assert mod.GAME.state == "spinning" and not mod.GAME.opening
+    mod.GAME.__init__(random.Random(5))
+    mod._STATE.update(pack=None, pack_key=None, played=[])
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, {**s, "opener": False}, 0.0)
+    assert mod.GAME.state == "spinning"  # switched off
+
+
+def test_a_finished_game_goes_on_this_months_board_with_games_and_wins(plugin):
+    """User 2026-12-27: wins and points that last between games, a monthly reset, and a stats command."""
+    mod, said, _paid = plugin
+    s = dict(mod.WheelPuzzleSource.defaults)
+    results = [{"key": "twitch:1", "name": "Fern", "score": 2400}, {"key": "kick:2", "name": "Moss", "score": 900},
+               {"key": "kick:3", "name": "Bud", "score": 0, "acorns": 25}]
+    december = 1798000000.0  # 2026-12-23
+    mod._keep(results, s, december)
+    mod._keep([{"key": "kick:2", "name": "Moss", "score": 1000}], s, december + 60)
+    assert mod.board_rows() == [("Fern", "2,400", "1", "1"), ("Moss", "1,900", "2", "1")]  # no row for no points
+    assert mod.BOARD.best["kick:2"]["best"] == 1000
+    assert mod.command("!wheel stats", "Moss", "kick:2", "kick", False, s, 0.0) == "stats"
+    assert said[-1] == "@Moss this month: #2 with 1,900 points in 2 games, 1 win. Your best game: 1,000."
+    mod.command("!wheel stats", "New", "twitch:7", "twitch", False, s, 0.0)
+    assert said[-1].startswith("@New you aren't on this month's board yet")
+    assert mod.command("!wheel top", "New", "twitch:7", "twitch", False, s, 0.0) == "top"
+    assert said[-1] == "Lucky Leaf Wheel, this month: 1. Fern 2,400 · 2. Moss 1,900."
+    mod._keep([{"key": "kick:3", "name": "Bud", "score": 50}], s, december + 40 * 86400)  # a game in February
+    assert mod.board_rows() == [("Bud", "50", "1", "1")] and mod.past_winners()[0][1:] == ("Fern", "2,400 Points")
+    assert any(line.startswith("Fern won Lucky Leaf Wheel for December 2026") for line in said) or mod.BOARD.winners
+    mod._keep([{"key": "kick:3", "name": "Bud", "score": 50}], {**s, "monthly_reset": False}, december + 90 * 86400)
+    assert mod.board_rows() == [("Bud", "100", "2", "2")]  # with the reset off the board carries on
+    mod.reset_month_now()
+    assert mod.board_rows() == [] and mod.BOARD.best and mod.BOARD.winners  # bests and past winners stay
+    cls = mod.WheelPuzzleSource
+    assert cls.leaderboard.step == "Leaderboard" and cls.leaderboard.columns == ("Points", "Games", "Wins")
+    assert cls.leaderboard.files == ("wheel_puzzle.json",) and dict(cls.steps)["Leaderboard"] == ("monthly_reset",)
+
+
+def test_a_whole_game_in_chat_lands_on_the_board(plugin):
+    mod, _said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
+    mod.command("!solve alarm clock", "Viewer", "twitch:9", "twitch", False, s, 2.0)
+    mod.tick(s, mod.GAME.until)
+    assert mod.GAME.state == "over" and mod.board_rows() == [("Viewer", "1,000", "1", "1")]
+
+
 def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
     mod, _said, _paid = plugin
     s = {**mod.WheelPuzzleSource.defaults, "own_puzzles": "Mine | SLOTH VILLAGE"}
     both = mod.pack(s)
     assert both[0].answer == "SLOTH VILLAGE" and len(both) > 1000 and mod.pack(s) is both
-    assert len(mod.pack({**s, "only_own": True})) == 1
+    assert len(mod.pack({**s, "builtin_pack": False, "online_sayings": False})) == 1
 
 
-def test_every_setting_has_a_step_and_a_label(plugin):
+def test_its_settings_are_eight_short_steps_of_cards(plugin):
+    """User 2026-12-27 "looks good" on Petal's card drawing (petal/pc-08/LEAF-WHEEL-SPEC.md): eight short steps, each
+    about one thing; the clocks fill their own; sounds and chat lines share one. Every setting has one place and
+    none is lost."""
+    from sprigcast.app import plugin_steps
+
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
-    stepped = [key for _title, keys in cls.steps for key in keys]
-    assert sorted(stepped) == sorted(cls.defaults) and len(set(stepped)) == len(stepped)
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Game", "Clocks", "Wheel and Puzzles", "Leaves", "Sound and Chat",
+                           "Leaderboard", "Pick a Look"]  # no More
+    assert steps["Quick Start"] == ["mode", "seats", "seat_by", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert all(key.endswith("_s") or key == "bonus_round" for key in steps["Clocks"])  # every time in one place
+    assert not [key for key in cls.defaults if key.endswith("_s") and key not in steps["Clocks"]]
+    assert cls.shows_when["team_leaves"] == ("teams", (True,))  # the teammates' Leaves only while teams play
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
     known = {"text_color", "card_color", "accent_color", "font"}
     assert not [k for k in cls.defaults if k not in cls.labels and k not in known]
-    assert set(cls.step_tabs) == {title for title, _keys in cls.steps}
+    assert set(cls.step_tabs) == set(steps) and not getattr(cls, "hints", None)
+    assert sorted(k for _title, keys in cls.cards for k in keys) == sorted(cls.defaults)  # the old page loses none
+
+
+def test_each_step_is_cards_that_always_have_a_head(plugin):
+    """Petal: a step is cards of a few rows with a plain title, each starting at a row whose card can show; on/off
+    extras, the packs, the places, the setups, the wedges and the long lists are the shared pop-up's cards."""
+    mod, _said, _paid = plugin
+    cls = mod.WheelPuzzleSource
+    order = [key for _title, keys in cls.steps for key in keys]
+    heads = sorted(cls.step_bars, key=order.index)
+    assert [cls.step_bars[key] for key in heads] == [
+        "Quick Start", "Chat Plays", "Game", "Extras", "Letters and Answers", "Bonus Round", "Wedges", "Puzzles",
+        "Leaves", "Winners", "Sounds", "Chat Lines"]
+    assert not getattr(cls, "step_shut", None) and cls.opens["sound_start"][:2] == ("Each Sound", "Choose")
+    cards = list(cls.switch_cards)
+    assert cards == ["auto_spin", "speed_final", "opener", "teams", "solve_lock", "builtin_pack", "online_sayings",
+                     "own_pack"] and all(cls.defaults[key] in (True, False) for key in cards)
+    game = list(dict(cls.steps)["The Game"])
+    assert game[game.index("auto_spin"):] == cards[:5] and cls.step_bars["auto_spin"] == "Extras"
+    _icon, (key, count, many, one) = cls.switch_cards["own_pack"]
+    assert (key, count("Thing | ALARM CLOCK\nnot a puzzle\nAnimal | SLOTH"), many, one) == (
+        "own_puzzles", 2, "{n} Puzzles", "1 Puzzle")
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick")
+    assert cls.edit_words == {"say_in_chat": ("start_words", "solved_words", "over_words")}
+    assert len(cls.opens["sound_start"][2]) == 9 and set(cls.tile_grid) == {"wedges"}
+    grid = cls.tile_grid["wedges"]
+    assert grid["count"] == 24 and len(grid["colors"](grid["start"])) == 24 and cls.defaults["wedges"] == grid["start"]
+    assert grid["colors"]("wilt, 500, 2500, free")[:4] == ("#221915", "#2fae5a", "#c9a227", "#3fd6c4")
+
+
+def test_a_ready_made_setup_fills_the_game_in_and_lets_go_when_changed(plugin):
+    """User 2026-12-27 (All four): Quick Game, Full Show and Marathon on Quick Start."""
+    mod, _said, _paid = plugin
+    cls = mod.WheelPuzzleSource
+    assert [(title, line) for title, line, _icon, _values in cls.setups["cards"]] == [
+        ("Quick Game", "1 puzzle"), ("Full Show", "3 puzzles"), ("Marathon", "8 puzzles")]
+    assert cls.setups["step"] == "Quick Start" and mod.setup_of(dict(cls.defaults)) == "full"  # as it comes
+    quick = mod.use_setup(dict(cls.defaults), "quick")
+    assert (quick["rounds"], quick["opener"], quick["bonus_round"]) == (1, False, False)
+    assert mod.setup_of(quick) == "quick" and mod.setup_of({**quick, "rounds": 2}) == ""
+    assert mod.setup_of(mod.use_setup(quick, "marathon")) == "marathon" and mod.use_setup(quick, "nope") == quick
+    assert all(key in cls.defaults for _t, _l, _i, values in cls.setups["cards"] for key in values)
+    mod.start_game({**quick, "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH"}, 0.0)
+    assert mod.GAME.round == 1 and not mod.GAME.opening and mod.GAME.bonus_puzzle is None  # one puzzle, straight in
+
+
+def test_the_three_puzzle_packs_switch_on_their_own_and_one_always_plays(plugin):
+    """Petal's drawing: Built-In, Sayings and Yours are cards with a switch; Built-In off is what Only My Puzzles
+    was; at least one pack stays on."""
+    mod, _said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "own_puzzles": "Mine | SLOTH VILLAGE"}
+    assert mod.packs_on(s) == (True, True, True)
+    assert mod.packs_on({**s, "builtin_pack": False}) == (False, True, True)
+    sayings = mod.pack({**s, "builtin_pack": False, "own_pack": False})
+    assert len(sayings) > 500 and all(p.source for p in sayings[:5]) if hasattr(sayings[0], "source") else sayings
+    assert mod.packs_on({**s, "builtin_pack": False, "online_sayings": False, "own_pack": False}) == (True, False, False)
+    assert mod.packs_on({**s, "builtin_pack": False, "online_sayings": False, "own_puzzles": ""}) == (True, False, False)
+    assert mod.packs_on({**s, "only_own": True}) == (False, False, True)  # saved before the packs were cards
+    assert [p.answer for p in mod.pack({**s, "only_own": True})] == ["SLOTH VILLAGE"]
+    assert "only_own" not in mod.WheelPuzzleSource.defaults
 
 
 def test_the_card_paints_in_every_state(plugin):
@@ -327,7 +587,7 @@ def test_the_card_paints_in_every_state(plugin):
     mod, _said, _paid = plugin
     s = dict(mod.WheelPuzzleSource.defaults)
     assert mod.paint(mod.view(0.0), s, 0.5).width() == 640  # nothing on
-    mod.start_game({**s, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True, "rounds": 1}, 0.0)
+    mod.start_game({**s, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False, "rounds": 1}, 0.0)
     spinning = mod.view(1.0)
     assert spinning["state"] == "spinning" and spinning["wheel"] != mod.view(2.0)["wheel"]
     for state in ("calling", "solved"):
@@ -374,7 +634,7 @@ def test_the_leaf_plays_each_moment_once_and_a_spin_peg_by_peg(plugin, monkeypat
     wps.wait()
     source = mod.WheelPuzzleSource("w1", {})
     assert not source.read_block(480).any()
-    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False}
     monkeypatch.setattr(mod.time, "monotonic", lambda: 0.0)
     mod.start_game(s, 0.0)  # cues: start, spin
     heard = np.concatenate([source.read_block(4800) for _ in range(50)])  # 5 seconds

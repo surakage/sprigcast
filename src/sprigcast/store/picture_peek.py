@@ -45,11 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 72, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "New: a wooden picture frame look, and 347 new photos to guess: wild animals, plants and fruit, and famous people."}
+          "new": "Several kinds of pictures can be on at once, each with its own switch. Its settings are short steps of cards in the new plugin pop-up, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -152,25 +152,45 @@ def _fish_pictures() -> list[tuple[Path, str]]:
     return out
 
 
+# (user 2026-12-27, Petal's card drawing) each kind of picture has its own switch, so several can be on at once
+KINDS = ("pic_critters", "pic_fish", "pic_animals", "pic_plants", "pic_people", "pic_folder")
+_OLD_PICK = {"all": KINDS[:5], "both": KINDS[:2], "critters": KINDS[:1], "fish": KINDS[1:2], "animals": KINDS[2:3],
+             "plants": KINDS[3:4], "people": KINDS[4:5], "folder": KINDS[5:]}
+
+
+def carried(settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings with an older setup's one pick ("pictures") turned into the switches it stood for."""
+    old = settings.get("pictures")
+    if old is None or any(k in settings for k in KINDS):
+        return {k: v for k, v in settings.items() if k != "pictures"} if old is not None else settings
+    on = _OLD_PICK.get(str(old) or "all", KINDS[:5])
+    return {**{k: v for k, v in settings.items() if k != "pictures"}, **{k: k in on for k in KINDS}}
+
+
+def _folder_pictures(folder: str) -> list[tuple[Path, str]]:
+    try:
+        return [(p, p.stem) for p in sorted(Path(folder).expanduser().iterdir()) if p.suffix.lower() in PICTURE_TYPES]
+    except OSError:
+        return []
+
+
 def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
-    """(file, name) of every picture a round can use; a name's brackets hold other answers it takes."""
-    which = str(settings.get("pictures") or "all")
+    """(file, name) of every picture a round can use; a name's brackets hold other answers it takes. Each kind that
+    is switched on adds its pictures; with none on (or only an empty folder) the built-in ones all play."""
+    settings = carried(settings)
+    on = {k: bool(settings.get(k, k != "pic_folder")) for k in KINDS}
     folder = str(settings.get("folder") or "").strip()
-    if which == "folder" and folder:
-        try:
-            found = sorted(p for p in Path(folder).expanduser().iterdir() if p.suffix.lower() in PICTURE_TYPES)
-        except OSError:
-            found = []
-        if found:
-            return [(p, p.stem) for p in found]
-    if which == "critters":
-        return _critter_pictures()
-    if which == "fish":
-        return _fish_pictures()
-    if which in PACKS:
-        return _pack_pictures(which)
-    ours = _critter_pictures() + _fish_pictures()
-    return ours if which == "both" else [row for pack in PACKS for row in _pack_pictures(pack)] + ours
+    out: list[tuple[Path, str]] = []
+    for pack in PACKS:
+        if on[f"pic_{pack}"]:
+            out += _pack_pictures(pack)
+    if on["pic_critters"]:
+        out += _critter_pictures()
+    if on["pic_fish"]:
+        out += _fish_pictures()
+    if on["pic_folder"] and folder:
+        out += _folder_pictures(folder)
+    return out or [row for pack in PACKS for row in _pack_pictures(pack)] + _critter_pictures() + _fish_pictures()
 
 
 def hint_of(name: str, share: float) -> str:
@@ -708,34 +728,46 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class PicturePeekSource(Source):
     label = "Picture Peek"
-    defaults = {"pictures": "all", "folder": "", "look": "frame", "reveal": "mix", "round_s": 60, "hide_idle": False, "auto_restart": True, "next_s": 8, "only_live": True,
-                **sg.PLACE_DEFAULTS, "give_leaves": True, "most_leaves": 50, "monthly_reset": True,
-                "say_rounds": False, "say_winner": True, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
-    ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, "")}
-    choices = {"pictures": [("all", "Everything"), *PACKS.items(), ("both", "Critters and Fish"),
-                            ("critters", "Village Critters"), ("fish", "Real Fish and Sea Creatures"),
-                            ("folder", "My Own Pictures")],
-               "look": [("frame", "Picture Frame"), ("plain", "Plain Card")],
+    defaults = {"reveal": "mix", "only_live": True, **sg.PLACE_DEFAULTS,
+                "pic_critters": True, "pic_fish": True, "pic_animals": True, "pic_plants": True, "pic_people": True,
+                "pic_folder": False, "folder": "",
+                "round_s": 60, "auto_restart": True, "next_s": 8, "say_rounds": False,
+                "give_leaves": True, "most_leaves": 50, "monthly_reset": True, "say_winner": True,
+                "look": "frame", "hide_idle": False, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
+    ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, " leaves")}
+    choices = {"look": [("frame", "Picture Frame"), ("plain", "Plain Card")],
                "reveal": [("mix", "Each in Turn"), ("blur", "Blur Clears"), ("tiles", "Tiles Lift Off"),
-                          ("zoom", "Close-Up Zooms Out")]}
-    labels = {"pictures": "Pictures", "folder": "Pictures Folder", "look": "Look", "reveal": "How It Shows",
+                          ("zoom", "Zooms Out")]}
+    labels = {"pic_critters": "Village Critters", "pic_fish": "Fish and Sea Life", "pic_animals": "Wild Animals",
+              "pic_plants": "Plants and Fruit", "pic_people": "Famous People", "pic_folder": "My Own Pictures",
+              "folder": "Pictures Folder", "look": "Look", "reveal": "How It Shows",
               "hide_idle": "Hide When Not Playing", "round_s": "Round Time",
-              "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live",
+              "auto_restart": "Restart on Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "most_leaves": "Most Leaves",
               "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each Round",
               "say_winner": "Say the Month's Winner", "title": "Title"}
-    shows_when = {"folder": ("pictures", ("folder",)), "accent_color": ("look", ("plain",)),
+    shows_when = {"folder": ("pic_folder", (True,)), "accent_color": ("look", ("plain",)),
                   "text_color": ("look", ("plain",)), "card_color": ("look", ("plain",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
-    cards = (("Game", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "only_live")),
-             ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "most_leaves", "say_rounds")),
+    cards = (("Game", ("reveal", *KINDS, "folder", "round_s", "auto_restart", "next_s", "only_live")),
+             ("Chat", (*sg.PLACE_DEFAULTS, "give_leaves", "most_leaves", "say_rounds")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "most_leaves")),
-             ("The Pictures", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "say_rounds",
-                               "monthly_reset", "say_winner")),
+    # (user 2026-12-27 "looks better", Petal's card drawing peek-settings) short steps of cards: Quick Start is how
+    # the picture shows (a card each) and where chat plays (there is no command: viewers just type what they see);
+    # Pictures is a switch card for each kind, several on at once; Rounds holds the rounds and the Leaves.
+    step_tabs = {"Quick Start": "Start", "Pictures": "Pictures", "Rounds": "Rounds", "Leaderboard": "Board",
+                 "Pick a Look": "Look"}
+    steps = (("Quick Start", ("reveal", "only_live", *sg.PLACE_DEFAULTS)),
+             ("Pictures", (*KINDS, "folder")),
+             ("Rounds", ("round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves")),
+             ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    hints = {"give_leaves": "Chat Bot Points", "folder": "File Names Are the Answers",
-             "only_live": "Start It by Hand to Try It", "most_leaves": "Less as It Clears"}
+    step_bars = {"reveal": "How It Shows", "play_twitch": "Chat Plays", "round_s": "Rounds", "give_leaves": "Leaves"}
+    pick_cards = {"reveal": {"mix": ("refresh", "All three ways"), "blur": ("drop", "Slowly sharpens"),
+                             "tiles": ("grid", "Piece by piece"), "zoom": ("search", "Starts close up")}}
+    place_cards = tuple(sg.PLACE_DEFAULTS)
+    switch_cards = {"pic_critters": "bug", "pic_fish": "fish", "pic_animals": "walkers", "pic_plants": "leaf",
+                    "pic_people": "people", "pic_folder": "folder"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -749,7 +781,7 @@ class PicturePeekSource(Source):
         return paint(sample_view(), {**cls.defaults, **settings}, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
-        super().__init__(source_id, settings)
+        super().__init__(source_id, carried(settings))
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self.status = "ok"
@@ -759,7 +791,7 @@ class PicturePeekSource(Source):
         return W, H
 
     def update(self, settings: dict[str, Any]) -> None:
-        super().update(settings)
+        super().update(carried(settings))
         self._card.forget()
 
     def sleep(self) -> None:
@@ -772,3 +804,31 @@ class PicturePeekSource(Source):
 
 
 sg.controls(KIND, "Picture Peek", ACTIONS, PicturePeekSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, the Leaves they won, the pictures they named and their best round."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}",
+             f"{int(BOARD.best.get(key, {}).get('best', 0)):,}") for key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Leaves")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; best rounds and past winners
+    stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+    GAME.version += 1  # the card's own board is drawn again
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    PicturePeekSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Pictures", "Best Round"),
+                                                          board_rows, past_winners, reset_month_now,
+                                                          files=("picture_peek.json",))
