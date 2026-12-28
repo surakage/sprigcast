@@ -1079,10 +1079,10 @@ def _refused(what: str, platform: str, why: str) -> None:
             _REFUSED[what].pop(platform, None)
 
 
-# YouTube's chat costs quota (Maple 2026-12-20, the 24/7 stream): each line sent is liveChatMessages.insert, about 50
+# YouTube's chat costs quota (Maple 2026-12-20, the 24/7 stream): each line sent is liveChatMessages.insert, 20
 # units of the daily quota that every SprigCast user shares (10,000 a day unless Google raised it). Twitch and Kick
 # have no such limit. So the bot's YouTube lines are budgeted per YouTube day (quota resets at midnight Pacific):
-# YOUTUBE_LINES_A_DAY in all (~5,000 units, half), of which game lines (a level, a find: GAME_LINES) take at most
+# YOUTUBE_LINES_A_DAY in all (~2,000 units, a fifth), of which game lines (a level, a find: GAME_LINES) take at most
 # YOUTUBE_GAME_LINES_A_DAY and one per YOUTUBE_GAME_GAP_S, so replies to viewers still go out. Once YouTube says the
 # quota is used up, no more YouTube lines until its next day. Your own lines typed in the chat panel aren't counted.
 YOUTUBE_LINES_A_DAY = 100
