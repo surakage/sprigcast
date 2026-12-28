@@ -63,7 +63,6 @@ HOSTED = {
     "sap": ("bot", (("sap", "Sap"),)),
     "ai": ("ai", (("replies", "Your AI"), ("join", "Join In"))),
     "memory": ("ai", (("summary", "Chat Summary"), ("memory", "Memory"))),
-    "levels": ("bot", (("levels", "Levels"), ("leaders", "Leaderboards"))),
     "walkons": ("bot", (("walkons", "Walk-Ons"),)),
     "rewards": ("rewards", ()),
 }
@@ -82,7 +81,7 @@ class ChatWindow(RailWindow):
     ICON = ("chat", START)
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
-    EDGE_PAGES = frozenset(MODERATION) | {"points"}
+    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
@@ -190,6 +189,16 @@ class ChatWindow(RailWindow):
             return self._moderation_page(key)
         if key == "points":
             return self._points_page()
+        if key == "levels":
+            from sprigcast.app.view_levels import LevelsPage
+
+            page = LevelsPage()
+            page.saved.connect(self._bot_saved)
+            for at, widget in enumerate(page.foot_widgets):  # (Petal) the foot's left while Leaderboards shows
+                self.foot.insertWidget(at, widget)
+                widget.hide()
+            self._foot_owned["levels"] = page.foot_widgets
+            return page
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         box = QVBoxLayout(page)
@@ -297,8 +306,8 @@ class ChatWindow(RailWindow):
 
     def page_shown(self, key: str) -> None:
         for owner, widgets in self._foot_owned.items():
-            for widget in widgets:
-                widget.setVisible(owner == key)
+            for widget in widgets:  # (a page's tab can keep its own hidden: "tabHidden")
+                widget.setVisible(owner == key and not widget.property("tabHidden"))
         if key in HOSTED:
             self._put(key)
 
@@ -413,9 +422,11 @@ def page_for(old: str, ai: bool = False) -> tuple[str, str]:
     if ai:
         page = AI_PAGES.get(old, "ai")
     else:
-        page = old if old in HOSTED or old == "messages" else OLD_PAGES.get(old, "commands")
+        made_here = {row[0] for row in PAGES if isinstance(row, tuple)}
+        page = old if old in made_here else OLD_PAGES.get(old, "commands")
     parts = dict(HOSTED.get(page, ("", ()))[1])
-    return page, old if old in parts else ""
+    tabs = {"games": "games", "leaders": "leaders"}  # Points & Games' and Levels & Leaderboards' own tabs
+    return page, old if old in parts else tabs.get(old, "")
 
 
 def open_chat(window, page: str = "home", part: str = "") -> ChatWindow:
