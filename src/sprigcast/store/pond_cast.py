@@ -59,12 +59,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 111, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 112, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Settings in nine short steps of cards: where chat plays, on and off extras and the card's size are cards you press, the three tournament prizes have a box each, and Feeding Frenzy is its own switch."}
+          "new": "Right-click it on Build and pick Preview to see a catch, a big fish fight or a Bits event before you go live. Nothing is said in chat and nothing is counted."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -1113,7 +1113,7 @@ def _bits_event(key: str, name: str, boost: str, settings: dict[str, Any], now: 
         return True, "The Pond Monster is coming up!"
     if boost in ("prank_splash", "prank_fish"):
         prank = _STATE.get("prank")
-        if prank and prank["until"] > now:
+        if prank and prank["until"] > now and not prank.get("demo"):  # a real one takes a preview's place
             return False, "A prank is already showing."
         kind = boost[6:]
         _STATE["prank"] = {"kind": kind, "at": now, "until": now + PRANK_S[kind], "by": name}
@@ -1408,10 +1408,87 @@ def _box(settings: dict[str, Any]) -> tuple[int, int]:
     return (SMALL_W, SMALL_H) if _small(settings) else (W, H)
 
 
+# Preview (Dew, build 6: "a streamer can't see a catch, a fight or a Bits event before going live") ----------------
+# A made-up cast played on the card: it is never in POND.now, so nothing is said in chat, paid, saved or scored.
+
+PREVIEWS = (("twitch:catch", "A Catch"), ("twitch:fight", "A Big Fish Fight"), ("twitch:bits", "A Bits Event"))
+DEMO_NAME, DEMO_WAIT_S, DEMO_FIGHT_S, DEMO_SHOW_S = "Moplet", 2.5, 6.0, 6.0
+DEMO_CATCH = {"id": "rainbow-trout", "name": "Rainbow Trout", "rarity": "uncommon", "size": 1.2, "leaves": 17,
+              "cm": 51, "kg": 1.6, "stars": 2}
+DEMO_BIG = {"id": "tiger-muskie", "name": "Tiger Muskie", "rarity": "epic", "size": 1.6, "leaves": 180,
+            "cm": 118, "kg": 14.2, "stars": 3}
+
+
+class _DemoFight:
+    """A fight that wins itself: the bar fills as three made-up helpers reel."""
+
+    need, helpers = 12, ("Budling", "Hootlet", "Kettlekit")
+    shares = tuple((name, "twitch", 30) for name in helpers)
+
+    def __init__(self, now: float):
+        self.start, self.until = now, now + DEMO_FIGHT_S + 4.0
+
+    def progress(self, now: float) -> float:
+        return max(0.0, min(float(self.need), self.need * (now - self.start) / DEMO_FIGHT_S))
+
+
+def preview(kind: str, now: float) -> bool:
+    """Play a made-up catch, fight or Bits event on the card. False while a real cast or another preview is on."""
+    if kind == "bits":
+        prank = _STATE.get("prank")
+        if prank and prank["until"] > now:
+            return False
+        _STATE["prank"] = {"kind": "fish", "at": now, "until": now + PRANK_S["fish"], "by": DEMO_NAME, "demo": True,
+                           "fish": pg.monster_of(POND.spot, POND.season, POND.time)["id"]}
+        POND.version += 1
+        return True
+    if kind not in ("catch", "fight") or POND.now is not None or _STATE.get("demo") is not None:
+        return False
+    _STATE["demo"] = {"kind": kind, "demo": True, "name": DEMO_NAME, "place": "twitch", "key": "", "rod": "willow",
+                      "bait": "honey", "start": now, "bite_at": now + pg.CAST_S + DEMO_WAIT_S}
+    POND.version += 1
+    return True
+
+
+def _demo(now: float) -> dict[str, Any] | None:
+    """The made-up cast as it stands at `now` (the same dict all through, as a real cast is), None once it is over
+    or a real cast has started."""
+    cast = _STATE.get("demo")
+    if cast is None:
+        return None
+    if POND.now is not None or now > cast.get("until", now):
+        _STATE["demo"] = None
+        return None
+    bite = cast["bite_at"]
+    if cast["kind"] == "catch":
+        if now >= bite and "caught" not in cast:
+            cast.update(caught=dict(DEMO_CATCH), landed_at=bite, new=True, total=1240,
+                        until=bite + pg.LEAP_S + DEMO_SHOW_S)
+    elif now >= bite + DEMO_FIGHT_S and "caught" not in cast:
+        cast.update(caught=dict(DEMO_BIG), landed_at=bite + DEMO_FIGHT_S, new=True, total=1240,
+                    helped=_DemoFight.shares, until=bite + DEMO_FIGHT_S + DEMO_SHOW_S)
+    elif now >= bite and "fight" not in cast:
+        cast.update(hooked=dict(DEMO_BIG), hooked_at=bite, fight=_DemoFight(bite))
+    return cast
+
+
+def preview_view(kind: str) -> dict[str, Any]:
+    """One still of a preview, for the settings pop-up's picture."""
+    out = sample_view()
+    if kind == "fight":
+        out.pop("caught", None)
+        out.update(phase="fight", at=2.0, fight=(7.0, _DemoFight.need, 9, 3, DEMO_BIG["rarity"]))
+    elif kind == "bits":
+        out.pop("caught", None)
+        out.update(phase="idle", line=[], waiting=0,
+                   prank=("fish", 3.0, DEMO_NAME, pg.monster_of(out["spot"], out["season"], out["time"])["id"]))
+    return out
+
+
 def view(now: float, small: bool = False) -> dict[str, Any]:
     """What the card shows at `now`: the parts that change only when something happens, and the moving parts as
     a phase ("idle", "cast", "wait", "bite", "fight", "leap", "lost") and how far into it (seconds, to the frame)."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     t = POND.tournament
     out: dict[str, Any] = {"paused": POND.paused, "line": [c["name"] for c in POND.line[:4]], "spot": POND.spot,
                            "season": POND.season, "time": POND.time, "waiting": len(POND.line),
@@ -1461,6 +1538,8 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
         return out
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""),
                angler=angler_of(str(cast.get("key") or "")))
+    if cast.get("demo"):
+        out.pop("angler")  # a preview shows the critter that ships with the pond, never an empty dock
     if cast.get("monster"):
         out.update(name="The chat", monster=str(cast.get("by") or "Someone"))
     start = cast.get("start", now)
@@ -1504,7 +1583,7 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
     """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
     the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
     quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     done: set = _HEARD["done"]
     out: list[tuple[str, float]] = []
 
@@ -3823,8 +3902,19 @@ class PondCastSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(), {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        shown = preview_view(simulation.split(":", 1)[-1]) if simulation else sample_view()
+        return paint(shown, {**cls.defaults, **settings}, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(sid, label, "twitch") for sid, label in PREVIEWS
+                if not (sid == "twitch:bits" and _small({**cls.defaults, **settings}))]  # the strip shows no pranks
+
+    def simulate(self, simulation: str) -> bool:
+        if simulation not in {sid for sid, _label, _place in self.simulations(self.settings)}:
+            return False
+        return preview(simulation.split(":", 1)[1], time.monotonic())
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -3889,7 +3979,7 @@ class PondCastSource(Source):
         if small or not settings.get("idle_life", True) or settings.get("hide_idle"):
             shown.pop("idle", None)  # nothing moves on a quiet pond unless Lively Pond is on
             shown.pop("jump", None)
-        if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
+        if shown["phase"] != "idle" or any(shown.get(k) for k in ("line", "sheet", "prank", "toast")):
             _STATE["busy_at"] = now
         elif small or settings.get("hide_idle"):
             hidden = ("hidden", _box(settings))
