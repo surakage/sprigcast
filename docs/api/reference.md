@@ -15,6 +15,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
+  - **bet**: [`bet.cancel`](#betcancel), [`bet.get`](#betget), [`bet.lock`](#betlock), [`bet.open`](#betopen), [`bet.settle`](#betsettle)
   - **blockedWord**: [`blockedWords.sync`](#blockedwordssync)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
@@ -26,6 +27,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **freeze**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
+  - **giveaway**: [`giveaway.close`](#giveawayclose), [`giveaway.draw`](#giveawaydraw), [`giveaway.end`](#giveawayend), [`giveaway.get`](#giveawayget), [`giveaway.open`](#giveawayopen)
   - **group**: [`group.make`](#groupmake), [`group.ungroup`](#groupungroup)
   - **hang**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **hide**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
@@ -405,6 +407,81 @@ Undo one of Auto Mod's bans everywhere it was made, as the Recent Bans list's Un
 
 ```json
 {"id": "1", "do": "automod.unban", "ban": "Name"}
+```
+
+### bet
+
+#### `bet.cancel`
+
+Cancel the bet, as !bet cancel: every bet given back. Answers how many.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `returned` | integer | how many bets were given back |
+
+```json
+{"id": "1", "do": "bet.cancel"}
+```
+
+#### `bet.get`
+
+The Chat Bot's bet (!bet): title, locked, and choices [{name, points, people}], or null when none runs. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `bet` | object | {title, locked, choices: [{name, points, people}]}, or null when none runs |
+
+```json
+{"id": "1", "do": "bet.get"}
+```
+
+#### `bet.lock`
+
+Stop new bets, as !bet lock (it still waits to be settled).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `bet` | object | {title, locked, choices: [{name, points, people}]}, or null when none runs |
+
+```json
+{"id": "1", "do": "bet.lock"}
+```
+
+#### `bet.open`
+
+Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `title` | yes | string | the question, e.g. Will we win? |
+| `choices` | yes | array | 2 to 5 choices, e.g. ["Yes", "No"] |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `bet` | object | {title, locked, choices: [{name, points, people}]}, or null when none runs |
+
+```json
+{"id": "1", "do": "bet.open", "title": "Name", "choices": []}
+```
+
+#### `bet.settle`
+
+Say which choice won, as !bet win: the pool is split by what each winner put in (nobody on it: every bet given back). Answers choice (its name), pool, winners, top {user, points} or null, and returned.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `choice` | yes | integer | 1 for the first choice |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `choice` | string | the winning choice's name |
+| `pool` | integer | points put in, in all |
+| `winners` | integer | how many were on it |
+| `top` | object | {user, points}: the biggest winner, or null |
+| `returned` | boolean | nobody was on it: every bet given back |
+
+```json
+{"id": "1", "do": "bet.settle", "choice": 1}
 ```
 
 ### blockedWord
@@ -1035,6 +1112,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
 | `videoCategories` | array | YouTube: {id, name} for each category |
 | `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
+| `youtubePrivacy` | string | YouTube: the privacy the waiting stream really has there (privacy is your choice for it); null with nothing waiting |
 | `note` | string | what didn't go through, or where the details came from (when any) |
 
 ```json
@@ -1296,6 +1374,79 @@ Every garden (a whole set of blooms) A-Z, and the one in use. *(looks only)*
 
 ```json
 {"id": "1", "do": "gardens.list"}
+```
+
+### giveaway
+
+#### `giveaway.close`
+
+Close the giveaway to new tickets, as !giveaway close (draw still works).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `giveaway` | object | {open, cost, most, tickets, people}, or null when none runs |
+
+```json
+{"id": "1", "do": "giveaway.close"}
+```
+
+#### `giveaway.draw`
+
+Pick a winner, as !giveaway draw: each ticket one chance (times Sub and VIP luck); their tickets leave, so drawing again picks another. Answers winner {user, platform, tickets}, or null when nobody holds a ticket.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `winner` | object | {user, platform, tickets}, or null when nobody holds a ticket |
+| `giveaway` | object | {open, cost, most, tickets, people}, or null when none runs |
+
+```json
+{"id": "1", "do": "giveaway.draw"}
+```
+
+#### `giveaway.end`
+
+End the giveaway, as !giveaway end (points spent on tickets stay spent), or with refund true as !giveaway cancel (every ticket paid back). Answers how many people were still in.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `refund` | no | boolean, default `false` | true: give the points back |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `people` | integer | how many were still in |
+| `refunded` | boolean | points given back |
+
+```json
+{"id": "1", "do": "giveaway.end"}
+```
+
+#### `giveaway.get`
+
+The Chat Bot's ticket giveaway (!giveaway, !ticket): open, cost, most (per viewer), tickets and people, or null when none runs. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `giveaway` | object | {open, cost, most, tickets, people}, or null when none runs |
+
+```json
+{"id": "1", "do": "giveaway.get"}
+```
+
+#### `giveaway.open`
+
+Open a ticket giveaway, as !giveaway open (a closed one opens again, keeping its tickets).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `cost` | no | integer | points a ticket (0: free; default the Chat Bot's) |
+| `most` | no | integer, 1 to 1000 | most tickets one viewer holds, 1 to 1000 (default the Chat Bot's) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `giveaway` | object | {open, cost, most, tickets, people}, or null when none runs |
+
+```json
+{"id": "1", "do": "giveaway.open"}
 ```
 
 ### group
@@ -2309,6 +2460,9 @@ Switch a place on or off for the next Go live, and/or its test mode (Twitch: the
 | `bandwidth_test` or `bandwidthTest` | no | boolean | true or false (only places whose service has a test mode) |
 | `bitrateKbps` | no | integer, 500 to 50000 | 500 to 50000: its bitrate for the next Go live |
 | `audio` | no | `stream` \| `vod` | stream (everything) or vod (VOD-safe: less the sounds kept out of VODs) |
+| `enhanced` | no | boolean | Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it |
+| `enhancedMaxKbps` | no | integer, 0 to 100000 | Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch decides) |
+| `enhancedMaxTracks` | no | integer, 0 to 5 | Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides) |
 
 ```json
 {"id": "1", "do": "place.set", "place": "Name"}
@@ -2344,7 +2498,7 @@ Where the stream goes (Twitch, YouTube...), each one's shape and if it's on. *(l
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them |
+| `places` | array | {id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test where the service has them |
 
 ```json
 {"id": "1", "do": "places.list"}
@@ -3337,6 +3491,10 @@ Play one of Acorn Toss's specials on the stream, as a test (nothing is paid).
 | `y` | no | number, 0.0 to 1.0 | 0 to 1 down |
 | `name` | no | string | who threw it |
 | `note` | no | string | its message, where it has one |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `played` | string | the special's id |
 
 ```json
 {"id": "1", "do": "acorns.special", "special": "Name"}
@@ -5651,6 +5809,7 @@ Lucky Leaf Wheel: start a new game (a paused one carries on).
 
 Newer names for older actions (both work):
 
+- `doodles.takeDown` is `doodles.take_down`
 - `filter.share` is `filters.share`
 - `group.addToBlooms` is `sprig.addToBlooms`
 - `group.copyForBloom` is `sprig.copyForBloom`
@@ -5659,6 +5818,8 @@ Newer names for older actions (both work):
 - `group.state` is `sprig.state`
 - `groups.list` is `sprigs.list`
 - `record.togglePause` is `record.toggle_pause`
+- `voiceChanger.get` is `voice_changer.get`
+- `voiceChanger.switch` is `voice_changer.switch`
 
 Fields that name exactly one thing by its id, never by a name:
 

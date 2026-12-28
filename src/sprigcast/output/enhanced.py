@@ -345,6 +345,7 @@ class TrackConfig:
     encoder: str  # FFmpeg encoder name
     options: dict[str, str]
     max_b_frames: int
+    settings: dict = field(default_factory=dict, repr=False)  # Twitch's own, so the options can be made again
 
 
 @dataclass
@@ -482,6 +483,7 @@ def parse_config(data: dict, user_key: str, fallback_codec: str, bandwidth_test:
             encoder=encoder,
             options=encoder_options(encoder, settings, kbps),
             max_b_frames=int(settings.get("bf", 2) if settings.get("bf") is not None else 2),
+            settings=dict(settings),
         ))
 
     endpoints = [e for e in data.get("ingest_endpoints") or [] if str(e.get("protocol", "")).upper().startswith("RTMP")]
@@ -515,6 +517,40 @@ def parse_config(data: dict, user_key: str, fallback_codec: str, bandwidth_test:
         warning=message if result == "warning" else "",
         raw=data,
     )
+
+
+LOWEST_TRACK_KBPS = 300  # a quality is never lowered below this to fit the limit
+
+
+def fit_to_limit(config: EnhancedConfig, limit_kbps: int) -> str:
+    """Keep what goes out (every quality plus the sound) within the place's Most Bandwidth. Twitch takes the limit
+    as a wish and may answer over it (Dew, build 6: 6,000 kbps asked, 7,500 + 500 + 5,000 + 500 answered, about
+    13.5 Mbps sent), so each quality's bitrate is lowered by the same share until the total fits, none below
+    LOWEST_TRACK_KBPS. Returns a line for the log ("" when it already fit)."""
+    if not limit_kbps or not config.tracks:
+        return ""
+    sound = config.audio_kbps
+    video = sum(t.bitrate_kbps for t in config.tracks)
+    if video + sound <= limit_kbps:
+        return ""
+    room = max(limit_kbps - sound, LOWEST_TRACK_KBPS * len(config.tracks))
+    before = config.describe()
+    rates = {id(t): t.bitrate_kbps for t in config.tracks}
+    floored: set[int] = set()
+    while True:  # qualities that would drop below the lowest stay there; the others share what's left
+        left = room - LOWEST_TRACK_KBPS * len(floored)
+        free = [t for t in config.tracks if id(t) not in floored]
+        share = left / max(1, sum(rates[id(t)] for t in free))
+        low = [t for t in free if rates[id(t)] * share < LOWEST_TRACK_KBPS]
+        if not low:
+            break
+        floored.update(id(t) for t in low)
+    for track in config.tracks:
+        track.bitrate_kbps = LOWEST_TRACK_KBPS if id(track) in floored else int(rates[id(track)] * share)
+        track.options = encoder_options(track.encoder, track.settings, track.bitrate_kbps)
+    total = sum(t.bitrate_kbps for t in config.tracks) + sound
+    return (f"Twitch answered {video + sound} kbps over your {limit_kbps} kbps limit ({before}); "
+            f"lowered to {total} kbps ({config.describe()})")
 
 
 def fetch_config(request: dict, url: str = TWITCH_CONFIG_URL) -> dict:

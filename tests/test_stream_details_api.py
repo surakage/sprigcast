@@ -59,7 +59,19 @@ def test_get_answers_what_the_card_shows(api):
     yt = _answer(api.run("details.get", {"platform": "youtube"}))
     assert yt["privacy"] == "unlisted" and yt["waiting"] and not yt["canCategory"] and yt["limits"]["tagLetters"] == 500
     assert {"id": "20", "name": "Gaming"} in yt["videoCategories"]
+    assert yt["youtubePrivacy"] == "unlisted"  # the waiting stream has your choice
+    assert "youtubePrivacy" not in out and "details.youtubePrivacy" in FEATURES
     assert api.calls[-1] == ("load", "youtube", ("yt-key", "ytv-key"))  # the stream the horizontal key goes to
+
+
+def test_get_says_the_privacy_youtube_really_has(api, monkeypatch):
+    """Dew, build 6: a script must confirm Private before going live, and privacy is only the choice."""
+    there = sd.Details(title="YT", privacy="private", youtube_privacy="public", broadcast_id="b1")
+    monkeypatch.setattr(sd, "load", lambda service, *keys: there)
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["privacy"], yt["youtubePrivacy"]) == ("private", "public")
+    there.broadcast_id, there.youtube_privacy = "", ""
+    assert _answer(api.run("details.get", {"platform": "youtube"}))["youtubePrivacy"] is None  # nothing waiting
 
 
 def test_set_changes_only_what_was_sent(api):

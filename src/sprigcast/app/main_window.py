@@ -2805,6 +2805,10 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            if scene.kind == "show":  # (Dew, build 7) the bloom's own menu adds to it too, not only New > Sprig
+                add = menu.addAction(row_icon("add"), tt("Add a Sprig…"))
+                add.triggered.connect(lambda _=False, sid=scene.id: self._tree_row_picked(("add", sid), []))
+                menu.addSeparator()
             menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
@@ -8651,7 +8655,7 @@ class MainWindow(QMainWindow):
         if row is None:
             return
         if part == "add_sprig":
-            bloom = self.collection.scene(row.data(0, ROLE_BLOOM) or "")
+            bloom = row.data(0, ROLE_BLOOM) or ""  # (Dew, build 7) the bloom's id: its Scene found nothing
             QTimer.singleShot(0, self, lambda: self._tree_row_picked(("add", bloom), []))
             return
         if part == "group":
@@ -8724,7 +8728,8 @@ class MainWindow(QMainWindow):
             return
         was, self._updating = self._updating, True
         try:
-            target.takeChildren()
+            while target.childCount():  # not takeChildren(): Qt lets those rows go, but PySide keeps them for good
+                target.removeChild(target.child(0))
             self._fill_bloom_kids(target, bloom)
             target.setExpanded(bloom.id not in self._shut_blooms)
             self._light_bloom(target)
@@ -8763,7 +8768,8 @@ class MainWindow(QMainWindow):
             if self._focus_tree_row(self._tree_row_key(rows[0])) is not None:
                 self._ungroup_picked()
             return
-        bloom = self.collection.scene(self._open_bloom_id() or "")
+        open_id = self._open_bloom_id()  # (Dew, build 7: collection.scene raises on no bloom open)
+        bloom = next((s for s in self.collection.scenes if s.id == open_id), None)
         sources = {c.id: c for c in self.collection.sources}
         if bloom is None or sum(1 for it in bloom.items if it.source in sources
                                 and self._group_inside(sources[it.source], bloom.canvas) is None) < 2:
@@ -12780,6 +12786,8 @@ class MainWindow(QMainWindow):
             return {"problem": f"Could not start recording: {exc}"}
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()), self.recording)
         self._start_source_record()
+        if getattr(self, "updater", None) is not None:
+            self.updater.on_air()
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
                  recording_start_words(self.recording, settings))
         self._chapters_marked = 0
@@ -12823,6 +12831,8 @@ class MainWindow(QMainWindow):
 
         self._space_watch = storage.SpaceWatch(self._recordings_folder(), 1411 if settings.sound_only == "wav" else 320)
         plugin_hooks.output_changed("record", self.recording.started_at, self.recording)
+        if getattr(self, "updater", None) is not None:
+            self.updater.on_air()
         log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
                  settings.sound_only.upper())
         self._chapters_marked = 0
@@ -13818,6 +13828,8 @@ class MainWindow(QMainWindow):
         self.live_side.set_live(True)
         self._note_viewers()
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
+        if getattr(self, "updater", None) is not None:  # an update pop-up that opened by itself doesn't stay up on air
+            self.updater.on_air()
         from sprigcast.app import transitions_panel
 
         transitions_panel.set_quiet(True)  # its picture plays only when pointed at while live
@@ -14002,6 +14014,9 @@ class MainWindow(QMainWindow):
                 return None
         log.info("Enhanced Broadcasting: %s", config.describe())
         log.info("Enhanced Broadcasting: Twitch asked for %s", enhanced.answer_summary(answer))
+        fitted = enhanced.fit_to_limit(config, output.enhanced_max_kbps or 0)
+        if fitted:
+            log.info("Enhanced Broadcasting: %s", fitted)
         vertical = any(t.canvas_index > 0 for t in config.tracks)
         if enhanced.sends_vertical(output) and not vertical:
             # Twitch decides per channel and PC: a channel not yet allowed Dual Format, or a PC Twitch thinks can't
@@ -15701,6 +15716,9 @@ class MainWindow(QMainWindow):
         pop.setWindowModality(Qt.WindowModality.NonModal)
         pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self._garden_pop = pop
+        from sprigcast.app.modal import over_popup
+
+        over_popup(pop)  # (Help's Go There, or a pop-up's own link: takes clicks while that pop-up is open)
         pop.show()
         return pop
 

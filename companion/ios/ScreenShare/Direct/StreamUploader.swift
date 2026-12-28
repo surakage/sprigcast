@@ -173,7 +173,7 @@ final class StreamUploader {
         switch code {
         case "503": return self.waitForLeaf(text)
         case "401": return self.end("SprigCast forgot this phone. Link it again.", retry: false, forget: true)
-        case "404": return self.end("This leaf isn't in SprigCast anymore. Link it again.", retry: false, forget: true)
+        case "404": return self.end("This sprig isn't in SprigCast anymore. Link it again.", retry: false, forget: true)
         default: return self.end("SprigCast stopped receiving your screen (\(code)).")
         }
       }

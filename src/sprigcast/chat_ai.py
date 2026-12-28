@@ -1416,11 +1416,31 @@ def _trim(path) -> None:
             break
         keep.append(note)
     _MEM[:] = keep[::-1]
+    _rewrite(path)
+    log.info("chat ai: memory trimmed to %d notes", len(_MEM))
+
+
+def _rewrite(path) -> None:
     spare = path.with_suffix(".tmp")
     with open(spare, "w", encoding="utf-8") as file:
         file.writelines(_line(n) for n in _MEM)
     spare.replace(path)
-    log.info("chat ai: memory trimmed to %d notes", len(_MEM))
+
+
+def forget_old(place: str, before: float) -> int:
+    """Notes about viewers of a place from before then go (youtube_names.py: YouTube lets apps keep a viewer's name
+    for 30 days). Notes about the channel stay. How many went; the file is written only when some did."""
+    with _MEM_LOCK:
+        notes = _mem()
+        keep = [n for n in notes if not (n["about"].startswith(place + ":") and n["at"] < before)]
+        gone = len(notes) - len(keep)
+        if gone:
+            notes[:] = keep
+            path = _memory_path()
+            if path is not None:
+                _rewrite(path)
+            log.info("chat ai: %d old notes about viewers went", gone)
+        return gone
 
 
 def memory() -> list[dict[str, Any]]:

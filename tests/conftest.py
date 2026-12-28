@@ -229,6 +229,10 @@ def _chat_bot_fresh(monkeypatch):
 
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
+    from sprigcast import youtube_names
+
+    monkeypatch.setattr(youtube_names, "_path", lambda: None)
+    youtube_names.reset()
     chat_bot._REFUSED.clear()
     from sprigcast import sprouts
 

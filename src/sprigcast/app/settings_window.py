@@ -1693,7 +1693,10 @@ class SettingsWindow(SimplePages, QDialog):
         for card in cards:
             groups.removeWidget(card)
         columns = CardColumns()
-        for card in cards:
+        # (Dew, build 7) Enhanced Broadcasting went to whichever column was shorter, so turning it off (Picture then
+        # shows its Sound row) moved it across: Connection left, Picture and Enhanced right, whatever is shown
+        for card, column in zip(cards, (0, 1, 1)):
+            card.setProperty("pinColumn", column)
             columns.add(card)
         groups.insertWidget(at, columns)
         self.stream_cards = columns

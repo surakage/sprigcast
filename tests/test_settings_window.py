@@ -1573,3 +1573,37 @@ def test_sound_is_still_in_settings_and_each_card_opens_its_page(app):
     cards.cards["tracks"].clicked.emit("tracks")
     assert asked == ["tracks"]
     w.close()
+
+
+def test_enhanced_broadcasting_keeps_its_column(app):
+    """(Dew, build 7) Turning Enhanced Broadcasting off showed Picture's Sound row, and the Enhanced card jumped from
+    the right column to the left: each card now keeps its own column."""
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw"))
+    w = _window(col)
+    w.open_place("tw")
+    w.show()
+    w._v1_stream_places()
+    cards, page = w.stream_cards, w.stream_page
+    cards.setFixedWidth(1400)  # room for two columns
+    app.processEvents()
+
+    def columns() -> list[int | None]:
+        found = []
+        for card in (page._connection, page.video_box, page.enhanced_box):
+            at = None
+            for i in range(cards.grid.count()):
+                inner = cards.grid.itemAt(i).layout()
+                if inner is not None and inner.indexOf(card) >= 0:
+                    at = cards.grid.getItemPosition(i)[1]
+            found.append(at)
+        return found
+
+    assert cards.count == 2 and columns() == [0, 1, 1]
+    for on in (False, True, False):
+        page.enhanced.setChecked(on)
+        app.processEvents()
+        app.processEvents()
+        assert columns() == [0, 1, 1]

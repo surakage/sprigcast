@@ -43,7 +43,11 @@ class DeckJob {
 }
 
 /// The groups the jobs come in (Add a Button headings).
-const jobRecording = 'Recording', jobCounters = 'Counters & Timers', jobPlugins = 'Plugins', jobGames = 'Games';
+const jobRecording = 'Recording',
+    jobCounters = 'Counters & Timers',
+    jobChat = 'Chat',
+    jobPlugins = 'Plugins',
+    jobGames = 'Games';
 
 /// Every job key, in the Add a Button panel's order. Words are t() keys.
 const deckJobs = [
@@ -63,6 +67,10 @@ const deckJobs = [
   DeckJob('countdown', 'countdown.toggle', 'Countdown', jobCounters),
   DeckJob('countdown-reset', 'countdown.reset', 'Reset Countdown', jobCounters),
   DeckJob('countdown-add', 'countdown.add', 'Countdown +1 Min', jobCounters, {'seconds': 60}),
+  // one poll everywhere and Twitch predictions (SprigCast 0.7 test build 7): the ending ones, which need no picking
+  DeckJob('poll-end', 'poll.end', 'End Poll', jobChat),
+  DeckJob('prediction-lock', 'prediction.settle', 'Lock Prediction', jobChat, {'settle': 'lock'}),
+  DeckJob('prediction-cancel', 'prediction.settle', 'Cancel Prediction', jobChat, {'settle': 'cancel'}),
   DeckJob('break', 'break.start', 'Start Break', jobPlugins),
   DeckJob('break-end', 'break.end', 'End Break', jobPlugins),
   DeckJob('end-stop', 'end.stop', 'Stay Live', jobPlugins),

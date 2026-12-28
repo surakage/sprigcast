@@ -446,3 +446,23 @@ def test_an_exercise_is_put_on_the_owed_list(api, monkeypatch):
     monkeypatch.setattr(punishments.TRACK, "used", 0)
     assert punishments._add(api, {"name": "pushups", "viewer": "Fern"})["owed"] == [
         {"name": "Pushups", "reps": 10, "viewer": "Fern"}]
+
+
+def test_the_bloom_on_air_finds_the_item_there_or_in_a_sprig_it_shows(api):
+    """Alder, build 7: a Show / Hide Sprig step left on The Bloom on Air never ran ("bloom is missing")."""
+    from sprigcast.core.scene import Scene, SceneItem, SourceConfig
+
+    assert sprouts._leaf_key({"item": "alert", "in": ""}) == ("leaf", "alert", "bloom", "chat-h")
+    assert sprouts._leaf_key({"item": "Cam", "in": ""}) == ("leaf", "Cam", "bloom", "chat-h")  # by its name too
+    api.col.sources += [SourceConfig(id="logo", kind="color", name="Logo"),
+                        SourceConfig(id="deco-h", kind="scene", name="Deco", settings={"scene": "p-deco"})]
+    api.col.scenes.append(Scene(id="p-deco", name="Deco", canvas="horizontal", kind="part",
+                                items=[SceneItem(source="logo")]))
+    next(s for s in api.col.scenes if s.id == "p-frame").items.append(SceneItem(source="deco-h"))
+    assert sprouts._leaf_key({"item": "logo", "in": ""}) == ("leaf", "logo", "sprig", "p-deco")  # a sprig in a sprig
+    s = _sprout([{"kind": "leaf", "item": "alert", "show": False, "for_s": 0.3}])
+    sprouts.offer(sprouts.Run(s, "follow"))
+    alert = next(i for i in api.col.scenes[0].items if i.source == "alert")
+    _until(lambda: not alert.visible)
+    _idle()
+    assert alert.visible

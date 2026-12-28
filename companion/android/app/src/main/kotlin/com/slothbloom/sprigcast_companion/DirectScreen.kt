@@ -686,7 +686,7 @@ object DirectScreen {
                     return@Thread
                 } catch (e: NobodyWatching) {
                     AppLog.i(TAG, "SprigCast isn't showing this leaf: waiting ${e.seconds} s")
-                    tell("waiting", Tr.t("SprigCast isn't showing this leaf right now. Waiting…"))
+                    tell("waiting", Tr.t("SprigCast isn't showing this sprig right now. Waiting…"))
                     tries = 0
                     wait = 1
                     try { Thread.sleep(e.seconds * 1000) } catch (_: InterruptedException) { return@Thread }
@@ -729,8 +729,8 @@ object DirectScreen {
             val after = connection?.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: 15
             throw NobodyWatching(after.coerceIn(5, 120))
         }
-        if (code == 401) throw StopSharing(Tr.t("SprigCast forgot this phone. Connect the leaf again."), forget = true)
-        if (code == 404) throw StopSharing(Tr.t("This leaf isn't in SprigCast anymore. Link it again."), forget = true)
+        if (code == 401) throw StopSharing(Tr.t("SprigCast forgot this phone. Connect the sprig again."), forget = true)
+        if (code == 404) throw StopSharing(Tr.t("This sprig isn't in SprigCast anymore. Link it again."), forget = true)
     }
 
     private fun send(url: String, key: String, fingerprint: String?) {
@@ -752,7 +752,7 @@ object DirectScreen {
             refused(code, connection)
             if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
                 // a new certificate: SprigCast was reinstalled or reset, so this link can't be trusted any more
-                throw StopSharing(Tr.t("This PC's camera link changed since you connected. Link the leaf again."), forget = true)
+                throw StopSharing(Tr.t("This PC's camera link changed since you connected. Link the sprig again."), forget = true)
             }
             throw e
         }
