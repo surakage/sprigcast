@@ -501,3 +501,38 @@ def test_no_level_turns_the_language_rule_on_or_off():
     assert out["level"] == "strict" and out["rules"]["language"] is True
     out = mod.apply({"rules": {"language": False}}, save=False)
     assert out["level"] == "strict" and out["rules"]["language"] is False
+
+
+def test_a_filter_can_have_its_own_action_and_warning_and_then_skips_the_ladder():
+    mod, done, clock = _mod(act=True, ladder=True, cooldown_s=0, rules={"caps": True, "links": True},
+                            rule_actions={"caps": {"action": "timeout", "seconds": 30}, "links": "observe",
+                                          "bot": "warn", "nothing": "ban", "letters": {"action": "nope"}},
+                            rule_warnings={"caps": "  Easy on   the caps.  ", "links": "", "bot": "x"})
+    s = mod.get()
+    assert s["rule_actions"] == {"caps": {"action": "timeout", "seconds": 30}, "links": {"action": "observe", "seconds": 0}}
+    assert s["rule_warnings"] == {"caps": "Easy on the caps."} and s["level"] == "custom"
+    for _ in range(3):  # its own action every time: no step up the ladder
+        clock.now += 61
+        assert mod.check(_line("THIS IS ALL IN CAPITAL LETTERS OK")) == "caps"
+    assert done == [("caps", "timeout", 30)] * 3 and mod.ladder_step("twitch", "u1") == 0
+    line = _line("one.example.com two.example.com three.example.com four.example.com")
+    assert mod.check(line) == "links" and line.ignored == "auto mod" and len(done) == 3  # Hide on Stream only
+    assert mod.rule_action("caps") == {"action": "timeout", "seconds": 30, "own": True, "ladder": False}
+    assert mod.rule_action("word") == {"action": "warn", "seconds": 0, "own": False, "ladder": True}
+    assert mod.rule_action("bot")["action"] == "ban" and mod.rule_action("sales")["action"] == "delete"
+    mod.apply({"rule_actions": {"caps": {"action": "default"}}}, save=False)  # back to the ladder; links stays
+    assert set(mod.get()["rule_actions"]) == {"links"} and mod.rule_action("caps")["ladder"]
+    mod.apply({"level": "balanced"}, save=False)  # a level starts every filter's action over
+    assert mod.get()["rule_actions"] == {} and mod.get()["level"] == "balanced"
+    mod.apply({"ladder": False, "action": "delete"}, save=False)
+    assert mod.rule_action("word") == {"action": "delete", "seconds": 0, "own": False, "ladder": False}
+
+
+def test_a_filters_own_warning_is_what_the_chatter_is_told(monkeypatch):
+    mod, _, _ = _mod(act=True, rule_actions={"caps": "warn"}, rule_warnings={"caps": "Easy on the caps."})
+    told, gone = [], []
+    monkeypatch.setattr(mod, "warn", lambda platform, channel, user, user_id, reason: told.append(reason) or True)
+    monkeypatch.setattr(mod, "_delete", lambda *a, **k: gone.append(a) or True)
+    assert mod.act(_line("SHOUTING A LOT IN CHAT"), "caps", "warn", 0, "channel")
+    assert mod.act(_line("a blocked word"), "word", "warn", 0, "channel")
+    assert told == ["Easy on the caps.", mod.get()["warning"]] and len(gone) == 1  # (its own action takes the line)

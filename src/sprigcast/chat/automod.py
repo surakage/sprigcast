@@ -150,6 +150,8 @@ DEFAULTS: dict[str, Any] = {
     "trust_subs": False,
     "trust_regulars": True,  # anyone who chatted on regular_streams past streams (days) is never acted on
     "regular_streams": 3,
+    "rule_actions": {},  # a filter's own action: {rule: {"action", "seconds"}}; a rule not here follows the ladder
+    "rule_warnings": {},  # a filter's own warning words: {rule: text}; a rule not here says "warning"
     "ladder": True,  # a chatter's matches climb ladder_steps; off: every match gets "action"
     "ladder_steps": [dict(step) for step in LADDER],
     "ladder_reset_s": 86400,  # this long without a match and they start at the first step again
@@ -170,14 +172,15 @@ LIMITS = {  # number keys: (lowest, highest)
 # Light, Balanced, Strict: every rule and its numbers at once. Light is how Auto Mod comes.
 _NUMBERS = ("max_links", "caps_percent", "caps_min_letters", "max_repeat_letters", "max_emotes", "symbols_percent",
             "symbols_min", "max_length", "repeat_count", "repeat_window_s")
+OWN_ACTION_RULES = tuple(r for r in RULES if r not in ("bot", "sales", "raid"))  # (those three have their own)
 LEVELS = ("light", "balanced", "strict")
 _LEVEL_RULES = {rule: on for rule, on in DEFAULTS["rules"].items() if rule != "language"}  # (Language is yours)
 LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
-    "light": {"rules": dict(_LEVEL_RULES), **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "light": {"rules": dict(_LEVEL_RULES), "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
     "balanced": {"rules": {**_LEVEL_RULES, "first_link": True, "links": True, "caps": True, "letters": True,
                            "emotes": True, "symbols": True, "repeat": True},
-                 **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "strict": {"rules": dict.fromkeys(_LEVEL_RULES, True),
+                 "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "strict": {"rules": dict.fromkeys(_LEVEL_RULES, True), "rule_actions": {},
                **{key: DEFAULTS[key] for key in _NUMBERS}, "max_links": 1, "caps_percent": 60, "caps_min_letters": 8,
                "max_repeat_letters": 8, "max_emotes": 8, "symbols_percent": 40, "symbols_min": 6, "max_length": 300,
                "repeat_count": 2, "repeat_window_s": 120},
@@ -209,6 +212,23 @@ def _steps(value: Any, fallback: list) -> list[dict[str, Any]]:
                 seconds = 60
         out.append({"action": action, "seconds": seconds})
     return out or [dict(step) for step in fallback]
+def _rule_actions(value: Any) -> dict[str, dict[str, Any]]:
+    """A filter's own action, tidied: {rule: {"action", "seconds"}}. "default" (or anything else) takes it out, so
+    the rule follows the ladder or the everyday action again."""
+    out: dict[str, dict[str, Any]] = {}
+    for rule in OWN_ACTION_RULES:
+        row = value.get(rule) if isinstance(value, dict) else None
+        action = row.get("action") if isinstance(row, dict) else row
+        if action not in ACTIONS:
+            continue
+        try:
+            seconds = min(LONGEST_TIMEOUT_S, max(1, int(row.get("seconds") or 0))) if action == "timeout" else 0
+        except (AttributeError, TypeError, ValueError):
+            seconds = 0
+        out[rule] = {"action": action, "seconds": (seconds or DEFAULTS["timeout_s"]) if action == "timeout" else 0}
+    return out
+
+
 LISTS = ("bot_phrases", "bot_sales", "words", "sites")  # the lists that come with defaults (missing(), defaults_seen)
 LIST_DEFAULTS = {"bot_phrases": SPAM_BOT_PHRASES, "bot_sales": SPAM_SALES, "words": BLOCKED_WORDS,
                  "sites": SPAM_BOT_SITES}
@@ -330,6 +350,12 @@ def tidy(data: Any) -> dict[str, Any]:
             value = [a for a in ALPHABETS if a in given] or list(default)
         elif key == "ladder_steps":
             value = _steps(value, default)
+        elif key == "rule_actions":
+            value = _rule_actions(value)
+        elif key == "rule_warnings":
+            given = value if isinstance(value, dict) else {}
+            value = {rule: words for rule in OWN_ACTION_RULES
+                     if (words := " ".join(str(given.get(rule) or "").split())[:300])}
         elif key in ("bot_phrases", "bot_sales", "words"):
             value = _words(value, default)
         elif key == "sites":
@@ -432,8 +458,9 @@ class AutoMod:
             data = dict(data) if isinstance(data, dict) else {}
             level = data.pop("level", None)
             merged = {**self.settings, **data}
-            if isinstance(data.get("rules"), dict):
-                merged["rules"] = {**self.settings.get("rules", {}), **data["rules"]}
+            for key in ("rules", "rule_actions", "rule_warnings"):  # (one filter given: the others stay)
+                if isinstance(data.get(key), dict):
+                    merged[key] = {**self.settings.get(key, {}), **data[key]}
             if level in LEVEL_SETTINGS and level != self.settings.get("level"):
                 # a level that's picked sets every rule and number; one that only comes back with the page's
                 # other settings (it was the level already) changes nothing, so a rule changed beside it wins
@@ -765,6 +792,9 @@ class AutoMod:
             return "ban", 0
         if rule == "sales":  # never a ban, never a step up the ladder: deleted (and logged)
             return "delete", 0
+        own = s["rule_actions"].get(rule)
+        if own:  # the filter's own action: always that, and no step up the ladder
+            return own["action"], own["seconds"]
         if not s["ladder"]:
             return s["action"], (s["timeout_s"] if s["action"] == "timeout" else 0)
         key = (message.platform, message.user_id or message.user.lower())
@@ -777,6 +807,26 @@ class AutoMod:
         if len(self._ladder) > 5000:  # a very busy day: the ones past their reset go
             self._ladder = {k: v for k, v in self._ladder.items() if now - v[1] <= s["ladder_reset_s"]}
         return step["action"], step["seconds"]
+
+    def rule_action(self, rule: str) -> dict[str, Any]:
+        """What a filter's match gets now, for its card: {"action", "seconds", "own" (its own action is set),
+        "ladder" (it follows the ladder: action and seconds are the first step's)}."""
+        s = self.settings
+        own = s["rule_actions"].get(rule)
+        if rule == "raid":
+            return {"action": "observe", "seconds": 0, "own": True, "ladder": False}  # (Bot Defense's own settings)
+        if not s["act"]:
+            return {"action": "observe", "seconds": 0, "own": False, "ladder": False}
+        if rule == "bot" and s["bot_ban"]:
+            return {"action": "ban", "seconds": 0, "own": True, "ladder": False}
+        if rule == "sales":
+            return {"action": "delete", "seconds": 0, "own": True, "ladder": False}
+        if own:
+            return {**own, "own": True, "ladder": False}
+        if s["ladder"]:
+            return {**s["ladder_steps"][0], "own": False, "ladder": True}
+        return {"action": s["action"], "seconds": s["timeout_s"] if s["action"] == "timeout" else 0, "own": False,
+                "ladder": False}
 
     def ladder_step(self, platform: str, user_id: str) -> int:
         """How many steps this chatter has taken (0: none, or long enough ago to start over)."""
@@ -876,11 +926,12 @@ class AutoMod:
         if not channel:
             return self._failed(rule, platform, action, "SprigCast isn't reading that chat")
         try:
-            climbing = self.settings["ladder"] and rule not in ("bot", "sales")
-            if climbing and action != "delete":  # every step of the ladder takes the line off chat too
+            s = self.settings
+            takes_line = (s["ladder"] or rule in s["rule_actions"]) and rule not in ("bot", "sales")
+            if takes_line and action != "delete":  # a ladder step, or a filter's own action, takes the line off too
                 self._delete(platform, channel, message.id, message.text, twitch=action == "warn")
             if action == "warn":
-                self.warn(platform, channel, message.user, message.user_id, self.settings["warning"])
+                self.warn(platform, channel, message.user, message.user_id, s["rule_warnings"].get(rule) or s["warning"])
             elif action in moderation.POWERS.get(platform, ()):
                 sweep = action == "ban" and self.sweeps(rule)
                 if sweep:  # the line itself first (a ban on YouTube or Kick leaves it in chat), then the ban
