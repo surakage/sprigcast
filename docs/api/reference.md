@@ -33,6 +33,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **moderation**: [`moderation.channels`](#moderationchannels), [`moderation.held`](#moderationheld), [`moderation.needs`](#moderationneeds), [`moderation.suspicious`](#moderationsuspicious), [`moderation.unban`](#moderationunban), [`moderation.warn`](#moderationwarn)
   - **move**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
@@ -1936,6 +1937,88 @@ Loop it if it doesn't, stop looping if it does.
 
 ```json
 {"id": "1", "do": "media.toggleLoop", "media": "Name"}
+```
+
+### moderation
+
+#### `moderation.channels`
+
+The Twitch channels your account moderates (not your own), by name.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `channels` | array | {id, login, name}: channels your Twitch account moderates |
+
+```json
+{"id": "1", "do": "moderation.channels"}
+```
+
+#### `moderation.held`
+
+Allow or deny a line Twitch's AutoMod held in your chat.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `held` | yes | string | the held line's id (moderation.needs) (held line id (moderation.needs)) |
+| `allow` | yes | boolean | true shows it in chat, false keeps it out |
+
+```json
+{"id": "1", "do": "moderation.held", "held": "Name", "allow": true}
+```
+
+#### `moderation.needs`
+
+What waits on you as a Twitch moderator: held lines, unban requests and suspicious users (ban evaders, Shared Ban Info), oldest first.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `held` | array | {id, userId, user, text, why, at}: lines Twitch's AutoMod held |
+| `unban` | array | {id, userId, user, text, at}: unban requests |
+| `suspicious` | array | {userId, user, status, why, evader, sharedBans, lines, at} |
+| `warned` | integer | how many still have to accept a warning |
+
+```json
+{"id": "1", "do": "moderation.needs"}
+```
+
+#### `moderation.suspicious`
+
+Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `userId` | yes | string | the chatter's Twitch id |
+| `status` | yes | `monitored` \| `restricted` \| `none` | monitored, restricted or none |
+
+```json
+{"id": "1", "do": "moderation.suspicious", "userId": "Name", "status": "monitored"}
+```
+
+#### `moderation.unban`
+
+Approve (unbans them) or deny an unban request on Twitch.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `request` | yes | string | the request's id (moderation.needs) (unban request id (moderation.needs)) |
+| `approve` | yes | boolean | true unbans them |
+| `note` | yes | string | optional words they see (500 at most) |
+
+```json
+{"id": "1", "do": "moderation.unban", "request": "Name", "approve": true, "note": "Name"}
+```
+
+#### `moderation.warn`
+
+Send a Twitch chatter a warning in your chat: they can't chat again until they accept it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `userId` | yes | string | the chatter's Twitch id |
+| `reason` | yes | string | what they see (500 at most) |
+
+```json
+{"id": "1", "do": "moderation.warn", "userId": "Name", "reason": "Name"}
 ```
 
 ### move
@@ -5567,6 +5650,7 @@ High volume: only when asked for by name.
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean, `games` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), games (chatbot.games: the points games on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
 | `chatbot.unfollows.changed` | none | The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again. |
+| `moderation.needs` | `kind` string, `count` integer | What waits on you as a Twitch moderator changed (moderation.needs has the list): kind is held, unban, suspicious or warned. |
 
 ### phone events
 
