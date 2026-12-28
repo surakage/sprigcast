@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal, Slot
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PySide6.QtWebSockets import QWebSocket, QWebSocketProtocol, QWebSocketServer
+from shiboken6 import delete, isValid
 
 from sprigcast.control import web
 from sprigcast.control.api import ControlApi
@@ -734,6 +735,19 @@ def _is_sprigcast(pid: int) -> bool:
     return "sprigcast" in name or "python" in name
 
 
+def _let_go(socket: QObject) -> None:
+    """Free a connection that has closed, once the signal that said so is done (as deleteLater would).
+
+    Not deleteLater: Qt then lets the socket go, but PySide keeps its Python side for good, because the server that
+    made it is its parent. Two objects and about 2 KB stayed for every connection an app ever made."""
+    def free() -> None:
+        if isValid(socket):
+            socket.setParent(None)
+            delete(socket)
+
+    QTimer.singleShot(0, free)
+
+
 class ControlServer(QObject):
     """Owns the listening socket and one session per connected app.
 
@@ -1035,7 +1049,7 @@ class ControlServer(QObject):
                 # Bound slots, not lambdas: a lambda makes PySide watch the socket's destroyed signal, and Qt's
                 # WebSocket code then warns "wildcard call disconnects from destroyed signal" when it lets it go.
                 sock.readyRead.connect(self._ready_read)
-                sock.disconnected.connect(sock.deleteLater)
+                sock.disconnected.connect(self._tcp_closed)
                 self._note_arrival(sock.peerPort(), "tcp")
                 QTimer.singleShot(WEB_TIMEOUT_MS, lambda s=sock: self._too_slow(s))
 
@@ -1047,6 +1061,12 @@ class ControlServer(QObject):
                 arrivals.clear()
             arrivals[port] = {}
         arrivals.setdefault(port, {})[step] = time.perf_counter()
+
+    @Slot()
+    def _tcp_closed(self) -> None:
+        sock = self.sender()
+        if isinstance(sock, QTcpSocket):
+            _let_go(sock)
 
     @Slot()
     def _ready_read(self) -> None:
@@ -1123,7 +1143,7 @@ class ControlServer(QObject):
             if not native and not self.obs_door:
                 socket.close(QWebSocketProtocol.CloseCode(4000),
                              f"Connect to {NATIVE_PATH} (apps made for OBS are switched off in SprigCast)")
-                socket.deleteLater()
+                _let_go(socket)
                 continue
             if native:
                 session: Session | NativeSession = NativeSession(api=self.native, password=self.password,
@@ -1202,7 +1222,7 @@ class ControlServer(QObject):
                 log.info("control: %s disconnected after %.0f s (close code %d)%s", label, time.monotonic() - since,
                          code, _CONNECT_LOG.skipped("gone"))
         try:
-            socket.deleteLater()
+            _let_go(socket)
             if not self.sessions and not self.local_listeners:
                 self.watch.stop()
         except RuntimeError:  # Qt already freed it (the app is closing): nothing left to tidy

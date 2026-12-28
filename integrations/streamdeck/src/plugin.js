@@ -88,8 +88,10 @@ async function listFor(event, payload = {}) {
 }
 
 /**
- * What a key can show or hide in a bloom, in sections: Sprigs (every sprig in it), then Leaves in <bloom> and
- * Leaves in <sprig> for each sprig. Values are paths ("Frame › Camera"), labels just the name.
+ * What a key can show or hide in a bloom, in sections with SprigCast's words (0.7): Groups (every group in it), then
+ * Sprigs in <bloom> and Sprigs in <group> for each group. In the API a group is a "sprig" (a part) holding two or
+ * more things; a part holding one thing shows as that thing, a plain sprig, and the key shows or hides the part.
+ * Values are paths ("Frame › Camera"), labels just the name.
  */
 async function bloomItems(bloom) {
 	if (!bloom) return [];
@@ -102,18 +104,21 @@ async function bloomItems(bloom) {
 		}
 		return [...seen.values()];
 	};
-	const add = (item, path, section, depth) => {
+	const add = async (item, path, section, depth) => {
 		const value = path ? `${path}${NEST}${item.name}` : item.name;
 		if (item.sprig) {
-			sprigs.push({ label: item.name, value, group: "Sprigs" });
-			return depth < 4 ? walk(item.name, value, depth + 1) : undefined;
+			const inside = await named({ sprig: item.name });
+			if (inside.length > 1 || inside.some((thing) => thing.sprig)) { // a group
+				sprigs.push({ label: item.name, value, group: "Groups" });
+				return depth < 4 ? walk(item.name, value, depth + 1, inside) : undefined;
+			}
 		}
 		if (!leaves.has(section)) leaves.set(section, []);
-		leaves.get(section).push({ label: item.name, value, group: `Leaves in ${section}` });
+		leaves.get(section).push({ label: item.name, value, group: `Sprigs in ${section}` });
 		return undefined;
 	};
-	const walk = async (sprig, path, depth) => {
-		for (const item of await named({ sprig })) await add(item, path, sprig, depth);
+	const walk = async (sprig, path, depth, inside) => {
+		for (const item of inside ?? await named({ sprig })) await add(item, path, sprig, depth);
 	};
 	for (const item of await named({ bloom })) {
 		if (item.sprig && item.name === bloom) await walk(item.name, "", 1); // the bloom's own sprig: its things are the bloom's
@@ -314,7 +319,7 @@ class MuteSound extends SprigCastAction {
 
 class ToggleItem extends SprigCastAction {
 	// Shape: both canvases (the default), or only the horizontal or vertical one. The item is a bloom's own,
-	// or a leaf inside one of its sprigs ("Sprig › Leaf").
+	// or a sprig inside one of its groups ("Group › Sprig").
 	// Press "Go there or come back" plays the item's Move filter (Move plugin): there if it's home, home if it's
 	// there. SprigCast keeps where it is, so the key can't get out of step after a restart. Any flip is the filter's.
 	constructor() { super("item"); }
@@ -746,6 +751,9 @@ const APP_JOBS = {
 	"battles-clear": ["battles.clear", {}, "Ended", "battles"],
 	"acorns-pause": ["acorns.togglePause", {}, "", "acorns"],
 	"acorns-clear": ["acorns.clear", {}, "Swiped", "acorns"],
+	"poll-end": ["poll.end", {}, "Poll\nended", "poll"],
+	"prediction-lock": ["prediction.settle", { settle: "lock" }, "Locked", "prediction"],
+	"prediction-cancel": ["prediction.settle", { settle: "cancel" }, "Canceled", "prediction"],
 };
 
 class AppKey extends SprigCastAction {

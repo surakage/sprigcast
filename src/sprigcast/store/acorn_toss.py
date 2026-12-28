@@ -78,7 +78,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 98, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 99, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1476,7 +1476,6 @@ LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle", "golden":
 BITS_CHOICES = tuple((str(b), f"{b} Bits" if b else "Off") for b in BITS_TIERS)
 
 
-@register(KIND)
 def _special_rows(*groups: str) -> tuple[str, ...]:
     """The settings rows of the specials of these kinds (acorn_specials.GROUP), in their order."""
     return tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] in groups
@@ -1490,6 +1489,7 @@ PREVIEW_GROUPS = (("special", "A Critter Special"), ("show", "A Screen Show"), (
 PREVIEW_MESS_S = 8.0  # a sticky mess in a preview goes by itself
 
 
+@register(KIND)
 class AcornTossSource(Source):
     label = "Acorn Toss"
     defaults = {**{f"on_{i}": True for i, _n, _c, _s in ITEMS}, **{f"cost_{i}": c for i, _n, c, _s in ITEMS},

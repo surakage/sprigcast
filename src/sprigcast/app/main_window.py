@@ -8728,7 +8728,8 @@ class MainWindow(QMainWindow):
             return
         was, self._updating = self._updating, True
         try:
-            target.takeChildren()
+            while target.childCount():  # not takeChildren(): Qt lets those rows go, but PySide keeps them for good
+                target.removeChild(target.child(0))
             self._fill_bloom_kids(target, bloom)
             target.setExpanded(bloom.id not in self._shut_blooms)
             self._light_bloom(target)
@@ -14007,6 +14008,9 @@ class MainWindow(QMainWindow):
                 return None
         log.info("Enhanced Broadcasting: %s", config.describe())
         log.info("Enhanced Broadcasting: Twitch asked for %s", enhanced.answer_summary(answer))
+        fitted = enhanced.fit_to_limit(config, output.enhanced_max_kbps or 0)
+        if fitted:
+            log.info("Enhanced Broadcasting: %s", fitted)
         vertical = any(t.canvas_index > 0 for t in config.tracks)
         if enhanced.sends_vertical(output) and not vertical:
             # Twitch decides per channel and PC: a channel not yet allowed Dual Format, or a PC Twitch thinks can't

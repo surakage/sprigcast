@@ -262,3 +262,21 @@ def test_a_blooms_menu_leads_with_add_a_sprig(window, monkeypatch):
     for _ in range(5):
         app.processEvents()
     assert opened == ["b1"]
+
+
+def test_the_open_blooms_old_rows_are_let_go(window):
+    """Each change to the open bloom makes its rows again. The old ones stayed for good (takeChildren keeps them alive
+    in PySide): a 24/7 show kept every row it ever made, about 2 KB each."""
+    import gc
+
+    from PySide6.QtWidgets import QTreeWidgetItem
+
+    def rows():
+        gc.collect()
+        return sum(type(o) is QTreeWidgetItem for o in gc.get_objects())
+
+    _col, w, _app = window
+    before = rows()
+    for _ in range(5):
+        w._refresh_kids()
+    assert before > 0 and rows() == before
