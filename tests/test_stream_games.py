@@ -327,7 +327,8 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
 
     cls = tv.TierVoteSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look"]
+    assert list(steps) == ["Quick Start", "The Lists", "The Tiers", "The Game", "Leaves and Ideas", "Leaderboard",
+                           "Pick a Look"]
     assert steps["Quick Start"] == ["mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
     for key in ("play_twitch", "vote_how", "vote_s", "score", "my_pick", "give_leaves", "ideas"):
         assert cls.shows_when[key] == ("mode", ("chat",)), key  # only chat's votes use it: hidden in I Drag
@@ -2384,3 +2385,114 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     board.add("twitch:1", "Fern", 10, 4.0)
     shown.clear()  # Clear Data: the boards start again; what viewers own and found stays
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
+
+
+def test_tier_vote_tiers_can_be_renamed_recolored_added_and_removed():
+    """User 2026-12-28 (the designer's The Tiers drawing, "looks good"): 2 to 10 tiers with their own names (12
+    letters, no two alike) and colors; chat votes by a tier's name or its row's number, and a tier named with a
+    number wins over a row; a list keeps the tiers it started with."""
+    from sprigcast.store import tier_vote as tv
+
+    assert tv.tiers_of("") == tv.START_TIERS and tv.tiers_of("Only One | #ffffff") == tv.START_TIERS
+    own = tv.tiers_of("Love It | #FF7EB6\nGreat | #f2b84b\nlove it | #000000\nOkay\nNo Thanks and more | #3d5a99")
+    assert tv.names_of(own) == ("Love It", "Great", "Okay", "No Thanks an")
+    assert own[0][1] == "#ff7eb6" and own[2][1] not in {c for n, c in own if n != "Okay"}  # no color given: a free one
+    assert len(tv.tiers_of("\n".join(f"T{i} | #101010" for i in range(14)))) == 10
+    assert tv.tiers_of(tv.tier_text(own)) == own
+    names = tv.names_of(own)
+    assert tv.vote_of("love it", "letters", names) == "Love It" and tv.vote_of("!tier GREAT", "command", names) == "Great"
+    assert tv.vote_of("3", "letters", names) == "Okay" and tv.vote_of("5", "letters", names) == ""
+    assert tv.vote_of("great", "command", names) == "" and tv.vote_of("s", "letters", names) == ""
+    assert tv.vote_of("2", "letters", ("1", "2", "3")) == "2" and tv.vote_of("1", "letters", ("3", "2", "1")) == "1"
+    assert tv.winner_of({"a": "Great", "b": "Great", "c": "Okay"}, names) == "Great"
+    assert tv.average_of({"a": "Love It", "b": "Okay"}, names) == "Great"
+    assert tv.dark_words("#f5e06b") and not tv.dark_words("#3d5a99")
+
+    settings = {**tv.TierVoteSource.defaults, "tiers": tv.tier_text(own)}
+    game = tv.Game()
+    game.play("Snacks", ["Chips", "Popcorn"], 0.0, settings)
+    assert game.rows == names and list(game.placed) == list(names)
+    game.vote("k1", "Ann", "twitch", tv.vote_of("2", "letters", game.rows))
+    item, tier, _matched = game.place(20.0, settings)
+    assert (item, tier) == ("Chips", "Great") and game.placed["Great"] == ["Chips"]
+
+
+def test_tier_vote_my_own_list_takes_a_changed_tier_at_once():
+    """The designer's rules: on the streamer's own list a renamed tier keeps its items, and a removed tier's items
+    go back to Not Ranked Yet."""
+    from sprigcast.store import tier_vote as tv
+
+    settings = {**tv.TierVoteSource.defaults, "mode": "mine"}
+    game = tv.Game()
+    game.play("Snacks", ["Chips", "Popcorn", "Candy"], 0.0, settings)
+    assert game.move("Chips", "S") and game.move("Popcorn", "F") and game.tray == ["Candy"]
+    renamed = [("Best", "#ff6b6b"), *tv.START_TIERS[1:]]
+    assert game.retier(renamed) and game.placed["Best"] == ["Chips"] and "S" not in game.placed
+    assert not game.retier(renamed)
+    fewer = renamed[:3]
+    assert game.retier(fewer) and game.placed == {"Best": ["Chips"], "A": [], "B": []}
+    assert game.tray == ["Candy", "Popcorn"] and game.move("Popcorn", "B") and not game.move("Candy", "F")
+
+
+def test_tier_board_and_card_share_the_room_among_the_tiers():
+    """Ten tiers fit where six did, on the Tier Board and on the stream card; a long name widens every name block."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    six = tv.board_spots({}, None, 900.0)
+    ten_tiers = [(f"Tier {i}", "#3d5a99") for i in range(1, 11)]
+    ten = tv.board_spots({"Tier 3": ["a", "b"]}, None, 900.0, ten_tiers)
+    assert len(ten["rows"]) == 10 and abs(ten["height"] - six["height"]) < 1
+    row = ten["rows"]["Tier 3"]
+    for _item, _tier, _n, (x, y, w, h) in ten["tiles"]:
+        assert x >= ten["name"] and row[1] <= y and y + h <= row[1] + row[3]
+    assert six["name"] == 54 and 54 < ten["name"] <= 112
+    assert tv.board_name([("No Thanks and", "#000000"), ("S", "#ffffff")]) == 112
+    for tiers in (ten_tiers, [("Love It", "#ff7eb6"), ("No Thanks", "#3d5a99")]):
+        view = tv.sample_view(False, tiers)
+        (top, tall, step), wide = tv.rows_of(view)
+        assert top + step * len(tiers) <= tv.ROWS[0] + tv.ROWS[2] * 6 + 0.01 and tall > 20 and wide > 500
+        assert not tv.paint(view, dict(tv.TierVoteSource.defaults)).isNull()
+        assert not tv.paint(tv.sample_view(True, tiers), dict(tv.TierVoteSource.defaults)).isNull()
+    assert app is not None
+
+
+def test_the_tiers_step_edits_the_tiers_as_tiles(monkeypatch):
+    """The Tiers step: a tile each, Add makes "New Tier" with an unused color, a name another tier has is not taken,
+    the trash stops at two, Reset Tiers brings back S to F."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
+    cls = tv.TierVoteSource
+    dialog = SettingsDialog("Tier Vote", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.show()
+    app.processEvents()
+    try:
+        tiles = dialog.fields["tiers"]
+        assert tiles.text() == tv.TIER_TEXT and tiles.card.isHidden()
+        tiles.pick(0)
+        tiles.name.setText("Best")
+        tiles.name.textEdited.emit("Best")
+        tiles.name.setText("a")
+        tiles.name.textEdited.emit("a")  # another tier's name (capitals ignored): not taken
+        assert tv.names_of(tv.tiers_of(tiles.text()))[:2] == ("Best", "A")
+        tiles.color.setText("#3d5a99")
+        tiles.move(1)
+        assert tv.tiers_of(tiles.text())[:2] == [("A", "#f2b84b"), ("Best", "#3d5a99")]
+        tiles.add_one()
+        added = tv.tiers_of(tiles.text())
+        assert len(added) == 7 and added[-1][0] == "New Tier" and added[-1][1] not in {c for _n, c in added[:-1]}
+        for _ in range(8):
+            tiles.pick(0)
+            tiles.remove()
+        assert len(tv.tiers_of(tiles.text())) == 2
+        tiles.reset_tiers(sure=True)
+        assert tiles.text() == tv.TIER_TEXT
+    finally:
+        dialog.close()

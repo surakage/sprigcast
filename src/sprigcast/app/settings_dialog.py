@@ -2571,6 +2571,11 @@ class SettingsDialog(CardDialog):
 
             self.fields[key] = ListCards(str(value), listed[key])
             return self.fields[key]
+        own = getattr(self._cls, "own_fields", None) or {}
+        if key in own and isinstance(default, str):  # a plugin's own editor for a text setting (Tier Vote's tiers):
+            # fn(text, dialog) -> a widget with text(), setText() and textChanged, like a text box
+            self.fields[key] = own[key](str(value), self)
+            return self.fields[key]
         tables = dict(getattr(self._cls, "tables", None) or {})
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor

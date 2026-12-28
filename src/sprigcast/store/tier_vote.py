@@ -74,7 +74,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 79, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -86,6 +86,11 @@ CHAT_READERS.add(KIND)
 W, H = 1280, 720
 TIERS = ("S", "A", "B", "C", "D", "F")
 TIER_COLORS = ("#ff6b6b", "#f2b84b", "#f5e06b", "#8fd16a", "#6bc5f2", "#b18cf2")
+MORE_COLORS = ("#ff7eb6", "#4fd1c5", "#f58a5a", "#3d5a99")  # for a seventh tier and on (Add takes the next unused)
+TIER_TEXT = "\n".join(f"{t} | {c}" for t, c in zip(TIERS, TIER_COLORS))  # the "tiers" setting: a line a tier
+FEWEST_TIERS, MOST_TIERS, TIER_LETTERS = 2, 10, 12
+Tiers = list[tuple[str, str]]  # (name, color), the top tier first
+START_TIERS: Tiers = list(zip(TIERS, TIER_COLORS))
 MOST_ITEMS = 12
 SLIDE_S, FLY_S = 0.45, 0.75  # a vote bar growing, and an item flying to its tier
 BAR_RATE, SLIDE_RATE = 5, 20  # pictures a second while only the time bar moves, and while vote bars grow
@@ -118,32 +123,74 @@ def lists_of(text: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def vote_of(text: str, how: str = "letters") -> str:
-    """"S" from "s", "S!", "!tier s"; "" for anything else. With how "command" only "!tier s" is a vote."""
-    words = str(text or "").strip().upper()
-    if how == "command" and not words.startswith("!TIER"):
+def tiers_of(text: Any) -> Tiers:
+    """The streamer's tiers from the "tiers" setting ("Name | #color" lines): 2 to 10, names of 12 letters at most
+    and no two alike (capitals ignored). Anything less than two good lines: S to F."""
+    out: Tiers = []
+    for line in str(text or "").splitlines():
+        name, _, color = line.partition("|")
+        name, color = " ".join(name.split())[:TIER_LETTERS].strip(), color.strip().lower()
+        if not name or name.lower() in {n.lower() for n, _c in out}:
+            continue
+        if not (len(color) == 7 and color[0] == "#" and all(c in "0123456789abcdef" for c in color[1:])):
+            color = next_color(out)
+        out.append((name, color))
+    return out[:MOST_TIERS] if len(out) >= FEWEST_TIERS else list(START_TIERS)
+
+
+def next_color(tiers: Tiers) -> str:
+    """The first color no tier has yet, for a tier that's added."""
+    used = {c for _n, c in tiers}
+    return next((c for c in (*TIER_COLORS, *MORE_COLORS) if c not in used), TIER_COLORS[len(tiers) % len(TIER_COLORS)])
+
+
+def tier_text(tiers: Tiers) -> str:
+    return "\n".join(f"{name} | {color}" for name, color in tiers)
+
+
+def names_of(tiers: Tiers | None) -> tuple[str, ...]:
+    return tuple(name for name, _color in tiers) if tiers else TIERS
+
+
+def dark_words(color: str) -> bool:
+    """Words on this tier color read better dark (else white)."""
+    try:
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    except (ValueError, IndexError):
+        return True
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 140
+
+
+def vote_of(text: str, how: str = "letters", tiers: tuple[str, ...] = TIERS) -> str:
+    """"S" from "s", "S!", "!tier s"; "" for anything else. With how "command" only "!tier s" is a vote. A tier is
+    voted for by its name or its row's number, capitals ignored; a tier named with a number wins over a row."""
+    words = " ".join(str(text or "").split()).lower()
+    if how == "command" and not words.startswith("!tier"):
         return ""
-    words = words.replace("!TIER", "").strip(" !.?")
-    return words if words in TIERS else ""
+    words = words.removeprefix("!tier").strip(" !.?")
+    named = next((t for t in tiers if t.lower() == words), "")
+    if named or not words.isdigit():
+        return named
+    return tiers[int(words) - 1] if 1 <= int(words) <= len(tiers) else ""
 
 
-def winner_of(votes: dict[str, str]) -> str:
+def winner_of(votes: dict[str, str], tiers: tuple[str, ...] = TIERS) -> str:
     """The tier most picked; a tie goes to the middle of the tied tiers (rounded toward the higher one)."""
-    counts = Counter(votes.values())
+    counts = Counter(t for t in votes.values() if t in tiers)
     if not counts:
         return ""
     most = max(counts.values())
-    tied = sorted((TIERS.index(t) for t, n in counts.items() if n == most))
-    return TIERS[tied[(len(tied) - 1) // 2]]
+    tied = sorted((tiers.index(t) for t, n in counts.items() if n == most))
+    return tiers[tied[(len(tied) - 1) // 2]]
 
 
-def average_of(votes: dict[str, str]) -> str:
-    """The tier nearest the average of every vote (S is the top; a tie between two tiers goes to the higher), so
-    a split chat lands an item between its camps."""
-    places = [TIERS.index(t) for t in votes.values() if t in TIERS]
+def average_of(votes: dict[str, str], tiers: tuple[str, ...] = TIERS) -> str:
+    """The tier nearest the average of every vote (the first is the top; a tie between two tiers goes to the
+    higher), so a split chat lands an item between its camps."""
+    places = [tiers.index(t) for t in votes.values() if t in tiers]
     if not places:
         return ""
-    return TIERS[math.ceil(sum(places) / len(places) - 0.5)]
+    return tiers[math.ceil(sum(places) / len(places) - 0.5)]
 
 
 # Pictures -------------------------------------------------------------------------------------------------------
@@ -492,6 +539,7 @@ class Game:
         self.topic = ""
         self.items: list[str] = []
         self.at = 0  # the item being voted on
+        self.tiers: Tiers = list(START_TIERS)  # this list's tiers, as they were when it started
         self.placed: dict[str, list[str]] = {t: [] for t in TIERS}
         self.skipped: list[str] = []  # nobody voted on these
         self.votes: dict[str, str] = {}
@@ -529,7 +577,8 @@ class Game:
 
     def play(self, topic: str, items: list[str], now: float, settings: dict[str, Any]) -> bool:
         self.topic, self.items = topic, list(items)
-        self.at, self.placed, self.matches, self.landed = 0, {t: [] for t in TIERS}, {}, None
+        self.tiers = tiers_of(settings.get("tiers"))
+        self.at, self.placed, self.matches, self.landed = 0, {t: [] for t in self.rows}, {}, None
         self.skipped, self.picks, self.art_from = [], {}, ()
         self.mine, self.tray, self.held_left = settings.get("mode") == "mine", [], None
         if self.mine:  # every item waits in the tray; no clock and no votes
@@ -539,15 +588,45 @@ class Game:
             self._open(now, settings)
         return True
 
+    @property
+    def rows(self) -> tuple[str, ...]:
+        return names_of(self.tiers)
+
+    def retier(self, tiers: Tiers) -> bool:
+        """The streamer changed the tiers while sorting their own list. The same count: each row keeps its items
+        (a new name or color). Another count: a tier keeps its items by name, and a removed tier's go back to the
+        tray (chat's list keeps the tiers it started with: a change there starts with the next list)."""
+        if tiers == self.tiers:
+            return False
+        old, new = self.rows, names_of(tiers)
+        if len(old) == len(new):
+            placed = {n: self.placed.get(o, []) for o, n in zip(old, new)}
+            renamed = dict(zip(old, new))
+        else:
+            by_name = {o.lower(): o for o in old}
+            renamed = {by_name[n.lower()]: n for n in new if n.lower() in by_name}
+            placed = {n: [] for n in new}
+            for o, n in renamed.items():
+                placed[n] = self.placed.get(o, [])
+            for o in old:
+                if o not in renamed:
+                    self.tray += self.placed.get(o, [])
+                    if self.placed.get(o) and self.state == "waiting":
+                        self.state = "ranking"
+        self.picks = {i: renamed[t] for i, t in self.picks.items() if t in renamed}
+        self.tiers, self.placed, self.landed = list(tiers), placed, None
+        self.version += 1
+        return True
+
     # The streamer's own list ----------------------------------------------------------------------------------
 
     def move(self, item: str, tier: str, at: int | None = None, now: float = 0.0) -> bool:
         """The streamer puts an item in a tier (at a place in it, or its end), or back in the tray with no tier.
         Works while ranking and after Finish (a second thought)."""
-        if self.state not in ("ranking", "voting", "done", "waiting") or tier not in (*TIERS, ""):
+        if self.state not in ("ranking", "voting", "done", "waiting") or tier not in (*self.rows, ""):
             return False
         item = next((i for i in self.items if sg.plain(i) == sg.plain(item)), "")
-        was = next((t for t in TIERS if item in self.placed[t]), "")
+        was = next((t for t in self.rows if item in self.placed[t]), "")
         if not item or not (self.mine or (was and tier)):  # chat's list: only a placed item moves, row to row
             return False
         old = self.placed[was].index(item) if was else -1
@@ -621,7 +700,7 @@ class Game:
         return changed
 
     def my_pick(self, tier: str) -> bool:
-        if self.state != "voting" or tier not in TIERS:
+        if self.state != "voting" or tier not in self.rows:
             return False
         self.pick = tier
         self.version += 1
@@ -630,7 +709,7 @@ class Game:
     def place(self, now: float, settings: dict[str, Any]) -> tuple[str, str, list[str]]:
         """Time's up on this item: (item, tier, the keys that matched). No vote and no pick: no tier, it's left off."""
         item = self.items[self.at]
-        tier = (average_of if settings.get("score") == "average" else winner_of)(self.votes) or self.pick
+        tier = (average_of if settings.get("score") == "average" else winner_of)(self.votes, self.rows) or self.pick
         if tier:
             self.placed[tier].append(item)
             if self.pick:
@@ -703,7 +782,7 @@ def _place(settings: dict[str, Any], now: float) -> None:
                 BOARD.add(key, GAME.names.get(key, (key, ""))[0], count, time.time())
             BOARD.save()
         if settings.get("say_rounds", True):
-            top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in TIERS if GAME.placed[t])
+            top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in GAME.rows if GAME.placed[t])
             same, picked = GAME.agreed()
             mine = f" The streamer matched chat on {same} of {picked}." if picked else ""
             sg.say((f"Chat's {GAME.topic} tier list: {top}."[:400] if top else f"Nobody voted on {GAME.topic}.") + mine,
@@ -715,7 +794,7 @@ def _place(settings: dict[str, Any], now: float) -> None:
 def _finished(settings: dict[str, Any]) -> None:
     """The streamer's own list is done: said in chat and saved as a picture."""
     if settings.get("say_rounds", True):
-        top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in TIERS if GAME.placed[t])
+        top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in GAME.rows if GAME.placed[t])
         sg.say(f"The streamer's {GAME.topic} tier list: {top}."[:400] if top else f"Nothing was ranked in {GAME.topic}.",
                settings)
     if settings.get("save_lists", True) and any(GAME.placed.values()):
@@ -793,6 +872,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if GAME.state != "stopped":
             GAME.stop()
         return
+    if GAME.mine and GAME.state in ("ranking", "waiting"):
+        GAME.retier(tiers_of(settings.get("tiers")))  # the streamer's own list takes a changed tier at once
     if GAME.state != "stopped" and GAME.mine != (settings.get("mode") == "mine"):
         GAME.stop()  # Who Ranks was changed: the list starts again in the other way
     if GAME.state == "stopped":
@@ -822,7 +903,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
                 GAME.version += 1
                 needs_you.ping(KIND, message.user or "")  # SprigCast's own alert: an idea waits for a yes or no
             continue
-        tier = "" if GAME.mine else vote_of(text, vote_how)
+        tier = "" if GAME.mine else vote_of(text, vote_how, GAME.rows)
         if tier and settings.get("my_pick", True) and STREAMER & set(getattr(message, "badges", ()) or ()):
             GAME.my_pick(tier)  # the streamer's own: beside chat's, never counted with it
             continue
@@ -885,7 +966,7 @@ def stop(settings: dict[str, Any], now: float, data: dict | None = None) -> None
 
 
 def pick(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
-    GAME.my_pick(str((data or {}).get("tier") or "").strip().upper())
+    GAME.my_pick(vote_of(str((data or {}).get("tier") or ""), "letters", GAME.rows))
 
 
 def pause(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
@@ -905,7 +986,7 @@ def skip_item(settings: dict[str, Any], now: float, data: dict | None = None) ->
 def move(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
     data = data or {}
     at = data.get("at")
-    GAME.move(str(data.get("item") or ""), str(data.get("tier") or "").strip().upper(),
+    GAME.move(str(data.get("item") or ""), vote_of(str(data.get("tier") or ""), "letters", GAME.rows),
               int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None, now)
     if GAME.mine and GAME.state == "ranking" and not GAME.tray:
         finish(settings, now)  # the last one is in: the list is done
@@ -953,7 +1034,8 @@ def _act(fn):
 
 
 def _pick_of(tier: str):
-    return lambda settings, now, data=None: pick(settings, now, {"tier": tier})
+    """A hot key's pick: its row, so "My pick S" is the first tier whatever it's called now."""
+    return lambda settings, now, data=None: pick(settings, now, {"tier": str(TIERS.index(tier) + 1)})
 
 
 ACTIONS = {"tiervote.start": ("Tier Vote: the next list now.", start_now, "Start a list"),
@@ -1001,14 +1083,16 @@ def final_view() -> dict[str, Any]:
     """The finished list at rest, as its saved picture shows it."""
     best = sorted(GAME.matches.items(), key=lambda kv: -kv[1])[:3]
     return {"state": "waiting", "topic": GAME.topic, "placed": {t: list(v) for t, v in GAME.placed.items()},
-            "art": dict(GAME.art), "picks": dict(GAME.picks), "agreed": GAME.agreed(), "saved": True,
+            "tiers": list(GAME.tiers), "art": dict(GAME.art), "picks": dict(GAME.picks), "agreed": GAME.agreed(),
+            "saved": True,
             "credit": _online(GAME.art), **({"mine": True} if GAME.mine else {}),
             "best": [(GAME.names.get(k, (k, ""))[0], n) for k, n in best], "items": len(GAME.items)}
 
 
 def view(now: float) -> dict[str, Any]:
     out = {"state": "paused" if _STATE["held"] else GAME.state, "topic": GAME.topic,
-           "placed": {t: list(v) for t, v in GAME.placed.items()}, "art": dict(GAME.art), "picks": dict(GAME.picks)}
+           "placed": {t: list(v) for t, v in GAME.placed.items()}, "art": dict(GAME.art), "picks": dict(GAME.picks),
+           "tiers": list(GAME.tiers)}
     ideas = _ideas_view()
     if ideas is not None:
         out["ideas"] = ideas
@@ -1113,9 +1197,32 @@ ROW_W = (696.0, 1096.0)  # a tier's width beside the right panel, and with nothi
 def rows_of(v: dict[str, Any]) -> tuple[tuple[float, float, float], float]:
     """((top, height, step), width) of the tiers in this view. The streamer's own list has taller tiers, and the
     whole card's width once nothing is left to rank (the finished list and its saved picture look complete)."""
-    if not v.get("mine"):
-        return ROWS, ROW_W[0]
-    return OWN_ROWS, ROW_W[0] if v.get("tray") else ROW_W[1]
+    top, tall, step = OWN_ROWS if v.get("mine") else ROWS
+    wide = ROW_W[1] if v.get("mine") and not v.get("tray") else ROW_W[0]
+    many = len(v.get("tiers") or TIERS)
+    if many != len(TIERS):  # more or fewer tiers share the same room evenly
+        gap, step = step - tall, step * len(TIERS) / many
+        tall = step - gap
+    return (top, tall, step), wide - (name_block(v) - NAME_W[0])
+
+
+NAME_W = (84.0, 176.0)  # a tier's name block: for a letter or two, and the most a long name gets
+
+
+def name_block(v: dict[str, Any]) -> float:
+    """How wide every tier's name block is: what the longest name needs."""
+    longest = max((len(name) for name, _color in v.get("tiers") or ()), default=1)
+    return NAME_W[0] if longest <= 2 else min(NAME_W[1], NAME_W[0] + (longest - 2) * 11.0)
+
+
+def type_line(tiers: Tiers | None, command: bool) -> str:
+    """What chat types: the tiers' names when they're short enough to read in a line, else how it's done."""
+    names = names_of(tiers)
+    if command:
+        return f"!tier {names[0]}, !tier {names[1]} … !tier {names[-1]}" if len(" ".join(names)) <= 30 \
+            else "!tier and a tier's name or number"
+    listed = ", ".join(names[:-1]) + f" or {names[-1]}"
+    return listed if len(listed) <= 44 else "a tier's name or its number"
 
 
 _BASE: list = [None]  # (key, picture) of the card's still part, kept so a moving bar doesn't draw the list again
@@ -1128,7 +1235,10 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
     from PySide6.QtGui import QColor, QFont
 
     black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
-    how = "!tier S, !tier A … !tier F" if settings.get("vote_how") == "command" else "S, A, B, C, D or F"
+    tiers = v.get("tiers") or START_TIERS
+    how = type_line(tiers, settings.get("vote_how") == "command")
+    block = name_block(v)
+    left = 48 + block + 8  # where a tier's row starts, right of its name block
     pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), "",
                    f"Type {how} in chat" if v.get("item") else "")
     if v.get("topic"):
@@ -1137,32 +1247,34 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
     landed = v.get("landed")
     art, picks = v.get("art") or {}, v.get("picks") or {}
     flying = None
-    for i, tier in enumerate(TIERS):
+    for i, (tier, tint) in enumerate(tiers):
         y = top + i * step
-        color = QColor(TIER_COLORS[i])
+        color = QColor(tint)
         hit = landed is not None and landed[1] == tier and landed[2] >= FLY_S * 0.8
         glow = max(0.0, 1 - (landed[2] - FLY_S * 0.8) / 0.5) if hit else 0.0  # the row lights up as an item lands
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(color)
-        p.drawRoundedRect(QRectF(48, y, 84, row_h), 18, 18)
-        pen.text(QRectF(48, y, 84, row_h), tier, 42, QColor("#1b1b12"), center, black)
+        round_ = min(18.0, row_h * 0.3)
+        p.drawRoundedRect(QRectF(48, y, block, row_h), round_, round_)
+        pen.text(QRectF(54, y, block - 12, row_h), tier, min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6),
+                 QColor("#1b1b12" if dark_words(tint) else "#ffffff"), center, black)
         wash = QColor(color)
         wash.setAlpha(int(30 + 110 * glow))
         p.setBrush(wash)
-        p.drawRoundedRect(QRectF(140, y, wide, row_h), 18, 18)
+        p.drawRoundedRect(QRectF(left, y, wide, row_h), round_, round_)
         items = v["placed"].get(tier, [])
         spots = picture_layout(pen, items, art, wide - 20, row_h) if any(i in art for i in items) \
             else layout(pen, items, wide - 20, row_h)
         for n, (words, size, x, dy, w, h) in enumerate(spots):
-            spot = QRectF(150 + x, y + dy, w, h)
+            spot = QRectF(left + 10 + x, y + dy, w, h)
             if landed is not None and landed[1] == tier and n == len(items) - 1 and landed[2] < FLY_S:
                 flying = (words, size, spot, color, landed[2] / FLY_S)
                 continue
             _chip(p, pen, spot, words, size, color, file=art.get(words), detail=detail)
             if words in picks:
-                _mark(p, pen, spot, picks[words], tier)
+                _mark(p, pen, spot, picks[words], tier, dict(tiers))
     if v.get("credit"):
-        pen.text(QRectF(140, top + step * len(TIERS) - 6, wide, 20), "Pictures: Wikipedia", 14, pen.dim,
+        pen.text(QRectF(left, top + step * len(tiers) - 6, wide, 20), "Pictures: Wikipedia", 14, pen.dim,
                  Qt.AlignmentFlag.AlignRight, fit=False)
     return pen, flying
 
@@ -1184,7 +1296,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         # every step of the time bar and every vote, 5 ms a frame). Only the vote panel is drawn over it.
         key = (detail, repr(sorted(settings.items())), v.get("topic"), repr(v["placed"]), repr(sorted(art.items())),
                repr(sorted((v.get("picks") or {}).items())), bool(v.get("item")), bool(v.get("credit")),
-               rows_of(v))
+               rows_of(v), repr(v.get("tiers")))
         kept = _BASE[0]
         if kept is None or kept[0] != key:
             base, q = painted.canvas(W, H, detail)
@@ -1244,7 +1356,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
         _chip(p, pen, at, words, 40 + (size - 40) * k, color, solid=1 - k * 0.7, file=file, detail=detail, moving=True)
     if "party" in v:
-        sg.confetti(p, QRectF(140, top, wide, step * len(TIERS)), v["party"])
+        sg.confetti(p, QRectF(48 + name_block(v) + 8, top, wide, step * len(v.get("tiers") or TIERS)), v["party"])
     p.end()
     return image
 
@@ -1313,8 +1425,9 @@ def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file
     p.drawPath(path)
 
 
-def _mark(p, pen, rect, mine: str, tier: str) -> None:
-    """The streamer's pick on a placed item: a tick where it matched chat's tier, else the streamer's letter."""
+def _mark(p, pen, rect, mine: str, tier: str, colors: dict[str, str] | None = None) -> None:
+    """The streamer's pick on a placed item: a tick where it matched chat's tier, else the streamer's tier (its
+    first letter, on its color)."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
@@ -1322,9 +1435,11 @@ def _mark(p, pen, rect, mine: str, tier: str) -> None:
     out = min(3.0, side * 0.28)  # under half the space between two items, so it never reaches the next one
     dot = QRectF(rect.right() - side + out, rect.y() - out, side, side)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#f2f7f3") if mine == tier else QColor(TIER_COLORS[TIERS.index(mine)]))
+    tint = (colors or dict(START_TIERS)).get(mine, "#f2f7f3")
+    p.setBrush(QColor("#f2f7f3") if mine == tier else QColor(tint))
     p.drawEllipse(dot)
-    pen.text(dot, "✓" if mine == tier else mine, side * 0.72, QColor("#1b1b12"), Qt.AlignmentFlag.AlignCenter,
+    ink = QColor("#1b1b12" if mine == tier or dark_words(tint) else "#ffffff")
+    pen.text(dot, "✓" if mine == tier else mine[:1].upper(), side * 0.72, ink, Qt.AlignmentFlag.AlignCenter,
              QFont.Weight.Black, fit=False)
 
 
@@ -1361,7 +1476,13 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     bar = float(v.get("bar", 1.0))
     sg.time_bar(p, QRectF(888, bar_y, 324, 10), bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
     most = max(votes.values(), default=0)
-    for i, tier in enumerate(TIERS):
+    tiers = v.get("tiers") or START_TIERS
+    if len(tiers) != len(TIERS):  # more or fewer tiers: their bars share the same room
+        tall, pitch = tall * len(TIERS) / len(tiers), pitch * len(TIERS) / len(tiers)
+    longest = max(len(name) for name, _c in tiers)
+    name_w = 40.0 if longest <= 2 else min(124.0, 40.0 + (longest - 2) * 9.0)  # the names' column, then the bars
+    bar_x, bar_w = 892 + name_w, 320 - name_w
+    for i, (tier, tint) in enumerate(tiers):
         y = first + i * pitch
         n = votes.get(tier, 0)
         now, then = n / max(1, total), (before or {}).get(tier, 0) / max(1, was)
@@ -1369,40 +1490,53 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
         leads = n == most and n > 0
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 20))
-        p.drawRoundedRect(QRectF(932, y, 280, tall), 12, 12)
-        color = QColor(TIER_COLORS[i])
+        round_ = min(12.0, tall / 2)
+        p.drawRoundedRect(QRectF(bar_x, y, bar_w, tall), round_, round_)
+        color = QColor(tint)
         if share > 0.004:
             fill = QColor(color)
             fill.setAlpha(255 if leads else 150)
             p.setBrush(fill)
-            p.drawRoundedRect(QRectF(932, y, max(24.0, 280 * share), tall), 12, 12)
-        pen.text(QRectF(884, y, 40, tall), tier, tall * 0.78, color, center, black)
+            p.drawRoundedRect(QRectF(bar_x, y, max(24.0, bar_w * share), tall), round_, round_)
+        pen.text(QRectF(884, y, name_w, tall), tier, tall * (0.78 if len(tier) <= 2 else 0.62), color,
+                 center if longest <= 2 else Qt.AlignmentFlag.AlignLeft, black)
         if n:
             words = f"{round(now * 100)}%"
-            inside = 280 * share > 74
-            pen.text(QRectF(944, y, 200, tall) if inside else QRectF(932 + max(24.0, 280 * share) + 8, y, 100, tall),
-                     words, tall * 0.56, QColor("#1b1b12") if inside else pen.text_color, weight=black)
+            inside = bar_w * share > 74
+            pen.text(QRectF(bar_x + 12, y, 200, tall) if inside
+                     else QRectF(bar_x + max(24.0, bar_w * share) + 8, y, 100, tall),
+                     words, tall * 0.56, QColor("#1b1b12" if dark_words(tint) else "#ffffff") if inside
+                     else pen.text_color, weight=black)
     words = f"{total} vote{'' if total == 1 else 's'}" if total else "Be the first to vote"
     if v.get("picked"):
         words += " · streamer's pick is in"
     pen.text(QRectF(884, 566, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
 
 
-def sample_view(mine: bool = False) -> dict[str, Any]:
+def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any]:
+    """A list part-way through, in the streamer's own tiers: what the settings' preview shows."""
     items = ["Cookies", "Chips", "Pretzels", "Popcorn"]
-    base = {"topic": "Snacks", "art": art_of(items, {}, "Snacks"),
-            "placed": {"S": ["Cookies"], "A": ["Chips"], "B": [], "C": ["Pretzels"], "D": [], "F": []}}
+    tiers = tiers or list(START_TIERS)
+    rows = names_of(tiers)
+    at = [min(i, len(rows) - 1) for i in (0, 1, 2, 3)]  # where the sample's items and votes sit: the first rows
+    placed: dict[str, list[str]] = {t: [] for t in rows}
+    for item, row in (("Cookies", at[0]), ("Chips", at[1]), ("Pretzels", at[3])):
+        placed[rows[row]].append(item)
+    base = {"topic": "Snacks", "art": art_of(items, {}, "Snacks"), "placed": placed, "tiers": tiers}
     if mine:  # I Drag: the board being sorted, what's left waiting beside it
         return {**base, "state": "ranking", "mine": True, "picks": {}, "of": 8,
                 "tray": ["Popcorn", "Fruit", "Ice Cream", "Candy", "Cheese"]}
+    votes: dict[str, int] = {}
+    for row, n in zip(at, (9, 14, 4, 1)):
+        votes[rows[row]] = votes.get(rows[row], 0) + n
     return {**base, "state": "voting", "item": "Popcorn", "number": 4, "of": 8, "left": "0:12", "bar": 0.6,
-            "votes": {"S": 9, "A": 14, "B": 4, "C": 1}, "picks": {"Cookies": "S", "Chips": "B"}, "picked": True}
+            "votes": votes, "picks": {"Cookies": rows[at[0]], "Chips": rows[at[2]]}, "picked": True}
 
 
 @register(KIND)
 class TierVoteSource(Source):
     label = "Tier Vote"
-    defaults = {"mode": "chat", "score": "most", "lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
+    defaults = {"mode": "chat", "score": "most", "tiers": TIER_TEXT, "lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
                 "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "any", "my_pick": True,
                 "save_lists": True, "ideas": True, "idea_command": "!suggest", "idea_topic": "Chat's Picks",
                 "idea_leaves": 10,
@@ -1415,7 +1549,7 @@ class TierVoteSource(Source):
                "order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
                "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
                "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
-    labels = {"mode": "Who Ranks", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
+    labels = {"tiers": "", "mode": "Who Ranks", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
               "pictures": "Show Pictures", "folder": "Pictures Folder", "find_online": "Find Pictures Online", "my_pick": "My Pick Against Chat",
@@ -1448,16 +1582,19 @@ class TierVoteSource(Source):
     # (user 2026-12-27, Petal's rules for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and how chat votes (Tier Vote's command is always !tier). Then a step for each thing the rest is
     # about; nothing is left for More. The lists' row has no name: its panel is called Lists.
-    step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Game": "Game", "Leaves and Ideas": "Leaves",
+    step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Tiers": "Tiers", "The Game": "Game", "Leaves and Ideas": "Leaves",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
              ("The Lists", ("lists", "order", "pictures", "folder", "find_online")),
+             ("The Tiers", ("tiers",)),
              ("The Game", ("vote_s", "score", "only_live", "auto_restart", "next_s", "my_pick", "save_lists", "say_rounds")),
              ("Leaves and Ideas", ("give_leaves", "match_leaves", "ideas", "idea_command", "idea_topic", "idea_leaves")),
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
-    step_bars = {"play_twitch": "Chat Plays", "lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
+    # the streamer's own tiers as colored tiles (Petal's tiervote-tiers drawing); the editor is made further down
+    own_fields = {"tiers": lambda text, dialog: tier_tiles(text, dialog)}
+    step_bars = {"play_twitch": "Chat Plays", "tiers": "Tiers", "lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -1468,7 +1605,8 @@ class TierVoteSource(Source):
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(settings.get("mode") == "mine"), {**cls.defaults, **settings}, detail)
+        return paint(sample_view(settings.get("mode") == "mine", tiers_of(settings.get("tiers"))),
+                     {**cls.defaults, **settings}, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -1494,6 +1632,317 @@ class TierVoteSource(Source):
 
 sg.controls(KIND, "Tier Vote", ACTIONS, TierVoteSource.defaults)
 
+# The Tiers step ----------------------------------------------------------------------------------------------------
+# (user 2026-12-28 "looks good", Petal's tiervote-tiers drawing) The streamer's own tiers: a colored tile each, five
+# across, a dashed Add last. A pressed tile opens a card under them with its Name, Color and Order, a trash in its bar.
+
+TIERS_ACROSS, TIER_TILE_H = 5, 52
+
+
+def tier_tiles(text: str, dialog):
+    """The "tiers" setting's editor for the settings pop-up (own_fields). It holds the setting's text like a text
+    box does (text, setText, textChanged)."""
+    from PySide6.QtCore import QRectF, Qt, Signal
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+    from PySide6.QtWidgets import (
+        QAbstractButton,
+        QFrame,
+        QGridLayout,
+        QHBoxLayout,
+        QLabel,
+        QLineEdit,
+        QPushButton,
+        QVBoxLayout,
+        QWidget,
+    )
+
+    from sprigcast.app import settings_parts, theme
+    from sprigcast.app.card import FIELD_STYLE
+    from sprigcast.core.lang import tt
+
+    class _Tile(QAbstractButton):
+        def __init__(self, name: str = "", color: str = "") -> None:
+            super().__init__()
+            self.name, self.color, self.picked = name, color, False
+            self.setFixedHeight(TIER_TILE_H)
+            self.setMinimumWidth(56)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.setAccessibleName(name or tt("Add"))
+
+        def paintEvent(self, _event) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            box = QRectF(self.rect())
+            font = QFont(self.font())
+            if not self.color:  # the last one: a dashed edge and a plain green "+ Add"
+                lit = self.hasFocus() or self.underMouse()
+                pen = QPen(QColor(theme.ACCENT if lit else theme.EDGE_STRONG), 1.0)
+                pen.setDashPattern([3, 3])
+                p.setPen(pen)
+                p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+                font.setPixelSize(13)
+                font.setBold(True)
+                p.setFont(font)
+                p.setPen(QColor(theme.ACCENT))
+                p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "+  " + tt("Add"))
+                return
+            inner = box.adjusted(4, 4, -4, -4) if self.picked else box
+            path = QPainterPath()
+            path.addRoundedRect(inner, 7 if self.picked else 9, 7 if self.picked else 9)
+            p.fillPath(path, QColor(self.color))
+            if self.picked:  # the open one: a ring around it, a little apart
+                p.setPen(QPen(QColor(theme.ACCENT), 2))
+                p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 10, 10)
+            size = 20 if len(self.name) <= 2 else 14
+            font.setPixelSize(size)
+            font.setWeight(QFont.Weight.Black if size == 20 else QFont.Weight.ExtraBold)
+            while size > 9 and QFontMetricsF(font).horizontalAdvance(self.name) > inner.width() - 8:
+                size -= 1  # never cut: the longest name in the narrowest tile goes a size smaller
+                font.setPixelSize(size)
+            p.setFont(font)
+            p.setPen(QColor("#1b1b12" if dark_words(self.color) else "#ffffff"))
+            p.drawText(inner, Qt.AlignmentFlag.AlignCenter, self.name)
+
+    def small(words: str) -> QPushButton:
+        button = QPushButton(tt(words))
+        button.setStyleSheet(theme.button_style(12, "3px 14px"))
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAutoDefault(False)
+        button.setFixedHeight(28)
+        return button
+
+    def rule() -> QFrame:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        return line
+
+    class TierTiles(QWidget):
+        textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
+        own_row = True  # the whole width of its panel, no name beside it
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.tiers: Tiers = tiers_of(text)
+            self.at, self.busy, self.reset = -1, False, None
+            lay = QVBoxLayout(self)
+            lay.setContentsMargins(0, 8, 0, 10)
+            lay.setSpacing(10)
+            self.grid = QGridLayout()
+            self.grid.setContentsMargins(0, 0, 0, 0)
+            self.grid.setSpacing(8)
+            for column in range(TIERS_ACROSS):
+                self.grid.setColumnStretch(column, 1)
+            lay.addLayout(self.grid)
+            self.tiles: list[_Tile] = []
+            self.add = _Tile()
+            self.add.clicked.connect(self.add_one)
+            self.card = QFrame()
+            self.card.setObjectName("tierCard")
+            self.card.setStyleSheet(f"#tierCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+                                    " border-radius: 10px; }")
+            inside = QVBoxLayout(self.card)
+            inside.setContentsMargins(12, 6, 12, 6)
+            inside.setSpacing(0)
+            bar = QHBoxLayout()
+            self.title = QLabel()
+            self.title.setObjectName("setRowName")
+            bar.addWidget(self.title, 1)
+            self.bin = QPushButton()
+            self.bin.setObjectName("listBin")
+            self.bin.setAutoDefault(False)
+            self.bin.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.bin.setToolTip(tt("Remove"))
+            self.bin.setAccessibleName(tt("Remove"))
+            self.bin.setFixedSize(30, 30)
+            self.bin.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
+            self.bin.clicked.connect(self.remove)
+            bar.addWidget(self.bin)
+            inside.addLayout(bar)
+            self.name = QLineEdit()
+            self.name.setMaxLength(TIER_LETTERS)
+            self.name.setStyleSheet(FIELD_STYLE)
+            self.name.setFixedWidth(200)
+            self.name.setAccessibleName(tt("Name"))
+            self.name.textEdited.connect(self._named)
+            self.name.editingFinished.connect(self._name_done)
+            inside.addWidget(rule())
+            inside.addWidget(settings_parts.SetRow("Name", self.name))
+            self.color = QLineEdit()  # the whole code; the shared color pill shows and edits it
+            self.color.setAccessibleName(tt("Color"))
+            self.color.textChanged.connect(self._colored)
+            pill = dialog._color_row(self.color) if hasattr(dialog, "_color_row") else self.color
+            pill.setFixedWidth(200)
+            inside.addWidget(rule())
+            inside.addWidget(settings_parts.SetRow("Color", pill))
+            self.earlier, self.later = small("Earlier"), small("Later")
+            self.earlier.clicked.connect(lambda: self.move(-1))
+            self.later.clicked.connect(lambda: self.move(1))
+            order = QHBoxLayout()
+            order.setContentsMargins(0, 0, 0, 0)
+            order.setSpacing(8)
+            order.addWidget(self.earlier)
+            order.addWidget(self.later)
+            inside.addWidget(rule())
+            inside.addWidget(settings_parts.SetRow("Order", order))
+            lay.addWidget(self.card)
+            self.deal()
+
+        # the setting's text, as a text box holds it
+        def text(self) -> str:
+            return tier_text(self.tiers)
+
+        def setText(self, words: str) -> None:  # noqa: N802
+            tiers = tiers_of(words)
+            if tiers != self.tiers:
+                self.tiers, self.at = tiers, -1
+                self.deal()
+                self.textChanged.emit(self.text())
+
+        def _changed(self) -> None:
+            self.textChanged.emit(self.text())
+
+        # the tiles
+        def deal(self) -> None:
+            while len(self.tiles) < len(self.tiers):
+                tile = _Tile("-", "#000000")
+                tile.clicked.connect(lambda _on=False, n=len(self.tiles): self.pick(n))
+                self.tiles.append(tile)
+            for n, tile in enumerate(self.tiles):
+                self.grid.removeWidget(tile)
+                shown = n < len(self.tiers)
+                tile.setVisible(shown)
+                if shown:
+                    tile.name, tile.color = self.tiers[n]
+                    tile.picked = n == self.at
+                    tile.setAccessibleName(tile.name)
+                    tile.setToolTip(tile.name)
+                    self.grid.addWidget(tile, *divmod(n, TIERS_ACROSS))
+                    tile.update()
+            self.grid.removeWidget(self.add)
+            room = len(self.tiers) < MOST_TIERS
+            self.add.setVisible(room)
+            if room:
+                self.grid.addWidget(self.add, *divmod(len(self.tiers), TIERS_ACROSS))
+            self._show_card()
+
+        def _show_card(self) -> None:
+            open_ = 0 <= self.at < len(self.tiers)
+            self.card.setVisible(open_)
+            if not open_:
+                return
+            name, color = self.tiers[self.at]
+            self.busy = True
+            self.title.setText(name)
+            if self.name.text() != name:
+                self.name.setText(name)
+            if self.color.text().lower() != color:
+                self.color.setText(color)
+            self.busy = False
+            few = len(self.tiers) <= FEWEST_TIERS
+            self.bin.setEnabled(not few)  # two at least: the trash goes gray
+            try:
+                from sprigcast.app.menu_look import line_icon
+
+                self.bin.setIcon(line_icon("trash", 18, theme.MUTED if few else theme.CLOSE_RED))
+            except Exception:  # noqa: BLE001 - no icon: the word
+                self.bin.setText("×")
+            self.earlier.setEnabled(self.at > 0)
+            self.later.setEnabled(self.at < len(self.tiers) - 1)
+
+        def pick(self, n: int) -> None:
+            self.at = -1 if n == self.at else n  # (a second press closes its card)
+            self.deal()
+
+        def add_one(self) -> None:
+            if len(self.tiers) >= MOST_TIERS:
+                return
+            taken = {name.lower() for name, _color in self.tiers}
+            name = next(n for n in ("New Tier", *(f"New Tier {i}" for i in range(2, 20))) if n.lower() not in taken)
+            self.tiers.append((name, next_color(self.tiers)))
+            self.at = len(self.tiers) - 1
+            self.deal()
+            self._changed()
+            self.name.setFocus()
+            self.name.selectAll()
+
+        def remove(self) -> None:
+            if not 0 <= self.at < len(self.tiers) or len(self.tiers) <= FEWEST_TIERS:
+                return
+            del self.tiers[self.at]
+            self.at = -1
+            self.deal()
+            self._changed()
+
+        def move(self, by: int) -> None:
+            to = self.at + by
+            if not (0 <= self.at < len(self.tiers) and 0 <= to < len(self.tiers)):
+                return
+            self.tiers[self.at], self.tiers[to] = self.tiers[to], self.tiers[self.at]
+            self.at = to
+            self.deal()
+            self._changed()
+
+        def _named(self, words: str) -> None:
+            """A new name as it's typed: taken when it isn't empty and no other tier has it (capitals ignored)."""
+            if self.busy or not 0 <= self.at < len(self.tiers):
+                return
+            name = " ".join(words.split())[:TIER_LETTERS].strip()
+            others = {n.lower() for i, (n, _c) in enumerate(self.tiers) if i != self.at}
+            if not name or name.lower() in others or name == self.tiers[self.at][0]:
+                return
+            self.tiers[self.at] = (name, self.tiers[self.at][1])
+            self.title.setText(name)
+            tile = self.tiles[self.at]
+            tile.name = name
+            tile.setAccessibleName(name)
+            tile.update()
+            self._changed()
+
+        def _name_done(self) -> None:
+            if 0 <= self.at < len(self.tiers) and self.name.text() != self.tiers[self.at][0]:
+                self.name.setText(self.tiers[self.at][0])  # an empty name, or another tier's: the old one stays
+
+        def _colored(self, code: str) -> None:
+            if self.busy or not 0 <= self.at < len(self.tiers):
+                return
+            code = code.strip().lower()[:7]
+            if len(code) != 7 or code[0] != "#" or any(c not in "0123456789abcdef" for c in code[1:]):
+                return
+            if code != self.tiers[self.at][1]:
+                self.tiers[self.at] = (self.tiers[self.at][0], code)
+                self.tiles[self.at].color = code
+                self.tiles[self.at].update()
+                self._changed()
+
+        # Reset Tiers, in the bar of the panel this sits in
+        def showEvent(self, event) -> None:  # noqa: N802
+            super().showEvent(event)
+            if self.reset is not None:
+                return
+            panel = self.parentWidget()
+            while panel is not None and not hasattr(panel, "title_head"):
+                panel = panel.parentWidget()
+            if panel is None:
+                return
+            self.reset = small("Reset Tiers")
+            self.reset.clicked.connect(self.reset_tiers)
+            panel.title_head.addWidget(self.reset)
+
+        def reset_tiers(self, _on: bool = False, sure: bool | None = None) -> None:
+            """S to F again, after asking."""
+            if sure is None:
+                from sprigcast.app.message import confirm
+
+                sure = confirm(self.window(), "Reset Tiers?", "Your tiers go back to S, A, B, C, D and F.",
+                               "Reset Tiers", "Cancel")
+            if sure:
+                self.setText(TIER_TEXT)
+
+    return TierTiles()
+
+
 # The Tier Board ----------------------------------------------------------------------------------------------------
 # (user 2026-12-27: "a mode we can drag and drop ourselves", "more control of tier vote also voting mode"; Petal's
 # drawing tiervote-board, which the user called "a lot better") One window for both ways. I Drag: every item waits in
@@ -1504,21 +1953,33 @@ BOARD_ROW, BOARD_LETTER, BOARD_TILE, BOARD_GAP = 72, 54, (78.0, 60.0), 6.0
 _TOOL: dict[str, Any] = {"window": None}
 
 
-def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float) -> dict[str, Any]:
+def board_name(tiers: Tiers | None) -> float:
+    """How wide the Tier Board's name blocks are: what the longest name needs, 54 at least and 112 at most."""
+    longest = max((len(name) for name, _color in tiers or ()), default=1)
+    return float(BOARD_LETTER) if longest <= 2 else min(112.0, max(float(BOARD_LETTER), 22 + longest * 9.5))
+
+
+def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float,
+                tiers: Tiers | None = None) -> dict[str, Any]:
     """Where everything on the Tier Board is, for its painter and its pointer: {"rows": {tier: (x, y, w, h)},
-    "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height"}. A row with more
-    than fits shrinks its tiles, never cuts one; the tray wraps onto more lines."""
+    "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height", "name"}. A row
+    with more than fits shrinks its tiles, never cuts one; the tray wraps onto more lines. More or fewer tiers
+    than six share the same height evenly."""
     rows, tiles, y = {}, [], 0.0
     tw, th = BOARD_TILE
-    room = width - BOARD_LETTER - 2 * BOARD_GAP
-    for tier in TIERS:
-        rows[tier] = (0.0, y, width, float(BOARD_ROW))
+    names = names_of(tiers)
+    name = board_name(tiers)
+    tall = float(BOARD_ROW) if len(names) == len(TIERS) else \
+        (len(TIERS) * (BOARD_ROW + BOARD_GAP) - len(names) * BOARD_GAP) / len(names)
+    room = width - name - 2 * BOARD_GAP
+    for tier in names:
+        rows[tier] = (0.0, y, width, tall)
         items = placed.get(tier, [])
-        k = min(1.0, room / max(1.0, len(items) * (tw + BOARD_GAP) - BOARD_GAP)) if items else 1.0
+        k = min(1.0, (tall - 8) / th, room / max(1.0, len(items) * (tw + BOARD_GAP) - BOARD_GAP)) if items else 1.0
         for n, item in enumerate(items):
-            tiles.append((item, tier, n, (BOARD_LETTER + BOARD_GAP + n * (tw + BOARD_GAP) * k,
-                                         y + (BOARD_ROW - th * k) / 2, tw * k, th * k)))
-        y += BOARD_ROW + BOARD_GAP
+            tiles.append((item, tier, n, (name + BOARD_GAP + n * (tw + BOARD_GAP) * k,
+                                         y + (tall - th * k) / 2, tw * k, th * k)))
+        y += tall + BOARD_GAP
     box = None
     if tray is not None:
         across = max(1, int((width - 28 + BOARD_GAP) // (tw + BOARD_GAP)))
@@ -1531,7 +1992,7 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
         y = top + box[3]
     else:
         y -= BOARD_GAP
-    return {"rows": rows, "tray": box, "tiles": tiles, "height": y}
+    return {"rows": rows, "tray": box, "tiles": tiles, "height": y, "name": name}
 
 
 def board_drop(spots: dict[str, Any], x: float, y: float, moving: str = "") -> tuple[str, int] | None:
@@ -1581,7 +2042,7 @@ def open_board(api) -> None:
 
 def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt at import)
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-    from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
     from sprigcast.app import card, plugin_steps, pop_look, theme
@@ -1633,7 +2094,8 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
 
         def spots(self) -> dict[str, Any]:
             tray = [i for i in GAME.tray if i != self._moving()] if GAME.mine and GAME.state != "stopped" else None
-            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()))
+            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()),
+                               self.owner.tiers())
 
         def _moving(self) -> str:
             """The item being dragged, once the pointer has really moved."""
@@ -1684,9 +2146,10 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             event.accept()
 
         def keyPressEvent(self, event) -> None:  # noqa: N802
-            letter = event.text().upper()
-            if self.picked and letter in TIERS:  # without dragging: press a tile, then its tier's letter
-                self.owner.move_item(self.picked, letter, None)
+            # without dragging: press a tile, then its tier's name (when that's one letter) or its row's number
+            tier = vote_of("10" if event.text() == "0" else event.text(), "letters", names_of(self.owner.tiers()))
+            if self.picked and tier:
+                self.owner.move_item(self.picked, tier, None)
             elif self.picked and GAME.mine and event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
                 self.owner.move_item(self.picked, "", None)
             else:
@@ -1732,18 +2195,24 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             bold = QFont(self.font())
             bold.setPixelSize(24)
             bold.setWeight(QFont.Weight.Black)
-            for i, tier in enumerate(TIERS):
+            name_w = spots["name"]
+            for tier, tint in self.owner.tiers():
                 row = rect(spots["rows"][tier])
                 path = QPainterPath()
                 path.addRoundedRect(row, 10, 10)
                 p.fillPath(path, QColor(theme.PANE_FILL))
                 p.save()
                 p.setClipPath(path)
-                p.fillRect(QRectF(row.x(), row.y(), BOARD_LETTER, row.height()), QColor(TIER_COLORS[i]))
+                p.fillRect(QRectF(row.x(), row.y(), name_w, row.height()), QColor(tint))
                 p.restore()
+                size = min(24.0 if len(tier) <= 2 else 16.0, row.height() * 0.5)
+                bold.setPixelSize(int(size))
+                while size > 9 and QFontMetricsF(bold).horizontalAdvance(tier) > name_w - 10:
+                    size -= 1  # the longest name in the widest block: a size smaller, never cut
+                    bold.setPixelSize(int(size))
                 p.setFont(bold)
-                p.setPen(QColor("#1b1b12"))
-                p.drawText(QRectF(row.x(), row.y(), BOARD_LETTER, row.height()), Qt.AlignmentFlag.AlignCenter, tier)
+                p.setPen(QColor("#1b1b12" if dark_words(tint) else "#ffffff"))
+                p.drawText(QRectF(row.x(), row.y(), name_w, row.height()), Qt.AlignmentFlag.AlignCenter, tier)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 if to is not None and to[0] == tier:  # the row the item would land in
                     p.setPen(QPen(QColor(theme.ACCENT), 2))
@@ -1786,7 +2255,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                 here = [rect(t) for _i, tr_, _n, t in spots["tiles"] if tr_ == to[0] and _i != moving]
                 w, h = (here[0].width(), here[0].height()) if here else BOARD_TILE
                 row = rect(spots["rows"][to[0]])
-                x = BOARD_LETTER + BOARD_GAP + to[1] * (w + BOARD_GAP)
+                x = spots["name"] + BOARD_GAP + to[1] * (w + BOARD_GAP)
                 gap_at = QRectF(min(x, row.right() - w - BOARD_GAP), row.y() + (row.height() - h) / 2, w, h)
                 pen = QPen(QColor(theme.ACCENT), 1.5, Qt.PenStyle.DashLine)
                 p.setPen(pen)
@@ -1882,25 +2351,11 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             what.addLayout(names, 1)
             side.addLayout(what)
             self.bars: dict[str, tuple[_Bar, QLabel]] = {}
-            for i, tier in enumerate(TIERS):
-                line = QHBoxLayout()
-                line.setSpacing(8)
-                letter = QLabel(tier)
-                letter.setFixedWidth(14)
-                # a light theme writes the letters in its dark text: yellow on cream can't be read
-                pale = QColor(theme.TEXT_BRIGHT).lightness() < 128
-                letter.setStyleSheet(f"color: {theme.TEXT_BRIGHT if pale else TIER_COLORS[i]}; font-weight: 800;"
-                                     " background: transparent;")
-                bar = _Bar(TIER_COLORS[i])
-                share = QLabel("0%")
-                share.setFixedWidth(38)
-                share.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                share.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-                line.addWidget(letter)
-                line.addWidget(bar, 1)
-                line.addWidget(share)
-                side.addLayout(line)
-                self.bars[tier] = (bar, share)
+            self.bar_lines = QVBoxLayout()
+            self.bar_lines.setSpacing(6)
+            self._bars_for: Tiers = []
+            side.addLayout(self.bar_lines)
+            self._fill_bars()
             acts = QHBoxLayout()
             acts.setSpacing(8)
             small = theme.button_style(16, "7px 14px") + \
@@ -1968,7 +2423,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
 
         def move_item(self, item: str, tier: str, at: int | None) -> None:
             self._do(move, {"item": item, "tier": tier, **({} if at is None else {"at": at})})
-            self.rows.picked = item if any(item in GAME.placed[t] for t in TIERS) or item in GAME.tray else ""
+            self.rows.picked = item if any(item in row for row in GAME.placed.values()) or item in GAME.tray else ""
 
         def _start(self, topic: str) -> None:
             self._do(start_now, {"list": topic})
@@ -1989,6 +2444,46 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
 
         # What it shows ---------------------------------------------------------------------------------------------
 
+        def tiers(self) -> Tiers:
+            """The tiers on the board: the running list's own, else the ones in the settings."""
+            if GAME.state != "stopped":
+                return GAME.tiers
+            return tiers_of((_tool_settings(self.api) or TierVoteSource.defaults).get("tiers"))
+
+        def _fill_bars(self) -> None:
+            """A bar for each tier of this list, made again when the tiers change."""
+            tiers = self.tiers()
+            if tiers == self._bars_for:
+                return
+            self._bars_for = list(tiers)
+            while self.bar_lines.count():
+                line = self.bar_lines.takeAt(0)
+                while line.layout() is not None and line.layout().count():
+                    widget = line.layout().takeAt(0).widget()
+                    if widget is not None:
+                        widget.deleteLater()
+            self.bars = {}
+            # a light theme writes the names in its dark text: yellow on cream can't be read
+            pale = QColor(theme.TEXT_BRIGHT).lightness() < 128
+            longest = max(len(name) for name, _color in tiers)
+            for tier, tint in tiers:
+                line = QHBoxLayout()
+                line.setSpacing(8)
+                letter = QLabel(tier)
+                letter.setFixedWidth(14 if longest <= 2 else min(96, 12 + longest * 8))
+                letter.setStyleSheet(f"color: {theme.TEXT_BRIGHT if pale else tint}; font-weight: 800;"
+                                     " background: transparent;")
+                bar = _Bar(tint)
+                share = QLabel("0%")
+                share.setFixedWidth(38)
+                share.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                share.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+                line.addWidget(letter)
+                line.addWidget(bar, 1)
+                line.addWidget(share)
+                self.bar_lines.addLayout(line)
+                self.bars[tier] = (bar, share)
+
         def refresh(self) -> None:
             settings = _tool_settings(self.api)
             added = settings is not None
@@ -1996,7 +2491,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             mine = settings.get("mode") == "mine"
             votes = Counter(GAME.votes.values())
             seen = (added, mine, GAME.version, GAME.state, GAME.held_left is not None, tuple(sorted(votes.items())),
-                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())))
+                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())), repr(self.tiers()))
             now = time.monotonic()
             if GAME.state == "voting":
                 left = GAME.held_left if GAME.held_left is not None else GAME.ends - now
@@ -2043,6 +2538,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
                                if voting else "No vote is on")
             if not voting:
                 self.left.setText("")
+            self._fill_bars()
             for tier, (bar, share) in self.bars.items():
                 part = round(100 * votes.get(tier, 0) / total) if voting and total else 0
                 bar.setValue(part)
