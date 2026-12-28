@@ -197,12 +197,10 @@ class FrameBlock {
   size_t capacity() const { return capacity_; }
 
   // CEF paints BGRA with the colour premultiplied by alpha; SprigCast takes RGBA as it is (straight alpha).
-  // Only what changed is turned round: Chromium's changed parts of this paint, and of the paint before it (the slot
-  // written now last held the picture from two paints ago). Turning every pixel of two 1080p pages round at 60 fps
-  // was most of the helper's own CPU (Dew, 0.7 build 4: 3.4% at 60 fps, 1.7% at 30).
-  void Whole() { whole_left_ = 2; }
-
-  void Write(const uint8_t* bgra, int w, int h, const std::vector<CefRect>& changed) {
+  // Every paint is turned whole: turning only Chromium's changed parts saved nothing measurable on the PC, on busy
+  // pages (particles change all of it) or quiet ones (a clock), and its first version cost more on busy pages
+  // (Dew, 0.7 builds 5 and 6). The table in place of a division for each part-seen pixel stays.
+  void Write(const uint8_t* bgra, int w, int h) {
     size_t bytes = static_cast<size_t>(w) * h * 4;
     if (bytes > capacity_) return;
     uint64_t seq;
@@ -210,36 +208,7 @@ class FrameBlock {
     ++seq;
     uint32_t slot = static_cast<uint32_t>(seq % 2);
     uint8_t* out = at_ + kHeader + slot * capacity_;
-    std::vector<CefRect> now;
-    for (const CefRect& r : changed) {
-      int x0 = std::max(0, r.x), y0 = std::max(0, r.y);
-      int x1 = std::min(w, r.x + r.width), y1 = std::min(h, r.y + r.height);
-      if (x1 > x0 && y1 > y0) now.emplace_back(x0, y0, x1 - x0, y1 - y0);
-    }
-    // One rectangle around this paint's and the last paint's changed parts, turned once: particles all over a
-    // page change most of it each paint, and turning both lists of parts did that work twice (Dew, 0.7 build 5:
-    // the helper's main process 3.4% -> 4.7% on the user's two Ending Soon pages). SPRIGCAST_PAGES_WHOLE=1
-    // turns the whole picture every paint, as before (to compare).
-    static const bool always_whole = [] {
-      const char* v = std::getenv("SPRIGCAST_PAGES_WHOLE");
-      return v && *v && *v != '0';
-    }();
-    if (always_whole || whole_left_ > 0 || w != last_w_ || h != last_h_ || now.empty()) {
-      Turn(bgra, out, w, 0, 0, w, h);  // (no changed parts given: all of it, to be safe)
-      whole_left_ = std::max(0, whole_left_ - 1);
-      if (w != last_w_ || h != last_h_) whole_left_ = 1;  // the other slot still has the old size's picture
-      if (now.empty()) now.emplace_back(0, 0, w, h);
-    } else {
-      int x0 = w, y0 = h, x1 = 0, y1 = 0;
-      for (const auto* list : {&now, &before_})
-        for (const CefRect& r : *list) {
-          x0 = std::min(x0, r.x), y0 = std::min(y0, r.y);
-          x1 = std::max(x1, r.x + r.width), y1 = std::max(y1, r.y + r.height);
-        }
-      if (x1 > x0 && y1 > y0) Turn(bgra, out, w, x0, y0, x1 - x0, y1 - y0);
-    }
-    before_ = std::move(now);
-    last_w_ = w, last_h_ = h;
+    Turn(bgra, out, w, 0, 0, w, h);
     uint32_t sizes[4] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), slot, 0};
     std::memcpy(at_ + 8, sizes, sizeof sizes);
     std::atomic_thread_fence(std::memory_order_release);
@@ -273,10 +242,6 @@ class FrameBlock {
       }
     }
   }
-
-  int whole_left_ = 2;  // both slots get a whole picture first
-  int last_w_ = 0, last_h_ = 0;
-  std::vector<CefRect> before_;  // the last paint's changed parts
 
   std::string name_;
   uint8_t* at_ = nullptr;
@@ -802,13 +767,10 @@ class Page : public CefClient,
     return true;
   }
 
-  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList& changed, const void* buffer, int w,
+  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int w,
                int h) override {
     if (type != PET_VIEW || w <= 0 || h <= 0) return;
-    if (closing_ || !showing_) {
-      if (block_) block_->Whole();  // a paint not passed on: the next one's changed parts don't cover it
-      return;
-    }
+    if (closing_ || !showing_) return;
     size_t pixels = static_cast<size_t>(w) * h;
     if (!block_ || pixels * 4 > block_->capacity()) {
       std::string name = "sprigcast-" + std::to_string(Pid()) + "-" + std::to_string(++g_blocks_made);
@@ -822,7 +784,7 @@ class Page : public CefClient,
       block_ = made;
       Emit("{\"kind\":\"frames\",\"id\":" + Quote(id_) + ",\"name\":" + Quote(name) + "}");
     }
-    block_->Write(static_cast<const uint8_t*>(buffer), w, h, changed);
+    block_->Write(static_cast<const uint8_t*>(buffer), w, h);
   }
 
   // CefAudioHandler: the page's sound straight from Chromium. Asked for each stream; false = it plays on the
