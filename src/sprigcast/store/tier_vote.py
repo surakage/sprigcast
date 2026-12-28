@@ -1247,6 +1247,7 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
     how = type_line(tiers, settings.get("vote_how") == "command")
     block = name_block(v)
     left = 48 + block + 8  # where a tier's row starts, right of its name block
+    numbered = bool(v.get("item")) and "number" in how
     pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), "",
                    f"Type {how} in chat" if v.get("item") else "")
     if v.get("topic"):
@@ -1264,8 +1265,16 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
         p.setBrush(color)
         round_ = min(18.0, row_h * 0.3)
         p.drawRoundedRect(QRectF(48, y, block, row_h), round_, round_)
-        pen.text(QRectF(54, y, block - 12, row_h), tier, min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6),
-                 QColor("#1b1b12" if dark_words(tint) else "#ffffff"), center, black)
+        ink = QColor("#1b1b12" if dark_words(tint) else "#ffffff")
+        lead = 0.0
+        if numbered:  # the line says "or its number": each tier shows its own, small, at the left of its block
+            lead = min(22.0, row_h * 0.62)
+            faint = QColor(ink)
+            faint.setAlpha(170)
+            pen.text(QRectF(52, y, lead, row_h), str(i + 1), min(15.0, row_h * 0.42), faint, center, black, fit=False)
+        pen.text(QRectF(54 + lead, y, block - 12 - lead, row_h), tier,
+                 min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6), ink, center, black)
+        p.setPen(Qt.PenStyle.NoPen)  # (Petal) no outline on a row: the name's white ink drew one on dark tiers
         wash = QColor(color)
         wash.setAlpha(int(30 + 110 * glow))
         p.setBrush(wash)
@@ -1421,7 +1430,8 @@ def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file
     p.setClipPath(path)
     p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
     p.drawImage(rect, picture)
-    if words and rect.width() >= 44:  # its name along the bottom, when there's room to read it
+    # its name along the bottom, when there's room to read it (Petal: in a low row the picture stands alone)
+    if words and rect.width() >= 44 and rect.height() >= 46:
         band = max(13.0, rect.height() * 0.24)
         p.fillRect(QRectF(rect.x(), rect.bottom() - band, rect.width(), band), QColor(14, 19, 17, 205))
         size = max(9.0, band * 0.68)
@@ -1459,7 +1469,9 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(255, 255, 255, 16))
-    p.drawRoundedRect(QRectF(864, 146, 372, 462), 28, 28)
+    tiers = v.get("tiers") or START_TIERS
+    more = 34.0 if len(tiers) > len(TIERS) else 0.0  # seven tiers and up: the panel runs lower, for bigger bars
+    p.drawRoundedRect(QRectF(864, 146, 372, 462 + more), 28, 28)
     votes, before = v.get("votes") or {}, v.get("before")
     total, was = sum(votes.values()), sum((before or {}).values())
     k = sg.ease_out(v["slide"] / SLIDE_S) if before is not None and "slide" in v else 1.0
@@ -1484,9 +1496,10 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     bar = float(v.get("bar", 1.0))
     sg.time_bar(p, QRectF(888, bar_y, 324, 10), bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
     most = max(votes.values(), default=0)
-    tiers = v.get("tiers") or START_TIERS
     if len(tiers) != len(TIERS):  # more or fewer tiers: their bars share the same room
-        tall, pitch = tall * len(TIERS) / len(tiers), pitch * len(TIERS) / len(tiers)
+        gap = (pitch - tall) if len(tiers) < len(TIERS) else 4.0
+        pitch = (pitch * len(TIERS) + more) / len(tiers)
+        tall = pitch - gap
     longest = max(len(name) for name, _c in tiers)
     name_w = 40.0 if longest <= 2 else min(124.0, 40.0 + (longest - 2) * 9.0)  # the names' column, then the bars
     bar_x, bar_w = 892 + name_w, 320 - name_w
@@ -1519,7 +1532,7 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     words = f"{total} vote{'' if total == 1 else 's'}" if total else "Be the first to vote"
     if v.get("picked"):
         words += " · streamer's pick is in"
-    pen.text(QRectF(884, 566, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
+    pen.text(QRectF(884, 566 + more, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
 
 
 def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any]:
@@ -1959,6 +1972,7 @@ def tier_tiles(text: str, dialog):
 # as chat votes, with the vote on now beside it, and a placed item can still be dragged to another row.
 
 BOARD_ROW, BOARD_LETTER, BOARD_TILE, BOARD_GAP = 72, 54, (78.0, 60.0), 6.0
+BOARD_LOW = 60.0  # a row lower than this (eight tiers and up) holds wide tiles: the name beside the picture
 _TOOL: dict[str, Any] = {"window": None}
 
 
@@ -1984,10 +1998,19 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
     for tier in names:
         rows[tier] = (0.0, y, width, tall)
         items = placed.get(tier, [])
-        k = min(1.0, (tall - 8) / th, room / max(1.0, len(items) * (tw + BOARD_GAP) - BOARD_GAP)) if items else 1.0
-        for n, item in enumerate(items):
-            tiles.append((item, tier, n, (name + BOARD_GAP + n * (tw + BOARD_GAP) * k,
-                                         y + (tall - th * k) / 2, tw * k, th * k)))
+        if tall < BOARD_LOW:  # a low row: the name beside the picture in a wider tile, whole, at its usual size
+            high = tall - 8
+            wides = [high * 1.3 + 16 + len(item) * 7.2 for item in items]
+            k = min(1.0, room / max(1.0, sum(wides) + BOARD_GAP * (len(items) - 1))) if items else 1.0
+            x = name + BOARD_GAP
+            for n, (item, wide) in enumerate(zip(items, wides)):
+                tiles.append((item, tier, n, (x, y + 4, wide * k, high)))
+                x += wide * k + BOARD_GAP
+        else:
+            k = min(1.0, room / max(1.0, len(items) * (tw + BOARD_GAP) - BOARD_GAP)) if items else 1.0
+            for n, item in enumerate(items):
+                tiles.append((item, tier, n, (name + BOARD_GAP + n * (tw + BOARD_GAP) * k,
+                                             y + (tall - th * k) / 2, tw * k, th * k)))
         y += tall + BOARD_GAP
     box = None
     if tray is not None:
@@ -2170,6 +2193,31 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             p.fillPath(path, QColor(theme.RAISED))
             file = self.owner.art.get(item)
             band = min(20.0, box.height() * 0.34)
+            if box.width() > box.height() * 1.9:  # a low row's wide tile: the picture at the left, its name beside
+                side = box.height() * 1.3 if file else 0.0
+                picture = None
+                if file:
+                    try:
+                        picture = _picture(file, int(side * 2), int(box.height() * 2))
+                    except Exception:  # noqa: BLE001 (a file that went away)
+                        picture = None
+                if picture is not None:
+                    p.save()
+                    p.setClipPath(path)
+                    p.drawImage(QRectF(box.x(), box.y(), side, box.height()), picture)
+                    p.restore()
+                font = QFont(self.font())
+                font.setPixelSize(12)
+                font.setWeight(QFont.Weight.DemiBold)
+                p.setFont(font)
+                p.setPen(QColor(theme.TEXT_BRIGHT))
+                room = QRectF(box.x() + side + 6, box.y(), box.width() - side - 12, box.height())
+                p.drawText(room, Qt.AlignmentFlag.AlignCenter,
+                           p.fontMetrics().elidedText(item, Qt.TextElideMode.ElideRight, int(room.width())))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(theme.ACCENT), 2) if lit or lifted else QPen(QColor(theme.EDGE_STRONG), 1))
+                p.drawPath(path)
+                return
             if file:
                 try:
                     picture = _picture(file, int(box.width() * 2), int(box.height() * 2))
@@ -2263,6 +2311,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             if moving and to is not None and to[0]:
                 here = [rect(t) for _i, tr_, _n, t in spots["tiles"] if tr_ == to[0] and _i != moving]
                 w, h = (here[0].width(), here[0].height()) if here else BOARD_TILE
+                h = min(h, rect(spots["rows"][to[0]]).height() - 8)
                 row = rect(spots["rows"][to[0]])
                 x = spots["name"] + BOARD_GAP + to[1] * (w + BOARD_GAP)
                 gap_at = QRectF(min(x, row.right() - w - BOARD_GAP), row.y() + (row.height() - h) / 2, w, h)
