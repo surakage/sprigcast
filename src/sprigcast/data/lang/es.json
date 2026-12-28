@@ -9927,5 +9927,19 @@
  "Try it: press the green + beside Blooms, then New Sprig, and call it something like My Camera. It's for things you'll use in many blooms, and with a few things in it, it's a group; Put It In, at the bottom, can put it in your blooms right away. Next lights up once it's made.": "Pruébalo: pulsa el + verde junto a Blooms, luego Nuevo sprig, y llámalo algo como Mi cámara. Es para cosas que usarás en muchos blooms, y con varias cosas dentro es un grupo; Ponerlo en, abajo, puede ponerlo en tus blooms enseguida. Siguiente se enciende cuando esté hecho.",
  "Try it: right-click your sprig in the Sprigs card, then Add To, then Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own group, in every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in, or right away if Put It In did it.": "Pruébalo: haz clic derecho en tu sprig en la tarjeta Sprigs, luego Añadir a y luego Elegir blooms…, y marca el bloom que creaste. El sprig queda en ese bloom junto al grupo propio del bloom, en cada bloom que marcaste. Cámbialo una vez y cambia en todos. Siguiente se enciende cuando esté dentro, o enseguida si Ponerlo en ya lo hizo.",
  "Try it: you're on Live now. Tap the bloom you made to put it on air. The canvas at the top is what viewers see; your sprig and what's in it are there now. In Build you change a bloom off air, and viewers only see it once Live puts it on air. Next lights up once it's on.": "Pruébalo: ahora estás en Live. Toca el bloom que creaste para ponerlo al aire. El lienzo de arriba es lo que ven los espectadores; tu sprig y lo que tiene dentro ya están ahí. En Build cambias un bloom fuera del aire, y los espectadores solo lo ven cuando Live lo pone al aire. Siguiente se enciende cuando esté al aire.",
- "Try it: your new sprig is open on the canvas. Right-click the canvas and add something to it, like your camera or a Text. Next lights up once something is in it.": "Pruébalo: tu nuevo sprig está abierto en el lienzo. Haz clic derecho en el lienzo y añádele algo, como tu cámara o un Texto. Siguiente se ilumina cuando tenga algo dentro."
+ "Try it: your new sprig is open on the canvas. Right-click the canvas and add something to it, like your camera or a Text. Next lights up once something is in it.": "Pruébalo: tu nuevo sprig está abierto en el lienzo. Haz clic derecho en el lienzo y añádele algo, como tu cámara o un Texto. Siguiente se ilumina cuando tenga algo dentro.",
+ "Heist": "Atraco",
+ "Emote Bingo": "Bingo de emotes",
+ "Give Items": "Regalar objetos",
+ "Trade Items": "Intercambiar objetos",
+ "Heist Chance": "Probabilidad del atraco",
+ "Heist Crew Gathers For": "El equipo se reúne durante",
+ "Emote Bingo Prize": "Premio del bingo de emotes",
+ "Emote Bingo Lasts": "El bingo de emotes dura",
+ "Bingo Emotes": "Emotes del bingo",
+ "Each one's chance to make it out; a bigger crew and a partner critter add a little": "La probabilidad de cada uno de escapar; un equipo más grande y un critter compañero suman un poco",
+ "Your emotes or emoji, apart by spaces": "Tus emotes o emojis, separados por espacios",
+ "Heists and Emote Bingo from the Chat Bot show on the card too.": "Los atracos y el bingo de emotes del bot de chat también salen en la tarjeta.",
+ "Jackpots, Wins Of 500 Or More And Emote Bingo": "Botes, premios de 500 o más y bingo de emotes",
+ "Pots And Heists With A Timer, Then Who Won": "Botes y atracos con temporizador, y luego quién ganó"
 }
