@@ -295,3 +295,23 @@ def test_an_engine_sent_enhanced_stream_counts_network_like_the_other_places():
     st.started_at, st.mux_seconds = time.monotonic() - 10, 2.2  # 22% inside the send call, 1 s behind
     waiting, words = st._network_share()  # the summary at Stop says what the report rows say
     assert round(waiting, 2) == 0.1 and words == "10% of the time (sending 22%)"
+
+
+def test_twitchs_answer_is_kept_within_your_limit():
+    from sprigcast.output import enhanced as E
+
+    """Dew, build 6: 6,000 kbps asked for, 7,500 + 500 + 5,000 + 500 answered (about 13.5 Mbps went out)."""
+    def track(kbps, canvas=0):
+        return E.TrackConfig(canvas_index=canvas, width=1920, height=1080, fps=60, bitrate_kbps=kbps,
+                                    keyint_sec=2, encoder="h264_nvenc", options={}, max_b_frames=2,
+                                    settings={"rate_control": "CBR"})
+
+    config = E.EnhancedConfig(tracks=[track(7500), track(500), track(5000, 1), track(500, 1)],
+                                     server="rtmp://x/app", key="k", audio_kbps=160)
+    line = E.fit_to_limit(config, 6000)
+    assert "lowered" in line
+    total = sum(t.bitrate_kbps for t in config.tracks) + config.audio_kbps
+    assert total <= 6000 and all(t.bitrate_kbps >= E.LOWEST_TRACK_KBPS for t in config.tracks)
+    assert config.tracks[0].bitrate_kbps > config.tracks[2].bitrate_kbps  # each lowered by the same share
+    assert all(t.options["maxrate"] == f"{t.bitrate_kbps}k" for t in config.tracks)
+    assert E.fit_to_limit(config, 6000) == "" and E.fit_to_limit(config, 0) == ""

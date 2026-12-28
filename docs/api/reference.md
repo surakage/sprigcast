@@ -1035,6 +1035,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
 | `videoCategories` | array | YouTube: {id, name} for each category |
 | `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
+| `youtubePrivacy` | string | YouTube: the privacy the waiting stream really has there (privacy is your choice for it); null with nothing waiting |
 | `note` | string | what didn't go through, or where the details came from (when any) |
 
 ```json
@@ -2309,6 +2310,9 @@ Switch a place on or off for the next Go live, and/or its test mode (Twitch: the
 | `bandwidth_test` or `bandwidthTest` | no | boolean | true or false (only places whose service has a test mode) |
 | `bitrateKbps` | no | integer, 500 to 50000 | 500 to 50000: its bitrate for the next Go live |
 | `audio` | no | `stream` \| `vod` | stream (everything) or vod (VOD-safe: less the sounds kept out of VODs) |
+| `enhanced` | no | boolean | Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it |
+| `enhancedMaxKbps` | no | integer, 0 to 100000 | Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch decides) |
+| `enhancedMaxTracks` | no | integer, 0 to 5 | Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides) |
 
 ```json
 {"id": "1", "do": "place.set", "place": "Name"}
@@ -2344,7 +2348,7 @@ Where the stream goes (Twitch, YouTube...), each one's shape and if it's on. *(l
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them |
+| `places` | array | {id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test where the service has them |
 
 ```json
 {"id": "1", "do": "places.list"}
@@ -3337,6 +3341,10 @@ Play one of Acorn Toss's specials on the stream, as a test (nothing is paid).
 | `y` | no | number, 0.0 to 1.0 | 0 to 1 down |
 | `name` | no | string | who threw it |
 | `note` | no | string | its message, where it has one |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `played` | string | the special's id |
 
 ```json
 {"id": "1", "do": "acorns.special", "special": "Name"}
