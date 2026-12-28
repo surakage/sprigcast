@@ -868,7 +868,7 @@ class _Key extends StatelessWidget {
         final (IconData i, Color c) = switch (k.id) {
           'record-pause' => (Icons.pause_circle_outline_rounded, Canopy.standBy), // amber like every pause
           'chapter' => (Icons.bookmark_add_outlined, Canopy.quiet),
-          'poll-end' => (Icons.how_to_vote_outlined, Canopy.chat.fill),
+          'poll-end' => (Icons.how_to_vote_outlined, Canopy.remove.fill), // red like every End (Petal)
           'prediction-lock' => (Icons.lock_clock_outlined, Canopy.standBy),
           'prediction-cancel' => (Icons.undo_rounded, Canopy.remove.fill),
           'screenshot' => (Icons.photo_camera_outlined, Canopy.camera),
