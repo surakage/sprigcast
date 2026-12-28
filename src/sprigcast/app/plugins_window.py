@@ -285,6 +285,7 @@ class PluginsWindow(RailWindow):
         self._where = None  # (the garden may have changed: walked again for these cards)
         self._placed = None
         self._sort_leaves()
+        whole = bool(self._cards) and not self._cards_waiting  # every card was there already
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
@@ -292,7 +293,7 @@ class PluginsWindow(RailWindow):
         # app over a second on the PC); later (a plugin added or removed), all of them at once.
         make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
         make += [self._own_cards, lambda: [self._more_card()]]
-        now = len(make) if self._shown_whole else self._first_screen()
+        now = len(make) if whole else self._first_screen()
         self._cards, self._cards_waiting = [], make[now:]
         try:
             for one in make[:now]:
