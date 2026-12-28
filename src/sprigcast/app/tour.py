@@ -279,6 +279,33 @@ def _open_bloom_rows(tour: Tour) -> tuple[QWidget, QRect] | None:
     return _shown(tree)
 
 
+def _unfold_open_bloom(tree) -> None:
+    """(Dew, 0.7 build 6: Test Bloom was folded, so Add your camera lit nothing) the bloom being edited unfolded,
+    with its folders, so its Add row shows."""
+    from sprigcast.app.library import ROLE_OPEN, ROLE_ROW
+
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        row = todo.pop(0)
+        if row.data(0, ROLE_ROW) == "bloom" and row.data(0, ROLE_OPEN):
+            above = row
+            while above is not None:
+                if not above.isExpanded():
+                    above.setExpanded(True)
+                above = above.parent()
+            return
+        todo.extend(row.child(i) for i in range(row.childCount()))
+
+
+def _unfolded(row) -> bool:
+    above = row.parent()
+    while above is not None:
+        if not above.isExpanded():
+            return False
+        above = above.parent()
+    return True
+
+
 def _add_row(tour: Tour) -> tuple[QWidget, QRect] | None:
     """The Add row ending the open bloom's sprigs."""
     from sprigcast.app.library import ROLE_ROW
@@ -286,10 +313,11 @@ def _add_row(tour: Tour) -> tuple[QWidget, QRect] | None:
     tree = getattr(tour.window, "scene_tree", None)
     if tree is None or _shown(tree) is None:
         return None
+    _unfold_open_bloom(tree)
     todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
     while todo:
         row = todo.pop(0)
-        if row.data(0, ROLE_ROW) == "add" and not row.isHidden():
+        if row.data(0, ROLE_ROW) == "add" and not row.isHidden() and _unfolded(row):
             tree.scrollToItem(row)
             rect = tree.visualItemRect(row).intersected(tree.viewport().rect())
             return (tree.viewport(), rect) if rect.height() > 0 else None
@@ -453,13 +481,41 @@ def _sprig_count(tour: Tour) -> int:
     return sum(1 for s in tour.window.collection.scenes if s.kind == "part")
 
 
+def _sprig_ids(tour: Tour) -> list[str]:
+    return [s.id for s in tour.window.collection.scenes if s.kind == "part"]
+
+
+def _sprig_made(tour: Tour) -> bool:
+    """Make a sprig: done once a sprig was made on this stop, and that one kept as the tour's own (Fill your
+    sprig and Put it in your blooms use it, and never a sprig that was already there)."""
+    before = tour.at_start.get("sprig made")
+    if before is None:
+        return False
+    new = [i for i in _sprig_ids(tour) if i not in before]
+    if new:
+        tour.made_sprig = new[-1]
+    return bool(new)
+
+
+_sprig_made.key, _sprig_made.count = "sprig made", lambda tour: set(_sprig_ids(tour))
+
+
+def _made_one(tour: Tour) -> bool:
+    """(Dew, 0.7 build 6: Make a sprig skipped, then Fill your sprig opened a real shared sprig as "your new one")
+    the sprig made on this tour, if it's still there."""
+    made = getattr(tour, "made_sprig", None)
+    return made is not None and made in _sprig_ids(tour)
+
+
 def _newest_sprig_in_a_bloom(tour: Tour) -> bool:
-    """Done once the newest sprig (the one made on this tour, most likely) sits in a bloom. New Sprig's Put It In
-    (PR 2251) can do that as it's made, so this asks where it is now, not whether it went up on this stop."""
+    """Done once the sprig made on this tour sits in a bloom. New Sprig's Put It In (PR 2251) can do that as it's
+    made, so this asks where it is now, not whether it went up on this stop. (Dew, 0.7 build 6: with Make a
+    sprig skipped, a bloom's own group counted and the stop said done by itself.)"""
     collection = tour.window.collection
+    if not _made_one(tour):
+        return False
     try:
-        sprigs = [s for s in collection.scenes if s.kind == "part"]
-        return bool(sprigs) and any(u.kind == "show" for u in collection.part_uses(sprigs[-1].id))
+        return any(u.kind == "show" for u in collection.part_uses(tour.made_sprig))
     except Exception:  # noqa: BLE001 (an older garden)
         return False
 
@@ -485,30 +541,52 @@ def _into_a_sprig(tour: Tour) -> None:
 
 
 def _into_newest_sprig(tour: Tour) -> None:
-    """Fill your sprig: the sprig made on the last stop open on the canvas (New Sprig may have left a bloom open)."""
+    """Fill your sprig: the sprig made on Make a sprig open on the canvas (New Sprig may have left a bloom open).
+    None made on this tour: nothing is opened (the stop is then only said)."""
     window = tour.window
-    scene = window._scene()
-    if scene is not None and scene.kind == "part":
+    if not _made_one(tour):
         return
-    sprigs = [s for s in window.collection.scenes if s.kind == "part"]
-    if not sprigs:
+    scene = window._scene()
+    if scene is not None and scene.id == tour.made_sprig:
         return
     if getattr(window, "in_place", None) is not None:
         window._exit_in_place()
-    window.selected_scene_id = sprigs[-1].id
+    window.selected_scene_id = tour.made_sprig
     window._refresh_scenes()
     window._refresh_sources()
     window._show_part_editor()
 
 
 def _pick_a_leaf(tour: Tour) -> None:
-    """Pick the first leaf (or sprig) of what's open, if nothing is, so its card, Place and Crop show."""
+    """Pick a sprig with a card of its own (a camera, a text: not a group) in what's open, so its card, Place and
+    Crop show. (Dew, 0.7 build 6: the bloom's group was picked, which has no card.) Only groups in the bloom: the
+    first group is opened in place and its first thing picked."""
     window = tour.window
-    if window._item() is not None:
+    collection = window.collection
+
+    def own_card(item) -> bool:
+        source = collection.source(item.source)
+        return source is not None and collection.part_of(source) is None
+
+    picked = window._item()
+    if picked is not None and own_card(picked):
         return
     scene = window._scene()
-    if scene is not None and scene.items:
-        window._refresh_sources(keep_row=0)
+    if scene is None or not scene.items:
+        return
+    rows = list(reversed(scene.items))  # the list's order, top-most first
+    for row, item in enumerate(rows):
+        if own_card(item):
+            window._refresh_sources(keep_row=row)
+            return
+    _into_a_sprig(tour)
+    inner = window._scene()
+    if inner is not None and inner is not scene and inner.items:
+        rows = list(reversed(inner.items))
+        for row, item in enumerate(rows):
+            if own_card(item):
+                window._refresh_sources(keep_row=row)
+                return
 
 
 def _sound_files(tour: Tour) -> int:
@@ -752,17 +830,22 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Make a sprig"), tr("Try it: press the green + beside Blooms, then New Sprig, and call it "
              "something like My Camera. It's for things you'll use in many blooms, and with a few things in it, it's a "
              "group; Put It In, at the "
-             "bottom, can put it in your blooms right away. Next lights up once it's made."), _tabs_and_add, mode="build", done=_grew(_sprig_count, "sprigs"), prepare=sprigs_tab,
+             "bottom, can put it in your blooms right away. Next lights up once it's made."), _tabs_and_add, mode="build", done=_sprig_made, prepare=sprigs_tab,
              opens=_library_plus(True), ring=("New Sprig…",)),
         Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Right-click the canvas "
              "and add something to it, like your camera or a Text. Next lights up once something is in it."),
              _attr("center"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"),
-             prepare=_into_newest_sprig),
+             prepare=_into_newest_sprig,
+             # (Dew, 0.7 build 6) no sprig made on Make a sprig (skipped): said, and no real sprig is opened
+             can=_made_one, plain=tr("A sprig you make with New Sprig opens on the canvas. Right-click the canvas and "
+                                     "add something to it, like your camera or a Text.")),
         Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs card, then Add To, then "
              "Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own group, "
              "in every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in, "
              "or right away if Put It In did it."),
-             _attr("library"), mode="build", done=_newest_sprig_in_a_bloom, prepare=sprigs_tab),
+             _attr("library"), mode="build", done=_newest_sprig_in_a_bloom, prepare=sprigs_tab,
+             can=_made_one, plain=tr("Right-click a sprig in the Sprigs card, then Add To, then Pick Blooms…, and tick "
+                                     "the blooms it goes in. Change it once and it changes in all of them.")),
         Stop(tr("Build"), tr("Add an audio file"), tr("Try it: pick your bloom in Blooms, then press the + beside Sound, "
              "under the canvas. Pick Audio File, press Choose a File and open a song or sound clip. It goes in Sound, not "
              "on the canvas, and plays while that bloom is on air. Next lights up once it's in."), _attr("sound_strips"),
@@ -995,6 +1078,61 @@ class _Progress(QWidget):
         p.end()
 
 
+class _Keys(QObject):
+    """(Dew, 0.7 build 6: Enter and the right arrow did nothing on the last card) the card's keys wherever the
+    focus is, while the tour runs: Right is Next, Left is Back, and Enter or Space presses the card button in
+    focus, else Next. A key typed in a box (a name, a search) or meant for a button or list outside the card is
+    left alone."""
+
+    def __init__(self, tour: "Tour"):
+        super().__init__(tour)
+        self.tour = tour
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() != QEvent.Type.KeyPress:
+            return False
+        card = self.tour.card
+        if card is None or not card.isVisible() or event.modifiers() not in (
+                Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            return False
+        from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication,
+                                       QComboBox, QLineEdit, QPlainTextEdit, QTextEdit)
+
+        if QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() not in (
+                None, self.tour.host, self.tour._settings):
+            return False  # a menu or a pop-up of the app's own is open: its keys
+        focus = QApplication.focusWidget()
+        in_card = focus is not None and (focus is card or card.isAncestorOf(focus))
+        typing = isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)) or (
+            isinstance(focus, QComboBox) and focus.isEditable())
+        if typing and not in_card:
+            return False
+        key = event.key()
+        from PySide6.QtWidgets import QAbstractSlider
+
+        if (key in (Qt.Key.Key_Right, Qt.Key.Key_Left) and not in_card
+                and isinstance(focus, (QAbstractItemView, QAbstractSlider, QComboBox))):
+            return False  # the arrows open a list's row or move a slider there
+        if key == Qt.Key.Key_Right and card.next.isVisible() and card.next.isEnabled():
+            card.next.click()
+        elif key == Qt.Key.Key_Left and card.back.isVisible():
+            card.back.click()
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if in_card and isinstance(focus, QAbstractButton):
+                if not focus.isEnabled():
+                    return True
+                focus.click()
+            elif focus is not None and not in_card and isinstance(focus, (QAbstractButton, QAbstractItemView)):
+                return False  # Enter or Space on the app's own button or list
+            elif card.next.isEnabled():
+                card.next.click()
+            else:
+                return False
+        else:
+            return False
+        return True
+
+
 class _Card(QFrame):
     """Pip, where this is, the stop's title and words, how far along, and the buttons."""
 
@@ -1167,10 +1305,17 @@ class _Card(QFrame):
         last line was cut off (Your phone, 2026-11-26). width: narrower beside a tall open menu (_place)."""
         width = max(self.least_width(), min(CARD_W, width))
         self.setFixedWidth(width)
+        self.setMinimumHeight(0)
+        self.setMaximumHeight(16777215)
         self.adjustSize()
         layout = self.layout()
+        height = self.height()
         if layout is not None and layout.hasHeightForWidth():
-            self.resize(width, max(self.height(), layout.totalHeightForWidth(width)))
+            height = max(height, layout.totalHeightForWidth(width))
+        # (Dew, 0.7 build 6, Windows: "Unable to set geometry 500x246", the window took 302) the height is set as
+        # its own least and most too: a card in its own window otherwise keeps the least height its words need at
+        # their narrowest, and Windows refuses the smaller size
+        self.setFixedHeight(height)
 
     def least_width(self) -> int:
         """The narrowest it gets: its shown buttons side by side, never squeezed, with Pip and room for words."""
@@ -1205,12 +1350,19 @@ class Tour(QObject):
         self._check = QTimer(self)
         self._check.setInterval(CHECK_MS)
         self._check.timeout.connect(self._look)
+        self._keys = _Keys(self)
 
     # Moving along --------------------------------------------------------------------------------
 
     def start(self) -> None:
-        log.info("tour: started (%d stops)", len(self.stops))
+        # (Dew, 0.7 build 6: "of 47" on the cards, 48 in the log) the end card has no number
+        log.info("tour: started (%d stops and the end card)", len(self.stops) - 1)
         self.at = -1
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._keys)
         self.forward()
 
     def forward(self) -> None:
@@ -1232,6 +1384,11 @@ class Tour(QObject):
         self._leave_tool()
         self._let_go()
         self.at = -1
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self._keys)
         self.deleteLater()
 
     def _as_said(self, stop: Stop) -> Stop:
@@ -1690,7 +1847,7 @@ class Tour(QObject):
             x, y = area.center().x() - w // 2, area.center().y() - h // 2
         else:
             work = self._work_spot()
-            x, y = self._clear_of(spot, area, w, h, work)
+            x, y = self._clear_of(spot, area, w, h, work, self._never_cover())
             if QRect(x, y, w, h).intersects(spot):
                 # (Lichen, 0.7 builds 1 and 2, 1085 x 675: the card covered the Plugins list) no room for the whole
                 # card beside a tall open menu: a narrower one, as wide as the room right (or left) of it
@@ -1709,7 +1866,8 @@ class Tour(QObject):
         self._show_parts()
 
     @staticmethod
-    def _clear_of(spot: QRect, area: QRect, w: int, h: int, work: QRect | None = None) -> tuple[int, int]:
+    def _clear_of(spot: QRect, area: QRect, w: int, h: int, work: QRect | None = None,
+                  never: tuple[QRect, ...] = ()) -> tuple[int, int]:
         """(user 2026-12-20 "dont let pip cover the area it is working with") the card's corner inside `area`,
         never over the lit spot: beside a small spot (a list stays readable), else below, above, right, left,
         then the window's corners, clear of the work area too; if nothing is, never on the spot and over as
@@ -1730,15 +1888,29 @@ class Tour(QObject):
                   kept(inner.right(), inner.bottom()), kept(inner.left(), inner.bottom()),
                   kept(inner.right(), inner.top()), kept(inner.left(), inner.top())]
         for place in tries:
-            if not place.intersects(spot) and (work is None or not place.intersects(work)):
+            if (not place.intersects(spot) and (work is None or not place.intersects(work))
+                    and not any(place.intersects(n) for n in never)):
                 return place.left(), place.top()
 
         def covered(place: QRect, of: QRect) -> int:
             over = place.intersected(of)
             return over.width() * over.height() if over.isValid() else 0
 
-        best = min(tries, key=lambda place: (covered(place, spot), covered(place, work) if work is not None else 0))
+        # (Dew, 0.7 build 6) `never`, like Settings' Apply and Save, counts as the spot: covered last of all
+        best = min(tries, key=lambda place: (covered(place, spot) + sum(covered(place, n) for n in never),
+                                             covered(place, work) if work is not None else 0))
         return best.left(), best.top()
+
+    def _never_cover(self) -> tuple[QRect, ...]:
+        """(Dew, 0.7 build 6: the card sat on Apply and Save on Going Live and Canvas) Settings' foot buttons."""
+        if self.host is None or self.host is not self._settings:
+            return ()
+        rects = []
+        for name in ("apply_button", "save_button"):
+            button = getattr(self.host, name, None)
+            if button is not None and button.isVisible():
+                rects.append(QRect(button.mapTo(self.host, QPoint(0, 0)), button.size()).adjusted(-8, -8, 8, 8))
+        return tuple(rects)
 
     def _outside(self, w: int, h: int) -> QPoint | None:
         """(user 2026-12-20 "pip is blocking") where the card goes outside a Tools window, on screen: right of
