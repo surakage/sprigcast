@@ -49,7 +49,16 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_ai, chat_extras, chat_games, chat_levels, chat_sap, chat_unfollows
+from sprigcast import (
+    chat_ai,
+    chat_counters,
+    chat_extras,
+    chat_games,
+    chat_levels,
+    chat_queue,
+    chat_sap,
+    chat_unfollows,
+)
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -90,6 +99,7 @@ FILLS = (
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
     ("{deaths}", "The Death count plugin's number (0 without one)"),
+    ("{count:name}", "One of your counters (!count)"),
     ("{points}", "The viewer's points ({pointsname}: what points are called)"),
     ("{uptime}", "How long you've been live"),
     ("{game}", "Your category on that place (YouTube uses Twitch's, else Kick's)"),
@@ -2297,6 +2307,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
     args = [str(a) for a in args]
     user = str(getattr(message, "user", "") or "") if message is not None else ""
     data = load() if data is None else data
+    template = chat_counters.fill(template)  # {count:name}: one of your counters
 
     def one(match: re.Match) -> str:
         key, extra = match.group(1).lower(), match.group(2)
@@ -2346,7 +2357,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         if key in ("targetgame", "followage"):
             return _asked(key, platform, message, args) if slow else ""
         if key == "count":
-            return f"{count:,}"
+            return match.group(0) if extra else f"{count:,}"  # {count:name} with no such counter stays as typed
         if key == "deaths":
             return deaths_now()
         if key == "commands":
@@ -2680,6 +2691,59 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
     return None
 
 
+def _queue_command(word: str, args: list[str], message, data: dict) -> str | None:
+    """The viewer queue's words (chat_queue.WORDS), while it's turned on: the answer ("" for none), or None when the
+    word isn't one. Joining can cost Chat Bot points, given back to whoever leaves or is cleared before their turn."""
+    queue = chat_queue.one()
+    if word not in chat_queue.WORDS or not queue.enabled:
+        return None
+    boss = bool(set(message.badges or ()) & MODS)
+    if word in chat_queue.BOSS_WORDS and not boss:
+        return ""
+    key, named = viewer_key(message), _named(message, data)
+    points = data["points"]
+    cost = queue.cost if points["enabled"] and message.platform in points["places"] else 0
+    if word == "joinq":
+        at = queue.position(key)
+        if at:
+            return f"{named}, you're #{at} in the queue."
+        if not queue.open:
+            return "The queue is closed right now."
+        if cost and not spend(key, cost, "!joinq"):
+            return f"{named}, joining the queue costs {cost:,} {points['name']}."
+        at = queue.join(key, message.user, message.platform)
+        if not at:
+            if cost:
+                refund(key, cost, message.user)
+            return "The queue is full."
+        return f"{named} joined the queue at #{at}."
+    if word == "posq":
+        at = queue.position(key)
+        return f"{named}, you're #{at} of {len(queue.people)} in the queue." if at else \
+            f"{named}, you're not in the queue. Type !joinq to join."
+    if word == "leaveq":
+        if not queue.leave(key):
+            return ""
+        if cost:
+            refund(key, cost, message.user)
+        return f"{named} left the queue."
+    if word == "nextq":
+        called = queue.next(int(args[0]) if args and args[0].isdigit() else 1)
+        if not called:
+            return "The queue is empty."
+        names = ", ".join(f"{p['name']} ({p['place'].title()})" if p["place"] != message.platform else p["name"]
+                          for p in called)
+        left = len(queue.people)
+        return f"Up next: {names}!" + (f" {left} still waiting." if left else "")
+    if word == "clearq":
+        for person in queue.clear():
+            if queue.cost and points["enabled"]:
+                refund(person["key"], queue.cost, person["name"])
+        return "The queue is cleared."
+    queue.apply(open=word == "openq")
+    return "The queue is open. Type !joinq to join." if word == "openq" else "The queue is closed."
+
+
 MOD_WORDS = ("permit", "nuke", "warn", "lock", "unlock")
 NUKE_ASK_S = 30  # how long a !nuke waits for the same moderator to type it again
 LOCK_MINUTES = 10  # how long !lock keeps Twitch chat followers-only
@@ -2809,6 +2873,10 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
         answer = _mod_command(parts[0].lower(), parts[1:], message, data, now)
         if answer is None:
             answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is None and _find(parts[0].lower(), data) is None:  # (a command of yours with the name wins)
+            answer = chat_counters.command(parts[0].lower(), parts[1:], bool(set(message.badges or ()) & MODS))
+            if answer is None:
+                answer = _queue_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
