@@ -318,6 +318,38 @@ def test_tier_vote_a_try_before_the_stream_leaves_the_board_alone(monkeypatch, q
     assert not saves and not tv.BOARD.rows and not tv.BOARD.month
 
 
+def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
+    """User 2026-12-27 (the designer's rules for the shared plugin pop-up): Quick Start holds only where chat plays
+    and how chat votes; then The Lists, The Game, Leaves and Ideas and Leaderboard; no grey hint lines; long steps
+    are two panels. Every setting has one place and none is lost."""
+    from sprigcast.app import plugin_steps
+    from sprigcast.store import tier_vote as tv
+
+    cls = tv.TierVoteSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
+    assert steps["The Game"][-1] == "say_rounds" and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert cls.labels["lists"] == ""  # the panel is called Lists; the row under it has no second name
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None)
+    for first, name in cls.step_bars.items():  # each panel starts inside one step, the first at the step's top
+        assert any(first in keys for keys in steps.values()), name
+    assert steps["The Lists"][0] == "lists" and steps["Leaves and Ideas"][0] == "give_leaves"
+    assert not any("cost" in k or k in ("every_bloom", "only_blooms") for k in cls.defaults)  # no reward cost, no Shows In
+    board = sg.Board()
+    monkeypatch.setattr(tv, "BOARD", board)
+    board.add("twitch:1", "Fern", 1200, 5.0)
+    board.add("kick:2", "Moss", 4, 6.0)
+    board.add("kick:2", "Moss", 3, 7.0)
+    assert tv.board_rows() == [("Fern", "1,200", "1"), ("Moss", "7", "2")]
+    board.winners = [{"month": "2026-11", "name": "Fern", "score": 5600}]
+    assert tv.past_winners() == [("November 2026", "Fern", "5,600 Matches")]
+    tv.reset_month_now()
+    assert not board.rows and board.best and board.winners
+
+
 def test_tier_vote_pictures_keep_their_shape_and_stay_in_their_tier(tmp_path, monkeypatch):
     """The user, 0.7 test build 4: "if pictures are used make sure they are scaled properly within the tier and
     not overlap". One to forty items in a tier, posters, wide logos and plain names mixed."""
