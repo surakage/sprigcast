@@ -96,11 +96,11 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d.show()
     chips = d.step_pill.group.buttons()
     names = [c.text() for c in chips]  # a small screen may split a tall step: "Extras", "Extras 2" (Petal rule B)
-    assert [n for n in names if not n[-1].isdigit()] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
+    assert [n for n in names if not n[-1].isdigit() and n != "More"] == ["Start", "Levels", "Extras", "Leaves", "Sound", "Board", "Look"]
     shown = [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"]  # More (if any) stays under them
-    assert shown == ["Who Plays"]
+    assert shown == ["Quick Start"]
     chips[names.index("Sound")].click()
-    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound"]
+    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound and Chat"]
     d._set("level_s", 240)  # on the Game tab, not shown
     assert d.values()["level_s"] == 240
     d.close()

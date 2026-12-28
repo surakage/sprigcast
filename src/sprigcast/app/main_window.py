@@ -3231,11 +3231,13 @@ class MainWindow(QMainWindow):
         self.build_stage.sound_slot.addWidget(tune_scroll, 1)
         right = self.build_stage.right
         panel = QWidget()
-        panel.setStyleSheet(theme.SOFT_FIELD_STYLE)
+        panel.setObjectName("inspWell")
+        # (Petal inspector2, user 12-27 "looks good") rounded cards on the well, 10 apart, as the plugin pop-up
+        panel.setStyleSheet(theme.SOFT_FIELD_STYLE + f"#inspWell {{ background: {theme.BG}; }}")
         col = QVBoxLayout(panel)
         # The scroll bar brings its own gap, so the right margin is small: wider, and the cards were cut off under
         # the scroll bar whenever it showed (26s: Filters and every card's right edge, the user's screenshot).
-        col.setContentsMargins(2, 0, 6, 12)
+        col.setContentsMargins(10, 10, 6, 12)
         col.setSpacing(10)
 
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
@@ -3243,28 +3245,18 @@ class MainWindow(QMainWindow):
 
         from sprigcast.app.inspector_fields import Card, NumberField, align_row, field_box, link_button
 
-        from sprigcast.app.inspector_fields import InspectorTabs
+        from sprigcast.app.inspector_fields import InspCard, bar_button, card_label, field_pick, go_button, strip_style
 
-        # (V1 mockups 10-12) Place | Crop | Look: where it sits, its crop, then its look (Filters, Fit, Uncrop)
-        # and its device's own settings.
-        self.inspector_tabs = InspectorTabs(("Place", "Crop", "Look"))
-        self.prop_sections.append(self.inspector_tabs)
-        tab_of = {"Place": "Place", "Bounds": "Place", "Crop": "Crop", "Look": "Look", "Device": "Look"}
-        self._prop_spare = QWidget(panel)  # kept for shortcuts, never shown
-        self._prop_spare.hide()
-
-        def section(title: str) -> QVBoxLayout:
-            """A group on its tab: Place and Crop's rows sit straight on the page, Look and Device are cards."""
-            tab = tab_of.get(title)
-            if tab is None:
-                return QVBoxLayout(QWidget(self._prop_spare))
-            body = self.inspector_tabs.group(tab, title, plain=title in ("Place", "Bounds", "Crop"))
-            self.prop_section_toggles[title] = (self.inspector_tabs.buttons[tab], body)
-            return body.layout()
+        # (Petal inspector2, user 12-27 19:06Z) the leaf's own card first (its main pick, Filters, its Settings), then
+        # Place (Fit on its bar) and Crop (Uncrop on its bar). No tabs, no Look or Device sections.
+        self.leaf_card = InspCard("")
+        self.place_card = InspCard(tt("Place"))
+        self.crop_card = InspCard(tt("Crop"))
+        self.prop_sections += [self.leaf_card, self.place_card, self.crop_card]
 
         top = QVBoxLayout()
         top.setSpacing(2)
-        top.setContentsMargins(12, 6, 10, 6)  # (Petal's lighter inspector) on the rows' left edge
+        top.setContentsMargins(2, 0, 2, 0)  # (Petal inspector2) the name on the cards' left edge
         from sprigcast.app.card import ShrinkEdit
 
         self.prop_name = ShrinkEdit(18, 13)  # a long name draws smaller rather than being cut
@@ -3403,97 +3395,83 @@ class MainWindow(QMainWindow):
                                      "or see which shapes show it."), scale=0.8)
         top.addWidget(self.prop_empty)
         col.addLayout(top)
-        col.addWidget(self.inspector_tabs)
+        col.addWidget(self.leaf_card)
+        col.addWidget(self.place_card)
+        col.addWidget(self.crop_card)
 
-        place = section(tt("Place"))
         from sprigcast.app.pin_grid import PinGrid
         from sprigcast.app.starter import combo_style
 
         self.spin: dict[str, QDoubleSpinBox] = {}
 
-        # (user 2026-12-08) each box snug to the most it can hold: X/Y and W/H four digits, Turn -360.0°
-        # (Petal) X, Y, W, H and Turn the same width, so the boxes stand in two even columns
-        widest = {"x": "-0000", "y": "-0000", "w": "-0000", "h": "-0000", "rotation": "-0000"}
-        from PySide6.QtGui import QFont
-
-        letters = QFont(self.font())
-        letters.setWeight(QFont.Weight.DemiBold)
-        letter_w = max(QFontMetrics(letters).horizontalAdvance(tr(k)) for k in ("X", "Y", "W", "H")) + 2
-
-        def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
-            made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value),
-                               label_width=letter_w if key in ("x", "y", "w", "h") else 0,
-                               widest=widest.get(key, ""))
+        def field(key: str, letter: str, low: float, high: float, decimals: int = 0, unit: str = "") -> NumberField:
+            made = NumberField("", low, high, decimals, "", lambda value, k=key: self._on_transform_edited(k, value),
+                               prefix=letter, unit=unit)
             self.spin[key] = made.box
             return made
 
-        def pair(*widgets) -> QHBoxLayout:
-            row = QHBoxLayout()
-            # (Lichen, 0.6 test build 5: with a sprig picked the panel scrolls, and beside its scroll bar the rows
-            # were wider than the room at 1280x800, so Only Here, Open Sprig, the tabs and H were cut on the right)
-            row.setSpacing(8)
-            for widget in widgets:
-                row.addWidget(widget, 0 if isinstance(widget, QPushButton) else 1)
-            return row
-
-        # (Petal's lighter inspector, user 12-25 "looks better": about 40% shorter, nothing hidden) rows on lines:
-        # X Y | W H and the link | Align | Turn and Flip | Pin Point and Bounds
-        from sprigcast.app.inspector_fields import lined, row_label, strip_style
-
-        place.addWidget(lined(field("x", "X", -20000, 20000), 6, field("y", "Y", -20000, 20000), None))
+        place = self.place_card
+        self.prop_fit = bar_button("Fit", tr("Fit to canvas (Ctrl+F)"), self._fit_item)
+        place.slot.addWidget(self.prop_fit, 0, Qt.AlignmentFlag.AlignVCenter)
+        place.add_row("Position", field("x", "X", -20000, 20000), field("y", "Y", -20000, 20000))
         self.keep_shape = link_button(QSettings().value("edit/keep_aspect", True, type=bool), self._set_keep_shape)
+        self.keep_shape.setFixedSize(20, 20)  # (Petal inspector2) a small disc beside the "Size" label
+        self.keep_shape.setIconSize(QSize(12, 12))
+        self.keep_shape.setStyleSheet(theme.color_disc(20, "#56635d", checked=theme.PICK_FILL))
+        size_label = QWidget()
+        size_line = QHBoxLayout(size_label)
+        size_line.setContentsMargins(0, 0, 0, 0)
+        size_line.setSpacing(6)
+        size_line.addWidget(card_label("Size"))
+        size_line.addWidget(self.keep_shape)
+        size_line.addStretch(1)
         width, height = field("w", "W", 0, 40000), field("h", "H", 0, 40000)
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
-        place.addWidget(lined(width, 6, height, None, self.keep_shape))
+        place.add_row(size_label, width, height)
         keys = {"left": "Ctrl+Alt+Left", "right": "Ctrl+Alt+Right", "top": "Ctrl+Alt+Up", "bottom": "Ctrl+Alt+Down"}
         self.align_buttons = align_row(self._align_item, lambda side: tr(keys.get(side, "")))
-        align_line = lined(row_label("Align"), 8)
-        align_line.line.addWidget(self.align_buttons, 1)
-        place.addWidget(align_line)
-        # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
-        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
-        self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
-        turn_field = field("rotation", "Turn", -360, 360, 1, "")
-        degrees = QLabel("°")  # (Petal: units outside the box)
-        degrees.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-        # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical") as two icon
-        # picks in one strip, their words in the tooltips (Petal's lighter inspector)
+        place.add_row("Align", self.align_buttons)
+        place.add_row("Turn", field("rotation", "", -360, 360, 1, "°"))
+        # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical") a two-part
+        # strip, each with its words (Petal inspector2: Sideways | Upside)
         flips = QFrame()
         flips.setObjectName("flipStrip")
-        flips.setStyleSheet(strip_style("flipStrip"))
+        flips.setStyleSheet(strip_style("flipStrip") + f"#flipStrip QPushButton {{ color: {theme.TEXT_BRIGHT};"
+                            " font-size: 12px; font-weight: 700; }")
+        flips.setFixedHeight(30)
         flip_row = QHBoxLayout(flips)
         flip_row.setContentsMargins(1, 1, 1, 1)
         flip_row.setSpacing(0)
         self.flip_buttons: dict[str, QPushButton] = {}
-        for axis, words, tip in (("flip_x", "Horizontal", "Mirror it left to right"),
-                                 ("flip_y", "Vertical", "Turn it upside down")):
-            button = QPushButton()
+        for axis, words, tip in (("flip_x", "Sideways", "Mirror it left to right"),
+                                 ("flip_y", "Upside", "Turn it upside down")):
+            button = QPushButton(tt(words))
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setFixedSize(34, 28)
+            button.setFixedHeight(28)
             button.setProperty("first", axis == "flip_x")
             button.words = tt(words)
             button.tip = tr(tip)
             button.icon_name = "flip-h" if axis == "flip_x" else "flip-v"
-            button.setIcon(icons.icon(button.icon_name, theme.TEXT_BRIGHT, 18))
-            button.setIconSize(QSize(18, 18))
-            button.setToolTip(f"{button.words}: {button.tip}")
+            button.setIcon(icons.icon(button.icon_name, theme.TEXT_BRIGHT, 15))
+            button.setIconSize(QSize(15, 15))
+            button.setToolTip(button.tip)
             button.setAccessibleName(tr("Flip {value}", value=button.words))
             button.toggled.connect(lambda on, a=axis: self._on_flip(a, on))
             self.flip_buttons[axis] = button
-            flip_row.addWidget(button)
-        place.addWidget(lined(turn_field, degrees, None, row_label("Flip"), flips))
-
-        bounds = place  # (Petal's lighter inspector) Pin Point and Bounds share a row in Place
-        section(tt("Bounds"))
+            flip_row.addWidget(button, 1)
+        place.add_row("Flip", flips)
+        # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
+        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
+        self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
+        self.pin_grid.setProperty("grow", False)
+        place.add_row("Pin Point", self.pin_grid, None, high=48)
         self.bounds_mode = QComboBox()
         self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.FIELD};"
                                        f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 8px; padding-left: 10px;"
-                                       f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}")
+                                       f" color: {theme.TEXT_BRIGHT}; font-weight: 700; }}")
         self.bounds_mode.setFixedHeight(30)
-        # As narrow as its longest choice needs, not its first-drawn width (a 960 window clipped the card)
         self.bounds_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.bounds_mode.setMinimumContentsLength(4)  # a long choice elides in a narrow inspector, never cut off
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3503,69 +3481,47 @@ class MainWindow(QMainWindow):
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
         self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True, bare=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
-        self.bounds_box = self.bounds_grid  # just the dots, like Pin Point (user 2026-12-08)
-        # (size check, Windows 1024x768: the 38 px dots ran 2 px out of a 40 px row) this row is as tall as its dots
-        pin_row = lined(row_label("Pin Point"), self.pin_grid, None, row_label("Bounds"), high=46)
-        pin_row.line.setContentsMargins(12, 2, 12, 2)
-        pin_row.line.addWidget(self.bounds_mode, 1)
-        pin_row.line.addWidget(self.bounds_box, 0, Qt.AlignmentFlag.AlignVCenter)
-        bounds.addWidget(pin_row)
+        self.bounds_grid.setProperty("grow", False)
+        self.bounds_box = self.bounds_grid  # just the dots, like Pin Point (user 2026-12-08); shows while bounded
+        place.add_row("Bounds", self.bounds_mode, self.bounds_box, high=48)
 
-        crop = section(tt("Crop"))
+        crop = self.crop_card
+        self.prop_uncrop = bar_button("Uncrop", tr("Show the whole picture again"), self._reset_crop)
+        crop.slot.addWidget(self.prop_uncrop, 0, Qt.AlignmentFlag.AlignVCenter)  # shows while something is cropped
         self.crop_spin: dict[int, QDoubleSpinBox] = {}
-        # (Petal's lighter inspector) Left Top Right Bottom on one row, each label over its box
-        crop_line = lined(high=64)
-        crop_line.line.setSpacing(8)
-        for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
-            made = NumberField("", 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)))
+        sides = {}
+        for i, letter in enumerate(("L", "T", "R", "B")):  # (Left, Top, Right, Bottom: the engine's order)
+            made = NumberField("", 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)),
+                               prefix=letter)
             made.setToolTip(tr("Or hold Alt and drag a side on the canvas"))
             self.crop_spin[i] = made.box
-            cell = QVBoxLayout()
-            cell.setSpacing(2)
-            cell.addWidget(row_label(label))
-            cell.addWidget(made)
-            crop_line.line.addLayout(cell, 1)
-        crop.addWidget(crop_line)
+            sides[letter] = made
+        crop.add_row("Left, Right", sides["L"], sides["R"])
+        crop.add_row("Top, Bottom", sides["T"], sides["B"])
         self.prop_locked = QCheckBox(tt("Locked (clicks pass through it)"))
         self.prop_locked.toggled.connect(self._on_locked_toggled)
         self.prop_locked.hide()  # kept for Ctrl+L; the lock lives on each Leaves row
 
-        look = section(tt("Look"))
-        chips = QHBoxLayout()
-        chips.setSpacing(8)
-        chip_style = theme.button_style(14, "0px 14px") + popups.BAR_BUTTON  # (Petal's lighter inspector) 28 px
-        self.prop_extra = QPushButton("")
-        self.prop_extra.clicked.connect(self._edit_source_settings)
-        self.prop_filters = QPushButton(tt("Filters"))
+        # The leaf's own card: its main pick (opens its own pop-up there), Filters "2 on", "<Kind> Settings".
+        leaf = self.leaf_card
+        self.prop_pick = field_pick(lambda: self._edit_source_settings())
+        self.prop_pick_row = leaf.add_row("Device", self.prop_pick)
+        self.prop_font = field_pick(lambda: self._edit_source_settings())
+        self.prop_font_row = leaf.add_row("Font", self.prop_font)
+        self.prop_inside = go_button(self._open_part_item)
+        self.prop_inside_row = leaf.add_row("Inside", self.prop_inside)
+        self.prop_filters = go_button(self._edit_filters)
         self.prop_filters.setToolTip(tr("Color fix, chroma key, blur and more"))
-        self.prop_filters.clicked.connect(self._edit_filters)
-        self.prop_fit = QPushButton(tt("Fit"))
-        self.prop_fit.setToolTip(tr("Fit to canvas (Ctrl+F)"))
-        self.prop_fit.clicked.connect(self._fit_item)
-        self.prop_uncrop = QPushButton(tt("Uncrop"))
-        self.prop_uncrop.setToolTip(tr("Show the whole picture again"))
-        self.prop_uncrop.clicked.connect(self._reset_crop)
-        for chip in (self.prop_extra, self.prop_filters, self.prop_fit, self.prop_uncrop):
-            chip.setStyleSheet(chip_style)
-            chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Filters (looks, shapes, keys...) leads Look, on its own tile (V1 mockup 12).
-        self.prop_filters.setIcon(icons.press_tile_icon("filters", "green", 22))
-        self.prop_filters.setIconSize(QSize(22, 22))
-        for chip in (self.prop_filters, self.prop_fit):
-            chips.addWidget(chip)
-        chips.addStretch(1)
-        look_line = lined(chips, high=44)
-        look.addWidget(look_line)
-        # (Petal's lighter inspector) Uncrop at the Crop bar's right end; it shows while something is cropped
-        self.inspector_tabs.titles["Crop"].slot.addWidget(self.prop_uncrop, 0, Qt.AlignmentFlag.AlignVCenter)
-        self._filters_stretch = QWidget()  # keeps Open sprig at the left
-        self._filters_stretch.setStyleSheet("background: transparent;")
-        actions.addWidget(self._filters_stretch, 1)
-        device = section(tt("Device"))
-        device_row = QHBoxLayout()
-        device_row.addWidget(self.prop_extra)
-        device_row.addStretch(1)
-        device.addWidget(lined(device_row, high=44))
+        self.prop_filters_row = leaf.add_row("Filters", self.prop_filters)
+        self.prop_extra = go_button(lambda: self._edit_source_settings())
+        self.prop_extra_row = leaf.add_row("Settings", self.prop_extra)
+        self.prop_extra_row.label.setMinimumWidth(84)  # "Capture Card Settings" whole, past the label column
+        self.prop_extra_row.label.setMaximumWidth(16777215)
+        self.prop_extra_row.line.setStretch(0, 1)
+        self.prop_extra_row.line.setStretch(1, 0)
+        self._filters_stretch = QWidget()  # (Petal inspector2) Only Here fills the line when there's no Open Sprig
+        self._filters_stretch.setFixedWidth(0)
+        actions.addWidget(self._filters_stretch, 0)
 
         col.addStretch(1)
         scroll = QScrollArea()
@@ -5247,6 +5203,26 @@ class MainWindow(QMainWindow):
 
         workers.run(look, name="gpu-hog")
 
+    def _keep_up(self, cpu: float | None) -> None:
+        """Live to several places on a PC that can't make every frame for them: say it once, with what helps
+        (app/keep_up.py, report SC-QEEB52). Only words: a live stream is never changed by itself."""
+        from sprigcast.app import keep_up
+
+        watch = getattr(self, "_keep_up_watch", None)
+        if watch is None:
+            watch = self._keep_up_watch = keep_up.KeepUpWatch()
+        session = self.streaming
+        if session is None:
+            watch.reset()
+            return
+        said = watch.feed(list(getattr(session, "streamers", []) or []), cpu)
+        if said is None:
+            return
+        title, detail = said
+        log.warning("%s: %s", title, detail)
+        self._saved_note(title, detail=detail, kind="warn", link="Places",
+                         on_click=lambda: self._set_mode("live"), ms=20000)
+
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
         from sprigcast.app import busy_pc
@@ -5263,6 +5239,7 @@ class MainWindow(QMainWindow):
         except Exception:
             cpu = None
         gpu = self.meter.gpu_pct
+        self._keep_up(cpu)
         self._ease_previews(gpu, self._undrawn_share())
         self._watch_gpu_hogs()
         watch = getattr(self, "_busy_watch", None)
@@ -7252,6 +7229,88 @@ class MainWindow(QMainWindow):
         if panel is not None:
             QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
 
+    PICK_LABELS = {"camera": "Device", "capture_card": "Device", "game_capture": "Game", "display_capture": "Screen",
+                   "window_capture": "Window", "phone": "Phone", "android_screen": "Phone", "text": "Text",
+                   "image": "Picture", "media": "Video", "browser": "Address", "color": "Color"}
+
+    def _fill_leaf_card(self, config) -> None:
+        """(Petal inspector2) the leaf's own card: titled by its kind, its main pick (the device, window, words,
+        file, address or colour, opening its own pop-up there), Font for text, Inside for a sprig, Filters with how
+        many are on, and "<Kind> Settings"."""
+        import os
+
+        from sprigcast.app.build_stage import KIND_NAMES
+        from sprigcast.app.inspector_fields import set_elided
+
+        kind = config.kind
+        card = self.leaf_card
+        sprig = kind == PART_KIND
+        plugin = kind not in KIND_NAMES and not sprig
+        title = tt(KIND_NAMES[kind].title()) if kind in KIND_NAMES else tt("Plugin")
+        card.set_title(title)
+        st = config.settings or {}
+        label = self.PICK_LABELS.get(kind)
+        value = ""
+        if kind in ("camera", "capture_card", "phone", "android_screen"):
+            value = str(st.get("name", "") or "")
+        elif kind == "game_capture":
+            value = str(st.get("title", "") or st.get("window", "") or tr("Any Full-Screen Game"))
+        elif kind == "display_capture":
+            value = tr("Screen {n}", n=st.get("monitor", 1))
+        elif kind == "window_capture":
+            value = window_name(str(st.get("title", "")), str(st.get("process", "")))
+        elif kind == "text":
+            value = str(st.get("text", "") or "").splitlines()[0] if str(st.get("text", "") or "").strip() else ""
+        elif kind in ("image", "media"):
+            value = os.path.basename(str(st.get("path", "") or "")) or tr("Choose a File")
+        elif kind == "browser":
+            value = re.sub(r"^https?://", "", str(st.get("url", "") or ""))
+        elif kind == "color":
+            value = str(st.get("color", "") or "")
+        card.show_row(self.prop_pick_row, bool(label))
+        self.prop_pick.chevron.setVisible(kind not in ("text", "browser", "color"))
+        if label:
+            self.prop_pick_row.label.setText(tt(label))
+            room = self.prop_pick.width() - 40 if self.prop_pick.width() > 60 else 170
+            set_elided(self.prop_pick, value, room)
+            if kind == "color" and value:
+                swatch = QPixmap(14, 14)
+                swatch.fill(Qt.GlobalColor.transparent)
+                paint = QPainter(swatch)
+                paint.setRenderHint(QPainter.RenderHint.Antialiasing)
+                paint.setBrush(QColor(value))
+                paint.setPen(QColor(theme.PANE_LINE))
+                paint.drawEllipse(1, 1, 12, 12)
+                paint.end()
+                self.prop_pick.setIcon(QIcon(swatch))
+            else:
+                self.prop_pick.setIcon(QIcon())
+        font = str(st.get("font", "") or st.get("font_family", "") or "") if kind == "text" else ""
+        card.show_row(self.prop_font_row, kind == "text")
+        if kind == "text":
+            set_elided(self.prop_font, font or tr("Default"), 170)
+        card.show_row(self.prop_inside_row, sprig)
+        if sprig:
+            part = self.collection.part_of(config)
+            n = len(part.items) if part is not None else 0
+            self.prop_inside.setText(tr("{n} leaves", n=n) if n != 1 else tr("1 leaf"))
+        on = sum(1 for f in config.filters if f.enabled)
+        self.prop_filters.setText(tr("{n} on", n=on) if on else tr("None"))
+        # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
+        card.show_row(self.prop_extra_row, not sprig)
+        # (Petal) "Camera Settings >" as the row's label, nothing repeated on the right; a plugin: Settings, its name
+        self.prop_extra_row.label.setText(tt("Settings") if plugin else tr("{kind} Settings", kind=title))
+        self.prop_extra.setText(config.name if plugin else "")
+        rows = card.body
+        if plugin:
+            rows.removeWidget(self.prop_extra_row)
+            rows.insertWidget(0, self.prop_extra_row)
+        elif rows.indexOf(self.prop_extra_row) != rows.count() - 1:
+            rows.removeWidget(self.prop_extra_row)
+            rows.addWidget(self.prop_extra_row)
+        card.rows.sort(key=rows.indexOf)
+        card.relines()
+
     def _refresh_properties_now(self) -> None:
         item = self._item()
         enabled = item is not None
@@ -7280,24 +7339,7 @@ class MainWindow(QMainWindow):
             self.prop_name.setToolTip(config.name)
             self._show_spin_values(item)
             self.prop_uncrop.setVisible(any(item.crop))
-            self.prop_extra.setText(tr(
-                {
-                    "color": "Color",
-                    "image": "Image",
-                    "display_capture": "Monitor",
-                    "window_capture": "Window",
-                    "game_capture": "Game",
-                    "camera": "Camera",
-                    "text": "Text",
-                    "browser": "Page",
-                    "chat": "Chat Box",
-                }.get(config.kind, "Source") + " Settings"
-            ))
-            from sprigcast.app.build_stage import kind_tile
-
-            pack, shade = kind_tile(config.kind) or (None, "slate")
-            self.prop_extra.setIcon(icons.press_tile_icon(pack or "gear", shade, 22))
-            self.prop_extra.setIconSize(QSize(22, 22))
+            self._fill_leaf_card(config)
             self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
@@ -7328,6 +7370,8 @@ class MainWindow(QMainWindow):
                 seen = set()
                 others = [s for s in others if not (root(s) in seen or seen.add(root(s)))]  # one line per bloom
                 self.prop_used_in.set_blooms([(s.id, s.name) for s in others])
+                # (Petal inspector2) "Only in this bloom so far." left: the Only Here pick already says it
+                self.prop_sprig.setVisible(bool(others))
         else:
             self.prop_sprig.hide()
             self.prop_open_sprig.hide()
@@ -12469,6 +12513,11 @@ class MainWindow(QMainWindow):
         if not parts:
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
             return
+        # The recording asks on every poll, 30 times a second, and the clock only ticks once: written each time, it
+        # restyled and measured the clock and laid out the whole window about 60 times a second (4 now).
+        same = (dict(parts), theme.LIVE_TEXT, theme.WARN, theme.MUTED, tr("LIVE"), getattr(self, "_header_level", 0))
+        if (*same, self.mode_clock.text()) == getattr(self, "_side_said", None):
+            return
         shown = [parts[k] for k in ("live", "rec") if k in parts]
         top = max(p[0] for p in shown)
         clock = f"{top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
@@ -12490,6 +12539,7 @@ class MainWindow(QMainWindow):
         self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
+        self._side_said = (*same, self.mode_clock.text())
 
     def _show_clock(self) -> None:
         brief = getattr(self, "_header_level", 0) >= 1

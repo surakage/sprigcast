@@ -156,7 +156,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
 
     stops = tour.stops()
     titles = [s.title for s in stops]
-    for title in ("Blooms, sprigs and leaves", "Sprigs and leaves", "Place, Crop and Look", "Sprigs and plugins",
+    for title in ("Blooms, sprigs and leaves", "Sprigs and leaves", "Its Card, Place and Crop", "Sprigs and plugins",
                   "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "App Split", "Make a sprig",
                   "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles

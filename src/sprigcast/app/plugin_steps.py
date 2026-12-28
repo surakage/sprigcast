@@ -1476,6 +1476,33 @@ def _even_rows(page: QWidget) -> None:
         r.setFixedHeight(tall)
 
 
+def _even_typed(page: QWidget) -> None:
+    """(user 2026-12-27, typed numbers) per card, the typed number boxes one width and their units ("points",
+    "Bits") one width, so the boxes stand in one straight line."""
+    groups: dict[int, list] = {}
+    for words in page.findChildren(QLabel, "typedUnit"):
+        up = words.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        groups.setdefault(id(up), []).append(words)
+    for labels in groups.values():
+        pairs = []
+        for words in labels:
+            line = words.parentWidget().layout()
+            box = line.itemAt(0).widget() if line is not None and line.count() else None
+            if box is not None:
+                pairs.append((box, words))
+        if len(pairs) < 2:
+            continue
+        for _box, words in pairs:
+            words.ensurePolished()
+        unit_w = max(w.fontMetrics().horizontalAdvance(w.text()) for _b, w in pairs) + 4
+        box_w = max(max(b.width(), b.sizeHint().width()) for b, _w in pairs)
+        for box, words in pairs:
+            words.setFixedWidth(unit_w)
+            box.setFixedWidth(box_w)
+
+
 def _even_units(page: QWidget) -> None:
     """(Petal 12-27) the units after the slider boxes ("s", "leaves", "%") in one column as wide as the widest, so
     every number box stands in one straight line."""
@@ -1494,6 +1521,8 @@ def _even_units(page: QWidget) -> None:
                 units.append(last)
         elif last is box and isinstance(box, QAbstractSpinBox) and holder.objectName() == "setRow":
             bare.append(box)  # (Thyme) a number box with no unit at all: it is padded into the column instead
+    _even_typed(page)
+    _even_boxes(page)
     groups: dict[int, tuple] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
     for u, kind in [*((u, 0) for u in units), *((b, 1) for b in bare)]:
         up = u.parentWidget()
@@ -1524,6 +1553,30 @@ def _even_units(page: QWidget) -> None:
                 base = m.right()
                 b.setProperty("unitPadBase", base)
             line.setContentsMargins(m.left(), m.top(), base + widest + max(0, gap), m.bottom())
+
+
+def _even_boxes(page: QWidget) -> None:
+    """(Petal's drawing, Dahlia) a card's typed number boxes are one width, so both their edges stand in line."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QSlider
+
+    groups: dict[int, list] = {}
+    for box in page.findChildren(QAbstractSpinBox):
+        holder = box.parentWidget()
+        if holder is None or any(not s.isHidden() for s in holder.findChildren(QSlider)):
+            continue  # (a slider's own box)
+        if len(holder.findChildren(QAbstractSpinBox, options=Qt.FindChildOption.FindDirectChildrenOnly)) > 1:
+            continue  # ("6 to 12 min": two on a row)
+        up = holder
+        while up is not None and up.objectName() not in ("setRow",):
+            up = up.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        if up is not None:
+            groups.setdefault(id(up), []).append(box)
+    for boxes in groups.values():
+        wide = max(b.minimumWidth() or b.sizeHint().width() for b in boxes)
+        for b in boxes:
+            b.setFixedWidth(wide)
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -1860,9 +1913,15 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
         line.addWidget(widget)
-        words = QLabel(tt(unit))
-        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        words = QLabel(tr(unit))  # (as a slider's unit: "points", "s", in the same ink)
+        words.setObjectName("typedUnit")  # (_even_units: a card's typed boxes and units in one column)
+        shown_css = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent;"
+        words.setStyleSheet(shown_css)
         line.addWidget(words)
+        if key in (getattr(dialog._cls, "zero_words", None) or {}) and hasattr(widget, "valueChanged"):
+            gone_css = shown_css.replace(f"color: {theme.TEXT_BRIGHT};", "color: transparent;")  # "Off", not "Off points"
+            widget.valueChanged.connect(lambda v, w=words: w.setStyleSheet(gone_css if v == 0 else shown_css))
+            words.setStyleSheet(gone_css if widget.value() == 0 else shown_css)
         widget = holder
     elif key in (getattr(dialog._cls, "tables", None) or {}):
         widget = _Wide(widget, grow=True)

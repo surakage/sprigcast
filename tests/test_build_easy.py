@@ -135,9 +135,9 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         assert w.selected_sound_id == "mic" and w.build_stage.right_stack.currentIndex() == 0
         w._close_build_sound()
         assert w.selected_sound_id is None
-        # (V1 mockups 10-12) Place | Crop | Look; Shapes went (user 2026-11-20).
-        assert w.inspector_tabs.names == ("Place", "Crop", "Look")
-        assert {"Place", "Bounds", "Crop", "Look", "Device"} == set(w.prop_section_toggles)
+        # (Petal inspector2, user 12-27) the leaf's own card, then Place and Crop: cards on the well, no tabs
+        assert [c.title.text() for c in (w.place_card, w.crop_card)] == ["Place", "Crop"]
+        assert w.prop_fit.parentWidget() is not None and w.prop_uncrop.parentWidget() is not None
         # + Add lists real devices (here: none found, so it says so).
         monkeypatch.setattr(mw, "list_cameras", lambda: [])
         w._fill_add_source_menu()
