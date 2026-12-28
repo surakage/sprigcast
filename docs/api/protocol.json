@@ -1126,19 +1126,6 @@
       }
     },
     {
-      "name": "moderation.needs",
-      "group": "chat",
-      "about": "What waits on you as a Twitch moderator changed (moderation.needs has the list): kind is held, unban, suspicious or warned.",
-      "fields": [
-        "kind",
-        "count"
-      ],
-      "fieldTypes": {
-        "kind": "string",
-        "count": "integer"
-      }
-    },
-    {
       "name": "move.changed",
       "group": "plugin",
       "plugin": "Move",
@@ -1764,7 +1751,6 @@
     "sound.type",
     "clips.length",
     "automod.bans",
-    "twitch.moderation",
     "chatbot.phone",
     "chat.modes",
     "audio.split",
@@ -7651,150 +7637,6 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Critter Memes"
-    },
-    {
-      "name": "moderation.channels",
-      "group": "moderation",
-      "about": "The Twitch channels your account moderates (not your own), by name.",
-      "fields": [],
-      "looksOnly": false,
-      "oneStep": false,
-      "answers": [
-        {
-          "name": "channels",
-          "type": "array",
-          "about": "{id, login, name}: channels your Twitch account moderates"
-        }
-      ]
-    },
-    {
-      "name": "moderation.held",
-      "group": "moderation",
-      "about": "Allow or deny a line Twitch's AutoMod held in your chat.",
-      "fields": [
-        {
-          "name": "held",
-          "required": true,
-          "about": "the held line's id (moderation.needs)",
-          "type": "string",
-          "accepts": "held line id (moderation.needs)"
-        },
-        {
-          "name": "allow",
-          "required": true,
-          "about": "true shows it in chat, false keeps it out",
-          "type": "boolean"
-        }
-      ],
-      "looksOnly": false,
-      "oneStep": false
-    },
-    {
-      "name": "moderation.needs",
-      "group": "moderation",
-      "about": "What waits on you as a Twitch moderator: held lines, unban requests and suspicious users (ban evaders, Shared Ban Info), oldest first.",
-      "fields": [],
-      "looksOnly": false,
-      "oneStep": false,
-      "answers": [
-        {
-          "name": "held",
-          "type": "array",
-          "about": "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"
-        },
-        {
-          "name": "unban",
-          "type": "array",
-          "about": "{id, userId, user, text, at}: unban requests"
-        },
-        {
-          "name": "suspicious",
-          "type": "array",
-          "about": "{userId, user, status, why, evader, sharedBans, lines, at}"
-        },
-        {
-          "name": "warned",
-          "type": "integer",
-          "about": "how many still have to accept a warning"
-        }
-      ]
-    },
-    {
-      "name": "moderation.suspicious",
-      "group": "moderation",
-      "about": "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
-      "fields": [
-        {
-          "name": "userId",
-          "required": true,
-          "about": "the chatter's Twitch id",
-          "type": "string",
-          "accepts": "id"
-        },
-        {
-          "name": "status",
-          "required": true,
-          "about": "monitored, restricted or none",
-          "type": "string",
-          "values": [
-            "monitored",
-            "restricted",
-            "none"
-          ]
-        }
-      ],
-      "looksOnly": false,
-      "oneStep": false
-    },
-    {
-      "name": "moderation.unban",
-      "group": "moderation",
-      "about": "Approve (unbans them) or deny an unban request on Twitch.",
-      "fields": [
-        {
-          "name": "request",
-          "required": true,
-          "about": "the request's id (moderation.needs)",
-          "type": "string",
-          "accepts": "unban request id (moderation.needs)"
-        },
-        {
-          "name": "approve",
-          "required": true,
-          "about": "true unbans them",
-          "type": "boolean"
-        },
-        {
-          "name": "note",
-          "required": true,
-          "about": "optional words they see (500 at most)",
-          "type": "string"
-        }
-      ],
-      "looksOnly": false,
-      "oneStep": false
-    },
-    {
-      "name": "moderation.warn",
-      "group": "moderation",
-      "about": "Send a Twitch chatter a warning in your chat: they can't chat again until they accept it.",
-      "fields": [
-        {
-          "name": "userId",
-          "required": true,
-          "about": "the chatter's Twitch id",
-          "type": "string",
-          "accepts": "id"
-        },
-        {
-          "name": "reason",
-          "required": true,
-          "about": "what they see (500 at most)",
-          "type": "string"
-        }
-      ],
-      "looksOnly": false,
-      "oneStep": false
     },
     {
       "name": "move.camera",

@@ -55,17 +55,10 @@ ANNOUNCE_SCOPE = "moderator:manage:announcements"
 MODERATORS_SCOPE = "channel:manage:moderators"
 VIPS_SCOPE = "channel:manage:vips"
 HYPE_SCOPE = "channel:read:hype_train"  # a Sprout's Hype Train trigger (sprouts.py)
-# Twitch's own moderation (chat/twitch_mod.py): Warn, held AutoMod lines, unban requests, ban evaders and Shared Ban
-# Info, the mod log of actions done on Twitch, and the channels you moderate.
-TWITCH_MOD_SCOPES = ("moderator:manage:warnings", "moderator:manage:automod", "moderator:manage:unban_requests",
-                     "moderator:read:suspicious_users", "moderator:manage:suspicious_users",
-                     "user:read:moderated_channels", "moderator:read:blocked_terms", "moderator:read:moderators",
-                     "moderator:read:vips")
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
           + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
-          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE} {SNOOZE_SCOPE} "
-          + " ".join(TWITCH_MOD_SCOPES))
+          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE} {SNOOZE_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"

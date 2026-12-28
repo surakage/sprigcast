@@ -118,14 +118,6 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
-    # Twitch's own moderation (moderation.*)
-    "held": {"type": "string", "accepts": "held line id (moderation.needs)"},
-    "allow": {"type": "boolean"},
-    "request": {"type": "string", "accepts": "unban request id (moderation.needs)"},
-    "approve": {"type": "boolean"},
-    "note": {"type": "string"},
-    "reason": {"type": "string"},
-    "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -387,8 +379,6 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
-    "moderation.needs": {"group": "chat", "about": "What waits on you as a Twitch moderator changed (moderation.needs "
-                         "has the list): kind is held, unban, suspicious or warned.", "fields": ["kind", "count"]},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
                            "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
@@ -604,11 +594,6 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
-    "moderation.needs": [("held", "array", "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"),
-                         ("unban", "array", "{id, userId, user, text, at}: unban requests"),
-                         ("suspicious", "array", "{userId, user, status, why, evader, sharedBans, lines, at}"),
-                         ("warned", "integer", "how many still have to accept a warning")],
-    "moderation.channels": [("channels", "array", "{id, login, name}: channels your Twitch account moderates")],
     "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),

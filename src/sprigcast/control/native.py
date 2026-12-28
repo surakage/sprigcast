@@ -111,7 +111,6 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
-    "twitch.moderation",   # moderation.needs/held/unban/suspicious/warn/channels; event moderation.needs (group "chat")
     "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
@@ -471,11 +470,6 @@ _PLUGIN_EVENTS: set[str] = set()  # the first word of events plugins send ("snap
 _PLUGIN_EVENT_NAMES: set[str] = set()  # the whole names, for a plugin event whose first word is SprigCast's own
 _PLUGIN_EVENT_GROUPS: dict[str, str] = {}  # a plugin event sent to a group other than "plugin" ("channel.followed": "alert")
 PLUGIN_GROUPS = ("plugin", "alert", "chat")  # the groups a plugin may send to
-
-
-def _camel(row: dict[str, Any]) -> dict[str, Any]:
-    """{"user_id": ...} -> {"userId": ...}, one level."""
-    return {re.sub(r"_([a-z])", lambda m: m.group(1).upper(), k): v for k, v in row.items()}
 
 
 def send_event(api, name: str, data: dict[str, Any], group: str = "plugin") -> None:
@@ -2979,88 +2973,6 @@ class NativeApi:
             return Later(lambda: mod.undo(ban), done)
         mod.undo_soon(ban)
         return {"queued": True}
-
-    # Twitch's own moderation (chat/twitch_mod.py): what waits on you, for the phone's Bot tab and other apps -------
-
-    def _twitch_mod_call(self, job, answer):
-        """job() on a worker (it calls Twitch); answer() what it gives back, or the reason in words."""
-        from sprigcast.chat import moderation
-
-        def done(future):
-            try:
-                result = future.result()
-            except moderation.NeedsAllow as exc:
-                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
-            except moderation.ModerationError as exc:
-                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
-            return answer(result)
-
-        if self.later_ok:
-            return Later(job, done)
-        from sprigcast.core import workers
-
-        workers.run(job, name="twitch-mod")
-        return {"queued": True}
-
-    @action("moderation.needs", "What waits on you as a Twitch moderator: held lines, unban requests and suspicious "
-            "users (ban evaders, Shared Ban Info), oldest first.")
-    def moderation_needs(self, data):
-        from sprigcast.chat import twitch_mod
-
-        found = twitch_mod.NEEDS.snapshot()
-        return {"held": [_camel(h) for h in found["held"]], "unban": [_camel(u) for u in found["unban"]],
-                "suspicious": [_camel(x) for x in found["suspicious"]], "warned": found["warned"]}
-
-    @action("moderation.held", "Allow or deny a line Twitch's AutoMod held in your chat.",
-            held="the held line's id (moderation.needs)", allow="true shows it in chat, false keeps it out")
-    def moderation_held(self, data):
-        from sprigcast.chat import twitch_mod
-
-        held, allow = _get(data, "held", str), _get(data, "allow", bool)
-        return self._twitch_mod_call(lambda: twitch_mod.held_answer(held, allow), lambda _r: {"done": True})
-
-    @action("moderation.unban", "Approve (unbans them) or deny an unban request on Twitch.",
-            request="the request's id (moderation.needs)", approve="true unbans them",
-            note="optional words they see (500 at most)")
-    def moderation_unban(self, data):
-        from sprigcast.chat import twitch_mod
-
-        request, approve = _get(data, "request", str), _get(data, "approve", bool)
-        note = _get(data, "note", str, optional=True, default="")
-        return self._twitch_mod_call(lambda: twitch_mod.unban_answer(request, approve, note),
-                                     lambda _r: {"done": True})
-
-    @action("moderation.suspicious", "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
-            userId="the chatter's Twitch id", status="monitored, restricted or none")
-    def moderation_suspicious(self, data):
-        from sprigcast.chat import twitch_mod
-
-        user_id, status = _get(data, "userId", str), _get(data, "status", str)
-        twitch_status = {"monitored": "ACTIVE_MONITORING", "restricted": "RESTRICTED", "none": ""}.get(status)
-        if twitch_status is None:
-            raise _bad("status is monitored, restricted or none.")
-        return self._twitch_mod_call(lambda: twitch_mod.mark_suspicious(user_id, twitch_status),
-                                     lambda _r: {"done": True})
-
-    @action("moderation.warn", "Send a Twitch chatter a warning in your chat: they can't chat again until they "
-            "accept it.", userId="the chatter's Twitch id", reason="what they see (500 at most)")
-    def moderation_warn(self, data):
-        from sprigcast.chat import twitch_mod
-        from sprigcast.output import twitch_auth
-
-        user_id, reason = _get(data, "userId", str), _get(data, "reason", str)
-        own = str((twitch_auth._load() or {}).get("login") or "")
-        if not own:
-            raise ApiError("not_allowed", "Connect Twitch first (Settings › Going Live › Destinations).",
-                           reason="sign_in_again")
-        return self._twitch_mod_call(lambda: twitch_mod.warn(own, user_id, reason), lambda _r: {"done": True})
-
-    @action("moderation.channels", "The Twitch channels your account moderates (not your own), by name.")
-    def moderation_channels(self, data):
-        from sprigcast.chat import twitch_mod
-
-        return self._twitch_mod_call(twitch_mod.moderated_channels, lambda rows: {"channels": rows})
-
 
     @action("automod.addDefaults", "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's "
             "Add Missing Defaults). Answers what was added.",
