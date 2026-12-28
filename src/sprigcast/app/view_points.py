@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButt
                                QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, Card, place_chip, words
+from sprigcast.app.moderation_pages import CARD_GAP, Card, place_chip, words, mini_x
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -102,13 +102,13 @@ class KindCard(QFrame):
                                " background: transparent; }")
             top.addWidget(chip)
         else:
-            out = QPushButton("×")
+            out = mini_x()
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Remove {name}", name=name))
             out.setAccessibleName(tr("Remove {name}", name=name))
             out.setFixedSize(QSize(24, 24))
             out.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                              " font-size: 16px; min-height: 22px; max-height: 22px; }")
+                              " font-size: 16px; min-height: 22px; max-height: 22px; padding: 0px; margin: 0px; }")
             out.clicked.connect(lambda: self.removed.emit(key))
             top.addWidget(out)
         box.addLayout(top)
@@ -194,9 +194,9 @@ class PointsTab(QWidget):
             add = QPushButton("+ " + tt("Add Points"))
             add.setObjectName("addKind")
             add.setCursor(Qt.CursorShape.PointingHandCursor)
-            add.setStyleSheet(f"#addKind {{ background: transparent; border: 1px dashed {theme.EDGE_STRONG};"
+            add.setStyleSheet(f"#addKind {{ background: transparent; border: 1px dashed {theme.MUTED};"
                               f" border-radius: 12px; color: {theme.ACCENT}; font-size: 15px; font-weight: 800;"
-                              f" min-height: {KIND_H - 2}px; max-height: {KIND_H - 2}px; }}")
+                              f" min-height: {KIND_H - 2}px; max-height: {KIND_H - 2}px; padding: 0px; margin: 0px; }}")
             add.setFixedHeight(KIND_H)
             add.clicked.connect(self._add)
             row.addWidget(add, 1)

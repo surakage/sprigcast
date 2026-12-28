@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, ModPage, button, logo, words
+from sprigcast.app.moderation_pages import CARD_GAP, ModPage, button, logo, words, mini_x
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -65,13 +65,13 @@ class WalkCard(QFrame):
         name = words(item["user"], 15, 800, theme.TEXT_BRIGHT)
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(name, 1)
-        out = QPushButton("×")
+        out = mini_x()
         out.setCursor(Qt.CursorShape.PointingHandCursor)
         out.setToolTip(tr("Remove {name}'s walk-on", name=item["user"]))
         out.setAccessibleName(tr("Remove {name}'s walk-on", name=item["user"]))
         out.setFixedSize(QSize(24, 24))
         out.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                          " font-size: 16px; min-height: 22px; max-height: 22px; }")
+                          " font-size: 16px; min-height: 22px; max-height: 22px; padding: 0px; margin: 0px; }")
         out.clicked.connect(remove)
         top.addWidget(out)
         box.addLayout(top)
@@ -160,9 +160,9 @@ class WalkOnsPage(QWidget):
             add = QPushButton("+ " + tt("Add Viewer"))
             add.setObjectName("addWalk")
             add.setCursor(Qt.CursorShape.PointingHandCursor)
-            add.setStyleSheet(f"#addWalk {{ background: transparent; border: 1px dashed {theme.EDGE_STRONG};"
+            add.setStyleSheet(f"#addWalk {{ background: transparent; border: 1px dashed {theme.MUTED};"
                               f" border-radius: 12px; color: {theme.ACCENT}; font-size: 15px; font-weight: 800;"
-                              f" min-height: {CARD_H - 2}px; max-height: {CARD_H - 2}px; }}")
+                              f" min-height: {CARD_H - 2}px; max-height: {CARD_H - 2}px; padding: 0px; margin: 0px; }}")
             add.setFixedHeight(CARD_H)
             add.clicked.connect(lambda: self._edit(None))
             n = len(items)
@@ -172,7 +172,7 @@ class WalkOnsPage(QWidget):
         from sprigcast.app.view_run import StartPopup, line_box
 
         start = item or {"user": "", "platform": "", "sound": ""}
-        pop = StartPopup(self, "Walk-On" if item else "New Walk-On", "Save", width=520)
+        pop = StartPopup(self, "Walk-On" if item else "New Walk-On", "Save", width=520, icon="note")
         panel = pop.panel("Viewer")
         name = line_box(start["user"], tr("Their name"), 60)
         name.setFixedWidth(220)

@@ -83,6 +83,17 @@ def line_for(game: str, g: dict[str, Any]) -> str:
     return ""
 
 
+def game_reset(game: str, own: tuple) -> dict[str, Any]:
+    """What a game's Reset puts back: its chat word and own numbers as SprigCast comes."""
+    from sprigcast import chat_games
+
+    base = chat_games.clean({})
+    out = {"word": "!" + str(base["words"].get(game, game)), **{k: base[k] for k in own if k in base}}
+    if game == "bingo":
+        out["bingo_emotes"] = "\n".join(str(base["bingo_emotes"]).split())
+    return out
+
+
 def walkers_duel() -> bool:
     try:
         from sprigcast import chat_bot
@@ -90,6 +101,73 @@ def walkers_duel() -> bool:
         return "duel" in chat_bot.plugin_words()
     except Exception:  # noqa: BLE001
         return False
+
+
+def chat_picture(lines: list[tuple[str, str, str]]):
+    """(Petal's game pop-ups) a few made-up chat lines, as the Preview: [(who, place, text)]."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath
+
+    from sprigcast.app import platform_logos
+
+    scale, w, h = 2, 220, 190
+    image = QImage(w * scale, h * scale, QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(scale)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    frame = QPainterPath()
+    frame.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
+    p.fillPath(frame, QColor(theme.CHROME))
+    p.setPen(QColor(theme.PANE_LINE))
+    p.drawPath(frame)
+    font = QFont()
+    font.setPixelSize(11)
+    top = 12.0
+    for who, place, text in lines:
+        if platform_logos.has_logo(place):
+            p.drawPixmap(QRectF(14, top + 1, 12, 12).toRect(), platform_logos.tile(place, 12))
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        p.drawText(QRectF(32, top - 1, w - 44, 16), Qt.AlignmentFlag.AlignVCenter, who)
+        font.setBold(False)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT))
+        box = p.boundingRect(QRectF(14, top + 16, w - 28, 200), Qt.TextFlag.TextWordWrap, text)
+        p.drawText(QRectF(14, top + 16, w - 28, box.height()), Qt.TextFlag.TextWordWrap, text)
+        top += 16 + box.height() + 12
+    p.end()
+    return image
+
+
+def game_sample(game: str, values: dict[str, Any]):
+    """The Preview for a game's Settings: someone plays, the bot answers (names and numbers made up)."""
+    word = "!" + (str(values.get("word") or game).strip().lstrip("!") or game)
+    unit = "Leaves"
+    try:
+        from sprigcast import chat_bot
+
+        unit = chat_bot.load()["points"]["name"]
+    except Exception:  # noqa: BLE001
+        pass
+    if game == "heist":
+        return chat_picture([("mossy_fern", "twitch", f"{word} 100"), ("riverotter", "kick", f"{word} 50"),
+                             ("sprout_helper", "twitch", f"mossy_fern made it out with 160 {unit}!")])
+    if game == "bingo":
+        emote = (str(values.get("bingo_emotes") or "").split() or ["🍯"])[0]
+        prize = int(values.get("bingo_prize") or 200)
+        return chat_picture([("CozyFern", "twitch", word), ("Juniper", "youtube", emote),
+                             ("sprout_helper", "twitch", f"Juniper found it and wins {prize:,} {unit}!")])
+    if game in EMOTE_GAMES:
+        least = int(values.get("min") or 5)
+        prize = int(values.get("prize") or 10)
+        said = (f"🔥 {least}x 🐸 combo! Everyone in it gets {prize:,} {unit}." if game == "combo"
+                else f"mossy_fern built a {least}-wide 🐸 pyramid and wins {prize:,} {unit}!")
+        return chat_picture([("mossy_fern", "twitch", "🐸"), ("acornhat", "twitch", "🐸 🐸"),
+                             ("sprout_helper", "twitch", said)])
+    return chat_picture([("mossy_fern", "twitch", f"{word} 100"),
+                         ("sprout_helper", "twitch", f"mossy_fern plays and wins 200 {unit}!")])
 
 
 class GameCard(QFrame):
@@ -126,7 +204,7 @@ class GameCard(QFrame):
             pencil.setCursor(Qt.CursorShape.PointingHandCursor)
             pencil.setToolTip(tr("Change the Chat Word"))
             pencil.setAccessibleName(tr("Change the Chat Word"))
-            pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px; }")
+            pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px; max-height: 26px; padding: 0px; margin: 0px; }")
             pencil.clicked.connect(lambda: page.open_settings(game))
             line.addWidget(pencil)
         self.switch = Switch()
@@ -323,17 +401,18 @@ class GamesPage(QWidget):
             return
         g = games()
         own = OWN_KEYS.get(game, ())
-        values: dict[str, Any] = {"word": str(g["words"].get(game, game)), **{k: g[k] for k in own}}
+        values: dict[str, Any] = {"word": "!" + str(g["words"].get(game, game)), **{k: g[k] for k in own}}
         steps: list = [("Quick Start", ("word", *own))]
         own_fields = {}
         if game == "bingo":
             values["bingo_emotes"] = "\n".join(str(g["bingo_emotes"]).split())
             steps.append(("The Emotes", ("bingo_emotes",)))
-            own_fields["bingo_emotes"] = lambda text, _d: WordCards(text, "")
+            own_fields["bingo_emotes"] = lambda text, _d: WordCards(text, "", across=4, big=True)
         icon = dict(ITEMS).get(game) or next(i for _t, _c, listed in COLUMNS for k, i in listed if k == game)
         got = keys_popup(self, chat_games.GAME_NAMES[game], icon, values, tuple(steps), dict(LABELS), dict(UNITS),
                          {k: TYPED[k] for k in own}, on=bool(g["on"].get(game, True)),
-                         panel_titles={"Quick Start": chat_games.GAME_NAMES[game]}, own_fields=own_fields)
+                         panel_titles={"Quick Start": chat_games.GAME_NAMES[game]}, own_fields=own_fields,
+                         sample=lambda v, gm=game: game_sample(gm, v), reset=game_reset(game, own))
         if got is None:
             return
         new, on = got
@@ -355,7 +434,10 @@ class GamesPage(QWidget):
         labels = {"min": "Lines Needed" if game == "combo" else "Widest Line Needed", "prize": "Prize"}
         got = keys_popup(self, name, icon, {"min": row["min"], "prize": row["prize"]}, (("Quick Start", ("min", "prize")),),
                          labels, {"min": tt(what).lower()}, {"min": limits, "prize": (0, 10 ** 6, 10)},
-                         on=bool(row["enabled"]), panel_titles={"Quick Start": name})
+                         on=bool(row["enabled"]), panel_titles={"Quick Start": name},
+                         sample=lambda v, gm=game: game_sample(gm, v),
+                         reset={k: v for k, v in __import__("sprigcast.chat_emote_games", fromlist=["x"]).DEFAULTS[game].items()
+                                if k in ("min", "prize")})
         if got is None:
             return
         new, on = got

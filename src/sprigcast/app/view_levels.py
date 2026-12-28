@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBo
                                QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, Card, ModPage, button, logo, place_chip, words
+from sprigcast.app.moderation_pages import CARD_GAP, Card, ModPage, button, logo, place_chip, words, mini_x
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -151,11 +151,17 @@ class LevelsTab(QWidget):
         titles.setAccessibleName(tr("Titles in Replies"))
         titles.toggled.connect(lambda on: self._set(titles_in_replies=bool(on)))
         card.row("Titles in Replies", titles)
-        vip = spin_box(levels["platforms"]["twitch"].get("vip_level", 0), (0, 1000, 1))
-        vip.setSpecialValueText(tr("Never"))
+        at = int(levels["platforms"]["twitch"].get("vip_level", 0))
+        vip = spin_box(at or 25, (1, 1000, 1))
         vip.setToolTip(tr("Reaching this level makes a Twitch viewer a VIP of your channel, once."))
+        vip.setVisible(bool(at))
         vip.editingFinished.connect(lambda: self._set_place("twitch", vip_level=int(vip.value())))
-        card.row("Twitch VIP at Level", vip)
+        vip_on = Switch()
+        vip_on.setChecked(bool(at))
+        vip_on.setAccessibleName(tr("Twitch VIP at a Level"))
+        vip_on.toggled.connect(lambda on: (vip.setVisible(bool(on)),
+                                           self._set_place("twitch", vip_level=int(vip.value()) if on else 0)))
+        card.row("Twitch VIP at Level", vip, vip_on)
         chips = [place_chip(place, name, levels["platforms"][place]["enabled"],
                             lambda on, p=place: self._set_place(p, enabled=bool(on))) for place, name in PLACE_NAMES.items()]
         card.row("Places", *chips, last=True)
@@ -185,9 +191,9 @@ class LevelsTab(QWidget):
             add = QPushButton("+ " + tt("Add Title"))
             add.setObjectName("addTitle")
             add.setCursor(Qt.CursorShape.PointingHandCursor)
-            add.setStyleSheet(f"#addTitle {{ background: transparent; border: 1px dashed {theme.EDGE_STRONG};"
+            add.setStyleSheet(f"#addTitle {{ background: transparent; border: 1px dashed {theme.MUTED};"
                               f" border-radius: 10px; color: {theme.ACCENT}; font-size: 14px; font-weight: 800;"
-                              " min-height: 46px; max-height: 46px; }")
+                              " min-height: 46px; max-height: 46px; padding: 0px; margin: 0px; }")
             add.setFixedHeight(48)
             add.clicked.connect(lambda: self._edit_title(None))
             n = len(titles)
@@ -220,7 +226,7 @@ class LevelsTab(QWidget):
         lay.addWidget(name, 1)
         for kind, tip, act in (("pencil", tr("Change {title}", title=row["title"]), lambda: self._edit_title(row)),
                                ("x", tr("Remove {title}", title=row["title"]), lambda: self._remove_title(row))):
-            b = QPushButton("×" if kind == "x" else "")
+            b = (mini_x() if kind == "x" else QPushButton())
             if kind == "pencil":
                 b.setIcon(icons.icon("pencil", theme.MUTED, 16))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -228,7 +234,7 @@ class LevelsTab(QWidget):
             b.setAccessibleName(tip)
             b.setFixedSize(QSize(26, 26))
             b.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                            " font-size: 16px; min-height: 24px; max-height: 24px; }")
+                            " font-size: 16px; min-height: 24px; max-height: 24px; padding: 0px; margin: 0px; }")
             b.clicked.connect(act)
             lay.addWidget(b)
         return tile
@@ -335,9 +341,12 @@ class BoardsTab(QWidget):
         line = QFrame()
         line.setObjectName("boardRow")
         picked = bool(key) and key == self._picked
-        fill = theme.SELECT_BG if picked else "transparent"
         edge = "transparent" if last else theme.PANE_LINE
-        line.setStyleSheet(f"#boardRow {{ background: {fill}; border: none; border-bottom: 1px solid {edge}; }}")
+        if picked:  # (Petal) the menu's picked row: raised, with its rim
+            rim = theme.shade(theme.RAISED, 0.18 if theme.mode_in_use != "light" else -0.14)
+            line.setStyleSheet(f"#boardRow {{ background: {theme.RAISED}; border: 1px solid {rim}; border-radius: 8px; }}")
+        else:
+            line.setStyleSheet(f"#boardRow {{ background: transparent; border: none; border-bottom: 1px solid {edge}; }}")
         line.setFixedHeight(36 if header else ROW_H)
         if key:
             line.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -391,15 +400,16 @@ class BoardsTab(QWidget):
             self.side.addStretch(1)
             return
         card = Card(stats["name"])
+        card.title.setText(stats["name"])  # a viewer's name stays as they wrote it
         card.bar.insertWidget(1, logo(self._picked.split(":", 1)[0], 20))
         card.bar.addStretch(1)
-        close = QPushButton("×")
+        close = mini_x()
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setToolTip(tr("Close"))
         close.setAccessibleName(tr("Close"))
         close.setFixedSize(QSize(24, 24))
         close.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                            " font-size: 16px; min-height: 22px; max-height: 22px; }")
+                            " font-size: 16px; min-height: 22px; max-height: 22px; padding: 0px; margin: 0px; }")
         close.clicked.connect(lambda: self._pick(""))
         card.bar.addWidget(close)
         levels = data["levels"]
@@ -449,7 +459,7 @@ class BoardsTab(QWidget):
                     b.setIcon(QIcon(platform_logos.tile(place, 18)))
                 b.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                 " text-align: left; font-size: 14px; font-weight: 700; padding: 6px 2px;"
-                                " min-height: 26px; }")
+                                " min-height: 26px; max-height: 26px; padding: 0px; margin: 0px; }")
                 b.clicked.connect(lambda _=False, k=row["key"]: self._pick(k))
                 found.addWidget(b)
 

@@ -55,7 +55,7 @@ TRUST_KEYS = ("trust_subs", "trust_regulars", "regular_streams")
 LABELS = {"max_links": "Links Over", "caps_percent": "Capitals Over", "caps_min_letters": "Only Lines Over",
           "max_repeat_letters": "One Letter Over", "max_length": "Letters Over", "repeat_count": "Same Line",
           "repeat_window_s": "Within", "max_emotes": "Emotes Over", "symbols_percent": "Symbols Over",
-          "symbols_min": "Only Lines With", "bot_ban": "Ban at Once", "then": "Then", "warning": "Warning",
+          "symbols_min": "Only Lines With", "bot_ban": "Ban at Once", "then": "", "warning": "Warning",
           "seconds": "For", "trust_subs": "Subscribers", "trust_regulars": "Regulars",
           "regular_streams": "Regular After", "bot_phrases": "Lines", "bot_sales": "Phrases", "words": "Words",
           "sites": "Sites"}
@@ -66,7 +66,7 @@ UNITS = {"caps_percent": "%", "caps_min_letters": "letters", "max_repeat_letters
 SAMPLES = {
     "bot": ("viewz_now", "twitch", "Best viewers on bigviews.example"),
     "sales": ("growfast", "kick", "I can help you grow, add me on discord"),
-    "word": ("angry_one", "youtube", "go kill yourself"),
+    "word": ("angry_one", "youtube", "you are a [blocked word]"),
     "site": ("viewz_now", "twitch", "bigviews.example"),
     "links": ("linky", "twitch", "a.example b.example c.example"),
     "first_link": ("newhere", "kick", "first time! check my.example"),

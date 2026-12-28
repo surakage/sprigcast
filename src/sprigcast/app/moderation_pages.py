@@ -196,6 +196,19 @@ def button(text: str, kind: str = "plain", height: int = 30) -> QPushButton:
     return b
 
 
+def mini_x() -> QPushButton:
+    """A card's or row's small x: a drawn cross (a "×" letter sits low in most fonts), no padding, centred."""
+    from sprigcast.app import icons
+
+    b = QPushButton()
+    b.setIcon(icons.icon("close", theme.MUTED, 14))
+    b.setIconSize(QSize(14, 14))
+    return b
+
+
+MINI = " padding: 0px; margin: 0px;"  # (a window's sheet pads every button: these small ones are centred without)
+
+
 class Card(QFrame):
     """A rounded card on the page's well: a title bar (title, then that card's own controls) and its body."""
 
@@ -219,6 +232,7 @@ class Card(QFrame):
         self.body.setContentsMargins(14, 0, 14, 4)
         self.body.setSpacing(0)
         box.addLayout(self.body, 1)
+        box.addStretch(0)  # (Petal) a card taller than its rows keeps its bar at the top; the room goes below
 
     def row(self, name: str, *right: QWidget, last: bool = False) -> QFrame:
         line = QFrame()
@@ -431,6 +445,7 @@ class HomePage(ModPage):
 
     def _needs_card(self) -> Card:
         card = Card("Needs You")
+        card.body.setContentsMargins(14, 0, 14, 8)  # (Petal) the last row clear of the card's edge
         self.needs_badge = badge(0)
         card.bar.addWidget(self.needs_badge)
         card.bar.addStretch(1)

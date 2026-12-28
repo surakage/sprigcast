@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app import mod_filters as mf
+from sprigcast.app.moderation_pages import mini_x
 from sprigcast.core.lang import tr, tt
 
 
@@ -35,13 +36,13 @@ class WordCards(QWidget):
     textChanged = Signal(str)
     own_row = True  # (the frame) the whole width, no name beside it
 
-    def __init__(self, text: str, icon: str = "pack:block", covered: bool = False):
+    def __init__(self, text: str, icon: str = "pack:block", covered: bool = False, across: int = 2, big: bool = False):
         super().__init__()
-        self._icon = icon
+        self._icon, self._across, self._big = icon, max(1, across), big
         self._items = [line.strip() for line in str(text or "").splitlines() if line.strip()]
         self.setStyleSheet(f"#wordCard {{ background: {theme.RAISED}; border: 1px solid {theme.PANE_LINE};"
                            " border-radius: 10px; }"
-                           f"#wordAdd {{ background: transparent; border: 1px dashed {theme.EDGE_STRONG};"
+                           f"#wordAdd {{ background: transparent; border: 1px dashed {theme.MUTED};"
                            f" border-radius: 10px; color: {theme.ACCENT}; font-weight: 800; }}")
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 4, 0, 4)
@@ -85,14 +86,16 @@ class WordCards(QWidget):
         if self.cover is not None:
             return
         for i, entry in enumerate(self._items):
-            self.grid.addWidget(self._card(entry), i // 2, i % 2)
+            self.grid.addWidget(self._card(entry), i // self._across, i % self._across)
         add = QPushButton("+ " + tt("Add"))
         add.setObjectName("wordAdd")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setFixedHeight(40)
         add.clicked.connect(lambda: self._adding(add))
         n = len(self._items)
-        self.grid.addWidget(add, n // 2, n % 2)
+        self.grid.addWidget(add, n // self._across, n % self._across)
+        for column in range(self._across):
+            self.grid.setColumnStretch(column, 1)
 
     def _card(self, entry: str) -> QFrame:
         from sprigcast.app import icons
@@ -109,17 +112,18 @@ class WordCards(QWidget):
             mark.setStyleSheet("background: transparent;")
             line.addWidget(mark)
         name = QLabel(entry)
-        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 700; background: transparent;")
+        size = 24 if self._big else 13  # (Petal) an emote reads at about 24 px
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: {size}px; font-weight: 700; background: transparent;")
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        name.setMinimumWidth(120)
+        name.setMinimumWidth(40 if self._big else 120)
         name.setToolTip(entry)
         line.addWidget(name, 1)
-        cross = QPushButton("×")
+        cross = mini_x()
         cross.setFixedSize(QSize(26, 26))
         cross.setCursor(Qt.CursorShape.PointingHandCursor)
         cross.setToolTip(tr("Take Off the List"))
         cross.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                            " font-size: 16px; font-weight: 700; }"
+                            " font-size: 16px; font-weight: 700; min-height: 24px; max-height: 24px; padding: 0px; margin: 0px; }"
                             f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
         cross.clicked.connect(lambda _=False, e=entry: self._remove(e))
         line.addWidget(cross)
@@ -151,7 +155,7 @@ class WordCards(QWidget):
         field.returnPressed.connect(done)
 
 
-STEP_NAMES = {"bot_phrases": "The Lines", "bot_sales": "The Phrases", "words": "The Words", "sites": "The Sites"}
+STEP_NAMES = {"bot_phrases": "Lines", "bot_sales": "Phrases", "words": "Words", "sites": "Sites"}
 LIST_ICONS = {"bot_phrases": "pack:skull", "bot_sales": "pack:ticker", "words": "pack:block", "sites": "pack:globe"}
 
 
@@ -189,8 +193,10 @@ def filter_class(rule: str, s: dict[str, Any]) -> type:
     attrs = {
         "__module__": "sprigcast.store.mod_filters",  # (the shared frame is for store plugins' pop-ups)
         "label": tt(name), "kind": "mod_filter", "rule": rule, "defaults": values, "labels": dict(mf.LABELS),
-        "units": dict(mf.UNITS), "typed": typed, "steps": tuple(steps), "panel_titles": {"Quick Start": "Catch"},
-        "step_bars": {"then": "Then"}, "choices": {"then": [("default", "Ladder" if s.get("ladder") else "Default"), *mf.ACTIONS]}, "own_fields": own_fields,
+        "units": dict(mf.UNITS), "typed": typed, "steps": tuple(steps),
+        "panel_titles": {"Quick Start": "Catch", **({STEP_NAMES[listed]: name} if listed else {})},
+        "step_bars": {"then": "Then"}, "own_fields": own_fields,
+        "choices": {"then": [("default", "Repeat Offenders" if s.get("ladder") else "Default"), *mf.ACTIONS]},
         "shows_when": {"seconds": ("then", ("timeout",)), "warning": ("then", ("warn",))},
         "preview": True, "sample": classmethod(sample), "icon": icon, "sliders": (), "pick_pills": ("then",),
     }
@@ -333,8 +339,10 @@ def open_ladder(parent: QWidget) -> bool:
 def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], steps: tuple, labels: dict[str, str],
                units: dict[str, str] | None = None, typed: dict[str, tuple] | None = None, on: bool | None = None,
                choices: dict | None = None, panel_titles: dict | None = None,
-               own_fields: dict | None = None) -> tuple[dict[str, Any], bool] | None:
-    """A card's Settings (Bot Defense, a game, a note) in the same frame (no preview): (values, on) when saved, else None."""
+               own_fields: dict | None = None, sample=None, reset: dict[str, Any] | None = None
+               ) -> tuple[dict[str, Any], bool] | None:
+    """A card's Settings (Bot Defense, a game, a note) in the same frame: (values, on) when saved, else None.
+    sample(values) -> QImage: a Preview with Test beside the steps. reset: what Reset puts back (Reset shows)."""
     from sprigcast.app import plugin_steps
     from sprigcast.app.modal import modal
     from sprigcast.app.settings_dialog import SettingsDialog
@@ -343,17 +351,38 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
              "defaults": dict(values), "steps": steps, "labels": labels, "units": units or {}, "typed": typed or {},
              "choices": choices or {}, "panel_titles": panel_titles or {}, "sliders": (),
              "own_fields": own_fields or {}}
+    grab = None
+    if sample is not None:
+        attrs.update(preview=True, sample=classmethod(lambda cls, settings, simulation=None: sample(settings)))
     cls = type("ModCard", (), attrs)
+    if sample is not None:
+        from sprigcast.app.source_preview import SampleGrab
+
+        grab = SampleGrab(cls)
     state = {"on": bool(on)}
     plugin_steps.FRAME_HOOKS.clear()
     if on is not None:
         plugin_steps.FRAME_HOOKS.update(on=bool(on), switch=lambda now: state.update(on=bool(now)))
     try:
-        dialog = SettingsDialog(cls.label, dict(values), dict(values), parent, cls=cls)
+        dialog = SettingsDialog(cls.label, dict(values), dict(values), parent, cls=cls, grab=grab)
     finally:
         plugin_steps.FRAME_HOOKS.clear()
     _own_mark(dialog, icon)
+    asked = {"reset": False}
+    if reset is not None and getattr(dialog, "button_row", None) is not None:
+        again = QPushButton(tt("Reset"))
+        again.setStyleSheet(theme.button_style(15, "0px 16px") + "QPushButton { min-height: 32px; max-height: 32px; }")
+        again.setFixedHeight(32)
+        again.setCursor(Qt.CursorShape.PointingHandCursor)
+        again.setAutoDefault(False)
+        again.setToolTip(tr("Put back the settings as SprigCast comes (nothing keeps until Save)"))
+        again.clicked.connect(lambda: (asked.update(reset=True), dialog.reject()))
+        dialog.button_row.insertWidget(0, again)
+        dialog.button_row.insertStretch(1, 1)
     modal(dialog)
+    if asked["reset"]:
+        return keys_popup(parent, title, icon, {**values, **reset}, steps, labels, units, typed, state["on"]
+                          if on is not None else None, choices, panel_titles, own_fields, sample, reset)
     if dialog.result() != dialog.DialogCode.Accepted:
         return None
     return dialog.values(), state["on"]

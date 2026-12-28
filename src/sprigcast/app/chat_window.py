@@ -77,7 +77,7 @@ class ChatWindow(RailWindow):
     # French 882, more on a scaled 4K screen), so no page is cut sideways; it can still get shorter
     LEAST = (size_limits.OPENED, 560)
     TITLE = "Chat"
-    ICON = ("chat", START)
+    ICON = "line:chat"  # (Petal) the title's plain chat line icon
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
     EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons"}

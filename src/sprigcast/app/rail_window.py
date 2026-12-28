@@ -157,8 +157,11 @@ class RailWindow(QDialog):
         top.setSpacing(12)
         title = self.heading = sw.heading(tt(self.TITLE), 24)
         mark = QLabel()
-        mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
-                        else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
+        if isinstance(self.ICON, str) and self.ICON.startswith("line:"):  # (Petal) a plain line icon, no tile
+            mark.setPixmap(icons.pixmap(self.ICON[5:], theme.TEXT_BRIGHT, 24))
+        else:
+            mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
+                            else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)

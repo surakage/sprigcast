@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import (
+from sprigcast.app.moderation_pages import (  # noqa: I001
+    mini_x,
     AMBER,
     CARD_GAP,
     Card,
@@ -85,13 +86,13 @@ def clear_box(box) -> None:
 
 
 def cross(tip: str) -> QPushButton:
-    b = QPushButton("×")
+    b = mini_x()
     b.setFixedSize(QSize(26, 26))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setToolTip(tr(tip))
     b.setAccessibleName(tr(tip))
     b.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                    " font-size: 16px; font-weight: 700; min-height: 24px; }"
+                    " font-size: 16px; font-weight: 700; min-height: 24px; max-height: 24px; padding: 0px; margin: 0px; }"
                     f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
     return b
 
@@ -106,7 +107,19 @@ class ListCard(Card):
         self.rows = QVBoxLayout(self.inner)
         self.rows.setContentsMargins(0, 0, 0, 0)
         self.rows.setSpacing(0)
-        self.body.addWidget(scroller(self.inner), 1)
+        self.scroll = scroller(self.inner)
+        self.body.addWidget(self.scroll, 1)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        """(Petal) whole rows only: the list's window is a number of rows tall, never half a row."""
+        super().resizeEvent(event)
+        self._fit_rows()
+
+    def _fit_rows(self) -> None:
+        first = self.rows.itemAt(0).widget() if self.rows.count() else None
+        step = first.minimumHeight() if first is not None and first.minimumHeight() == first.maximumHeight() else LIST_ROW_H
+        room = self.height() - self.scroll.mapTo(self, self.scroll.rect().topLeft()).y() - 4
+        self.scroll.setMaximumHeight(max(step, room // step * step))
 
     def line(self, last: bool) -> tuple[QFrame, QHBoxLayout]:
         row = QFrame()
@@ -322,6 +335,7 @@ class PeoplePage(ModPage):
         if not rows:
             self.bans.empty(tr("No bans."))
         self.bans.rows.addStretch(1)
+        self.bans._fit_rows()
 
     def _undo(self, row: dict) -> None:
         automod().undo_soon(str(row.get("id", "")), lambda ok: self._undone.emit(bool(ok)))
@@ -357,7 +371,7 @@ class PeoplePage(ModPage):
             pencil.setCursor(Qt.CursorShape.PointingHandCursor)
             pencil.setToolTip(tr("Edit Note"))
             pencil.setAccessibleName(tr("Edit Note"))
-            pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px; }")
+            pencil.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 26px; max-height: 26px; padding: 0px; margin: 0px; }")
             pencil.clicked.connect(lambda _=False, r=row: self._edit_note(r))
             lay.addWidget(pencil)
             self.notes.rows.addWidget(line)

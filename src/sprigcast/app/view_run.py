@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
                                QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, Card, _thread_run, button, logo, place_chip, words
+from sprigcast.app.moderation_pages import CARD_GAP, Card, _thread_run, button, logo, place_chip, words, mini_x
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -122,7 +122,7 @@ def foot_line(*parts) -> QWidget:
     foot = QFrame()
     foot.setObjectName("runFoot")
     foot.setStyleSheet(f"#runFoot {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
-    foot.setFixedHeight(48)
+    foot.setFixedHeight(46)
     row = QHBoxLayout(foot)
     row.setContentsMargins(16, 0, 16, 0)
     row.setSpacing(8)
@@ -172,7 +172,7 @@ class RunCard(Card):
         self.state.setText(text)
         paint_pill(self.state, colour)
 
-    def fresh(self, margins=(16, 8, 16, 6)) -> None:
+    def fresh(self, margins=(16, 8, 16, 8)) -> None:
         """Empties the card for new insides (a new layout each time, so nothing old is left in it)."""
         old = self.holder
         self.holder = QWidget()
@@ -214,13 +214,27 @@ class RunCard(Card):
 
 
 class StartPopup:
-    """(Petal "Run Now › New …") a small pop-up of panels; Cancel and a green Start in its foot."""
+    """(Petal "Run Now › New …") the shared pop-up shell: a tinted head bar with the line icon, panels on the dark
+    well, and a foot bar with slate Cancel and the green Start."""
 
-    def __init__(self, parent: QWidget, title: str, start: str, width: int = 580):
+    def __init__(self, parent: QWidget, title: str, start: str, width: int = 580, icon: str = ""):
         from sprigcast.app.card import CardDialog
 
         self.dialog = CardDialog(tt(title), parent, width=width)
+        self.dialog.flat_shell(None)
+        head = self.dialog._head
+        head.setStyleSheet(f"#popHead {{ background: {theme.PANE_TITLE}; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE};"
+                           " border-top-left-radius: 17px; border-top-right-radius: 17px; }")
+        if icon:
+            head.layout().insertWidget(0, mark_label(icon, theme.TEXT, 20))
+        self.dialog.heading.setStyleSheet(self.dialog.heading.styleSheet() + "font-size: 17px;")
+        well = self.dialog.body.parentWidget()
+        if well is not None:
+            well.setObjectName("runWell")
+            well.setStyleSheet(f"#runWell {{ background: {theme.BG}; }}")
         self.box = self.dialog.body
+        self.box.setSpacing(12)
         self.start_words = start
 
     def panel(self, title: str) -> Card:
@@ -236,11 +250,8 @@ class StartPopup:
         said.setWordWrap(True)
         said.hide()
         self.box.addWidget(said)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        cancel = button("Cancel", height=34)
-        cancel.clicked.connect(self.dialog.reject)
-        go = button(self.start_words, "good", height=34)
+        go = self.dialog.add_buttons(self.start_words)
+        go.clicked.disconnect()
 
         def pressed() -> None:
             wrong = check()
@@ -251,9 +262,6 @@ class StartPopup:
             self.dialog.accept()
 
         go.clicked.connect(pressed)
-        row.addWidget(cancel)
-        row.addWidget(go)
-        self.box.addLayout(row)
         from sprigcast.app.modal import modal
 
         modal(self.dialog)
@@ -420,7 +428,7 @@ class RunNowPage(QWidget):
         totals = poll["totals"]
         whole = sum(totals) or 1
         grid = QGridLayout()
-        grid.setSpacing(3)
+        grid.setSpacing(4)
         two = len(poll["choices"]) > 3  # (Petal) four or five choices go two across
         for n, (choice, count) in enumerate(zip(poll["choices"], totals, strict=False)):
             share = count / whole
@@ -454,7 +462,7 @@ class RunNowPage(QWidget):
         from sprigcast.chat import polls
 
         start = start or {}
-        pop = StartPopup(self, "New Poll", "Start Poll")
+        pop = StartPopup(self, "New Poll", "Start Poll", icon="pack:bars")
         ask = pop.panel("Question")
         question = line_box(start.get("title", ""), tr("What do we play next?"), polls.TITLE_MOST)
         ask.body.addWidget(question)
@@ -547,12 +555,12 @@ class RunNowPage(QWidget):
         from sprigcast import chat_draws
         from sprigcast.app.mod_filter_settings import WordCards
 
-        pop = StartPopup(self, "New Bet", "Start Bet")
+        pop = StartPopup(self, "New Bet", "Start Bet", icon="pack:target")
         ask = pop.panel("Question")
         question = line_box("", tr("Do I beat the boss?"), 80)
         ask.body.addWidget(question)
         outs = pop.panel("Outcomes")
-        outcomes = WordCards(tr("Yes") + "\n" + tr("No"), "")
+        outcomes = WordCards(tr("Yes") + "\n" + tr("No"), "", across=3)
         outs.body.addWidget(outcomes)
 
         def picked() -> list[str]:
@@ -646,7 +654,7 @@ class RunNowPage(QWidget):
         from sprigcast import chat_draws
 
         settings = chat_draws.one().get()["settings"]
-        pop = StartPopup(self, "New Giveaway", "Start Giveaway", width=520)
+        pop = StartPopup(self, "New Giveaway", "Start Giveaway", width=520, icon="pack:nametag")
         tickets = pop.panel("Tickets")
         price = number_box(settings["ticket_cost"], 0, 1_000_000, 5)
         most = number_box(settings["ticket_most"], 1, chat_draws.MOST_TICKETS)
@@ -723,13 +731,13 @@ class RunNowPage(QWidget):
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             lay.addWidget(name, 1)
             lay.addWidget(words(ordinal(n), 14, 700, theme.ACCENT if n == 0 else theme.MUTED))
-            out = QPushButton("×")
+            out = mini_x()
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Take Them Out"))
             out.setAccessibleName(tr("Take {name} out", name=person["name"]))
             out.setFixedSize(QSize(24, 24))
             out.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                              " font-size: 16px; min-height: 22px; max-height: 22px; }")
+                              " font-size: 16px; min-height: 22px; max-height: 22px; padding: 0px; margin: 0px; }")
             out.clicked.connect(lambda _=False, k=person["key"]: (chat_queue.one().leave(k), self._again()))
             lay.addWidget(out)
             rows.addWidget(line)
@@ -850,7 +858,7 @@ class RunNowPage(QWidget):
     def _add_counter(self) -> None:
         from sprigcast import chat_counters
 
-        pop = StartPopup(self, "New Counter", "Add", width=440)
+        pop = StartPopup(self, "New Counter", "Add", width=440, icon="pack:counter")
         panel = pop.panel("Name")
         name = line_box("", tr("deaths"), 25)
         panel.body.addWidget(name)
