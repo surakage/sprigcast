@@ -107,6 +107,7 @@ from sprigcast.app.build_stage import (
     InsideList,
 )
 from sprigcast.app.library import (
+    end_item,
     PART_ROOT,
     ROLE_COLOUR,
     ROLE_FOLDER,
@@ -121,7 +122,17 @@ from sprigcast.app.library import (
 from sprigcast.app.card import colour_row
 from sprigcast.app.library import ROLE_NAME as LIB_NAME
 from sprigcast.app.library import ROLE_TAG as LIB_TAG
-from sprigcast.app.library import ROLE_UNUSED
+from sprigcast.app.library import (
+    ROLE_BLOOM,
+    ROLE_GROUP,
+    ROLE_ICON,
+    ROLE_LOCK,
+    ROLE_OPEN,
+    ROLE_PLACED,
+    ROLE_SHOWN,
+    ROLE_UNFOLDED,
+    ROLE_UNUSED,
+)
 from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
 from sprigcast.app.palette import Command, CommandPalette
@@ -1157,6 +1168,13 @@ class MainWindow(QMainWindow):
     def _build_scenes_dock(self) -> None:
         self.scene_tree.dropped.connect(lambda: QTimer.singleShot(0, self._scenes_dropped))
         self.scene_tree.delegate.plus_clicked.connect(self._library_plus)
+        self.scene_tree.delegate.icon_clicked.connect(self._tree_icon_clicked)
+        self._shut_blooms: set[str] = set()  # the open bloom folded by its arrow
+        self._open_groups: set[str] = set()  # groups opened by their arrow (placement ids)
+        self._kids_soon = QTimer(self)
+        self._kids_soon.setSingleShot(True)
+        self._kids_soon.setInterval(0)
+        self._kids_soon.timeout.connect(self._refresh_kids)
         self.library.search.textChanged.connect(lambda _text: self._refresh_scenes())
         self.scene_tree.itemSelectionChanged.connect(self._on_scene_selected)
         self._open_on_release = False
@@ -1660,6 +1678,7 @@ class MainWindow(QMainWindow):
             lambda part_id: QTimer.singleShot(0, lambda: self._sprig_dropped("", part_id)))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
+        self.source_list.itemSelectionChanged.connect(lambda: self._kids_soon.start())  # (a pick on the canvas)
         # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
         # line ("1920x96", tester row 104).
         self.source_list.currentRowChanged.connect(lambda row: row < 0 and self._refresh_properties())
@@ -1707,6 +1726,9 @@ class MainWindow(QMainWindow):
         self.on_top_word.setToolTip(tr("The first row is drawn over everything below it"))
         self.build_stage.left.addWidget(self.on_top_word)
         self.build_stage.left.addWidget(self.source_list, 1)
+        # (Petal left-column-final, user 12-27) one list: the open bloom's sprigs are under it in the Blooms card,
+        # so the second pane goes (its list stays, hidden, doing the work behind those rows)
+        self.build_stage.inside_card.hide()
         self.no_match = QLabel(tr("No leaf here matches. Clear the search to see them all."))
         self.no_match.setWordWrap(True)
         self.no_match.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; background: transparent;")
@@ -2011,6 +2033,39 @@ class MainWindow(QMainWindow):
         self._add_co_stream_entries(menu)
         menu.setToolTipsVisible(True)
         # Plugins are not here (user 2026-12-06): they're added like sprigs, from + beside Sprigs (_fill_sprig_plus)
+
+    def _tree_item_menu(self, under: QTreeWidgetItem, pos) -> None:
+        """Right-click on the open bloom's sprigs: their usual menu, with Group for several picked and Ungroup on a
+        group (user 12-27)."""
+        kind = under.data(0, ROLE_ROW)
+        where = self.scene_tree.viewport().mapToGlobal(pos)
+        key = self._tree_row_key(under)
+        picks = [self._tree_row_key(r) for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == kind]
+        if key not in picks:
+            picks = [key]
+        group = bool(under.data(0, ROLE_GROUP))
+        if self._focus_tree_row(key, picks) is None:
+            return
+        menu = self._source_menu(True)
+        first = menu.actions()[0] if menu.actions() else None
+        extra = []
+        if len(picks) > 1:
+            act = QAction(row_icon("layers"), tt("Group||verb"), menu)
+            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._group_picked))
+            extra.append(act)
+        if group and len(picks) == 1:
+            act = QAction(row_icon("layers"), tt("Ungroup"), menu)
+            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._ungroup_picked))
+            extra.append(act)
+        if extra:
+            menu.insertActions(first, extra)
+            from sprigcast.app import menu_look
+
+            if first is not None and not first.property(menu_look.GROUP):  # (a headed group brings its own line)
+                menu.insertSeparator(first)
+        theme.ui_burst()
+        menu.exec(where)
+        menu.deleteLater()
 
     def _source_context_menu(self, pos) -> None:
         on_item = self.source_list.itemAt(pos) is not None
@@ -2512,8 +2567,9 @@ class MainWindow(QMainWindow):
                 self._add_copy_paste(menu, False)
         else:
             item = self._item()
-            if item is not None and self.collection.source(item.source).kind == PART_KIND:
-                menu.addAction(tt("Open {PART}", PART=PART)).triggered.connect(self._open_part_item)
+            if item is not None and self.collection.source(item.source).kind == PART_KIND and \
+                    self._only_thing(self.collection.source(item.source)) is None:  # (a one-thing sprig is the thing)
+                menu.addAction(tt("Open Group")).triggered.connect(self._open_part_item)
                 self._fill_tweaks_menu(menu.addMenu(tt("Just in this " + SHOW)), item.source)
             if item is not None and self.collection.source(item.source).kind in CAPTURE_KINDS:
                 self._fill_capture_sound_menu(menu.addMenu(tt("Sound")), item.source)
@@ -2551,6 +2607,7 @@ class MainWindow(QMainWindow):
                 menu.addSeparator()
             acts = self.item_actions
             if item is not None:
+                self._add_show_sample(menu, item.source)
                 self._add_plugin_previews(menu, self._plugin_leaves(item.source, self._scene().canvas))
             for key in ("settings", "filters", "rename"):
                 menu.addAction(tt(acts[key]))
@@ -2611,9 +2668,12 @@ class MainWindow(QMainWindow):
             if item is not None:
                 self._fill_plugin_menu(menu, item.source)
             menu.addSeparator()
-            turn = menu.addAction(tt("Group…"))  # one word (user 2026-11-26); it asks the new sprig's name
-            turn.setToolTip(tr("Move the selected sources into a new reusable {PART}, right where they are", PART=PART))
-            turn.triggered.connect(self._turn_into_part)
+            here = self._scene()
+            if here is None or here.kind != "show":  # (a bloom's list has Group at the top for several picked)
+                turn = menu.addAction(tt("Group…"))  # one word (user 2026-11-26); it asks the new sprig's name
+                turn.setToolTip(tr("Move the selected sources into a new reusable {PART}, right where they are",
+                                   PART=PART))
+                turn.triggered.connect(self._turn_into_part)
             if visual:
                 if self.collection.source(item.source).kind == PART_KIND:
                     part = self.collection.source(item.source).settings.get("scene", "")
@@ -2634,8 +2694,11 @@ class MainWindow(QMainWindow):
         return menu
 
     def _scene_context_menu(self, pos) -> None:
-        menu = V1Menu("", self)
         under = self.scene_tree.itemAt(pos)
+        if under is not None and under.data(0, ROLE_ROW) in ("item", "inner"):
+            self._tree_item_menu(under, pos)
+            return
+        menu = V1Menu("", self)
         # A heading's key (the Sprigs heading's is PART_ROOT) isn't a folder: it gets the plain menu (CRGPlays,
         # 2026-11-27: StopIteration three times on right-clicking there).
         folder = self.collection.find_folder(under.data(0, ROLE_FOLDER) if under is not None else None)
@@ -3102,10 +3165,15 @@ class MainWindow(QMainWindow):
             folder_order: list[str] = []
             if top is None:
                 return placed, folder_order
+            def kids_ok(row) -> bool:  # a bloom holds only its own sprig rows (the open one)
+                return all(row.child(k).data(0, ROLE_ROW) in ("item", "add") for k in range(row.childCount()))
+
             for i in range(top.childCount()):
                 row = top.child(i)
+                if row.data(0, ROLE_ROW) in ("item", "inner", "add"):
+                    return None  # a bloom's sprig dragged out of it
                 if row.data(0, ROLE_ID):
-                    if row.childCount():
+                    if not kids_ok(row):
                         return None  # dropped onto a bloom or sprig
                     placed.append((row.data(0, ROLE_ID), None))
                 elif row.data(0, ROLE_FOLDER):
@@ -3113,7 +3181,8 @@ class MainWindow(QMainWindow):
                     folder_order.append(folder_id)
                     for j in range(row.childCount()):
                         child = row.child(j)
-                        if not child.data(0, ROLE_ID) or child.childCount():
+                        if not child.data(0, ROLE_ID) or child.data(0, ROLE_ROW) != "bloom" and \
+                                child.data(0, ROLE_ROW) != "sprig" or not kids_ok(child):
                             return None  # a folder in a folder, or something dropped onto a row
                         placed.append((child.data(0, ROLE_ID), folder_id))
             return placed, folder_order
@@ -3133,6 +3202,8 @@ class MainWindow(QMainWindow):
                 or sorted(got_shows[1]) != sorted(show_folders) or sorted(got_parts[1]) != sorted(part_folders)):
             self._refresh_scenes()  # dropped somewhere it can't go (a bloom among sprigs, onto a row): put it back
             return
+        if self._restack_dropped():
+            return
         for group, placed in ((shows, got_shows[0]), (parts, got_parts[0])):
             slots = [i for i, s in enumerate(self.collection.scenes) if s in group]
             by_id = {s.id: s for s in group}
@@ -3150,6 +3221,30 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_scenes()
         self.live_panel.show_scenes(self.collection)
+
+    def _restack_dropped(self) -> bool:
+        """(Petal) a sprig dragged up or down in the open bloom: the bloom's stack takes the rows' order (top = front).
+        True when it changed (the list is made again); a sprig dropped anywhere else was already refused."""
+        open_id = self._open_bloom_id()
+        bloom = next((s for s in self.collection.scenes if s.id == open_id), None)
+        row = next((r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == open_id),
+                   None)
+        if bloom is None or row is None:
+            return False
+        ids = [row.child(k).data(0, ROLE_ID) for k in range(row.childCount()) if row.child(k).data(0, ROLE_ROW) == "item"]
+        now = [i.source for i in reversed(bloom.items)]
+        if ids == now:
+            return False
+        if sorted(ids) != sorted(now) or len(set(now)) != len(now):
+            self._refresh_scenes()
+            return True
+        by_source = {i.source: i for i in bloom.items}
+        bloom.items = [by_source[sid] for sid in reversed(ids)]
+        self._changed()
+        self._refresh_sources()
+        self._refresh_scenes()
+        self._refresh_previews()
+        return True
 
     def _folder_expanded(self, item: QTreeWidgetItem, expanded: bool) -> None:
         folder = self.collection.find_folder(item.data(0, ROLE_FOLDER))
@@ -3230,6 +3325,9 @@ class MainWindow(QMainWindow):
         self.build_tune_scroll = tune_scroll
         self.build_stage.sound_slot.addWidget(tune_scroll, 1)
         right = self.build_stage.right
+        # (Petal) the well fills the whole right pane: no strip of the pane's own colour round it
+        right.setContentsMargins(0, 0, 0, 0)
+        self.build_stage.right_panel.setStyleSheet(f"#inspectorCard {{ background: {theme.BG}; border: none; }}")
         panel = QWidget()
         panel.setObjectName("inspWell")
         # (Petal inspector2, user 12-27 "looks good") rounded cards on the well, 10 apart, as the plugin pop-up
@@ -3250,7 +3348,7 @@ class MainWindow(QMainWindow):
         # (Petal inspector2, user 12-27 19:06Z) the leaf's own card first (its main pick, Filters, its Settings), then
         # Place (Fit on its bar) and Crop (Uncrop on its bar). No tabs, no Look or Device sections.
         self.leaf_card = InspCard("")
-        self.place_card = InspCard(tt("Place"))
+        self.place_card = InspCard(tt("Place||spot"))
         self.crop_card = InspCard(tt("Crop"))
         self.prop_sections += [self.leaf_card, self.place_card, self.crop_card]
 
@@ -3513,7 +3611,7 @@ class MainWindow(QMainWindow):
         self.prop_filters = go_button(self._edit_filters)
         self.prop_filters.setToolTip(tr("Color fix, chroma key, blur and more"))
         self.prop_filters_row = leaf.add_row("Filters", self.prop_filters)
-        self.prop_extra = go_button(lambda: self._edit_source_settings())
+        self.prop_extra = go_button(lambda: self._open_item_settings())
         self.prop_extra_row = leaf.add_row("Settings", self.prop_extra)
         self.prop_extra_row.label.setMinimumWidth(84)  # "Capture Card Settings" whole, past the label column
         self.prop_extra_row.label.setMaximumWidth(16777215)
@@ -5475,9 +5573,14 @@ class MainWindow(QMainWindow):
                 elif touched:
                     self._settings_changed(touched)  # only the width it's laid out for: the light way
                 shown_sizes = {**self.source_sizes, **drawn_sizes} if drawn_sizes else self.source_sizes
+                # (user 12-27) a plugin's sample shows on Build only while its right-click Show Sample is on (or
+                # for a right-click Preview): its box keeps the sample's size either way
+                self._all_samples = samples
+                samples = self._samples_on(samples)
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = shown_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.edge_only = self._edge_only()
                     preview.idle_ids = self.source_idle
                     # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
                     # of the shape being edited; the horizontal one's places showed on a vertical sprig, user 12-16)
@@ -5710,6 +5813,66 @@ class MainWindow(QMainWindow):
         for gone in set(kept) - idle:
             kept.pop(gone, None)
         return out
+
+    def _shown_samples(self) -> set[str]:
+        """Leaves whose sample shows on Build (right-click Show Sample), kept between sessions."""
+        got = getattr(self, "_samples_shown", None)
+        if got is None:
+            raw = QSettings().value("build/samples_shown", []) or []
+            got = self._samples_shown = {str(x) for x in (raw if isinstance(raw, list) else [raw])}
+            from sprigcast.core import showing
+            showing.SAMPLES = got  # (the plugins' own Build cards follow it too: Alerts, Roll Call...)
+        return got
+
+    def _samples_on(self, samples: dict[str, tuple]) -> dict[str, tuple]:
+        """Only the samples to draw: Show Sample on, or a right-click Preview playing."""
+        shown = self._shown_samples()
+        now = time.monotonic()
+        trying = {sid for sid, (_m, until) in self.__dict__.get("_previewing", {}).items() if now < until}
+        out = {sid: v for sid, v in samples.items() if sid in shown or sid in trying}
+        names = {c.id: c.name for c in self.collection.sources}
+        for sid in shown - set(out):  # a plugin that draws its own Build card (Alerts, Roll Call): its edge and chip
+            if sid in names:
+                out[sid] = (None, names[sid])
+        return out
+
+    def _edge_only(self) -> set[str]:
+        """Shown samples whose plugin draws its own card on Build's canvas: the canvas adds only the edge and chip."""
+        return self._shown_samples() - set(getattr(self, "_all_samples", {}))
+
+    def _show_samples(self, source_ids: list[str], on: bool) -> None:
+        """Right-click Show Sample: the plugin's sample and box on Build's canvas, or not. Build only: never on
+        stream or in a recording."""
+        shown = self._shown_samples()
+        if on:
+            shown.update(source_ids)
+        else:
+            shown.difference_update(source_ids)
+        live = {c.id for c in self.collection.sources}
+        shown &= live  # (removed leaves leave the list)
+        QSettings().setValue("build/samples_shown", sorted(shown))
+        from sprigcast.core import showing
+        showing.SAMPLES = shown
+        samples = self._samples_on(getattr(self, "_all_samples", {}))
+        for preview in [*self.previews.values(), self.part_preview]:
+            preview.samples = samples
+            preview.edge_only = self._edge_only()
+            preview.update()
+        self._refresh_previews()
+
+    def _add_show_sample(self, menu, source_id: str) -> None:
+        """Show Sample, ticked while it shows, for a leaf (or the sprig holding it) whose plugin paints a sample."""
+        scene = self._scene()
+        if scene is None:
+            return
+        ids = [c.id for c in self._plugin_leaves(source_id, scene.canvas) if _has_sample(self.collection, c.id)]
+        if not ids:
+            return
+        act = menu.addAction(tt("Show Sample"))
+        act.setCheckable(True)
+        act.setChecked(all(i in self._shown_samples() for i in ids))
+        act.setToolTip(tr("Shows where it sits and how it will look, on Build only"))
+        act.toggled.connect(lambda on, ids=ids: self._show_samples(ids, on))
 
     def _build_drawn_sources(self) -> set[str]:
         """Sources placed in what Build's canvases and sprig editor show right now (sprigs inside included)."""
@@ -6302,6 +6465,8 @@ class MainWindow(QMainWindow):
                 row.setSelected(True)
             return row
 
+        open_bloom = self._open_bloom_id()
+        shown_blooms = 0
         blooms = heading_item(cap(SHOWS), "", "")
         blooms.setToolTip(0, f"{cap(SHOWS)} are the scenes you put on air. + adds one, or a folder.")
         self.scene_tree.addTopLevelItem(blooms)
@@ -6321,9 +6486,17 @@ class MainWindow(QMainWindow):
                                  + (f"  ·  switches with{self._link_label(scene).replace('⇄', '')}"
                                     if self._link_label(scene) else ""))
                 holder.addChild(child)
-                if scene.id == self.selected_scene_id or (self.in_place is not None and scene.id == self.in_place[1]):
-                    child.setSelected(True)  # (Dew's sweep 7) a sprig open in place: its bloom stays lit
+                opened = scene.id == open_bloom
+                child.setData(0, ROLE_OPEN, opened)
+                if opened:  # (Petal left-column-final) the bloom being edited lists its sprigs under it
+                    child.setFlags(BLOOM_FLAGS | Qt.ItemFlag.ItemIsDropEnabled)  # its sprigs restack in it
+                    self._fill_bloom_kids(child, scene)
+                    child.setExpanded(scene.id not in self._shut_blooms)
+                self._light_bloom(child)
+                shown_blooms += folder is None  # (Petal folder cards) each card counts its own
+        blooms.addChild(end_item())  # (Petal folder cards) the last card's foot
         blooms.setExpanded(True)
+        self.library.set_count(shown_blooms)
 
         sprigs = heading_item(cap(PARTS), "", PART_ROOT)
         sprigs.setToolTip(0, f"{cap(PARTS)} are scenes you build once and put inside {SHOWS} (nested scenes). "
@@ -6356,6 +6529,7 @@ class MainWindow(QMainWindow):
                 holder.addChild(child)
                 if part is selected_part:
                     child.setSelected(True)
+        sprigs.addChild(end_item())
         sprigs.setExpanded(True)
 
         for holder, folder in folder_items:
@@ -6539,6 +6713,8 @@ class MainWindow(QMainWindow):
         self._updating = False
         self._refresh_sprig_icons()
         self._refresh_properties()
+        if hasattr(self, "_kids_soon"):
+            self._kids_soon.start()  # the open bloom's rows in the one list follow
 
     def _refresh_edit_once(self, scene: Scene | None) -> None:
         """The edit-once line over the canvas: shown while editing a sprig other blooms show too."""
@@ -7260,6 +7436,10 @@ class MainWindow(QMainWindow):
         from sprigcast.app.build_stage import KIND_NAMES
         from sprigcast.app.inspector_fields import set_elided
 
+        filters_of = config  # Filters are the placement's own, whatever it shows
+        only = self._only_thing(config)
+        if only is not None:  # (Petal, user 12-27) a one-thing sprig is that thing: its own card
+            config = only
         kind = config.kind
         card = self.leaf_card
         sprig = kind == PART_KIND
@@ -7310,15 +7490,19 @@ class MainWindow(QMainWindow):
         card.show_row(self.prop_inside_row, sprig)
         if sprig:
             part = self.collection.part_of(config)
-            n = len(part.items) if part is not None else 0
-            self.prop_inside.setText(tr("{n} leaves", n=n) if n != 1 else tr("1 leaf"))
-        on = sum(1 for f in config.filters if f.enabled)
+            layout = self.collection.shape_for(part, self.build_canvas) if part is not None else None
+            n = len(layout.items) if layout is not None else 0
+            self.prop_inside.setText(tr("{n} sprigs", n=n) if n != 1 else tr("1 sprig"))
+            card.set_title(tt("Group"))
+        on = sum(1 for f in filters_of.filters if f.enabled)
         self.prop_filters.setText(tr("{n} on", n=on) if on else tr("None"))
         # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
         card.show_row(self.prop_extra_row, not sprig)
         # (Petal) "Camera Settings >" as the row's label, nothing repeated on the right; a plugin: Settings, its name
-        self.prop_extra_row.label.setText(tt("Settings") if plugin else tr("{kind} Settings", kind=title))
-        self.prop_extra.setText(config.name if plugin else "")
+        # (Petal) a plugin's too: one row, "Goal Tracker Settings >", as "Text Settings >"
+        own = (getattr(source_class(kind), "label", "") or config.name) if plugin else title
+        self.prop_extra_row.label.setText(tr("{kind} Settings", kind=own))
+        self.prop_extra.setText("")
         rows = card.body
         if plugin:
             rows.removeWidget(self.prop_extra_row)
@@ -7328,6 +7512,24 @@ class MainWindow(QMainWindow):
             rows.addWidget(self.prop_extra_row)
         card.rows.sort(key=rows.indexOf)
         card.relines()
+
+    def _only_thing(self, config):
+        """The one thing a sprig holds (it shows as that thing), else None."""
+        if config is None or config.kind != PART_KIND:
+            return None
+        part = self.collection.part_of(config)
+        if part is None:
+            return None
+        layout = self.collection.shape_for(part, self.build_canvas)
+        if len(layout.items) != 1:
+            return None
+        return next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
+
+    def _open_item_settings(self) -> None:
+        """The card's Settings row: a one-thing sprig opens its thing's own settings."""
+        item = self._item()
+        config = self.collection.source(item.source) if item is not None else None
+        self._edit_source_settings(self._only_thing(config))
 
     def _refresh_properties_now(self) -> None:
         item = self._item()
@@ -7374,9 +7576,12 @@ class MainWindow(QMainWindow):
                 self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
             self.prop_vcam.setVisible(self._vcam_tip_due(config))
             part = self.collection.part_of(config) if config.kind == PART_KIND else None
+            # (Petal, user 12-27) only a group opens: a one-thing sprig is the thing itself
+            group = part is not None and self._only_thing(config) is None
             self.prop_sprig.setVisible(part is not None)
-            self.prop_open_sprig.setVisible(part is not None)
-            self._filters_stretch.setVisible(part is None)
+            self.prop_open_sprig.setVisible(group)
+            self.prop_open_sprig.setText(tt("Open Group"))
+            self._filters_stretch.setVisible(not group)
             if part is not None:
                 here = self._scene()
                 # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party
@@ -8081,7 +8286,14 @@ class MainWindow(QMainWindow):
         if self.scene_tree.holding:  # a press may still turn into a drag: open the row on release
             self._open_on_release = True
             return
-        selected = self.scene_tree.selectedItems()
+        current = self.scene_tree.currentItem()
+        if current is not None and current.isSelected() and current.data(0, ROLE_ROW) in ("item", "inner", "add"):
+            picks = [self._tree_row_key(r) for r in self.scene_tree.selectedItems()
+                     if r.data(0, ROLE_ROW) == current.data(0, ROLE_ROW)]
+            key = self._tree_row_key(current)
+            QTimer.singleShot(0, self, lambda: self._tree_row_picked(key, picks))  # never while Qt is in the click
+            return
+        selected = [r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) not in ("item", "inner", "add")]
         if len(selected) > 1:  # (user 2026-12-17) Shift/Ctrl picks several: the row just clicked opens
             current = self.scene_tree.currentItem()
             if current is None or not current.isSelected():
@@ -8115,6 +8327,283 @@ class MainWindow(QMainWindow):
             self._refresh_build_bar()  # the Leaves heading names what was just picked, not the pick before it
             if scene.kind == "part" and scene.canvas != self.build_canvas:
                 QTimer.singleShot(0, self, lambda c=scene.canvas, s=scene_id: self._tabs_follow(c, s))
+
+    # Build's one list (Petal left-column-final, user 12-27): the open bloom's sprigs right under it, a group's
+    # things under the group. The rows stand for the old Sprigs/Leaves list (source_list, now hidden), which still
+    # does the work: a row picked here points it at the same thing, so the canvas, inspector and menus follow.
+
+    def _open_bloom_id(self) -> str | None:
+        """The bloom whose sprigs the list shows: the one picked, or the one a sprig open in place belongs to."""
+        if self.in_place is not None:
+            return self.in_place[1]
+        scene = self._scene()
+        if scene is None:
+            return None
+        if scene.kind == "show":
+            return scene.id
+        back = getattr(self, "last_bloom_id", None)
+        bloom = next((b for b in self.collection.scenes if b.id == back and b.kind == "show"), None)
+        part = self.collection.main_part(scene)
+        return bloom.id if bloom is not None and self.collection.contains(bloom, part.id) else None
+
+    def _tree_icon(self, config, canvas_id: str) -> str:
+        from sprigcast.app.build_stage import kind_tile
+
+        kind, _swatch = self._kind_and_swatch(config, canvas_id)
+        tile = kind_tile(kind or "scene")
+        return tile[0] if tile is not None and tile[0] is not None else "layers"
+
+    def _group_inside(self, config, canvas_id: str):
+        """A sprig's own layout on this canvas when it holds two or more things (a group), else None."""
+        if config is None or config.kind != PART_KIND:
+            return None
+        part = self.collection.part_of(config)
+        if part is None:
+            return None
+        layout = self.collection.shape_for(part, canvas_id)
+        return layout if len(layout.items) >= 2 else None
+
+    def _fill_bloom_kids(self, bloom_row: QTreeWidgetItem, bloom: Scene) -> None:
+        """The bloom's sprigs, front at the top: a one-thing sprig shows as that thing, a group opens to its things,
+        and an Add row ends the list."""
+        sources = {c.id: c for c in self.collection.sources}
+        picked = set()
+        in_place = self.in_place
+        if in_place is None and self.selected_scene_id == bloom.id:
+            picked = {self.source_list.row(r) for r in self.source_list.selectedItems()}
+        inner_picked = set()
+        if in_place is not None and in_place[1] == bloom.id:
+            layout = self._scene()
+            if layout is not None:
+                rows = {self.source_list.row(r) for r in self.source_list.selectedItems()}
+                inner_picked = {layout.items[len(layout.items) - 1 - r].source for r in rows
+                                if 0 <= len(layout.items) - 1 - r < len(layout.items)}
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        for row_no, item in enumerate(reversed(bloom.items)):
+            config = sources.get(item.source)
+            if config is None:
+                continue
+            group = self._group_inside(config, bloom.canvas)
+            if config.kind == PART_KIND and group is None:  # one thing: its own icon
+                part = self.collection.part_of(config)
+                layout = self.collection.shape_for(part, bloom.canvas) if part is not None else None
+                only = sources.get(layout.items[0].source) if layout is not None and layout.items else None
+                icon = self._tree_icon(only, bloom.canvas) if only is not None else "layers"
+            else:
+                icon = "layers" if group is not None else self._tree_icon(config, bloom.canvas)
+            row = QTreeWidgetItem([config.name])
+            row.setData(0, ROLE_ROW, "item")
+            row.setData(0, ROLE_ID, item.source)
+            row.setData(0, LIB_NAME, config.name)
+            row.setData(0, ROLE_ICON, icon)
+            row.setData(0, ROLE_SHOWN, bool(item.visible))
+            row.setData(0, ROLE_LOCK, bool(item.locked))
+            row.setData(0, ROLE_GROUP, group is not None)
+            row.setData(0, ROLE_BLOOM, bloom.id)
+            row.setToolTip(0, config.name)  # (a narrow column ends a long name in "...")
+            row.setFlags(flags | Qt.ItemFlag.ItemIsDragEnabled)  # (Petal) dragged up or down to restack it
+            bloom_row.addChild(row)
+            if row_no in picked:
+                row.setSelected(True)
+            if group is None:
+                continue
+            hidden = self.collection.hidden_here(config)
+            for thing in reversed(group.items):
+                inner_config = sources.get(thing.source)
+                if inner_config is None:
+                    continue
+                kid = QTreeWidgetItem([inner_config.name])
+                kid.setData(0, ROLE_ROW, "inner")
+                kid.setData(0, ROLE_ID, thing.source)
+                kid.setData(0, LIB_NAME, inner_config.name)
+                kid.setData(0, ROLE_ICON, self._tree_icon(inner_config, bloom.canvas))
+                kid.setData(0, ROLE_SHOWN, bool(thing.visible) and thing.source not in hidden)
+                kid.setData(0, ROLE_LOCK, bool(thing.locked))
+                kid.setData(0, ROLE_BLOOM, bloom.id)
+                kid.setData(0, ROLE_PLACED, item.source)
+                kid.setToolTip(0, inner_config.name)
+                kid.setFlags(flags)
+                row.addChild(kid)
+                if in_place is not None and in_place[2] == item.source and thing.source in inner_picked:
+                    kid.setSelected(True)
+            opened = item.source in self._open_groups or (in_place is not None and in_place[2] == item.source)
+            row.setData(0, ROLE_UNFOLDED, opened)
+            row.setExpanded(opened)
+        add = QTreeWidgetItem([tr("Add")])
+        add.setData(0, ROLE_ROW, "add")
+        add.setData(0, LIB_NAME, tr("Add"))
+        add.setData(0, ROLE_BLOOM, bloom.id)
+        add.setFlags(flags)
+        add.setToolTip(0, tr("Add a sprig or a plugin"))
+        bloom_row.addChild(add)
+
+    def _light_bloom(self, row: QTreeWidgetItem) -> None:
+        """The bloom being edited stays picked in the list (Delete, its menu), unless one of its sprigs is."""
+        scene_id = row.data(0, ROLE_ID)
+        mine = scene_id == self.selected_scene_id or (self.in_place is not None and scene_id == self.in_place[1])
+        stack, kid_picked = [row.child(i) for i in range(row.childCount())], False
+        while stack and not kid_picked:
+            kid = stack.pop()
+            kid_picked = kid.isSelected()
+            stack.extend(kid.child(i) for i in range(kid.childCount()))
+        row.setSelected(mine and not kid_picked)
+
+    @staticmethod
+    def _tree_row_key(row: QTreeWidgetItem) -> tuple:
+        """What a tree row stands for, kept as plain values: the rows are made again as the list follows."""
+        return (row.data(0, ROLE_ROW), row.data(0, ROLE_BLOOM), row.data(0, ROLE_ID), row.data(0, ROLE_PLACED))
+
+    def _focus_tree_row(self, key: tuple, picks: list | None = None) -> int | None:
+        """Point the hidden sprigs list at a tree row (its bloom picked, or its group open in place) and pick it
+        there, with any others picked beside it. Returns its row in that list."""
+        kind, bloom_id, source_id, placed = key
+        bloom = next((b for b in self.collection.scenes if b.id == bloom_id), None)
+        if bloom is None:
+            return None
+        want = placed if kind == "inner" else source_id
+        if self.in_place is not None and (kind != "inner" or self.in_place[2] != placed):
+            self._exit_in_place()
+        if kind != "inner" or self.in_place is None:
+            if self.selected_scene_id != bloom.id:
+                self._pick_bloom(bloom.id)
+            row = next((r for r, it in enumerate(reversed(bloom.items)) if it.source == want), None)
+            if row is None:
+                return None
+            if kind == "inner":
+                self.source_list.setCurrentRow(row)
+                self._open_part_item()  # in place when its bloom is on a canvas, else the sprig's own editor
+                if self.in_place is None:
+                    return None
+            else:
+                return self._pick_list_rows(row, [k[2] for k in picks or () if k[0] == "item"], bloom)
+        layout = self._scene()
+        if layout is None:
+            return None
+        row = next((r for r, it in enumerate(reversed(layout.items)) if it.source == source_id), None)
+        if row is None:
+            return None
+        return self._pick_list_rows(row, [k[2] for k in picks or () if k[0] == "inner" and k[3] == placed], layout)
+
+    def _pick_list_rows(self, row: int, also: list, scene: Scene) -> int:
+        listed = self.source_list
+        ids = [it.source for it in reversed(scene.items)]
+        listed.blockSignals(True)
+        try:
+            listed.clearSelection()
+            listed.setCurrentRow(row)
+            for source_id in also:
+                if source_id in ids:
+                    listed.item(ids.index(source_id)).setSelected(True)
+        finally:
+            listed.blockSignals(False)
+        self._refresh_properties()
+        self._kids_soon.start()
+        return row
+
+    def _tree_row_picked(self, key: tuple, picks: list) -> None:
+        if key[0] == "add":
+            if self.in_place is not None:
+                self._exit_in_place()
+            if self.selected_scene_id != key[1]:
+                self._pick_bloom(key[1])
+            self.open_add_leaf()  # (user 12-27) a camera, screen, text or plugin goes in as a sprig of its own
+            return
+        self._focus_tree_row(key, picks)
+
+    def _tree_icon_clicked(self, part: str, index) -> None:
+        row = self.scene_tree.itemFromIndex(index)
+        if row is None:
+            return
+        key = self._tree_row_key(row)
+        kind = key[0]
+        if kind == "bloom":
+            bloom_id = row.data(0, ROLE_ID)
+            if part == "arrow" and row.data(0, ROLE_OPEN):
+                self._shut_blooms ^= {bloom_id}
+                row.setExpanded(bloom_id not in self._shut_blooms)
+            elif part == "arrow":
+                QTimer.singleShot(0, self, lambda: self._pick_bloom(bloom_id))
+            elif part == "menu":
+                rect = self.scene_tree.visualItemRect(row)
+                QTimer.singleShot(0, self, lambda: self._scene_context_menu(rect.center()))
+            return
+        if part == "arrow" and kind == "item":
+            source_id = key[2]
+            self._open_groups ^= {source_id}
+            opened = source_id in self._open_groups
+            row.setData(0, ROLE_UNFOLDED, opened)
+            row.setExpanded(opened)
+            return
+        QTimer.singleShot(0, self, lambda: self._tree_icon_act(part, key))
+
+    def _tree_icon_act(self, part: str, key: tuple) -> None:
+        kind, bloom_id, source_id, placed = key
+        if part == "eye" and kind == "inner":  # a group's thing hides in this bloom only (as Hide Here)
+            placement = next((c for c in self.collection.sources if c.id == placed), None)
+            if placement is not None:
+                self._set_hidden_here(placed, source_id, source_id not in self.collection.hidden_here(placement))
+                self._refresh_scenes()
+                self._refresh_previews()
+            return
+        row = self._focus_tree_row(key)
+        if row is None:
+            return
+        if part == "eye":
+            listed = self.source_list.item(row)
+            shown = listed.checkState() == Qt.CheckState.Checked
+            listed.setCheckState(Qt.CheckState.Unchecked if shown else Qt.CheckState.Checked)
+            self._kids_soon.start()
+        elif part == "lock":
+            self._row_action(row, "lock")
+            self._kids_soon.start()
+        elif part == "trash":
+            self._row_action(row, "remove")
+
+    def _refresh_kids(self) -> None:
+        """The open bloom's rows again (a sprig added, hidden, locked, picked): only those, not the whole list."""
+        if getattr(self.scene_tree, "dragging", False) or self._updating:
+            self._kids_soon.start()
+            return
+        open_id = self._open_bloom_id()
+        rows = [r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom"]
+        target = next((r for r in rows if r.data(0, ROLE_ID) == open_id), None)
+        if target is None or any(r.data(0, ROLE_OPEN) and r is not target for r in rows):
+            self._refresh_scenes()  # the open bloom changed: the whole list follows
+            return
+        bloom = next((b for b in self.collection.scenes if b.id == open_id), None)
+        if bloom is None:
+            return
+        was, self._updating = self._updating, True
+        try:
+            target.takeChildren()
+            self._fill_bloom_kids(target, bloom)
+            target.setExpanded(bloom.id not in self._shut_blooms)
+            self._light_bloom(target)
+            self.library.apply_filter()
+        finally:
+            self._updating = was
+
+    def _group_picked(self) -> None:
+        """(user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")"""
+        self._turn_into_part()
+        self._refresh_scenes()
+
+    def _ungroup_picked(self) -> None:
+        """A group taken apart where it is: its things go straight into the bloom (Root's ungroup)."""
+        scene, item = self._scene(), self._item()
+        if scene is None or item is None:
+            return
+        index = scene.items.index(item)
+        try:
+            self.collection.ungroup(scene, index)
+        except ValueError as exc:  # worded for the streamer: turned, cropped, has filters...
+            self.statusBar().showMessage(str(exc), 8000)
+            return
+        self._open_groups.discard(item.source)
+        self._changed()
+        self._refresh_scenes()
+        self._refresh_sources()
+        self._refresh_previews()
 
     def _list_let_go(self) -> None:
         """A click on the list ended without a drag: now open the row it picked."""
@@ -9196,6 +9685,31 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_all()
 
+    def _manage_loose_sprig(self, part_id: str, what: str, parent=None):
+        """Add a Sprig's Not in a Bloom chips: "rename" gives the new name (or None), "delete" True once it's gone."""
+        part = next((sc for sc in self.collection.scenes if sc.id == part_id), None)
+        if part is None:
+            return None
+        parent = parent or self
+        if what == "rename":
+            name, ok = popups.ask_text(parent, tt("Rename {KIND}", KIND=PART), tt("Name"), part.name, "Rename")
+            if not ok or not name.strip() or name.strip() == part.name:
+                return None
+            self._name_scene(part, name)
+            return part.name
+        if what == "delete":
+            question = tr("Delete the {PART} {name}? It isn't in any bloom.", PART=PART, name=repr(part.name))
+            going = self.collection.would_remove(self.collection.shapes(part))
+            if going:
+                question += "\n\n" + tr("These go with it (nothing else uses them): {names}.", names=", ".join(going))
+            if msgbox.question(parent, tr("Delete {PART}", PART=PART), question) != QMessageBox.StandardButton.Yes:
+                return False
+            self.collection.remove_sprig(part)
+            self._changed()
+            self._refresh_all()
+            return True
+        return None
+
     def _remove_part(self, part: Scene) -> None:
         uses = self.collection.part_uses(part.id)
         question = f"Remove the {PART} {part.name!r}?"
@@ -9226,8 +9740,10 @@ class MainWindow(QMainWindow):
         if scene is None:
             msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
-        if scene.kind == "show" and config.kind != PART_KIND:  # blooms hold sprigs only: it goes into the bloom's sprig, opened to edit
-            scene = self._open_bloom_sprig(scene)
+        if scene.kind == "show" and config.kind != PART_KIND:
+            # (user 12-27 "like obs scenes and sources", Root's plan) a thing added to a bloom is a sprig of its own:
+            # a one-thing sprig, shown as that thing in the list
+            scene = self._open_new_thing_sprig(scene, config.name)
         if config.kind in self.CANVAS_SIZED_KINDS:  # (user 2026-12-08) a web page overlay lays out for this canvas
             _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(scene)
             plain = {"width": 800, "height": 600}  # the page's own start size: never picked by the user
@@ -9470,6 +9986,21 @@ class MainWindow(QMainWindow):
             return _store_plugin(source_class(config.kind))
         except Exception:  # noqa: BLE001 (an unknown kind: an ordinary leaf)
             return False
+
+    def _open_new_thing_sprig(self, show: Scene, name: str) -> Scene:
+        """A new sprig for one thing, on top in this bloom, selected to take it (it reads as the thing itself)."""
+        part = Scene(id=self.collection.new_id("part"), name=self.collection.free_name(tr(name), "sprig"),
+                     canvas=show.canvas, kind="part")
+        self.collection.scenes.append(part)
+        placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
+                                 settings={"scene": part.id})
+        self.collection.sources.append(placement)
+        show.items.append(SceneItem(source=placement.id))
+        self.last_bloom_id = show.id
+        self.selected_scene_id = part.id
+        self._refresh_scenes()
+        self._show_part_editor()
+        return part
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""

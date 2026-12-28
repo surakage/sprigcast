@@ -35,6 +35,11 @@ def test_a_refresh_with_the_same_leaves_keeps_the_rows_and_the_wheel(tmp_path, m
     row = next(rows.item(n) for n in range(rows.count()) if rows.item(n).data(ROLE_NAME) == "Color 3")
     assert row.data(ROLE_TAG), "its tag shows the problem"
     rows.setCurrentRow(0)
+    # (left column 12-27) the Inside list works out of sight behind the tree: shown here, short, so it scrolls
+    rows.setParent(None)
+    rows.resize(260, 160)
+    rows.show()
+    _settle(app)
     bar = rows.verticalScrollBar()
     for n in range(200):  # wheel down with a refresh between every notch, as plugins go on and off air
         pos = QPointF(rows.viewport().width() / 2, rows.viewport().height() / 2)

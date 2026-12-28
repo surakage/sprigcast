@@ -38,11 +38,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 73, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A leaderboard in its settings: check-ins and last check-in for each viewer, Reset Each Month, Reset Now and past winners."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -292,7 +292,7 @@ class RollCallSource(Source):
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
         s = {**self.defaults, **settings}
-        self._show = showing.Showing(placed_for=number(s, "card_seconds", 20, 0, 300))
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 20, 0, 300), owner=self.id)
         self._w = W
         self.status = "waiting for check-ins"
 

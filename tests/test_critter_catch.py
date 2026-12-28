@@ -331,6 +331,7 @@ def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
     s = {**cc._SETTINGS, "on_screen": showing.CHAT}
     monkeypatch.setattr(cc.time, "monotonic", lambda: 1.0)
     monkeypatch.setattr(showing, "EDITING", True)  # not even in Build
+    monkeypatch.setattr(showing, "SAMPLES", {"cc-1"})  # its Show Sample on too
     source = create_source("critter_catch", "cc-1", dict(s))
     before = len(said(cc))
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())

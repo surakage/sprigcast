@@ -258,6 +258,45 @@ def _tabs_and_add(tour: Tour) -> tuple[QWidget, QRect] | None:
     return parent, library.tabs_pill.geometry().united(library.add.geometry())
 
 
+def _open_bloom_rows(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """(Petal left-column-final) the open bloom and its sprigs under it, lit up as one."""
+    from sprigcast.app.library import ROLE_OPEN, ROLE_ROW
+
+    tree = getattr(tour.window, "scene_tree", None)
+    if tree is None or _shown(tree) is None:
+        return None
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        row = todo.pop(0)
+        if row.data(0, ROLE_ROW) == "bloom" and row.data(0, ROLE_OPEN):
+            rect = tree.visualItemRect(row)
+            last = row
+            while last.childCount() and last.isExpanded():
+                last = last.child(last.childCount() - 1)
+            rect = rect.united(tree.visualItemRect(last)).intersected(tree.viewport().rect())
+            return (tree.viewport(), rect) if rect.height() > 0 else None
+        todo.extend(row.child(i) for i in range(row.childCount()))
+    return _shown(tree)
+
+
+def _add_row(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """The Add row ending the open bloom's sprigs."""
+    from sprigcast.app.library import ROLE_ROW
+
+    tree = getattr(tour.window, "scene_tree", None)
+    if tree is None or _shown(tree) is None:
+        return None
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        row = todo.pop(0)
+        if row.data(0, ROLE_ROW) == "add" and not row.isHidden():
+            tree.scrollToItem(row)
+            rect = tree.visualItemRect(row).intersected(tree.viewport().rect())
+            return (tree.viewport(), rect) if rect.height() > 0 else None
+        todo.extend(row.child(i) for i in range(row.childCount()))
+    return None
+
+
 def _plain(words: str) -> str:
     return words.replace("&", "").replace("…", "").replace("...", "").strip().lower()
 
@@ -650,43 +689,42 @@ def _stops() -> list[Stop]:
              "Create also makes its sprig and puts your camera, game and chat in place. On Both, you get a Horizontal and "
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
-        Stop(tr("Build"), tr("Sprigs and leaves"), tr("What's inside the one you picked, top to bottom: a bloom lists its Sprigs, "
-             "and a sprig lists its Leaves. A new bloom comes with a sprig of its own; that's where your leaves go. "
-             "Right-click a row for more.") + " " + tr(
+        Stop(tr("Build"), tr("Sprigs and leaves"), tr("The bloom you're editing lists its sprigs right under it, front "
+             "at the top: your camera, your screen, a plugin. A group opens with its arrow to the things in it. The eye "
+             "hides one, and the lock keeps it in place.") + " " + tr(
+             # (user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")
+             "Pick several with Ctrl or Shift, then right-click and Group them. Right-click a group to Ungroup it.") + " " + tr(
              # (tour rule) leaf Show/Hide transitions, PR 1656
-             "Show Transition and Hide Transition there fade or slide a leaf in and out.") + " " + tr(
-             # (tour refresh 2026-12-16) find a leaf, Swap With, PRs 1916/1919
-             "Swap With trades a leaf for another and keeps its spot.") + " " + tr(
+             "Show Transition and Hide Transition on the right-click menu fade or slide a sprig in and out.") + " " + tr(
              # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
-             "The Search at the top of this column finds a bloom, sprig or leaf by name."),
-             _named("leavesCard"),
-             mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in the list to open it. The canvas then shows "
-             "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
-             done=_sprig_opened),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves. In Add a Leaf, pick Camera "
-             "under Show Me, press Add Camera, and pick your camera. Next lights up once it's in.") + " " + tr(
+             "The Search at the top of this column finds a bloom or sprig by name."),
+             _open_bloom_rows, mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: open a group under your bloom with its arrow, then click "
+             "something inside it. The canvas lets you edit just that group. Next lights up once it's open."),
+             _open_bloom_rows, mode="build", done=_sprig_opened),
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press Add under your bloom. In Add a Leaf, pick Camera "
+             "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
+             "once it's in.") + " " + tr(
              # (build 5: PRs 2571/2573) new leaves fill the canvas unless Keep Original Size is on
              "It comes in as big as fits the canvas. Settings › Building › Keep Original Size keeps its own size instead.") + " " + tr(
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
-             _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera"), work=_attr("center"), prepare=_into_a_sprig),
-        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, pick Screen and press Add Screen. Game, "
+             _add_row, mode="build", done=_grew(_leaf_count, "camera"), work=_attr("center")),
+        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press Add again, pick Screen and press Add Screen. Game, "
              "beside it, is for a game.") if systems.has("game_capture") else tr(
-             "Try it: press the green + again, pick Screen and press Add Screen. A game shows the same way, or "
+             "Try it: press Add again, pick Screen and press Add Screen. A game shows the same way, or "
              "pick Window for just its window.")) + " " + tr(
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
-             "itself, with a live preview."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "screen"), work=_attr("center"), prepare=_into_a_sprig),
+             "itself, with a live preview."), _add_row, mode="build",
+             done=_grew(_leaf_count, "screen"), work=_attr("center")),
         Stop(tr("Build"), tr("Your phone"), tr("Add a Leaf also has Phone: your phone's camera over Wi-Fi with a code to "
              "scan, or your phone's screen for mobile games, over Wi-Fi from the SprigCast phone app or over its USB "
              "cable.") + " " + tr(
              # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739; on Add a Leaf's top line since PR 2256
              "Streaming with a friend? Co-Stream Bloom…, beside Show Me, sets up two cameras and two screens, on this "
              "{computer} or by link.", computer=_computer()),
-             _attr("add_button"), mode="build", prepare=_into_a_sprig),
+             _add_row, mode="build"),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
@@ -719,9 +757,9 @@ def _stops() -> list[Stop]:
              "something like My Camera. A sprig of its own is for things you'll use in many blooms; Put It In, at the "
              "bottom, can put it in your blooms right away. Next lights up once it's made."), _tabs_and_add, mode="build", done=_grew(_sprig_count, "sprigs"), prepare=sprigs_tab,
              opens=_library_plus(True), ring=("New Sprig…",)),
-        Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Press the green + beside "
-             "Leaves and add something to it from Add a Leaf, like your camera or a Text. Next lights up once it has a leaf."),
-             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"),
+        Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Right-click the canvas, "
+             "pick Add a Leaf, and add something to it, like your camera or a Text. Next lights up once it has a leaf."),
+             _attr("center"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"),
              prepare=_into_newest_sprig),
         Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add To, then "
              "Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, "

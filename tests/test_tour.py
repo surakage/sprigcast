@@ -421,8 +421,9 @@ def test_keys_move_the_tour_and_a_bloom_opens_its_sprig_for_add_a_leaf(window):
     _settle()
     t._go(titles.index("Add your camera"))
     _settle()
-    assert window._scene().kind == "part"
-    assert window.build_stage.inside_title.text() == tour.tr("Leaves")
+    # (Petal left-column-final) Add under the bloom: the bloom stays open and its Add row lights up
+    assert window._scene().kind == "show"
+    assert t._spot() is not None
 
     seen = {"lists": {}, "place": "twitch"}
     t.tool_window = lambda: type("Rewards", (), seen)()

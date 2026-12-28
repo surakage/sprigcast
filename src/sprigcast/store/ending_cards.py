@@ -32,12 +32,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 73, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "needs": ("The internet, to fetch the profile pictures",),
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "ending_cards"
 W, H = 1920, 1080
@@ -322,7 +322,7 @@ class EndingCardsSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
-        self._show = showing.Showing()
+        self._show = showing.Showing(owner=self.id)
         self._hidden = True
         self.status = "waits for an ending"
         _LEAVES[source_id] = self
@@ -350,7 +350,7 @@ class EndingCardsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         look, clock = self._look, time.monotonic()
         card = shown(NOW, clock, look)
-        if card is None and showing.EDITING:  # in Build: the card shows, so you can place and check it
+        if card is None and showing.editing(self.id):  # in Build: the card shows, so you can place and check it
             card = shown({"step": "raid", "since": clock - 30, "seconds": 90.0, "raid": "Your Raid",
                           "game": "Their Game", "viewers": 42}, clock, look)
         self._show.step(card is not None)
