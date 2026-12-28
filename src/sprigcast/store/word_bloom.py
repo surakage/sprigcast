@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 83, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 84, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 83, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Plays in English, Spanish or French. A Difficulty pick (Relaxed, Normal, Hard) sets the goal, the hidden petals and the level time together. From level 4 one petal is a trick: its letter is in no word. Levels passed in a row give every finder a few Leaves more, and rare letters give 2 more each. Its settings are short steps of small cards."}
+          "new": "A Practice Round now plays a normal level far enough in to show every extra that's on, the trick petal too, and no longer uses the day's Daily Bloom letters."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -904,8 +904,8 @@ def _practice_settings(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def practice(settings: dict[str, Any], now: float) -> None:
-    """A practice round, to try Word Bloom before going live (Dew 2026-12-23): today's Daily Bloom letters (a normal
-    level with Daily Bloom off), ignoring Only While Live. Nothing is saved (boards, the kept level, today's Daily
+    """A practice round, to try Word Bloom before going live (Dew 2026-12-23): a normal level (from level 4 on, so
+    the trick petal shows), ignoring Only While Live. Nothing is saved (boards, the kept level, today's Daily
     Bloom stays unplayed), nothing goes to the global board, no Leaves are given or taken and nothing is said in chat.
     Only while not live for viewers, and not over a level being played."""
     if _practicing() or live_for_viewers() is not None or (GAME.state == "playing" and GAME.level is not None):
@@ -917,8 +917,10 @@ def practice(settings: dict[str, Any], now: float) -> None:
     # cover the practice board for the whole round (Dew 2026-12-26); both come back after
     _STATE["practice"], _STATE["practice_until"], _STATE["held"], _STATE["ended"] = True, None, False, False
     word_bloom.set_language(str(settings.get("language") or "en"))
-    day = word_bloom.today() if settings.get("daily_bloom", True) and word_bloom.language() == "en" else ""
-    level = GAME.start(now, _practice_settings(settings), BOOK.level, _blocked(), daily=day)
+    # (Dew 2026-12-28) a normal level, never the day's Daily Bloom (its word isn't given away before the stream), and
+    # far enough in that every extra that's on shows, the trick petal too, whatever level the real game is on
+    number = max(BOOK.level, word_bloom.TRICK_FROM)
+    level = GAME.start(now, _practice_settings(settings), number, _blocked())
     if level is None:
         _STATE["practice"], _STATE["held"], _STATE["ended"] = False, before["held"], before["ended"]
         return
