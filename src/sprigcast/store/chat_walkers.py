@@ -83,7 +83,6 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, motion, painted
-from sprigcast.core.lang import tr
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers
 
@@ -1096,10 +1095,8 @@ class ChatWalkersSource(Source):
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",
                    "House Walkers": "tab:house", "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
-    notes = {"only_caught": (("only_caught",), lambda _values: tr("Twitch Extension Paired") if extension_card_status()[0]
-                                                    else tr("Twitch Extension Not Paired"))}
-    note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
-                                    lambda _values: not extension_card_status()[0])}
+    # (Petal's card drawing, user OK 12-27) Only Caught Critters is a card with no pairing line: the extension pairs in
+    # Tools → Twitch Extension only (user 2026-12-16 "so that it can stay in one location")
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
@@ -2739,13 +2736,6 @@ def extension_card_status() -> tuple[bool, str]:
         return True, tr("Paired. Change it in Tools → Twitch Extension.")
     return False, tr("Not paired. Pair it in Tools → Twitch Extension.")
 
-
-
-def _pair_extension(dialog) -> None:
-    """Pair, beside the line that says so: Tools → Twitch Extension over the settings, which stay open as they are."""
-    from sprigcast.app.extension_card import open_twitch_extension
-
-    open_twitch_extension(dialog).finished.connect(lambda _r: dialog._show_rows())
 
 
 # What's sent to the extension, and when, is SprigCast's own (extension_link.look, every 5 s while paired and live),

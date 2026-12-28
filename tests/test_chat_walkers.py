@@ -361,37 +361,21 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
 
 
 def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
-    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
-    settings have no code box, Connect or Disconnect: a line says if the Twitch extension is paired, and its small
-    Pair opens Tools > Twitch Extension over them, keeping what was typed."""
+    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location"; Petal's card drawing,
+    user OK 12-27) Chat Walkers' settings have no code box, Connect, Disconnect or pairing line: Only Caught Critters
+    is a card, and the extension pairs in Tools > Twitch Extension only."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
-    from sprigcast import extension_link
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
-    link = extension_link.Link()
-    monkeypatch.setattr(extension_link, "LINK", link)
-    monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    for status, line in (("not connected", "Twitch Extension Not Paired"),
-                         ("connected", "Twitch Extension Paired")):
-        monkeypatch.setattr(link, "status", status)
-        dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-        assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
-        assert "extension_code" not in dialog.rows
-        assert dialog.note_labels["only_caught"].text() == line
-        pair = dialog.note_actions["only_caught"]
-        assert pair.text() == "Pair" and pair.isHidden() == (status == "connected")
-        if status != "connected":
-            dialog._set("command", "critter")
-            pair.click()
-            assert dialog._extension_window.isVisible() and dialog.values()["command"] == "critter"
-            monkeypatch.setattr(link, "status", "connected")
-            dialog._extension_window.close()
-            assert pair.isHidden()  # paired meanwhile: the line says so at once
-        dialog.close()
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect", "Pair")]
+    assert "extension_code" not in dialog.rows and "only_caught" in cls.switch_cards
+    assert not getattr(cls, "notes", None) and not getattr(cls, "note_buttons", None)
+    dialog.close()
 
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
