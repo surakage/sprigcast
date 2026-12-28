@@ -1526,3 +1526,79 @@ def test_a_practice_round_is_far_enough_in_to_show_the_trick_petal(plugin, monke
     assert plugin._practicing() and level.number == plugin.word_bloom.TRICK_FROM and level.trick >= 0 and not level.daily
     plugin.stop_practice(settings, 2.0)
     assert plugin.GAME.number == 1 and plugin.BOOK.level == 1 and plugin.BOOK.daily == ""  # the real game is untouched
+
+
+# The card's own words follow the game's Language (v85) ----------------------------------------------------------
+
+def _said_on_the_card(plugin):
+    """Every English line the card says, read from where it's drawn or written."""
+    import ast
+
+    out = set()
+    for path in (plugin.__file__, wb.__file__):
+        for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("say", "card_words"):
+                words = node.args[0] if node.func.id == "say" else node.args[1]
+                out |= {n.value for n in _picked(words)}
+    return out | {plugin.HINT_LINE}
+
+
+def _picked(node):
+    """The lines a say(...) can say: its own, or either side of an `a if b else c`."""
+    import ast
+
+    if isinstance(node, ast.IfExp):
+        return _picked(node.body) + _picked(node.orelse)
+    return [node] if isinstance(node, ast.Constant) else []
+
+
+def test_every_line_of_the_card_has_its_spanish_and_french(plugin):
+    import string
+
+    from sprigcast.word_bloom_words import CARD
+
+    said = _said_on_the_card(plugin)
+    assert len(said) > 40 and set(CARD) == set(wb.LANGUAGES) - {"en"}
+    for code, table in CARD.items():
+        assert set(table) == said, (code, set(table) ^ said)
+        for english, words in table.items():
+            slots = [{f for _t, f, _s, _c in string.Formatter().parse(x) if f} for x in (english, words)]
+            assert slots[0] == slots[1], (code, english)
+
+
+def test_the_card_words_follow_the_game_and_an_own_line_stays():
+    from sprigcast.word_bloom_words import card_words
+
+    assert card_words("en", "Level {number}", number=3) == "Level 3" == card_words("xx", "Level {number}", number=3)
+    assert card_words("es", "Level {number}", number=3) == "Nivel 3"
+    assert card_words("fr", "my own {line}") == "my own {line}"  # typed by the streamer: never filled in or changed
+
+
+def test_a_find_is_told_in_the_games_language_with_its_accents():
+    try:
+        wb.set_language("es")
+        game = wb.Game(random.Random(3))
+        game.start(0.0, {}, 1)
+        word = game.level.rows[0]
+        game.guess(word, "twitch:1", "Moplet", "twitch", 1.0, {})
+        assert game.lines[-1][1].startswith(f"Moplet encontró {wb.shown(word).upper()} +")
+    finally:
+        wb.set_language("en")
+
+
+def petals_hidden(root, petals):
+    """The letter of the root that no petal shows."""
+    return next(iter((Counter(root) - Counter(petals)).elements()))
+
+
+def test_the_preview_plays_in_the_language_picked(plugin):
+    try:
+        for code in wb.LANGUAGES:
+            wb.set_language(code)
+            words, petals = plugin.SAMPLES[code]
+            assert words[-1] in wb.words()[0] and (code == "en" or set(words) <= wb.words()[1]), code
+            assert sorted(words[-1].replace(petals_hidden(words[-1], petals), "?")) == sorted(petals), code
+    finally:
+        wb.set_language("en")
+    pictures = [plugin.WordBloomSource.sample({"language": code}, 0.5) for code in wb.LANGUAGES]
+    assert pictures[0] != pictures[1] != pictures[2] != pictures[0]
