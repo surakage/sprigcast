@@ -10520,7 +10520,7 @@
     {
       "name": "tiervote.pick",
       "group": "tiervote",
-      "about": "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
+      "about": "Tier Vote: your own tier for this item (its name or its row's number), beside chat's.",
       "fields": [
         {
           "name": "tier",
