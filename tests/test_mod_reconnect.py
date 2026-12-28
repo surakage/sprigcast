@@ -24,7 +24,7 @@ def test_an_old_twitch_sign_in_asks_to_connect_again(monkeypatch):
     told = []
     mp.check_reconnect(lambda: told.append(True), _sync)
     assert told and [r["kind"] for r in mp.needs_rows()] == ["reconnect"] and mp.needs_count() == 1
-    assert "again" in mp.needs_rows()[0]["text"]
+    assert mp.needs_rows()[0]["text"] == "Connect again to use the new moderation tools."
     mp.reconnect_answer(None, False, lambda: told.append("later"))
     assert mp.needs_rows() == [] and mp.needs_count() == 0
 

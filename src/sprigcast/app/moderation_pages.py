@@ -58,7 +58,7 @@ NEEDS = {
     "unban": ("Unban Request", ("Unban", "good"), "Keep Ban"),
     "suspicious": ("Likely Ban Evader", ("Ban", "bad"), "Leave Alone"),
     "golive": ("Go Live Check", ("Turn Off", "good"), "Leave On"),  # (Petal seven-golive) a mode left on
-    "reconnect": ("Sign-In", ("Connect", "good"), "Later"),  # (Fir/Dew build 7) a sign-in from before 2791
+    "reconnect": ("", ("Connect", "good"), "Later"),  # (Petal: its words say why: no gray label)  # (Fir/Dew build 7) a sign-in from before 2791
 }
 DONE_WORDS = {"warn": "Warned", "delete": "Deleted", "timeout": "Timeout", "ban": "Banned", "unban": "Unbanned",
               "untimeout": "Timeout Ended", "clear": "Chat Cleared", "permit": "Link Allowed", "lock": "Locked",
@@ -121,7 +121,7 @@ def reconnect_rows() -> list[dict[str, Any]]:
     if not _reconnect["need"] or _reconnect["later"]:
         return []
     return [{"kind": "reconnect", "id": "twitch", "user_id": "", "user": "Twitch", "platform": "twitch", "at": 0.0,
-             "text": tr("Connect Twitch again once to use the new moderation tools.")}]
+             "text": tr("Connect again to use the new moderation tools.")}]
 
 
 def golive_rows() -> list[dict[str, Any]]:
@@ -608,7 +608,8 @@ class HomePage(ModPage):
         said.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         said.setToolTip(item["text"])
         lay.addWidget(said, 1)
-        lay.addWidget(words(tt(what), 13, 600, theme.MUTED))
+        if what:
+            lay.addWidget(words(tt(what), 13, 600, theme.MUTED))
         lay.addSpacing(24)
         for text, look, said_yes in ((main, kind, True), (other, "plain", False)):
             b = button(text, look, 30)
