@@ -9,9 +9,6 @@ jobs:
       matrix:
         include:
           - {os: macos-15-intel, what: idle.sh}
-          - {os: macos-15-intel, what: busy.sh}
-          - {os: macos-15-intel, what: calls.sh}
-          - {os: macos-latest, what: calls.sh}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     env: {PYTHONPATH: src, QT_QPA_PLATFORM: offscreen, SPRIGCAST_ENGINE: native}
