@@ -548,6 +548,17 @@ def test_each_step_is_cards_that_always_have_a_head(plugin):
     assert grid["colors"]("wilt, 500, 2500, free")[:4] == ("#221915", "#2fae5a", "#c9a227", "#3fd6c4")
 
 
+def test_your_puzzles_are_tiles_and_one_that_will_not_fit_says_so(plugin):
+    """User 2026-12-28 (project chat): the puzzle tiles "should be done". Petal's drawing: two across, the answer
+    big and its category under it, Paste Many for the plain text box."""
+    mod, _said, _paid = plugin
+    tiles = mod.WheelPuzzleSource.word_tiles["own_puzzles"]
+    assert (tiles["across"], tiles["columns"], tiles["title"], tiles["under"]) == (2, ("Category", "Answer"), 1, 0)
+    assert tiles["paste"] == "Paste Many" and tiles["notes"] == "#"
+    assert tiles["fits"]("Thing | ALARM CLOCK") and not tiles["fits"]("Thing | " + "SUPERCALIFRAGILISTIC " * 4)
+    assert not tiles["fits"]("Thing | OX")  # too short to be a puzzle
+
+
 def test_a_ready_made_setup_fills_the_game_in_and_lets_go_when_changed(plugin):
     """User 2026-12-27 (All four): Quick Game, Full Show and Marathon on Quick Start."""
     mod, _said, _paid = plugin
