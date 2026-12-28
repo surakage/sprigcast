@@ -1075,6 +1075,7 @@ class SettingsDialog(CardDialog):
                     (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
                 made[key] = widget
             made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
+            made.update(self._row_buttons())  # (Aster) a name and a plain button: "Tier Board"  [Open Board]
             plugin_steps.build(self, cls, made, off_form)
             for key, (source, fill) in self.follows.items():  # (Petal) a voice list filled for the service picked
                 self._refill(key, fill, self._value_of(source))
@@ -2165,7 +2166,9 @@ class SettingsDialog(CardDialog):
         """A field others follow or hide by: a change of it fills and shows them again (once each, once made)."""
         greyers = {s for rules in (getattr(self, "greys_when", {}), getattr(self, "notes", {}))
                    for sources, _ in rules.values() for s in sources}
-        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers:
+        live = set(getattr(self._cls, "live_choices", None) or {})
+        lively = {k for k in dict.keys(self.fields) if k not in live} if live else set()
+        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers | lively:
             widget = dict.get(self.fields, source)
             if widget is None or source in self._watched:
                 continue
@@ -2178,6 +2181,8 @@ class SettingsDialog(CardDialog):
                 widget.toggled.connect(lambda _=False: self._follow())
             elif isinstance(widget, Choice):  # a pick laid out as one pill (`pick_pills`)
                 widget.group.idToggled.connect(lambda _id, on: self._follow() if on else None)
+            elif isinstance(widget, QAbstractSpinBox) and hasattr(widget, "valueChanged"):  # (a live list's source)
+                widget.valueChanged.connect(lambda _=0: self._follow())
             elif isinstance(widget, QLineEdit):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
                 if getattr(self, "_typed_follow", None) is None:  # (it showed them only on reopening)
                     self._typed_follow = QTimer(self, singleShot=True, interval=150)
@@ -2438,6 +2443,7 @@ class SettingsDialog(CardDialog):
         box.blockSignals(False)
 
     def _follow(self) -> None:
+        self._live_refill()
         values = self.values()
         for key, (source, fill) in self.follows.items():
             if self._filled_for.get(key) != values.get(source):
@@ -2505,6 +2511,48 @@ class SettingsDialog(CardDialog):
 
     def typed_secrets(self) -> dict[str, str]:
         return {key: edit.text().strip() for key, edit in self.secret_fields.items()}
+
+    def _row_buttons(self) -> list[tuple[str, QWidget]]:
+        """`row_buttons` {key: (name, button words, fn(values, dialog))}: a row with the plugin's name and a plain
+        button that calls it, placed by its key in `steps` (Aster's Tier Board, "Open Board"). Nothing is saved."""
+        rows = []
+        for key, (name, words, fn) in dict(getattr(self._cls, "row_buttons", None) or {}).items():
+            button = QPushButton(tt(words))
+            button.setStyleSheet(theme.button_style(14, "6px 14px"))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
+            button.clicked.connect(lambda _=False, call=fn: call(self.values(), self))
+            self.labels.setdefault(key, name)
+            rows.append((key, button))
+        return rows
+
+    def _live_refill(self) -> None:
+        """`live_choices` {key: fn(values) -> [(value, label)]}: the list read again from the other settings as they
+        are now; the one picked stays while it's still offered."""
+        live = dict(getattr(self._cls, "live_choices", None) or {})
+        if not live:
+            return
+        values = self.values()
+        for key, fill in live.items():
+            box = dict.get(self.fields, key)
+            if not isinstance(box, QComboBox):
+                continue
+            try:
+                options = [(data, str(label)) for data, label in fill(values)]
+            except Exception:  # noqa: BLE001 - a list that can't be read now: the one there stays
+                log.info("settings: a live list couldn't be read", exc_info=True)
+                continue
+            if options == [(box.itemData(i), box.itemText(i)) for i in range(box.count())]:
+                continue
+            current = box.currentData()
+            box.blockSignals(True)
+            box.clear()
+            for data, label in options:
+                box.addItem(label, data)
+            box.setCurrentIndex(max(0, box.findData(current)))
+            box.blockSignals(False)
+            if box.currentData() != current:
+                box.currentIndexChanged.emit(box.currentIndex())
 
     def _secret_rows(self) -> list[tuple[str, QWidget]]:
         rows = []
@@ -2616,6 +2664,19 @@ class SettingsDialog(CardDialog):
         if key == "text_scale":  # snug, the number in the middle
             box = _number(min(200, max(50, int(value or 100))), 50, 200, "%")
             box.setSingleStep(10)
+            self.fields[key] = box
+            return box
+        live = dict(getattr(self._cls, "live_choices", None) or {})
+        if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
+            box = combo()
+            try:
+                options = list(live[key](dict(getattr(self, "_opened_with", None) or {})))
+            except Exception:  # noqa: BLE001 - nothing to offer yet
+                log.info("settings: a live list couldn't be read", exc_info=True)
+                options = []
+            for data, label in options:
+                box.addItem(str(label), data)
+            box.setCurrentIndex(max(0, box.findData(value)))
             self.fields[key] = box
             return box
         if key in self.choices:
