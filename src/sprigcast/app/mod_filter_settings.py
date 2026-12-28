@@ -339,8 +339,8 @@ def open_ladder(parent: QWidget) -> bool:
 def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], steps: tuple, labels: dict[str, str],
                units: dict[str, str] | None = None, typed: dict[str, tuple] | None = None, on: bool | None = None,
                choices: dict | None = None, panel_titles: dict | None = None,
-               own_fields: dict | None = None, sample=None, reset: dict[str, Any] | None = None
-               ) -> tuple[dict[str, Any], bool] | None:
+               own_fields: dict | None = None, sample=None, reset: dict[str, Any] | None = None,
+               extra: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool] | None:
     """A card's Settings (Bot Defense, a game, a note) in the same frame: (values, on) when saved, else None.
     sample(values) -> QImage: a Preview with Test beside the steps. reset: what Reset puts back (Reset shows)."""
     from sprigcast.app import plugin_steps
@@ -350,7 +350,7 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
     attrs = {"__module__": "sprigcast.store.mod_filters", "label": tt(title), "kind": "mod_filter",
              "defaults": dict(values), "steps": steps, "labels": labels, "units": units or {}, "typed": typed or {},
              "choices": choices or {}, "panel_titles": panel_titles or {}, "sliders": (),
-             "own_fields": own_fields or {}}
+             "own_fields": own_fields or {}, **(extra or {})}  # extra: more frame names (off_at_zero, joined...)
     grab = None
     if sample is not None:
         attrs.update(preview=True, sample=classmethod(lambda cls, settings, simulation=None: sample(settings)))
@@ -382,7 +382,7 @@ def keys_popup(parent: QWidget, title: str, icon: str, values: dict[str, Any], s
     modal(dialog)
     if asked["reset"]:
         return keys_popup(parent, title, icon, {**values, **reset}, steps, labels, units, typed, state["on"]
-                          if on is not None else None, choices, panel_titles, own_fields, sample, reset)
+                          if on is not None else None, choices, panel_titles, own_fields, sample, reset, extra)
     if dialog.result() != dialog.DialogCode.Accepted:
         return None
     return dialog.values(), state["on"]

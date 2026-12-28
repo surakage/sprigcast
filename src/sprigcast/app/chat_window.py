@@ -63,7 +63,6 @@ HOSTED = {
     "sap": ("bot", (("sap", "Sap"),)),
     "ai": ("ai", (("replies", "Your AI"), ("join", "Join In"))),
     "memory": ("ai", (("summary", "Chat Summary"), ("memory", "Memory"))),
-    "rewards": ("rewards", ()),
 }
 # The old pages' names, as Tools, links, help pages and the tour still ask for them
 OLD_PAGES = {"account": "setup", "games": "points", "quotes": "commands", "leaders": "levels", "unfollows": "bots",
@@ -80,7 +79,7 @@ class ChatWindow(RailWindow):
     ICON = "line:chat"  # (Petal) the title's plain chat line icon
     PAGES = PAGES
     ROW_H = 38  # at most: sixteen pages, four group names and a line share the rail's height (_fit_rail)
-    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons"}
+    EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons", "rewards"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
 
@@ -197,6 +196,21 @@ class ChatWindow(RailWindow):
             page = WalkOnsPage(self._sound_names)
             page.saved.connect(self._bot_saved)
             return page
+        if key == "rewards":
+            from sprigcast.app.view_rewards import RewardsPage
+
+            if self._run is None:
+                from sprigcast.app.rewards_window import _Runner
+
+                self._rewards_runner = _Runner(self)  # done(result, error) back on the window's thread
+            page = RewardsPage(self._run or self._rewards_runner, lambda: getattr(self.parent(), "collection", None))
+            page.waiting.connect(lambda _n: self._show_badge())
+            page.said.connect(self._said)
+            for at, widget in enumerate(page.foot_widgets):  # (Petal) New Folder + Refresh, or Say Yes or No
+                self.foot.insertWidget(at, widget)
+                widget.hide()
+            self._foot_owned["rewards"] = page.foot_widgets
+            return page
         if key == "levels":
             from sprigcast.app.view_levels import LevelsPage
 
@@ -299,6 +313,11 @@ class ChatWindow(RailWindow):
         if made is not None:
             made.data = data
 
+    def _said(self, text: str, warn: bool) -> None:
+        from sprigcast.app.message import information
+
+        information(self, tr("That Didn't Work") if warn else tr("Rewards"), text)
+
     def _run_back(self, job, done=None) -> None:
         """A web call for a Moderation page on a worker; done(result, error) on that worker."""
         from sprigcast.app import moderation_pages as mp
@@ -313,6 +332,11 @@ class ChatWindow(RailWindow):
         if row is None:
             return
         row.setData(BADGE_ROLE, mp.needs_count())
+        shop = self._row_of("rewards")
+        if shop is not None:  # (Petal) the Points Shop's buys waiting for your OK
+            from sprigcast.app.view_rewards import waiting_count
+
+            shop.setData(BADGE_ROLE, waiting_count())
 
     def _sub_picked(self, key: str, part: str) -> None:
         from PySide6.QtCore import QSettings
