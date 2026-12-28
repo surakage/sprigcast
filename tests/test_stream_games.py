@@ -507,7 +507,7 @@ def test_picture_peek_round(monkeypatch, quiet, tmp_path):
     feed = Feed()
     _fresh(pp, monkeypatch, feed)
     monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
-    settings = {**pp.PicturePeekSource.defaults, "pictures": "folder", "folder": str(tmp_path), "round_s": 60}
+    settings = {**pp.PicturePeekSource.defaults, **{k: k == "pic_folder" for k in pp.KINDS}, "folder": str(tmp_path), "round_s": 60}
     pp.tick(settings, 0.0)
     assert pp.GAME.state == "guessing" and pp.GAME.name == "Sunny Carp"
     feed.say(_message("sunny cat"), _message("Sunny Carp!", "kick", "Ivy", "2"))
@@ -530,7 +530,7 @@ def test_picture_peek_nobody_gets_it(monkeypatch, quiet, tmp_path):
     (tmp_path / "Fern.png").write_bytes(b"")
     _fresh(pp, monkeypatch, Feed())
     monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
-    settings = {**pp.PicturePeekSource.defaults, "pictures": "folder", "folder": str(tmp_path), "round_s": 20, "auto_restart": False}
+    settings = {**pp.PicturePeekSource.defaults, **{k: k == "pic_folder" for k in pp.KINDS}, "folder": str(tmp_path), "round_s": 20, "auto_restart": False}
     pp.tick(settings, 0.0)
     pp.tick(settings, 21.0)
     assert pp.GAME.state == "waiting" and pp.GAME.winner is None and not quiet.given
@@ -622,6 +622,48 @@ def test_picture_peek_a_late_tick_never_zooms_past_the_end(monkeypatch, quiet):
     assert game.start(pp.pictures({"pictures": "people"}), 0.0, settings) and game.style == "zoom"
     shown = pp.view(20.4, settings)  # the round's time is up but its tick hasn't come yet
     assert shown["state"] == "guessing" and shown["zoom"] == 1.0 and shown["step"] <= len(pp.STEPS) - 2
+
+
+def test_picture_peek_settings_follow_the_shared_pop_up(monkeypatch, quiet):
+    """User 2026-12-27 (Petal's card drawing, "looks better"): short steps of cards. Quick Start is how the picture
+    shows and where chat plays, Pictures a switch card for each kind (several on at once), Rounds the rounds and the
+    Leaves, then Leaderboard and Pick a Look. Every setting has one place and no row has a grey line. An older
+    setup's one pick becomes the switches it stood for."""
+    from sprigcast.app import plugin_steps
+    from sprigcast.store import picture_peek as pp
+
+    cls = pp.PicturePeekSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "Pictures", "Rounds", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["reveal", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Pictures"] == [*pp.KINDS, "folder"] and set(cls.switch_cards) == set(pp.KINDS)
+    assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves"]
+    assert steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None) and "pictures" not in cls.defaults
+    assert cls.place_cards == tuple(sg.PLACE_DEFAULTS) and set(cls.pick_cards["reveal"]) == {k for k, _ in cls.choices["reveal"]}
+    assert all(k not in cls.defaults for k in ("every_bloom", "only_blooms")) and not any("cost" in k for k in cls.defaults)
+
+    critters, fish, people = (pp.pictures({k: k == f"pic_{kind}" for k in pp.KINDS}) for kind in ("critters", "fish", "people"))
+    both = pp.pictures({**{k: False for k in pp.KINDS}, "pic_critters": True, "pic_people": True})
+    assert len(both) == len(critters) + len(people) and len(fish) >= 90
+    everything = pp.pictures(dict(cls.defaults))
+    assert pp.pictures({k: False for k in pp.KINDS}) == everything  # nothing on: the built-in ones all play
+    assert pp.carried({"pictures": "both", "round_s": 30}) == {"round_s": 30, **{k: k in pp.KINDS[:2] for k in pp.KINDS}}
+    assert pp.carried({"pictures": "all", "pic_fish": False}) == {"pic_fish": False}  # the switches win once saved
+    assert pp.pictures({"pictures": "people"}) == people
+
+    _fresh(pp, monkeypatch, Feed())
+    pp.BOARD.add("twitch:1", "Fern", 38, 100.0)
+    pp.BOARD.add("twitch:1", "Fern", 1200, 101.0)
+    pp.BOARD.add("kick:2", "Moss", 40, 102.0)
+    assert pp.board_rows() == [("Fern", "1,238", "2", "1,200"), ("Moss", "40", "1", "40")]
+    pp.BOARD.winners = [{"month": "2026-11", "key": "twitch:1", "name": "Fern", "score": 5600}]
+    assert pp.past_winners() == [("November 2026", "Fern", "5,600 Leaves")]
+    before = pp.GAME.version
+    pp.reset_month_now()
+    assert not pp.BOARD.rows and pp.BOARD.best and pp.BOARD.winners and pp.GAME.version == before + 1
 
 
 def test_a_round_can_be_tried_before_going_live(monkeypatch, quiet):
