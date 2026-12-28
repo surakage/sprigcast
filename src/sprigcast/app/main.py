@@ -747,7 +747,7 @@ def run() -> None:
                 QTimer.singleShot(1200, lambda: problem_report.ask(window, crashed))  # what happened? send it?
     from PySide6.QtCore import QTimer
 
-    from sprigcast.core import pacing
+    from sprigcast.core import pacing, painted
 
     pacing.collect_on_main_thread()  # Qt objects in cycles are never freed on another thread (crashed tests)
     pacing.watch_gc()  # logs slow garbage collections (they made the late frames in long streams)
@@ -764,6 +764,7 @@ def run() -> None:
     QTimer.singleShot(8000, pacing.tame_gc)  # once start-up is done: freeze what it made
     collect = QTimer(window)  # then a small collection every few seconds instead of a long one every ten minutes
     collect.timeout.connect(lambda: pacing.housekeeping("tidy", pacing.tidy))
+    collect.timeout.connect(lambda: pacing.housekeeping("unused pictures", painted.forget_unused))
     collect.start(pacing.TIDY_EVERY_MS)
     tidy = QTimer(window)  # and the minute's housekeeping
     # Each piece waits for the end of a frame and they run seconds apart (see pacing.housekeeping): together, at

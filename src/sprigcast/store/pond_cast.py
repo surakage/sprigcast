@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 112, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 113, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1730,7 +1730,7 @@ def look_of(spot: str, season: str, time: str) -> dict[str, Any]:
     return look
 
 
-_SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
+_SCENES: dict[tuple, Any] = getattr(painted, "Kept", dict)()  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
 
 
 # A cast is shown from three places (user 2026-12-24: "third person view and a close up at the lure in the water"): from
@@ -1750,7 +1750,7 @@ LURES = plugin_store.STORE_DIR / "assets" / "pond_cast" / "lures"
 LURE_TIE, LURE_MIDDLE, LURE_MOUTH = (0.116, 0.375), (0.5, 0.47), (0.2, 0.47)  # shares of the lure's picture
 LURE_LONG = 3.4  # game units, nose ring to tail hook, on the whole pond (sign-sized, like the old float)
 ROD_LURES = {"twig": "perch", "bamboo": "shad", "willow": "fire", "moon": "night"}  # each rod comes with its own
-_ANGLERS: dict[tuple, Any] = {}
+_ANGLERS: dict[tuple, Any] = getattr(painted, "Kept", dict)()
 _LURES: dict[str, Any] = {}
 _NO_VIEW: set[tuple] = set()
 
@@ -1771,8 +1771,9 @@ def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
     from PySide6.QtGui import QImage
 
     key = (detail, spot, season, time, view)
-    if key in _SCENES:
-        return _SCENES[key]
+    kept = _SCENES.get(key)
+    if kept is not None:
+        return kept
     if key[1:] in _NO_VIEW:
         return None
     image = QImage(str(PONDS / f"{spot}-{season}-{time}-{view}.webp"))
@@ -2425,7 +2426,7 @@ def _pop(t: float) -> float:
     return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
 
 
-_BASES: dict[tuple, Any] = {}  # the parts that only change when something happens, drawn once and copied each frame
+_BASES: dict[tuple, Any] = getattr(painted, "Kept", dict)()  # the parts that only change when something happens, drawn once and copied each frame
 painted.at_rest("pond cast", lambda: (_BASES.clear(), _SCENES.clear()))
 
 
