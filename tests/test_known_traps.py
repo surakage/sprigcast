@@ -38,6 +38,9 @@ STORE_IMPORT_OK = {
 # processEvents() runs everything waiting, inside whatever called it. These run before the main window exists, keep
 # a progress bar alive while a worker thread does the job (user input excluded), or wait on a system prompt.
 PROCESS_EVENTS_OK = {
+    # A plugin's settings made in pieces (user 2026-12-28, build 7: they froze the app for seconds). User input is
+    # excluded, and its callers run the pop-up's own event loop right after, inside the same handler.
+    ("app/breathe.py", "__call__"),
     ("app/main.py", "waiting"),
     ("app/starting.py", "show_starting"),
     ("app/main_window.py", "_guide_camera"),
