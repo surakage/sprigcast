@@ -130,6 +130,8 @@ FEATURES = (
     "looks.timed",         # look.flash, look.shake, look.blur, look.tint, look.stop: built in, off by themselves
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
+    "details.youtubePrivacy",  # details.get youtubePrivacy: what the waiting YouTube stream really has
+    "place.enhanced",      # place.set enhanced, enhancedMaxKbps, enhancedMaxTracks (Twitch Enhanced Broadcasting)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
@@ -3346,7 +3348,10 @@ class NativeApi:
         if platform == "youtube":
             out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
-                       waiting=bool(d.broadcast_id))
+                       waiting=bool(d.broadcast_id),
+                       # what the stream waiting on YouTube really has (privacy is your choice for it), so a script
+                       # can check "private" before going live (Dew, build 6); null with nothing waiting
+                       youtubePrivacy=(d.youtube_privacy or d.privacy) if d.broadcast_id else None)
         if d.note:
             out["note"] = d.note
         return out
@@ -3652,6 +3657,9 @@ class NativeApi:
             place["fps"] = o.fps or (canvas.fps if canvas is not None else None)
             if o.service == "twitch":
                 place["enhanced"] = o.enhanced  # only where the service has it (Twitch)
+                # 0: Twitch decides (Dew, build 6: a deck could switch Enhanced but not cap it)
+                place["enhancedMaxKbps"] = o.enhanced_max_kbps
+                place["enhancedMaxTracks"] = o.enhanced_max_tracks
             if SERVICES.get(o.service or "custom", SERVICES["custom"]).bandwidth_test:
                 place["bandwidth_test"] = o.bandwidth_test  # only where the service has a test mode (Twitch)
             out.append(place)
@@ -3661,8 +3669,13 @@ class NativeApi:
             "reaches Twitch but viewers never see it).", place="id from places.list", on="?true or false",
             bandwidth_test="?true or false (only places whose service has a test mode)",
             bitrateKbps="?500 to 50000: its bitrate for the next Go live",
-            audio="?stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)")
+            audio="?stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)",
+            enhanced="?Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it",
+            enhancedMaxKbps="?Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch "
+                            "decides)",
+            enhancedMaxTracks="?Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides)")
     def place_set(self, data):
+        from sprigcast.core import systems
         from sprigcast.output.stream import SERVICES
 
         output = self._place(data)
@@ -3670,8 +3683,21 @@ class NativeApi:
         test = _get(data, "bandwidth_test", bool, optional=True)
         kbps = _get(data, "bitrateKbps", int, optional=True)
         audio = _get(data, "audio", str, optional=True)
-        if on is None and test is None and kbps is None and audio is None:
-            raise _bad("Give on, bandwidth_test, bitrateKbps and/or audio.")
+        enhanced = _get(data, "enhanced", bool, optional=True)
+        max_kbps = _get(data, "enhancedMaxKbps", int, optional=True)
+        max_tracks = _get(data, "enhancedMaxTracks", int, optional=True)
+        if all(v is None for v in (on, test, kbps, audio, enhanced, max_kbps, max_tracks)):
+            raise _bad("Give on, bandwidth_test, bitrateKbps, audio, enhanced, enhancedMaxKbps and/or "
+                       "enhancedMaxTracks.")
+        if (enhanced, max_kbps, max_tracks) != (None, None, None) and output.service != "twitch":
+            raise _bad("Enhanced Broadcasting is Twitch's.", field="enhanced")
+        if enhanced and not systems.has("enhanced_broadcasting"):
+            raise ApiError("not_allowed", "Enhanced Broadcasting needs Windows with an NVIDIA card.",
+                           field="enhanced", reason="platform")
+        if max_kbps is not None and not 0 <= max_kbps <= 100000:
+            raise _bad("enhancedMaxKbps must be 0 to 100000.", field="enhancedMaxKbps", reason="out_of_range")
+        if max_tracks is not None and not 0 <= max_tracks <= 5:
+            raise _bad("enhancedMaxTracks must be 0 to 5.", field="enhancedMaxTracks", reason="out_of_range")
         if audio is not None and audio not in ("stream", "vod"):
             raise _bad("audio must be stream or vod.")
         if kbps is not None and not 500 <= kbps <= 50000:
@@ -3692,6 +3718,14 @@ class NativeApi:
             output.bitrate_kbps = kbps
         if audio is not None:
             output.audio = audio
+        if enhanced is not None:
+            if output.enhanced != enhanced:
+                log.info("place %s: Enhanced Broadcasting %s (an app)", output.id, "on" if enhanced else "off")
+            output.enhanced = enhanced
+        if max_kbps is not None:
+            output.enhanced_max_kbps = max_kbps
+        if max_tracks is not None:
+            output.enhanced_max_tracks = max_tracks
         self.host.commit("places")
 
     # App Split (Tools → Sound → App Split): Music, SFX, TTS and Voice, each with the apps and devices put in it -------
