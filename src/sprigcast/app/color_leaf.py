@@ -2,9 +2,10 @@
 the color sprig").
 
 Fill is Solid, Straight or Round. Solid shows its color alone; the other two show the ready-made looks, the Start,
-Middle and End colors, and for Straight its angle. More holds the size and another color in some blooms.
+Middle and End colors, and for Straight its angle. More holds the size and Color per Bloom: its own color (a
+gradient's Start) in the blooms picked.
 
-values() gives sources/color.py's keys, with the per-bloom ones (by_bloom.ByBloom).
+values() gives sources/color.py's keys, with the per-bloom ones (core/scene.py PER_BLOOM).
 """
 
 from __future__ import annotations
@@ -13,15 +14,17 @@ from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.app.leaf_pops import ColorPill, _checker, _number, _qcolor, _size_row, _Tile
 from sprigcast.app.leaf_shell import LeafShell, leaf_name
 from sprigcast.app.live_stage import Switch
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.lang import tr, tt
+from sprigcast.core.scene import PER_BLOOM, PER_BLOOM_ON
 from sprigcast.sources.color import (
     ANGLE,
     END,
@@ -33,6 +36,7 @@ from sprigcast.sources.color import (
 )
 
 PILL_W = 150
+ROW = 50  # every row, so a switch that shows a color beside it never moves the ones under it
 
 
 def color_image(settings: dict[str, Any], width: int, height: int) -> QImage:
@@ -137,21 +141,100 @@ def _same(a: Any, b: Any) -> bool:
     return a == b
 
 
+class ColorPerBloom:
+    """More's Color per Bloom row and, while it's on, a color for each bloom picked and + Add. blooms: (id, name)."""
+
+    def __init__(self, shell: LeafShell, into: QVBoxLayout, blooms: list[tuple[str, str]], settings: dict[str, Any],
+                 changed):
+        self.shell, self.into, self.changed = shell, into, changed
+        self.blooms = dict(blooms)
+        self.on = Switch()
+        self.on.setChecked(bool(settings.get(PER_BLOOM_ON)))
+        self.on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on.setAccessibleName(tt("Color per bloom"))
+        self.on.toggled.connect(lambda _on: self._show())
+        shell.row(tt("Color per bloom"), self.on, into=into).setMinimumHeight(ROW)
+        self.add = QPushButton("+ " + tt("Add"))
+        self.add.setAccessibleName(tt("Add bloom"))
+        self.add.setAutoDefault(False)
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.ACCENT};"
+                               " font-size: 14px; font-weight: 800; padding: 8px 16px; }"
+                               f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.add.clicked.connect(self._add_menu)
+        into.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self.rows: dict[str, tuple[QWidget, ColorPill]] = {}
+        per = settings.get(PER_BLOOM) or {}
+        for bloom in self.blooms:  # the garden's order, blooms since deleted left out
+            value = (per.get(bloom) or {}).get("color")
+            if value not in (None, ""):
+                self.add_row(bloom, str(value))
+        self._show()
+
+    def _show(self) -> None:
+        on = self.on.isChecked()
+        for row, _pill in self.rows.values():
+            row.setVisible(on)
+        self.add.setVisible(on and len(self.rows) < len(self.blooms))  # none left without its own: nothing to add
+        self.changed()
+
+    def _add_menu(self) -> None:
+        menu = V1Menu("", self.add)
+        for bloom, name in self.blooms.items():
+            if bloom not in self.rows:
+                menu.addAction(name, lambda b=bloom: self.add_row(b, "#000000ff", pick=True))
+        menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+
+    def add_row(self, bloom: str, value: str, pick: bool = False) -> None:
+        pill = ColorPill(value, self.changed)
+        pill.setFixedWidth(PILL_W)
+        pill.setAccessibleName(self.blooms[bloom])
+        remove = QPushButton()
+        remove.setIcon(theme.cross_icon(theme.MUTED, 10, 1.8))  # (Petal set 4) a plain x, no disc
+        remove.setIconSize(QSize(10, 10))
+        remove.setFixedSize(26, 26)
+        remove.setAutoDefault(False)
+        remove.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove.setToolTip(tr("Use the main one here"))
+        remove.setAccessibleName(tr("Use the main one here"))
+        remove.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 13px; }"
+                             f"QPushButton:hover {{ background: {theme.SELECT_BG}; }}")
+        remove.clicked.connect(lambda: self._remove(bloom))
+        both = QHBoxLayout()
+        both.setSpacing(6)
+        both.addWidget(pill)
+        both.addWidget(remove)
+        row = self.shell.row(self.blooms[bloom], both, at=self.into.indexOf(self.add), into=self.into)
+        row.setMinimumHeight(ROW)
+        self.rows[bloom] = (row, pill)
+        self._show()
+        if pick:
+            pill.click()
+
+    def _remove(self, bloom: str) -> None:
+        row, _pill = self.rows.pop(bloom)
+        row.hide()
+        row.deleteLater()
+        self._show()
+
+    def values(self) -> dict[str, Any]:
+        per = {bloom: {"color": pill.value()} for bloom, (_row, pill) in self.rows.items()}
+        return {PER_BLOOM_ON: bool(self.on.isChecked() and per), PER_BLOOM: per}
+
+
 class ColorCard(CardDialog):
     """The Color sprig's pop-up. blooms: the blooms it can have another color in (by_bloom.bloom_list)."""
 
     def __init__(self, settings: dict[str, Any], blooms: list[tuple[str, str]], parent: QWidget | None = None):
-        from sprigcast.app.by_bloom import ByBloom
-
         super().__init__(tt("Color"), parent, width=640)
         shell = LeafShell(self, "color")
         self.view = ColorView()
         shell.picture(self.view)
 
         self.fill = Segmented(list(FILLS), settings["fill"] if is_gradient(settings) else "solid")
-        self.fill.setAccessibleName(tt("Fill"))
+        self.fill.setAccessibleName(tt("Fill||color"))
         self.fill.picked.connect(lambda _v: self._changed())
-        shell.row(tt("Fill"), self.fill)
+        shell.row(tt("Fill||color"), self.fill)
 
         looks = QHBoxLayout()
         looks.setSpacing(2)
@@ -198,6 +281,8 @@ class ColorCard(CardDialog):
         self.color_rows = [shell.row(tt("Start"), self.start), shell.row(tt("Middle"), both),
                            shell.row(tt("End"), self.end)]
         self.angle_row = shell.row(tt("Angle"), self.angle)
+        for row in (self.solid_row, *self.color_rows, self.angle_row):
+            row.setMinimumHeight(ROW)
 
         size, self.width_box, self.height_box = _size_row(1, 1)
         for box, key, usual in ((self.width_box, "width", 1920), (self.height_box, "height", 1080)):
@@ -207,13 +292,11 @@ class ColorCard(CardDialog):
             except (TypeError, ValueError, OverflowError):  # a saved size that isn't one: the usual size
                 box.setValue(usual)
             box.valueChanged.connect(lambda _v: self._changed())
-        shell.more_row(tt("Size"), size)
-        self.by_bloom = ByBloom("color", blooms, settings)
-        self.by_bloom.setStyleSheet(f"#{self.by_bloom.objectName()} {{ background: transparent; border: none; }}")
-        self.by_bloom.layout().setContentsMargins(0, 0, 0, 0)
-        shell.more_layout().addWidget(self.by_bloom)
+        more = shell.lined_more()
+        shell.row(tt("Size"), size, into=more).setMinimumHeight(ROW)
+        self.by_bloom = ColorPerBloom(shell, more, blooms, settings, self._refit)
         shell.name(leaf_name() or tt("Color"))
-        shell.finish(["Size", "Another Color in Some Blooms"])
+        shell.finish(["Size", "Color per bloom"])
         self.yes = self.add_buttons(tr("Save"))
         self.foot_edge(16)
         self._show()
@@ -259,6 +342,9 @@ class ColorCard(CardDialog):
         for name, tile in self.look_tiles.items():
             look = LOOKS[name]
             tile.setChecked(gradient and all(_same(values.get(k), v) for k, v in look.items()))
+        self._refit()
+
+    def _refit(self) -> None:
         if self.isVisible():
             QTimer.singleShot(0, self, self.adjustSize)
 

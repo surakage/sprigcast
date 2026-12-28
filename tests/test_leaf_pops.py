@@ -59,8 +59,14 @@ def test_color_round_hides_the_angle_and_looks_light_up(qapp):
 
 def test_color_keeps_another_color_in_some_blooms(qapp):
     per = {"per_bloom_on": True, "per_bloom": {"a": {"color": "#ff0000ff"}}}
-    out = ColorCard({"color": "#112233ff", **per}, [("a", "Gameplay")]).values()
-    assert {k: out[k] for k in per} == per
+    dialog = ColorCard({"color": "#112233ff", **per}, [("a", "Gameplay"), ("b", "Ending")])
+    assert {k: dialog.values()[k] for k in per} == per
+    dialog.by_bloom.add_row("b", "#00ff00ff")
+    assert dialog.values()["per_bloom"]["b"] == {"color": "#00ff00ff"} and dialog.by_bloom.add.isHidden()
+    dialog.by_bloom.on.setChecked(False)
+    assert not dialog.values()["per_bloom_on"] and dialog.by_bloom.rows["a"][0].isHidden()
+    dialog.by_bloom._remove("a")
+    assert list(dialog.values()["per_bloom"]) == ["b"]
 
 
 def test_chat_look_pictures_are_drawn_off_the_window_thread(qapp, monkeypatch):

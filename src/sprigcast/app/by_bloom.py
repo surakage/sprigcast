@@ -1,4 +1,4 @@
-"""Change by bloom: a video, image or color that shows another file or color in some blooms.
+"""Change by bloom: a video or image that shows another file in some blooms (a color's is in color_leaf.py).
 
     ╭ File per bloom ──────────────────────────────╮
     │ Change by bloom                         (●)  │
@@ -7,8 +7,8 @@
     │ [ + Add bloom ]                              │
     ╰──────────────────────────────────────────────╯
 
-values() gives settings["per_bloom_on"] and settings["per_bloom"] ({bloom id: {"path"| "color": ...}}), the keys
-SceneCollection.bloom_settings reads. A bloom left out shows the source's own file or colour.
+values() gives settings["per_bloom_on"] and settings["per_bloom"] ({bloom id: {"path": ...}}), the keys
+SceneCollection.bloom_settings reads. A bloom left out shows the source's own file.
 """
 
 from __future__ import annotations
@@ -31,14 +31,11 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app.open_folder import pick_start
 from sprigcast.app import theme
-from sprigcast.app.menu_look import V1Menu
-from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.scene import PER_BLOOM, PER_BLOOM_KEYS, PER_BLOOM_ON
 from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
-LABEL_WIDTH = 132
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
 
 
@@ -47,13 +44,6 @@ def section(title: str) -> tuple[QFrame, QVBoxLayout]:
     from sprigcast.app.card import section as card_section
 
     return card_section(tt(title), 12)
-
-
-def name_label(text: str) -> QLabel:
-    label = QLabel(tt(text))
-    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-    label.setFixedWidth(LABEL_WIDTH)
-    return label
 
 
 TITLE_TINTS = {"image": ("picture", "ACCENT"), "media": ("film", "#e8873a"), "browser": ("globe", "#3aa0d8"),
@@ -163,23 +153,8 @@ class FileTile(QFrame):
         self.thumb.setPixmap(pix)
 
 
-def swatch_style(colour: str) -> str:
-    return (f"QPushButton {{ background: {colour[:7]}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 10px;"
-            " min-height: 30px; }")
-
-
-def pick_colour(parent: QWidget, current: str) -> str | None:
-    """The colour picker: "#rrggbbaa", or None when closed."""
-    from sprigcast.app.color_picker import pick_color
-
-    colour = pick_color(str(current or "#000000"), parent, tr("Color"))
-    if not colour.isValid():
-        return None
-    return f"#{colour.red():02x}{colour.green():02x}{colour.blue():02x}{colour.alpha():02x}"
-
-
 class ByBloom(QFrame):
-    """The File per bloom (or Color per bloom) card. `kind`: "media", "image" or "color"."""
+    """The File per bloom card. `kind`: "media" or "image". (A color's is color_leaf.ColorPerBloom.)"""
 
     def __init__(self, kind: str, blooms: list[tuple[str, str]], settings: dict[str, Any],
                  file_filter: str = IMAGE_FILTER, parent: QWidget | None = None):
@@ -199,8 +174,7 @@ class ByBloom(QFrame):
         box.setContentsMargins(18, 14, 18, 16)
         box.setSpacing(12)
         top = QHBoxLayout()
-        self.files = kind != "color"  # (mockup 48) a file's card: Per Bloom with its switch, + under the rows
-        top.addWidget(section_title(tt("Per bloom") if self.files else tt("Color per bloom")))
+        top.addWidget(section_title(tt("Per bloom")))  # (mockup 48) with its switch, + under the rows
         top.addStretch(1)
         # The green Add tile in the title picks a bloom to change (it was a "+ Add bloom" button under the rows)
         self.add = QPushButton()
@@ -217,28 +191,14 @@ class ByBloom(QFrame):
         self.on.setCursor(Qt.CursorShape.PointingHandCursor)
         self.on.setAccessibleName(tt("Change by bloom"))
         self.on.toggled.connect(self._show)
-        if self.files:
-            top.addWidget(self.on)
-            # the green Add tile under the rows adds the next bloom, its file still to choose (user 2026-12-03:
-            # the app's own Add, not a plain round +)
-            pass
-        else:
-            top.addWidget(self.add)
+        # the green Add tile under the rows adds the next bloom, its file still to choose (user 2026-12-03:
+        # the app's own Add, not a plain round +)
+        top.addWidget(self.on)
         box.addLayout(top)
-        if not self.files:
-            line = QHBoxLayout()
-            line.setSpacing(14)
-            changes = name_label("Change by bloom")
-            changes.setFixedWidth(QLabel().fontMetrics().horizontalAdvance(changes.text()) + 24)
-            line.addWidget(changes)
-            line.addStretch(1)
-            line.addWidget(self.on)
-            box.addLayout(line)
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         box.addLayout(self.list)
-        if self.files:
-            box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.rows: dict[str, tuple[QWidget, Callable[[], str]]] = {}
         per = settings.get(PER_BLOOM) or {}
         for bloom in self.order:  # the garden's order, blooms since deleted left out
@@ -252,82 +212,21 @@ class ByBloom(QFrame):
         for row, _ in self.rows.values():
             row.setVisible(on)
         self.add.setEnabled(len(self.rows) < len(self.order))  # every bloom has its own already: nothing to add
-        if self.files:
-            self.add.setVisible(on)
+        self.add.setVisible(on)
 
     def _add_menu(self) -> None:
         self.on.setChecked(True)  # adding a bloom turns Change by bloom on
-        if self.files:  # (mockup 48) the next bloom without its own file; its drop-down picks another
-            free = [b for b in self.order if b not in self.rows]
-            if free:
-                self._add_row(free[0], "")
-            return
-        menu = V1Menu("", self)
-        for bloom in self.order:
-            if bloom not in self.rows:
-                menu.addAction(self.blooms[bloom], lambda b=bloom: self._add_row(b, "", pick=True))
-        menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+        free = [b for b in self.order if b not in self.rows]  # (mockup 48) the next bloom without its own file
+        if free:
+            self._add_row(free[0], "")
 
-    def _add_row(self, bloom: str, value: str, pick: bool = False) -> None:
+    def _add_row(self, bloom: str, value: str) -> None:
         row = QWidget()
         row.setStyleSheet("background: transparent;")
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
-        if self.files:
-            self._file_row(row, line, bloom, value)
-            return
-        line.addWidget(name_label(self.blooms.get(bloom, bloom)))
-        line.addSpacing(6)  # lines up with the rows below (14 between a name and its setting)
-        if self.kind == "color":
-            held = [value or "#000000ff"]
-            swatch = QPushButton()
-            swatch.setStyleSheet(swatch_style(held[0]))
-            swatch.setCursor(Qt.CursorShape.PointingHandCursor)
-
-            def choose_colour() -> None:
-                picked = pick_colour(self, held[0])
-                if picked:
-                    held[0] = picked
-                    swatch.setStyleSheet(swatch_style(picked))
-
-            swatch.clicked.connect(choose_colour)
-            line.addWidget(swatch, 1)
-            read = lambda: held[0]  # noqa: E731
-            choose = choose_colour
-        else:
-            path = QLineEdit(value)
-            path.setPlaceholderText(tr("Main file"))
-            path.setStyleSheet(FIELD_STYLE)
-            path.setMinimumHeight(34)
-            path.setCursorPosition(0)
-            from sprigcast.app.card import browse_look
-
-            button = browse_look(QPushButton(tt("Choose…")))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-
-            def choose_file() -> None:
-                picked, _ = QFileDialog.getOpenFileName(self, tr("Choose a file"), pick_start(path.text(), "video"),
-                                                        tr(self.file_filter))
-                if picked:
-                    path.setText(picked)
-                    path.setCursorPosition(0)
-
-            button.clicked.connect(choose_file)
-            line.addWidget(path, 1)
-            line.addWidget(button)
-            read = lambda: path.text().strip()  # noqa: E731
-            choose = choose_file
-        remove = theme.make_cross(QPushButton(), 26)
-        remove.setCursor(Qt.CursorShape.PointingHandCursor)
-        remove.setToolTip(tr("Use the main one here"))
-        remove.clicked.connect(lambda: self._remove(bloom))
-        line.addWidget(remove)
-        self.list.addWidget(row)
-        self.rows[bloom] = (row, read)
-        self._show()
-        if pick:
-            choose()
+        self._file_row(row, line, bloom, value)
 
     def _file_row(self, row: QWidget, line: QHBoxLayout, bloom: str, value: str) -> None:
         """(mockup 48) [Bloom ▾] [📁 file.png] ×: the bloom's drop-down, its file as a chip, and × to drop it."""

@@ -75,7 +75,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/browser_quick.py`](../src/sprigcast/app/browser_quick.py) [645] | Browser pages drawn straight onto the graphics card (native engine, Windows): the page is a Qt Quick WebEngineView drawn by a QQuickRenderControl on a Direct3D 11 device on the engine's own card, into a texture the engine opens by name and copies on the card … |
 | [`app/build_stage.py`](../src/sprigcast/app/build_stage.py) [851] | Build mode's own screen: every bloom and sprig on the left, the canvas in the middle, and what's inside the picked one on the right with the inspector under it. |
 | [`app/busy_pc.py`](../src/sprigcast/app/busy_pc.py) [318] | Say so when the PC itself is busy, and name the other apps keeping it busy. |
-| [`app/by_bloom.py`](../src/sprigcast/app/by_bloom.py) [462] | Change by bloom: a video, image or color that shows another file or color in some blooms. |
+| [`app/by_bloom.py`](../src/sprigcast/app/by_bloom.py) [391] | Change by bloom: a video or image that shows another file in some blooms (a color's is in color_leaf.py). |
 | [`app/camera_dialog.py`](../src/sprigcast/app/camera_dialog.py) [432] | Pick a camera, the size and frame rate SprigCast takes from it, and how light it should run. |
 | [`app/camera_popup.py`](../src/sprigcast/app/camera_popup.py) [119] | The Live screen's Virtual camera pop-up: what SprigCast Camera shows, in two drop-downs. |
 | [`app/canvas_card.py`](../src/sprigcast/app/canvas_card.py) [215] | Right-click a canvas on Live: one small card with everything for that canvas (user's pick, 2026-11-27, "B"). |
@@ -88,7 +88,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/chat_user_card.py`](../src/sprigcast/app/chat_user_card.py) [156] | A chatter's card: click a name in the Chat panel. |
 | [`app/clear_data.py`](../src/sprigcast/app/clear_data.py) [152] | Clear all my data: everything SprigCast keeps on this PC goes, then SprigCast closes (the user's rule, 2026-11-17: no data left behind). |
 | [`app/click_menu.py`](../src/sprigcast/app/click_menu.py) [22] | A menu whose submenus open on a click as well as on hover. |
-| [`app/color_leaf.py`](../src/sprigcast/app/color_leaf.py) [270] | The Color sprig's settings: one color, or a gradient. |
+| [`app/color_leaf.py`](../src/sprigcast/app/color_leaf.py) [356] | The Color sprig's settings: one color, or a gradient. |
 | [`app/color_picker.py`](../src/sprigcast/app/color_picker.py) [434] | SprigCast's own color picker (user 2026-11-28: "a better color picker"), in place of the system's. |
 | [`app/connections_page.py`](../src/sprigcast/app/connections_page.py) [667] | Settings → Connections: let Streamer.bot, Stream Deck and other apps control SprigCast. |
 | [`app/control_server.py`](../src/sprigcast/app/control_server.py) [1409] | The remote control server: one WebSocket on the UI thread with two doors. |
