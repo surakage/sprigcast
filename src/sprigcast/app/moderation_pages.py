@@ -843,7 +843,9 @@ class LogPage(ModPage):
 
         self._run = run or _thread_run
         self.find = search_field("Find a Name")
-        self.find.setFixedSize(170, 32)
+        self.find.setFixedHeight(32)  # (Poppy, es/fr at 1024) the head's boxes give a little before they crowd
+        self.find.setMinimumWidth(140)
+        self.find.setMaximumWidth(170)
         self.find.textChanged.connect(lambda _t: self.refresh())
         self.picks: dict[str, QComboBox] = {}
         for at, (key, choices) in enumerate((("action", ACTION_PICKS), ("place", PLACE_PICKS), ("by", BY_PICKS))):
@@ -851,11 +853,13 @@ class LogPage(ModPage):
             for value, name in choices:
                 pick.addItem(tt(name), value)
             pick.setFixedHeight(32)
-            pick.setFixedWidth(150)
+            pick.setMinimumWidth(120)
+            pick.setMaximumWidth(150)
             pick.currentIndexChanged.connect(lambda _i: self.refresh())
             self.picks[key] = pick
         if self.channel is not None:
-            self.channel.setFixedWidth(170)
+            self.channel.setMinimumWidth(130)
+            self.channel.setMaximumWidth(170)
         spot = self.head.indexOf(self.channel) if self.channel is not None else self.head.count()
         for widget in (self.find, *self.picks.values()):
             self.head.insertWidget(spot, widget)
@@ -915,6 +919,13 @@ class LogPage(ModPage):
             label.setToolTip(text if len(text) > 18 else "")
             inner.addWidget(label, 1)
             if width:
+                if _column == "Today":  # (Poppy) fr "Aujourd'hui" was cut at 72 px: as wide as its word
+                    from PySide6.QtGui import QFont, QFontMetrics
+
+                    bold = QFont(label.font())
+                    bold.setPixelSize(14)
+                    bold.setWeight(QFont.Weight(800))
+                    width = max(width, QFontMetrics(bold).horizontalAdvance(tt(_column)) + 6)
                 cell.setFixedWidth(width)
                 lay.addWidget(cell)
             else:
