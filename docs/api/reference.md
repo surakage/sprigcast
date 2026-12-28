@@ -15,9 +15,10 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
+  - **blockedWord**: [`blockedWords.sync`](#blockedwordssync)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
   - **chatbot**: [`chatbot.games`](#chatbotgames), [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
@@ -33,21 +34,26 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **moderation**: [`moderation.channels`](#moderationchannels), [`moderation.held`](#moderationheld), [`moderation.needs`](#moderationneeds), [`moderation.suspicious`](#moderationsuspicious), [`moderation.unban`](#moderationunban), [`moderation.warn`](#moderationwarn)
   - **move**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **point**: [`points.bigWins`](#pointsbigwins), [`points.games`](#pointsgames), [`points.get`](#pointsget), [`points.give`](#pointsgive), [`points.top`](#pointstop)
+  - **poll**: [`poll.end`](#pollend), [`poll.start`](#pollstart), [`poll.status`](#pollstatus)
+  - **prediction**: [`prediction.settle`](#predictionsettle), [`prediction.start`](#predictionstart)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **roll**: [`roll.spin`](#rollspin)
   - **screenshot**: [`screenshot.take`](#screenshottake)
+  - **shop**: [`shop.answer`](#shopanswer), [`shop.get`](#shopget), [`shop.set`](#shopset)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
+  - **twitch**: [`twitch.pin`](#twitchpin), [`twitch.unpin`](#twitchunpin)
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
@@ -356,8 +362,8 @@ Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done si
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `settings` | object | Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits |
-| `done` | object | since SprigCast opened: matched, acted, failed, held_back, rules (by rule) |
+| `settings` | object | Auto Mod's settings: on, act, places, level (light, balanced, strict or custom; setting one of the first three sets every rule and its numbers), action, timeout_s, warning, rules, rule_actions (a filter's own action: {rule: {action, seconds}}; action "default" takes it out), rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, bot_phrases, words, sites and the limits |
+| `done` | object | since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, ban (how many of each), rules (by rule) |
 | `rules` | array | the rule keys, in the order they're checked |
 | `actions` | array | observe, warn, delete, timeout, ban |
 
@@ -399,6 +405,22 @@ Undo one of Auto Mod's bans everywhere it was made, as the Recent Bans list's Un
 
 ```json
 {"id": "1", "do": "automod.unban", "ban": "Name"}
+```
+
+### blockedWord
+
+#### `blockedWords.sync`
+
+Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words (nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `toTwitch` | integer | words added to Twitch |
+| `fromTwitch` | integer | words added to Auto Mod |
+| `failed` | integer | words Twitch turned down |
+
+```json
+{"id": "1", "do": "blockedWords.sync"}
 ```
 
 ### bloom
@@ -543,6 +565,19 @@ Turn SprigCast Camera on if it's off, off if it's on.
 ```
 
 ### chat
+
+#### `chat.announce`
+
+A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | what to announce (500 at most) |
+| `color` | yes | string | optional: primary, blue, green, orange or purple |
+
+```json
+{"id": "1", "do": "chat.announce", "text": "Name", "color": "Name"}
+```
 
 #### `chat.ban`
 
@@ -1938,6 +1973,88 @@ Loop it if it doesn't, stop looping if it does.
 {"id": "1", "do": "media.toggleLoop", "media": "Name"}
 ```
 
+### moderation
+
+#### `moderation.channels`
+
+The Twitch channels your account moderates (not your own), by name.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `channels` | array | {id, login, name}: channels your Twitch account moderates |
+
+```json
+{"id": "1", "do": "moderation.channels"}
+```
+
+#### `moderation.held`
+
+Allow or deny a line Twitch's AutoMod held in your chat.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `held` | yes | string | the held line's id (moderation.needs) (held line id (moderation.needs)) |
+| `allow` | yes | boolean | true shows it in chat, false keeps it out |
+
+```json
+{"id": "1", "do": "moderation.held", "held": "Name", "allow": true}
+```
+
+#### `moderation.needs`
+
+What waits on you as a Twitch moderator: held lines, unban requests and suspicious users (ban evaders, Shared Ban Info), oldest first.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `held` | array | {id, userId, user, text, why, at}: lines Twitch's AutoMod held |
+| `unban` | array | {id, userId, user, text, at}: unban requests |
+| `suspicious` | array | {userId, user, status, why, evader, sharedBans, lines, at} |
+| `warned` | integer | how many still have to accept a warning |
+
+```json
+{"id": "1", "do": "moderation.needs"}
+```
+
+#### `moderation.suspicious`
+
+Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `userId` | yes | string | the chatter's Twitch id |
+| `status` | yes | `monitored` \| `restricted` \| `none` | monitored, restricted or none |
+
+```json
+{"id": "1", "do": "moderation.suspicious", "userId": "Name", "status": "monitored"}
+```
+
+#### `moderation.unban`
+
+Approve (unbans them) or deny an unban request on Twitch.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `request` | yes | string | the request's id (moderation.needs) (unban request id (moderation.needs)) |
+| `approve` | yes | boolean | true unbans them |
+| `note` | yes | string | optional words they see (500 at most) |
+
+```json
+{"id": "1", "do": "moderation.unban", "request": "Name", "approve": true, "note": "Name"}
+```
+
+#### `moderation.warn`
+
+Send a Twitch chatter a warning in your chat: they can't chat again until they accept it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `userId` | yes | string | the chatter's Twitch id |
+| `reason` | yes | string | what they see (500 at most) |
+
+```json
+{"id": "1", "do": "moderation.warn", "userId": "Name", "reason": "Name"}
+```
+
 ### move
 
 #### `move.camera`
@@ -2324,6 +2441,74 @@ The points board, as !top: earned this month (default), all time, or what viewer
 {"id": "1", "do": "points.top"}
 ```
 
+### poll
+
+#### `poll.end`
+
+End the running poll everywhere and count it.
+
+```json
+{"id": "1", "do": "poll.end"}
+```
+
+#### `poll.start`
+
+Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and TikTok chatters type the choice's number. Votes add up into one result.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `title` | yes | string | the question (60 at most) |
+| `choices` | yes | array | 2 to 5 choices (25 characters each; YouTube takes 4) |
+| `seconds` | yes | number, 15.0 to 1800.0 | how long, 15 to 1800 (default 120) |
+| `places` | yes | array | optional: twitch, youtube, kick, tiktok |
+| `pointsPerVote` | yes | integer | optional: Twitch channel points for each extra vote (0 off) |
+
+```json
+{"id": "1", "do": "poll.start", "title": "Name", "choices": [], "seconds": 15.0, "places": [], "pointsPerVote": 1}
+```
+
+#### `poll.status`
+
+The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, winners, open, ends...}, prediction {id, title, outcomes, state, winner}. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `poll` | object | {title, choices, seconds, places, started, ends, open, totals, byPlace, failed, winners} or null |
+| `prediction` | object | {id, title, outcomes [{id, title, users, points}], window, started, state, winner} or null |
+
+```json
+{"id": "1", "do": "poll.status"}
+```
+
+### prediction
+
+#### `prediction.settle`
+
+Lock the running Twitch prediction (no more guesses), pay out the outcome that won, or cancel it (points go back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `settle` | yes | `lock` \| `resolve` \| `cancel` | lock, resolve or cancel |
+| `outcome` | yes | string | resolve: the winning outcome's id or title (name or id) |
+
+```json
+{"id": "1", "do": "prediction.settle", "settle": "lock", "outcome": "Name"}
+```
+
+#### `prediction.start`
+
+Start a Twitch prediction (channel points).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `title` | yes | string | the question (45 at most) |
+| `outcomes` | yes | array | 2 to 10 outcomes (25 characters each) |
+| `seconds` | yes | number, 30.0 to 1800.0 | how long guesses are taken, 30 to 1800 |
+
+```json
+{"id": "1", "do": "prediction.start", "title": "Name", "outcomes": [], "seconds": 30.0}
+```
+
 ### record
 
 #### `record.chapter`
@@ -2503,6 +2688,50 @@ A picture of what's on air in each shape, or of one source or bloom.
 
 ```json
 {"id": "1", "do": "screenshot.take"}
+```
+
+### shop
+
+#### `shop.answer`
+
+Say yes or no to a bought item waiting for your OK (a no gives the points back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `waitingId` | yes | integer | its n from shop.get's waiting |
+| `yes` | yes | boolean | true: yes |
+
+```json
+{"id": "1", "do": "shop.answer", "waitingId": 1, "yes": true}
+```
+
+#### `shop.get`
+
+The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock (-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the shop is open |
+| `sayInChat` | boolean | yes and no are said in chat |
+| `items` | array | {id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on} |
+| `waiting` | array | {n, kind, key, name, what, cost, at, id, note}: waiting for your OK |
+
+```json
+{"id": "1", "do": "shop.get"}
+```
+
+#### `shop.set`
+
+Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | yes | boolean | optional: the shop is open |
+| `sayInChat` | yes | boolean | optional: yes and no are said in chat |
+| `shopItems` | yes | array | optional: every item (replaces the list) |
+
+```json
+{"id": "1", "do": "shop.set", "on": true, "sayInChat": true, "shopItems": []}
 ```
 
 ### sound
@@ -2996,6 +3225,33 @@ Change the usual transition, its length and (Move) how it moves.
 
 ```json
 {"id": "1", "do": "transition.set"}
+```
+
+### twitch
+
+#### `twitch.pin`
+
+Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream ends. Pinning on your stream is chat.pin.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `id` | yes | string | the Twitch line's id (a Twitch chat line's id (chat.recent)) |
+| `seconds` | yes | number, 30.0 to 1800.0 | optional: 30 to 1800; leave out for until the stream ends |
+
+```json
+{"id": "Name", "do": "twitch.pin", "seconds": 30.0}
+```
+
+#### `twitch.unpin`
+
+Unpin the line pinned in your Twitch chat.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `id` | yes | string | the pinned line's id |
+
+```json
+{"id": "Name", "do": "twitch.unpin"}
 ```
 
 ### viewers
@@ -5430,7 +5686,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `sprig.state` | `sprig` string, `sprigId` string, `state` ['string', 'null'] | A sprig switched Live state. |
+| `sprig.state` | `sprig` string, `sprigId` string, `state` string | A sprig switched Live state. |
 
 ### sound events
 
@@ -5462,7 +5718,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `clip.saved` | `files` array | A clip's files are written. |
 | `clips.changed` | `on` boolean | Clips were made ready or stopped. |
 | `optimize.finished` | `applied` boolean, `changes` array, `restart` boolean | Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start. |
-| `place.changed` | `place` string, `name` string, `service` string, `shape` string, `state` ['string', 'null'], `was` string, `reconnects` integer, `dropped` boolean | One place started, dropped, is trying again, came back or stopped. |
+| `place.changed` | `place` string, `name` string, `service` string, `shape` string, `state` string, `was` string, `reconnects` integer, `dropped` boolean | One place started, dropped, is trying again, came back or stopped. |
 | `record.changed` | `on` boolean | Recording started or stopped. |
 | `record.paused` | `paused` boolean | The recording was paused or carried on. |
 | `stream.changed` | `on` boolean | The stream started or ended. |
@@ -5477,7 +5733,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `media.changed` | `media` string, `id` string, `file` string, `loop` boolean, `state` ['string', 'null'], `position` number, `duration` number | A video or sound file played, paused, stopped or ended. |
+| `media.changed` | `media` string, `id` string, `file` string, `loop` boolean, `state` string, `position` number, `duration` number | A video or sound file played, paused, stopped or ended. |
 
 ### custom events
 
@@ -5567,6 +5823,9 @@ High volume: only when asked for by name.
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean, `games` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), games (chatbot.games: the points games on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
 | `chatbot.unfollows.changed` | none | The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again. |
+| `moderation.needs` | `kind` string, `count` integer | What waits on you as a Twitch moderator changed (moderation.needs has the list): kind is held, unban, suspicious or warned. |
+| `poll.changed` | `title` string, `choices` array, `totals` array, `byPlace` object, `open` boolean, `winners` array | The poll started, got votes or ended: as poll.status's poll. |
+| `prediction.changed` | `id` string, `title` string, `outcomes` array, `state` string, `winner` string | The Twitch prediction changed: as poll.status's prediction. |
 
 ### phone events
 
@@ -5574,7 +5833,7 @@ High volume: only when asked for by name.
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `phone.away` | `code` string, `on` boolean, `room` string, `state` ['string', 'null'] | Camera From Anywhere's state changed for a Phone Camera leaf: off, connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken over (another SprigCast with this phone's key) or pair again. |
+| `phone.away` | `code` string, `on` boolean, `room` string, `state` string | Camera From Anywhere's state changed for a Phone Camera leaf: off, connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken over (another SprigCast with this phone's key) or pair again. |
 | `phone.health` | `code` string, `behindMs` integer, `soundBehindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way. |
 | `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
 | `phone.tally` | `code` string, `onAir` boolean | A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot. |

@@ -1410,6 +1410,9 @@ class MainWindow(QMainWindow):
 
         if EVENTS.on_want_changed is None:
             EVENTS.on_want_changed = self._events_wanted
+            from sprigcast.chat.polls import POLLS
+
+            POLLS.listen(lambda kind: QTimer.singleShot(0, self, lambda: self._polls_changed(kind)))
             from sprigcast.chat import tikfinity
 
             tikfinity.on_changed(self._tikfinity_changed)
@@ -1428,7 +1431,9 @@ class MainWindow(QMainWindow):
         if login is None:  # older installs never recorded it
             login = twitch_auth.connected_account() or ""
         any_want = EVENTS.wanted() or any(s.kind in EVENT_READERS for s in self.collection.sources)
-        want = bool(login) and any_want
+        # Twitch's link also carries what waits on you as a moderator (held lines, unban requests, ban evaders:
+        # chat/twitch_mod.py), so it runs whenever Twitch is connected. Twitch only speaks when something happens.
+        want = bool(login)
         # YouTube's members, milestones, gifts and Super Chats and Kick's follows, subs, gifts and Kicks come with
         # their chat: it's read while something wants events too. New YouTube subscribers: SubscriberWatch, only
         # while streaming and signed in to YouTube.
@@ -1448,8 +1453,50 @@ class MainWindow(QMainWindow):
 
             link = self.twitch_events = TwitchEvents(self)
             link.status.connect(lambda state: log.info("twitch events: %s", state))
+            from sprigcast.chat import twitch_mod
+
+            twitch_mod.NEEDS.listen(lambda kind: QTimer.singleShot(0, self, lambda: self._needs_you_changed(kind)))
         if link is not None:
             link.start() if want else link.stop()
+
+    def _polls_changed(self, kind: str) -> None:
+        """A poll or prediction changed: apps hear poll.changed / prediction.changed (group "chat"), and an open
+        poll is ended everywhere when its time runs out (YouTube's doesn't end itself)."""
+        from sprigcast.chat.polls import POLLS
+        from sprigcast.control.native import send_event
+
+        found = POLLS.status()
+        if kind == "poll" and found["poll"] and found["poll"]["open"]:
+            timer = getattr(self, "_poll_timer", None)
+            if timer is None:
+                timer = self._poll_timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.timeout.connect(self._end_poll_now)
+            timer.start(int(max(0.0, found["poll"]["ends"] - time.time()) * 1000) + 500)
+        if getattr(self, "control", None) is not None:
+            try:
+                send_event(self.api, f"{kind}.changed", found[kind] or {}, group="chat")
+            except Exception:
+                log.debug("%s.changed event not sent", kind, exc_info=True)
+
+    def _end_poll_now(self) -> None:
+        from sprigcast.chat.polls import POLLS
+        from sprigcast.core import workers
+
+        if POLLS.ends_now():
+            workers.run(POLLS.end, name="poll-end")
+
+    def _needs_you_changed(self, kind: str) -> None:
+        """Held lines, unban requests or suspicious users changed on Twitch: apps hear moderation.needs (group
+        "chat") with how many wait, and ask moderation.needs for the list."""
+        from sprigcast.chat import twitch_mod
+        from sprigcast.control.native import send_event
+
+        if getattr(self, "control", None) is not None:
+            try:
+                send_event(self.api, "moderation.needs", {"kind": kind, "count": twitch_mod.NEEDS.count()}, group="chat")
+            except Exception:
+                log.debug("moderation.needs event not sent", exc_info=True)
 
     def _event_to_apps(self, event) -> None:
         """Each stream event goes to apps too (Control API group "alert"): Stream Deck, StreamBridge, bots."""

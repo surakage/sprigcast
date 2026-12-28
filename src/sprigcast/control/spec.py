@@ -118,6 +118,19 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
+    # Twitch's own moderation (moderation.*)
+    "held": {"type": "string", "accepts": "held line id (moderation.needs)"},
+    "allow": {"type": "boolean"},
+    "request": {"type": "string", "accepts": "unban request id (moderation.needs)"},
+    "approve": {"type": "boolean"},
+    "note": {"type": "string"},
+    "reason": {"type": "string"},
+    "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
+    "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
+    "sayInChat": {"type": "boolean"},
+    "shopItems": {"type": "array", "items": "object"},
+    "waitingId": {"type": "integer"},
+    "yes": {"type": "boolean"},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -168,6 +181,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "automod": "boolean",
     "games": "boolean",
     "what": "array",
+    "count": "integer",  # moderation.needs
+    "totals": "array", "byPlace": "object", "open": "boolean", "winners": "array", "state": "string",  # poll.changed
 }
 
 
@@ -185,6 +200,8 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("twitch.pin", "id"): {"type": "string", "accepts": "a Twitch chat line's id (chat.recent)"},
+    ("twitch.unpin", "id"): {"type": "string", "accepts": "the pinned line's id"},
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
     ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
     ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
@@ -379,6 +396,12 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
+    "poll.changed": {"group": "chat", "about": "The poll started, got votes or ended: as poll.status's poll.",
+                     "fields": ["title", "choices", "totals", "byPlace", "open", "winners"]},
+    "prediction.changed": {"group": "chat", "about": "The Twitch prediction changed: as poll.status's prediction.",
+                           "fields": ["id", "title", "outcomes", "state", "winner"]},
+    "moderation.needs": {"group": "chat", "about": "What waits on you as a Twitch moderator changed (moderation.needs "
+                         "has the list): kind is held, unban, suspicious or warned.", "fields": ["kind", "count"]},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
                            "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
@@ -561,9 +584,14 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
                                          "connecting, failed or off. tiktok too while TikFinity is linked, with send: "
                                          "true when chat.send takes tiktok"))],
-    "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
-                                           "bot_ban, bot_phrases, words, sites and the limits"),
-                    ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),
+    "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, level (light, balanced, strict or "
+                                           "custom; setting one of the first three sets every rule and its numbers), "
+                                           "action, timeout_s, warning, rules, rule_actions (a filter's own "
+                                           "action: {rule: {action, seconds}}; action \"default\" takes it out), "
+                                           "rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, "
+                                           "bot_phrases, words, sites and the limits"),
+                    ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, "
+                                       "ban (how many of each), rules (by rule)"),
                     ("rules", "array", "the rule keys, in the order they're checked"),
                     ("actions", "array", "observe, warn, delete, timeout, ban")],
     "chat.checkNow": [("checking", "array", "the chats being read (twitch, youtube, kick); only those waiting for "
@@ -594,6 +622,21 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
+    "moderation.needs": [("held", "array", "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"),
+                         ("unban", "array", "{id, userId, user, text, at}: unban requests"),
+                         ("suspicious", "array", "{userId, user, status, why, evader, sharedBans, lines, at}"),
+                         ("warned", "integer", "how many still have to accept a warning")],
+    "poll.status": [("poll", "object", "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, "
+                                       "winners} or null"),
+                    ("prediction", "object", "{id, title, outcomes [{id, title, users, points}], window, started, "
+                                             "state, winner} or null")],
+    "shop.get": [("on", "boolean", "the shop is open"), ("sayInChat", "boolean", "yes and no are said in chat"),
+                 ("items", "array", "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"),
+                 ("waiting", "array", "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK")],
+    "blockedWords.sync": [("toTwitch", "integer", "words added to Twitch"),
+                          ("fromTwitch", "integer", "words added to Auto Mod"),
+                          ("failed", "integer", "words Twitch turned down")],
+    "moderation.channels": [("channels", "array", "{id, login, name}: channels your Twitch account moderates")],
     "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
