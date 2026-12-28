@@ -1539,7 +1539,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             held = v["vote"]
             text(QRectF(area.x(), area.y() + 34, area.width(), 76), "Pick a Category", 56, gold,
                  Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, shadow=True)
-            ask = f"Type a number in chat  ·  {held['secs']}"
+            ask = f"Type a number in chat  ·  {held['secs']} s"
             box = QRectF(area.x() + 30, area.y() + 116, area.width() - 60, 50)
             text(box, ask, fitted(ask, 32, box, QFont.Weight.Black), text_color, Qt.AlignmentFlag.AlignHCenter,
                  QFont.Weight.Black)
@@ -1831,13 +1831,16 @@ class CanopyQuizSource(Source):
                  "top1_leaves": "Winners", "sounds": "Sound", "say_in_chat": "Chat Lines"}
     pick_cards = {"mode": {"everyone": ("people", "All of Chat Plays"), "contestants": ("mic", "A Few Buzz In"),
                            "teams": ("flag", "Chats Compete")},
-                  "question_source": {"both": ("shapes", "Both Kinds"), "packs": ("layers", "Yours Lead"),
-                                      "site": ("globe", "Official Only")}}
-    place_cards = ("play_twitch", "play_youtube", "play_kick")
-    row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
+                  "question_source": {"both": ("shapes", "Both Kinds"), "packs": ("layers", "Yours Go First"),
+                                      "site": ("globe", "No Packs")}}
+    # (Petal) the themes as low cards like Chat Plays: the name and the switch, no icon
+    place_cards = ("play_twitch", "play_youtube", "play_kick", *(f"theme_{k}" for k in cq.THEMES))
+    row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick",
+                  **{f"theme_{k}": "" for k in cq.THEMES}}
     switch_cards = {"speed_bonus": "stopwatch", "golden_acorns": "star", "final_bloom": "bloom",
-                    "tiebreaker": "trophy", "mod_rulings": "lock",
-                    **{f"theme_{k}": v[1] for k, v in cq.THEMES.items()}}
+                    "tiebreaker": "trophy", "mod_rulings": "lock"}
+    number_pairs = {"vote_options": ("vote_s", "for")}  # (Petal: a short step) "4 for 20 s" on one row
+    units = {"vote_options": "s"}
     own_editors = {"my_packs": lambda text: _pack_editor(text)}  # (plan step 6) packs as cards, CSV in and out
     opens = {f"sound_{cqs.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in cqs.NAMES))}
     edit_words = {"say_in_chat": ("start_words", "over_words"), "say_clues": ("open_words",),
@@ -1928,7 +1931,9 @@ _HOST: dict[str, Any] = {"window": None}
 def _pack_editor(text: str):
     from sprigcast.app.quiz_packs import PackCards
 
-    return PackCards(text)
+    # (Petal) while a pack is open, the step's other panels step aside
+    return PackCards(text, ("question_source", *(f"theme_{k}" for k in cq.THEMES), "category_vote", "vote_options",
+                            "vote_s"))
 
 
 def _host_settings(api) -> dict[str, Any] | None:

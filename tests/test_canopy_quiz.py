@@ -902,7 +902,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin, monkeypatch, tmp_path):
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Game", "Questions", "Clocks", "Leaves", "Sound and Chat",
                            "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"][0] == "mode" and steps["Quick Start"][-3:] == list(cls.place_cards)
+    assert steps["Quick Start"][0] == "mode" and steps["Quick Start"][-3:] == list(cls.place_cards[:3])
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
     assert not getattr(cls, "hints", None)
@@ -1053,12 +1053,15 @@ def test_the_pack_editor_writes_the_setting(tmp_path):
     editor.add()  # a new pack
     assert editor.pack["name"] == "New Pack"
     editor.add()  # a new category in it
-    card = editor.clue_cards[0]
-    card.fields["text"].setText("A slow tree mammal")
-    card.fields["text"].textEdited.emit("A slow tree mammal")
-    assert not seen  # no answer yet: nothing to save
+    card = editor.clue_card
+    card.fields["text"].setPlainText("A slow tree mammal\n")  # one line: the Enter goes
+    assert card.fields["text"].text() == "A slow tree mammal " and not seen  # no answer yet: nothing to save
     card.fields["answer"].textEdited.emit("Sloth")
     assert seen and "New Pack,New Category,A slow tree mammal,Sloth" in seen[-1]
+    assert editor.tiles[0].styleSheet().count("solid") and "dashed" in editor.tiles[1].styleSheet()
+    editor.pick(2)
+    card.acorn.setChecked(True)
+    assert card.fields["text"].text() == "" and editor.cat["slots"][2]["acorn"]
     editor.back()
     editor.back()
     out = tmp_path / "packs.csv"

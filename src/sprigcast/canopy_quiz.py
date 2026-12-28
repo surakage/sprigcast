@@ -300,7 +300,7 @@ def column_from(name: str, clues: list[Clue], rng: random.Random, played: set[st
 
 THEMES = {"general": ("Everyday", "quiz", (9, 26)), "science": ("Science", "bulb", (17, 18, 19, 30)),
           "screen": ("Film and TV", "film", (11, 14, 31, 32)), "games": ("Games", "gamepad", (15, 16)),
-          "music": ("Music", "note", (12, 13)), "books": ("Books and Art", "palette", (10, 25, 29)),
+          "music": ("Music", "note", (12, 13)), "books": ("Books", "palette", (10, 25, 29)),
           "world": ("World", "globe", (22, 24)), "history": ("History", "hourglass", (23, 20)),
           "sports": ("Sports", "target", (21, 28)), "animals": ("Animals", "fish", (27,))}
 
