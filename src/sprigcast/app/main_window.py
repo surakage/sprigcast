@@ -2805,6 +2805,10 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            if scene.kind == "show":  # (Dew, build 7) the bloom's own menu adds to it too, not only New > Sprig
+                add = menu.addAction(row_icon("add"), tt("Add a Sprig…"))
+                add.triggered.connect(lambda _=False, sid=scene.id: self._tree_row_picked(("add", sid), []))
+                menu.addSeparator()
             menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
@@ -8763,7 +8767,8 @@ class MainWindow(QMainWindow):
             if self._focus_tree_row(self._tree_row_key(rows[0])) is not None:
                 self._ungroup_picked()
             return
-        bloom = self.collection.scene(self._open_bloom_id() or "")
+        open_id = self._open_bloom_id()  # (Dew, build 7: collection.scene raises on no bloom open)
+        bloom = next((s for s in self.collection.scenes if s.id == open_id), None)
         sources = {c.id: c for c in self.collection.sources}
         if bloom is None or sum(1 for it in bloom.items if it.source in sources
                                 and self._group_inside(sources[it.source], bloom.canvas) is None) < 2:
