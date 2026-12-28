@@ -14002,6 +14002,9 @@ class MainWindow(QMainWindow):
                 return None
         log.info("Enhanced Broadcasting: %s", config.describe())
         log.info("Enhanced Broadcasting: Twitch asked for %s", enhanced.answer_summary(answer))
+        fitted = enhanced.fit_to_limit(config, output.enhanced_max_kbps or 0)
+        if fitted:
+            log.info("Enhanced Broadcasting: %s", fitted)
         vertical = any(t.canvas_index > 0 for t in config.tracks)
         if enhanced.sends_vertical(output) and not vertical:
             # Twitch decides per channel and PC: a channel not yet allowed Dual Format, or a PC Twitch thinks can't
