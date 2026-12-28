@@ -1242,7 +1242,7 @@ def test_a_tournament_pays_the_biggest_catches(monkeypatch, quiet):
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(8)))
-    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50",
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_first": 100, "tournament_second": 50, "tournament_third": 0,
                 "tournament_score": "biggest", "tournament_big_fish": 0}
     pc.tick(settings, 0.0)
     feed.say(_message("!pond tournament 2"))  # not a mod
@@ -1642,7 +1642,7 @@ def test_tournaments_are_scored_the_ways_real_ones_are(monkeypatch, quiet):
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
     monkeypatch.setattr(pc, "POND", pg.Pond(random.Random(8)))
-    settings = {**pc.PondCastSource.defaults, "tournament_prizes": "100", "tournament_big_fish": 40}
+    settings = {**pc.PondCastSource.defaults, "tournament_first": 100, "tournament_second": 0, "tournament_big_fish": 40}
     pc.start_tournament(settings, 0.0, 1)
     assert pc.POND.tournament.score == "limit"  # the default: a five-fish limit
     pc.POND.tournament.add("twitch:1", "Fern", "twitch", fish(1.0, 30))
@@ -1949,7 +1949,7 @@ def test_bits_change_the_pond_for_everyone_and_never_one_viewers_catch(monkeypat
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
     monkeypatch.setattr(pc, "_STATE", {})
     settings = {**pc.PondCastSource.defaults, "spot": "garden", "weather": "clear_only", "daytime": "day",
-                "season": "summer", "frenzy_every_min": 0}
+                "season": "summer", "frenzy": False}
     monkeypatch.setattr(pc, "_SETTINGS", settings)
     pc.tick(settings, 0.0)
     rows = pc.extension_boosts(settings)
@@ -1998,7 +1998,7 @@ def test_the_pond_monster_is_reeled_in_by_everyone_and_every_helper_is_paid(monk
     _own_pouch(pc, monkeypatch, tmp_path)
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(4)))
     monkeypatch.setattr(pc, "_STATE", {})
-    settings = {**pc.PondCastSource.defaults, "spot": "garden", "weather": "clear_only", "frenzy_every_min": 0,
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "weather": "clear_only", "frenzy": False,
                 "daily_bait": 0}
     monkeypatch.setattr(pc, "_SETTINGS", settings)
     monkeypatch.setattr(pc.time, "monotonic", lambda: 0.0)
@@ -2031,9 +2031,9 @@ def test_the_pond_monster_is_reeled_in_by_everyone_and_every_helper_is_paid(monk
 
 
 def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
-    """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command
-    (the rewards go to its Linked To panel); then a step for each thing, the long ones as panels; a Leaderboard step;
-    no grey hint lines; nothing left for More (seven steps). Every setting has one place and none is lost."""
+    """User 2026-12-27 "looks better" (Petal's pondcast-settings drawing): nine short steps of cards. Where chat plays
+    is logo cards, the on/off extras are switch cards, the card's size is two pick cards, day and night share a row,
+    each prize has a box, and no number box holds a word. Every setting has one place and none is lost."""
     from sprigcast import community
     from sprigcast.app import plugin_steps
     from sprigcast.store import pond_cast as pc
@@ -2041,25 +2041,56 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     cls = pc.PondCastSource
     keys = [*cls.defaults, *cls.reward_picks]
     steps = dict(plugin_steps.plan(cls, keys))
-    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "command",
-                                    "twitch_reward_id", "kick_reward_id"]
-    assert steps["Leaderboard"] == ["show_book", "monthly_reset", "say_winner"]  # nothing is left for More
+    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaves and Shop",
+                           "Sound and Chat", "Leaderboard", "Pick a Look"]  # nothing is left for More
+    assert steps["Quick Start"] == ["command", "twitch_reward_id", "kick_reward_id", "only_live",
+                                    "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     placed = [k for members in steps.values() for k in members]
     assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
-    assert not getattr(cls, "hints", None)
+    assert not getattr(cls, "hints", None) and not getattr(cls, "zero_words", None)
     cards = {t: [cls.step_bars[k] for k in members if k in cls.step_bars] for t, members in steps.items()}
-    assert cards["Casting"] == ["Casts", "Subs and Bits", "Leaves and Shop"] and cards["The Pond"] == ["Spot", "Sky", "Fish"]
-    assert cards["Fights"] == ["Fights", "Helpers"] and cards["Pick a Look"] == ["Pick a Look", "Sounds"]
+    assert cards == {"Quick Start": ["Quick Start", "Chat Plays"], "Casting": ["Casts", "Subs and Bits", "Extras"],
+                     "The Pond": ["Spot", "Sky", "Fish"], "Fights": ["Fights", "Helpers"],
+                     "Tournaments": ["Tournaments", "Prizes"], "Leaves and Shop": [],
+                     "Sound and Chat": ["Sound", "Chat Lines"], "Leaderboard": [],
+                     "Pick a Look": ["On Screen", "Extras", "Title and Colors"]}
     for title, names in cards.items():  # a step with cards names its first one at its first key
         assert not names or steps[title][0] in cls.step_bars, title
-    pond, fights = steps["The Pond"], steps["Fights"]
-    assert pond.index("say_catches") == pond.index("say_spot") + 1
-    assert fights[fights.index("help_share"):] == ["help_share", "help_leaves", "monster_leaves"]
-    assert cls.zero_words == {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}
-    assert cls.board_above == ("show_book",) and steps["Leaderboard"][0] == "show_book"
-    assert all(cls.ranges[k][0] == 0 for k in cls.zero_words) and cls.labels["own_folder"] == "Your Own Catches"
-    for key in ("cast_cost", "page_bonus", "help_leaves", "monster_leaves", "tournament_big_fish"):
+    # the card pieces name settings that are there, of the right kind
+    assert cls.place_cards == tuple(steps["Quick Start"][4:])
+    assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
+    assert set(cls.pick_cards["card_size"]) == {k for k, _w in cls.choices["card_size"]}
+    assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.ranges["day_from"][3] == " h"
+    assert steps["Casting"][-2:] == ["bits_many", "bits_pond"] and steps["Pick a Look"][1:4] == ["cast_views", "idle_life", "hide_idle"]
+    # (user 2026-12-27) no words in a number box: a timer and a frenzy are switches with their minutes under them
+    for switch, minutes in (("auto_tournaments", "auto_tournament_min"), ("frenzy", "frenzy_every_min")):
+        assert cls.ranges[minutes][0] == 5 and cls.shows_when[minutes] == (switch, (True,))
+        assert steps["Tournaments" if switch == "auto_tournaments" else "The Pond"].count(minutes) == 1
+    assert cls.defaults["auto_tournaments"] is False and cls.defaults["frenzy"] is True
+    old = {"auto_tournament_min": 30, "frenzy_every_min": 0, "tournament_prizes": "500, 200"}
+    off = {"auto_tournament_min": 0, "frenzy_every_min": 20}
+    new = {"auto_tournaments": False, "auto_tournament_min": 30, "frenzy": True, "tournament_first": 10,
+           "tournament_prizes": "1, 2, 3"}
+    for saved in (old, off, new):
+        pc.mend_saved(saved)  # saved before the cards: minutes above 0 meant on, the prizes were one line
+    assert old == {"auto_tournament_min": 30, "auto_tournaments": True, "frenzy_every_min": 0, "frenzy": False,
+                   "tournament_first": 500, "tournament_second": 200, "tournament_third": 0}
+    assert off == {"auto_tournament_min": 0, "frenzy_every_min": 20}
+    assert new["auto_tournaments"] is False and new["tournament_first"] == 10 and "tournament_second" not in new
+    assert pc.prizes_of(cls.defaults) == (300, 150, 75) and pc.prizes_of(old) == (500, 200)
+    assert pc.prizes_of({**cls.defaults, "tournament_second": 0}) == (300,)  # a place at 0 ends the prizes
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
+    monkeypatch.setitem(pc._STATE, "tourney_at", 5.0)
+    pc._tournament_clock({**cls.defaults}, 10.0)  # the switch off: no timer, whatever the minutes say
+    assert pc._STATE["tourney_at"] is None
+    pc._tournament_clock({**cls.defaults, "auto_tournaments": True}, 10.0)
+    assert pc._STATE["tourney_at"] == 10.0 + 30 * 60
+    monkeypatch.setitem(pc._STATE, "frenzy_at", 5.0)
+    pc._frenzy_clock({**cls.defaults, "frenzy": False}, 10.0)
+    assert pc._STATE["frenzy_at"] is None
+    assert cls.board_above == ("show_book",) and steps["Leaderboard"] == ["show_book", "monthly_reset"]
+    assert cls.labels["own_folder"] == "Your Own Catches"
+    for key in ("cast_cost", "page_bonus", "help_leaves", "monster_leaves", "tournament_big_fish", *pc.PRIZE_KEYS):
         assert cls.ranges[key][3] == " leaves", key  # with no grey line, a number's unit says what it is
     assert max(len(words) for _k, words in cls.choices["season"]) <= 27  # the long one was cut off in its box
 
