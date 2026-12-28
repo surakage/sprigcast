@@ -607,7 +607,24 @@ class RaidsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(h.get(key, 0)) // spin.scale)
             spin.blockSignals(False)
+        self._sprout_tip()
         self._gray()
+
+    def _sprout_tip(self) -> None:
+        """(Petal) a Sprout that already shouts out raiders says so on Shout Them Out (Fir PR 2804)."""
+        try:
+            from sprigcast import chat_aids
+
+            check = getattr(chat_aids, "sprout_shouts_raiders", None)
+            busy = bool(check("twitch")) if check is not None else False
+        except Exception:  # noqa: BLE001
+            busy = False
+        tip = tr("A Sprout already shouts out raiders. It answers the raids it covers; this covers the rest.") \
+            if busy else tr("Thank the raider in chat and send Twitch's shoutout")
+        self.switches["raid_shoutout"].setToolTip(tip)
+        label = self.names.get("raid_shoutout")
+        if label is not None:
+            label.setToolTip(tip if busy else "")
 
     def _switched(self, key: str, on: bool) -> None:
         from PySide6.QtCore import QSettings
