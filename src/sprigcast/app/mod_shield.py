@@ -38,7 +38,7 @@ def level_word() -> str:
 
 
 class ShieldButton(QPushButton):
-    """A pearl pill like the old Mod pill: shield, level word, amber count."""
+    """A raised pill in place of the old Mod pill: shield, level word, amber count."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -65,18 +65,18 @@ class ShieldButton(QPushButton):
             waiting = mp.needs_count()
         word = level_word()
         off = word == tt("Off")
-        ink = theme.MUTED if off and not self.isChecked() else theme.PEARL_INK
-        pearl = theme.pearl_fill(theme.PEARL, depth=2.2)
+        picked = self.isChecked()
+        # (Petal) the normal raised pill while closed, the picked fill only while its card is open; Off is muted
+        ink = theme.PICK_TEXT if picked else (theme.MUTED if off else theme.TEXT)
         self.setStyleSheet(
-            f"QPushButton#shieldPill {{ background: {pearl}; border: 1px solid #6f6c63; border-radius: 14px;"
-            " padding: 0px; min-height: 26px; max-height: 26px; }"
-            f"QPushButton#shieldPill:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
+            theme.button_style(14, "0px", "QPushButton#shieldPill")
+            + "QPushButton#shieldPill { min-height: 26px; max-height: 26px; }"
             + theme.pick_checked("QPushButton#shieldPill"))
-        self.mark.setPixmap(icons.pixmap("outline:shield", theme.PICK_TEXT if self.isChecked() else ink, 16))
+        self.mark.setPixmap(icons.pixmap("outline:shield", ink, 16))
         self.mark.setFixedSize(16, 16)
         self.mark.setStyleSheet("background: transparent;")
         self.word.setText(word)
-        self.word.setStyleSheet(f"color: {theme.PICK_TEXT if self.isChecked() else ink}; font-size: 13px;"
+        self.word.setStyleSheet(f"color: {ink}; font-size: 13px;"
                                 " font-weight: 800; background: transparent;")
         self.count.setText(str(waiting))
         self.count.setVisible(bool(waiting))
@@ -168,8 +168,8 @@ class ShieldCard(mp.HomePage):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(tr(tip))
             b.setStyleSheet(theme.button_style(18, "0px 6px")
-                            + "QPushButton { font-size: 13px; font-weight: 800; min-height: 36px; max-height: 36px;"
-                              " padding: 0px 6px; }"
+                            + "QPushButton { font-size: 12px; font-weight: 800; min-height: 36px; max-height: 36px;"
+                              " padding: 0px 8px; }"
                               f"QPushButton:checked {{ background: {theme.lit_fill(mp.AMBER)}; color: {mp.AMBER_TEXT};"
                               f" border-color: {theme.mix(mp.AMBER, '#000000', 0.3)}; }}")
             b.setFixedHeight(38)
@@ -191,7 +191,7 @@ class ShieldCard(mp.HomePage):
             self.clear_button.setToolTip(tr("Remove every message in your Twitch chat"))
             self._clear_chat = clear_chat
             self._sure = QTimer(self, singleShot=True, interval=3000)
-            self._sure.timeout.connect(lambda: self.clear_button.setText(tt("Clear Chat")))
+            self._sure.timeout.connect(lambda: self._clear_face(False))
             self.clear_button.clicked.connect(self._clear_pressed)
             foot_lay.addWidget(self.clear_button)
         foot_lay.addStretch(1)
@@ -210,12 +210,19 @@ class ShieldCard(mp.HomePage):
 
     def _clear_pressed(self) -> None:
         if not self._sure.isActive():
-            self.clear_button.setText(tr("Sure?"))
+            self._clear_face(True)
             self._sure.start()
             return
         self._sure.stop()
-        self.clear_button.setText(tt("Clear Chat"))
+        self._clear_face(False)
         self._clear_chat()
+
+    def _clear_face(self, sure: bool) -> None:
+        """(Petal) Clear Chat, or a red "Sure?" while it waits for the second press."""
+        b = mp.button("Sure?" if sure else "Clear Chat", "bad" if sure else "plain", 32)
+        self.clear_button.setStyleSheet(b.styleSheet())
+        self.clear_button.setText(b.text())
+        b.deleteLater()
 
     def _twitch_channel(self) -> str:
         return (self._channel() if self._channel is not None else "") or mp.own_twitch()
