@@ -286,10 +286,17 @@ POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min":
                   "give_word": "givepoints", "top_count": 5}
 
 
+LIVE_TEXT = "We're live! {title}"
+DISCORD_TEXT = "{channel} is live: {title} {link}"
+DISCORD_MAX = 1500  # (Discord takes 2,000; the fill-ins need room)
+
+
 def defaults() -> dict[str, Any]:
     return {"enabled": True, "bot": {}, "commands": [], "saps": [], "typo_help": True,
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
+            "live": {"enabled": False, "text": LIVE_TEXT},
+            "discord": {"enabled": False, "text": DISCORD_TEXT},
             "walk_ons": {"enabled": False, "items": []},
             "thanks": {"enabled": False, "on": dict.fromkeys(THANKS_KINDS, True), **THANKS_TEXT},
             "new": {"who": "everyone", "places": ["twitch"], "cooldown_s": 30, "viewer_cooldown_s": 5},
@@ -491,6 +498,10 @@ def clean(data: dict) -> dict:
     first = data.get("first") if isinstance(data.get("first"), dict) else {}
     out["first"] = {"enabled": bool(first.get("enabled", False)),
                     "text": chat_sap.convert(str(first.get("text") or "").strip())[:REPLY_MAX] or FIRST_TEXT}
+    for key, words, most in (("live", LIVE_TEXT, REPLY_MAX), ("discord", DISCORD_TEXT, DISCORD_MAX)):
+        row = data.get(key) if isinstance(data.get(key), dict) else {}
+        out[key] = {"enabled": bool(row.get("enabled", False)),
+                    "text": chat_sap.convert(str(row.get("text") or "").strip())[:most] or words}
     out["walk_ons"] = _walk_ons(data.get("walk_ons"))
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
     on = thanks.get("on") if isinstance(thanks.get("on"), dict) else {}
@@ -1248,7 +1259,11 @@ def ai_took(kind: str) -> tuple[str, ...]:
 MESSAGES = (("first", "First-Time Hello"), ("back", "Welcome Back"), ("follow", "Thank You (Follow)"),
             ("sub", "Thank You (Sub)"), ("resub", "Thank You (Resub)"), ("gift", "Thank You (Gift)"),
             ("raid", "Thank You (Raid)"), ("cheer", "Thank You (Cheer)"), ("levels", "Level Up"),
-            ("shoutouts", "Shoutout"))
+            ("shoutouts", "Shoutout"), ("live", "Go Live"))
+BOT_ONLY = ("live",)  # rows only the Chat Bot sends (the AI has nothing to add to "we're live")
+
+
+_MESSAGE_KEY = {"first": "first", "back": "streak", "live": "live"}  # the rows kept as {"enabled", "text"}
 
 
 def _shout_command(data: dict) -> dict | None:
@@ -1265,7 +1280,7 @@ def _message_on(kind: str, data: dict) -> bool:
         return any(place["announce"] for place in data["levels"]["platforms"].values())
     if kind == "shoutouts":
         return bool((_shout_command(data) or {}).get("enabled"))
-    return bool(data["streak" if kind == "back" else "first"]["enabled"])
+    return bool(data[_MESSAGE_KEY[kind]]["enabled"])
 
 
 def _message_words(kind: str, data: dict) -> list[str]:
@@ -1277,12 +1292,13 @@ def _message_words(kind: str, data: dict) -> list[str]:
     if kind == "shoutouts":
         command = _shout_command(data)
         return list(dict.fromkeys([command["reply"], *command["replies"].values()])) if command else [""]
-    return [data["streak" if kind == "back" else "first"]["text"]]
+    return [data[_MESSAGE_KEY[kind]]["text"]]
 
 
 def messages(data: dict | None = None) -> list[dict[str, Any]]:
     """One row for each of MESSAGES: {"kind", "name", "words", "own_words" (some places have their own), "on",
-    "by" ("bot" or "ai", as picked), "ai_places" (where the AI really sends it; the Chat Bot does the rest), "why"}.
+    "by" ("bot" or "ai", as picked), "sent_by" (the one pick the window shows: "off", "bot" or "ai"), "ai_ok" (False
+    for a row only the Chat Bot sends), "ai_places" (where the AI really sends it; the Chat Bot does the rest), "why"}.
     why, when it doesn't go as picked: "ai_off" (AI Replies is off or not set up, so the Chat Bot sends it), "bot_off",
     "levels_off", "no_command" (there's no shoutout command; turning the row on adds !so), else ""."""
     data = load() if data is None else data
@@ -1290,27 +1306,36 @@ def messages(data: dict | None = None) -> list[dict[str, Any]]:
     rows = []
     for kind, name in MESSAGES:
         words = _message_words(kind, data)
-        by = "ai" if setting["voice"]["enabled"] and setting["voice"][kind] else "bot"
-        places = ai_took(kind)
+        ai_ok = kind not in BOT_ONLY
+        by = "ai" if ai_ok and setting["voice"]["enabled"] and setting["voice"][kind] else "bot"
+        places = ai_took(kind) if ai_ok else ()
         why = ""
         if kind == "shoutouts" and _shout_command(data) is None:
             why = "no_command"
         elif kind == "levels" and not data["levels"]["enabled"]:
             why = "levels_off"
-        elif not data["enabled"] and (kind == "shoutouts" or (kind != "levels" and not places)):
+        elif not data["enabled"] and (kind in ("shoutouts", *BOT_ONLY) or (kind != "levels" and not places)):
             why = "bot_off"
         elif by == "ai" and not places:
             why = "ai_off"
-        rows.append({"kind": kind, "name": name, "words": words[0], "own_words": len(words) > 1,
-                     "on": _message_on(kind, data), "by": by, "ai_places": places, "why": why})
+        on = _message_on(kind, data)
+        rows.append({"kind": kind, "name": name, "words": words[0], "own_words": len(words) > 1, "on": on, "by": by,
+                     "sent_by": by if on else "off", "ai_ok": ai_ok, "ai_places": places, "why": why})
     return rows
 
 
 def set_message(kind: str, on: bool | None = None, by: str | None = None, words: str | None = None) -> dict[str, Any]:
-    """Change one row: its switch, its sender ("bot" or "ai") or its words (on every place). Saved right away; the row
-    as it is now. Raises ValueError worded for the window."""
-    if kind not in dict(MESSAGES) or by not in (None, "bot", "ai"):
+    """Change one row: its switch, its sender ("bot" or "ai") or its words (on every place). by "off" turns the row
+    off and keeps its sender (Sent By's third pick; send on=True with "bot" or "ai" to turn it back on).
+    Saved right away; the row as it is now. Raises ValueError worded for the window."""
+    if kind not in dict(MESSAGES) or by not in (None, "bot", "ai", "off"):
         raise ValueError(f"No such message: {kind}")
+    if by == "ai" and kind in BOT_ONLY:
+        raise ValueError("Only the Chat Bot sends this one.")
+    if by == "off":
+        on = False
+    if by == "off" or kind in BOT_ONLY:
+        by = None
     if on is not None or words is not None:
         data = load()
         if on is not None:
@@ -1347,7 +1372,7 @@ def _switch_message(kind: str, on: bool, data: dict) -> None:
         elif command := _shout_command(data):
             command["enabled"] = on
     else:
-        data["streak" if kind == "back" else "first"]["enabled"] = on
+        data[_MESSAGE_KEY[kind]]["enabled"] = on
 
 
 def _reword_message(kind: str, words: str, data: dict) -> None:
@@ -1362,7 +1387,7 @@ def _reword_message(kind: str, words: str, data: dict) -> None:
             raise ValueError("Turn on Shoutout first: it adds the !so command.")
         command["reply"], command["replies"] = words or preset("so")["reply"], {}
     else:
-        data["streak" if kind == "back" else "first"]["text"] = words
+        data[_MESSAGE_KEY[kind]]["text"] = words or {"live": LIVE_TEXT}.get(kind, "")
 
 
 def shared() -> dict[str, Any]:
@@ -3502,10 +3527,110 @@ def _welcome_back(message) -> None:
     _hello("back", fill_words(setting["text"], message.platform, message, data=data), message, data)
 
 
+DISCORD_KEY = "chatbot-discord-webhook"  # the webhook's address, in the credential store (it is a password)
+DISCORD_HOSTS = ("discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com")
+DISCORD_GAP_S = 1800.0  # a stream that dropped and came back doesn't ping your server twice
+LIVE_LINKS = {"twitch": "https://twitch.tv/{channel}", "kick": "https://kick.com/{channel}",
+              "youtube": "https://youtube.com/watch?v={channel}"}
+_DISCORD_LAST = [-1e9]
+
+
+def set_discord_webhook(url: str) -> None:
+    """Keep (or with "" remove) your Discord channel's webhook address in the credential store. Raises ValueError
+    worded for the window when it isn't a Discord webhook; the store's own error if it can't be used."""
+    from sprigcast.output import keys
+
+    url = str(url or "").strip()
+    if url:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme != "https" or parts.hostname not in DISCORD_HOSTS or not parts.path.startswith(
+                "/api/webhooks/"):
+            raise ValueError("That isn't a Discord webhook address. In Discord: Edit Channel, Integrations, "
+                             "Webhooks, Copy Webhook URL.")
+    keys.set_key(DISCORD_KEY, url)
+    log.info("chat bot: Discord webhook %s", "kept" if url else "removed")
+
+
+def _discord_webhook() -> str:
+    from sprigcast.output import keys
+
+    try:
+        return keys.get_key(DISCORD_KEY) or ""
+    except Exception:  # the store can't be read here
+        log.debug("chat bot: key store read failed", exc_info=True)
+        return ""
+
+
+def has_discord_webhook() -> bool:
+    """A webhook address is kept (never shows the address itself)."""
+    return bool(_discord_webhook())
+
+
+def discord_post(words: str) -> None:
+    """Post `words` in your Discord channel through its webhook (a helper thread: it asks Discord). Raises
+    ValueError worded for the window."""
+    import urllib.error
+    import urllib.request
+
+    url = _discord_webhook()
+    if not url:
+        raise ValueError("Add your Discord webhook address first.")
+    body = json.dumps({"content": str(words)[:2000]}).encode()
+    request = urllib.request.Request(url, data=body, method="POST",  # (https and Discord's host only)
+                                     headers={"Content-Type": "application/json", "User-Agent": "SprigCast"})
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            pass
+    except urllib.error.HTTPError as exc:
+        raise ValueError("Discord doesn't know that webhook any more. Copy it again from your channel."
+                         if exc.code in (401, 403, 404) else f"Discord said no ({exc.code}).") from None
+    except OSError as exc:
+        raise ValueError("Discord couldn't be reached.") from exc
+
+
+def live_words(template: str, places: tuple[str, ...], data: dict | None = None) -> str:
+    """A go-live line's fill-ins, as the first of `places` knows them, with {link}: where to watch, each place."""
+    links = " ".join(LIVE_LINKS[p].replace("{channel}", _channel(p) or "") for p in places if p in LIVE_LINKS)
+    first = places[0] if places else "twitch"
+    return " ".join(fill_words(template.replace("{link}", links), first, data=data).split())
+
+
+def _say_live(data: dict) -> None:
+    """You went live: the Go Live line in each place's chat (Messages), and the post in your Discord. The title is
+    read first, on a helper thread, so both say what you're streaming now."""
+    post = data["discord"]["enabled"] and time.monotonic() - _DISCORD_LAST[0] >= DISCORD_GAP_S
+    line = data["enabled"] and data["live"]["enabled"]
+    if not (post or line):
+        return
+    live = chat_extras.live_places()
+    places = tuple(p for p in PLACES if _channel(p) and (live is None or p in live))
+    if not places:
+        return
+    if post:
+        _DISCORD_LAST[0] = time.monotonic()
+    from sprigcast.core import workers
+
+    def job() -> None:
+        _info_lookup(places, _channel("youtube") if "youtube" in places else "")
+        if line:
+            for place in places:
+                _send_now(live_words(data["live"]["text"], (place,), data)[:CHAT_LIMITS.get(place, REPLY_MAX)],
+                          (place,), True, "", "go live")
+        if post:
+            try:
+                discord_post(live_words(data["discord"]["text"], places, data))
+                log.info("chat bot: go-live post sent to Discord")
+            except ValueError as exc:
+                log.info("chat bot: no go-live post in Discord (%s)", exc)
+
+    workers.run(job, name="chat-bot-live")
+
+
 def _went_live() -> None:
     """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
     chat_games.TABLE.reset()  # last stream's cooldowns, duels and pots
     data = load()
+    _say_live(data)
     if chat_ai.on():
         from sprigcast.core import workers
 
