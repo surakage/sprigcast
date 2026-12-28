@@ -38,6 +38,8 @@ RULES = (
     ("emotes", "Too Many Emotes", "More emotes and emoji in one line than this", (("max_emotes", "emotes"),)),
     ("symbols", "Too Many Symbols", "A line mostly symbols (counted from this many symbols)",
      (("symbols_percent", "%"), ("symbols_min", "symbols"))),
+    ("language", "Other Alphabets", "A line mostly in an alphabet other than yours (counted from this many letters)",
+     (("language_percent", "%"), ("language_min", "letters"))),
     ("long", "Long Messages", "A line longer than this", (("max_length", "characters"),)),
     ("repeat", "Same Message Again", "The same line this many times within this long",
      (("repeat_count", "times"), ("repeat_window_s", "s"))),
@@ -52,7 +54,7 @@ RECENT_BANS = 20  # rows in Recent Bans
 # (user 2026-12-15 "organize it as well ... utilize spacing so it's not so cluttered", "entire mod page") the rules
 # in three cards of their own, by what they catch
 GROUPS = (("Bots and Sellers", ("bot", "sales")), ("Words and Links", ("word", "site", "first_link", "links")),
-          ("How It's Typed", ("caps", "letters", "emotes", "symbols", "long", "repeat")))
+          ("How It's Typed", ("caps", "letters", "emotes", "symbols", "language", "long", "repeat")))
 LIST_NAMES = {"bot_phrases": "Spam Bot Lines", "bot_sales": "Seller's Words", "words": "Blocked Words",
               "sites": "Blocked Sites"}
 LIST_TIPS = {

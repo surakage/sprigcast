@@ -161,7 +161,8 @@ def test_light_balanced_and_strict_set_every_rule_and_any_change_makes_it_custom
     mod, _, _ = _mod()
     assert mod.get()["level"] == "light"  # how Auto Mod comes
     out = mod.apply({"level": "strict"}, save=False)
-    assert out["level"] == "strict" and all(out["rules"].values()) and out["max_links"] == 1
+    assert out["level"] == "strict" and out["max_links"] == 1
+    assert all(on for rule, on in out["rules"].items() if rule != "language")  # (Language is never a level's)
     out = mod.apply({"level": "balanced"}, save=False)
     assert out["level"] == "balanced" and out["rules"]["emotes"] and not out["rules"]["long"] and out["max_links"] == 2
     out = mod.apply({"level": "balanced", "rules": {"caps": False}}, save=False)  # the page sends the level back too
@@ -478,3 +479,25 @@ def test_the_hub_takes_a_swept_bots_earlier_lines_off_stream_first(monkeypatch):
     hub._message(ChatMessage(platform="kick", user="bot1", text="simply type !noads", user_id="b1", id="s1"))
     lines = FEED.snapshot()[1]
     assert [line.message.id for line in lines] == ["s1"] and lines[0].message.ignored == "auto mod"
+
+
+def test_the_language_rule_catches_lines_mostly_in_an_alphabet_you_didnt_pick():
+    mod, _, _ = _mod(rules={"language": True})
+    assert mod.rules_for("Привет всем, как дела сегодня") == ["language"]
+    assert mod.rules_for("hello everyone, how are you today") == []
+    assert mod.rules_for("thanks! спасибо") == []  # mostly yours
+    assert mod.rules_for("да") == []  # too short to count
+    assert mod.rules_for("café señor über naïve") == []  # accents are still Latin
+    assert mod.rules_for("😂😂😂 !!! 12345") == []  # no letters at all
+    assert mod.apply({"languages": ["latin", "cyrillic", "klingon"]}, save=False)["languages"] == ["latin", "cyrillic"]
+    assert mod.rules_for("Привет всем, как дела сегодня") == [] and mod.rules_for("こんにちは、みなさん元気ですか") == ["language"]
+    assert mod.apply({"languages": []}, save=False)["languages"] == ["latin"]
+
+
+def test_no_level_turns_the_language_rule_on_or_off():
+    mod, _, _ = _mod(rules={"language": True})
+    assert mod.get()["level"] == "light"
+    out = mod.apply({"level": "strict"}, save=False)
+    assert out["level"] == "strict" and out["rules"]["language"] is True
+    out = mod.apply({"rules": {"language": False}}, save=False)
+    assert out["level"] == "strict" and out["rules"]["language"] is False
