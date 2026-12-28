@@ -61,7 +61,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 82, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
@@ -843,7 +843,7 @@ def _key(v: dict[str, Any]) -> tuple:
     return tuple(sorted((k, repr(x)) for k, x in v.items()))
 
 
-_ART: dict[Any, Any] = {}
+_ART: dict[Any, Any] = getattr(painted, "Kept", dict)()
 painted.at_rest("wheel puzzle", _ART.clear)
 WEDGE_COLORS = ("#2fae5a", "#f4c03c", "#ee4f82", "#2f9be6", "#9a62e0", "#ff8a2a")
 SPECIAL_COLORS = {"wilt": "#221915", "nap": "#f6efe0", "acorn": "#e8c25a", "free": "#3fd6c4"}
