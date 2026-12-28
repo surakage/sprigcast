@@ -300,3 +300,101 @@ def test_the_ready_made_joke_and_define_ask_free_services_for_one_field():
     assert "v2.jokeapi.dev" in rows["joke"] and "safe-mode" in rows["joke"] and "#joke|" in rows["joke"]
     assert "en.wiktionary.org" in rows["define"] and rows["define"].count("{1}") == 2
     assert all(len(rows[name]) <= chat_bot.REPLY_MAX for name in ("joke", "define"))
+
+
+# Sap for any web service (user 2026-12-28 "upgrade sap to be the best version so it works with anything") ------
+
+def test_a_saps_own_link_takes_fill_ins_and_a_field_name_can_too(web, sent):
+    answers, asked = web
+    answers["https://rates.example/latest?amount=5&from=usd%20x"] = {"rates": {"EUR": 4.5, "GBP": 3.9}}
+    setup([{"name": "convert", "reply": "{1} {2} is {sap:money.rates.{3}|unknown} {3}"}],
+          [{"name": "money", "url": "https://rates.example/latest?amount={1}&from={2}"}])
+    chat_bot.heard(msg("!convert 5 usd%20x EUR"), taken={})
+    assert asked[-1][0] == "https://rates.example/latest?amount=5&from=usd%2520x"  # made link-safe
+    answers["https://rates.example/latest?amount=5&from=usd"] = {"rates": {"EUR": 4.5, "GBP": 3.9}}
+    chat_bot.RUN.reset()
+    chat_bot.heard(msg("!convert 5 usd GBP"), taken={})
+    assert sent[-1] == "5 usd is 3.9 GBP"
+    assert chat_sap.fill("{sap:money.rates.EUR.gained|none}", str, fetch=False) == "none"  # no stream numbers for it
+
+
+def test_a_sap_sends_its_own_headers_and_says_who_is_asking(web, sent):
+    answers, asked = web
+    answers["https://jokes.example/"] = {"joke": "A dad joke."}
+    sap = chat_sap.clean_one({"name": "dad", "url": "https://jokes.example/", "headers": {
+        "Accept": "text/plain", "Client-ID": " abc ", "Host": "evil.example", "User-Agent": "x", "bad name": "y",
+        "Empty": ""}})
+    assert sap["headers"] == {"Accept": "text/plain", "Client-ID": "abc"}
+    setup([{"name": "dad", "reply": "{sap:dad.joke}"}], [sap])
+    chat_bot.heard(msg("!dad"), taken={})
+    headers = {k.lower(): v for k, v in asked[-1][1].items()}
+    assert sent[-1] == "A dad joke." and headers["accept"] == "text/plain" and headers["client-id"] == "abc"
+    assert headers["user-agent"].startswith("SprigCast/") and "https://sprigcast.slothbloom.com" in headers["user-agent"]
+    made = chat_sap.from_preset("dadjoke")
+    assert made["headers"] == {"Accept": "application/json"} and made["method"] == "GET"
+
+
+def test_a_sap_can_post_a_body_with_fill_ins_made_safe_for_it(monkeypatch, sent):
+    posted = []
+
+    def opener(request, timeout):
+        posted.append((request.get_method(), request.data.decode(), dict(request.header_items())))
+        return _Reply(json.dumps({"translatedText": "hello \"friend\""}).encode(), "application/json")
+
+    chat_sap.reset()
+    monkeypatch.setattr(chat_sap, "_OPEN", [opener])
+    monkeypatch.setattr(chat_sap, "_key", lambda name: "")
+    sap = chat_sap.clean_one({"name": "tr", "url": "https://tr.example/translate", "method": "post",
+                              "body": '{"q": "{args}", "target": "en"}'})
+    setup([{"name": "tr", "reply": "{sap:tr.translatedText|no}"}], [sap])
+    chat_bot.heard(msg('!tr hola "amigo"\\'), taken={})
+    method, body, headers = posted[-1]
+    assert method == "POST" and json.loads(body) == {"q": 'hola "amigo"\\', "target": "en"}
+    assert {k.lower(): v for k, v in headers.items()}["content-type"] == "application/json"
+    assert sent[-1] == 'hello "friend"'
+    chat_bot.RUN.reset()
+    chat_bot.heard(msg("!tr adios"), taken={})  # other words: asked again, not the kept answer
+    assert len(posted) == 2
+    chat_sap.reset()
+
+
+def test_lists_count_pick_and_join_and_seconds_show_as_a_time(web, sent, monkeypatch):
+    answers, _ = web
+    answers["https://words.example/rhymes"] = [{"word": "moth"}, {"word": "cloth"}, {"word": "broth"}]
+    answers["https://run.example/record"] = {"runs": [{"time": 12394.2}], "tags": ["any%", "glitchless"]}
+    monkeypatch.setattr(chat_sap.random, "choice", lambda items: items[1])
+    setup([{"name": "rhyme", "reply": "{sap:rhyme.join.word} ({sap:rhyme.count}) one: {sap:rhyme.random.word} "
+                                      "last: {sap:rhyme.last.word}"},
+           {"name": "wr", "reply": "{sap:run.runs.0.time} {sap:run.tags.join} {sap:run.nothing.join|none}"}],
+          [{"name": "rhyme", "url": "https://words.example/rhymes"},
+           {"name": "run", "url": "https://run.example/record", "style": "time"}])
+    chat_bot.heard(msg("!rhyme"), taken={})
+    assert sent[-1] == "moth, cloth, broth (3) one: cloth last: broth"
+    chat_bot.heard(msg("!wr"), taken={})
+    assert sent[-1] == "3:26:34 any%, glitchless none"
+    assert chat_sap.styled(75, "time") == "1:15"
+
+
+def test_web_pages_and_feeds_are_read_too():
+    page = b"""<!DOCTYPE html><html><head><title>T</title><style>p{}</style></head><body><script>var a="<p>no</p>";
+    </script><h1>Price &amp; stock</h1><p>Now: <b>42</b> left</p><p>Updated today</p></body></html>"""
+    text = chat_sap._parse(page, "text/html; charset=utf-8")
+    assert text == "Price & stock\nNow: 42 left\nUpdated today"
+    assert chat_sap._between(text, {"after": "Now:", "before": "left"}) == "42"
+    assert chat_sap._between(text, {"after": "nowhere"}) == "" and chat_sap._between({"a": 1}, {"after": "x"}) == {"a": 1}
+    assert chat_sap._field(text, "line.2") == "Now: 42 left" and chat_sap._field(text, "all").endswith("Updated today")
+    feed = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Show</title>
+    <item><title>Episode 2</title><link>https://show.example/2</link><enclosure url="https://a.example/2.mp3"/></item>
+    <item><title>Episode 1</title><link>https://show.example/1</link></item></channel></rss>"""
+    fields = chat_sap._parse(feed, "application/rss+xml")
+    assert chat_sap._field(fields, "channel.item.0.title") == "Episode 2"
+    assert chat_sap._field(fields, "channel.item.count") == "2" and chat_sap._field(fields, "@version") == "2.0"
+    assert chat_sap._field(fields, "channel.item.0.enclosure.@url") == "https://a.example/2.mp3"
+    bomb = b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">]><rss><channel>&lol;</channel></rss>'
+    assert isinstance(chat_sap._parse(bomb, "text/xml"), str)  # its own entities: never expanded, kept as text
+
+
+def test_a_saved_sap_from_before_the_upgrade_still_loads():
+    sap = chat_sap.clean_one({"name": "old", "url": "https://x.example/a", "key_in": "query:auth"})
+    assert (sap["method"], sap["body"], sap["headers"], sap["after"], sap["before"]) == ("GET", "", {}, "", "")
+    assert chat_sap.clean_one({**sap, "method": "DELETE", "headers": "x"})["method"] == "GET"

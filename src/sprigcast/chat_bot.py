@@ -2402,7 +2402,11 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         at = end
     pieces.append(template[at:])
     filled = _FILL.sub(one, "".join(pieces))
-    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow, ok=_sap_ok) for sap in held]
+    def fill_with(text: str, safe) -> str:  # a named Sap's own link, body or field name: our fill-ins, made safe
+        return _FILL.sub(lambda m: said if (said := one(m)) == m.group(0) else safe(said), text)
+
+    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow, ok=_sap_ok, fill_with=fill_with)
+               for sap in held]
     filled = re.sub("\x00(\\d+)\x00", lambda m: answers[int(m.group(1))].replace("\x00", ""), filled)
     return " ".join(filled.split())
 
