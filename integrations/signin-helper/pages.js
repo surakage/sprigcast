@@ -314,7 +314,9 @@ your Google password or email address, or use any other Google service. It doesn
 data from your Google data.</p>
 <p><strong>Viewers' YouTube details.</strong> For chat bot points, levels and games, SprigCast keeps the YouTube
 channel id and display name of viewers who chat, on the streamer's computer only. They're refreshed or deleted
-every 30 days, and the streamer can delete a viewer's data at any time. They're never sent to us.</p>
+every 30 days, and the streamer can delete a viewer's data at any time. The streamer's own moderation records
+(notes, the moderation log, the ignore list) and quotes they save may keep a viewer's name until the streamer
+deletes them. They're never sent to us.</p>
 
 <h2>How we use Google user data</h2>
 <p>Only to provide the features you can see in SprigCast: showing which channel is signed in, filling in your
