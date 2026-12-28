@@ -496,8 +496,9 @@ class NewBloomSheet(CardDialog):
             line.addLayout(self._labelled("Canvas", self.canvas))
         # (Petal's Build pop-ups, user OK 2026-12-22) Name | Canvas | Folder on one line; the folder starts as the
         # one picked in the Blooms list
-        self.folder = self._folder_pick(canvas_id, folder)
-        line.addLayout(self._labelled("Folder", self.folder))
+        # (Petal ONE-PANEL-SPEC, user 12-28 "we dont need bloom folder") no Folder pick: blooms are one plain list
+        self.folder = self._folder_pick(canvas_id, None)
+        self.folder.hide()
         self.body.addLayout(line)
 
         tiles = QHBoxLayout()
