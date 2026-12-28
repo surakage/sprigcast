@@ -933,6 +933,20 @@ class LibraryTree(QTreeWidget):
         self.holding = event.button() == Qt.MouseButton.LeftButton
         super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        """(Dew, build 7) a sprig's double-click didn't rename: the first click's pick builds the list again, so Qt's
+        own double-click (the row pressed first) found no row. The row under the mouse now, then."""
+        heard = []
+        catch = lambda *_a: heard.append(True)  # noqa: E731
+        self.itemDoubleClicked.connect(catch)
+        try:
+            super().mouseDoubleClickEvent(event)
+        finally:
+            self.itemDoubleClicked.disconnect(catch)
+        item = self.itemAt(event.position().toPoint())
+        if not heard and item is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.itemDoubleClicked.emit(item, 0)
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         item = self.itemAt(event.position().toPoint())
         if (event.button() == Qt.MouseButton.LeftButton and item is not None
