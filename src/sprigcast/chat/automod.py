@@ -29,6 +29,7 @@ never a name or the words.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import re
@@ -39,7 +40,7 @@ from collections import deque
 from typing import Any
 
 from sprigcast import community
-from sprigcast.chat import word_filter
+from sprigcast.chat import bot_defense, scam_sites, word_filter
 from sprigcast.core.quiet import Every
 
 log = logging.getLogger(__name__)
@@ -48,14 +49,21 @@ FILE = "auto-mod.json"
 PLACES = ("twitch", "youtube", "kick")
 ACTIONS = ("observe", "warn", "delete", "timeout", "ban")
 # Rule keys, the order they're checked in (the first that matches is the one acted on).
-RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "emotes", "symbols", "long",
-         "repeat")
+RULES = ("bot", "sales", "word", "site", "scam", "first_link", "links", "caps", "letters", "emotes", "symbols", "language",
+         "long", "repeat")
 RULE_WORDS = {
-    "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
+    "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site",
+    "scam": "scam link", "first_link": "first-time chatter's link",
     "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "emotes": "too many emotes",
-    "symbols": "too many symbols", "long": "long message",
+    "symbols": "too many symbols", "language": "another alphabet", "long": "long message",
     "repeat": "same message again",
+    "raid": "hate raid",  # (Bot Defense's, chat/bot_defense.py: not a rule of RULES)
 }
+# The Language rule: a line mostly in an alphabet you didn't pick. Yours to choose, so no level turns it on.
+ALPHABETS = ("latin", "cyrillic", "greek", "arabic", "hebrew", "cjk", "hangul", "thai", "devanagari")
+_ALPHABET_NAMES = (("LATIN", "latin"), ("CYRILLIC", "cyrillic"), ("GREEK", "greek"), ("ARABIC", "arabic"),
+                   ("HEBREW", "hebrew"), ("CJK", "cjk"), ("HIRAGANA", "cjk"), ("KATAKANA", "cjk"),
+                   ("HANGUL", "hangul"), ("THAI", "thai"), ("DEVANAGARI", "devanagari"))
 TRUSTED = ("broadcaster", "moderator", "vip", "owner")
 SUBS = ("subscriber", "member", "founder")
 MOST_WORDS = 500
@@ -119,8 +127,9 @@ DEFAULTS: dict[str, Any] = {
     "action": "delete",  # what a matched line gets: observe, warn, delete, timeout or ban
     "timeout_s": 60,
     "warning": "Please keep chat friendly and follow the channel rules.",
-    "rules": {"bot": True, "sales": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
-              "letters": False, "emotes": False, "symbols": False, "long": False, "repeat": False},
+    "rules": {"bot": True, "sales": True, "word": True, "site": True, "scam": False, "first_link": False, "links": False,
+              "caps": False, "letters": False, "emotes": False, "symbols": False, "language": False, "long": False,
+              "repeat": False},
     "bot_ban": True,  # spam-bot phrases ban at once
     "bot_phrases": list(SPAM_BOT_PHRASES),
     "bot_sales": list(SPAM_SALES),
@@ -133,12 +142,17 @@ DEFAULTS: dict[str, Any] = {
     "max_emotes": 12,  # emotes (each place's own, 7TV, BetterTTV, FrankerFaceZ) and emoji in one line
     "symbols_percent": 50,  # this much of the line is symbols (not letters, numbers, spaces or emotes)...
     "symbols_min": 8,  # ...counted from this many symbols
+    "languages": ["latin"],  # the alphabets chat may use (ALPHABETS), for the Language rule
+    "language_percent": 60,  # this much of a line's letters are in another alphabet...
+    "language_min": 6,  # ...counted from this many letters
     "max_length": 400,
     "repeat_count": 3,  # the same words this many times...
     "repeat_window_s": 60,  # ...within this long
     "trust_subs": False,
     "trust_regulars": True,  # anyone who chatted on regular_streams past streams (days) is never acted on
     "regular_streams": 3,
+    "rule_actions": {},  # a filter's own action: {rule: {"action", "seconds"}}; a rule not here follows the ladder
+    "rule_warnings": {},  # a filter's own warning words: {rule: text}; a rule not here says "warning"
     "ladder": True,  # a chatter's matches climb ladder_steps; off: every match gets "action"
     "ladder_steps": [dict(step) for step in LADDER],
     "ladder_reset_s": 86400,  # this long without a match and they start at the first step again
@@ -152,19 +166,22 @@ LIMITS = {  # number keys: (lowest, highest)
     "timeout_s": (10, 1209600), "max_links": (0, 20), "caps_percent": (30, 100), "caps_min_letters": (4, 200),
     "max_repeat_letters": (4, 200), "max_length": (50, 2000), "repeat_count": (2, 20), "repeat_window_s": (10, 3600),
     "max_emotes": (1, 100), "symbols_percent": (20, 100), "symbols_min": (3, 200),
+    "language_percent": (20, 100), "language_min": (2, 200),
     "ladder_reset_s": (600, 2592000), "permit_s": (10, 600),
     "per_minute": (1, 30), "cooldown_s": (10, 3600), "regular_streams": (2, 50),
 }
 # Light, Balanced, Strict: every rule and its numbers at once. Light is how Auto Mod comes.
 _NUMBERS = ("max_links", "caps_percent", "caps_min_letters", "max_repeat_letters", "max_emotes", "symbols_percent",
             "symbols_min", "max_length", "repeat_count", "repeat_window_s")
+OWN_ACTION_RULES = tuple(r for r in RULES if r not in ("bot", "sales", "raid"))  # (those three have their own)
 LEVELS = ("light", "balanced", "strict")
+_LEVEL_RULES = {rule: on for rule, on in DEFAULTS["rules"].items() if rule != "language"}  # (Language is yours)
 LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
-    "light": {"rules": dict(DEFAULTS["rules"]), **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "balanced": {"rules": {**DEFAULTS["rules"], "first_link": True, "links": True, "caps": True, "letters": True,
+    "light": {"rules": dict(_LEVEL_RULES), "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "balanced": {"rules": {**_LEVEL_RULES, "scam": True, "first_link": True, "links": True, "caps": True, "letters": True,
                            "emotes": True, "symbols": True, "repeat": True},
-                 **{key: DEFAULTS[key] for key in _NUMBERS}},
-    "strict": {"rules": dict.fromkeys(DEFAULTS["rules"], True),
+                 "rule_actions": {}, **{key: DEFAULTS[key] for key in _NUMBERS}},
+    "strict": {"rules": dict.fromkeys(_LEVEL_RULES, True), "rule_actions": {},
                **{key: DEFAULTS[key] for key in _NUMBERS}, "max_links": 1, "caps_percent": 60, "caps_min_letters": 8,
                "max_repeat_letters": 8, "max_emotes": 8, "symbols_percent": 40, "symbols_min": 6, "max_length": 300,
                "repeat_count": 2, "repeat_window_s": 120},
@@ -174,7 +191,9 @@ LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
 def level_of(settings: dict[str, Any]) -> str:
     """The level these settings are ("custom" when they match none): worked out, never kept on its own."""
     for level, wanted in LEVEL_SETTINGS.items():
-        if all(settings.get(key) == value for key, value in wanted.items()):
+        rules = settings.get("rules") or {}
+        if all(rules.get(rule) == on for rule, on in wanted["rules"].items()) and all(
+                settings.get(key) == value for key, value in wanted.items() if key != "rules"):
             return level
     return "custom"
 
@@ -194,6 +213,23 @@ def _steps(value: Any, fallback: list) -> list[dict[str, Any]]:
                 seconds = 60
         out.append({"action": action, "seconds": seconds})
     return out or [dict(step) for step in fallback]
+def _rule_actions(value: Any) -> dict[str, dict[str, Any]]:
+    """A filter's own action, tidied: {rule: {"action", "seconds"}}. "default" (or anything else) takes it out, so
+    the rule follows the ladder or the everyday action again."""
+    out: dict[str, dict[str, Any]] = {}
+    for rule in OWN_ACTION_RULES:
+        row = value.get(rule) if isinstance(value, dict) else None
+        action = row.get("action") if isinstance(row, dict) else row
+        if action not in ACTIONS:
+            continue
+        try:
+            seconds = min(LONGEST_TIMEOUT_S, max(1, int(row.get("seconds") or 0))) if action == "timeout" else 0
+        except (AttributeError, TypeError, ValueError):
+            seconds = 0
+        out[rule] = {"action": action, "seconds": (seconds or DEFAULTS["timeout_s"]) if action == "timeout" else 0}
+    return out
+
+
 LISTS = ("bot_phrases", "bot_sales", "words", "sites")  # the lists that come with defaults (missing(), defaults_seen)
 LIST_DEFAULTS = {"bot_phrases": SPAM_BOT_PHRASES, "bot_sales": SPAM_SALES, "words": BLOCKED_WORDS,
                  "sites": SPAM_BOT_SITES}
@@ -215,6 +251,16 @@ _JOINERS = frozenset("\u200d\ufe0e\ufe0f")  # what holds an emoji together: neit
 def _emoji(char: str) -> bool:
     code = ord(char)
     return code >= 0x1F000 or 0x2600 <= code <= 0x27BF or 0x2B00 <= code <= 0x2BFF or code in (0x00A9, 0x00AE)
+
+
+@functools.lru_cache(maxsize=4096)
+def _alphabet(char: str) -> str:
+    """The alphabet a letter belongs to (one of ALPHABETS, "other" for one not listed), "" for what isn't a
+    letter."""
+    if not char.isalpha():
+        return ""
+    name = unicodedata.name(char, "")
+    return next((alphabet for start, alphabet in _ALPHABET_NAMES if name.startswith(start)), "other")
 
 
 def emotes_and_symbols(text: str, spans: Any = ()) -> tuple[int, int, int]:
@@ -300,8 +346,17 @@ def tidy(data: Any) -> dict[str, Any]:
         elif key == "rules":
             given = value if isinstance(value, dict) else {}
             value = {rule: bool(given.get(rule, on)) for rule, on in default.items()}
+        elif key == "languages":
+            given = value if isinstance(value, (list, tuple)) else default
+            value = [a for a in ALPHABETS if a in given] or list(default)
         elif key == "ladder_steps":
             value = _steps(value, default)
+        elif key == "rule_actions":
+            value = _rule_actions(value)
+        elif key == "rule_warnings":
+            given = value if isinstance(value, dict) else {}
+            value = {rule: words for rule in OWN_ACTION_RULES
+                     if (words := " ".join(str(given.get(rule) or "").split())[:300])}
         elif key in ("bot_phrases", "bot_sales", "words"):
             value = _words(value, default)
         elif key == "sites":
@@ -363,6 +418,7 @@ class AutoMod:
     """The checks and what they lead to. One for the app (AUTOMOD); tests make their own."""
 
     def __init__(self, path: Any = "file", clock=time.monotonic):
+        self._scam_asked = -60.0
         self._path = community.data_file(FILE) if path == "file" else path
         self._clock = clock
         self._lock = threading.Lock()
@@ -404,13 +460,14 @@ class AutoMod:
             data = dict(data) if isinstance(data, dict) else {}
             level = data.pop("level", None)
             merged = {**self.settings, **data}
-            if isinstance(data.get("rules"), dict):
-                merged["rules"] = {**self.settings.get("rules", {}), **data["rules"]}
+            for key in ("rules", "rule_actions", "rule_warnings"):  # (one filter given: the others stay)
+                if isinstance(data.get(key), dict):
+                    merged[key] = {**self.settings.get(key, {}), **data[key]}
             if level in LEVEL_SETTINGS and level != self.settings.get("level"):
                 # a level that's picked sets every rule and number; one that only comes back with the page's
                 # other settings (it was the level already) changes nothing, so a rule changed beside it wins
                 wanted = LEVEL_SETTINGS[level]
-                merged.update({**wanted, "rules": dict(wanted["rules"])})
+                merged.update({**wanted, "rules": {**merged.get("rules", {}), **wanted["rules"]}})
             self.settings = s = tidy(merged)
             self._bot = _phrases(s["bot_phrases"])
             self._sales = _phrases(s["bot_sales"])
@@ -430,7 +487,7 @@ class AutoMod:
             s = self.settings
             out = {**s, "places": list(s["places"]), "rules": dict(s["rules"]), "bot_phrases": list(s["bot_phrases"]),
                    "bot_sales": list(s["bot_sales"]), "words": list(s["words"]), "sites": list(s["sites"]),
-                   "ladder_steps": [dict(step) for step in s["ladder_steps"]]}
+                   "ladder_steps": [dict(step) for step in s["ladder_steps"]], "languages": list(s["languages"])}
             out.pop("defaults_seen", None)
             return out
 
@@ -472,6 +529,8 @@ class AutoMod:
             out.append("word")
         if rules["site"] and site:
             out.append("site")
+        if rules["scam"] and hosts and any(scam_sites.has(h) for h in hosts):
+            out.append("scam")  # on today's list of phishing sites (checked here, in memory: nothing is sent)
         links = sum(1 for _ in _HOST.finditer(text)) if word_filter.has_link(text) else 0
         key = (platform, user.lower())
         first = "first" in badges or (platform != "twitch" and bool(user) and key not in self._chatted)
@@ -491,6 +550,11 @@ class AutoMod:
                 out.append("emotes")
             if rules["symbols"] and symbols >= s["symbols_min"] and symbols * 100 >= s["symbols_percent"] * counted:
                 out.append("symbols")
+        if rules["language"]:
+            known = [a for a in map(_alphabet, unicodedata.normalize("NFKC", text)) if a]
+            other = sum(1 for a in known if a not in s["languages"])
+            if len(known) >= s["language_min"] and other * 100 >= s["language_percent"] * len(known):
+                out.append("language")
         if rules["long"] and len(text) > s["max_length"]:
             out.append("long")
         if user and remember:
@@ -509,6 +573,34 @@ class AutoMod:
                 if len(self._seen) > 5000:
                     self._seen.clear()
         return out
+
+    def _hate_raid(self, message: Any) -> bool:
+        """Bot Defense's Hate Raids (chat/bot_defense.py): True when this first-time chatter's line is part of one,
+        and the line is marked to stay off your stream. Never raises."""
+        defense = bot_defense.one()
+        if not defense.settings["hate_raid"] or getattr(message, "platform", "") not in PLACES \
+                or getattr(message, "notice", False) or not getattr(message, "user", ""):
+            return False
+        try:
+            first = self.first_time(message)
+            self._chatted.add((message.platform, message.user.lower()))
+            if not first or self.trusted(message) or not defense.line(message, clean(message.text)):
+                return False
+        except Exception:  # noqa: BLE001  (never stops chat)
+            log.debug("auto mod: a line couldn't be checked for a hate raid", exc_info=True)
+            return False
+        self.counts["matched"] += 1
+        self.by_rule["raid"] = self.by_rule.get("raid", 0) + 1
+        if not getattr(message, "ignored", ""):
+            message.ignored = "auto mod"
+        return True
+
+    def first_time(self, message: Any) -> bool:
+        """A first-time chatter: Twitch's own mark, or (elsewhere) someone not seen while chat was read."""
+        if "first" in (getattr(message, "badges", ()) or ()):
+            return True
+        return message.platform != "twitch" and bool(message.user) and (
+            message.platform, message.user.lower()) not in self._chatted
 
     def trusted(self, message: Any) -> bool:
         badges = set(getattr(message, "badges", ()) or ())
@@ -641,6 +733,8 @@ class AutoMod:
         s = self.settings
         if s["mod_commands"] and not getattr(message, "notice", False) and getattr(message, "id", ""):
             self._lines.append((self._clock(), message))  # for !nuke, whether Auto Mod is on or not
+        if self._hate_raid(message):  # Bot Defense's, with its own switch: whether Auto Mod is on or not
+            return "raid"
         if not s["on"] or getattr(message, "platform", "") not in s["places"]:
             return ""
         try:
@@ -702,6 +796,9 @@ class AutoMod:
             return "ban", 0
         if rule == "sales":  # never a ban, never a step up the ladder: deleted (and logged)
             return "delete", 0
+        own = s["rule_actions"].get(rule)
+        if own:  # the filter's own action: always that, and no step up the ladder
+            return own["action"], own["seconds"]
         if not s["ladder"]:
             return s["action"], (s["timeout_s"] if s["action"] == "timeout" else 0)
         key = (message.platform, message.user_id or message.user.lower())
@@ -714,6 +811,41 @@ class AutoMod:
         if len(self._ladder) > 5000:  # a very busy day: the ones past their reset go
             self._ladder = {k: v for k, v in self._ladder.items() if now - v[1] <= s["ladder_reset_s"]}
         return step["action"], step["seconds"]
+
+    def listed(self, text: str) -> bool:
+        """Does this hold one of your blocked words or spam-bot lines? (The Chat Bot asks before saying anything a
+        web service sent back.) The lists as they are, whether Auto Mod or those rules are on or not."""
+        text = clean(str(text))
+        return bool((self._word is not None and self._word.search(text))
+                    or (self._bot is not None and self._bot.search(text)))
+
+    def scam_tick(self) -> None:
+        """Once a second from the Chat Bot (the UI thread): at most once a minute, and only while the Scam Links
+        rule is on, asks for today's list (a worker fetches it, once a day). Off: nothing is ever downloaded."""
+        s, now = self.settings, self._clock()
+        if s["on"] and s["rules"]["scam"] and now - self._scam_asked >= 60:
+            self._scam_asked = now
+            scam_sites.refresh_if_due()
+
+    def rule_action(self, rule: str) -> dict[str, Any]:
+        """What a filter's match gets now, for its card: {"action", "seconds", "own" (its own action is set),
+        "ladder" (it follows the ladder: action and seconds are the first step's)}."""
+        s = self.settings
+        own = s["rule_actions"].get(rule)
+        if rule == "raid":
+            return {"action": "observe", "seconds": 0, "own": True, "ladder": False}  # (Bot Defense's own settings)
+        if not s["act"]:
+            return {"action": "observe", "seconds": 0, "own": False, "ladder": False}
+        if rule == "bot" and s["bot_ban"]:
+            return {"action": "ban", "seconds": 0, "own": True, "ladder": False}
+        if rule == "sales":
+            return {"action": "delete", "seconds": 0, "own": True, "ladder": False}
+        if own:
+            return {**own, "own": True, "ladder": False}
+        if s["ladder"]:
+            return {**s["ladder_steps"][0], "own": False, "ladder": True}
+        return {"action": s["action"], "seconds": s["timeout_s"] if s["action"] == "timeout" else 0, "own": False,
+                "ladder": False}
 
     def ladder_step(self, platform: str, user_id: str) -> int:
         """How many steps this chatter has taken (0: none, or long enough ago to start over)."""
@@ -813,11 +945,12 @@ class AutoMod:
         if not channel:
             return self._failed(rule, platform, action, "SprigCast isn't reading that chat")
         try:
-            climbing = self.settings["ladder"] and rule not in ("bot", "sales")
-            if climbing and action != "delete":  # every step of the ladder takes the line off chat too
+            s = self.settings
+            takes_line = (s["ladder"] or rule in s["rule_actions"]) and rule not in ("bot", "sales")
+            if takes_line and action != "delete":  # a ladder step, or a filter's own action, takes the line off too
                 self._delete(platform, channel, message.id, message.text, twitch=action == "warn")
             if action == "warn":
-                self.warn(platform, channel, message.user, message.user_id, self.settings["warning"])
+                self.warn(platform, channel, message.user, message.user_id, s["rule_warnings"].get(rule) or s["warning"])
             elif action in moderation.POWERS.get(platform, ()):
                 sweep = action == "ban" and self.sweeps(rule)
                 if sweep:  # the line itself first (a ban on YouTube or Kick leaves it in chat), then the ban
