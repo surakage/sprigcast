@@ -4951,7 +4951,7 @@ class MainWindow(QMainWindow):
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
         from sprigcast.app.chat_bot_here import has_chat_bot
-        from sprigcast.app.menu_look import NOTE, tiled, top_list
+        from sprigcast.app.menu_look import MAIN, NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
 
         tools = self._tools_menu = top_list(self)
@@ -4998,11 +4998,13 @@ class MainWindow(QMainWindow):
             return action
 
         def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
-            """An entry that opens a short list: (its tile, words, what it does) each."""
+            """An entry that opens a short list: (its tile, words, what it does) each. A press on the entry itself opens
+            the first one's window."""
             sub = tiled(tools.addMenu(words(text)))
             sub.before_ready = lambda: draw_tiles(sub)  # its rows' tiles even if opened before Tools drew them
             tiles[sub.menuAction().text()] = tile
             sub.menuAction().setProperty(NOTE, note)
+            sub.menuAction().setProperty(MAIN, lambda: inside[0][2]())
             for its_tile, label, slot in inside:
                 action = sub.addAction(label)
                 tiles[action.text()] = its_tile

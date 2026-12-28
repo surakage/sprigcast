@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
-from PySide6.QtWidgets import QMenu, QProxyStyle, QStyle, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyle, QWidget
 
 from sprigcast.app import icon_pack, icons, theme
 
@@ -22,6 +22,7 @@ DANGER = "menuDanger"  # an action with this property set is drawn in red (Remov
 NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name), before its ✓
 TICKED = "menuTicked"  # V1's green ✓ at the right without making the action checkable (top menus keep no tick column)
 DIM = "menuDim"  # on a disabled row: still answers a click, with the callable in its data() (a plugin needing a sign-in)
+MAIN = "menuMain"  # on a row with a short list: a press on the row itself opens its own window, with the callable here
 PLAIN = "menuPlain"  # on a menu: no job tiles on its rows (a list of names)
 PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
@@ -300,15 +301,22 @@ class V1Menu(QMenu):
         return any(self.actionGeometry(a).x() > left + 4 for a in shown[1:])
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        """A grayed-out DIM row still answers a click: the menus close, then its data() runs (it signs you in)."""
+        """A grayed-out DIM row still answers a click: the menus close, then its data() runs (it signs you in). So
+        does a row with a list and a window of its own (MAIN): its list opens by itself as the mouse comes over it, so
+        a press on Tools' Chat did nothing (user 2026-12-28, build 7)."""
         action = self.actionAt(event.position().toPoint())
-        if action is not None and not action.isEnabled() and action.property(DIM) and callable(action.data()):
-            run = action.data()
-            menu = self
-            while isinstance(menu, QMenu):  # this menu and the ones it opened from
-                menu.hide()
-                menu = menu.parentWidget()
+        run = None
+        if action is not None and event.button() == Qt.MouseButton.LeftButton:
+            if action.isEnabled():
+                run = action.property(MAIN) if action.menu() is not None else None
+            elif action.property(DIM):
+                run = action.data()
+        if callable(run):
             from PySide6.QtCore import QTimer
+
+            for menu in QApplication.topLevelWidgets():  # every open menu: the ≡ list Tools opened from isn't its parent
+                if isinstance(menu, QMenu) and menu.isVisible():
+                    menu.hide()
 
             QTimer.singleShot(0, run)  # after the menus are gone: a window opened from a closing menu lost clicks
             event.accept()
