@@ -2086,15 +2086,35 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
                              now, _live_since() is not None, lambda text: None, find)
     # XP only for a game really played (a bet placed, or a duel taken): a help line ("Use !slots <bet>") gives none
     played = chat_games.TABLE.played.get(key) == now or (challenged and key not in chat_games.TABLE.duels)
-    if answer and played and data["levels"]["per_game"]:
+    if answer and played and game not in chat_games.ITEM_GAMES and data["levels"]["per_game"]:
         add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
     return answer
 
 
 def _games_tick(now: float) -> None:
-    if chat_games.TABLE.duels or chat_games.TABLE.pots:
-        chat_games.tick(now, _bank() if load()["points"]["enabled"] else None,
-                        lambda text, place: say(text, (place,)))
+    if chat_games.TABLE.busy():
+        data = load()
+        chat_games.tick(now, _bank() if data["points"]["enabled"] else None,
+                        lambda text, place: say(text, (place,)), games=data["games"])
+
+
+def _bingo_line(text: str, message, data: dict, now: float) -> str:
+    """Emote Bingo (chat_games): a plain chat line that posts the secret emote wins, with XP for the win like a game.
+    Nothing is checked while no bingo is open."""
+    if message.platform not in chat_games.TABLE.bingos or getattr(_TRYING, "on", False):
+        return ""
+    points = data["points"]
+    if not points["enabled"] or message.platform not in points["places"] or getattr(message, "ignored", ""):
+        return ""
+    key = viewer_key(message)
+    if not _owned(key):
+        return ""
+    answer = chat_games.bingo_heard(text, key, _named(message, data), message.platform, data["games"], _bank(), now)
+    if answer:
+        if data["levels"]["per_game"]:
+            add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
+        say(answer, (reply_place(message),))
+    return answer
 
 
 def _earn(now: float) -> None:
@@ -2423,6 +2443,9 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         answer = _bang(text, message, data, now, taken)
         if answer:
             return answer
+    won = _bingo_line(text, message, data, now)
+    if won:
+        return won
     found = _says(text, message, data, now)
     return _answer(found, message, data, now, taken) if found else _ai_reply(text, message, data, now)
 
