@@ -10327,5 +10327,13 @@
  "The group is cropped: uncrop it first.": "El grupo está recortado: quita el recorte primero.",
  "The group has its own effects or transitions: remove them first.": "El grupo tiene sus propios efectos o transiciones: quítalos primero.",
  "The group is stretched and holds a turned thing: unstretch it first.": "El grupo está estirado y tiene algo girado dentro: quita el estiramiento primero.",
- "The group has Live states: remove them first.": "El grupo tiene estados en directo: quítalos primero."
+ "The group has Live states: remove them first.": "El grupo tiene estados en directo: quítalos primero.",
+ "Pick Cameras": "Elegir cámaras",
+ "No cameras yet.": "Aún no hay cámaras.",
+ "Reward to Type a Filter": "Recompensa para escribir un filtro",
+ "Filter Rewards": "Recompensas de filtro",
+ "Remove From": "Quitar de",
+ "Both {here} and {there}": "{here} y {there}",
+ "Only {here}": "Solo {here}",
+ "A Practice Round's results no longer name a level reached, and always say that nothing was saved.": "Los resultados de una ronda de práctica ya no indican un nivel alcanzado y siempre dicen que no se guardó nada."
 }
