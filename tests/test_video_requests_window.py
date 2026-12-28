@@ -140,6 +140,17 @@ def test_you_add_a_link(vr, window):
     assert window.tip.text() == "Not added: it's already in the list."
 
 
+def test_over_its_own_settings_only_the_list_shows(vr):
+    """Its rules changed here would be undone by the settings pop-up's Save, so they stay with the pop-up."""
+    from sprigcast.app.video_requests_window import VideoRequestsWindow
+
+    host = SimpleNamespace(collection=SimpleNamespace(sources=[]))
+    w = VideoRequestsWindow(None, host=host, run=lambda job, back: None, vr=vr, rules=False)
+    assert w.rules.isHidden() and not w.rows.isHidden()
+    w._timer.stop()
+    w.deleteLater()
+
+
 def test_settings_go_on_the_leaf(window):
     assert not window.only_live.isChecked() and window.no_leaf.isHidden()
     assert window.rewards["reward_id"].currentData() == "R"

@@ -1041,7 +1041,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class VideoRequestsSource(Source):
     label = "Video Requests"
     defaults = {"only_live": True, "chat_twitch": False, "chat_requests": True, "chat_kick": False,
-                "chat_command": "vr", "find_names": True, "max_minutes": 10, "per_viewer": 2, "list_max": 30,
+                "chat_command": "!vr", "find_names": True, "max_minutes": 10, "per_viewer": 2, "list_max": 30,
                 "no_repeats": True, "refund_removed": True, "mods_skip": True, "say_replies": True, "points_cost": 0,
                 "backup_on": False, "backup_list": "", "backup_shuffle": True,
                 "volume": 60, "show_for": 8, "now_words": NOW_WORDS,
@@ -1054,9 +1054,9 @@ class VideoRequestsSource(Source):
              ("Backup Playlist", ("backup_on", "backup_list", "backup_shuffle")),
              ("Playing", ("volume", "show_for", "now_words")))
     labels = {"only_live": "Only While Live", "chat_twitch": "Twitch", "chat_requests": "YouTube", "chat_kick": "Kick",
-              "chat_command": "Your Own Command", "find_names": "Find by Name", "max_minutes": "Longest Video",
+              "chat_command": "Also Answers To", "find_names": "Find by Name", "max_minutes": "Longest Video",
               "per_viewer": "Most per Viewer", "list_max": "Longest List", "no_repeats": "No Repeats",
-              "refund_removed": "Refund Removed", "mods_skip": "Mods Can Skip", "say_replies": "Say in Chat",
+              "refund_removed": "Points Back If Removed", "mods_skip": "Mods Can Skip", "say_replies": "Say in Chat",
               "points_cost": "Points Each", "reward_id": "Twitch Reward", "kick_reward_id": "Kick Reward",
               "backup_on": "Play When Nobody Asks", "backup_list": "YouTube Links", "backup_shuffle": "Shuffle",
               "volume": "Volume", "show_for": "Show Card For", "now_words": "Card Words"}
@@ -1082,9 +1082,7 @@ class VideoRequestsSource(Source):
     off_at_zero = {"show_for": ("Hide the Card After a While", 8), "points_cost": ("Chat Requests Cost Points", 100)}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}
     row_buttons = {"open_list": ("Song and Video List", "Open", lambda _values, dialog: _open_from_settings(dialog))}
-    hints = {"refund_removed": "Points Back When You Remove One",
-             "backup_list": "A Playlist or One Video per Line. A Playlist Gives Its First 100",
-             "chat_command": "Works Beside !sr"}
+    hints = {"backup_list": "A Playlist or One Video per Line. A Playlist Gives Its First 100"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -1342,7 +1340,7 @@ def _open_from_settings(dialog=None) -> None:
     if window is None:
         window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "collection")), None)
     if window is not None:
-        open_video_requests(window)
+        open_video_requests(window, rules=False)
 
 
 # (user 2026-12-15 "why is video request under tools") the list belongs with its item, not in Tools: it opens from
