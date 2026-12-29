@@ -434,3 +434,22 @@ def test_a_renewal_logs_old_and_new_marks(twitch, store, monkeypatch, caplog):
         fresh = t._refresh(tokens, "cid")
     assert f"sign-in renewed and saved (token {t._mark('ref1')} -> {t._mark('ref2')})" in caplog.text
     assert fresh["saved_by"] == "a renewal" and "renewing" not in json.loads(store[("SprigCast", t.TOKEN_REF)])
+
+
+def test_a_sign_in_with_every_scope_fits_windows_credential_manager(store):
+    """User 2026-12-28, build 8 on Windows: Connect Twitch said "(1783, 'CredWrite', 'The stub received bad data.')".
+    The scope list had grown past Credential Manager's 2560 bytes (1280 UTF-16 characters) an entry."""
+    tokens = {"access_token": "a" * 30, "refresh_token": "r" * 50, "expires_at": time.time() + 3600,
+              "scope": t.SCOPES.split(), "saved_at": time.time(), "saved_pid": 123456, "saved_by": "a renewal",
+              "login": "a_long_twitch_login_25ch", "user_id": "1234567890",
+              "renewing": {"at": time.time(), "pid": 123456, "token": "abcd1234"}}
+    text = t._dump(tokens)
+    assert len(text) <= t.WINDOWS_MAX_CHARS - 200  # room for a few more scopes
+    t.set_key(t.TOKEN_REF, text)
+    assert t._load() == tokens  # every scope comes back whole
+
+
+def test_a_sign_in_saved_by_an_older_build_still_loads(store):
+    old = {"access_token": "x", "refresh_token": "y", "scope": ["user:write:chat", "moderator:manage:warnings"]}
+    t.set_key(t.TOKEN_REF, json.dumps(old))
+    assert t._load() == old
