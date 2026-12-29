@@ -239,7 +239,13 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None, by: str = "
     tokens.update(login=account["login"], user_id=account["user_id"])
     global _turned_down
     _turned_down = ""  # a fresh sign-in (or renewal): not expired any more
-    set_key(TOKEN_REF, _dump(tokens))
+    text = _dump(tokens)
+    try:
+        set_key(TOKEN_REF, text)
+    except Exception as exc:  # (Dew 12-29: CredWrite 1783 showed only in the pop-up; Twitch stayed signed out 4 h)
+        log.warning("twitch: the sign-in couldn't be saved (%s chars, by %s): %s: %s", len(text), by,
+                    type(exc).__name__, exc)
+        raise
     _announce(account["login"])
     return tokens
 
