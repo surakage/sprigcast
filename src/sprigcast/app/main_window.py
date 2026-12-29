@@ -742,7 +742,9 @@ def recording_start_words(session, settings) -> str:
     sound = []
     for _, rec in recorders:
         kbps = getattr(getattr(rec, "encoder", None), "audio_kbps", None)
-        tracks = len(getattr(rec, "tracks", ()) or ()) or 1
+        # the tracks the file keeps: a shared encoder's `tracks` also has the Clips mix (Dew, 0.7 build 11: "x 3
+        # tracks" for a file with 2)
+        tracks = len(getattr(rec, "file_tracks", None) or getattr(rec, "tracks", ()) or ()) or 1
         if kbps:
             sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
     sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
