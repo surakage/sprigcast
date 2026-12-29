@@ -60,8 +60,8 @@ const FIELDS = {
 	"record-pause": [["mode", "Press", ["toggle", "pause", "resume"]]],
 	chapter: [["name", "Chapter name", null]],
 	freeze: [["what", "Sprig or group", "getFreezable"], ["mode", "Press", [["freeze", "Freeze"], ["toggle", "Freeze or unfreeze"],
-		["stop", "Unfreeze"], ["hang", "Hang: flip or flip back"], ["hide", "Hide: pixelate or show"],
-		["hide-blackout", "Hide: black out or show"]]], ["seconds", "Seconds", null]],
+		["stop", "Unfreeze"], ["hang", "Flip: flip or flip back"], ["hide", "Mosaic: on or off"],
+		["hide-blackout", "Curtain: on or off"]]], ["seconds", "Seconds", null]],
 	pngtuber: [["mode", "Press", ["expression", "next", "reset"]], ["expression", "Expression", "getExpressions"],
 		["seconds", "For seconds", null]],
 	run: [["action", "Action", "getActions"], ["fields", "Fields (JSON)", "json"]], // in sections by plugin
@@ -149,7 +149,7 @@ const ONLY_WHEN = {
 		light: (mode) => String(mode ?? "").startsWith("light-"), color: (mode) => mode === "light-color",
 		game: (mode) => mode === "points-games",
 	},
-	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Hang and Hide stay until pressed again
+	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Flip, Mosaic and Curtain stay until pressed again
 };
 
 function showFor(kind) {

@@ -11334,6 +11334,15 @@ class MainWindow(QMainWindow):
         self.collection.hotkeys = hotkeys
         self._apply_hotkeys()
 
+    def _keep_alert_keys(self, dialog) -> None:
+        """Save the hotkeys set for My Alerts (a deleted alert's goes)."""
+        page = getattr(dialog, "alerts_page", None)
+        changes = page.key_changes() if page is not None else {}
+        hotkeys = {a: c for a, c in {**self.collection.hotkeys, **changes}.items() if c}
+        if changes and hotkeys != self.collection.hotkeys:
+            self.collection.hotkeys = hotkeys
+            self._apply_hotkeys()
+
     def _set_media_loop(self, source_id: str, on: bool) -> None:
         config = self.collection.source(source_id)
         config.settings = {**config.settings, "loop": on}
@@ -12579,6 +12588,7 @@ class MainWindow(QMainWindow):
             if canvas_draft is not None:
                 config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)
+            self._keep_alert_keys(dialog)
             if getattr(dialog, "transitions", None) is not None:
                 dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":

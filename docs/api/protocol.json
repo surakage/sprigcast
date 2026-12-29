@@ -2214,10 +2214,47 @@
       "plugin": "Ad Break Countdown"
     },
     {
+      "name": "alerts.get",
+      "group": "alert",
+      "about": "My Alerts: each one's name and whether it's on, and whether the queue is paused.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "alerts.pause",
       "group": "alert",
       "about": "Hold the alerts waiting (the one showing finishes).",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.play",
+      "group": "alert",
+      "about": "Play one of My Alerts, by its name.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the alert's name",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who started it, shown on the alert",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "their message",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Alerts"
@@ -2243,7 +2280,7 @@
     {
       "name": "alerts.test",
       "group": "alert",
-      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).",
       "fields": [
         {
           "name": "kind",
@@ -6080,14 +6117,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6116,14 +6153,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6158,14 +6195,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         }
@@ -6188,14 +6225,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -8182,7 +8219,7 @@
     {
       "name": "move.camera",
       "group": "move",
-      "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+      "about": "Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -8218,7 +8255,7 @@
     {
       "name": "move.play",
       "group": "move",
-      "about": "Move something in a bloom the way its Move filter says (or back where it was).",
+      "about": "Move something in a bloom the way its Glide filter says (or back where it was).",
       "fields": [
         {
           "name": "source",
@@ -8284,7 +8321,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
+      "about": "Slide a setting the way the thing's Slide filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -10029,7 +10066,7 @@
     {
       "name": "roll.spin",
       "group": "roll",
-      "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+      "about": "Spin a sprig (every place it's shown) or one thing in a bloom.",
       "fields": [
         {
           "name": "sprig",
@@ -11821,6 +11858,12 @@
           "about": "a sound's name or id (without it: the mics)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "by",
+          "required": false,
+          "about": "who asked for it (a viewer's name)",
+          "type": "string"
         }
       ],
       "looksOnly": false,
