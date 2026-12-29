@@ -911,6 +911,9 @@ def _stops() -> list[Stop]:
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
              "ones, Your Voices picks one, and Make a Voice builds your own.") + " " + tr(
+             # (PR 2908) fourth page, off by default
+             "Viewer Voices lets viewers change your voice from your Twitch extension, for Bits or free, for as long "
+             "as you set.") + " " + tr(
              # (PR 2710) the mic picker and one on/off switch at the top right, in place of Turn Off
              "Its window has the mic it changes and an on/off switch at the top right."),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),
