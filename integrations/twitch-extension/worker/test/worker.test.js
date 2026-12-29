@@ -684,3 +684,13 @@ test("one viewer's move taps in one fight stop at MOVES_A_FIGHT; a new fight sta
   assert.match(await tap(MOVES_A_FIGHT, "1234-1"), /plenty of moves/);
   assert.equal(await tap(MOVES_A_FIGHT + 1, "1234-2"), "");
 });
+
+test("face and voice picks: a free one carries its id, a bad id or Bits on a free pick is refused, the switch hides it", async () => {
+  const data = new ChannelData(new Storage());
+  assert.equal(await data.act("7", { kind: "face", id: "glasses" }, 1000000), "");
+  assert.equal(await data.act("7", { kind: "voice", id: "sleepy_sloth" }, 1010000), "");
+  assert.equal(await data.act("7", { kind: "voice", id: "Not A Voice!" }, 1020000), "pick a voice");
+  assert.equal(await data.act("7", { kind: "boost", part: "voices", id: "ghost" }, 1030000) === "not something the extension does", false);
+  await data.storage.put("hide", ["voices"]);
+  assert.equal(await data.act("7", { kind: "voice", id: "deep" }, 1040000), "the streamer turned this off");
+});

@@ -804,6 +804,10 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
             # as it's done and keep two input surfaces instead of FFmpeg's default pool. Measured on an
             # RTX card: 26 MB less for two 1080p60 encoders, no extra dropped frames.
             opts.update(delay="0", surfaces="2")
+            if os.environ.get("SPRIGCAST_NVENC_AHEAD") == "1":
+                # A trial: each packet is taken once the next picture is in, so the thread never waits for the card
+                # (one picture later, about 7 MB more). The writer's "a picture took" log line says what it saves.
+                opts.update(delay="1", surfaces="3")
         return opts
     if codec in _plain:
         return dict(BASE_OPTIONS.get(codec, {}))

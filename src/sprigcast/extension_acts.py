@@ -51,6 +51,13 @@ def faces():
     return sys.modules.get("sprigcast_plugin_critter_faces")
 
 
+def voices():
+    """Viewer Voices (Tools → Voices): part of SprigCast, not a plugin."""
+    from sprigcast import voice_viewers
+
+    return voice_viewers
+
+
 def _loaded(kind: str):
     from sprigcast.extension_link import _loaded as loaded
 
@@ -97,9 +104,10 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
     saved = extension_perks.boost_item(part, item)
     if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
         return "That one is for Bits."
-    module = faces() if part == "critter_faces" else _loaded(part) if part in found else None
+    module = faces() if part == "critter_faces" else voices() if part == "voices" else _loaded(part) if part in found else None
     play = getattr(module, "extension_boost", None)
-    played, text = False, "That game isn't on right now."
+    played, text = False, {"critter_faces": "Face filters aren't on right now.",
+                           "voices": "Voices aren't on right now."}.get(part, "That game isn't on right now.")
     if play is not None:
         try:
             played, text = play(key, name, item)
@@ -127,6 +135,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         if module is None:
             return "Face filters aren't on right now."
         return str(module.extension_pick(key, name, str(act.get("id", ""))[:20])[1])[:160]
+    if kind == "voice":  # a free voice (Viewer Voices checks it's free; voices wait their turn)
+        return str(voices().extension_pick(key, name, str(act.get("id", ""))[:20])[1])[:160]
     if kind == "move":  # a move button in a critter fight: free, the same as typing the move's number in chat
         if "chat_walkers" not in found:
             return "Chat Walkers isn't on right now."

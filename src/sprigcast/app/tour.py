@@ -751,7 +751,9 @@ def _stops() -> list[Stop]:
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
-             "Details sets your title and category on each place, and YouTube's privacy and latency."),
+             "Details sets your title and category on each place, and YouTube's privacy and latency.") + " " + tr(
+             # (Stream Setup) + and Add a Destination open it; the old add menu is gone
+             "The + opens Stream Setup, which adds a place in four steps: Channels, Your Stream, Picture and Ready."),
              _attr("live_side", "where_card"), mode="live"),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
              "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
@@ -874,11 +876,11 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,
              work=_attr("live_stage", "card")),
         # Settings
-        Stop(tr("Settings"), tr("My Setup"), tr("What's ready and what still needs setting up: going live, canvas, "
-             "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page.") + " " + tr(
-             # (PR 2562) the big My Setup: six areas with their facts, then what Optimize found
-             "In a big window each one also shows its main settings, and the bar under them shows what Optimize found "
-             "on this {computer}.", computer=_computer()) + " " + tr(
+        Stop(tr("Settings"), tr("My Setup"), tr("The line on top says Ready to Stream, or what's still left, with "
+             "Optimize Now beside it to check this {computer}.", computer=_computer()) + " " + tr(
+             # (PR 2911) six cards you change right here; a card's head opens its page
+             "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change "
+             "them right here, or press a card's title to open its whole page.") + " " + tr(
              # (PR 2762) Settings > Look > Holiday Effects, on by default; rests while live or recording
              "Holiday Effects, in Look, drifts snow, hearts and more behind the top bar by the calendar, and can wish you "
              "a happy birthday."),
@@ -917,6 +919,9 @@ def _stops() -> list[Stop]:
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
              "ones, Your Voices picks one, and Make a Voice builds your own.") + " " + tr(
+             # (PR 2908) fourth page, off by default
+             "Viewer Voices lets viewers change your voice from your Twitch extension, for Bits or free, for as long "
+             "as you set.") + " " + tr(
              # (PR 2710) the mic picker and one on/off switch at the top right, in place of Turn Off
              "Its window has the mic it changes and an on/off switch at the top right."),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),

@@ -258,6 +258,14 @@ class AIWindow(CardDialog):
         self.ai_on.toggled.connect(self._changed)
         self.state_words = _words_label()
         box.addWidget(self.state_words)
+        names = QHBoxLayout()
+        names.setSpacing(12)
+        self.name = _line("Example: Sprout")
+        self.name.setMaxLength(_ai().NAME_LEN)
+        self.name.setToolTip(tr("What the AI is called. Empty: your bot account's name."))
+        self.name.editingFinished.connect(self._changed)
+        names.addLayout(_column("Name", self.name, fill=True), 1)
+        box.addLayout(names)
         self.persona = QPlainTextEdit()
         self.persona.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
         self.persona.setFixedHeight(96)  # the four lines it starts with, none cut
@@ -266,11 +274,11 @@ class AIWindow(CardDialog):
                                    "sentence."))
         self.persona.textChanged.connect(self._changed)
         box.addLayout(_column("Persona", self.persona, fill=True))
-        self.names = _line("Example: sprout, sproutbot")
+        self.names = _line("Example: sprout, bot")
         self.names.setToolTip(tr("Other names it answers to, split by commas (up to 5). Your bot account's name "
                                  "always counts."))
         self.names.editingFinished.connect(self._changed)
-        box.addLayout(_column("Also Answers To", self.names, fill=True))
+        names.addLayout(_column("Also Answers To", self.names, fill=True), 1)
         line = QHBoxLayout()
         line.setSpacing(12)
         self.who = combo(8)
@@ -894,6 +902,7 @@ class AIWindow(CardDialog):
             self.own_model.addItem(model)
             self.own_model.setCurrentText(model)
             self.ai_on.setChecked(d["enabled"])
+            self.name.setText(d["name"])
             self.persona.setPlainText(d["persona"])
             self.names.setText(", ".join(d["names"]))
             self.who.setCurrentIndex(max(0, self.who.findData(d["who"])))
@@ -936,6 +945,7 @@ class AIWindow(CardDialog):
                 "provider": provider if self._own() else _ai().SLOTHBLOOM if self._member() else _ai().LOCAL,
                 "accounts": accounts,
                 "model": self.model.currentText().strip(), "persona": self.persona.toPlainText().strip(),
+                "name": self.name.text().strip(),
                 "names": [n.strip() for n in self.names.text().split(",") if n.strip()],
                 "who": self.who.currentData(), "places": self.places.places(),
                 "cooldown_s": self.cooldown.value(), "timeout_s": self.timeout.value(),

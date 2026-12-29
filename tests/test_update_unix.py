@@ -155,3 +155,22 @@ def test_an_appimage_updates_to_the_appimage_and_is_swapped_as_one_file(tmp_path
     time.sleep(0.3)
     assert app.read_text() == "new" and os.access(app, os.X_OK)
     assert not (app.parent / (app.name + ".old")).exists()
+
+
+def test_the_macs_chip_is_asked_once_for_all_the_releases(monkeypatch):
+    """Twice for each of 50 releases, a program started each time, held the window for 4 s (24/7 Mac, 0.7 build 8)."""
+    from types import SimpleNamespace
+
+    from sprigcast.core import processes
+
+    asked = []
+    monkeypatch.setattr(processes, "run_light", lambda args, **kw: asked.append(args) or SimpleNamespace(stdout="1\n"))
+    monkeypatch.setattr(update_unix.sys, "platform", "darwin")
+    update_unix._apple_chip.cache_clear()
+    try:
+        for version in range(50):
+            assert update_unix.archive_name(f"0.{version}.0") == f"SprigCast-0.{version}.0-macos-arm64.zip"
+            assert update_unix.hashes_name() == "SHA256-macos-arm64.txt"
+        assert len(asked) == 1
+    finally:
+        update_unix._apple_chip.cache_clear()

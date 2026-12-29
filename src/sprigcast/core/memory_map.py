@@ -386,16 +386,13 @@ _encoder_first = ""  # the encoder the current pair is named after
 
 
 def _weak_pc() -> bool:
-    """A weak or older PC (app/lowend.py): the encoder's memory maps are skipped there. An AMD E2-7110's window
+    """A weak or older PC (core/engine_level.py): the encoder's memory maps are skipped there. An AMD E2-7110's window
     stood still 1,671 ms at go live while the map was walked (report 2026-12-13)."""
     if sys.platform != "win32":  # the maps are Windows' only
         return False
-    try:
-        from sprigcast.app import lowend
+    from sprigcast.core import engine_level
 
-        return bool(lowend.weak_now())
-    except Exception:  # noqa: BLE001
-        return False
+    return engine_level.light()
 
 
 def around_encoder(name: str) -> None:

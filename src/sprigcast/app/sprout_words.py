@@ -63,7 +63,7 @@ WHEN_GROUPS: dict[str, tuple[str, ...]] = {
     "This PC": ("hotkey", "clock", "value", "signal", "sap", "opens", "program"),
 }
 # + Add Step: a kind, or (its name here, icon, kind, what's already picked)
-_VALUE_TILES = (("Random Number", "random", "value", {"how": "random", "to": "1-100"}), ("Round", "target", "value", {"how": "round", "to": ""}),
+_VALUE_TILES = (("Random Number", "random", "value", {"how": "random", "to": "1-100"}), ("Round||number", "target", "value", {"how": "round", "to": ""}),
                 ("Join Words", "link", "value", {"how": "join", "to": ""}), ("Pick From List", "list", "value", {"how": "pick", "to": ""}))
 STEP_GROUPS: dict[str, tuple] = {
     "Flow": ("if", "switch", "while", "repeat", "each", "random", "together", "wait", "until", "try", "next", "leave",
@@ -109,7 +109,7 @@ CHOICE_WORDS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tikto
                 "drops": "Drops To", "is": "Becomes", "opens": "Opens", "closes": "Closes", "on": "On", "off": "Off",
                 "flip": "The Other Way", "random": "Random", "first": "First", "last": "Last", "number": "By Number",
                 "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
-MATH_WORDS = {"set": "Set", "add": "Add", "take": "Take Away", "times": "Times", "divide": "Divide", "round": "Round",
+MATH_WORDS = {"set": "Set", "add": "Add", "take": "Take Away", "times": "Times", "divide": "Divide", "round": "Round||number",
               "random": "Random", "join": "Join", "pick": "Pick One", "flip": "Flip", "clear": "Clear"}
 MATH_FOR = {"whole": ("set", "add", "take", "times", "divide", "round", "random"),
             "yesno": ("set", "flip"), "list": ("add", "take", "clear"), "text": ("set", "join", "pick", "clear")}
