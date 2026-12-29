@@ -134,18 +134,17 @@ def test_the_leaves_menu_offers_copy_and_paste(tmp_path, monkeypatch):
         w.close()
 
 
-def test_a_sprig_pastes_with_its_own_placement_and_a_bloom_takes_leaves_into_its_sprig(tmp_path, monkeypatch):
+def test_a_sprig_pastes_with_its_own_placement_and_a_bloom_takes_each_as_its_own(tmp_path, monkeypatch):
     col, w = _window(tmp_path, monkeypatch)
     try:
         _select(w, "p1", "part-src-1", "cam")
         w.item_actions["copy"].trigger()
-        _select(w, "a")  # a bloom: leaves go into the sprig it shows
+        _select(w, "a")  # a bloom: each goes in it on its own, never into the sprig it shows (user 2026-12-29)
         w.item_actions["paste"].trigger()
         col = w.collection
-        assert [i.source for i in col.scene("a").items] == ["part-src-2"]
-        p1 = col.scene("p1").items
-        assert p1[3].source == "cam"
-        placement = col.source(p1[4].source)
+        bloom = [i.source for i in col.scene("a").items]
+        assert bloom[0] == "part-src-2" and "cam" in bloom and len(bloom) == 3
+        placement = next(col.source(i) for i in bloom[1:] if i != "cam")
         assert placement.id != "part-src-1" and placement.kind == "scene" and placement.settings["scene"] == "p2"
     finally:
         w.close()
@@ -168,5 +167,23 @@ def test_duplicate_copies_the_selected_leaf_in_one_step(tmp_path, monkeypatch):
         assert col.scene("p1").items[-1].source == "cam"  # a camera: the same leaf placed again
         w.undo()
         assert col.scene("p1").items[-1].source != "cam" if w.collection is col else True
+    finally:
+        w.close()
+
+
+def test_pasting_in_a_bloom_never_groups(tmp_path, monkeypatch):
+    """(user 2026-12-29 "blooms keep grouping the sprigs automatically")"""
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        bloom = next(s for s in col.scenes if s.kind == "show")
+        parts = {s.id: len(s.items) for s in col.scenes if s.kind == "part"}
+        _select(w, "p1", "cam", "text-1")
+        w.item_actions["copy"].trigger()
+        w.selected_scene_id = bloom.id
+        w._refresh_sources()
+        before = [i.source for i in bloom.items]
+        w.item_actions["paste"].trigger()
+        assert [i.source for i in bloom.items] == before + ["cam", "text-1"]
+        assert {s.id: len(s.items) for s in col.scenes if s.kind == "part"} == parts  # no sprig made or filled
     finally:
         w.close()
