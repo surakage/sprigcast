@@ -95,12 +95,15 @@ def test_upload(p: optimize.PcProfile) -> int | None:
     return p.upload_kbps
 
 
-def test_twitch(collection) -> bool:
-    """(On a worker.) A few seconds of Twitch's own bandwidth test: it takes the stream and viewers never see it."""
+def test_twitch(collection) -> str:
+    """(On a worker.) A few seconds of Twitch's own bandwidth test: it takes the stream and viewers never see it.
+    "" when Twitch got it, "key" when there's no key to send with, "sent" when Twitch didn't take the stream."""
     from sprigcast.output import upload_test
 
     key = upload_test.twitch_key(collection)
-    return bool(key and upload_test.twitch_upload(key))
+    if not key:
+        return "key"
+    return "" if upload_test.twitch_upload(key) else "sent"
 
 
 def send_details(service: str, title: str, category: str, tags: str, key_ref: str | None) -> str:
@@ -292,6 +295,7 @@ class StreamSetup(CardDialog):
         super().__init__("Stream Setup", host if isinstance(host, QWidget) else None, width=WIDE + 40)
         self.host, self.collection, self.first = host, host.collection, first
         self.records = record or bool(self.collection.recording.record_when_live)
+        self.had_streams = bool(self._streams())
         self.jobs = Jobs(self)
         self.was_on = {o.id: bool(o.enabled) for o in self._streams()}
         self.made: list[str] = []  # destinations a switch made here: gone again on Cancel
@@ -478,7 +482,7 @@ class StreamSetup(CardDialog):
         for output, service in zip(streams, services):
             label = tr(SERVICES.get(service, SERVICES["custom"]).label)
             if services.count(service) > 1:
-                label += " · " + (tt("Tall||shape") if output.canvas == "vertical" else tt("Wide||shape"))
+                label += " · " + (tt("Portrait") if output.canvas == "vertical" else tt("Landscape"))
             out.append((service, output, label))
         return out + [(s, None, tr(SERVICES[s].label)) for s in FIRST if s not in services]
 
@@ -820,7 +824,7 @@ class StreamSetup(CardDialog):
         shape, line = _row()
         line.addWidget(words(tt("Shape"), 14, 700, theme.TEXT_BRIGHT))
         line.addStretch(1)
-        self.shape = Segmented([("horizontal", "Wide||shape"), ("vertical", "Tall||shape"), ("both", "Both")], self.host.canvas_choice())
+        self.shape = Segmented([("horizontal", "Landscape"), ("vertical", "Portrait"), ("both", "Both")], self.host.canvas_choice())
         line.addWidget(self.shape)
         shape.setVisible({c.id for c in self.collection.canvases} >= {"horizontal", "vertical"})
         self.shape_row = shape
@@ -839,6 +843,8 @@ class StreamSetup(CardDialog):
         hand, line = _row(last=True)
         line.addWidget(words(tt("Set It by Hand"), 14, 700, theme.TEXT_BRIGHT))
         line.addStretch(1)
+        self.hand_size = words("", 13, 700, theme.LABEL)
+        line.addWidget(self.hand_size)
         self.hand_button = button("Open")
         self.hand_button.setAutoDefault(False)
         self.hand_button.clicked.connect(lambda _=False: self._by_hand())
@@ -899,7 +905,7 @@ class StreamSetup(CardDialog):
 
     def _work_out(self) -> None:
         self.best = optimize.recommended_step(self.profile, self.collection)
-        if self.first and self.picked is None:
+        if (self.first or not self.had_streams) and self.picked is None:
             self.picked = self.best
         log.info("stream setup: best for this PC is %s", fps_words(self.best))
         self._show_cards()
@@ -914,16 +920,26 @@ class StreamSetup(CardDialog):
         finally:
             self.profile.extra.pop(optimize.QUALITY, None)
 
+    def sizes(self) -> list[tuple[int, int]]:
+        """(short side, fps) your destinations send now, each once."""
+        canvases = {c.id: c for c in self.collection.canvases}
+        out = {}
+        for o in self._streams():
+            canvas = canvases.get(o.canvas)
+            if canvas is not None:
+                out[min(o.size or canvas.output_size()), o.fps or canvas.fps] = True
+        return list(out)
+
     def in_use(self) -> tuple[int, int] | None:
-        """The card your destinations are set to now. None: something else, set by hand, or nowhere to go yet."""
-        if self.profile is None or not self._streams():
-            return None
-        return next((step for _, step in picture_cards(self.best)
-                     if step and not any(c.group == "Stream" for c in self._plan(step).changes)), None)
+        """The card your destinations are set to now. None: sizes no card has, or nowhere to go yet."""
+        sizes = self.sizes()
+        steps = [step for _, step in picture_cards(self.best)]
+        return sizes[0] if len(sizes) == 1 and sizes[0] in steps else None
 
     def _show_cards(self) -> None:
         _clear(self.cards_line)
         now = self.picked or self.in_use()
+        self._say_sizes(now)
         self.cards = []
         for name, step in picture_cards(self.best):
             card = PictureCard(name, step)
@@ -936,8 +952,13 @@ class StreamSetup(CardDialog):
 
     def pick_picture(self, step: tuple[int, int]) -> None:
         self.picked = step
+        self._say_sizes(step)
         for card in self.cards:
             card.setChecked(card.step == step)
+
+    def _say_sizes(self, card: tuple[int, int] | None) -> None:
+        """What you send now, beside Set It by Hand, while none of the cards says it."""
+        self.hand_size.setText("" if card or self.profile is None else ", ".join(fps_words(s) for s in self.sizes()))
 
     def _say_speed(self, kbps: int | None) -> None:
         self.speed.setText(f"{kbps / 1000:.0f} Mbps" if kbps and kbps >= 10000 else f"{kbps / 1000:.1f} Mbps" if kbps
@@ -1033,8 +1054,8 @@ class StreamSetup(CardDialog):
                             (lambda s=service: self.sign_in(s)) if signs
                             else (lambda s=service, o=output: self.open_channel(s, o))))
             elif not self._shape_allows(output):
-                text = tr("{place} Needs the Tall Picture", place=label) if output.canvas == "vertical" \
-                    else tr("{place} Needs the Wide Picture", place=label)
+                text = tr("{place} Needs the Portrait Shape", place=label) if output.canvas == "vertical" \
+                    else tr("{place} Needs the Landscape Shape", place=label)
                 out.append((text, False, "Picture", lambda: self.go(PICTURE)))
         panel = getattr(self.host, "chat_panel", None)
         for service, (why, signs) in (panel.needs() if panel is not None else {}).items():
@@ -1076,10 +1097,16 @@ class StreamSetup(CardDialog):
         self.told.setText(tr("Testing…"))
         self.jobs.run(test_twitch, self.collection, done=self._twitch_tested)
 
-    def _twitch_tested(self, worked, error) -> None:
+    def _twitch_tested(self, missed, error) -> None:
         self.test_button.setEnabled(True)
         if self.step == READY:
-            self._say(tr("Twitch Got It") if worked else tr("Twitch Didn't Get It"), good=bool(worked))
+            account = any(o.service == "twitch" and o.twitch_account for o in self._streams())
+            why = "sent" if error is not None else missed
+            self._say(tr("Twitch Got It") if not why
+                      else tr("Sign In to Twitch Again") if why == "key" and account
+                      else tr("Add Your Twitch Key") if why == "key"
+                      else tr("Twitch Didn't Answer. Check Your Internet") if account
+                      else tr("Check Your Twitch Key and Internet"), good=not why)
 
     # Done ---------------------------------------------------------------------------------------------------
 

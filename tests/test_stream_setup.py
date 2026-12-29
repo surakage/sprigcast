@@ -310,10 +310,11 @@ def test_the_picture_cards_never_repeat_best(best, cards):
 
 
 def test_a_picture_is_used_only_when_picked(setup):
-    host = Host(_stream("tw", "twitch", twitch_account=True, bitrate_kbps=5000))
+    host = Host(_stream("tw", "twitch", twitch_account=True, size=(1600, 900), fps=30))
     d = setup(host, PICTURE)
     assert _until(lambda: d.profile is not None) and d.best == (720, 60)
-    assert not any(c.isChecked() for c in d.cards)  # set by hand: nothing here claims to be it
+    assert not any(c.isChecked() for c in d.cards)  # set by hand: no card claims to be it
+    assert d.hand_size.text() == "900p · 30 FPS"
     d.save()
     assert not [x for x in host.did if x[0] == "picture"]
     d = setup(host, PICTURE)
@@ -340,7 +341,7 @@ def test_a_shape_moves_the_places_it_can(setup):
     d = setup(host, PICTURE)
     d.shape.buttons["horizontal"].click()
     d.go(READY)
-    assert ("TikTok Needs the Tall Picture", False, "Picture") in [c[:3] for c in d.checks]
+    assert ("TikTok Needs the Portrait Shape", False, "Picture") in [c[:3] for c in d.checks]
     d.save()
     twitch, tiktok = host.collection.outputs
     assert (twitch.canvas, twitch.size, tiktok.canvas) == ("horizontal", None, "vertical")
@@ -362,11 +363,23 @@ def test_ready_lists_what_is_missing_with_its_button(setup):
     assert d.test_button.isHidden()
 
 
-def test_the_twitch_test_says_how_it_went(setup, monkeypatch):
-    monkeypatch.setattr(stream_setup, "test_twitch", lambda collection: True)
-    d = setup(Host(_stream("tw", "twitch", twitch_account=True)), READY)
+@pytest.mark.parametrize(("missed", "account", "said"), [
+    ("", True, "Twitch Got It"), ("key", True, "Sign In to Twitch Again"), ("key", False, "Add Your Twitch Key"),
+    ("sent", True, "Twitch Didn't Answer. Check Your Internet"), ("sent", False, "Check Your Twitch Key and Internet")])
+def test_the_twitch_test_says_what_to_do(setup, monkeypatch, missed, account, said):
+    monkeypatch.setattr(stream_setup, "test_twitch", lambda collection: missed)
+    host = Host(_stream("tw", "twitch", twitch_account=account))
+    host.keys = {"key-tw"}
+    d = setup(host, READY)
     d.test_button.click()
-    assert _until(lambda: d.test_button.isEnabled()) and d.told.text() == "Twitch Got It"
+    assert _until(lambda: d.test_button.isEnabled()) and d.told.text() == said
+
+
+def test_with_nowhere_to_go_yet_best_is_picked(setup):
+    host = Host()
+    d = setup(host, PICTURE)
+    assert _until(lambda: d.profile is not None)
+    assert [c.step for c in d.cards if c.isChecked()] == [d.best] and not d.hand_size.text()
 
 
 def test_the_upload_test_shows_its_speed(setup, monkeypatch):

@@ -237,7 +237,7 @@ def plan_details(answers: Answers) -> list[tuple[str, str]]:
     sounds = [tt(t.name) for t in sound_types() if t.key in plan_sound(answers)]  # (Petal 12-23) Title Case names
     lines = [("speaker", tr("Sound: Mic, {sounds}", sounds=", ".join(sounds)))]
     if answers.live:
-        lines.append(("broadcast", tr("Next: your channels, title and picture")))
+        lines.append(("broadcast", tr("Next: Your Channels, Title and Picture")))
     if answers.record:
         lines.append(("record", tr("Records every time you go live") if answers.live
                       else tr("Recording only: no chat or alerts, an Outro instead of Ending")))
@@ -1018,7 +1018,7 @@ class GettingStartedDialog(QDialog):
             self.shape_pick.set_value(shape)  # a sensible shape for the show while none is picked
         ready = show is not None and self.shape_pick.value() is not None and self._mode() is not None
         if here is self.gear_page:
-            self.go.setText(tt("Get started"))
+            self.go.setText(tt("Next") if self._mode() in ("live", "both") else tt("Get started"))
         else:
             self.go.setText(tt("Next"))
         self.go.setAccessibleName(self.go.text())

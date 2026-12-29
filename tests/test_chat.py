@@ -133,10 +133,12 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel.use_link()  # the saved link is one click away
     assert panel.source()[0] == "link"
 
+    from PySide6.QtWidgets import QLabel
+
     from sprigcast.app.chat_connect import ChatNames
 
     names = ChatNames(panel)  # just names: YouTube joins the same chat
-    assert names.fields["twitch"].placeholderText() == "surakage (connected)"
+    assert "twitch" not in names.fields and "surakage" in [t.text() for t in names.findChildren(QLabel)]  # yours: fixed
     names.fields["youtube"].setText("youtube.com/@SlothBloom")
     names.accept()
     assert panel.source() == ("chat", {"twitch": "surakage", "youtube": "@SlothBloom"})

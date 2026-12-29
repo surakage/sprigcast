@@ -388,12 +388,16 @@ class ChatNames(CardDialog):
             mark.setFixedSize(28, 28)
             mark.setStyleSheet("background: transparent;")
             line.addWidget(mark)
+            if platform == "twitch" and mine and not names.get("twitch"):  # your own chat: nothing to type
+                line.addWidget(words(mine, 14, 700, theme.LABEL), 1)
+                line.addWidget(words(tt("Signed In"), 13, 700, theme.LABEL))
+                self.body.addLayout(line)
+                continue
             field = self.fields[platform] = QLineEdit(names.get(platform, ""))
             field.setStyleSheet(FIELD_STYLE)
             field.setMinimumHeight(34)
             field.setAccessibleName(title)
-            field.setPlaceholderText(tr("{mine} (connected)", mine=mine) if platform == "twitch" and mine
-                                     else tr(HINTS[platform]))
+            field.setPlaceholderText(tr(HINTS[platform]))
             line.addWidget(field, 1)
             self.body.addLayout(line)
         self.told = words("", 13, 700, theme.WARN)
