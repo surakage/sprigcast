@@ -2714,6 +2714,24 @@ class NativeApi:
         name = _get(data, "name", str)
         return {"started": sprouts.send_signal(name, (_get(data, "words", str, optional=True) or "")[:300])}
 
+    @action("sprouts.values", "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, "
+            "each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.")
+    def sprouts_values(self, data):
+        from sprigcast import sprout_values
+
+        return {"values": sprout_values.rows()}
+
+    @action("sprouts.setValue", "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+            name="the value's name", words="what it is now")
+    def sprouts_set_value(self, data):
+        from sprigcast import sprouts
+        from sprigcast.chat_actions import ActionError
+
+        try:
+            return {"now": sprouts.set_value(_get(data, "name", str), _get(data, "words", str))}
+        except ActionError as exc:
+            raise ApiError("not_allowed", str(exc)) from None
+
     @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
             sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
     def sprouts_stop(self, data):

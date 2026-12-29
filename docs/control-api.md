@@ -172,7 +172,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `phone.away` | phone.away {code, on}: Camera From Anywhere through the guest link (home network only); phone.cameras `away` {on, room, state}; the event `phone.away` (group "phone") when its state changes |
 | `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
 | `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
-| `sprouts` | sprouts.list, sprouts.run, sprouts.signal and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
+| `sprouts` | sprouts.list, sprouts.run, sprouts.signal, sprouts.values, sprouts.setValue and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -605,6 +605,8 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `sprouts.list` | Your Sprouts (when this happens, do these things): `sprouts` (`{id, name, on}`), `running` and `waiting` (`{id, sprout, name, user, platform, step, skipped, trying}`, the next in line first). The `sprouts.changed` event says when to read it again. | none |
 | `sprouts.run` | Start a Sprout, or put it in the line. Answers as `sprouts.list` without `sprouts`. | `sprout`: name or id; `values` (optional): what its `{value:name}` fill-ins say this time, like `{"color": "red"}` |
 | `sprouts.signal` | Send a signal: every Sprout that waits for it starts, or goes on. Answers `started`, how many it started. | `name`: the signal's name; `words` (optional): what it says, the Sprouts' `{message}` |
+| `sprouts.values` | The values your Sprouts keep. Answers `values`: `name`, `kind` (text, whole, decimal, yesno or list), `start`, `each`, `lasts`, `now`, `viewers`. | none |
+| `sprouts.setValue` | Set one. Answers `now`. A value each viewer has their own of can't be set here. | `name`; `words`: what it is now |
 | `sprouts.stop` | Stop a Sprout, or all of them; what it changed goes back at once. Answers `stopped`, how many were running. | `sprout` (optional): name or id; `waiting` (optional): true for the ones in line too (their points go back) |
 | `chatbot.stats` | Command Stats for this stream (or the last one, until you go live again): `commands` (`{name: {used, top}}`), `timers` (`{id: times sent}`), `never` (turned-on commands nobody used) and `last` (the stream before's). | none |
 | `chatbot.try` | Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers `reply`, `does` (what Also Does would do) and `why` there's no reply. A reply with a Sap in it reads the site, at most 3 seconds. | `text`: the chat line, `platform` (optional): twitch (default), youtube or kick, `who` (optional): everyone (default), subscribers, vips or moderators, `user` (optional): the name it's from |

@@ -43,6 +43,8 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
+from sprigcast import sprout_values
+
 log = logging.getLogger(__name__)
 
 FILE, HELD_FILE = "sprouts.json", "sprouts-held.json"
@@ -125,7 +127,7 @@ _OPS = ("is", "not", "more", "less", "has")
 _QUESTION = {"test": ("pick", "role", _TESTS), "op": ("pick", "is", _OPS), "left": ("text", "", 200),
              "right": ("text", "", 200)}  # + And: more of them in "also", with "any" for any instead of all
 _MOST_ASKED = 6
-_MATH = ("set", "add", "take", "times", "divide", "random", "round", "join", "pick")
+_MATH = ("set", "add", "take", "times", "divide", "random", "round", "join", "pick", "flip", "clear")
 _LIVE_THINGS = ("viewers", "points", "volume", "muted", "shown", "across", "down", "size", "turned", "bloom", "title",
                 "category", "time", "day")
 STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
@@ -199,7 +201,6 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
 }
 BLOCKS = ("if", "switch", "while", "each", "try", "random", "together", "repeat")
 MOST_CASES = 12
-MOST_VALUES = 200  # kept ones
 DEEPEST = 2  # a block in a block, no further
 # The steps the old window can't show yet: the new page has them (Petal's drawing, sprouts-*.png)
 NOT_IN_WINDOW = (*BLOCKS, "value", "get", "until", "leave", "next", "signal", "wait_signal", "line",
@@ -948,16 +949,15 @@ def _one_is(run: Run, step: dict[str, Any]) -> bool:
     else:
         left = {"viewer": who.user, "platform": who.platform, "message": who.text,
                 "amount": str(who.amount)}.get(test)
+        asked = re.fullmatch(r"\s*\{value:([^{}]+)\}\s*", step["left"]) if left is None and op == "has" else None
+        if asked and (sprout_values.made(_value_name(asked[1])) or {}).get("kind") == "list":
+            return any(_same(one, right) for one in sprout_values.items(run.value_now(_value_name(asked[1]), "")))
         left = run.fill(step["left"]) if left is None else left
         return _compare(left, op, right)
     return got != (op == "not")
 
 
-def _as_number(text: str, usual: float = math.nan) -> float:
-    try:
-        return float(str(text).replace(",", "").strip().rstrip("%"))
-    except ValueError:
-        return usual
+_as_number = sprout_values.number
 
 
 def _if(run: Run, step: dict[str, Any]) -> None:
@@ -1016,7 +1016,7 @@ def _each(run: Run, step: dict[str, Any]) -> None:
     name = _value_name(step["name"]) or "item"
 
     def rounds():
-        for word in [w.strip() for w in run.fill(step["list"]).split(",") if w.strip()][:100]:
+        for word in sprout_values.items(run.fill(step["list"]))[:sprout_values.MOST_ITEMS]:
             run.values[name] = word
             yield word
     _loop(run, step, rounds())
@@ -1042,7 +1042,7 @@ def send_signal(name: str, words: str = "", run: Run | None = None, values: dict
     window's thread."""
     name = _value_name(name)
     with _LOCK:
-        if name not in _SIGNALS and len(_SIGNALS) >= MOST_VALUES:
+        if name not in _SIGNALS and len(_SIGNALS) >= sprout_values.MOST:
             _SIGNALS.pop(next(iter(_SIGNALS)))
         _SIGNALS[name] = (_SIGNALS.get(name, (0, ""))[0] + 1, words)
     who = replace(run.who, text=words or run.who.text) if run else Who(text=words)
@@ -1224,13 +1224,8 @@ def _get(run: Run, step: dict[str, Any]) -> None:
             got = got.get("name", "") if isinstance(got, dict) else got
     if isinstance(got, float):
         got = int(got) if got == int(got) else round(got, 2)
-    if step["keep"] and not run.trying:
-        old = values().get(name, "0")
-        keep_value(name, str(got)[:400])
-        run.values.pop(name, None)
-        _value_moved(run, name, old, str(got)[:400])
-    else:
-        run.values[name] = str(got)[:400]
+    _value(run, {"name": name, "how": "set", "to": str(got).replace("{", "(").replace("}", ")"), "keep": step["keep"],
+                 "each": False})
 
 
 def _numbers(counts: Any) -> list[int]:
@@ -1240,131 +1235,103 @@ def _numbers(counts: Any) -> list[int]:
 
 # Values: {value:name}. A run's own, or kept in sprouts-values.json ------------------------------------------------
 
-VALUES_FILE = "sprouts-values.json"
-_VALUES: dict[str, str] = {}
-_THEIRS: dict[str, dict[str, str]] = {}  # name -> {viewer: theirs}, the viewer who changed theirs last at the end
-MOST_VIEWERS = 5000  # for each name; past that the one longest unchanged goes
-_VALUES_READ = [False]
+_VALUES, _THEIRS, _VALUES_READ = sprout_values.KEPT, sprout_values.THEIRS, sprout_values.READ
+_value_name, values, viewer_values = sprout_values.plain, sprout_values.kept, sprout_values.of_viewers
+keep_value, keep_viewer_value = sprout_values.keep, sprout_values.keep_theirs
 
 
-def _value_name(name: str) -> str:
-    return " ".join(str(name).lower().replace("{", "").replace("}", "").split())
-
-
-def values() -> dict[str, str]:
-    """The kept values, name -> what it is now."""
-    from sprigcast import community
-
-    with _LOCK:
-        if not _VALUES_READ[0]:
-            _VALUES_READ[0] = True
-            saved = community.load_json(_path(VALUES_FILE)).get("values")
-            if isinstance(saved, dict):
-                _VALUES.update({str(k): str(v) for k, v in saved.items()})
-            theirs = community.load_json(_path(VALUES_FILE)).get("viewers")
-            if isinstance(theirs, dict):
-                _THEIRS.update({str(n): {str(k): str(v) for k, v in rows.items()} for n, rows in theirs.items()
-                                if isinstance(rows, dict)})
-        return dict(_VALUES)
-
-
-def viewer_values(name: str) -> dict[str, str]:
-    """A value kept for each viewer: {viewer key: theirs}."""
-    values()
-    with _LOCK:
-        return dict(_THEIRS.get(_value_name(name), {}))
-
-
-def keep_viewer_value(name: str, key: str, value: str | None) -> None:
-    """Keep one viewer's, forget theirs (None), or forget everyone's (key "" and None)."""
-    from sprigcast import community
+def _reckon(how: str, kind: str, was: str, new: str) -> str:
+    """What a value becomes: was is what it holds, new what the step says."""
     from sprigcast.chat_actions import ActionError
 
-    values()
-    with _LOCK:
-        if value is None and not key:
-            _THEIRS.pop(name, None)
-        elif value is None:
-            _THEIRS.get(name, {}).pop(key, None)
-        else:
-            if name not in _THEIRS and len(_THEIRS) >= MOST_VALUES:
-                raise ActionError(f"{MOST_VALUES} values are kept already, the most there can be")
-            rows = _THEIRS.setdefault(name, {})
-            rows.pop(key, None)
-            rows[key] = value
-            while len(rows) > MOST_VIEWERS:
-                rows.pop(next(iter(rows)))
-        community.save_json(_path(VALUES_FILE), {"values": dict(_VALUES), "viewers": _THEIRS})
-
-
-def keep_value(name: str, value: str | None) -> None:
-    """Keep a value, or forget it (None)."""
-    from sprigcast import community
-    from sprigcast.chat_actions import ActionError
-
-    values()
-    with _LOCK:
-        if value is None:
-            _VALUES.pop(name, None)
-        elif name not in _VALUES and len(_VALUES) >= MOST_VALUES:
-            raise ActionError(f"{MOST_VALUES} values are kept already, the most there can be")
-        else:
-            _VALUES[name] = value
-        community.save_json(_path(VALUES_FILE), {"values": dict(_VALUES), "viewers": _THEIRS})
+    if how == "clear":
+        return ""
+    if how == "flip":
+        return "no" if sprout_values.fit("yesno", was) == "yes" else "yes"
+    if how == "random":  # "1-100", "1 to 100" or just "100"
+        ends = [_as_number(x) for x in re.split(r"(?<=\d)\s*(?:-|to)\s*", new, maxsplit=1)]
+        if any(math.isnan(x) or abs(x) > 1e12 for x in ends):
+            raise ActionError("a random number needs two numbers, like 1-100")
+        low, high = sorted((ends[0], ends[1] if len(ends) > 1 else 1.0))
+        return str(random.randint(math.ceil(low), max(math.ceil(low), math.floor(high))))
+    if how == "pick":
+        words = sprout_values.items(new)
+        return random.choice(words) if words else ""
+    if kind == "list" and how in ("add", "join"):
+        return ", ".join([*sprout_values.items(was), *sprout_values.items(new)])
+    if kind == "list" and how == "take":  # each one named, once
+        left = sprout_values.items(was)
+        for gone in sprout_values.items(new):
+            at = next((n for n, one in enumerate(left) if _same(one, gone)), None)
+            if at is not None:
+                del left[at]
+        return ", ".join(left)
+    if how == "join":
+        return f"{was}{new}"
+    if how == "round":
+        return sprout_values.fit("whole", new)
+    if how == "set":
+        return new
+    a, b = _as_number(was, 0.0), _as_number(new)
+    if math.isnan(b):
+        raise ActionError(f"{new or 'nothing'} isn't a number")
+    if how == "divide" and b == 0:
+        raise ActionError("it can't divide by 0")
+    out = {"add": a + b, "take": a - b, "times": a * b, "divide": a / b if b else 0.0}[how]
+    if not math.isfinite(out) or abs(out) > 1e15:
+        raise ActionError("the value got too big")
+    return sprout_values.as_words(out)
 
 
 def _value(run: Run, step: dict[str, Any]) -> None:
     from sprigcast.chat_actions import ActionError
 
-    name, how = _value_name(step["name"]), step["how"]
+    name, how, key = _value_name(step["name"]), step["how"], run.who.key
     if not name:
         raise ActionError("the value has no name")
-    new = run.fill(step["to"])
-    if step["each"] and not run.who.key:
+    made = sprout_values.made(name)  # one that was made says itself how it's kept
+    each = made["each"] if made else step["each"]
+    keep = made["lasts"] != "run" if made else step["keep"] or each
+    if each and not key:
         raise Missing("Nobody set it off.")
-    keep = (step["keep"] or step["each"]) and not run.trying
-    old = (viewer_values(name).get(run.who.key, "0") if step["each"] else values().get(name, "0"))
-    with _LOCK:  # (two runs adding at once both count)
-        if how == "random":  # "1-100", "1 to 100" or just "100"
-            ends = [_as_number(x) for x in re.split(r"(?<=\d)\s*(?:-|to)\s*", new, maxsplit=1)]
-            if any(math.isnan(x) or abs(x) > 1e12 for x in ends):
-                raise ActionError("a random number needs two numbers, like 1-100")
-            low, high = sorted((ends[0], ends[1] if len(ends) > 1 else 1.0))
-            new = str(random.randint(math.ceil(low), max(math.ceil(low), math.floor(high))))
-        elif how == "pick":
-            words = [w.strip() for w in new.split(",") if w.strip()]
-            new = random.choice(words) if words else ""
-        elif how == "join":
-            new = f"{run.value_now(name, '')}{new}"[:400]
-        elif how == "round":
-            number = _as_number(new)
-            if math.isnan(number) or abs(number) > 1e15:
-                raise ActionError(f"{new or 'nothing'} isn't a number")
-            new = str(math.floor(number + 0.5))
-        elif how != "set":
-            old = viewer_values(name).get(run.who.key, "0") if step["each"] else values().get(name, "0")
-            was = old if step["keep"] or step["each"] else run.value_now(name)
-            a, b = _as_number(was, 0.0), _as_number(new)
-            if math.isnan(b):
-                raise ActionError(f"{new or 'nothing'} isn't a number")
-            if how == "divide" and b == 0:
-                raise ActionError("it can't divide by 0")
-            out = {"add": a + b, "take": a - b, "times": a * b, "divide": a / b if b else 0.0}[how]
-            if not math.isfinite(out) or abs(out) > 1e15:
-                raise ActionError("the value got too big")
-            new = str(int(out)) if out == int(out) else f"{out:.4f}".rstrip("0")
-        if not keep:
+    new = run.fill(step["to"])
+    with sprout_values.LOCK:  # (two runs adding at once both count)
+        usual = made["start"] if made else "" if how == "join" else "0"
+        was = run.value_now(name, usual)
+        if each and name not in run.values:
+            was = viewer_values(name).get(key, usual)
+        elif keep and not each and name not in run.values:
+            was = values().get(name, usual)
+        new = _reckon(how, made["kind"] if made else "", was, new)
+        new = made["start"] if made and how == "clear" else sprout_values.fit(made["kind"] if made else "text", new)
+        if not keep or run.trying:  # (Try It never changes what's kept)
             run.values[name] = new
             return
-        if step["each"]:
-            keep_viewer_value(name, run.who.key, new)
+        if each:
+            keep_viewer_value(name, key, new)
         else:
             keep_value(name, new)
         run.values.pop(name, None)
-    _value_moved(run, name, old, new)
+    _value_moved(run, name, was, new)
 
 
-def _value_moved(run: Run, name: str, old: str, new: str) -> None:
+def set_value(name: str, words: str) -> str:
+    """From My Values or an app: what it is now. The window's thread."""
+    from sprigcast.chat_actions import ActionError
+
+    name = _value_name(name)
+    made = sprout_values.made(name)
+    if not name:
+        raise ActionError("the value has no name")
+    if made and (made["each"] or made["lasts"] == "run"):
+        raise ActionError("each viewer has their own" if made["each"] else "it only lasts while a Sprout runs")
+    old, new = values().get(name, sprout_values.start_of(name)), sprout_values.fit(made["kind"] if made else "text", words)
+    keep_value(name, new)
+    _value_moved(None, name, old, new)
+    return new
+
+
+def _value_moved(run: Run | None, name: str, old: str, new: str) -> None:
     """A kept value is another one now: the Sprouts that wait for that."""
     if new == old or not wants("value"):
         return
@@ -1375,7 +1342,7 @@ def _value_moved(run: Run, name: str, old: str, new: str) -> None:
         return when["name"] == name and {"changes": True, "is": _same(new, when["to"]), "reaches": a < to <= b,
                                          "drops": a > to >= b}[when["how"]]
 
-    _on_window(lambda: _set_off("value", ok, run.who, run))
+    _on_window(lambda: _set_off("value", ok, run.who if run else Who(), run))
 
 
 def _random(run: Run, step: dict[str, Any]) -> None:
@@ -1562,12 +1529,7 @@ class Run:
             self.stopped.wait(max(0.01, min([until, *(e[0] for e in self.ends)]) - now))
 
     def value_now(self, name: str, usual: str = "0") -> str:
-        kept = values()
-        if name in self.values:
-            return self.values[name]
-        if name in _THEIRS:  # one for each viewer: theirs
-            return _THEIRS[name].get(self.who.key, usual)
-        return kept.get(name, usual)
+        return sprout_values.now(name, self.values, self.who.key, usual)
 
     def hold(self, seconds: float) -> None:
         """Wait for a step's own time to pass; inside All at Once, the block waits for its longest instead."""
@@ -2090,11 +2052,13 @@ def tick(now: float | None = None) -> None:
     here = set(PLACES) if places is None else places  # not known yet: every place
     if since is not None and since != _SEEN["live"] and here:
         _SEEN.update(live=since, places=set(here))
+        sprout_values.stream_began()
         _EVERY.clear()
         fire("live", lambda w: bool(here & set(w["places"])))
     elif since is None and _SEEN["live"] is not None:
         were = _SEEN["places"]
         _SEEN.update(live=None, places=set())
+        sprout_values.stream_ended()
         fire("offline", lambda w: bool(were & set(w["places"])))
     elif since is not None:
         new = here - _SEEN["places"]
@@ -2244,7 +2208,7 @@ def reset() -> None:
     stop()
     for link in _LINKS.values():
         link.forget()
-    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID, RESULTS, _VALUES, _THEIRS, _SIGNALS):
+    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID, RESULTS, _VALUES, _THEIRS, sprout_values.MADE, _SIGNALS):
         kept.clear()
     _OPENED[0], _CLOCK[0], _PROGRAMS[0] = False, None, None
     _VALUES_READ[0] = False

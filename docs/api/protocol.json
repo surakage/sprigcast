@@ -10928,6 +10928,34 @@
       ]
     },
     {
+      "name": "sprouts.setValue",
+      "group": "sprout",
+      "about": "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the value's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": true,
+          "about": "what it is now",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "now",
+          "type": "string",
+          "about": "what it is now, as its kind holds it"
+        }
+      ]
+    },
+    {
       "name": "sprouts.signal",
       "group": "sprout",
       "about": "Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.",
@@ -10981,6 +11009,21 @@
           "name": "stopped",
           "type": "integer",
           "about": "how many were running"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.values",
+      "group": "sprout",
+      "about": "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "values",
+          "type": "array",
+          "about": "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}"
         }
       ]
     },

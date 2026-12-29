@@ -14,7 +14,7 @@ from test_sprouts import (  # noqa: F401 (fixtures)
     said,
 )
 
-from sprigcast import chat_extras, glides, sprout_actions, sprouts
+from sprigcast import chat_extras, glides, sprout_actions, sprout_values, sprouts
 from sprigcast.core.filters import video_effects
 
 MUTE = {"kind": "mute", "sound": "Mic", "muted": True, "for_s": 0}
@@ -566,3 +566,105 @@ def test_a_hotkey_and_an_app_start_one(heard):
 
 def test_the_ones_the_window_cant_show_yet_are_known():
     assert set(sprouts.WHENS_NOT_IN_WINDOW) <= set(sprouts.WHENS) and set(sprouts.STEPS) == set(sprouts.RUNNERS)
+
+
+# Values with a type ------------------------------------------------------------------------------------------------
+
+def _set(name, how="set", to="", **more):
+    return {"kind": "value", "name": name, "how": how, "to": to, **more}
+
+
+@pytest.mark.parametrize("kind, words, holds", [
+    ("text", " Hi  there ", "Hi there"), ("whole", "3.6", "4"), ("whole", "1,200", "1200"), ("decimal", "12.50", "12.5"),
+    ("yesno", "TRUE", "yes"), ("yesno", "off", "no"), ("list", "Ann, , Bo ", "Ann, Bo")])
+def test_a_type_holds_its_own_kind(kind, words, holds):
+    assert sprout_values.fit(kind, words) == holds
+
+
+def test_a_wrong_type_says_why_and_changes_nothing(kept_file):
+    sprout_values.make("Deaths", "whole", start="5")
+    assert _run([_set("deaths", to="hello")]).problem == "hello isn't a number"
+    sprout_values.make("beaten", "yesno")
+    assert _run([_set("beaten", to="maybe")]).problem == "maybe isn't yes or no"
+    assert sprouts.values() == {}
+
+
+def test_a_made_value_starts_where_it_says_and_is_kept(heard, kept_file):
+    sprout_values.make("Deaths", "whole", start="5")
+    sprout_values.make("beaten", "yesno")
+    sprout_values.make("raised", "decimal")
+    _run([_say("{value:deaths}"), _set("deaths", "add", "1"), _set("beaten", "flip"), _set("raised", "add", "2.25"),
+          _say("{value:deaths} {value:beaten} {value:raised}")])
+    assert heard() == ["5", "6 yes 2.25"]
+    for kept in (sprout_values.KEPT, sprout_values.MADE):
+        kept.clear()
+    sprout_values.READ[0] = False
+    assert sprouts.values() == {"deaths": "6", "beaten": "yes", "raised": "2.25"}
+    assert sprout_values.made("deaths")["kind"] == "whole"
+
+
+def test_a_list(heard, kept_file):
+    sprout_values.make("raffle", "list")
+    for who in ("Anna", "Bo", "Cy"):
+        _run([_set("raffle", "add", "{user}")], sprouts.Who("twitch", who))
+    asked = {"kind": "if", "test": "words", "left": "{value:raffle}", "op": "has"}
+    _run([{**asked, "right": "Ann", "do": [_say("no")]}, {**asked, "right": "@bo", "do": [_say("Bo is in")]},
+          _set("raffle", "take", "bo"), _say("{value:raffle count}: {value:raffle first}, {value:raffle 2}"),
+          {"kind": "each", "list": "{value:raffle}", "name": "one", "do": [_say("{value:one}!")]},
+          _set("won", "pick", "{value:raffle}"), _set("raffle", "clear"), _say("left: {value:raffle count}")])
+    assert heard() == ["Bo is in", "2: Anna, Cy", "Anna!", "Cy!", "left: 0"]
+
+
+def test_one_for_each_viewer_and_one_for_this_run_only(heard, kept_file):
+    sprout_values.make("hugs", "whole", start="10", each=True)
+    sprout_values.make("roll", "whole", lasts="run")
+    _run([_set("hugs", "add", "1"), _set("roll", "random", "3-3"), _say("{value:hugs} {value:roll}")],
+         sprouts.Who("twitch", "Ann"))
+    _run([_say("{value:hugs} {value:roll}")], sprouts.Who("twitch", "Bo"))
+    assert heard() == ["11 3", "10 0"] and sprouts.values() == {}
+
+
+def test_new_for_each_stream_but_not_after_a_dropout(kept_file):
+    sprout_values.make("tonight", "whole", lasts="stream")
+    sprout_values.make("ever", "whole")
+    for name in ("tonight", "ever"):
+        sprout_values.keep(name, "7")
+    sprout_values.stream_ended()
+    sprout_values.stream_began()
+    assert sprouts.values() == {"tonight": "7", "ever": "7"}
+    sprout_values._ENDED[0] -= 3600
+    sprout_values.stream_began()
+    assert sprouts.values() == {"ever": "7"}
+
+
+def test_back_up_and_clear(kept_file):
+    sprout_values.make("deaths", "whole", start="1")
+    sprout_values.keep("deaths", "9")
+    sprout_values.back_up(kept_file / "mine.json")
+    sprout_values.clear("deaths")
+    assert sprout_values.rows()[0]["now"] == "1"
+    sprout_values.restore(kept_file / "mine.json")
+    assert sprout_values.rows() == [{"name": "deaths", "kind": "whole", "start": "1", "each": False, "lasts": "always",
+                                     "now": "9", "viewers": 0}]
+    (kept_file / "other.json").write_text("{}")
+    with pytest.raises(sprout_values.ActionError):
+        sprout_values.restore(kept_file / "other.json")
+    assert sprouts.values() == {"deaths": "9"}
+
+
+def test_changing_a_type_keeps_what_still_fits(kept_file):
+    sprout_values.make("a", "text")
+    sprout_values.keep("a", "4.4")
+    sprout_values.make("a", "whole")
+    assert sprouts.values() == {"a": "4"}
+    sprout_values.make("a", "yesno")
+    assert sprouts.values() == {"a": "no"}
+
+
+def test_an_app_reads_and_sets_values(api, heard, kept_file):  # noqa: F811
+    sprout_values.make("score", "whole")
+    _on({"kind": "value", "name": "score", "how": "reaches", "to": "10"}, [_say("Ten!")])
+    assert api.run("sprouts.setValue", {"name": "Score", "words": "12"}) == {"now": "12"}
+    _until(lambda: heard())
+    _idle()
+    assert heard() == ["Ten!"] and api.run("sprouts.values", {})["values"][0]["now"] == "12"

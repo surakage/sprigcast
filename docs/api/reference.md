@@ -52,7 +52,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.join`](#sprigjoin), [`sprig.link`](#spriglink), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprig.unlink`](#sprigunlink), [`sprigs.list`](#sprigslist)
-  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.signal`](#sproutssignal), [`sprouts.stop`](#sproutsstop)
+  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.setValue`](#sproutssetvalue), [`sprouts.signal`](#sproutssignal), [`sprouts.stop`](#sproutsstop), [`sprouts.values`](#sproutsvalues)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **twitch**: [`twitch.pin`](#twitchpin), [`twitch.unpin`](#twitchunpin)
@@ -3298,6 +3298,23 @@ Start a Sprout, or put it in the line. values: what its {value:name} fill-ins sa
 {"id": "1", "do": "sprouts.run", "sprout": "Name"}
 ```
 
+#### `sprouts.setValue`
+
+Set a value your Sprouts keep. Sprouts that wait for it to change start.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the value's name |
+| `words` | yes | string | what it is now |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `now` | string | what it is now, as its kind holds it |
+
+```json
+{"id": "1", "do": "sprouts.setValue", "name": "Name", "words": "Name"}
+```
+
 #### `sprouts.signal`
 
 Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.
@@ -3330,6 +3347,18 @@ Stop a Sprout (none named: all of them): what it changed goes back at once.
 
 ```json
 {"id": "1", "do": "sprouts.stop"}
+```
+
+#### `sprouts.values`
+
+The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `values` | array | {name, kind, start, each, lasts, now (null when each viewer has one), viewers} |
+
+```json
+{"id": "1", "do": "sprouts.values"}
 ```
 
 ### stream
