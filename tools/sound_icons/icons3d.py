@@ -10,24 +10,21 @@ _src = (Path(__file__).resolve().parents[1] / "voice_icons" / "icons3d.py").read
 exec(compile(_src[: _src.index("\nALL = {")], "voice_icons/icons3d.py", "exec"))
 OUT = sys.argv[1]; WANT = [w.replace("-", "_") for w in sys.argv[2:]]
 
-# Plush finish (the critters' plush look, user 12-29): soft parts grow short real hair in their own colour (a hair
-# shader on the strands, the old surface underneath), while metal, glass, glowing bits and glossy eyes stay smooth.
-PLUSH = os.environ.get("PLUSH", "1") != "0"
+# True-to-life finish (user 12-29: "accurate to what it is representing", not fuzzy): each thing in its real material,
+# with the critters' care (rim light, wood grain, leaf veins, polished metal). Real hair only where the thing really
+# has fur (fur=True), groomed like the critters'.
 FUR_LEN = float(os.environ.get("FUR_LEN", ".045")); FUR_N = int(os.environ.get("FUR_N", "9000"))
 _mat0 = mat
 
 
-def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40, glow=0.0, alpha=1.0, trans=0.0):
+def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40, glow=0.0, alpha=1.0, trans=0.0, fur=False):
     m = _mat0(col, rough, spec, sss, coat, metal, bump, grain, glow, alpha, trans)
-    soft = metal == 0 and glow == 0 and alpha == 1 and trans == 0 and coat < .75
-    m["fur"] = soft
-    if soft and PLUSH:
+    m["fur"] = fur
+    if fur:
         nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
         b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"); out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
-        b.inputs["Coat Weight"].default_value = 0; b.inputs["Roughness"].default_value = max(rough, .75)
-        b.inputs["Sheen Weight"].default_value = .8; b.inputs["Sheen Roughness"].default_value = .4
         h = N("ShaderNodeBsdfHairPrincipled"); h.parametrization = "COLOR"
-        h.inputs["Color"].default_value = (*lin(col), 1); h.inputs["Roughness"].default_value = .42
+        h.inputs["Color"].default_value = (*lin(col), 1); h.inputs["Roughness"].default_value = .40
         h.inputs["Radial Roughness"].default_value = .55
         d = N("ShaderNodeBsdfDiffuse"); d.inputs["Color"].default_value = (*lin(col), 1)
         mh = N("ShaderNodeMixShader"); mh.inputs[0].default_value = .38; L(d.outputs[0], mh.inputs[1]); L(h.outputs[0], mh.inputs[2])
@@ -36,10 +33,120 @@ def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40
     return m
 
 
+def wood(light, dark, rough=.55, scale=6.0, coat=0.0):
+    """Wood with real grain: long distorted bands of two browns, a little bump along them."""
+    m = mat(light, rough=rough, coat=coat); nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tc, mp, w, r, bu = N("ShaderNodeTexCoord"), N("ShaderNodeMapping"), N("ShaderNodeTexWave"), N("ShaderNodeValToRGB"), N("ShaderNodeBump")
+    mp.inputs["Scale"].default_value = (1, 1, .15)
+    w.wave_type = "BANDS"; w.inputs["Scale"].default_value = scale; w.inputs["Distortion"].default_value = 6
+    w.inputs["Detail"].default_value = 4; w.inputs["Detail Scale"].default_value = 1.5
+    r.color_ramp.elements[0].color = (*lin(dark), 1); r.color_ramp.elements[1].color = (*lin(light), 1)
+    L(tc.outputs["Object"], mp.inputs["Vector"]); L(mp.outputs[0], w.inputs["Vector"]); L(w.outputs["Color"], r.inputs[0])
+    L(r.outputs[0], b.inputs["Base Color"]); bu.inputs["Strength"].default_value = .15; bu.inputs["Distance"].default_value = .01
+    L(w.outputs["Fac"], bu.inputs["Height"]); L(bu.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def scales(col, edge, rough=.8):
+    """An acorn cap's overlapping scales: cells, darker at their edges, raised in the middle."""
+    m = mat(col, rough=rough); nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tc, v, r, bu = N("ShaderNodeTexCoord"), N("ShaderNodeTexVoronoi"), N("ShaderNodeValToRGB"), N("ShaderNodeBump")
+    v.feature = "DISTANCE_TO_EDGE"; v.inputs["Scale"].default_value = 14
+    r.color_ramp.elements[0].color = (*lin(edge), 1); r.color_ramp.elements[1].color = (*lin(col), 1); r.color_ramp.elements[1].position = .12
+    L(tc.outputs["Object"], v.inputs["Vector"]); L(v.outputs["Distance"], r.inputs[0]); L(r.outputs[0], b.inputs["Base Color"])
+    bu.inputs["Strength"].default_value = .6; bu.inputs["Distance"].default_value = .03
+    L(v.outputs["Distance"], bu.inputs["Height"]); L(bu.outputs[0], b.inputs["Normal"])
+    return m
+
+
+CACHE = Path(os.environ.get("PH_CACHE", "/tmp/polyhaven"))
+HDRI = os.environ.get("HDRI", "studio_small_09")
+
+
+def _get(url):
+    import urllib.request
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "sprigcast-icons"})).read()
+
+
+def _fetch(url, to):
+    to.parent.mkdir(parents=True, exist_ok=True)
+    if not to.exists():
+        to.write_bytes(_get(url))
+    return to
+
+
+def scan(asset, at=(0, 0, 0), size=1.9, rot=(0, 0, 0), pick=None, hue=0.0, bright=1.0):
+    """A CC0 scanned model from Poly Haven (polyhaven.com/a/<asset>), fetched once, placed and sized to fill size
+    units. pick keeps only the mesh objects whose names contain it. Credits go in CREDITS.md."""
+    import json, urllib.request
+    info = json.loads(_get(f"https://api.polyhaven.com/files/{asset}"))["gltf"]["1k"]["gltf"]
+    root = CACHE / asset; main = _fetch(info["url"], root / f"{asset}.gltf")
+    for rel, f in info["include"].items(): _fetch(f["url"], root / rel)
+    before = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.gltf(filepath=str(main))
+    new = [o for o in bpy.context.scene.objects if o not in before]
+    if pick:
+        for o in new:
+            if o.type == "MESH" and pick not in o.name: bpy.data.objects.remove(o)
+        new = [o for o in bpy.context.scene.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    if hue or bright != 1.0:  # a scan's paint nudged toward the thing's usual colour (an amber duck made yellow)
+        for m in {m for o in meshes for m in o.data.materials if m and m.use_nodes}:
+            nt = m.node_tree; b = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if not b or not b.inputs["Base Color"].links: continue
+            src = b.inputs["Base Color"].links[0].from_socket; hs = nt.nodes.new("ShaderNodeHueSaturation")
+            hs.inputs["Hue"].default_value = .5 + hue; hs.inputs["Value"].default_value = bright; hs.inputs["Saturation"].default_value = 1.2
+            nt.links.new(src, hs.inputs["Color"]); nt.links.new(hs.outputs[0], b.inputs["Base Color"])
+    bpy.context.view_layer.update()
+    from mathutils import Vector as V, Euler
+    pts = [o.matrix_world @ V(c) for o in meshes for c in o.bound_box]
+    lo = V((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))); hi = V((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    k = size / max(hi - lo); mid = (lo + hi) / 2
+    holder = bpy.data.objects.new("scan", None); bpy.context.scene.collection.objects.link(holder)
+    for o in new:
+        if o.parent is None: o.parent = holder; o.matrix_parent_inverse.identity()
+    holder.scale = (k, k, k); holder.rotation_euler = rot
+    bpy.context.view_layer.update()
+    holder.location = V(at) - (Euler(rot).to_matrix() @ (mid * k))
+    return meshes
+
+
+_reset0 = reset
+
+
+def reset(scale=2.3, front=False):
+    s = _reset0(scale, front)
+    # real reflections: a CC0 studio HDRI (Poly Haven) lights and mirrors in every surface; the set's own lights
+    # stay, softer, for shape
+    hdr = _fetch(f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/{HDRI}_1k.hdr", CACHE / f"{HDRI}_1k.hdr")
+    nt = s.world.node_tree; env = nt.nodes.new("ShaderNodeTexEnvironment"); env.image = bpy.data.images.load(str(hdr))
+    bg = nt.nodes["Background"]; nt.links.new(env.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1.0
+    for ob in s.objects:
+        if ob.type == "LIGHT": ob.data.energy *= .55
+    # a real lens (about 85 mm) from a little further back, not a flat drawing camera
+    cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 85; cam.data.sensor_width = 36
+    d = scale / 2 / math.tan(math.atan(18 / 85)) * 1.0
+    from mathutils import Vector as _V0
+    cam.location = (_V0(cam.location).normalized() * d)
+    cam.rotation_euler = (-cam.location).to_track_quat("-Z", "Y").to_euler()
+    s.view_settings.view_transform = os.environ.get("VIEW", "Standard"); s.view_settings.look = os.environ.get("LOOK", "None")
+    # the critters' warm rim light from behind, so edges read on the dark panel
+    l = bpy.data.lights.new("rim", "AREA"); l.size = 2.5; l.energy = 260; l.color = (1, .86, .7)
+    ob = bpy.data.objects.new("rim", l); s.collection.objects.link(ob); ob.location = (-1.5, 3.4, 2.6)
+    from mathutils import Vector as _V
+    ob.rotation_euler = (-_V(ob.location)).to_track_quat("-Z", "Y").to_euler()
+    try:
+        s.cycles.denoiser = "OPENIMAGEDENOISE"; s.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+    except Exception: pass
+    return s
+
+
 def _groom():
     """Short soft hair on every soft part, as many strands as its size calls for."""
     objs = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render and o.data.materials
-            and o.data.materials[0].get("fur")]
+            and any(m and m.get("fur") for m in o.data.materials)]
     if not objs: return
     dg = bpy.context.evaluated_depsgraph_get()
     area = {}
@@ -68,7 +175,7 @@ _render0 = render
 
 
 def render(name):
-    if PLUSH: _groom()
+    _groom()
     _render0(name)
 
 
@@ -100,13 +207,14 @@ def _headphones(lit):
 
 # Funny -------------------------------------------------------------------------------------------------------------
 
-def air_horn():
+def air_horn():  # a real air horn: aluminium can with a printed sleeve, black valve, red plastic trumpet
     reset(2.7)
-    can = mat("#e2452f", rough=.3, coat=.6); cap = mat("#f3efe6", rough=.35, coat=.3); horn = mat("#f6c23a", rough=.3, coat=.5)
-    cyl((-.35, 0, -.35), .36, 1.0, can, bevel=.08); cyl((-.35, 0, .2), .25, .12, cap)
-    box((-.35, 0, .34), (.3, .3, .2), cap, bevel=.05)
-    lathe([(.1, 0), (.12, .3), (.2, .62), (.4, .9), (.44, .94)], horn, at=(-.2, 0, .38), rot=rad(0, 62, 0))
-    _waves((.66, -.2, .72), mat("#f3efe6", rough=.4), n=2, R=.18)
+    alu = mat("#c9ced4", rough=.28, metal=1, bump=.15, grain=400); sleeve = mat("#d8322a", rough=.35, coat=.8)
+    band = mat("#f3efe6", rough=.4, coat=.5); valve = mat("#1d1f24", rough=.4, coat=.3); horn = mat("#e23a2c", rough=.3, spec=.5, coat=.6)
+    cyl((-.35, 0, -.4), .34, .9, sleeve, bevel=.02); cyl((-.35, 0, -.42), .345, .2, band, bevel=.01)
+    lathe([(.34, .05), (.3, .14), (.16, .22), (.12, .26)], alu, at=(-.35, 0, 0)); lathe([(.34, -.86), (.32, -.9), (.0, -.9)], alu, at=(-.35, 0, 0))
+    cyl((-.35, 0, .33), .12, .16, valve, bevel=.02); box((-.35, 0, .45), (.22, .2, .1), valve, bevel=.03)
+    lathe([(.07, 0), (.08, .3), (.13, .58), (.3, .86), (.36, .92), (.35, .95)], horn, at=(-.26, 0, .44), rot=rad(0, 62, 0))
     render("air-horn")
 
 
@@ -124,15 +232,18 @@ def sad_trombone():
     render("sad-trombone")
 
 
-def ba_dum_tss():
+def ba_dum_tss():  # a snare with chrome hoops and lugs, a brass cymbal on its stand, a wooden stick
     reset(2.8)
-    shell = mat("#e8452f", rough=.3, coat=.6); head = mat("#f4f0e8", rough=.7, bump=.3, grain=200); rim = mat("#d5dae0", rough=.2, metal=1)
-    brass = mat("#e0b04a", rough=.18, metal=1, bump=.3, grain=300); wood = mat("#d7a56b", rough=.5, bump=.3, grain=60)
-    cyl((-.2, 0, -.55), .62, .55, shell, bevel=.03); cyl((-.2, 0, -.26), .63, .04, rim); cyl((-.2, 0, -.83), .63, .04, rim)
-    cyl((-.2, 0, -.25), .6, .02, head)
-    cyl((.6, 0, .25), .05, 1.0, rim, rot=rad(0, -8, 0))
-    lathe([(.0, .04), (.1, .045), (.55, .0), (.56, -.01)], brass, at=(.66, 0, .72), rot=rad(-12, 10, 0))
-    cyl((-.4, -.2, .2), .035, 1.0, wood, rot=rad(10, -55, 0)); ball((-.02, -.27, .47), .055, wood)
+    shell = mat("#b8282c", rough=.2, coat=1.0, metal=.2); head = mat("#efeae0", rough=.65, bump=.2, grain=300); chrome = mat("#e2e6ea", rough=.08, metal=1)
+    brass = mat("#d8a548", rough=.22, metal=1, bump=.3, grain=300); stick = wood("#e2b47a", "#c48c52", rough=.45, scale=14)
+    cyl((-.2, 0, -.55), .6, .5, shell, bevel=.01); cyl((-.2, 0, -.29), .625, .05, chrome); cyl((-.2, 0, -.81), .625, .05, chrome)
+    cyl((-.2, 0, -.27), .6, .02, head)
+    for i in range(6):
+        a = i / 6 * math.tau + .3; x, y = -.2 + math.cos(a) * .61, math.sin(a) * .61
+        if y < .2: box((x, y, -.55), (.07, .07, .2), chrome, bevel=.02)
+    cyl((.62, 0, .2), .03, 1.1, chrome, rot=rad(0, -6, 0))
+    lathe([(.0, .05), (.07, .05), (.1, .03), (.56, -.01), (.57, -.02)], brass, at=(.66, 0, .76), rot=rad(-12, 10, 0))
+    cyl((-.4, -.2, .2), .03, 1.0, stick, rot=rad(10, -55, 0)); ball((.02, -.21, -.1), (.05, .05, .07), stick, rot=rad(10, -55, 0))
     render("ba-dum-tss")
 
 
@@ -184,14 +295,22 @@ def bass_boom():
     render("bass-boom")
 
 
-def pipe_clang():
+def pipe_clang():  # a real cast-iron pipe elbow with flanges and bolts, ringing
     reset(2.7)
-    steel = mat("#9aa4ae", rough=.35, metal=1, bump=.4, grain=40); spark = mat("#ffd35a", rough=.3, glow=2.0)
-    cyl((-.35, 0, -.2), .2, 1.1, steel, rot=rad(0, 90, 0)); ball((.22, 0, -.2), .21, steel)
-    cyl((.22, 0, .25), .2, .9, steel)
-    for x, z in ((-.9, -.2), (.22, .72)):
-        cyl((x, 0, z), .25, .1, steel, rot=rad(0, 90 if z < 0 else 0, 0))
-    star((-.35, -.3, .45), .3, spark, depth=.05, points=8, inner=.4)
+    iron = mat("#6f767c", rough=.42, metal=1, bump=.5, grain=60); bolt = mat("#9aa1a6", rough=.3, metal=1)
+    spark = mat("#ffd35a", rough=.3, glow=2.0)
+    from mathutils import Vector as V
+    R = .2
+    cyl((-.4, 0, -.35), R, .9, iron, rot=rad(0, 90, 0), bevel=.01)
+    arc((.05, 0, .0), .35, R, 270, 360, iron, n=32, seg=32)
+    cyl((.4, 0, .45), R, .9, iron, bevel=.01)
+    for (c, r) in (((-.85, 0, -.35), rad(0, 90, 0)), ((.4, 0, .9), (0, 0, 0))):
+        cyl(c, R * 1.6, .08, iron, rot=r, bevel=.01)
+        for i in range(6):
+            a = i / 6 * math.tau
+            off = V((0, math.cos(a) * R * 1.3, math.sin(a) * R * 1.3)) if r != (0, 0, 0) else V((math.cos(a) * R * 1.3, math.sin(a) * R * 1.3, 0))
+            cyl(tuple(V(c) + off), .03, .12, bolt, rot=r, bevel=.005)
+    star((-.35, -.35, .5), .28, spark, depth=.04, points=8, inner=.35)
     render("pipe-clang")
 
 
@@ -215,21 +334,16 @@ def sparkle():
     render("sparkle")
 
 
-def critter_squeak():  # a rubber duck
-    reset(2.6)
-    duck = mat("#f6c23a", rough=.25, coat=.6, sss=.2); beak = mat("#f08a2a", rough=.3, coat=.5)
-    ball((.05, 0, -.4), (.8, .6, .52), duck); ball((-.25, -.05, .3), .42, duck)
-    ball((-.7, -.1, .2), (.22, .16, .08), beak)
-    ball((-.42, -.36, .42), (.06, .03, .06), INK()); ball((-.44, -.39, .45), (.02, .01, .02), WHITE())
-    ball((.3, -.4, -.3), (.32, .1, .2), duck, rot=rad(0, -20, 0))
-    _waves((.75, -.2, .5), mat("#f3efe6", rough=.4), n=2, R=.12)
+def critter_squeak():  # Poly Haven's scanned rubber duck (CC0)
+    reset(2.5)
+    scan("rubber_duck_toy", at=(0, 0, -.05), size=1.55, rot=rad(0, 0, -35), hue=.045, bright=1.1)
     render("critter-squeak")
 
 
 def sloth_yawn():
     reset(2.75)
-    fur = mat("#8a6a4c", rough=.9, spec=.1, sss=.2, bump=1.0, grain=160); face = mat("#ead9bd", rough=.85, sss=.3, bump=.5, grain=160)
-    mask = mat("#5a3f2b", rough=.9, bump=.8, grain=160); dark = mat("#17120e", rough=.2, coat=.8); mouth = mat("#5a1f24", rough=.5)
+    fur = mat("#8a6a4c", rough=.9, spec=.1, sss=.2, bump=1.0, grain=160, fur=True); face = mat("#ead9bd", rough=.85, sss=.3, bump=.5, grain=160, fur=True)
+    mask = mat("#5a3f2b", rough=.9, bump=.8, grain=160, fur=True); dark = mat("#17120e", rough=.2, coat=.8); mouth = mat("#5a1f24", rough=.5)
     tongue = mat("#e77a86", rough=.4, sss=.3)
     ball((0, 0, 0), (1.0, .85, .9), fur); ball((0, -.42, -.03), (.78, .55, .68), face)
     for sx in (-1, 1):
@@ -242,19 +356,29 @@ def sloth_yawn():
     render("sloth-yawn")
 
 
-def leaf_rustle():
+def leaf_rustle():  # three real leaves with midribs and veins, light through them
     reset(2.6)
-    for (x, z, s, a, c) in ((-.3, -.1, 1.0, 25, "#4caf6a"), (.35, .2, .85, -35, "#79c24a"), (.1, -.55, .7, 70, "#d9a441")):
-        ball((x, 0, z), (.5 * s, .05, .22 * s), mat(c, rough=.45, sss=.4, coat=.2, bump=.3, grain=50), rot=rad(0, a, 0))
-        cyl((x, -.06, z), .015, .9 * s, mat("#2f6a3a", rough=.5), rot=rad(0, 90 + a, 0))
+    for (x, z, s0, a, c) in ((-.3, -.1, 1.0, 25, "#4caf6a"), (.35, .2, .85, -35, "#79c24a"), (.1, -.55, .7, 70, "#d9a441")):
+        leaf = mat(c, rough=.4, sss=.35, coat=.25, bump=.15, grain=80); vein = mat("#e6efc0" if c != "#d9a441" else "#f2dca0", rough=.5, sss=.3)
+        ball((x, 0, z), (.5 * s0, .045, .22 * s0), leaf, rot=rad(0, a, 0))
+        from mathutils import Euler, Vector as V
+        M = Euler(rad(0, a, 0)).to_matrix()
+        cyl(tuple(V((x, -.05, z)) + M @ V((-.05 * s0, 0, 0))), .012, .95 * s0, vein, rot=rad(0, 90 + a, 0))
+        for k in (-.25, 0, .25):
+            for sz in (-1, 1):
+                p = V((x, -.05, z)) + M @ V((k * s0 + .06 * s0, 0, sz * .07 * s0))
+                cyl(tuple(p), .006, .2 * s0, vein, rot=rad(0, 90 + a + sz * 40, 0))
+        cyl(tuple(V((x, -.02, z)) + M @ V((-.58 * s0, 0, 0))), .02, .2 * s0, mat("#6b4a2a", rough=.6), rot=rad(0, 90 + a, 0))
     render("leaf-rustle")
 
 
-def acorn_bonk():
+def acorn_bonk():  # a real acorn: polished nut with its little point, a scaly cap and stem, seeing stars
     reset(2.7)
-    nut = mat("#c98a4b", rough=.3, coat=.5); cap = mat("#6d4429", rough=.85, bump=1.0, grain=140); gold = mat("#f6c23a", rough=.3, glow=.6)
-    ball((0, 0, -.25), (.52, .52, .62), nut, rot=rad(0, 18, 0))
-    ball((-.1, 0, .2), (.6, .6, .32), cap, rot=rad(0, 18, 0)); cyl((-.2, 0, .55), .05, .25, cap, rot=rad(0, 30, 0))
+    nut = mat("#b87a3e", rough=.25, coat=.6, bump=.1, grain=30); cap = scales("#7a5232", "#3e2816"); gold = mat("#f6c23a", rough=.3, glow=.6)
+    R = rad(0, 18, 0)
+    lathe([(0, -.95), (.08, -.88), (.36, -.65), (.5, -.35), (.52, -.05), (.5, .1)], nut, at=(0, 0, .0), rot=R)
+    lathe([(.47, .02), (.58, .08), (.6, .22), (.52, .36), (.3, .45), (0, .48)], cap, at=(0, 0, .0), rot=R)
+    cyl((.17, 0, .55), .05, .22, wood("#6b4a2a", "#4a3020", scale=10), rot=rad(0, 25, 0))
     for (x, z) in ((-.75, .65), (.7, .7), (.85, .2)):
         star((x, -.1, z), .14, gold, depth=.04)
     render("acorn-bonk")
@@ -315,14 +439,19 @@ def ghost_wail():
     os.replace(f"{OUT}/ghost.png", f"{OUT}/ghost-wail.png")
 
 
-def creaky_door():
+def creaky_door():  # an old plank door, iron straps, a brass knob, ajar onto a dark room
     reset(2.8)
-    wood = mat("#8a5a3a", rough=.6, bump=.6, grain=60); frame = mat("#4a3020", rough=.7, bump=.4, grain=60)
-    iron = mat("#3a3f46", rough=.5, metal=.6); dark = mat("#0d0a12", rough=1.0); glow = mat("#9be08a", glow=1.2)
+    frame = wood("#5b3b26", "#3a2416", rough=.7, scale=5); dark = mat("#0b0910", rough=1.0); glow = mat("#9be08a", glow=1.2)
+    iron = mat("#2f3238", rough=.55, metal=.9, bump=.5, grain=90); knob = mat("#c9a04a", rough=.2, metal=1)
     box((0, .1, 0), (1.3, .2, 1.9), frame, bevel=.03); box((0, .02, 0), (1.06, .1, 1.7), dark, bevel=.0)
-    box((-.18, -.3, 0), (.9, .1, 1.66), wood, bevel=.03, rot=rad(0, 0, -32))
-    for z in (-.55, .55): box((-.5, -.12, z), (.3, .04, .08), iron, bevel=.01, rot=rad(0, 0, -32))
-    ball((.1, -.56, 0), .06, iron)
+    R = rad(0, 0, -32)
+    from mathutils import Euler, Vector as V
+    M = Euler(R).to_matrix()
+    def at(x, y, z): return tuple(V((-.18, -.3, 0)) + M @ V((x, y, z)))
+    for i, c in enumerate(("#8a5a3a", "#7d5034", "#94623e")):
+        box(at(-.3 + i * .3, 0, 0), (.29, .1, 1.66), wood(c, "#5a3822", rough=.65, scale=7), bevel=.015, rot=R)
+    for z in (-.55, .55): box(at(-.1, -.06, z), (.75, .03, .09), iron, bevel=.01, rot=R)
+    ball(at(.33, -.08, 0), .06, knob)
     for sx in (-1, 1): ball((.38 + sx * .08, -.05, .25), (.035, .02, .02), glow)
     render("creaky-door")
 
