@@ -119,3 +119,19 @@ def test_clicking_the_open_bloom_leaves_its_sprig_for_the_bloom(window):
                      QPoint(rect.left() + 60, rect.center().y()))
     _settle()
     assert w._item() is None and w.bloom_card.isVisible()
+
+
+def test_a_rows_words_open_it_too(window, monkeypatch):
+    """(Dew, build 11) "Acorn Toss Settings" didn't click, only the small arrow at its end."""
+    from PySide6.QtTest import QTest
+
+    opened = []
+    monkeypatch.setattr(window, "_edit_filters", lambda *a: opened.append("filters"))
+    window.prop_filters.clicked.disconnect()
+    window.prop_filters.clicked.connect(lambda _=False: window._edit_filters())
+    _pick(window)
+    words = window.prop_filters_row.label
+    at = words.mapTo(window, words.rect().center())
+    QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
+    _settle()
+    assert opened == ["filters"]

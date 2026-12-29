@@ -552,7 +552,8 @@ class InspCard(QFrame):
     def add_row(self, label, *parts, high: int = CARD_ROW) -> QFrame:
         """One row: `label` (words, or a widget such as Size with its link disc) in the label column, then `parts`
         (a widget, an int gap, or None for a stretch). The row knows its label as row.label."""
-        row = QFrame()
+        go = next((part for part in parts if isinstance(part, _GoButton)), None)
+        row = QFrame() if go is None else _GoRow(go)
         row.setObjectName("inspCardRow")
         row.setMinimumHeight(high)
         line = QHBoxLayout(row)
@@ -664,6 +665,24 @@ class _GoButton(QPushButton):
 
     def text(self) -> str:
         return self.words.text()
+
+
+class _GoRow(QFrame):
+    """A row with a way in: its words open it as the chevron does (Dew, build 11: "Acorn Toss Settings" did nothing,
+    only the small arrow)."""
+
+    def __init__(self, go: QPushButton):
+        super().__init__()
+        self.go = go
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        event.setAccepted(event.button() == Qt.MouseButton.LeftButton)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) \
+                and self.go.isVisible():
+            self.go.click()  # (switched off: a click does nothing)
 
 
 def go_button(on_click: Callable[[], None]) -> QPushButton:
