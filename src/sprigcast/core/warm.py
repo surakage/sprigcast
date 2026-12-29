@@ -163,6 +163,9 @@ def warm_encoders(recording=None, stream=None) -> None:
             recorder.direct_hevc_ok()
         log.info("warm-up: encoders checked in %.0f ms (best %s; using %s)", 1000 * (time.perf_counter() - began),
                  picked, ", ".join(chosen) or picked)
+        from sprigcast.core import engine_level
+
+        engine_level.say(picked)
     except Exception as exc:  # noqa: BLE001 (checked again when used)
         log.info("warm-up: encoder check failed: %s", exc)
 
