@@ -1,21 +1,28 @@
-"""Settings → My Setup: a flat row for each part of your setup (0.8 flat; it was a plant in a pot). A row says Ready
-once that part really is ready (read from what's set up now, never from a wizard having been finished); one that
-isn't has a green Set Up, which opens the page that does it."""
+"""Settings → My Setup: one line that says whether you're ready to stream, then a card for each part of your setup with its
+main settings right there (user 12-29 "redo the my setup"). A part is ready when it really is, read from what's set up
+now; one that isn't has an amber edge and a green Set Up, which opens the page that does it."""
 
 from __future__ import annotations
 
-
+import logging
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QTransform
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
-from sprigcast.app import icons, theme
+from sprigcast.app import theme
+from sprigcast.app.card import ARROW_W, FIELD_SIDES, ElideCombo, _metrics, snug_combo
+from sprigcast.app.live_stage import Switch
 from sprigcast.app.menu_look import line_mark
+from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_parts import CardGrid, CardRow, PictureCard
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
+ORDER = ("stream", "picture", "recording", "sound", "look", "connections")  # across, then down
 
 
 @dataclass
@@ -24,21 +31,18 @@ class Part:
     name: str
     icon: str
     opens: str  # the Settings page (and tab) that sets it up
-    leaf: tuple[int, int, int]  # where its leaf leaves the stem, and which way it grows (1 right, -1 left)
-    card_y: int
     ready: bool = False
     detail: str = ""
 
 
 def parts() -> list[Part]:
-    """From the pot up."""
     return [
-        Part("stream", "Going Live", "broadcast", "Going Live/Destinations", (450, 420, 1), 354),
-        Part("sound", "Sound", "mixer", "Sound/Devices", (450, 360, -1), 294),
-        Part("picture", "Canvas", "monitor", "Canvas/Canvases", (450, 285, 1), 219),
-        Part("look", "Look", "palette", "Look/Theme", (450, 220, -1), 154),
-        Part("recording", "Recording", "record", "Recording/What to Record", (450, 150, 1), 84),
-        Part("connections", "Connections", "plug", "Connections/Apps", (450, 95, -1), 24),
+        Part("stream", "Going Live", "live", "Going Live/Destinations"),
+        Part("sound", "Sound", "mixer", "Sound/Devices"),
+        Part("picture", "Canvas", "monitor", "Canvas/Canvases"),
+        Part("look", "Look", "palette", "Look/Theme"),
+        Part("recording", "Recording", "record", "Recording/What to Record"),
+        Part("connections", "Connections", "plug", "Connections/Apps"),
     ]
 
 
@@ -71,17 +75,6 @@ def sound_state(collection) -> tuple[bool, str]:
     found = [tr(name) for kind, name in (("audio_input", "Mic"), ("audio_output", "Desktop"), ("app_audio", "Apps"))
              if kind in kinds]
     return bool(found), " · ".join(found) or tr("No Mic or Desktop Sound Yet")
-
-
-def picture_state(collection) -> tuple[bool, str]:
-    canvas = next((c for c in collection.canvases if c.enabled), None)
-    if canvas is None:
-        return False, tr("Every Canvas Is Off")
-    return True, f"{min(canvas.width, canvas.height)}p · {canvas.fps} fps"
-
-
-def look_state() -> tuple[bool, str]:
-    return True, tr(theme.THEMES.get(theme.chosen_theme(), ""))
 
 
 def folder_state(folder: Path) -> tuple[bool, str]:
@@ -119,324 +112,16 @@ def crumb(folder: Path) -> str:
     return " › ".join(names[-2:]) if names else str(folder)
 
 
-def connections_state(server) -> tuple[bool, str]:
-    """Ready: an app is connected now, or a device is paired."""
-    from sprigcast.app.connections_page import connected_apps
-
-    names = [name for name, _how in connected_apps(server)]
-    pairing = getattr(server, "pairing", None)
-    names += [device.name for device in (pairing.devices if pairing is not None else [])]
-    return bool(names), _names([tr(n) for n in names], 2) or tr("No Apps Yet")
-
-
-# Large screens (Petal pc-08 big-setup, user OK 12-25 "looks good"): each part's four facts, read from that page's own
-# settings, as its own labels say them. Only what's cheap to read: the scene file, saved settings, nothing probed.
-
-def _off(on: bool) -> str:
-    return tr("On") if on else tr("Off")
-
-
-def _canvas(collection, cid: str):
-    return next((c for c in collection.canvases if c.id == cid), None)
-
-
-def stream_facts(collection) -> list[tuple[str, str]]:
-    from sprigcast.output.recorder import ENCODER_NAMES, _picked, codec_short
-    from sprigcast.output.stream import SERVICES
-
+def stream_line(collection) -> str:
+    """What the first place that's on gets: "1080p · 60 fps · 5,000 kbps"."""
     places = [o for o in collection.outputs if o.type == "stream" and o.service]
-    on = [o for o in places if o.enabled] or places
-    names = _names([tr(SERVICES.get(o.service, SERVICES["custom"]).label) for o in on]) if on else tr("None Yet")
-    first = on[0] if on else None
-    canvas = _canvas(collection, first.canvas) if first else next((c for c in collection.canvases if c.enabled), None)
-    picture = bitrate = "—"
-    if canvas is not None:
-        w, h = first.size if first is not None and first.size else canvas.output_size()
-        fps = first.fps if first is not None and first.fps else canvas.fps
-        picture = f"{min(w, h)}p · {fps} fps"
-    if first is not None:
-        bitrate = tr("Set by Twitch") if first.enhanced else tr("{value} kbps", value=f"{first.bitrate_kbps:,}")
-    codec = collection.stream_encoder.encoder
-    if codec == "auto":
-        encoder = tr("Automatic ({value})", value=codec_short(_picked).replace(" (CPU)", "")) if _picked else tr("Automatic")
-    else:
-        encoder = tr(ENCODER_NAMES.get(codec, codec))
-    return [(tt("Destinations"), names), (tt("Picture"), picture), (tt("Bitrate"), bitrate), (tt("Encoder"), encoder)]
-
-
-def canvas_facts(collection) -> list[tuple[str, str]]:
-    def size(cid: str) -> str:
-        canvas = _canvas(collection, cid)
-        if canvas is None or not canvas.enabled:
-            return tr("Off")
-        return f"{canvas.width} × {canvas.height}"
-
-    first = next((c for c in collection.canvases if c.enabled), None)
-    sent = "—"
-    if first is not None:
-        w, h = first.output_size()
-        sent = tr("Same as the Canvas") if (w, h) == (first.width, first.height) else f"{w} × {h}"
-    return [(tt("Horizontal"), size("horizontal")), (tt("Vertical"), size("vertical")),
-            (tt("Frame Rate"), f"{first.fps} fps" if first else "—"), (tt("Sent As"), sent)]
-
-
-def recording_facts(collection, folder: Path) -> list[tuple[str, str]]:
-    rec = collection.recording
-    if rec.sound_only != "off":
-        kind, quality = rec.sound_only.upper(), tr("Sound Only")
-    else:
-        kind = rec.container.upper()
-        quality = tr("Same as the Stream") if rec.same_as_stream else tr("{value} kbps", value=f"{rec.bitrate_kbps:,}")
-    return [(tt("Saved To"), crumb(folder)), (tt("File Type"), kind), (tt("Quality"), quality),
-            (tt("Clips"), tr("Last {value} s", value=rec.replay_seconds))]
-
-
-def sound_facts(collection) -> list[tuple[str, str]]:
-    from sprigcast.core import systems
-    from sprigcast.sources.audio import device_label
-
-    ids = collection.global_device_ids()
-    by_kind = {s.kind: s for s in collection.sources if s.id in ids}
-
-    def device(kind: str) -> str:
-        source = by_kind.get(kind)
-        if source is None or not collection.audio.global_devices:
-            return tr("None")
-        name = str(source.settings.get("device", "default"))
-        return tt(systems.default_device_label(kind)) if name == "default" else device_label(name)
-
-    listen = collection.audio.monitor_device
-    return [(tt("Mic"), device("audio_input")), (tt("Desktop sound"), device("audio_output")),
-            (tt("Listen through"), device_label(listen) if listen else tt(systems.default_device_label())),
-            (tt("App Split"), _off(collection.audio.split_on))]
-
-
-def look_facts() -> list[tuple[str, str]]:
-    return [(tt("Theme"), tr(theme.THEMES.get(theme.chosen_theme(), ""))),
-            (tt("Colors"), tt(theme.COLOR_PRESETS[theme.chosen_colors()])),
-            (tt("Text Size"), tr(theme.TEXT_SIZES[theme.chosen_text_size()][0])),
-            (tt("Spacing"), tr(theme.SPACINGS[theme.chosen_spacing()][0]))]
-
-
-def connections_facts(server) -> list[tuple[str, str]]:
-    from PySide6.QtCore import QSettings
-
-    from sprigcast.app.connections_page import connected_apps
-    from sprigcast.app.control_server import ENABLED
-    from sprigcast.chat import tikfinity
-
-    apps = [name for name, how in connected_apps(server) if how != "Paired device" and name != "TikFinity"]
-    pairing = getattr(server, "pairing", None)
-    # (Dew, 0.7 build 5 PC: "Paired Devices 2" here, "1 Paired" on Phone & Guests, which counts phones only) what
-    # they are, so the two agree: "Companion App · Stream Deck"
-    from sprigcast.app.phone_chat_window import PHONE_NAMES
-
-    kinds = [tr(PHONE_NAMES.get(d.name, d.name)) for d in (pairing.devices if pairing is not None else [])]
-    paired = (f"{len(kinds)}: " + _names(kinds, 2)) if kinds else ""
-    remote = QSettings().value(ENABLED, True, type=bool)  # the one switch, not the password in the keyring
-    return [(tt("Remote control"), _off(remote)),
-            (tt("Connected now"), _names([tr(a) for a in apps], 2) if apps else tt("None yet")),
-            (tt("Paired devices"), paired or tt("None yet")),
-            ("TikFinity", tr("Linked") if tikfinity.linked() else tr("Not Linked"))]
-
-
-class PartCard(QFrame):
-    """One part of the setup as a flat row (0.8 flat, user OK 12-24): its tile, its name and what it is now, a quiet
-    Ready chip or a green Set Up. A click opens its page."""
-
-    opened = Signal(str)
-
-    def __init__(self, part: Part, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.part = part
-        self.setObjectName("setupPart")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(2, 8, 2, 8)
-        row.setSpacing(12)
-        self.tile = QLabel()
-        line_mark(self.tile, part.icon, 22)  # (user 12-26) plain line icons
-        self.tile.setFixedSize(28, 28)
-        words = QVBoxLayout()
-        words.setSpacing(0)
-        self.name, self.detail = QLabel(tt(part.name)), QLabel()
-        self.name.setObjectName("setRowName")
-        self.detail.setObjectName("tileNote")
-        for label in (self.name, self.detail):
-            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            words.addWidget(label)
-        self.tick = QLabel("● " + tr("Ready"))  # quiet: a status, not a button
-        self.tick.setObjectName("setupReady")
-        self.tick.setAccessibleName(tr("Ready"))
-        self.tick.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.button = QPushButton(tt("Set Up"))
-        self.button.setAutoDefault(False)
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
-        self.button.clicked.connect(lambda: self.opened.emit(part.opens))
-        row.addWidget(self.tile, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addLayout(words, 1)
-        row.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.show_state()
-
-    def show_state(self) -> None:
-        ready = self.part.ready
-        self.full = self.part.detail
-        self.tick.setVisible(ready)
-        self.button.setVisible(not ready)
-        self.setStyleSheet(
-            f"QFrame#setupPart {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
-            " border-radius: 0px; }"
-            f"QFrame#setupPart:hover {{ background: {theme.RAISED}; }}"
-            f"QFrame#setupPart:focus {{ border-bottom: 1px solid {theme.TEXT_BRIGHT}; }}"
-            f"QLabel#tileNote {{ color: {theme.LABEL}; font-size: 12px; background: transparent; }}"
-            f"QLabel#setupReady {{ color: {theme.ACCENT}; background: transparent; font-size: 12px;"
-            " font-weight: 800; padding: 0px 4px; }")
-        self.setAccessibleName(f"{self.name.text()}: {tr('Ready') if ready else tr('Not set up')}, {self.part.detail}")
-        self.setToolTip(self.part.detail)
-        self._fit()
-
-    def _fit(self) -> None:
-        # (Lichen, 0.7-3 at 1085 wide) the name keeps its words whole, and when there's no room Set Up becomes its
-        # icon with the words in its tip (small screens: icons)
-        words = self.name.fontMetrics().horizontalAdvance(self.name.text()) + 4
-        self.name.setMinimumWidth(words)
-        full = self.button.fontMetrics().horizontalAdvance(tt("Set Up")) + 40
-        tight = self.width() < 4 + 28 + 24 + words + full + 30
-        if tight != (self.button.text() == ""):
-            self.button.setText("" if tight else tt("Set Up"))
-            self.button.setIcon(icons.icon("gear", theme.TEXT_BRIGHT, 16) if tight else QIcon())
-            self.button.setToolTip(tt("Set Up") if tight else "")
-        self.detail.setText(self.detail.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight,
-                                                                 max(40, self.detail.width())))
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._fit()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        QTimer.singleShot(0, self, self._fit)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
-            self.opened.emit(self.part.opens)
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.opened.emit(self.part.opens)
-            return
-        super().keyPressEvent(event)
-
-
-BIG_W, BIG_H = 900, 520  # (Petal big-setup) the page's size that takes six cells with their facts
-BIG_ORDER = (("stream", "picture", "recording"), ("sound", "look", "connections"))  # rows of three
-
-
-def _fact_style() -> str:
-    return (f"QLabel#factName {{ color: {theme.LABEL}; font-size: 13px; font-weight: 600; background: transparent; }}"
-            f"QLabel#factValue {{ color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700;"
-            " background: transparent; }")
-
-
-class PartCell(QFrame):
-    """(Petal big-setup, user OK 12-25 "looks good") one part on a large page: a tinted bar with its tile, name and
-    Ready or Set Up and an arrow, then four facts read from that page's own settings. A click opens its page."""
-
-    opened = Signal(str)
-
-    def __init__(self, part: Part, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.part = part
-        self.setObjectName("setupCell")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        col = QVBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(0)
-        bar = self.bar = QFrame(self)
-        bar.setObjectName("cellBar")
-        bar.setFixedHeight(44)
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(16, 0, 12, 0)
-        row.setSpacing(10)
-        tile = QLabel(bar)
-        line_mark(tile, part.icon, 22)
-        tile.setFixedSize(26, 26)
-        self.name = QLabel(tt(part.name), bar)
-        self.name.setObjectName("cellName")
-        self.tick = QLabel("● " + tr("Ready"), bar)
-        self.tick.setObjectName("setupReady")
-        self.tick.setAccessibleName(tr("Ready"))
-        self.button = QPushButton(tt("Set Up"), bar)
-        self.button.setAutoDefault(False)
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
-        self.button.clicked.connect(lambda: self.opened.emit(part.opens))
-        arrow = QLabel(bar)
-        arrow.setPixmap(icons.icon("chevron-down", theme.MUTED, 14).pixmap(QSize(14, 14))
-                        .transformed(QTransform().rotate(-90)))  # it opens the page: the arrow points right
-        arrow.setFixedSize(14, 14)
-        for label in (tile, self.name, self.tick, arrow):
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        row.addWidget(tile)
-        row.addWidget(self.name, 1)
-        row.addWidget(self.tick)
-        row.addWidget(self.button)
-        row.addWidget(arrow)
-        col.addWidget(bar)
-        self.rows: list[tuple[QLabel, QLabel]] = []
-        for _ in range(4):
-            line = QFrame(self)
-            line.setObjectName("factLine")
-            fact = QHBoxLayout(line)
-            fact.setContentsMargins(16, 0, 12, 0)
-            fact.setSpacing(12)
-            name, value = QLabel(line), QLabel(line)
-            name.setObjectName("factName")
-            value.setObjectName("factValue")
-            value.setWordWrap(True)  # (names are never cut) a long device name takes a second line
-            for label in (name, value):
-                label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            fact.addWidget(name, 2)
-            fact.addWidget(value, 3)
-            col.addWidget(line, 1)
-            self.rows.append((name, value))
-        self.setStyleSheet(
-            f"QFrame#setupCell {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
-            f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}"
-            f"QFrame#setupCell:hover {{ background: {theme.RAISED}; }}"
-            f"QFrame#setupCell:focus {{ border-bottom: 1px solid {theme.TEXT_BRIGHT}; }}"
-            f"QFrame#cellBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}"
-            f"QLabel#cellName {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
-            f"QLabel#setupReady {{ color: {theme.ACCENT}; background: transparent; font-size: 12px; font-weight: 800;"
-            " padding: 0px 4px; }"
-            f"QFrame#factLine {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}"
-            + _fact_style())
-
-    def show_state(self, facts: list[tuple[str, str]]) -> None:
-        ready = self.part.ready
-        self.tick.setVisible(ready)
-        self.button.setVisible(not ready)
-        for (name, value), (words, said) in zip(self.rows, list(facts) + [("", "")] * (4 - len(facts))):
-            name.setText(words)
-            value.setText(said)
-        self.setAccessibleName(f"{self.name.text()}: {tr('Ready') if ready else tr('Not set up')}, {self.part.detail}")
-        self.setToolTip(self.part.detail)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
-            self.opened.emit(self.part.opens)
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.opened.emit(self.part.opens)
-            return
-        super().keyPressEvent(event)
+    first = next((o for o in places if o.enabled), None)
+    canvas = next((c for c in collection.canvases if first is not None and c.id == first.canvas), None)
+    if first is None or canvas is None:
+        return ""
+    w, h = first.size or canvas.output_size()
+    rate = tr("Set by Twitch") if first.enhanced else tr("{value} kbps", value=f"{first.bitrate_kbps:,}")
+    return f"{min(w, h)}p · {first.fps or canvas.fps} fps · {rate}"
 
 
 def computer_facts(found: dict | None) -> list[tuple[str, str]]:
@@ -459,265 +144,674 @@ def computer_facts(found: dict | None) -> list[tuple[str, str]]:
              else tr("Not Measured"))]
 
 
-class ComputerBar(QFrame):
-    """(Petal big-setup) "This Computer": the last Optimize check's four facts, with Optimize Again (sky)."""
+def checked_words(found: dict | None) -> str:
+    """When Optimize last checked this computer, in a few words."""
+    if not found:
+        return tr("Not checked yet")
+    from PySide6.QtCore import QDateTime, QLocale
+
+    at = QDateTime.fromSecsSinceEpoch(int(found["when"])).date()
+    if at == QDateTime.currentDateTime().date():
+        return tr("Checked today")
+    english = lang.chosen() == lang.ENGLISH
+    names = QLocale(QLocale.Language.English if english else lang.LOCALES[lang.chosen()])
+    return tr("Checked {day}", day=names.toString(at, "MMM d" if english else "d MMM"))  # "Dec 23", es "23 dic"
+
+
+class StatusStrip(QFrame):
+    """Over the cards: "Ready to Stream" or what's left, and this computer's last check with Optimize Now."""
 
     optimize = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setObjectName("computerBar")
-        col = QVBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(0)
-        bar = QFrame(self)
-        bar.setObjectName("cellBar")
-        bar.setFixedHeight(44)
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(16, 0, 12, 0)
-        row.setSpacing(10)
-        tile = QLabel(bar)
-        line_mark(tile, "health", 22)  # (Petal big-setup) this computer's health
-        tile.setFixedSize(26, 26)
-        name = QLabel(tt("This Computer"), bar)
-        name.setObjectName("cellName")
-        self.when = QLabel(bar)
-        self.when.setObjectName("factName")
-        self.again = QPushButton(tt("Optimize Again"), bar)
+        self.setObjectName("setupStrip")
+        self.setFixedHeight(62)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(18, 0, 16, 0)
+        row.setSpacing(12)
+        self.dot = QLabel()
+        self.dot.setFixedSize(12, 12)
+        self.count = QLabel()
+        self.count.setObjectName("stripName")
+        self.count.setWordWrap(True)
+        mark = QLabel()
+        mark.setFixedSize(24, 24)
+        line_mark(mark, "monitor", 24)
+        self.computer, self.when = QLabel(tt("This Computer")), QLabel()
+        self.computer.setObjectName("stripComputer")
+        self.when.setObjectName("stripWhen")
+        self.again = QPushButton(tt("Optimize Now"))
         self.again.setAutoDefault(False)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.setStyleSheet(theme.SMALL_PILL_STYLE + theme.APPLY_COLORS)
         self.again.clicked.connect(self.optimize)
-        row.addWidget(tile)
-        row.addWidget(name)
-        row.addWidget(self.when, 1)
-        row.addWidget(self.again)
-        col.addWidget(bar)
-        facts = QFrame(self)
-        facts.setObjectName("computerFacts")
-        line = QHBoxLayout(facts)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(0)
-        self.rows: list[tuple[QLabel, QLabel]] = []
-        for at in range(4):
-            box = QFrame(facts)
-            box.setObjectName("computerFact" if at < 3 else "computerFactEnd")
-            words = QVBoxLayout(box)
-            words.setContentsMargins(16, 8, 12, 8)
-            words.setSpacing(2)
-            name_l, value = QLabel(box), QLabel(box)
-            name_l.setObjectName("factName")
-            value.setObjectName("factValue")
-            value.setWordWrap(True)
-            words.addWidget(name_l)
-            words.addWidget(value)
-            line.addWidget(box, 1)
-            self.rows.append((name_l, value))
-        col.addWidget(facts)
+        row.addWidget(self.dot)
+        row.addWidget(self.count, 1)
+        for widget in (mark, self.computer, self.when, self.again):
+            row.addWidget(widget)
         self.setStyleSheet(
-            f"QFrame#computerBar {{ background: transparent; border: none; }}"
-            f"QFrame#cellBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}"
-            f"QLabel#cellName {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
-            f"QFrame#computerFact {{ border: none; border-right: 1px solid {theme.PANE_LINE}; background: transparent; }}"
-            f"QFrame#computerFactEnd {{ border: none; background: transparent; }}" + _fact_style())
+            f"QFrame#setupStrip {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+            " border-radius: 14px; }"
+            f"QLabel#stripName {{ color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 900; background: transparent; }}"
+            f"QLabel#stripComputer {{ color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent; }}"
+            f"QLabel#stripWhen {{ color: {theme.MUTED}; font-size: 13px; font-weight: 700; background: transparent; }}")
+
+    def show_state(self, left: list[str], checking: bool = False) -> None:
+        if len(left) == 1:
+            words = tr("1 Thing Left: {part}", part=left[0])
+        elif left:
+            words = tr("{n} Things Left: {parts}", n=len(left), parts=", ".join(left))
+        else:
+            words = tr("Checking…") if checking else tr("Ready to Stream")
+        self.count.setText(words)
+        colour = theme.WARN if left else theme.MUTED if checking else theme.ACCENT
+        self.dot.setStyleSheet(f"background: {colour}; border: none; border-radius: 6px;")
 
     def show_check(self, found: dict | None) -> None:
-        facts = computer_facts(found)
-        if not facts:
-            self.when.setText(tr("Optimize hasn't checked this computer yet."))
-            self.again.setText(tt("Optimize Now"))
-        else:
-            from PySide6.QtCore import QDateTime, QLocale
-
-            at = QDateTime.fromSecsSinceEpoch(int(found["when"]))
-            day = (tr("today") if at.date() == QDateTime.currentDateTime().date()
-                   else QLocale().toString(at.date(), QLocale.FormatType.ShortFormat))
-            self.when.setText(tr("From your last Optimize check, {day} at {time}", day=day,
-                                 time=QLocale().toString(at.time(), QLocale.FormatType.ShortFormat)))
-            self.again.setText(tt("Optimize Again"))
-        for (name, value), (words, said) in zip(self.rows, facts or [("", "")] * 4):
-            name.setText(words)
-            value.setText(said)
-            name.parentWidget().setVisible(bool(facts))
-
-
-# (0.8 flat, Petal set13, user OK 12-24) left column, then right: what you send, then what shapes it
-COLUMNS = (("stream", "picture", "recording"), ("sound", "look", "connections"))
-TWO_FROM = 700  # the page's width that takes two columns of rows
-
-
-class SetupPage(QWidget):
-    """"5 of 6 Ready" over six flat rows in two columns (one on a narrow page), each row hugging its words."""
-
-    opened = Signal(str)
-    optimize = Signal()  # This Computer's Optimize Again
-
-    def __init__(self, collection, folder: Path, server=None, parent: QWidget | None = None):
-        super().__init__(parent)
-        from PySide6.QtWidgets import QGridLayout, QProgressBar
-
-        self.collection, self.folder, self.server = collection, folder, server
-        self.parts = parts()
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 6, 0, 0)
-        box.setSpacing(0)
-        self.count = QLabel()
-        self.count.setObjectName("setupCount")
-        self.count.setStyleSheet(f"QLabel#setupCount {{ color: {theme.TEXT_BRIGHT}; background: transparent;"
-                                 f" font-size: 15px; font-weight: 800; padding: 4px 0px 8px 0px; }}")
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        head.setSpacing(14)
-        head.addWidget(self.count)
-        # (Petal big-setup) on a large page: how far along, and what a click does
-        self.progress = QProgressBar(self)
-        self.progress.setTextVisible(False)
-        self.progress.setFixedSize(220, 6)
-        self.progress.setRange(0, len(parts()))
-        self.progress.setStyleSheet(f"QProgressBar {{ background: {theme.FIELD}; border: none; border-radius: 3px; }}"
-                                    f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 3px; }}")
-        head.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignVCenter)
-        head.addStretch(1)
-        self.hint = QLabel(tr("Click an area to open its page."), self)
-        self.hint.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; background: transparent;")
-        head.addWidget(self.hint)
-        self.head = QFrame(self)
-        self.head.setObjectName("setupHead")
-        self.head.setStyleSheet(f"QFrame#setupHead {{ background: transparent; border: none;"
-                                f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
-        self.head.setLayout(head)
-        box.addWidget(self.head)
-        self.grid = QGridLayout()
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(32)
-        self.grid.setVerticalSpacing(0)
-        box.addLayout(self.grid)
-        self.cards: dict[str, PartCard] = {}
-        for part in self.parts:
-            card = self.cards[part.key] = PartCard(part, self)
-            card.opened.connect(self.opened)
-        # (Petal big-setup, user OK 12-25) a large page: six cells, three across, then This Computer
-        self.big = QWidget(self)
-        big = QVBoxLayout(self.big)
-        big.setContentsMargins(0, 0, 0, 0)
-        big.setSpacing(0)
-        cells = QGridLayout()
-        cells.setContentsMargins(0, 0, 0, 0)
-        cells.setSpacing(0)
-        self.cells: dict[str, PartCell] = {}
-        for r, keys in enumerate(BIG_ORDER):
-            for c, key in enumerate(keys):
-                part = next(p for p in self.parts if p.key == key)
-                cell = self.cells[key] = PartCell(part, self.big)
-                cell.opened.connect(self.opened)
-                cells.addWidget(cell, r, c)
-            cells.setRowStretch(r, 1)
-        for c in range(3):
-            cells.setColumnStretch(c, 1)
-        big.addLayout(cells, 1)
-        self.computer = ComputerBar(self.big)
-        self.computer.optimize.connect(self.optimize)
-        big.addWidget(self.computer)
-        box.addWidget(self.big, 1)
-        self.stretch = QWidget(self)  # the small page's rows hug the top
-        box.addWidget(self.stretch, 1)
-        self.columns = 0
-        self.large = None
-        self._lay(2)
-        self._size_up(False)
-        self.refresh()
-
-    def _size_up(self, large: bool) -> None:
-        """Six cells with their facts on a large page, the six rows on a smaller one."""
-        if large == self.large:
-            return
-        self.large = large
-        for card in self.cards.values():
-            card.setVisible(not large)
-        self.big.setVisible(large)
-        self.stretch.setVisible(not large)
-        self.progress.setVisible(large)
-        self.hint.setVisible(large)
-        if large:
-            self._fill_facts()
-
-    def _lay(self, columns: int) -> None:
-        if columns == self.columns:
-            return
-        self.columns = columns
-        while self.grid.count():
-            self.grid.takeAt(0)
-        order = [key for col in COLUMNS for key in col]
-        for at, key in enumerate(order):
-            if columns == 2:
-                self.grid.addWidget(self.cards[key], at % 3, at // 3)
-            else:
-                self.grid.addWidget(self.cards[key], at, 0)
-        for col in range(2):
-            self.grid.setColumnStretch(col, 1 if col < columns else 0)
+        self.when.setText(checked_words(found))
+        self.again.setText(tt("Optimize Again") if found else tt("Optimize Now"))
+        facts = "\n".join(f"{name}: {value}" for name, value in computer_facts(found))
+        for label in (self.computer, self.when):
+            label.setToolTip(facts)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        size = event.size()
-        self._lay(2 if size.width() >= TWO_FROM else 1)
-        self._size_up(size.width() >= BIG_W and size.height() >= BIG_H)
+        self.when.setVisible(event.size().width() >= 780)
+
+
+def set_shared_device(collection, kind: str, device: str) -> None:
+    """The mic or desktop sound every bloom shares, as Tools › Sound › Devices saves it. NO_DEVICE takes it away; a
+    device picked while there is none adds it."""
+    from sprigcast.app.audio_page import NO_DEVICE, sound_name_is_ours
+    from sprigcast.core.scene import SourceConfig
+
+    audio = collection.audio
+    ids = collection.global_device_ids()
+    if audio.global_sources is None:  # pin the shared ones before anything moves
+        audio.global_sources = ids
+    source = next((s for s in collection.sources if s.id in ids and s.kind == kind), None)
+    if device == NO_DEVICE:
+        if source is not None and audio.global_devices:
+            audio.global_sources = [i for i in audio.global_sources if i != source.id]
+            collection.remove_source_if_unused(source.id, sounds_too=True)
+        return
+    base = "Desktop audio" if kind == "audio_output" else "Mic"
+    name = base if device == "default" else f"{base} ({device})"
+    if source is None:
+        source = SourceConfig(id=collection.new_source_id(kind), kind=kind, name=name,
+                              settings={"device": device, "volume_db": 0.0, "muted": False})
+        collection.sources.append(source)
+        audio.global_sources = [*audio.global_sources, source.id]
+    else:
+        old = str(source.settings.get("device", "default") or "default")
+        source.settings = {**source.settings, "device": device}
+        if sound_name_is_ours(source.name, kind, old):  # a name you chose stays
+            source.name = name
+    if not audio.global_devices:  # they were off for every bloom: only the one picked here comes on
+        audio.global_devices, audio.global_sources = True, [source.id]
+
+
+def shared_device(collection, kind: str) -> str:
+    from sprigcast.app.audio_page import NO_DEVICE
+
+    ids = collection.global_device_ids() if collection.audio.global_devices else []
+    source = next((s for s in collection.sources if s.id in ids and s.kind == kind), None)
+    return NO_DEVICE if source is None else str(source.settings.get("device", "default") or "default")
+
+
+def _button(words: str, colours: str = "") -> QPushButton:
+    button = QPushButton(tt(words))
+    button.setAutoDefault(False)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet(theme.SMALL_PILL_STYLE + colours)
+    return button
+
+
+PLACES_MOST = 4  # destinations shown before "+2 More"
+
+
+class SetupPage(QWidget):
+    """(Petal pc-08 mysetup, user 12-29 "much better") one status line, then six cards whose rows change the setting
+    right there. A row changed here changes the same control on its own page (made then if it wasn't), so Apply and Save
+    write it the way they always do. Only the sound lists are kept here until Apply: Sound has a window of its own."""
+
+    opened = Signal(str)
+    optimize = Signal()  # This Computer's Optimize Now
+
+    def __init__(self, collection, folder: Path, server=None, parent: QWidget | None = None, host=None):
+        """host: the Settings window whose pages the rows change (None: they only show)."""
+        super().__init__(parent)
+        self.collection, self.folder, self.server, self.host = collection, folder, server, host
+        self.parts = parts()
+        self._part = {p.key: p for p in self.parts}
+        self.sound_picks: dict[str, str] = {}  # audio_input / audio_output / listen -> what's picked, until Apply
+        self._devices: dict[str, list[str]] | None = None
+        self._loading = False
+        self._folder_word: tuple[bool, str] | None = None
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 2, 0, 2)
+        box.setSpacing(14)
+        self.strip = StatusStrip(self)
+        self.strip.optimize.connect(self.optimize)
+        box.addWidget(self.strip)
+        self.cards: dict[str, PictureCard] = {}
+        for key in ORDER:
+            part = self._part[key]
+            card = self.cards[key] = PictureCard(part.icon, part.name)
+            card.opened.connect(lambda at=part.opens: self.opened.emit(at))
+        self.places: dict[str, CardRow] = {}
+        self._canvas_rows()
+        self._recording_rows()
+        self._sound_rows()
+        self._look_rows()
+        self._connection_rows()
+        self.grid = CardGrid([self.cards[key] for key in ORDER], self)
+        box.addWidget(self.grid, 1)
+        box.addStretch(0)
+        self.refresh()
+
+    # The pages' own controls ---------------------------------------------------------
+
+    def _made(self, name: str):
+        """A page's control if that page was made already (asking for it any other way would make it)."""
+        return self.host.__dict__.get(name) if self.host is not None else None
+
+    def _locked(self, *what: str) -> bool:
+        return any(bool(getattr(self.host, name, False)) for name in what) if self.host is not None else False
+
+    # Going Live ----------------------------------------------------------------------
+
+    def _outputs(self) -> list:
+        page = self._made("stream_page")  # (its places, the unsaved changes too)
+        found = page.outputs if page is not None else self.collection.outputs
+        return [o for o in found if o.type == "stream" and o.service]
+
+    def _place_rows(self) -> None:
+        from sprigcast.app import platform_logos
+        from sprigcast.app.settings_places import place_state
+        from sprigcast.output.stream import SERVICES
+
+        card = self.cards["stream"]
+        page = self._made("stream_page")
+        typed = page.keys if page is not None else None
+        places = self._outputs()
+        live = getattr(self.host, "live_places", None) or set()
+        now = [(o.id, o.service, o.enabled, place_state(o, self.collection, False, typed), o.id in live) for o in places]
+        if now == getattr(self, "_places_shown", None):
+            return
+        self._places_shown = now
+        card.clear()
+        self.places = {}
+        for output, (_id, _service, _on, (_ready, words, needs), sending) in list(zip(places, now))[:PLACES_MOST]:
+            name = tr(SERVICES.get(output.service, SERVICES["custom"]).label)
+            logo = QLabel()
+            logo.setPixmap(platform_logos.tile(output.service, 24))
+            logo.setFixedSize(24, 24)
+            if needs:
+                control = _button(needs, theme.SAVE_COLORS)
+                control.clicked.connect(lambda _=False, at=output.id: self._open_place(at))
+            else:
+                control = Switch()
+                control.setChecked(output.enabled)
+                control.setEnabled(not sending)
+                control.setAccessibleName(tr("Go live on {place}", place=name))
+                control.toggled.connect(lambda on, at=output.id: self._place_on(at, on))
+            control.setToolTip(tr("Live now") if sending else tt(words))
+            row = self.places[output.id] = CardRow(name, control, lead=logo)
+            card.add(row)
+        if len(places) > PLACES_MOST:
+            more = _button(tr("+{n} More", n=len(places) - PLACES_MOST))
+            more.clicked.connect(lambda: self.opened.emit("Going Live/Destinations"))
+            card.add(CardRow("", more))
+        elif not places:
+            add = _button("Add", theme.SAVE_COLORS)
+            add.clicked.connect(self._add_place)
+            card.add(CardRow(tr("Add a Destination"), add))
+
+    def _open_place(self, output_id: str) -> None:
+        self.opened.emit("Going Live/Destinations")
+        if self.host is not None:
+            self.host.open_place(output_id)
+
+    def _add_place(self) -> None:
+        if self.host is not None:
+            self.host.add_place()
+        else:
+            self.opened.emit("Going Live/Destinations")
+
+    def _place_on(self, output_id: str, on: bool) -> None:
+        if self.host is None or self._loading:
+            return
+        page = self.host.stream_page
+        page.set_enabled(output_id, on)
+        grid = self._made("place_grid")
+        if grid is not None:
+            grid.show_places(page)
+        self._places_shown = None  # (made again only the next time the page shows: this row already says it)
+        self._say_stream()
+        self._say()
+
+    def _say_stream(self) -> None:
+        shown = SimpleNamespace(outputs=self._outputs(), canvases=self.collection.canvases)
+        ready, detail = stream_state(shown)
+        self._put("stream", ready, detail, stream_line(shown) if ready else detail)
+        if not shown.outputs:  # its one row has the green Add: one way in is enough
+            self.cards["stream"].button.hide()
+
+    # Canvas --------------------------------------------------------------------------
+
+    def _canvas_rows(self) -> None:
+        card = self.cards["picture"]
+        self.canvas_rows: dict[str, CardRow] = {}
+        for canvas in self.collection.canvases:
+            name = tt({"horizontal": "Horizontal", "vertical": "Vertical"}.get(canvas.id, canvas.id.title()))
+            switch = Switch()
+            switch.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
+            switch.toggled.connect(lambda on, cid=canvas.id: self._canvas_on(cid, on))
+            row = self.canvas_rows[canvas.id] = CardRow(name, switch)
+            card.add(row)
+        rates = sorted({30, 60, *(int(self._canvas_now(c)[3]) for c in self.collection.canvases)})
+        self.fps = Segmented([(rate, str(rate)) for rate in rates])
+        self.fps.picked.connect(self._fps_picked)
+        card.add(CardRow(tt("Frame Rate"), self.fps))
+
+    def _canvas_now(self, canvas) -> tuple[bool, int, int, int]:
+        """On, width, height and frame rate as Canvas has them, saved or not."""
+        fields = (self._made("video_fields") or {}).get(canvas.id)
+        if fields is not None:
+            return fields[0].isChecked(), fields[1].value(), fields[2].value(), int(fields[3].currentData())
+        from sprigcast.app.settings_window import pending_video
+
+        waits = pending_video().get(canvas.id, {})
+        return (canvas.enabled, *(int(waits.get(key, getattr(canvas, key))) for key in ("width", "height", "fps")))
+
+    def _canvas_on(self, cid: str, on: bool) -> None:
+        if self._loading or self.host is None:
+            return
+        if not any(row.control.isChecked() for row in self.canvas_rows.values()):  # one always stays on
+            self._loading = True
+            self.canvas_rows[cid].control.setChecked(True)
+            self._loading = False
+            return
+        self.host.video_fields[cid][0].setChecked(on)
+        self._say_canvas()
+        self._say()
+
+    def _fps_picked(self, rate) -> None:
+        if self.host is None:
+            return
+        for enabled, _w, _h, fps in self.host.video_fields.values():
+            fps.set_value(int(rate))
+            fps.picked.emit(int(rate))
+
+    def _show_canvas(self) -> None:
+        locked = self._locked("streaming", "recording")
+        why = tr("Stop streaming and recording to change the canvases.") if locked else ""
+        rate = None
+        for canvas in self.collection.canvases:
+            row = self.canvas_rows.get(canvas.id)
+            on, width, height, fps = self._canvas_now(canvas)
+            if on and rate is None:
+                rate = fps
+            if row is not None:
+                row.control.setChecked(on)
+                row.control.setEnabled(not locked)
+                row.set_say(f"{width} × {height}")
+                row.setToolTip(why)
+        self.fps.set_value(rate)
+        self.fps.setEnabled(not locked)
+        self.fps.setToolTip(why)
+        self._say_canvas()
+
+    def _say_canvas(self) -> None:
+        first = next((c for c in self.collection.canvases if self._canvas_now(c)[0]), None)
+        if first is None:
+            self._put("picture", False, tr("Every Canvas Is Off"))
+            return
+        w, h = first.output_size()
+        self._put("picture", True, tr("Sent at full size") if (w, h) == (first.width, first.height)
+                  else tr("Sent at {size}", size=f"{w} × {h}"))
+
+    # Recording -----------------------------------------------------------------------
+
+    def _recording_rows(self) -> None:
+        from sprigcast.app.output_page import CLIP_CUSTOM
+        from sprigcast.app.recording_dialog import CONTAINER_LABELS, CONTAINER_SHORT
+        from sprigcast.core.systems import is_mac
+
+        open_it = _button("Open")
+        open_it.clicked.connect(self._open_folder)
+        self.folder_row = CardRow("", open_it)
+        self.file_type = QComboBox()
+        for key in CONTAINER_LABELS:
+            if key != "mov" or is_mac():
+                self.file_type.addItem(CONTAINER_SHORT[key], key)
+                self.file_type.setItemData(self.file_type.count() - 1, tr(CONTAINER_LABELS[key]), Qt.ItemDataRole.ToolTipRole)
+        snug_combo(self.file_type, 84)
+        self.file_type.activated.connect(lambda _i: self._type_picked())
+        self.clip = QSpinBox()
+        self.clip.setRange(*CLIP_CUSTOM)
+        self.clip.setKeyboardTracking(False)  # (a typed 120 isn't 12 on its way)
+        self.clip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.clip.setObjectName("cardNumber")  # (its arrows are hidden by the style: NoButtons hides the number too)
+        self.clip.setProperty("snug", True)
+        self.clip.setFixedWidth(60)
+        self.clip.setAccessibleName(tr("Clip length in seconds"))
+        self.clip.valueChanged.connect(self._clip_picked)
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        unit = QLabel("s")
+        unit.setObjectName("cardRowSay")
+        line.addWidget(self.clip)
+        line.addWidget(unit)
+        self.cards["recording"].add(self.folder_row, CardRow(tt("File Type"), self.file_type),
+                                    CardRow(tt("Clip Length"), holder))
+
+    def _folder_now(self) -> Path:
+        page = self._made("recording_page")
+        typed = page.folder.text().strip() if page is not None else ""
+        return Path(typed) if typed else self.folder
+
+    def _open_folder(self) -> None:
+        there = self._folder_now()
+        while not there.exists() and there.parent != there:  # not made until the first recording: the one above it
+            there = there.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(there)))
+
+    def _type_picked(self) -> None:
+        if self.host is not None:
+            box = self.host.recording_page.container
+            box.setCurrentIndex(max(0, box.findData(self.file_type.currentData())))
+
+    def _clip_picked(self, seconds: int) -> None:
+        if self._loading or self.host is None:
+            return
+        from sprigcast.app.output_page import CLIP_LENGTHS
+
+        tabs = self.host.recording_tabs
+        tabs.finish()
+        own = seconds not in CLIP_LENGTHS
+        tabs.clip_length.button(0 if own else seconds).setChecked(True)
+        tabs.clip_seconds.setVisible(own)
+        if own:
+            tabs.clip_seconds.setValue(seconds)
+
+    def _show_recording(self) -> None:
+        rec = self.collection.recording
+        page, tabs = self._made("recording_page"), self._made("recording_tabs")
+        kind = page.container.currentData() if page is not None else rec.container
+        self.file_type.setCurrentIndex(max(0, self.file_type.findData(kind)))
+        busy, sound_only = self._locked("recording"), rec.sound_only != "off"
+        self.file_type.setEnabled(not busy and not sound_only)
+        self.file_type.setToolTip(tr("Stop recording to change this.") if busy else tr("Sound Only") if sound_only else "")
+        seconds = rec.replay_seconds
+        if tabs is not None and "clip_length" in tabs.__dict__:
+            picked = tabs.clip_length.checkedId()
+            seconds = tabs.clip_seconds.value() if picked == 0 else picked
+        if not self.clip.hasFocus():
+            self.clip.setValue(seconds)
+        self.folder_row.label.setText(crumb(self._folder_now()))
+        self.folder_row.label.setToolTip(str(self._folder_now()))
+
+    # Sound ---------------------------------------------------------------------------
+
+    def _sound_rows(self) -> None:
+        self.sounds: dict[str, ElideCombo] = {}
+        for key, name in (("audio_input", "Mic"), ("audio_output", "Desktop Sound"), ("listen", "Listen Through")):
+            box = self.sounds[key] = ElideCombo()
+            box.setProperty("snug", True)  # (a long device name takes the room its row has: _fit_sound)
+            box.activated.connect(lambda _i, k=key: self._sound_picked(k))
+            self.cards["sound"].add(CardRow(tt(name), box))
+
+    def saved_sound(self) -> dict[str, str]:
+        return {key: self.collection.audio.monitor_device if key == "listen" else shared_device(self.collection, key)
+                for key in self.sounds}
+
+    def sound_changed(self, before: dict[str, str]) -> None:
+        """The Sound window was open over Settings and saves as you go: what it changed wins over a pick here."""
+        for key, device in self.saved_sound().items():
+            if device != before.get(key):
+                self.sound_picks.pop(key, None)
+        self.refresh()
+
+    def _sound_now(self, key: str) -> str:
+        return self.sound_picks[key] if key in self.sound_picks else self.saved_sound()[key]
+
+    def _sound_picked(self, key: str) -> None:
+        self.sound_picks[key] = self.sounds[key].currentData()
+        self._fit_sound()
+        self._say_sound()
+        self._say()
+
+    def _show_sound(self) -> None:
+        from sprigcast.app.audio_page import NO_DEVICE
+        from sprigcast.core import systems
+        from sprigcast.sources.audio import device_label
+
+        found = self._devices or {}
+        for key, box in self.sounds.items():
+            if box.view().isVisible():
+                continue  # open under the pointer: left as it is
+            current = self._sound_now(key)
+            names = found.get("playback", found.get("audio_output", [])) if key == "listen" else found.get(key, [])
+            whole = tt(systems.default_device_label("" if key == "listen" else key))
+            box.clear()
+            if key != "listen":
+                box.addItem(tt("None"), NO_DEVICE)
+            box.addItem(tt("Default") if whole.startswith(tt("Default")) else whole, "" if key == "listen" else "default")
+            box.setItemData(box.count() - 1, whole, Qt.ItemDataRole.ToolTipRole)
+            for name in dict.fromkeys(names):
+                box.addItem(device_label(name), name)
+            if box.findData(current) < 0:  # still being looked for, or unplugged
+                words = device_label(current)
+                box.addItem(tr("{current} (not connected)", current=words) if self._devices is not None else words, current)
+            box.setCurrentIndex(box.findData(current))
+            box.setToolTip(box.currentText())
+            box.view().setMinimumWidth(min(420, snug_combo(box, 84)))
+        self._fit_sound()
+        self._say_sound()
+
+    def _fit_sound(self) -> None:
+        """Each sound list as wide as the name it shows, up to the room its row has beside its own name."""
+        card = self.cards["sound"]
+        for row in card.rows:
+            box, words = row.control, row.label.fontMetrics().horizontalAdvance(row.label.text())
+            room = max(180, card.width() - 32 - words - 14)
+            box.setFixedWidth(min(room, _metrics(box).horizontalAdvance(box.currentText()) + FIELD_SIDES + ARROW_W))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self, self._fit_sound)
+
+    def _say_sound(self) -> None:
+        from sprigcast.app.audio_page import NO_DEVICE
+
+        ready, detail = sound_state(self.collection)
+        picks = [self.sound_picks.get(k) for k in ("audio_input", "audio_output")]
+        if any(p not in (None, NO_DEVICE) for p in picks):
+            ready = True
+        self._put("sound", ready, detail, (tr("Each app on its own") if self.collection.audio.split_on
+                                           else tr("All in one mix")) if ready else detail)
+
+    def _find_devices(self) -> None:
+        """The devices' names, read on a worker from the last look (no rescan: that restarts the sound system)."""
+        from sprigcast.core import workers
+
+        def scan() -> dict[str, list[str]]:
+            import sys
+
+            from sprigcast.sources.audio import list_audio_devices
+
+            found = {"audio_input": [d.name for d in list_audio_devices(loopback=False, rescan=False)],
+                     "audio_output": [d.name for d in list_audio_devices(loopback=True, rescan=False)]}
+            if sys.platform != "win32":
+                from sprigcast.sources.audio import list_playback_devices
+
+                found["playback"] = list_playback_devices()
+            return found
+
+        asked = workers.run(scan, name="setup-sound-devices")
+
+        def look() -> None:
+            if not asked.done():
+                QTimer.singleShot(60, self, look)
+                return
+            try:
+                self._devices = asked.result()
+            except Exception:  # noqa: BLE001 (no sound system: what's picked still shows)
+                logging.getLogger(__name__).debug("my setup: sound devices not read", exc_info=True)
+                self._devices = {}
+            self._show_sound()
+
+        look()
+
+    def apply_sound(self) -> None:
+        for key, device in self.sound_picks.items():
+            if key == "listen":
+                self.collection.audio.monitor_device = device
+            else:
+                set_shared_device(self.collection, key, device)
+        self.sound_picks.clear()
+
+    # Look ----------------------------------------------------------------------------
+
+    def _look_rows(self) -> None:
+        self.looks: dict[str, QComboBox] = {}
+        for key, name, choices in (("theme", "Theme", theme.THEMES),
+                                   ("text_size", "Text Size", {k: v[0] for k, v in theme.TEXT_SIZES.items()}),
+                                   ("spacing", "Spacing", {k: v[0] for k, v in theme.SPACINGS.items()})):
+            box = self.looks[key] = QComboBox()
+            for value, label in choices.items():
+                box.addItem(tr(label), value)
+            snug_combo(box, 84)
+            box.activated.connect(lambda _i, k=key: self._look_picked(k))
+            self.cards["look"].add(CardRow(tt(name), box))
+
+    def _look_picked(self, key: str) -> None:
+        if self.host is None:
+            return
+        value, box = self.looks[key].currentData(), getattr(self.host, key)
+        if key == "theme":
+            box.setCurrentIndex(max(0, box.findData(value)))
+            self.host.theme_mode.set_value(theme.mode_of(value))
+            self.host.theme_mode.picked.emit(theme.mode_of(value))  # its page shows that mode's themes
+        else:
+            box.set_value(value)
+            self.host._show_look()
+
+    def _show_look(self) -> None:
+        picked = {"theme": self._made("theme"), "text_size": self._made("text_size"), "spacing": self._made("spacing")}
+        saved = {"theme": theme.chosen_theme, "text_size": theme.chosen_text_size, "spacing": theme.chosen_spacing}
+        for key, box in self.looks.items():
+            made = picked[key]
+            value = saved[key]() if made is None else made.currentData() if key == "theme" else made.value()
+            box.setCurrentIndex(max(0, box.findData(value)))
+        colours = self._made("color_preset")
+        preset = (colours.value() if colours is not None else None) or theme.chosen_colors()
+        words = {"default": "Default colors", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
+        self._put("look", True, tr(words.get(preset, "Default colors")))
+
+    # Connections ---------------------------------------------------------------------
+
+    def _connection_rows(self) -> None:
+        from sprigcast.chat import tikfinity
+
+        self.remote = Switch()
+        self.remote.setToolTip(tr("Let apps control SprigCast: stream tools, control decks and bots can switch"
+                                  " blooms, mute sounds and go live"))
+        self.remote.toggled.connect(self._remote_on)
+        self.pair = _button("Add", theme.SAVE_COLORS)
+        self.pair.clicked.connect(self._pair)
+        self.tiktok = _button("Link||verb")
+        self.tiktok.clicked.connect(self._tikfinity)
+        self.tiktok_row = CardRow("TikFinity", self.tiktok)
+        self.cards["connections"].add(CardRow(tt("Remote Control"), self.remote),
+                                      CardRow(tr("Phone or Stream Deck"), self.pair))
+        if tikfinity.SUPPORTED:
+            self.cards["connections"].add(self.tiktok_row)
+
+    def _remote_on(self, on: bool) -> None:
+        if not self._loading and self.host is not None:
+            self.host.connections_page.enabled.setChecked(on)
+
+    def _pair(self) -> None:
+        """Remote Control's page with its pairing code up."""
+        self.opened.emit("Connections/Remote Control")
+        if self.host is not None and self.remote.isChecked():
+            self.host.connections_page._pair()
+
+    def _tikfinity(self) -> None:
+        if self.host is not None:
+            self.host._app_opened("tikfinity")
+            self.refresh()
+
+    def _show_connections(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        from sprigcast.app.control_server import ENABLED
+        from sprigcast.chat import tikfinity
+
+        page = self._made("connections_page")
+        self.remote.setChecked(page.enabled.isChecked() if page is not None
+                               else QSettings().value(ENABLED, True, type=bool))
+        pairing = getattr(self.server, "pairing", None)
+        self.pair.setEnabled(pairing is not None or self.host is None)
+        count = len(pairing.devices) if pairing is not None else 0
+        linked = tikfinity.linked()
+        self.tiktok.setText(tt("Open") if linked else tt("Link||verb"))
+        self.tiktok_row.set_say(tr("Linked") if linked else "")
+        # (nothing here is needed to stream: this card never asks for Set Up)
+        self._put("connections", True, tr("1 device paired") if count == 1 else tr("{n} devices paired", n=count) if count
+                  else tr("No devices paired"))
 
     # What's ready -----------------------------------------------------------------
 
     def refresh(self) -> None:
-        self._put("stream", *stream_state(self.collection))
-        self._put("sound", *sound_state(self.collection))
-        self._put("picture", *picture_state(self.collection))
-        self._put("look", *look_state())
-        self._put("connections", *connections_state(self.server))
+        from sprigcast.app import optimize
+
+        self._loading = True
+        try:
+            self._place_rows()
+            self._say_stream()
+            self._show_canvas()
+            self._show_recording()
+            self._show_sound()
+            self._show_look()
+            self._show_connections()
+        finally:
+            self._loading = False
+        self.strip.show_check(optimize.last_check())
         self._ask_folder()
         self._say()
 
-    def _put(self, key: str, ready: bool, detail: str) -> None:
-        card = self.cards[key]
-        card.part.ready, card.part.detail = ready, detail
-        card.show_state()
-        cell = getattr(self, "cells", {}).get(key)
-        if cell is not None and self.large:
-            cell.part.ready, cell.part.detail = ready, detail
-            cell.show_state(self._facts(key))
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._devices is None:
+            self._find_devices()
+        self.refresh()  # another page may have changed what a row says
 
-    def _facts(self, key: str) -> list[tuple[str, str]]:
-        """A part's four facts; a fact that can't be read just isn't shown (never a wrong one)."""
-        import logging
+    def keep_typed(self) -> None:
+        """A number still being typed counts (Save can be pressed without leaving its box)."""
+        self.clip.interpretText()
 
-        try:
-            if key == "stream":
-                return stream_facts(self.collection)
-            if key == "picture":
-                return canvas_facts(self.collection)
-            if key == "recording":
-                return recording_facts(self.collection, self.folder)
-            if key == "sound":
-                return sound_facts(self.collection)
-            if key == "look":
-                return look_facts()
-            if key == "connections":
-                return connections_facts(self.server)
-        except Exception:  # noqa: BLE001
-            logging.getLogger(__name__).debug("my setup: %s facts not read", key, exc_info=True)
-        return []
-
-    def _fill_facts(self) -> None:
-        from sprigcast.app import optimize
-
-        for key, cell in self.cells.items():
-            card = self.cards[key]
-            cell.part.ready, cell.part.detail = card.part.ready, card.part.detail
-            cell.show_state(self._facts(key))
-        self.computer.show_check(optimize.last_check())
+    def _put(self, key: str, ready: bool, detail: str, line: str | None = None) -> None:
+        part = self._part[key]
+        part.ready, part.detail = ready, detail
+        self.cards[key].set_say(detail if line is None else line, need=not ready)
 
     def _ask_folder(self) -> None:
         from sprigcast.core import workers
 
-        asked = self._asked = workers.run(lambda: folder_state(self.folder), name="recordings-folder")
-        self._put("recording", False, tr("Checking…"))
-        self.cards["recording"].button.hide()
+        folder = self._folder_now()
+        asked = self._asked = workers.run(lambda: folder_state(folder), name="recordings-folder")
+        if self._folder_word is not None:
+            self._put_recording(self._folder_word)  # as it was, until the look is back
+        else:
+            self._part["recording"].ready = False
+            self.cards["recording"].set_say(tr("Checking…"))
 
         def look() -> None:
             if asked is not self._asked:
@@ -726,14 +820,24 @@ class SetupPage(QWidget):
                 QTimer.singleShot(60, self, look)
                 return
             try:
-                self._put("recording", *recording_state(self.collection, asked.result()))
+                self._folder_word = asked.result()
             except Exception:  # noqa: BLE001 (a drive that can't be read)
-                self._put("recording", False, tr("Folder Not Found"))
+                self._folder_word = (False, tr("Folder Not Found"))
+            self._put_recording(self._folder_word)
             self._say()
 
         look()
 
+    def _put_recording(self, folder: tuple[bool, str]) -> None:
+        ready, detail = recording_state(self.collection, folder)
+        rec = self.collection.recording
+        line = detail
+        if ready:
+            line = tr("Sound Only") if rec.sound_only != "off" else tr("Same quality as the stream") if rec.same_as_stream \
+                else tr("{value} kbps", value=f"{rec.bitrate_kbps:,}")
+        self._put("recording", ready, detail, line)
+
     def _say(self) -> None:
-        ready = sum(p.ready for p in self.parts)
-        self.count.setText(tr("{ready} of {all} Ready", ready=ready, all=len(self.parts)))
-        self.progress.setValue(ready)
+        checking = self._folder_word is None
+        self.strip.show_state([tt(self._part[key].name) for key in ORDER if not self._part[key].ready
+                               and not (checking and key == "recording")], checking)

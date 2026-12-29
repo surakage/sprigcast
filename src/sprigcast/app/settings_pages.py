@@ -95,9 +95,10 @@ class SimplePages:
         from sprigcast.app.lowend import recordings_folder
         from sprigcast.app.settings_home import SetupPage
 
-        self.setup_page = SetupPage(self.collection, recordings_folder(self.collection), control)
+        self.setup_page = SetupPage(self.collection, recordings_folder(self.collection), control, host=self)
+        self._saves["My Setup", "Sound"] = self.setup_page.apply_sound
         self.setup_page.opened.connect(self.open_tab)
-        if hasattr(self, "_optimize"):  # This Computer's Optimize Again (it opens once Settings closes)
+        if hasattr(self, "_optimize"):  # This Computer's Optimize Now (it opens once Settings closes)
             self.setup_page.optimize.connect(self._optimize)
         return self.setup_page
 
