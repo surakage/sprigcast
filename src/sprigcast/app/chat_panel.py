@@ -1678,9 +1678,8 @@ class ChatPanel(QWidget):
             return
         self._allowing = True
         QSettings().setValue(service_signin.KICK_POWERS, True)  # this and later Kick sign-ins ask for both
-        dialog = SignInDialog("kick", self.window(), begin=lambda s: service_signin.begin(s, keep=True), hint="")
-        if dialog.message.text().startswith(tr("Finish signing in to {label} in your browser.").split("{")[0]):  # it opened
-            dialog.message.setText(tr("Finish in your browser: Kick asks you to let SprigCast send chat and moderate."))
+        dialog = SignInDialog("kick", self.window(), begin=lambda s: service_signin.begin(s, keep=True),
+                              gives=("Chat",))
         try:
             if dialog.exec():
                 self._say_so("Kick allowed it. Try again.")

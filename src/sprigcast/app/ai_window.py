@@ -479,7 +479,7 @@ class AIWindow(CardDialog):
         from sprigcast import slothbloom_ai
         from sprigcast.app.signin_dialog import SignInDialog
 
-        dialog = SignInDialog("discord", self, begin=slothbloom_ai.begin, hint="", label="Discord")
+        dialog = SignInDialog("discord", self, begin=slothbloom_ai.begin, label="Discord")
         try:
             done = dialog.exec() and dialog.fetched is not None
         finally:
