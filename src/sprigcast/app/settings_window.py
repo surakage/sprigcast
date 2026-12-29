@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -56,7 +57,8 @@ from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_na
 )
 from sprigcast.app.recording_dialog import RecordingPage
 from sprigcast.app.settings_pages import SimplePages
-from sprigcast.app.settings_parts import ROW_GAP, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_parts import ROW_GAP, CardRow, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_cards import PageCards, SetCard
 from sprigcast.app.settings_parts import style as parts_style
 from sprigcast.app.stream_dialog import StreamPage
 from sprigcast.app.theme import chosen_theme
@@ -105,6 +107,9 @@ def where_is(tab: str) -> tuple[str, str]:
     sub = SUB_ALIASES.get(sub.lower(), SUB_ALIASES.get(f"{page}/{sub}".lower(), sub).rpartition("/")[2])
     return page, sub
 
+
+# A page's old tab -> the card it is now (one page each, no tabs: user 12-29)
+OLD_TABS = {"startup": "When your PC starts", "updates": "Updates", "your data": "Settings File"}
 
 ABOUT = {  # one line about each page, for screen readers
     "My Setup": "What's ready, and what still needs setting up.",
@@ -1227,7 +1232,7 @@ class SettingsWindow(SimplePages, QDialog):
     def _reveal(self, label: str) -> QWidget | None:
         """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
         147): "language" opened Appearance, and Language sat out of sight at the bottom of Text and colors."""
-        from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGroupBox, QLabel, QScrollArea
+        from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGroupBox, QLabel
 
         if self.__dict__.get("_slices"):
             self._flush_slices()
@@ -1237,15 +1242,16 @@ class SettingsWindow(SimplePages, QDialog):
         wanted = {label.lower(), tr(label).lower()}
 
         def text_of(w) -> str:
-            text = w.title() if isinstance(w, QGroupBox) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
+            text = w.title() if isinstance(w, (QGroupBox, SetCard)) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
             return text.replace("&", "").rstrip(":").strip().lower()
 
         # (a setting's own row before a card's title: "Language" is both)
         names = [w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted]
-        found = next((w for w in names if isinstance(w.parentWidget(), SetRow)), names[0] if names else None)
+        found = next((w for w in names if isinstance(w.parentWidget(), (SetRow, CardRow))), names[0] if names else None)
         if found is None:
             return None
-        target = found.parentWidget().control if isinstance(found.parentWidget(), SetRow) else found
+        row = found.parentWidget()
+        target = row.control if isinstance(row, (SetRow, CardRow)) and row.control is not None else found
         form = found.parentWidget().layout() if found.parentWidget() is not None else None
         if isinstance(form, QFormLayout) and isinstance(found, QLabel):  # a form's label: its field takes the keys
             for row in range(form.rowCount()):
@@ -1271,11 +1277,23 @@ class SettingsWindow(SimplePages, QDialog):
         sub = self._subs.pop(tab, "")
         if not sub:
             return
+        page = self.stack.widget(TABS.index(tab)).findChild(PageCards)
+        if page is not None:  # (12-29) one page, no tabs: to the card that was its tab
+            self._show_card(page, sub)
+            return
         tabs = self._tabs_of.get(tab)
         if tabs is not None:
             for i in range(tabs.count()):
                 if str(tabs.tabBar().tabData(i)).lower() == sub.lower():
                     tabs.setCurrentIndex(i)
+
+    def _show_card(self, page: PageCards, sub: str) -> None:
+        card = page.card(OLD_TABS.get(sub.lower(), sub))
+        holder = page.parentWidget()
+        while holder is not None and not isinstance(holder, QScrollArea):
+            holder = holder.parentWidget()
+        if card is not None and holder is not None:
+            QTimer.singleShot(0, card, lambda: holder.ensureWidgetVisible(card, 0, 16))
 
     def _short_tabs(self, page: str, parts) -> QTabWidget:
         """A page's short tabs, [(name, maker)]: the one asked for (or the first) is made now, each other when it's
@@ -1384,7 +1402,7 @@ class SettingsWindow(SimplePages, QDialog):
         page = self._makers[name]()
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
-        if name in ("My Setup", "Hotkeys"):  # the others scroll each of their own tabs
+        if name in ("My Setup", "Hotkeys") or isinstance(page, PageCards):  # the others scroll each of their own tabs
             page = _scrolled(page)
 
         def put_in() -> None:
@@ -2166,10 +2184,11 @@ class SettingsWindow(SimplePages, QDialog):
         self.restart_note.setVisible(waiting)
         self.restart_button.setVisible(waiting and not (self.streaming or self.recording))
 
-    def _add_go_back(self, box: QVBoxLayout) -> None:
+    def _go_back_rows(self) -> list[QWidget]:
         """(S3, user 2026-12-09) one click back to the version the last update replaced: shown only when one is kept
         (Windows installs), never while live or recording."""
         from sprigcast import go_back
+        from sprigcast.app.settings_cards import line
 
         try:
             kept = go_back.kept()
@@ -2178,8 +2197,7 @@ class SettingsWindow(SimplePages, QDialog):
             kept = None
         self.go_back_button = None
         self.stable_button = None
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        rows: list[QWidget] = []
         from sprigcast import update
 
         if update.is_test_copy() and not update.private_copy():
@@ -2195,13 +2213,9 @@ class SettingsWindow(SimplePages, QDialog):
                               tr("Install the newest stable version over this test build. Your gardens and settings "
                                  "stay, and updates follow Stable from then on."))
             stable.clicked.connect(self._back_to_stable)
-            row.addWidget(stable)
+            rows.append(line("Stable Version", stable))
         if kept is None:
-            if self.stable_button is not None:
-                row.addStretch(1)
-                box.addLayout(row)
-            return
-        row.setSpacing(12)
+            return rows
         button = self.go_back_button = QPushButton(tt("Go Back to {label}", label=kept.label))
         button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)  # amber: "put it back", like Defaults
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2212,11 +2226,10 @@ class SettingsWindow(SimplePages, QDialog):
                           tr("SprigCast closes, swaps back to {label} and opens again. Your gardens and settings stay.",
                              label=kept.label))
         button.clicked.connect(lambda: self._go_back(kept.label))
-        row.addWidget(button)
+        rows.append(line("Last Version", button))
         if kept.kept_on:
-            row.addWidget(_hint(tr("Kept {when}", when=kept.kept_on[:10])))
-        row.addStretch(1)
-        box.addLayout(row)
+            rows[-1].label.setToolTip(tr("Kept {when}", when=kept.kept_on[:10]))
+        return rows
 
     def _back_to_stable(self) -> None:
         if self.streaming or self.recording:

@@ -9,8 +9,8 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -26,7 +26,8 @@ from sprigcast.app import autostart, priority, theme
 from sprigcast.app import message as msgbox
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.segmented import Segmented
-from sprigcast.app.settings_parts import ROW_GAP, SetRow, rows_card
+from sprigcast.app.settings_cards import SetCard, line
+from sprigcast.app.settings_parts import SetRow, rows_card
 from sprigcast.core import systems
 from sprigcast.core.lang import tr, tt
 
@@ -109,23 +110,25 @@ class SimplePages:
 
     def _app_page(self) -> QWidget:
         """App: how SprigCast starts, its updates, and your data (General's Startup, Privacy and Backup + Updates)."""
-        return self._short_tabs("App", (("Startup", self._startup_part), ("Updates", self._updates_and_about),
-                                        ("Your Data", self._your_data_part)))
+        from sprigcast.app.settings_cards import PageCards
+
+        starts, closes = self._startup_cards()
+        file, other, data = self._data_cards()
+        return PageCards([starts, closes, self._about_card()], [self._updates_card(), other, data],
+                         [file, self._logs_card()])
 
     def _building_page(self) -> QWidget:
         """Building: snapping, what shows on the canvas, projectors (was General › Editing)."""
-        return self._short_tabs("Building", (("Building", self._editing_part),))
+        return self._editing_part()
 
     def _performance_page(self) -> QWidget:
         """Performance: this computer, while you're live, screen capture and All the Numbers (was Video › This PC)."""
-        return self._short_tabs("Performance", (("Performance", self._this_pc_part),))
+        return self._this_pc_part()
 
-    def _startup_part(self) -> QWidget:
+    def _startup_cards(self) -> tuple[SetCard, SetCard]:
         from PySide6.QtWidgets import QSystemTrayIcon
 
         from sprigcast.app import tray
-        from sprigcast.app.settings_window import CardColumns, _FitCombo
-        from sprigcast.core import lang
 
         q = QSettings()
         on_windows, mac = sys.platform == "win32", sys.platform == "darwin"
@@ -134,8 +137,8 @@ class SimplePages:
             else "Started this way, SprigCast opens minimized")
         self.start_with_windows.setEnabled(autostart.supported())
         self.start_minimized = _switch(q.value(autostart.START_MINIMIZED, False, type=bool))
-        start_row = SetRow("Open SprigCast", self.start_with_windows)
-        starts = rows_card("When your PC starts", start_row, SetRow("Start minimized", self.start_minimized))
+        start_row = line("Open SprigCast", self.start_with_windows)
+        starts = SetCard("power", "When your PC starts").add(start_row, line("Start minimized", self.start_minimized))
         if not autostart.supported():
             start_row.hide()
 
@@ -147,10 +150,10 @@ class SimplePages:
         self.tray_show = _switch(tray.wanted())
         self.tray_minimize = _switch(q.value(tray.MINIMIZE_TO, False, type=bool),
                                      "With Start minimized, SprigCast starts there")
-        minimize_row = SetRow("Minimize to the menu bar" if mac else "Minimize to the tray", self.tray_minimize)
-        closes = rows_card("When you close it",
-                           SetRow("Keep running in the menu bar" if mac else "Keep running in the tray", self.tray_close),
-                           SetRow("Show in the menu bar" if mac else "Show in the tray", self.tray_show), minimize_row)
+        closes = SetCard("window", "When you close it").add(
+            line("Keep running in the menu bar" if mac else "Keep running in the tray", self.tray_close),
+            line("Show in the menu bar" if mac else "Show in the tray", self.tray_show),
+            line("Minimize to the menu bar" if mac else "Minimize to the tray", self.tray_minimize))
         kept = self._tray_kept = {}  # what the two were before the tray was switched off
 
         def tray_on(on: bool) -> None:
@@ -170,22 +173,14 @@ class SimplePages:
             # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
             for tick in (self.tray_show, self.tray_minimize, self.tray_close):
                 tick.setEnabled(False)
-            closes.layout().addWidget(_note("No Tray on This Desktop",
-                                            "This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
-                                            "then open Settings again."))
-
-
-        # (Settings 0.8) the Features card's two switches live with what they turn on: Clips On on Recording ›
-        # Clips, Virtual Camera On on Canvas › Virtual Camera
-        page = CardColumns()
-        for card in (starts, closes):
-            page.add(card)
+            closes.set_say(tr("No Tray on This Desktop"))
+            closes.setToolTip(tr("This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
+                                 "then open Settings again."))
         self._saves["App", "Startup"] = self._save_startup
-        return page
+        return starts, closes
 
     def _save_startup(self) -> None:
         from sprigcast.app import tray
-        from sprigcast.core import lang
 
         settings = QSettings()
         settings.setValue(tray.SHOW, self.tray_show.isChecked())
@@ -248,7 +243,7 @@ class SimplePages:
 
     def _editing_part(self) -> QWidget:
         from sprigcast.app import projector
-        from sprigcast.app import settings_window as sw
+        from sprigcast.app.settings_cards import PageCards, held, number
         from sprigcast.app.preview import (
             KEEP_SIZE_KEY,
             OVERFLOW_KEY,
@@ -261,16 +256,13 @@ class SimplePages:
 
         now = snap_settings()
         self.snap_on = _switch(now["enabled"], "Hold Ctrl while dragging to place a part without snapping")
-        self.snap_distance = QComboBox()
+        self.snap_distance = number(round(now["distance"]), 1, 200, "Distance")  # (Petal) typed
         self.snap_distance.setToolTip(tr("How close a part comes before it snaps"))
-        for px in sw.SNAP_DISTANCES:
-            self.snap_distance.addItem(tr("{px} px", px=px), float(px))
-        near = min(sw.SNAP_DISTANCES, key=lambda px: abs(px - now["distance"]))
-        self.snap_distance.setCurrentIndex(sw.SNAP_DISTANCES.index(near))
         self.snap_to = {key: _switch(now[key]) for key in ("edges", "sources", "center")}
-        snapping = rows_card("Snapping", SetRow("Snap", self.snap_on), SetRow("Distance", _snug(self.snap_distance)),
-                             *(SetRow(label, self.snap_to[key]) for key, label in
-                               (("edges", "Edges"), ("sources", "Parts"), ("center", "Center"))))
+        snapping = SetCard("thirds", "Snapping").add(
+            line("Snap", self.snap_on), line("Distance", held(self.snap_distance, "px")),
+            line("To the Canvas Edges", self.snap_to["edges"]), line("To Other Sprigs", self.snap_to["sources"]),
+            line("To the Center", self.snap_to["center"]))
 
         def follow(on: bool) -> None:
             for box in (self.snap_distance, *self.snap_to.values()):
@@ -283,28 +275,25 @@ class SimplePages:
         self.projector_hide_pointer = _switch(projector.hide_pointer(), "On full-screen projectors")
         self.projector_reopen = _switch(projector.reopen(), "The projectors open when you close SprigCast come back "
                                                             "when it starts")
-        popouts = rows_card("Projectors", SetRow("Always on top", self.projector_on_top),
-                            SetRow("Hide the mouse pointer", self.projector_hide_pointer),
-                            SetRow("Reopen next time", self.projector_reopen))
+        popouts = SetCard("out", "Projectors").add(line("Always on top", self.projector_on_top),
+                                                   line("Hide the mouse pointer", self.projector_hide_pointer),
+                                                   line("Reopen next time", self.projector_reopen))
         self.show_overflow = _switch(show_overflow_setting(),
                                      "In Build, the parts of things hanging off the canvas are drawn hatched")
         self.show_samples = _switch(show_samples_setting(),
                                     "In an open sprig, plugins with nothing to show yet are drawn as a faded sample. "
                                     "Off: they show only when they pop up, or while picked.")
-        drawn = rows_card("On the Canvas", SetRow("Show Outside the Canvas", self.show_overflow),
-                          SetRow("Plugin samples", self.show_samples))
+        drawn = SetCard("monitor", "On the Canvas").add(line("Show Outside the Canvas", self.show_overflow),
+                                                        line("Plugin samples", self.show_samples))
         self.keep_original_size = _switch(keep_original_size_setting(),
                                           "Off: new cameras, captures and screens come in as big as fits the canvas. "
                                           "On: they come in at the size they're read, and only shrink to fit.")
-        new_leaves = rows_card("New Sprigs", SetRow("Keep Original Size", self.keep_original_size))
-        page = sw.CardColumns()
-        for card in (snapping, popouts, drawn, new_leaves):
-            page.add(card)
+        new_ones = SetCard("sprig", "New Sprigs").add(line("Keep Original Size", self.keep_original_size))
 
         def save() -> None:
             settings = QSettings()
             settings.setValue("editing/snap", self.snap_on.isChecked())
-            settings.setValue("editing/snap_distance", self.snap_distance.currentData())
+            settings.setValue("editing/snap_distance", float(self.snap_distance.value()))
             for key, tick in self.snap_to.items():
                 settings.setValue(f"editing/snap_{key}", tick.isChecked())
             settings.setValue(OVERFLOW_KEY, self.show_overflow.isChecked())
@@ -315,7 +304,7 @@ class SimplePages:
             settings.setValue(projector.REOPEN, self.projector_reopen.isChecked())
 
         self._saves["Building", "Building"] = save
-        return page
+        return PageCards([snapping], [drawn, new_ones], [popouts])
 
     def _language_card(self) -> QWidget:
         """(0.8) Language, on Look: how SprigCast reads, beside how it looks."""
@@ -344,7 +333,7 @@ class SimplePages:
         self.hide_from_capture = _switch(privacy.hidden(), "Display captures and screen sharing leave out SprigCast's "
                                                            "own windows.\nProjectors still show.")
         self.hide_from_capture.setEnabled(privacy.supported())
-        on_screen = rows_card("Screen capture", SetRow("Hide SprigCast from capture", self.hide_from_capture))
+        on_screen = SetCard("snap", "Screen capture").add(line("Hide SprigCast from capture", self.hide_from_capture))
         if not privacy.supported():  # Windows' own window setting. Only ever hidden here: shown before it has a
             on_screen.hide()  # parent, Windows flashed it as a window of its own (Dew, build 15)
 
@@ -369,15 +358,11 @@ class SimplePages:
         copy = _pill("Copy")
         copy.setToolTip(share_reports.install_id())
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(share_reports.install_id()))
-        install = QHBoxLayout()
-        install.setSpacing(12)
-        short = QLabel(share_reports.install_id()[:8] + "…")
-        short.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        install.addWidget(short)
-        install.addWidget(copy)
-        install_row = SetRow("Install ID", install)
-        logs = rows_card("Logs", SetRow("Share logs", self.share_streams), SetRow("Keep for", _snug(self.keep_logs)),
-                         install_row)
+        from sprigcast.app.settings_cards import held
+
+        logs = SetCard("bug", "Logs").add(line("Share logs", self.share_streams),
+                                          line("Keep for", _snug(self.keep_logs)),
+                                          line("Install ID", held(share_reports.install_id()[:8] + "…", copy, gap=12)))
 
         def save() -> None:
             settings = QSettings()
@@ -388,53 +373,36 @@ class SimplePages:
         self._saves["App", "Logs"] = save
         return logs
 
-    def _your_data_part(self) -> QWidget:
-        """(0.8) App › Your Data. Settings File: this setup's choices in a file, and back. Bring your scenes: OBS, Streamlabs or Meld. Your data:
-        Clear My Data (keys, sign-ins, settings and files go, then SprigCast closes)."""
-        from sprigcast.app.settings_window import CardColumns
-
-        def card(title: str, note: str, more: str, *buttons: QPushButton) -> QGroupBox:
-            box = QGroupBox(tt(title))
-            col = QVBoxLayout(box)
-            col.setContentsMargins(0, 0, 0, 0)
-            col.setSpacing(12)
-            col.addWidget(_note(note, more))
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            for button in buttons:
-                row.addWidget(button)
-            row.addStretch(1)
-            col.addLayout(row)
-            return box
-
-        self.export_button = _pill("Save Settings to a File…")
+    def _data_cards(self) -> tuple[SetCard, SetCard, SetCard]:
+        """Settings File: this setup's choices in a file, and back. From Another App: OBS, Streamlabs or Meld. Your
+        Data: Clear (keys, sign-ins, settings and files go, then SprigCast closes)."""
+        self.export_button = _pill("Save||settings file")
+        self.export_button.setAccessibleName(tt("Save Settings to a File…"))
         self.export_button.setToolTip(tr("Saves the settings you have applied. Changes not applied yet aren't in it."))
         self.export_button.clicked.connect(lambda: self.on_export_settings and self.on_export_settings(self))
-        self.import_settings_button = _pill("Load Settings from a File…")
+        self.import_settings_button = _pill("Load||settings file")
         self.import_settings_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_settings_button.setEnabled(not (self.streaming or self.recording))
         self.import_settings_button.clicked.connect(lambda: self.on_import_settings and self.on_import_settings(self))
-        self.import_button = _pill("Bring scenes over")
+        self.import_button = _pill("Bring Over", theme.SAVE_COLORS)
         self.import_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_button.clicked.connect(lambda: self.on_import and self.on_import(self))
-        self.clear_data_button = QPushButton(tt("Clear my data…"))
-        self.clear_data_button.setStyleSheet(theme.REMOVE_PILL)
+        self.clear_data_button = QPushButton(tt("Clear||my data"))
+        self.clear_data_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.REMOVE_COLORS)
         self.clear_data_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_data_button.setAutoDefault(False)
         self.clear_data_button.setToolTip(tr("Delete everything SprigCast keeps on this PC."))
         self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
-        page = CardColumns()
-        # (Dew's settings review 12-23) it was called Backup, beside Clear My Data, but holds no gardens: said plainly
-        page.add(card("Settings File", "Your choices only: encoders, recording, hotkeys and options. Your gardens, "
-                      "blooms and sprigs aren't in it (save a garden from the Gardens picker's Export), and neither "
-                      "are stream keys.", "", self.export_button, self.import_settings_button))
-        page.add(card("From another app", "OBS, Streamlabs or Meld", "Bring your scenes over from OBS, Streamlabs or Meld.",
-                      self.import_button))
-        page.add(self._logs_card())  # (0.8) from General › Privacy
-        page.add(card("Clear my data", "Removes keys, sign-ins, gardens and settings from this computer.",
-                      "Everything SprigCast keeps on this computer: gardens, keys, sign-ins and settings.",
-                      self.clear_data_button))
-        return page
+        # (Dew's settings review 12-23) it holds no gardens: said on its own line
+        file = SetCard("folder", "Settings File", tr("No gardens or stream keys in it")).add(
+            line("Save to a File", self.export_button), line("Load From a File", self.import_settings_button))
+        file.head.setToolTip(tr("Your choices only: encoders, recording, hotkeys and options. Your gardens, blooms and "
+                                "sprigs aren't in it (save a garden from the Gardens picker's Export), and neither are "
+                                "stream keys."))
+        other = SetCard("in", "From another app").add(line("OBS, Streamlabs or Meld", self.import_button))
+        data = SetCard("lock", "Your Data", tr("On this computer only")).add(
+            line("Keys, Sign-Ins, Gardens, Settings", self.clear_data_button))
+        return file, other, data
 
     # Look --------------------------------------------------------------------------
 
@@ -672,37 +640,46 @@ class SimplePages:
         cards.opened.connect(self._open_sound)
         return cards
 
-    def _updates_and_about(self) -> QWidget:
-        """(0.8) App › Updates: the updates and, under them, About SprigCast (its version)."""
-        from sprigcast.app.about import about_page
-
-        page = self._updates_part()
-        card = QGroupBox(tt("About SprigCast"))
-        QVBoxLayout(card).addWidget(about_page())
-        page.add(card, wide=True)
-        return page
-
-    def _updates_part(self) -> QWidget:
+    def _about_card(self) -> SetCard:
         from sprigcast import build_label, build_stamp, display_version
-        from sprigcast.app.settings_window import CardColumns
-        from sprigcast.app.updates import AUTO_CHECK, CHANNEL, CHANNEL_NAMES, auto_check_enabled, channel, channel_choice_shown
-        from sprigcast.app.whats_new import whats_new
+        from sprigcast.app.about import licenses_url
+        from sprigcast.app.settings_cards import held
+        from sprigcast.app.support import SITE_URL, TIP_URL
         from sprigcast.update import private_copy
 
-        updates = QGroupBox(display_version())
-        box = QVBoxLayout(updates)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(ROW_GAP)
+        card = SetCard("info", "About SprigCast", display_version() + " · " + tr("Open source, GPL 3.0"))
+        card.head.setToolTip(tr("Open source under the GPL 3.0 or later."))
+        links = []
+        for name, url in (("Website", SITE_URL), ("Licenses", licenses_url()), ("Support", TIP_URL)):
+            button = _pill(name)
+            button.setToolTip(url)
+            button.clicked.connect(lambda _=False, u=url: QDesktopServices.openUrl(QUrl(u)))
+            links.append(button)
+        card.add(line("Links", held(*links)))
+        shown, stamp = build_label(), build_stamp()
+        if stamp and private_copy(stamp):  # not the run's long id (Dew, V1 build 2 on the PC, 2026-12-04)
+            commit = str(stamp.get("commit") or "").strip()
+            name = str(stamp.get("name") or "").strip()  # Pollen's build_name, e.g. "V1 build 6" (#1184)
+            shown = f"{display_version()} · " + (name or tt("Private build")) + (f" ({commit})" if commit else "")
+        if shown != display_version():  # a test build: which one, for reports
+            card.add(line("Build", say=shown.removeprefix(display_version()).strip(" ·")))
+        if sys.platform == "win32":
+            card.add(line("ASIO", say="Steinberg Media Technologies GmbH", tip=""))
+            card.rows[-1].setToolTip(tr("ASIO is a trademark of Steinberg Media Technologies GmbH."))
+        return card
+
+    def _updates_card(self) -> SetCard:
+        from sprigcast import display_version
+        from sprigcast.app.updates import AUTO_CHECK, CHANNEL, CHANNEL_NAMES, auto_check_enabled, channel, channel_choice_shown
+        from sprigcast.app.whats_new import whats_new
+
         self.check_updates_button = _pill("Check now")
         self.check_updates_button.setEnabled(self.check_updates is not None)
         self.check_updates_button.clicked.connect(lambda: self.check_updates and self.check_updates())
         self.update_state = QLabel()
-        self.update_state.setWordWrap(True)
-        top = QHBoxLayout()
-        top.setContentsMargins(0, 0, 0, 6)
-        top.addWidget(self.update_state, 1)
-        top.addWidget(self.check_updates_button)
-        box.addLayout(top)
+        self.update_state.setObjectName("picSay")
+        card = SetCard("refresh", "Updates", display_version(), self.check_updates_button)
+        card.fact_label(self.update_state)
         updater = getattr(self.parent(), "updater", None)
         if updater is not None:  # (it hears each answer before this page does: updates._on_checked keeps it)
             updater.answered.connect(self._show_update_state)
@@ -712,36 +689,19 @@ class SimplePages:
             self._show_update_looking()
         self.auto_updates = _switch(auto_check_enabled(), "When SprigCast opens. Updates never install while you're live "
                                                           "or recording")
-        box.addWidget(SetRow("Check automatically", self.auto_updates))
+        card.add(line("Check automatically", self.auto_updates))
         self.update_channel = None
         if channel_choice_shown():
             self.update_channel = QComboBox()
             for text, value in CHANNEL_NAMES:
                 self.update_channel.addItem(tt(text), value)
             self.update_channel.setCurrentIndex(max(0, self.update_channel.findData(channel())))
-            box.addWidget(SetRow("Get", _snug(self.update_channel)))
-        shown, stamp = build_label(), build_stamp()
-        if stamp and private_copy(stamp):  # not the run's long id (Dew, V1 build 2 on the PC, 2026-12-04)
-            commit = str(stamp.get("commit") or "").strip()
-            name = str(stamp.get("name") or "").strip()  # Pollen's build_name, e.g. "V1 build 6" (#1184)
-            shown = f"{display_version()} · " + (name or tt("Private build")) + (f" ({commit})" if commit else "")
-        if shown != display_version():  # a test build: which one, for reports
-            box.addWidget(_note(shown))
-        self._add_go_back(box)
-        page = CardColumns()
-        page.add(updates)
-        news = whats_new()
-        if news:
-            card = QGroupBox(tt("What's new"))
-            col = QVBoxLayout(card)
-            col.setContentsMargins(0, 0, 0, 0)
-            col.setSpacing(8)
-            for line in news:
-                label = QLabel(tt(line))
-                label.setWordWrap(True)
-                label.setStyleSheet("font-weight: 700; background: transparent;")
-                col.addWidget(label)
-            page.add(card)
+            card.add(line("Get", _snug(self.update_channel)))
+        if whats_new():
+            self.whats_new_button = _pill("Read||news")
+            self.whats_new_button.clicked.connect(self._read_whats_new)
+            card.add(line("What's new", self.whats_new_button))
+        card.add(*self._go_back_rows())
 
         def save() -> None:
             settings = QSettings()
@@ -750,7 +710,25 @@ class SimplePages:
                 settings.setValue(CHANNEL, self.update_channel.currentData())
 
         self._saves["App", "Updates"] = save
-        return page
+        return card
+
+    def _read_whats_new(self) -> None:
+        from sprigcast import display_version
+        from sprigcast.app.card import CardDialog
+        from sprigcast.app.modal import modal
+        from sprigcast.app.whats_new import whats_new
+
+        dialog = CardDialog("What's new", self, width=460)
+        dialog.add_close()
+        for words in (display_version(), *(tt(w) for w in whats_new())):
+            label = QLabel(words)
+            label.setWordWrap(True)
+            quiet = words == display_version()
+            label.setStyleSheet(f"color: {theme.LABEL if quiet else theme.TEXT_BRIGHT}; font-weight: 700;"
+                                " background: transparent;")
+            dialog.body.addWidget(label)
+        dialog.done_button = dialog.add_buttons("Done", None)
+        modal(dialog)
 
     def _show_update_looking(self) -> None:
         """A check is under way: said here from the first press, not only in the main window's bottom line, which
@@ -787,19 +765,17 @@ class SimplePages:
         """The tier Optimize picked, and the settings that decide how much of the PC SprigCast uses."""
         from sprigcast.app import lowend
         from sprigcast.app import settings_window as sw
+        from sprigcast.app.settings_cards import PageCards
         from sprigcast.core import graphics_card, motion
 
         self.tier = _TierLabel(tr("Checking…"))
-        self.tier.setObjectName("valueChip")
-        self.optimize_button = _pill("Optimize again", theme.APPLY_COLORS)  # (0.8 flat) sky blue: it runs a test
+        self.tier.setObjectName("picSay")
+        self.optimize_button = _pill("Optimize", theme.APPLY_COLORS)  # (0.8 flat) sky blue: it runs a test
         self.optimize_button.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
         self.optimize_button.setEnabled(not (self.streaming or self.recording))
         self.optimize_button.clicked.connect(self._optimize)
-        tier_row = QHBoxLayout()
-        tier_row.setSpacing(10)
-        tier_row.addWidget(self.tier)
-        tier_row.addWidget(self.optimize_button)
-        rows = [SetRow("Settings for", tier_row)]
+        pc = SetCard("monitor", "This Mac" if sys.platform == "darwin" else "This PC", tr("Set to"), self.optimize_button)
+        pc.fact_label(self.tier, gap=4)
         stored = lowend.stored_tier()
         if stored:
             self.tier.setText(tr(lowend.TIERS[stored]))
@@ -811,8 +787,8 @@ class SimplePages:
             self.priority.addItem(tr(label), key)
         self.priority.setCurrentIndex(max(0, self.priority.findData(priority.chosen())))
         self.priority.setToolTip(tr("Above normal keeps the stream smooth while a game uses the CPU"))
-        self.priority_row = SetRow("Priority", _snug(self.priority))
-        rows.append(self.priority_row)
+        self.priority_row = line("Priority", _snug(self.priority))
+        pc.add(self.priority_row)
         if not systems.has("process_priority"):  # a Mac or Linux won't raise an app's priority without admin rights
             self.priority_row.hide()
         self.graphics_card = None
@@ -825,7 +801,7 @@ class SimplePages:
             self.graphics_card.setCurrentIndex(max(0, self.graphics_card.findData(graphics_card.chosen())))
             self.graphics_card.setToolTip(tr("Automatic uses the fastest card.\nA new choice is used after a restart."))
             self.graphics_card.currentIndexChanged.connect(lambda _i: self._show_restart_note())
-            rows.append(SetRow("Graphics card", _snug(self.graphics_card)))
+            pc.add(line("Graphics card", _snug(self.graphics_card)))
         self.sleep_sources = QComboBox()
         for key, label in sw.SLEEP_CHOICES.items():
             self.sleep_sources.addItem(tt(label), key)
@@ -833,9 +809,7 @@ class SimplePages:
         self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
                                          "shown.\nA paused camera takes about a second to come back, unless it's set to "
                                          "stay ready."))
-        hidden = SetRow("Hidden sprigs", _snug(self.sleep_sources))  # (0.8) the app's word
-        hidden.label.setWordWrap(False)  # (Lichen b4) two short words: whole on one line, not wrapped
-        rows.append(hidden)
+        pc.add(line("Hidden sprigs", _snug(self.sleep_sources)))  # (0.8) the app's word
 
         now = sw.preview_choice()
         # Preview while live: on or off, then how smooth (user 2026-11-27)
@@ -843,23 +817,20 @@ class SimplePages:
                                        "leaving more\nof the graphics card for the stream. Your stream looks the same.")
         self.preview_live = sw._Picks(list(sw.PREVIEW_PICKS.items()), now if now != "off" else "smooth")
         self.preview_live.setToolTip(tr("Light draws the preview half as often: lighter on a slower PC."))
-        self.preview_speed_row = SetRow("Preview speed", self.preview_live)
+        self.preview_speed_row = line("Preview speed", self.preview_live)
         self.preview_live_on.toggled.connect(self.preview_speed_row.setVisible)
         self.plugin_motion = sw._Picks([(k, tr(v)) for k, v in motion.PICKS.items()], motion.chosen())
         self.plugin_motion.setToolTip(tr("Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, "
                                          "Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC."))
-        page = sw.CardColumns()
-        page.add(rows_card("This Mac" if sys.platform == "darwin" else "This PC", *rows))
-        page.add(rows_card("While you're live", SetRow("Preview while live", self.preview_live_on),
-                           self.preview_speed_row, SetRow("Plugin motion", self.plugin_motion)))
-        page.add(self._capture_card())  # (0.8) from General › Privacy
+        live = SetCard("live", "While you're live").add(
+            line("Preview", self.preview_live_on), self.preview_speed_row, line("Plugin motion", self.plugin_motion))
+        last = [self._capture_card()]  # (0.8) from General › Privacy
         numbers = getattr(self.parent(), "stats_strip", None)
         if numbers is not None:  # (0.8) where to see what this computer is doing, now
             see = _pill("Open")
             see.clicked.connect(lambda: numbers.is_open() or numbers.toggle())
-            card = rows_card("All the Numbers", SetRow("CPU, memory, frames and each place", see))
-            card.layout().addWidget(_note("Also opens with Ctrl+Shift+S."))
-            page.add(card)
+            last.append(SetCard("bars", "All the Numbers", tr("CPU, memory, dropped frames")).add(
+                line("Ctrl + Shift + S", see)))
         if now == "off":
             self.preview_speed_row.hide()
 
@@ -878,7 +849,7 @@ class SimplePages:
                 priority.set_cpu_priority(level)
 
         self._saves["Performance", "This Computer"] = save
-        return page
+        return PageCards([pc], [live], last)
 
     def _ask_tier(self) -> None:
         from sprigcast.app import lowend

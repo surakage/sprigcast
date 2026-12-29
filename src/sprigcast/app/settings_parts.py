@@ -404,7 +404,7 @@ class _PicHead(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()) and not self.quiet:
             self.pressed.emit()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
@@ -412,6 +412,14 @@ class _PicHead(QFrame):
             self.pressed.emit()
             return
         super().keyPressEvent(event)
+
+    def still(self) -> None:
+        """A head that only says what its card is (a Settings page's own card): nothing to press."""
+        self.quiet = True
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    quiet = False
 
     def _again(self) -> None:  # (the card paints the head: its hover and focus too)
         if self.parentWidget() is not None:
@@ -439,6 +447,7 @@ class PictureCard(QFrame):
     amber edge and line, with a green Set Up in the head."""
 
     opened = Signal()
+    HEAD = PIC_HEAD
 
     def __init__(self, icon: str, name: str, parent: QWidget | None = None):
         from sprigcast.app import icons
@@ -450,6 +459,7 @@ class PictureCard(QFrame):
         col.setContentsMargins(1, 0, 1, 6)
         col.setSpacing(0)
         head = self.head = _PicHead(self)
+        head.setFixedHeight(self.HEAD)
         head.pressed.connect(self.opened)
         row = QHBoxLayout(head)
         row.setContentsMargins(15, 0, 13, 0)
@@ -551,9 +561,9 @@ class PictureCard(QFrame):
         p.fillPath(path, QColor(theme.PANE_FILL))
         p.save()
         p.setClipPath(path)
-        warm = self.head.underMouse() or self.head.hasFocus()
-        p.fillRect(QRectF(0, 0, self.width(), PIC_HEAD), QColor(theme.RAISED if warm else theme.PANE_TITLE))
-        p.fillRect(QRectF(0, PIC_HEAD - 1, self.width(), 1), QColor(theme.WARN if self.need else theme.PANE_LINE))
+        warm = not self.head.quiet and (self.head.underMouse() or self.head.hasFocus())
+        p.fillRect(QRectF(0, 0, self.width(), self.HEAD), QColor(theme.RAISED if warm else theme.PANE_TITLE))
+        p.fillRect(QRectF(0, self.HEAD - 1, self.width(), 1), QColor(theme.WARN if self.need else theme.PANE_LINE))
         p.restore()
         p.setPen(QPen(QColor(theme.WARN if self.need else theme.TEXT_BRIGHT if self.head.hasFocus()
                              else theme.PANE_LINE), wide))
