@@ -751,7 +751,9 @@ def _stops() -> list[Stop]:
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
-             "Details sets your title and category on each place, and YouTube's privacy and latency."),
+             "Details sets your title and category on each place, and YouTube's privacy and latency.") + " " + tr(
+             # (Stream Setup) + and Add a Destination open it; the old add menu is gone
+             "The + opens Stream Setup, which adds a place in four steps: Channels, Your Stream, Picture and Ready."),
              _attr("live_side", "where_card"), mode="live"),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
              "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
