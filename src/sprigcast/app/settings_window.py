@@ -55,7 +55,7 @@ from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_na
 from sprigcast.app.recording_dialog import RecordingPage
 from sprigcast.app.settings_pages import SimplePages
 from sprigcast.app.settings_parts import CardRow, Experts, SetRow, row_of, short_tabs
-from sprigcast.app.settings_cards import PageCards, SetCard, held, line
+from sprigcast.app.settings_cards import PageCards, SetCard, held, hidden, line
 from sprigcast.app.settings_parts import style as parts_style
 from sprigcast.app.stream_dialog import StreamPage
 from sprigcast.app.theme import chosen_theme
@@ -192,12 +192,12 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Check automatically for updates", "App/Updates", False),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
-    ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
-    ("Tracks", "Sound/Tracks", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound/Ducking", False),
-    ("App Split", "Sound/Split", False), ("Loudness", "Sound/Loudness", False),
+    ("Sound devices", "Sound", False), ("Mic", "Sound", False), ("Desktop sound", "Sound", False),
+    ("Tracks", "Sound", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound", False),
+    ("App Split", "Sound", False), ("Loudness", "Sound", False),
     ("Volume", "Sound/Sounds", False), ("Balance", "Sound/Sounds", False),
-    ("Push to talk", "Sound/Devices", False), ("Push to mute", "Sound/Devices", False),
-    ("Listen through", "Sound/Devices", False), ("Monitoring device", "Sound/Devices", False),
+    ("Push to talk", "Sound", False), ("Push to mute", "Sound", False),
+    ("Listen through", "Sound", False), ("Monitoring device", "Sound", False),
     ("Windows ducking", "Sound/Devices", False),
     ("Canvas size", "Canvas/Canvases", False), ("Canvas frame rate", "Canvas/Canvases", False),
     ("Vertical canvas", "Canvas/Canvases", False), ("Sent out at", "Canvas/Canvases", True),
@@ -218,8 +218,46 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Updates", "App/Updates", False), ("Check for updates", "App/Updates", False),
     ("What's new", "App/Updates", False), ("About SprigCast", "App/Updates", False),
 ]
-# What a search calls a setting -> its line's or card's name on the page, where they differ
-FOUND_AS: dict[str, str] = {}
+# What a search calls a setting -> its line on the page, "card/line" when two cards have it, "card/" for the card
+FOUND_AS: dict[str, str] = {
+    "Text size": "Text", "Look preview": "Preview", "Birthday": "Your birthday", "System tray": "Show in the tray",
+    "Close to the tray": "Keep running in the tray", "Features": "When your computer starts",
+    "Record when I go live": "Also start/Recording", "Instant replay": "Clips/Keep clips ready",
+    "Snap distance": "Distance", "Screen capture": "Screen Capture/", "Privacy": "Your Data/",
+    "Keep logs": "Keep for", "Backup": "Settings File/", "Save settings to a file": "Save to a file",
+    "Load settings from a file": "Load from a file", "Export settings": "Save to a file",
+    "Import settings": "Load from a file", "Import from OBS": "From Another App/", "Import from Streamlabs": "From Another App/",
+    "Import from Meld": "From Another App/", "Clear my data": "Your Data/", "Optimize for this PC": "This Computer/",
+    "This PC": "This Computer/", "Hidden sources": "Hidden sprigs", "Preview while live": "While You're Live/Preview",
+    # A destination's own settings are behind its line
+    **dict.fromkeys(("Places to stream", "Stream key", "Server", "Resolution", "Frame rate (stream)", "Bitrate (stream)",
+                     "Auto-pilot bitrate", "Bandwidth test (Test only)", "Ignore service recommendations", "Accounts",
+                     "Twitch Enhanced Broadcasting", "Sign in", "Sign out", "Twitch account", "YouTube account",
+                     "Kick account"), "Destinations/"),
+    "Stream encoder": "Picture/Encoder", "Stream quality": "Picture/", "Video encoder (stream)": "Picture/Encoder",
+    "Stream delay": "Delay the stream", "Rate control": "Expert Picture/Rate control",
+    "Keyframe interval": "Expert Picture/Keyframes", "Preset": "Expert Picture/CPU preset",
+    "B-frames": "Expert Picture/B-frames", "Look-ahead": "Expert Picture/Look-ahead",
+    "Audio bitrate (stream)": "Expert Sound/Bitrate", "Recordings folder": "Saved To/", "Space": "Saved To/",
+    "File names": "Recording names", "Sprig record": "Sprigs on their own", "Recording size": "Picture/Size",
+    "Recording bitrate": "Picture/Bitrate", "Same as stream": "Same as the stream",
+    "Record with the stream's settings": "Same as the stream", "While you're live": "Same as the stream",
+    "Encoding": "Picture/Encoder", "Picture and encoder": "Picture/", "What to record": "What Gets Recorded/",
+    "Recording encoder": "Picture/Encoder", "Recording quality": "Picture/", "Video encoder (recording)": "Picture/Encoder",
+    "Audio bitrate (recordings)": "Expert Picture/Sound bitrate", "Canvases to record": "Canvases",
+    "Record horizontal": "Canvases", "Record vertical": "Canvases", "Sound tracks (recording)": "Sound tracks",
+    "Clip shapes": "Clips/Shapes", "Sound tracks (clips)": "Clips/Sound", "Clip length": "Clips/Length", "Clips": "Clips/",
+    "Replay buffer": "Clips/Keep clips ready", "Check automatically for updates": "Check automatically",
+    "Check for updates": "Updates/", "Updates": "Updates/",
+    "Sound devices": "Devices/", "Mic": "Devices/Mic", "Desktop sound": "Devices/Desktop sound",
+    "Push to talk": "Talk Key/", "Push to mute": "Talk Key/", "Monitoring device": "Listen through",
+    "Tracks": "Tracks/", "Ducking": "Ducking/", "App Split": "App Split/", "Loudness": "Loudness/",
+    "Canvas size": "Horizontal/Size", "Canvas frame rate": "Horizontal/Frame rate", "Vertical canvas": "Vertical/",
+    "Output size": "Sent out at", "Scaling": "Expert Scaling/", "Downscale filter": "Expert Scaling/Filter",
+    "Virtual camera": "SprigCast Camera/", "Hotkeys": "Going Live/", "Keyboard shortcuts": "Going Live/",
+    "Apps": "Apps on This Computer/", "Control API": "Remote Control/", "Password (API)": "Remote Control/Password",
+    "Pair a device": "Paired Devices/", "Twitch extension": "Twitch Extension/",
+}
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
              "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide SprigCast from capture": "windows",
@@ -1241,7 +1279,17 @@ class SettingsWindow(SimplePages, QDialog):
         page = self.stack.currentWidget()
         if page is None:
             return None
-        wanted = {label.lower(), tr(label).lower()}
+        card, slash, name = label.partition("/")
+        if slash:  # in that card; the card itself when the line isn't there now (it depends on the encoder)
+            cards = page.findChildren(SetCard)
+            within = next((c for c in cards if c.title().lower() in (card.lower(), tt(card).lower())), None)
+            if within is None:
+                return None
+            if not name or not any(r.label.text().lower() in (name.lower(), tt(name).lower()) and not hidden(r)
+                                   for r in within.rows):
+                return self._show_whole(within)
+            page, label = within, name
+        wanted = {label.lower(), tr(label).lower(), tt(label).lower()}
 
         def text_of(w) -> str:
             text = w.title() if isinstance(w, (QGroupBox, SetCard)) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
@@ -1274,6 +1322,20 @@ class SettingsWindow(SimplePages, QDialog):
         if target.focusPolicy() != Qt.FocusPolicy.NoFocus:
             target.setFocus(Qt.FocusReason.OtherFocusReason)
         return target
+
+    @staticmethod
+    def _show_whole(card: SetCard) -> QWidget:
+        """A card a search found: in view, with the keyboard on the first thing in it."""
+        holder = card.parentWidget()
+        while holder is not None and not isinstance(holder, QScrollArea):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder.ensureWidgetVisible(card, 0, 16)
+        first = next((w for w in card.findChildren(QWidget) if w.isVisibleTo(card) and w.isEnabled()
+                      and w.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
+        if first is not None:
+            first.setFocus(Qt.FocusReason.OtherFocusReason)
+        return card
 
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")
