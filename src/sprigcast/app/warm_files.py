@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from sprigcast import codepack
+
 log = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
@@ -112,9 +114,13 @@ def start() -> threading.Thread:
 
     def run() -> None:
         began = time.monotonic()
-        files = files_to_warm(package, set(sys.modules))
+        pack = codepack.current()  # one file has most of the code: read first, and its modules not one by one
+        files = files_to_warm(package, set(sys.modules) | set(pack.modules if pack else ()))
         soonest = [f for f in files if _stem(package, f) in SOONEST]
         files = soonest + other_files() + [f for f in files if f not in soonest]
+        if pack is not None:
+            packed = {os.path.normcase(pack.file_of(name)) for name in pack.modules}
+            files = [Path(pack.path), *(f for f in files if os.path.normcase(f) not in packed)]
         count, total = warm(files)
         log.info("start-up: read %d code files ahead (%.1f MB) in %.1f s", count, total / 2**20,
                  time.monotonic() - began)

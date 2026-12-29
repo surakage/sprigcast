@@ -197,6 +197,8 @@ fi
 # was slower, and the compiling made the garbage whose collection on the warm-up thread crashed build 16 on Linux).
 # unchecked-hash: used whatever the unpacked files' times say.
 "$python" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$build/python/lib/python3.12" >/dev/null || true
+# The compiled code in one file, in the order the start uses it (make_codepack.py says why).
+"$python" "$here/make_codepack.py"
 
 "$python" "$here/notices.py" "$build/python" "$root" || echo "notices.py: not written on this system yet"
 [ -f "$build/python/LICENSE.txt" ] || cp "$root/LICENSE" "$build/python/LICENSE.txt"

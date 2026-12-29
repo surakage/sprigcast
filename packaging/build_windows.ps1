@@ -187,6 +187,10 @@ uv run --no-project --with pefile python (Join-Path $PSScriptRoot "prune.py") $p
 # have compiled this way since their first builds.
 & $python -m compileall -q -f -j 0 --invalidation-mode unchecked-hash (Join-Path $py "Lib") | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "compileall: some files did not compile (they compile on first use)" }
+# The compiled code in one file, in the order the start uses it: a slow disk took about 54 ms for each of 500 files
+# (make_codepack.py; 90 s to open on a tester's PC, 2026-12-27).
+& $python (Join-Path $PSScriptRoot "make_codepack.py")
+if ($LASTEXITCODE -ne 0) { throw "code.pack could not be made" }
 # A test build (any build that isn't from a v* tag) says so, with its run number and commit, in the version
 # SprigCast shows and logs (sprigcast.build_label), so reports and logs can tell builds apart.
 # A tester build (TESTER_TAG test-0.5-3) also carries its number, "Beta 0.5 test build 3", and its tag, which the
