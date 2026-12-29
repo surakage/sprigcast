@@ -861,6 +861,7 @@ SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWind
 class SettingsWindow(SimplePages, QDialog):
     LEAST = (960, 560)  # (user 12-27 size limits) Going Live › Quality's preset tiles keep their words whole
     applied = Signal()
+    stream_setup_requested = Signal()  # Destinations → Stream Setup (opened once Settings has saved and closed)
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
     back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
@@ -1720,6 +1721,11 @@ class SettingsWindow(SimplePages, QDialog):
         self.optimize_requested.emit()
         self.reject()
 
+    def _stream_setup(self) -> None:
+        if self.apply():  # it works on what's saved
+            self.stream_setup_requested.emit()
+            self.accept()
+
     def _stream_page(self, encoder: str) -> QWidget:
         """Destinations: a card for each place (settings_places.py); a card opens that place's own form (StreamPage,
         made the first time one is opened). Quality: how it looks, the encoder and what each place gets."""
@@ -1729,6 +1735,7 @@ class SettingsWindow(SimplePages, QDialog):
             self.place_grid = PlaceGrid()
             self.place_grid.opened.connect(self.open_place)
             self.place_grid.add_wanted.connect(self.add_place)
+            self.place_grid.setup_wanted.connect(self._stream_setup)
             self.place_grid.switched.connect(self.stream_page.set_enabled)
             self.place_grid.moved.connect(self._place_moved)
             self.place_grid.show_places(self.stream_page)

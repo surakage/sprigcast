@@ -99,7 +99,7 @@ def test_record_only_has_no_waiting_screens_and_an_outro():
 
 def test_both_records_whenever_you_go_live():
     col = _garden()
-    gs.apply_path(gs.Answers(content="gaming", live=True, record=True), col, set())
+    gs.apply_path(gs.Answers(content="gaming", live=True, record=True), col)
     assert col.recording.record_when_live
-    gs.apply_path(gs.Answers(content="gaming", live=True, record=False), col, set())
+    gs.apply_path(gs.Answers(content="gaming", live=True, record=False), col)
     assert not col.recording.record_when_live

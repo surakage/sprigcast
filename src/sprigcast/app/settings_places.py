@@ -143,6 +143,7 @@ class PlaceGrid(QWidget):
     opened = Signal(str)
     switched = Signal(str, bool)
     add_wanted = Signal()
+    setup_wanted = Signal()
     moved = Signal(str, int)  # a place, and its new spot
 
     def __init__(self, parent: QWidget | None = None):
@@ -155,6 +156,13 @@ class PlaceGrid(QWidget):
         for column in (0, 1):
             self.grid.setColumnStretch(column, 1)
         col.addLayout(self.grid)
+        from sprigcast.app.moderation_pages import button
+
+        self.setup_button = button("Stream Setup")
+        self.setup_button.setAutoDefault(False)
+        self.setup_button.clicked.connect(lambda _=False: self.setup_wanted.emit())
+        col.addSpacing(12)
+        col.addWidget(self.setup_button, 0, Qt.AlignmentFlag.AlignLeft)
         col.addStretch(1)
         self.cards: list[PlaceCard] = []
         self.columns = 2

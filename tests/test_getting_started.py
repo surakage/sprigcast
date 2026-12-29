@@ -11,11 +11,9 @@ def _collection():
                                      Canvas(id="vertical", width=1080, height=1920, fps=60, enabled=False)])
 
 
-def test_path_names_say_where_the_show_goes():
+def test_path_names_say_how_the_show_goes_out():
     assert gs.plan_path_name(gs.Answers(live=False, record=True)) == "Recording"
     assert gs.plan_path_name(gs.Answers(live=True)) == "Live"
-    assert gs.plan_path_name(gs.Answers(places=["twitch", "tiktok"])) == "Twitch + TikTok"
-    assert gs.plan_path_name(gs.Answers(places=["twitch", "youtube", "kick", "x"])) == "Multistream"
     assert gs.free_name("Gaming", ["gaming", "Gaming 2"]) == "Gaming 3"
     assert gs.free_name("Gaming", ["Music"]) == "Gaming"
 
@@ -41,24 +39,16 @@ def test_each_show_catches_only_the_sounds_it_uses():
     assert "Podcast" in gs.plan_summary("podcasts") and "Voice chat" in gs.plan_summary("podcasts")
 
 
-def test_places_use_their_service_preset_on_a_canvas_that_is_on():
+def test_the_path_starts_without_places_and_records_the_shape_picked():
+    """Stream Setup adds the places (2026-12-29)."""
     c = _collection()
-    c.outputs = [Output(id="out-1", type="recording", canvas="horizontal")]
-    both = gs.Answers(places=["twitch", "tiktok", "x"], shape="both")
-    outs = gs.apply_path(both, c, taken={"out-2"})
-    assert [(o.id, o.service, o.canvas) for o in outs] == [
-        ("out-3", "twitch", "horizontal"), ("out-4", "tiktok", "vertical"), ("out-5", "x", "horizontal")]
-    assert outs[1].size == (720, 1280) and outs[1].fps == 30 and all(o.enabled for o in outs)
-    assert outs[0].key_ref == "sprigcast/out-3"
-    assert [o.id for o in c.outputs] == ["out-1", "out-3", "out-4", "out-5"]  # the recording output stays
-    assert c.recording.canvases == ["horizontal", "vertical"]
-    # Landscape only: TikTok goes on the horizontal canvas instead of one that's off
-    wide = gs.plan_outputs(gs.Answers(places=["tiktok"], shape="horizontal"), _collection(), set())
-    assert wide[0].canvas == "horizontal"
-    # Record only: no places
-    c2 = _collection()
-    assert gs.apply_path(gs.Answers(live=False, record=True, places=["twitch"], shape="vertical"), c2, set()) == []
-    assert c2.recording.canvases == ["vertical"]
+    c.outputs = [Output(id="out-1", type="recording", canvas="horizontal"),
+                 Output(id="out-2", type="stream", service="twitch", canvas="horizontal")]
+    gs.apply_path(gs.Answers(live=True, record=True, shape="both"), c)
+    assert [o.id for o in c.outputs] == ["out-1"]  # the recording output stays
+    assert c.recording.canvases == ["horizontal", "vertical"] and c.recording.record_when_live
+    gs.apply_path(gs.Answers(live=False, record=True, shape="vertical"), c)
+    assert c.recording.canvases == ["vertical"] and not c.recording.record_when_live
 
 
 @pytest.fixture
@@ -87,7 +77,7 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
+    d = gs.GettingStartedDialog()
     assert not d.go.isEnabled() and d.go.text() == "Next" and d.go.accessibleName() == "Next"
     assert d.mode_pick.value() is None and d.shape_pick.value() is None  # nothing picked for you
     d.content["music"].click()
@@ -95,16 +85,15 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
     assert not d.go.isEnabled()
     d.modes["live"].click()
     assert d.go.isEnabled()
-    d.places["twitch"].click()
-    d.places["kick"].click()
     a = d.answers()
-    assert (a.content, a.live, a.record, a.shape, a.places) == ("music", True, False, "both", ["twitch", "kick"])
-    d.modes["record"].click()  # recording only: places don't count
+    assert (a.content, a.live, a.record, a.shape) == ("music", True, False, "both")
+    d.modes["record"].click()
     a = d.answers()
-    assert (a.live, a.record, a.places) == (False, True, []) and d.go.isEnabled()
+    assert (a.live, a.record) == (False, True) and d.go.isEnabled()
     d.modes["both"].click()
     a = d.answers()
-    assert (a.live, a.record, a.places) == (True, True, ["twitch", "kick"])
+    assert (a.live, a.record) == (True, True)
+    assert list(d.step_chips) == ["show", "gear"]  # where to go live is Stream Setup's
 
 
 def test_you_get_pictures_every_bloom_and_closes_the_last_row():
@@ -114,7 +103,7 @@ def test_you_get_pictures_every_bloom_and_closes_the_last_row():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    d = gs.GettingStartedDialog()
     d.content["podcasts"].click()
     d.modes["record"].click()
     d.shapes["horizontal"].click()
@@ -135,27 +124,18 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     from sprigcast.app.getting_started import GettingStartedDialog
 
     w = window
-    answers = gs.Answers(content="gaming", live=True, record=True, shape="both", places=["twitch", "tiktok"])
+    answers = gs.Answers(content="gaming", live=True, record=True, shape="both")
     monkeypatch.setattr(GettingStartedDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(GettingStartedDialog, "answers", lambda self: answers)
-    monkeypatch.setattr(GettingStartedDialog, "pasted_keys", lambda self: {"tiktok": ("", "rtmp://push.example/live")})
-    settings = []
-    monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: settings.append((tab, output_id)))
-    assert w.open_getting_started(then_optimize=True) is answers
+    assert w.open_getting_started() is answers
     shelf = w.gardens.shelf
-    assert shelf.garden().name == "Gaming" and shelf.path().name == "Twitch + TikTok"
+    assert shelf.garden().name == "Gaming" and shelf.path().name == "Live"
     assert [g.name for g in shelf.gardens()] == ["Gaming"]  # a fresh install's garden is renamed, not doubled
-    assert [(o.service, o.canvas) for o in w.collection.outputs if o.type == "stream"] == [
-        ("twitch", "horizontal"), ("tiktok", "vertical")]
-    # the server typed on the Stream Keys step is the place's
-    assert next(o for o in w.collection.outputs if o.service == "tiktok").server == "rtmp://push.example/live"
+    assert not [o for o in w.collection.outputs if o.type == "stream"]  # Stream Setup, which opens next, adds them
     assert all(c.enabled for c in w.collection.canvases)
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
     assert shows == set(gs.ALL_BLOOMS) | {f"{n} (vertical)" for n in gs.ALL_BLOOMS}  # the example ones replaced
     assert {c.name for c in w.collection.sources if c.kind == "app_audio"} >= {"Games", "Music"}
-    # keys still to paste: Settings opens at the first place once Optimize is done (_optimize_then_key)
-    assert not settings and w._waiting_place == next(o.id for o in w.collection.outputs if o.type == "stream")
-
     # Again later (not fresh any more, places set): a new garden and a new path, the old ones kept
     from sprigcast.core.scene import Scene
 
@@ -163,7 +143,7 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     answers = gs.Answers(content="podcasts", live=False, record=True, shape="vertical")
     assert w.open_getting_started() is answers
     assert [g.name for g in shelf.gardens()] == ["Gaming", "Podcasts"] and shelf.garden().name == "Podcasts"
-    assert sorted(p.name for p in shelf.paths()) == ["Recording", "Twitch + TikTok"]
+    assert sorted(p.name for p in shelf.paths()) == ["Live", "Recording"]
     assert not any(o.type == "stream" for o in w.collection.outputs)
     assert [c.id for c in w.collection.canvases if c.enabled] == ["vertical"]
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
@@ -193,7 +173,7 @@ def test_gear_step_lists_devices_once_and_finds_the_capture_card():
     d.modes["record"].click()
     d.go.click()
     assert d.pages.currentWidget() is d.gear_page and d.go.text() == "Get Started" and d.skip.text() == "Back"
-    assert d.you_get_title.text() == "Your Setup" and d.step_chips["places"].state == "skipped"
+    assert d.you_get_title.text() == "Your Setup" and d.step_chips["gear"].state == "now"
     picks = d.gear()
     assert picks.camera is face and picks.capture is card and picks.mic == "default"
     assert not hasattr(d, "sound_pick")  # PC sound isn't asked: it's split by type for everyone
@@ -203,93 +183,6 @@ def test_gear_step_lists_devices_once_and_finds_the_capture_card():
     assert calls == [1]
     assert gs.capture_audio(card.name, ["Mic (Wave XLR)", "Game Capture HD60 X"]) == "Game Capture HD60 X"
     assert set(gs.plan_sound()) >= {"games", "music", "voice"}
-
-
-def test_connect_step_signs_in_only_when_asked():
-    pytest.importorskip("PySide6.QtWidgets")
-    from types import SimpleNamespace
-
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-    opened = []
-
-    def connect_twitch(parent):
-        opened.append("twitch")
-        return ("Suraruisuh", "live_key")
-
-    def sign_in(key, parent):
-        opened.append(key)
-        return SimpleNamespace(account="Suraruisuh", key="k", server="")
-
-    d = gs.GettingStartedDialog(twitch_account=lambda: None, connect_twitch=connect_twitch, list_gear=gs.Gear,
-                                can_sign_in=lambda k: k == "youtube", sign_in=sign_in)
-    d.content["gaming"].click()
-    d.shapes["both"].click()
-    d.modes["live"].click()
-    d.go.click()
-    assert d.pages.currentWidget() is d.connect_page and d.step_chips["places"].state == "now"
-    assert d.step_chips["show"].state == "done" and d.go.text() == "Skip"
-    for key in ("twitch", "youtube", "tiktok"):
-        d.places[key].click()
-    assert opened == []  # switching a place on never opens a sign-in
-    # every place switched on: TikTok has no sign-in, so it shows boxes for its key and its server (new each stream)
-    assert list(d.connect_rows) == ["twitch", "youtube", "tiktok"]
-    tiktok, youtube = d.connect_rows["tiktok"], d.connect_rows["youtube"]
-    assert tiktok.connect_button.isHidden() and tiktok.server_box is not None and not tiktok.fields.isHidden()
-    assert not youtube.connect_button.isHidden() and youtube.fields.isHidden() and not youtube.paste_button.isHidden()
-    assert d.place_rows["kick"].state.text() == "Off" and d.place_rows["kick"].connect_button.isHidden()
-    youtube.connect_button.click()
-    d.connect_rows["twitch"].connect_button.click()
-    assert opened == ["youtube", "twitch"] and d.go.text() == "Next"
-    assert d.twitch == ("Suraruisuh", "live_key") and d.fetched["youtube"].account == "Suraruisuh"
-    # connected: the red Connect gives way to the green Connected chip, the account on the line under the name
-    twitch = d.connect_rows["twitch"]
-    assert twitch.connect_button.isHidden() and not twitch.chip.isHidden() and "Suraruisuh" in twitch.state.text()
-    d.go.click()
-    assert d.pages.currentWidget() is d.gear_page and d.step_chips["gear"].state == "now"
-    d.skip.click()
-    assert d.pages.currentWidget() is d.connect_page
-    for key in ("twitch", "youtube"):
-        d.places[key].click()
-    assert list(d.connect_rows) == ["tiktok"] and d.go.text() == "Skip"  # only TikTok: its key and server to paste
-    tiktok.server_box.setText(" rtmp://push.tiktok.example/live ")
-    tiktok.key_box.setText("tt-key")
-    assert d.go.text() == "Next" and tiktok.state.text() == "Key Added"
-    assert d.pasted_keys() == {"tiktok": ("tt-key", "rtmp://push.tiktok.example/live")}
-    d.step_chips["show"].mousePressEvent(_left_press())  # a done step on the bar takes you back
-    assert d.pages.currentWidget() is d.questions_page
-    d.modes["record"].click()  # record only now: no Places step
-    d.go.click()
-    assert d.pages.currentWidget() is d.gear_page and d.step_chips["places"].state == "skipped"
-    assert d.pasted_keys() == {}
-
-
-def _left_press():
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QMouseEvent
-
-    return QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(4, 4), QPointF(4, 4), Qt.MouseButton.LeftButton,
-                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-
-
-def test_show_all_places_lists_every_place():
-    pytest.importorskip("PySide6.QtWidgets")
-    from PySide6.QtWidgets import QApplication
-
-    from sprigcast.output.stream import all_services
-
-    QApplication.instance() or QApplication([])
-    d = gs.GettingStartedDialog(twitch_account=lambda: None)
-    assert list(d.place_rows) == list(gs.PLACES)
-    d.show_all.click()
-    assert set(d.place_rows) == {k for k, _l in all_services()} and d.show_all.isHidden()
-    d.content["gaming"].click()
-    d.modes["live"].click()
-    d.shapes["horizontal"].click()
-    d.places["custom"].click()
-    assert d.answers().places == ["custom"] and d.connect_rows["custom"].server_box is not None
-    d.close()
 
 
 def test_a_capture_card_fills_the_gaming_bloom():
@@ -321,7 +214,7 @@ def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
     settings.remove(optimize.DONE)
     opened = []
 
-    def get_started(offer_tour=False, then_optimize=False):
+    def get_started(offer_tour=False):
         monkeypatch.setattr(modal, "_closing", object())  # the window's close arrived while it was open
         return None
 
@@ -333,39 +226,25 @@ def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
     assert opened == [] and not settings.value(optimize.DONE, False, type=bool)
 
 
-def test_get_started_from_the_menu_goes_on_to_optimize_like_a_first_start(monkeypatch):
-    """After "Not now" on the first start, Tools → Get started set things up and never offered Optimize
-    (Dew's row 61). It follows now, fitted to the answers; not when Get started was closed."""
+def test_get_started_goes_on_to_stream_setup_or_optimize():
+    """Going live: Stream Setup, which also picks the picture. Only recording: Optimize. Closed: neither."""
     from types import SimpleNamespace
 
     from sprigcast.app.main_window import MainWindow
 
     opened = []
-    answers = SimpleNamespace(live=True, record=False)
-    window = SimpleNamespace(open_getting_started=lambda then_optimize=False: answers,
-                             open_optimizer=lambda **kw: opened.append(kw))
-    window._optimize_then_key = lambda a: MainWindow._optimize_then_key(window, a)
+    window = SimpleNamespace(open_getting_started=lambda: gs.Answers(live=True, record=False),
+                             open_optimizer=lambda **kw: opened.append(("optimize", kw)),
+                             open_stream_setup=lambda **kw: opened.append(("setup", kw)))
+    window._after_get_started = lambda a: MainWindow._after_get_started(window, a)
     MainWindow._get_started_from_menu(window)
-    assert opened == [{"wants": (True, False)}]
-    window.open_getting_started = lambda then_optimize=False: None
+    assert opened == [("setup", {"first": True, "record": False})]
+    window.open_getting_started = lambda: gs.Answers(live=False, record=True)
     MainWindow._get_started_from_menu(window)
-    assert len(opened) == 1
-
-
-def test_optimize_comes_before_the_stream_key_settings(monkeypatch):
-    """Dew row 165 (build 31): after Get started, Settings opened at a place waiting for its key and Optimize
-    waited behind it, so a first start sat at 1080p60 "not optimized yet". Optimize goes first now."""
-    from types import SimpleNamespace
-
-    from sprigcast.app.main_window import MainWindow
-
-    order = []
-    window = SimpleNamespace(_waiting_place="out-1", open_optimizer=lambda **kw: order.append("optimize"),
-                             _open_settings=lambda tab, output_id: order.append((tab, output_id)))
-    MainWindow._optimize_then_key(window, SimpleNamespace(live=True, record=False))
-    assert order == ["optimize", ("Stream", "out-1")] and window._waiting_place is None
-    MainWindow._optimize_then_key(window, SimpleNamespace(live=True, record=False))
-    assert order[2:] == ["optimize"]  # nothing waiting: Settings stays shut
+    assert opened[1:] == [("optimize", {"wants": (False, True)})]
+    window.open_getting_started = lambda: None
+    MainWindow._get_started_from_menu(window)
+    assert len(opened) == 2
 
 
 def test_get_started_fits_the_screen_and_scrolls_its_steps_there(monkeypatch):
@@ -380,18 +259,18 @@ def test_get_started_fits_the_screen_and_scrolls_its_steps_there(monkeypatch):
 
     _app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1920, 1400))  # a roomy screen first
-    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    d = gs.GettingStartedDialog()
     assert d.width() == gs.GettingStartedDialog.SIZE[0] and d.height() <= gs.GettingStartedDialog.SIZE[1]
     d.close()
     monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, 600))
-    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    d = gs.GettingStartedDialog()
     assert d.width() <= 1024 and d.height() <= 600 and not d.go.isHidden()
     d.close()
 
 
-def test_a_first_start_is_get_started_then_optimize_and_not_now_ends_it_there(monkeypatch):
+def test_a_first_start_is_get_started_then_stream_setup_and_not_now_ends_it_there(monkeypatch):
     """A new install showed four pop-ups in a row: Get started, Welcome, Starter kit, Pip's tour (user 2026-11-28:
-    "Fold them"). Finished, Get started is followed by Optimize alone and the tour is its switch; closed, nothing
+    "Fold them"). Finished, Get started is followed by Stream Setup alone and the tour is its switch; closed, nothing
     else opens and a quiet note says where it lives."""
     from types import SimpleNamespace
 
@@ -408,22 +287,23 @@ def test_a_first_start_is_get_started_then_optimize_and_not_now_ends_it_there(mo
             settings.remove(key)
         opened = []
 
-        def get_started(offer_tour=False, then_optimize=False):
+        def get_started(offer_tour=False):
             opened.append(("get started", offer_tour))
             return answers
 
         w = SimpleNamespace(
             collection=None, open_getting_started=get_started, _remind_light=lambda: None,
             open_optimizer=lambda **how: opened.append(("optimize", how)),
+            open_stream_setup=lambda **how: opened.append(("setup", how)),
             open_starter=lambda: opened.append("starter"),
             _saved_note=lambda title, **more: opened.append(("note", title, more.get("link"))))
-        w._optimize_then_key = lambda a: MainWindow._optimize_then_key(w, a)
+        w._after_get_started = lambda a: MainWindow._after_get_started(w, a)
         return opened, w
 
     answers = getting_started.Answers(live=True, record=False, tour=True)
     opened, w = window(answers)
     assert MainWindow._first_run_steps(w) is answers
-    assert opened == [("get started", True), ("optimize", {"wants": (True, False)})]
+    assert opened == [("get started", True), ("setup", {"first": True, "record": False})]
     assert settings.value(tour.OFFERED, False, type=bool)  # never asked in a pop-up of its own
 
     opened, w = window(None)  # "Not now"
@@ -441,11 +321,11 @@ def test_get_started_shows_the_tour_switch_only_on_a_first_start():
     from sprigcast.app import getting_started as gs
 
     _app = QApplication.instance() or QApplication([])
-    first = gs.GettingStartedDialog(twitch_account=lambda: None, offer_tour=True)
+    first = gs.GettingStartedDialog(offer_tour=True)
     assert not first.tour.isHidden() and first.answers().tour
     first.tour.setChecked(False)
     assert not first.answers().tour
-    later = gs.GettingStartedDialog(twitch_account=lambda: None)  # Tools → Get started
+    later = gs.GettingStartedDialog()  # Tools → Get started
     assert later.tour.isHidden() and not later.answers().tour
     first.close()
     later.close()
@@ -457,12 +337,11 @@ def test_get_started_keeps_its_height_whatever_is_picked():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
+    d = gs.GettingStartedDialog()
     d.show()
     app.processEvents()
     tall, wide = d.height(), d.width()
-    for step in (d.content["music"], d.shapes["both"], d.modes["live"], d.go, d.places["twitch"], d.go, d.skip,
-                 d.skip, d.modes["record"]):
+    for step in (d.content["music"], d.shapes["both"], d.modes["live"], d.go, d.skip, d.modes["record"]):
         step.click()
         app.processEvents()
         assert (d.height(), d.width()) == (tall, wide)

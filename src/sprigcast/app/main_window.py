@@ -3828,32 +3828,23 @@ class MainWindow(QMainWindow):
             self.build_bar.tools.addWidget(button)
 
     def _edit_destination(self, output_id: str | None) -> None:
-        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings › Going Live › Destinations."""
+        """Open a destination's pop-up (V1). None: the first one's. "setup" (Live's + Add), or none yet: Stream Setup."""
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
-        added = None
-        if output_id and output_id.startswith("new:"):
-            added = output_id = self._new_destination(output_id.split(":", 1)[1])
-            if output_id is None:
-                return  # ready to go: a Twitch account gives the key
-        if output_id is None:
-            first = next((o.id for o in self.collection.outputs if o.type == "stream"), None)
-            output_id = first or "new"
-        if output_id == "new":
-            saved = self._open_settings("Stream", output_id=output_id)
+        output_id = output_id or next((o.id for o in self.collection.outputs if o.type == "stream"), "setup")
+        if output_id == "setup":
+            self.open_stream_setup()
         else:
-            saved = self._open_place(output_id, "stream" if added is not None else None)  # V1: the place's own pop-up over Live
-        if added is not None and saved is not None:
-            self._settle_new_place(added, saved)
+            self._open_place(output_id)
 
-    def _open_place(self, output_id: str, tab: str | None = None) -> bool:
+    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
-        dialog = PlaceDialog(self.collection, output_id, self, live_ids=self._sending_ids() if self.streaming else (),
+        dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
                              other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab)
         if not modal(dialog):
             return False
@@ -14680,6 +14671,7 @@ class MainWindow(QMainWindow):
 
         window.on_tikfinity = tikfinity_over
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
+        window.stream_setup_requested.connect(lambda: QTimer.singleShot(0, self, self.open_stream_setup))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
         window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
         window.back_to_stable_requested.connect(lambda: QTimer.singleShot(0, self, self.back_to_stable))
@@ -15797,11 +15789,20 @@ class MainWindow(QMainWindow):
         self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False
-        self.last_optimize["changes"] = [str(change.label) for change in wizard.chosen]
-        fps = wizard.plan.apply(wizard.chosen)
-        for change in wizard.chosen:
+        self.apply_picture(wizard.plan, wizard.chosen)
+        return True
+
+    def apply_picture(self, plan, chosen: list | None = None) -> None:
+        """Put an Optimize plan to use (Optimize's own, or the picture picked in Stream Setup): all its changes, or
+        the ones `chosen`."""
+        from sprigcast.app import lowend
+
+        chosen = plan.changes if chosen is None else chosen
+        self.last_optimize = {"applied": False, "changes": [str(change.label) for change in chosen], "restart": False}
+        fps = plan.apply(chosen)
+        for change in chosen:
             log.info("optimize: applied %s (was %s)", change.label, change.now)
-        sizes = wizard.plan.sizes(wizard.chosen)
+        sizes = plan.sizes(chosen)
         waits = lowend.store_fps(fps, self.collection, sizes) if fps or sizes else False
         try:
             lowend.store_tier(lowend.tier(lowend.pc_facts()))
@@ -15814,7 +15815,27 @@ class MainWindow(QMainWindow):
         self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
             machine_words("Optimized for this PC.") + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
-        return True
+
+    def open_stream_setup(self, step: str = "Channels", first: bool = False, record: bool = False) -> bool:
+        """Stream Setup (app/stream_setup.py): channels, title, picture and what's still missing. True when saved."""
+        from sprigcast.app.stream_setup import STEPS, StreamSetup
+
+        dialog = StreamSetup(self, STEPS.index(step), first, record)
+        saved = bool(modal(dialog))
+        paste = dialog.paste_link
+        dialog.deleteLater()
+        log.info("stream setup: %s", "saved" if saved else "closed")
+        if paste:
+            self.chat_panel.ask_link()
+        return saved
+
+    def streams_changed(self) -> None:
+        """Destinations were changed in a window of their own: saved, and shown everywhere."""
+        self.collection.save(self.scenes_path)
+        self._keep_path_file()
+        self._sync_canvas_choice()
+        self._changed()
+        self._refresh_stream_boxes()
 
     def _health_records(self) -> list:
         from sprigcast.app import health
@@ -16398,7 +16419,7 @@ class MainWindow(QMainWindow):
                 asked = True
                 offer = not settings.value(tour.OFFERED, False, type=bool)
                 settings.setValue(tour.OFFERED, True)
-                answers = self.open_getting_started(offer_tour=offer, then_optimize=True)
+                answers = self.open_getting_started(offer_tour=offer)
         from sprigcast.app import modal as modal_state
 
         # SprigCast was closed with Get started open: Optimize and the Starter kit opened one after the other
@@ -16407,13 +16428,12 @@ class MainWindow(QMainWindow):
             return None
         if settings.value(optimize.DONE, False, type=bool):
             self._remind_light()
-            waiting, self._waiting_place = getattr(self, "_waiting_place", None), None
-            if waiting is not None:  # Optimize was done before: straight to the place still waiting for its key
-                self._open_settings("Stream", waiting)
+            if answers is not None:
+                self._after_get_started(answers)
             return answers
         settings.setValue(optimize.DONE, True)
         if answers is not None:
-            self._optimize_then_key(answers)
+            self._after_get_started(answers)
             return answers
         if asked:  # "Not now": no Welcome, Starter kit and tour pop-ups after it. A light PC is reminded later.
             log.info("first start: Get started closed; nothing else opened")
@@ -16423,68 +16443,44 @@ class MainWindow(QMainWindow):
         self.open_optimizer(first_run=True)  # an older install that never saw Optimize
         return None
 
-    def _optimize_then_key(self, answers) -> None:
-        """After Get started: Optimize fitted to its answers, then Settings at a place still waiting for its
-        stream key (Get started left it in _waiting_place)."""
-        from sprigcast.app import modal as modal_state
-
-        self.open_optimizer(wants=(answers.live, answers.record))
-        waiting, self._waiting_place = getattr(self, "_waiting_place", None), None
-        if waiting is not None and not modal_state.closing():
-            self._open_settings("Stream", waiting)
+    def _after_get_started(self, answers) -> None:
+        """Going live: Stream Setup, with Best for This PC picked. Only recording: Optimize, fitted to that."""
+        if answers.live:
+            self.open_stream_setup(first=True, record=answers.record)
+        else:
+            self.open_optimizer(wants=(False, answers.record))
 
     def _get_started_from_menu(self) -> None:
-        """Tools → Get started: as on a first start, Optimize follows the setup, fitted to what was picked
-        (after "Not now" on the first start the menu set things up and never offered it: sim PC, build 22)."""
+        """Tools → Get started: as on a first start, Stream Setup (or Optimize, for recording) follows."""
         from sprigcast.app import modal as modal_state
 
-        answers = self.open_getting_started(then_optimize=True)
+        answers = self.open_getting_started()
         if answers is not None and not modal_state.closing():
-            self._optimize_then_key(answers)
+            self._after_get_started(answers)
 
-    def open_getting_started(self, offer_tour: bool = False, then_optimize: bool = False):
-        """Get started: what you make, live or record, which shape, where to. Sets up a garden named after
-        the show, a path named after where it goes (with a place per pick), the canvases, then makes the
-        blooms that fit with the gear picked in step 2. Returns the answers, or None if closed."""
+    def open_getting_started(self, offer_tour: bool = False):
+        """Get started: what you make, live or record, which shape. Sets up a garden named after the show,
+        a path for how it goes out, the canvases, then makes the blooms that fit with the gear picked in step 2. Returns the answers, or None if closed."""
         from PySide6.QtWidgets import QDialog
 
         from sprigcast.app import getting_started as gs
         from sprigcast.app.starter import is_fresh
         from sprigcast.core.gardens import DEFAULT_GARDEN, DEFAULT_PATH, ShelfError
-        from sprigcast.output import twitch_auth
 
         if self.gardens.busy():
             msgbox.information(self, tr("Get started"), tr("Stop streaming and recording first."))
             return None
 
-        def connect_twitch(parent):
-            from sprigcast.app.twitch_connect import TwitchConnectDialog
-
-            dialog = TwitchConnectDialog(parent)
-            return (dialog.account, dialog.stream_key) if modal(dialog) and dialog.account else None
-
-        def twitch_account():
-            try:
-                return twitch_auth.connected_account()
-            except Exception:  # noqa: BLE001 (no keyring: just not signed in)
-                return None
-
         def list_gear() -> gs.Gear:
             return gs.Gear(cameras=list_cameras(), mics=[d.name for d in list_audio_devices(loopback=False)],
                            speakers=[d.name for d in list_audio_devices(loopback=True, rescan=False)])
 
-        from sprigcast.app.signin_dialog import sign_in
-        from sprigcast.output import service_signin
-
-        dialog = gs.GettingStartedDialog(self, twitch_account=twitch_account, connect_twitch=connect_twitch,
-                                         list_gear=list_gear, can_sign_in=service_signin.available,
-                                         sign_in=sign_in, offer_tour=offer_tour)
+        dialog = gs.GettingStartedDialog(self, list_gear=list_gear, offer_tour=offer_tour)
         if modal(dialog) != QDialog.DialogCode.Accepted:
             log.info("get started: closed")
             return None
         answers = dialog.answers()
-        log.info("get started: %s, live %s, record %s, %s, places %s", answers.content, answers.live,
-                 answers.record, answers.shape, ",".join(answers.places) or "none")
+        log.info("get started: %s, live %s, record %s, %s", answers.content, answers.live, answers.record, answers.shape)
         shelf = self.gardens.shelf
         fresh = is_fresh(self.collection)
         try:
@@ -16517,60 +16513,7 @@ class MainWindow(QMainWindow):
         except ShelfError as exc:
             msgbox.information(self, tr("Get started"), str(exc))
             return None
-        places = gs.apply_path(answers, self.collection, self.gardens.taken_output_ids())
-        if dialog.twitch is not None:
-            account, key = dialog.twitch
-            for output in places:
-                if output.service == "twitch":
-                    output.twitch_account = True
-                    if key:
-                        try:
-                            from sprigcast.output.keys import set_key
-
-                            set_key(output.key_ref, key)
-                        except Exception as exc:  # noqa: BLE001
-                            log.warning("get started: couldn't save the Twitch key: %s", exc)
-        elif any(o.service == "twitch" for o in places) and twitch_account():
-            for output in places:
-                if output.service == "twitch":
-                    output.twitch_account = True
-        pasted = dialog.pasted_keys() if hasattr(dialog, "pasted_keys") else {}
-        for output in places:  # keys (and servers) pasted on the Stream Keys step (user 2026-12-04)
-            key, server = pasted.get(output.service, ("", ""))
-            if server:
-                output.server = server
-            if key:
-                try:
-                    from sprigcast.output.keys import set_key
-
-                    set_key(output.key_ref, key)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("get started: couldn't save the %s key: %s", output.service, exc)
-        for output in places:  # YouTube / Kick signed in: their key (and Kick's server) is already here
-            fetched = dialog.fetched.get(output.service)
-            if fetched is None:
-                continue
-            if fetched.server:
-                output.server = fetched.server
-            try:
-                from sprigcast.output.keys import set_key
-
-                set_key(output.key_ref, fetched.key)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("get started: couldn't save the %s key: %s", output.service, exc)
-        from sprigcast.app.destinations import problem
-        from sprigcast.output.keys import get_key
-
-        def has_key(ref):
-            try:
-                return bool(get_key(ref))
-            except Exception:  # noqa: BLE001
-                return False
-
-        # Read before the places are first drawn: a new place's key was guessed saved and its tile said
-        # "Horizontal · Ready" for a moment, then "Needs a stream key" (Dew row 161, Windows, build 31).
-        waiting = next((o for o in self.collection.outputs if o.type == "stream"
-                        and problem(o, self.collection, has_key)), None)
+        gs.apply_path(answers, self.collection)
         self.show_canvases(answers.shape)
         shelf.sync_path(self.collection)
         self._changed()
@@ -16578,13 +16521,6 @@ class MainWindow(QMainWindow):
         self.gardens._changed()
         self._grow_from_gear(answers, dialog.gear(), dialog.found or gs.Gear())
         self.show_canvases(answers.shape)  # vertical versions switch both canvases on: keep the shape picked
-        if waiting is not None:  # a key or server still to paste: straight to that place
-            if then_optimize:
-                # Optimize first, then the key: Settings opened first and Optimize waited behind it, so a first
-                # start sat on "Light (not optimized yet)" with a 1080p60 canvas (Dew row 165, build 31).
-                self._waiting_place = waiting.id
-            else:
-                self._open_settings("Stream", waiting.id)
         self.statusBar().showMessage(tr("Set up {garden_name} on {name}.", garden_name=garden_name, name=shelf.path().name), 8000)
         return answers
 
@@ -16605,7 +16541,7 @@ class MainWindow(QMainWindow):
             vertical=answers.shape != "horizontal", replace_example=is_fresh(self.collection), names=names,
             capture=self._device_source_settings(picks.capture) if picks.capture is not None else None,
             capture_audio=gs.capture_audio(picks.capture.name, gear.mics) if picks.capture is not None else None,
-            show=answers.content, live=answers.live, places=list(answers.places))
+            show=answers.content, live=answers.live)
         made = build_starter(self.collection, choice)
         self._after_starter(made)
         return made
