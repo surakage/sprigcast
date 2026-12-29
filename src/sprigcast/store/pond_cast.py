@@ -2172,7 +2172,7 @@ def ponds_art() -> Path:
 def _art_here(pack: str) -> None:
     """The big pictures were downloaded: what was drawn without them is made again."""
     if pack == "pond_cast":
-        for kept in (_HAS_SET, _SETS, _ANGLERS, _SCENES, _NO_VIEW):
+        for kept in (_HAS_SET, _SETS, _ANGLERS, _SCENES, _NO_VIEW, _BASES, _ROUND):
             kept.clear()
 
 

@@ -1432,7 +1432,9 @@ def tile(key: str, detail: float = 0.35):
 def _stand_in(d, name: str, beauty: str = "", amount: float = 1.0) -> Look:
     """The Preview's person (made up: tools/critter_art/models/face_person.py), as a camera would show them, with the
     beauty look and the filter's face paint on. The fruit takes their place."""
-    info = ARTWORK.info()["stand_in"]
+    info = ARTWORK.info().get("stand_in")
+    if info is None:  # their pictures are still on their way (sprigcast/art_packs.py): nobody yet
+        return Look()
     k = W / info["size"][0]
     top = H - info["size"][1] * k
 

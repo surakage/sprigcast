@@ -929,3 +929,13 @@ def test_a_filter_can_have_a_reward_of_its_own(cf, monkeypatch):
     assert redeem("r-sloth") is None and redeem("r-banana") == "banana" and len(community._REWARDS) == before + 1
     s["filter_rewards"] = ""
     cf.hold_rewards(s)
+
+
+def test_without_its_pictures_yet_it_draws_nothing_and_never_fails(monkeypatch, tmp_path):
+    """A build leaves them out (sprigcast/art_packs.py): from adding it until they're downloaded there are none."""
+    from sprigcast.store import critter_faces as faces
+
+    monkeypatch.setattr(faces, "_art_folder", lambda: tmp_path)
+    monkeypatch.setattr(faces, "ARTWORK", faces._Art())
+    for name in ("sloth", "banana", "glasses"):
+        assert faces.CritterFaces.sample({"filter": name, "beauty": "soft"}, 0.25) is not None

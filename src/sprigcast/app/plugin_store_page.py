@@ -185,6 +185,7 @@ PAGE_STYLE = (
     f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
     f' {{ color: {theme.MUTED}; }}'
     f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
+    f'#storeNote[tone="pictures"] {{ color: {theme.LABEL}; }}'
     + f"#storeRow:hover {{ background: {theme.SELECT_BG}; }}"
     f"#storeBadge {{ color: {theme.SELECT_TEXT}; background: {theme.SELECT_BG}; border: 1px solid {theme.SELECT_EDGE};"
     f" border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 800; }}"

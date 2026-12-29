@@ -141,3 +141,13 @@ def test_the_store_card_says_how_far_and_then_its_own_words_again(fetcher, away,
     hold.set()
     until(lambda: note.text().startswith("Added."))
     assert page.rows["critter_catch"].note.isHidden()
+
+
+def test_pond_cast_forgets_what_it_drew_without_its_pictures():
+    from sprigcast.store import pond_cast as pc
+
+    keepers = [pc._SCENES, pc._BASES, pc._ROUND]
+    for kept in keepers:
+        kept[("painted",)] = object()
+    art_packs.tell("pond_cast")
+    assert not any(("painted",) in kept for kept in keepers)
