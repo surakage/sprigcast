@@ -46,7 +46,6 @@ from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
-from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.segmented import Segmented, room_for_bold
 from sprigcast.app.live_stage import Switch, heading
 from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_naming are imported from here)
@@ -57,8 +56,8 @@ from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_na
 )
 from sprigcast.app.recording_dialog import RecordingPage
 from sprigcast.app.settings_pages import SimplePages
-from sprigcast.app.settings_parts import ROW_GAP, CardRow, Experts, SetRow, row_of, short_tabs
-from sprigcast.app.settings_cards import PageCards, SetCard
+from sprigcast.app.settings_parts import CardRow, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_cards import PageCards, SetCard, held, line
 from sprigcast.app.settings_parts import style as parts_style
 from sprigcast.app.stream_dialog import StreamPage
 from sprigcast.app.theme import chosen_theme
@@ -109,7 +108,7 @@ def where_is(tab: str) -> tuple[str, str]:
 
 
 # A page's old tab -> the card it is now (one page each, no tabs: user 12-29)
-OLD_TABS = {"startup": "When your PC starts", "updates": "Updates", "your data": "Settings File"}
+OLD_TABS = {"canvases": "Horizontal", "virtual camera": "SprigCast Camera", "startup": "When your PC starts", "your data": "Settings File"}
 
 ABOUT = {  # one line about each page, for screen readers
     "My Setup": "What's ready, and what still needs setting up.",
@@ -521,7 +520,7 @@ def canvas_sizes(width: int, height: int) -> list[tuple[int, int, str]]:
 
 class FpsPick(Segmented):
     """Frame rate as quick picks: 30 and 60, and the one in use if it's another (24, 25, 48, 50, 120: picked from
-    "Other" beside it, with Expert settings on)."""
+    "Other" beside it)."""
 
     def __init__(self, fps: int, parent: QWidget | None = None):
         choices = sorted({*FPS_CHOICES, int(fps)})
@@ -537,7 +536,6 @@ class FpsPick(Segmented):
         current = self.value()
         for fps, button in self.buttons.items():
             button.setVisible(fps in EVERYDAY_FPS or fps == current)
-            button.setText((tr("{fps} fps", fps=fps) if fps == current else str(fps)))
             room_for_bold(button)
 
     def set_value(self, value) -> None:
@@ -848,7 +846,7 @@ class _Picks(Segmented):
             self.set_value(keys[index])
 
 
-THEME_TILES_ACROSS = 6  # theme tiles a row: the Theme card is the page wide
+THEME_TILES_ACROSS = 3  # theme tiles a row in the Theme card
 SECTION_TITLE_PX = 15  # (0.8 flat) a section's title over its rows: bold, no card
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
@@ -1938,9 +1936,9 @@ class SettingsWindow(SimplePages, QDialog):
             ))
 
     def _show_fps_warning(self, canvas_id: str, fps: int) -> None:
-        """Under the frame rate: a short line when it's more than this PC can encode, the reasons on hover."""
-        label = self._fps_warnings.get(canvas_id)
-        if label is None:
+        """Under Frame Rate: one amber line when it's more than this PC can encode, the reasons on hover."""
+        row = self._fps_rows.get(canvas_id)
+        if row is None:
             return
         from sprigcast.app import lowend
         from sprigcast.output.recorder import pick_codec
@@ -1950,41 +1948,41 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        label.setText(tr("Too much for this PC: try {fps} fps.", fps=lowend.LIGHT_FPS) if why else "")
-        label.setToolTip(tr(why) if why else "")
-        label.setVisible(bool(why))
+        row.set_sub(tr("Try {fps} on this computer", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
+        row.sub.setToolTip(tr(why) if why else "")
 
     def _video_page(self) -> QWidget:
-        parts = [("Canvases", self._canvases_part)]
+        """Canvas: a card for each canvas (its size, frame rate, who gets it and, for experts, what's sent out) and
+        SprigCast Camera."""
+        columns = [[card] for card in self._canvas_cards()]
+        self.scaling_card = SetCard("place-fit", "Expert Scaling").add(line("Filter", self.scaling))
+        columns[0].append(self.scaling_card)
         if systems.has("virtual_camera"):
-            def camera() -> QWidget:
-                self.camera_tab = CameraTab(self.collection)
-                self._saves["Canvas", "Virtual Camera"] = self.camera_tab.apply
-                return self.camera_tab
+            self.camera_tab = CameraTab(self.collection)
+            self._saves["Canvas", "Virtual Camera"] = self.camera_tab.apply
+            columns.append([self.camera_tab])
+        self._video_expert()
+        self._saves["Canvas", "Canvases"] = self._apply_video
+        return PageCards(*columns)
 
-            parts.append(("Virtual Camera", camera))
-        self.video_tabs = self._short_tabs("Canvas", parts)
-        return self.video_tabs
-
-    def _canvases_part(self) -> QWidget:
-        """A card for each canvas: two sizes to pick from, its every size, its frame rate and whether it's used;
-        Expert adds the rarer rates and what's sent out."""
-        from sprigcast.app.settings_parts import ChoiceTile, tile_row
+    def _canvas_cards(self) -> list[SetCard]:
+        from sprigcast.app.card import snug_combo
 
         pending = pending_video()
         locked = self.streaming or self.recording
         self.video_fields: dict[str, tuple[QCheckBox, QSpinBox, QSpinBox, FpsPick]] = {}
         self.video_output: dict[str, tuple[QComboBox, QComboBox]] = {}
-        self.video_sizes: dict[str, QComboBox] = {}
-        self.video_tiles: dict[str, dict[str, ChoiceTile]] = {}
+        self.video_sizes: dict[str, QComboBox] = {}  # every size, out of sight: 1080p, 720p and Other pick from it
+        self.video_tiles: dict[str, dict[str, QPushButton]] = {}
+        self.video_other_size: dict[str, QComboBox] = {}
         self.video_other_fps: dict[str, QComboBox] = {}
-        self._fps_warnings: dict[str, QLabel] = {}
-        page = CardColumns()
-        sent = self.sent_out = BadgedGroup("Sent Out At", "Expert")
-        sent_form = QFormLayout(sent)
+        self._fps_rows: dict[str, Any] = {}
+        self._out_rows: dict[str, Any] = {}
+        cards = []
         scaling = self.scaling = QComboBox()
         for key, label in DOWNSCALE_LABELS.items():
-            scaling.addItem(tr(label), key)
+            scaling.addItem(tt(label), key)
+        snug_combo(scaling)
         first = self.collection.canvases[0].downscale if self.collection.canvases else None
         scaling.setCurrentIndex(max(0, scaling.findData(first)))
         self._scaling_was = scaling.currentData()
@@ -1996,34 +1994,43 @@ class SettingsWindow(SimplePages, QDialog):
             values = {"width": canvas.width, "height": canvas.height, "fps": canvas.fps}
             values.update({k: v for k, v in pending.get(canvas.id, {}).items() if k in values})
             name = canvas.id.capitalize()
-            card = QGroupBox(tt(name))
-            box = QVBoxLayout(card)
-            box.setContentsMargins(0, 0, 0, 0)
-            box.setSpacing(ROW_GAP)
-            size = QComboBox()
-            for w, h, label in canvas_sizes(int(values["width"]), int(values["height"])):
+            card = SetCard("phone" if values["height"] > values["width"] else "monitor", name)
+            sizes = canvas_sizes(int(values["width"]), int(values["height"]))
+            size = QComboBox(card)
+            size.hide()
+            for w, h, label in sizes:
                 size.addItem(f"{w}×{h} ({label})" if label else f"{w}×{h}", f"{w}x{h}")
-            tiles = self.video_tiles[canvas.id] = {}
-            for wanted in ("1080p", "720p"):
-                w, h, _label = next(s for s in canvas_sizes(int(values["width"]), int(values["height"])) if s[2] == wanted)
-                tile = tiles[f"{w}x{h}"] = ChoiceTile(wanted, f"{w} × {h}")
-                tile.clicked.connect(lambda _=False, at=f"{w}x{h}", size=size: size.setCurrentIndex(size.findData(at)))
-            row = tile_row(list(tiles.values()))
-            box.addWidget(row)
-            size_row = SetRow("Size", size)  # every size; the tiles are the two most people want
-            box.addWidget(size_row)
+            quick = Segmented([(f"{w}x{h}", label) for wanted in ("1080p", "720p") for w, h, label in sizes
+                               if label == wanted])
+            quick.picked.connect(lambda at, size=size: size.setCurrentIndex(size.findData(at)))
+            self.video_tiles[canvas.id] = quick.buttons
+            others = QComboBox()
+            others.addItem(tr("Other"), None)
+            for i in range(size.count()):
+                if size.itemData(i) not in quick.buttons:
+                    others.addItem(size.itemData(i).replace("x", " × "), size.itemData(i))
+            snug_combo(others)
+            others.setAccessibleName(tr("Size"))
+
+            def size_picked(_=None, others=others, size=size) -> None:
+                if others.currentData() is not None:
+                    size.setCurrentIndex(size.findData(others.currentData()))
+
+            others.activated.connect(size_picked)
+            self.video_other_size[canvas.id] = others
             width, height = QSpinBox(card), QSpinBox(card)  # no sizes of your own: they only carry the picked size
             for number, value in ((width, values["width"]), (height, values["height"])):
                 number.setRange(16, 7680)
                 number.setValue(int(value))
                 number.hide()
             fps = FpsPick(int(values["fps"]))
-            other = QComboBox()  # the rarer frame rates, for experts
+            other = QComboBox()  # the rarer frame rates
             other.addItem(tr("Other"), None)
             for choice in FPS_CHOICES:
                 if choice not in EVERYDAY_FPS:
                     other.addItem(tr("{choice} fps", choice=choice), choice)
-            other.setFixedWidth(104)
+            snug_combo(other)
+            other.setAccessibleName(tt("Frame rate"))
 
             def other_picked(_=None, other=other, fps=fps):
                 if other.currentData() is not None:
@@ -2033,41 +2040,39 @@ class SettingsWindow(SimplePages, QDialog):
 
             other.currentIndexChanged.connect(other_picked)
             self.video_other_fps[canvas.id] = other
-            fps_row = QHBoxLayout()
-            fps_row.setSpacing(10)
-            fps_row.addWidget(fps)
-            fps_row.addWidget(other)
-            box.addWidget(SetRow("Frame rate", fps_row))
-            too_much = QLabel()  # a weak PC encoding on its CPU: 60 fps comes out choppy (report 2026-12-13)
-            too_much.setStyleSheet(f"color: {theme.WARN}")
-            box.addWidget(too_much)
-            self._fps_warnings[canvas.id] = too_much
             enabled = Switch()
             enabled.setChecked(canvas.enabled)
             enabled.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
-            use_row = SetRow(tt("Use {value} canvas", value=name), enabled)
-            box.addWidget(use_row)
+            enabled.setAccessibleName(tt("Use {value} canvas", value=name))
             out = QComboBox()
             out.setToolTip(tr("What viewers and recordings get. Smaller is lighter on the encoder and upload.\n"
                            "Each place in Stream can still pick its own size."))
-            sent_form.addRow(name, out)
+            size_row, fps_row = line("Size", held(quick, others)), line("Frame rate", held(fps, other))
+            used, all_used = self._used_by(canvas.id)
+            used_row = line("Used By", say=used)
+            used_row.say.setToolTip(all_used)
+            out_row = self._out_rows[canvas.id] = line("Sent Out At", out)
+            self._fps_rows[canvas.id] = fps_row
+            card.add(line("Use It", enabled), size_row, fps_row, used_row, out_row)
 
             def fill(_=None, out=out, width=width, height=height, current=canvas.output_short_side, fps=fps,
-                     canvas_id=canvas.id, tiles=tiles):
+                     canvas_id=canvas.id, quick=quick, others=others, card=card):
                 keep = out.currentData() if out.count() else current
                 w, h = width.value(), height.value()
                 short = min(w, h)
                 out.blockSignals(True)
                 out.clear()
-                out.addItem(tr("Same as the canvas ({w}×{h})", w=w, h=h), None)
+                out.addItem(tt("Same as the canvas ({w}×{h})", w=w, h=h), None)
                 for side in OUTPUT_SIDES[1:]:
                     if side < short:
                         k = side / short
                         out.addItem(tr("{value}×{value2}", value=round(w * k / 2) * 2, value2=round(h * k / 2) * 2), side)
                 out.setCurrentIndex(max(0, out.findData(keep)))
+                snug_combo(out)
                 out.blockSignals(False)
-                for at, tile in tiles.items():
-                    tile.setChecked(at == f"{w}x{h}")
+                quick.set_value(f"{w}x{h}")
+                others.setCurrentIndex(max(0, others.findData(f"{w}x{h}")))
+                card.set_say(f"{w} × {h}")
                 scaling_needed()
                 self._show_fps_warning(canvas_id, fps.value())
 
@@ -2092,42 +2097,38 @@ class SettingsWindow(SimplePages, QDialog):
             self.video_sizes[canvas.id] = size
             picked()
             fill()
-
-            def fade(on: bool, row=row) -> None:  # a canvas that's off reads as off, its sizes still pickable
-                from PySide6.QtWidgets import QGraphicsOpacityEffect
-
-                effect = None
-                if not on:
-                    effect = QGraphicsOpacityEffect(row)
-                    effect.setOpacity(0.55)
-                row.setGraphicsEffect(effect)
-
-            enabled.toggled.connect(fade)
-            fade(canvas.enabled)
             if locked:
-                for widget in (enabled, size, width, height, fps, other, out, *tiles.values()):
+                why = tr("Stop streaming and recording to change the canvases.")
+                card.setToolTip(why)
+                for widget in (enabled, size, width, height, fps, other, others, quick, out):
                     widget.setEnabled(False)
-            page.add(card)
-        sent_form.addRow(tt("Scaling"), scaling)
-        from sprigcast.app.settings_parts import rows_of
-
-        rows_of(sent_form)
+                    widget.setToolTip(why)
+            cards.append(card)
         scaling_needed()
-        page.add(sent)
-        self._video_expert()
-        self._saves["Canvas", "Canvases"] = self._apply_video
-        if not locked:
-            return page
-        return _page(_hint(tr("Stop streaming and recording to change the canvases.")), page)
+        return cards
+
+    def _used_by(self, canvas_id: str) -> tuple[str, str]:
+        """The destinations sent from this canvas: short for its line, and all of them."""
+        from sprigcast.output.stream import SERVICES
+
+        names = []
+        for out in self.collection.outputs:
+            if out.type == "stream" and out.enabled and out.canvas == canvas_id:
+                name = tr(SERVICES.get(out.service or "custom", SERVICES["custom"]).label)
+                if name not in names:
+                    names.append(name)
+        whole = ", ".join(names)
+        short = whole if len(names) <= 3 else ", ".join(names[:2]) + f" +{len(names) - 2}"
+        return short or tr("No Destinations"), whole
 
     def _video_expert(self) -> None:
-        """Sent out at (output size and scaling): for experts, unless a size is already set (then it's shown, so
-        it's never hidden while it changes what viewers get). Experts also get every frame rate."""
+        """Sent Out At and the scaling's filter: for experts, unless a size is already set (then it's shown, so
+        it's never hidden while it changes what viewers get)."""
         outputs = self.__dict__.get("video_output", {})
+        for canvas_id, (out, _s) in outputs.items():
+            self._out_rows[canvas_id].setVisible(self._expert or out.currentData() is not None)
         if outputs:
-            self.sent_out.setVisible(self._expert or any(out.currentData() is not None for out, _s in outputs.values()))
-        for other in self.__dict__.get("video_other_fps", {}).values():
-            other.setVisible(self._expert)
+            self.scaling_card.setVisible(self._expert or any(o.currentData() is not None for o, _s in outputs.values()))
 
     # Restart -----------------------------------------------------------------------
 
@@ -2188,8 +2189,6 @@ class SettingsWindow(SimplePages, QDialog):
         """(S3, user 2026-12-09) one click back to the version the last update replaced: shown only when one is kept
         (Windows installs), never while live or recording."""
         from sprigcast import go_back
-        from sprigcast.app.settings_cards import line
-
         try:
             kept = go_back.kept()
         except Exception:  # noqa: BLE001 - a folder we can't read: no button, never a broken page

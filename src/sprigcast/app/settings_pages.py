@@ -14,7 +14,6 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -318,7 +317,7 @@ class SimplePages:
             self.language.addItem(name, code)
         saved = str(q.value(lang.KEY, lang.chosen()) or lang.ENGLISH)
         self.language.setCurrentIndex(max(0, self.language.findData(saved)))
-        language = rows_card("Language", SetRow("Language", self.language))
+        language = SetCard("globe", "Language").add(line("Language", self.language))
 
         def save() -> None:
             QSettings().setValue(lang.KEY, self.language.currentData() or lang.ENGLISH)
@@ -409,38 +408,33 @@ class SimplePages:
     def _look_page(self) -> QWidget:
         """The theme, text size and a color preset. Text size shows after a restart: every layout in the app is
         measured from it as SprigCast starts (theme.py)."""
-        return self._short_tabs("Look", (("Theme", self._theme_part), ("Preview", self._look_preview_part)))
+        from sprigcast.app.look_preview import LookPreview, ThemeTile
+        from sprigcast.app.settings_cards import Block, PageCards, Radios
+        from sprigcast.app.settings_window import THEME_TILES_ACROSS
 
-    def _theme_part(self) -> QWidget:
-        from sprigcast.app.look_preview import ThemeTile
-        from sprigcast.app.settings_window import CardColumns, THEME_TILES_ACROSS
-
-        look = QGroupBox(tt("Theme"))
-        box = QVBoxLayout(look)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(14)
+        look = SetCard("palette", "Theme")
         self.theme = QComboBox()  # what is picked; the tiles below are how you pick it
         for key, label in theme.THEMES.items():
             self.theme.addItem(tr(label), key)
         self.theme.setCurrentIndex(max(0, self.theme.findData(theme.chosen_theme())))
+        self.theme.setParent(look)
         self.theme.hide()
-        box.addWidget(self.theme)
         # Dark or Light: each has its own themes, and only that list shows (user 2026-11-28).
         self.theme_mode = Segmented(list(theme.MODES.items()), theme.mode_of(self.theme.currentData()))
-        box.addWidget(self.theme_mode, 0, Qt.AlignmentFlag.AlignLeft)
-        tiles = QGridLayout()
+        holder = QWidget()
+        tiles = QGridLayout(holder)
         tiles.setContentsMargins(0, 0, 0, 0)
         tiles.setSpacing(10)
         self.theme_tiles: dict[str, ThemeTile] = {}
         for key, label in theme.THEMES.items():
-            tile = ThemeTile(key, label, theme.chosen_colors(), look)
+            tile = ThemeTile(key, label, theme.chosen_colors(), holder)
             tile.setMaximumWidth(16777215)  # the row's tiles share its width
             tile.setChecked(key == self.theme.currentData())
             tile.clicked.connect(lambda _=False, k=key: self.theme.setCurrentIndex(self.theme.findData(k)))
             self.theme_tiles[key] = tile
         for column in range(THEME_TILES_ACROSS):
             tiles.setColumnStretch(column, 1)
-        box.addLayout(tiles)
+        look.add(line("Mode", self.theme_mode), Block(holder))
         last_in: dict[str, str] = {theme.mode_of(self.theme.currentData()): self.theme.currentData()}
 
         def show_mode(mode: str, pick: bool = True) -> None:
@@ -462,9 +456,11 @@ class SimplePages:
             last_in[theme.mode_of(key)] = key  # coming back to a mode brings back the theme last picked in it
             for name, tile in self.theme_tiles.items():
                 tile.setChecked(name == key)
+            look.set_say(self.theme.currentText())
             self._show_look()
 
         self.theme.currentIndexChanged.connect(theme_picked)
+        look.set_say(self.theme.currentText())
 
         self.text_size = Segmented([(key, label) for key, (label, _scale) in theme.TEXT_SIZES.items()],
                                    theme.chosen_text_size())
@@ -472,20 +468,17 @@ class SimplePages:
         self.spacing = Segmented([(key, label) for key, (label, _scale) in theme.SPACINGS.items()],
                                  theme.chosen_spacing())
         self.spacing.setToolTip(tr("The room between and around things. Takes effect the next time SprigCast opens."))
-        spacing_row = SetRow("Spacing", self.spacing)
-        text = rows_card("Text", SetRow("Text size", self.text_size), spacing_row)
-        self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
+        self.spacing.picked.connect(lambda _k: self._show_look())
+        size = SetCard("type", "Size").add(line("Text", self.text_size), line("Spacing", self.spacing))
+        self.color_preset = Radios(list(theme.COLOR_PRESETS.items()), theme.chosen_colors(), look)
         self.color_preset.picked.connect(lambda _k: self._show_look())
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
-        colors = rows_card("Colors", SetRow("Color Mode", self.color_preset))  # (Lichen b4) not "Colors" under "Colors"
-        page = CardColumns()
-        page.add(look, wide=True)
-        page.add(text)
-        page.add(colors)
-        page.add(self._holiday_card())
-        page.add(self._language_card())  # (0.8) from General › Startup
+        colors = SetCard("drop", "Colors").add(*self.color_preset.rows)
+        self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size(),
+                                         theme.chosen_spacing())
+        preview = SetCard("eye", "Preview").add(Block(self.color_preview))
         self._saves["Look", "Theme"] = self._save_look
-        return page
+        return PageCards([look], [size, colors, self._language_card()], [self._holiday_card(), preview])
 
     def _holiday_card(self) -> QWidget:
         """(user 2026-12-27) the small effect in the top bar, and the streamer's birthday (fireworks that day)."""
@@ -498,7 +491,7 @@ class SimplePages:
         picked = str(QSettings().value(holiday_effect.KEY, holiday_effect.AUTO) or holiday_effect.AUTO)
         self.holiday_effect.setCurrentIndex(max(0, self.holiday_effect.findData(picked)))
         _snug(self.holiday_effect)
-        effect_row = SetRow("Effect", self.holiday_effect)
+        effect_row = line("Effect", self.holiday_effect)
         effect_row.setVisible(self.holiday_on.isChecked())  # (Petal: nothing to pick while it's off)
         self.holiday_on.toggled.connect(effect_row.setVisible)
         born = holiday_effect.birthday()
@@ -532,29 +525,18 @@ class SimplePages:
         date.addWidget(self.birth_day)
         fit_days()  # (once the day box has its place: shown before that, it would be a window of its own)
         self.birth_month.currentIndexChanged.connect(lambda _i: fit_days())
-        return rows_card("Holiday Effects", SetRow("Show Effects", self.holiday_on), effect_row,
-                         SetRow("Your Birthday", rows,
-                                tr("On this day SprigCast plays a little surprise when it opens. Never on stream.")))
-
-    def _look_preview_part(self) -> QWidget:
-        from sprigcast.app.look_preview import LookPreview
-        from sprigcast.app.settings_window import CardColumns
-
-        # What's picked on Theme, saved or not (Theme is this page's first tab, but a link can open this one)
-        self.color_preview = LookPreview(self.theme.currentData(), self.color_preset.value() or theme.chosen_colors(),
-                                         self.text_size.value() or theme.chosen_text_size())
-        card = QGroupBox(tt("Preview"))
-        QVBoxLayout(card).addWidget(self.color_preview)
-        page = CardColumns()
-        page.add(card, wide=True)
-        return page
+        born_row = line("Your Birthday", rows,
+                        tip="On this day SprigCast plays a little surprise when it opens. Never on stream.")
+        return SetCard("star", "Holiday Effects", tr("In the top bar, never on stream")).add(
+            line("Show Effects", self.holiday_on), effect_row, born_row)
 
     def _show_look(self) -> None:
-        """The Preview tab, once it's made, draws what's picked on Theme."""
+        """The Preview card draws what's picked: theme, colors, text size and spacing."""
         preview = self.__dict__.get("color_preview")
         if preview is not None:
             preview.show_theme(self.theme.currentData())
             preview.show_text_size(self.text_size.value() or "normal")
+            preview.show_spacing(self.spacing.value() or "normal")
             preview.show_preset(self.color_preset.value() or "default")
 
     def _save_look(self) -> None:

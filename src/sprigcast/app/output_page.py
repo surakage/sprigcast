@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_cards import SetCard, held, line
 from sprigcast.core.scene import EncoderSettings, SceneCollection
 from sprigcast.core.lang import tr, tt
 from sprigcast.core import systems
@@ -1607,7 +1608,7 @@ def camera_wanted() -> bool:
     return QSettings().value(CAMERA_ON, False, type=bool)
 
 
-CAMERA_BOX_W = 330  # Shows and Sound to (V1 mockup 35)
+CAMERA_BOX_W = 240  # Shows and Sound to (V1 mockup 35)
 
 
 def needed_command(why: str) -> str:
@@ -1619,52 +1620,39 @@ def needed_command(why: str) -> str:
     return found.group(1).strip() if found else ""
 
 
-class CameraTab(QWidget):
-    """Virtual camera: set it up once (administrator prompt), then switch it on or off."""
+class CameraTab(SetCard):
+    """SprigCast Camera's card: set it up once (administrator prompt), then switch it on or off. What this computer
+    still needs shows only while it needs it."""
 
     def __init__(self, collection: SceneCollection | None = None, parent: QWidget | None = None):
         from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QPushButton
+        from PySide6.QtWidgets import QComboBox, QPushButton
 
+        from sprigcast.app import features
+        from sprigcast.app.card import snug_combo
+        from sprigcast.app.live_stage import Switch
         from sprigcast.output import virtualcam
 
-        super().__init__(parent)
+        own = ("TikTok LIVE Studio",) if systems.is_windows() else ("FaceTime",) if systems.is_mac() else ()
+        apps = tr("For Zoom, Discord, OBS and browsers")
+        super().__init__("vcam", "SprigCast Camera", apps, parent=parent)
+        self.head.setToolTip(", ".join((*own, "Zoom", "Discord", "OBS", tr("Browsers"))) + "\n"
+                             + tr("In the app, pick \u201cSprigCast Camera\u201d as the camera.") + "\n"
+                             + tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
+                                  "it shows, you get black bars instead of a stretched picture."))
         self.vc = virtualcam
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 4, 0, 0)
-        box.setSpacing(14)
-        from sprigcast.app.live_stage import Switch
-
-        group = QGroupBox(tt("SprigCast Camera"))
-        inner = QVBoxLayout(group)
-        inner.setSpacing(12)
-        form = QFormLayout()
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(12)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        from sprigcast.app import features
-
         # (Settings 0.8, user OK 12-23) the virtual camera's own On switch, moved here from General › Features: off,
         # it's hidden from Live and nothing of it is loaded
         self.feature = Switch()
         self.feature.setChecked(features.on("camera"))
         self.feature.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
         self.feature.setAccessibleName(tt("Virtual Camera On"))  # (Dew 12-23) read out by its name, not its tooltip
-        form.addRow(tt("Virtual Camera On"), self.feature)
-        self.on = Switch()  # a whole feature on or off: a switch (Settings redesign, 2026-11-19)
+        self.on = Switch()
         self.on.setChecked(camera_wanted())
-        self.on_text = QLabel()
-        on_row = QHBoxLayout()
-        on_row.setSpacing(10)
-        on_row.addWidget(self.on)
-        on_row.addWidget(self.on_text)
-        on_row.addStretch(1)
         # (Dew 12-23) apart from Virtual Camera On (loads it): this one starts the camera
         self.on.setAccessibleName(tt("Start Camera"))
-        form.addRow(tt("Start Camera"), on_row)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        form.addRow(tt("Status"), self.status)
+        self.camera_row = line("Start Camera", self.on)
+        self.status = self.camera_row.sub
         self.on.toggled.connect(lambda _on: self.refresh())
         self.shows = QComboBox()
         self.shows.addItem(tr("Live Output"), "auto")  # the same words as the camera pop-up (Dew's sweep 24)
@@ -1678,18 +1666,12 @@ class CameraTab(QWidget):
             for source in collection.sources:
                 if source.kind not in VIDEO_KINDS_SKIP:
                     self.shows.addItem(tr("Source: {name}", name=source.name), f"source:{source.id}")
-        current = self.shows.findData(camera_choice())
-        self.shows.setCurrentIndex(max(0, current))
-        from sprigcast.app.card import ARROW_W, FIELD_SIDES, _metrics
-
-        # the mockup's width, not the card's (V1 mockup 35); wider where this PC's font needs it for the first
-        # choice, and its list as wide as its longest choice (Lichen, Ubuntu: "Shows" was cut at both sizes)
-        self.shows.setFixedWidth(max(CAMERA_BOX_W, _metrics(self.shows).horizontalAdvance(self.shows.itemText(0))
-                                     + FIELD_SIDES + ARROW_W))
+        self.shows.setCurrentIndex(max(0, self.shows.findData(camera_choice())))
+        # as wide as its longest choice up to a line's room (names can be any length); its list always whole
+        self.shows.setFixedWidth(min(CAMERA_BOX_W, snug_combo(self.shows)))
         self.shows.view().setMinimumWidth(self.shows.view().sizeHintForColumn(0) + 24)
-        form.addRow(tt("Shows"), self.shows)
         self.sound = QComboBox()
-        self.sound.addItem(tr("Not sent"), "")
+        self.sound.addItem(tt("Not sent"), "")
         from sprigcast.sources.audio import device_label
 
         chosen = camera_sound()
@@ -1711,111 +1693,35 @@ class CameraTab(QWidget):
                               "pick its other end (CABLE Output) as the mic there.\n"
                               "It plays only while an app has the camera open."))
         self.sound.setFixedWidth(CAMERA_BOX_W)
-        form.addRow(tt("Sound to"), self.sound)
-        inner.addLayout(form)
-        inner.addStretch(1)
-        # Setup, its own card beside the camera (V1 mockup 35): which apps list it, set up or update and remove,
-        # and Windows' camera privacy when it blocks it.
-        setup_card = QGroupBox(tt("Setup"))
-        setup_box = QVBoxLayout(setup_card)
-        setup_form = QFormLayout()
-        setup_box.addLayout(setup_form)
-        setup_box.addStretch(1)  # rows keep their height when the card matches the camera card's
-        setup_form.setHorizontalSpacing(18)
-        setup_form.setVerticalSpacing(12)
-        setup_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.setup_form = setup_form
-        works = QHBoxLayout()
-        works.setSpacing(8)
-        self.works_with: list[QLabel] = []
-        own = ("TikTok LIVE Studio",) if systems.is_windows() else ("FaceTime",) if systems.is_mac() else ()
-        for name in own + ("Zoom", "Discord", "OBS", "Browsers"):
-            chip = QLabel(tr(name))
-            chip.setObjectName("worksWith")
-            chip.setToolTip(tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
-                            "it shows, you get black bars instead of a stretched picture."))
-            works.addWidget(chip)
-            self.works_with.append(chip)
-        works.addStretch(1)
-        setup_form.addRow(tt("Works with"), works)
-        # How to use it, on every system (user 2026-12-03: Setup shouldn't sit half empty).
-        self.how_to = QLabel(tr("In the app, pick \u201cSprigCast Camera\u201d as the camera."))
-        self.how_to.setObjectName("setupNote")
-        self.how_to.setWordWrap(True)
-        setup_form.addRow(tt("How to"), self.how_to)
+
+        def pill(words: str, colors: str, slot) -> QPushButton:
+            button = QPushButton(tt(words))
+            button.setStyleSheet(theme.SMALL_PILL_STYLE + colors)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda: slot())
+            return button
+
         # What this computer still needs before the camera works (Linux: v4l2loopback; a Mac: the app in
-        # Applications), here rather than as a long line under Status.
-        self.needs = QLabel()
-        self.needs.setObjectName("setupNote")
-        self.needs.setWordWrap(True)
-        setup_form.addRow(tt("Needs"), self.needs)
-        command_row = QHBoxLayout()
-        command_row.setSpacing(10)
+        # Applications): one amber line, with the command to copy when there is one.
         self.command = QLabel()
-        self.command.setObjectName("setupCommand")
         self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        command_row.addWidget(self.command)
-        self.copy_command = QPushButton(tt("Copy"))
-        self.copy_command.setStyleSheet(theme.PILL_STYLE)
-        self.copy_command.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.copy_command.clicked.connect(self._copy_command)
-        command_row.addWidget(self.copy_command)
-        command_row.addStretch(1)
-        command_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
-        self.command_row = QWidget()
-        self.command_row.setLayout(command_row)
-        setup_form.addRow(tt("Command"), self.command_row)
-        setup_card.setStyleSheet(f"QLabel#worksWith {{ color: {theme.TEXT_BRIGHT}; background: {theme.RAISED};"
-                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 4px 11px;"
-                                 " font-weight: 600; }"
-                                 f"QLabel#setupNote {{ color: {theme.TEXT}; }}"
-                                 f"QLabel#setupCommand {{ color: {theme.TEXT_BRIGHT}; background: {theme.FIELD};"
-                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 9px; padding: 6px 12px;"
-                                 f" {theme.MONO_CSS} }}")
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.setup = QPushButton(tt("Set up the camera"))
-        self.setup.setStyleSheet(theme.PILL_STYLE)
-        self.setup.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setup.clicked.connect(self._set_up)
-        row.addWidget(self.setup)
-        self.remove = QPushButton(tt("Remove"))
-        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
-        self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.remove.clicked.connect(self._remove)
-        row.addWidget(self.remove)
-        row.addStretch(1)
-        row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
-        self.setup_row = QWidget()
-        self.setup_row.setLayout(row)
-        setup_form.addRow(tt("Camera"), self.setup_row)
-        self.privacy = QPushButton(tt("Open settings"))
+        self.command.hide()
+        self.copy_command = pill("Copy", "", self._copy_command)
+        self.needs_row = line("Needs", self.copy_command)
+        self.needs = self.needs_row.sub
+        self.setup = pill("Set up the camera", theme.SAVE_COLORS, self._set_up)
+        self.remove = pill("Remove", theme.REMOVE_COLORS, self._remove)  # (user 2026-12-02: Remove buttons are red)
+        self.setup_row = line("Camera Driver", held(self.setup, self.remove))
+        self.privacy = pill("Open settings", "", lambda: self.vc.open_privacy_settings())
         self.privacy.setToolTip(tr("Windows Settings → Privacy & security → Camera"))
-        self.privacy.setStyleSheet(theme.PILL_STYLE)
-        self.privacy.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.privacy.clicked.connect(lambda: self.vc.open_privacy_settings())
-        privacy_row = QHBoxLayout()
-        privacy_row.addWidget(self.privacy)
-        privacy_row.addStretch(1)
-        privacy_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
-        self.privacy_row = QWidget()
-        self.privacy_row.setLayout(privacy_row)
-        setup_form.addRow(tt("Privacy"), self.privacy_row)
+        self.privacy_row = line("Privacy", self.privacy)
         # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
         # opens that page itself when it asks, and this button opens it again.
-        self.allow = QPushButton(tt("Open System Settings"))
+        self.allow = pill("Open System Settings", "", self._open_mac_settings)
         self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
                                  "turn SprigCast Camera on"))
-        self.allow.setStyleSheet(theme.PILL_STYLE)
-        self.allow.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.allow.clicked.connect(self._open_mac_settings)
-        allow_row = QHBoxLayout()
-        allow_row.addWidget(self.allow)
-        allow_row.addStretch(1)
-        allow_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
-        self.allow_row = QWidget()
-        self.allow_row.setLayout(allow_row)
-        setup_form.addRow(tt("Allow"), self.allow_row)
+        self.allow_row = line("Allow", self.allow)
         # (Lichen, Ubuntu build 21) each system's own setup: Program Files on Windows, a camera extension on a Mac,
         # the v4l2loopback camera module on Linux
         import sys
@@ -1826,14 +1732,8 @@ class CameraTab(QWidget):
                          "Settings."}.get(sys.platform, "Loads the v4l2loopback camera module, which asks for your "
                                                         "password once.")
         self.setup.setToolTip(tr(how) + "\n" + tr("It uses no memory or CPU until an app opens it."))
-        from sprigcast.app.settings_window import CardColumns
-
-        self.cards = CardColumns()
-        self.cards.MIN_COLUMN = 590  # (0.8 flat, Petal) two columns only from a 1500 px window
-        self.cards.add(group)
-        self.cards.add(setup_card)
-        box.addWidget(self.cards)
-        box.addStretch(1)
+        self.add(line("Use It", self.feature), self.needs_row, self.setup_row, self.privacy_row, self.allow_row,
+                 self.camera_row, line("Shows", self.shows), line("Sound to", self.sound))
         self._timer = QTimer(self, interval=1500)  # after the admin prompt: notice when setup finished
         self._timer.timeout.connect(self._tick)
         self._ticks = 0
@@ -1862,36 +1762,32 @@ class CameraTab(QWidget):
         ok, why = self.vc.supported()
         installed = self.vc.installed()
         command = needed_command(why) if not ok else ""
-        self.needs.setText(tr(why) if not ok else "")
         self.command.setText(command)
-        self.setup_form.setRowVisible(self.needs, not ok)
-        self.setup_form.setRowVisible(self.command_row, bool(command))
+        self.needs_row.setVisible(not ok)
+        self.needs_row.set_sub(command or (tr(why) if not ok else ""), need=True)
+        self.needs_row.setToolTip(tr(why) if not ok else "")
+        self.copy_command.setVisible(bool(command))
         if not ok:
-            text = "Not ready yet. See Setup."
+            text = ""
         elif not installed:
             text = "Not set up yet"
         elif self.vc.needs_update():
             text = "Set up, but this SprigCast has a newer camera. Press Update."
         else:
-            text = "Ready" if self.on.isChecked() else "Set up"
+            text = "Ready" if self.on.isChecked() else ""
         blocked = self.vc.privacy_block() if ok else ""
         if blocked:
             text = f"{blocked} Windows won't add SprigCast Camera until you turn it on."
         elif installed and self.vc.state.privacy_failed:
             text = "Windows blocked the camera. Its camera settings may say why."
-        ready = text == "Ready"
-        self.status.setText((f"\u25cf  {text}" if ready else tr(text)))
-        self.on_text.setText((tr("On") if self.on.isChecked() else tr("Off")))
+        self.camera_row.set_sub(tr(text) if text else "", need=bool(blocked) or bool(installed and self.vc.needs_update()))
         # Windows' camera privacy page: never offered on a Mac or Linux (Lichen, Ubuntu build 22)
-        self.privacy.setVisible(systems.is_windows() and (bool(blocked) or self.vc.state.privacy_failed))
-        colour = theme.ACCENT if ready else theme.MUTED if installed or not ok else theme.TEXT
-        self.status.setStyleSheet(f"color: {colour}; font-weight: {600 if ready else 400}")
+        self.privacy_row.setVisible(systems.is_windows() and (bool(blocked) or self.vc.state.privacy_failed))
         self.setup.setVisible(ok and (not installed or self.vc.needs_update()))
         self.setup.setText((tt("Update the camera") if installed else tt("Set up the camera")))
         self.remove.setVisible(ok and installed)
-        self.setup_form.setRowVisible(self.setup_row, self.setup.isVisibleTo(self) or self.remove.isVisibleTo(self))
-        self.setup_form.setRowVisible(self.privacy_row, self.privacy.isVisibleTo(self))
-        self.setup_form.setRowVisible(self.allow_row, systems.is_mac() and ok and not installed)
+        self.setup_row.setVisible(ok)
+        self.allow_row.setVisible(systems.is_mac() and ok and not installed)
         self.on.setEnabled(ok)
 
     def _open_mac_settings(self) -> None:
@@ -1914,7 +1810,7 @@ class CameraTab(QWidget):
 
     def _set_up(self) -> None:
         if self.vc.set_up():
-            self.status.setText(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
+            self.camera_row.set_sub(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
                                                       "Waiting for macOS… allow it in System Settings."
                                                       if systems.is_mac() else "Waiting for your password…")))
             self._ticks = 0

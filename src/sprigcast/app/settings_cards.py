@@ -7,11 +7,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QHBoxLayout,
     QLabel,
     QLayout,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QSpinBox,
@@ -19,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import theme
 from sprigcast.app.settings_parts import CardRow, PictureCard
 from sprigcast.core.lang import tr, tt
 
@@ -26,7 +30,7 @@ HEAD = 62
 ROW_LEAST, ROW_MOST = 45, 60
 GAP = 14
 FOOT = 7  # under a card's last line, with its edge
-LEVEL = 0.86  # a column at least this much of the tallest ends on the same line as it
+LEVEL = 24  # a column ends on the same line as the tallest when that makes its lines at most this much taller
 
 
 def hidden(widget: QWidget) -> bool:
@@ -85,6 +89,76 @@ def line(name: str, control: QWidget | QLayout | None = None, *, tip: str = "", 
     return row
 
 
+class Block(CardRow):
+    """Something wider than one line in a card (the theme tiles, the preview): as tall as it needs, never stretched."""
+
+    def __init__(self, inner: QWidget, top: int = 12, bottom: int = 12):
+        super().__init__("")
+        self.units = 0.0
+        while self.layout().count():
+            item = self.layout().takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+        self.label.hide()
+        self.layout().setContentsMargins(0, top, 0, bottom)
+        self.layout().addWidget(inner, 1)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+
+class Ring(QRadioButton):
+    """A 20 px ring: a thick one in the pick's colour when it's the one chosen."""
+
+    SIZE = 20
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def hitButton(self, pos) -> bool:  # noqa: N802
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        wide = 6 if self.isChecked() else 2
+        ink = QColor(theme.TEXT_BRIGHT if self.isChecked() or self.hasFocus() or self.underMouse() else theme.MUTED)
+        if not self.isEnabled():
+            ink.setAlpha(110)
+        p.setPen(QPen(ink, wide))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        inset = wide / 2 + 0.5
+        p.drawEllipse(QRectF(self.rect()).adjusted(inset, inset, -inset, -inset))
+        p.end()
+
+
+class Radios(QObject):
+    """One choice of a few, a line each with its ring at the right. Read like Segmented: picked, buttons, value()."""
+
+    picked = Signal(object)
+
+    def __init__(self, choices, value, parent: QObject | None = None):
+        super().__init__(parent)
+        self.group = QButtonGroup(self)
+        self.buttons: dict[object, Ring] = {}
+        self.rows: list[CardRow] = []
+        for data, name in choices:
+            ring = self.buttons[data] = Ring()
+            self.group.addButton(ring)
+            ring.clicked.connect(lambda _=False, d=data: self.picked.emit(d))
+            row = line(name, ring)
+            row.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.rows.append(row)
+        self.set_value(value)
+
+    def value(self):
+        return next((d for d, b in self.buttons.items() if b.isChecked()), None)
+
+    def set_value(self, value) -> None:
+        if value in self.buttons:
+            self.buttons[value].setChecked(True)
+
+
 class SetCard(PictureCard):
     """A Settings card. Its head only says what it is: nothing there to press but its action."""
 
@@ -131,7 +205,7 @@ class SetCard(PictureCard):
     def add(self, *rows: CardRow) -> SetCard:
         for row in rows:
             row.units = getattr(row, "units", 1.0)
-            self.rows_box.addWidget(row, max(1, round(row.units * 100)))
+            self.rows_box.addWidget(row, round(row.units * 100))
             self.rows.append(row)
             row.installEventFilter(self)
         self._last()
@@ -148,9 +222,14 @@ class SetCard(PictureCard):
         """How many lines tall it is."""
         return sum(r.units for r in self.rows if not hidden(r))
 
-    def set_line(self, height: int) -> None:
+    def block(self) -> int:
+        """The height its Blocks take, whatever a line is."""
+        return sum(r.minimumSizeHint().height() for r in self.rows if not r.units and not hidden(r))
+
+    def set_line(self, height: float) -> None:
         for row in self.rows:
-            row.setMinimumHeight(round(height * row.units))
+            if row.units:
+                row.setMinimumHeight(round(height * row.units))
 
 
 class PageCards(QWidget):
@@ -225,7 +304,7 @@ class PageCards(QWidget):
         for _at, _side, card in order:
             to = tall.index(min(tall))
             out[to].append(card)
-            tall[to] += HEAD + FOOT + GAP + card.lines() * ROW_LEAST
+            tall[to] += HEAD + FOOT + GAP + card.lines() * ROW_LEAST + card.block()
         return out
 
     def _lay(self) -> None:
@@ -244,11 +323,14 @@ class PageCards(QWidget):
             box = QVBoxLayout()
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(GAP)
-            level = its > LEVEL * max(tall)
+            lines = sum(card.lines() for card in column)
+            level = lines > 0 and max(tall) - its <= LEVEL * lines
+            # its lines take the room themselves: a layout's stretch would share the whole height, not what's over
+            tall_line = height + (max(tall) - its) / lines if level else height
             for card in column:
-                card.set_line(height)
-                box.addWidget(card, max(1, round(card.lines() * 10)) if level else 0)
-            if not level or not column:
+                card.set_line(tall_line)
+                box.addWidget(card)
+            if not level:
                 box.addStretch(1)
             self.across.addLayout(box, 1)
 
@@ -264,7 +346,8 @@ class PageCards(QWidget):
         for column in columns:
             need = sum(card.lines() for card in column)
             if need:
-                heights.append((room - (HEAD + FOOT) * len(column) - GAP * (len(column) - 1)) / need)
+                fixed = sum(HEAD + FOOT + card.block() for card in column) + GAP * (len(column) - 1)
+                heights.append((room - fixed) / need)
         return int(max(ROW_LEAST, min(heights)))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -290,4 +373,4 @@ def scrolled(page: QWidget) -> QScrollArea:
     return _scrolled(page)
 
 
-__all__ = ["HEAD", "PageCards", "SetCard", "held", "hidden", "line", "number", "scrolled"]
+__all__ = ["HEAD", "Block", "PageCards", "Radios", "Ring", "SetCard", "held", "hidden", "line", "number", "scrolled"]

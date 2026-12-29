@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QPushButton,
+    QRadioButton,
     QSizePolicy,
     QTabWidget,
     QVBoxLayout,
@@ -54,6 +55,8 @@ def style() -> str:
 #settingsWindow QFrame#cardRow {{ background: transparent; border: none; border-bottom: 1px solid {t.PANE_LINE}; }}
 #settingsWindow QFrame#cardRow[last="true"] {{ border-bottom: 1px solid transparent; }}
 #settingsWindow QLabel#cardRowName {{ color: {t.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#cardRowSub {{ color: {t.MUTED}; font-size: 13px; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#cardRowSub[need="true"] {{ color: {t.WARN}; }}
 #settingsWindow QSpinBox#cardNumber {{ padding: 6px 4px; }}
 #settingsWindow QSpinBox#cardNumber::up-button, #settingsWindow QSpinBox#cardNumber::down-button {{ width: 0px; height: 0px;
     border: none; }}
@@ -367,7 +370,18 @@ class CardRow(QFrame):
         self.label.setObjectName("cardRowName")
         self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.label.setWordWrap(True)  # (longer in other languages: two lines, never cut)
-        row.addWidget(self.label, 1)
+        self.sub = QLabel()  # a quiet (or amber) second line under the name
+        self.sub.setObjectName("cardRowSub")
+        self.sub.setTextFormat(Qt.TextFormat.PlainText)
+        self.sub.setWordWrap(True)
+        self.sub.hide()
+        names = QVBoxLayout()
+        names.setSpacing(1)
+        names.addStretch(1)
+        names.addWidget(self.label)
+        names.addWidget(self.sub)
+        names.addStretch(1)
+        row.addLayout(names, 1)
         self.say = QLabel(say)
         self.say.setObjectName("cardRowSay")
         self.say.setVisible(bool(say))
@@ -382,12 +396,20 @@ class CardRow(QFrame):
         self.say.setText(words)
         self.say.setVisible(bool(words))
 
+    def set_sub(self, words: str, need: bool = False) -> None:
+        self.sub.setText(words)
+        self.sub.setVisible(bool(words))
+        if bool(self.sub.property("need")) != need:
+            self.sub.setProperty("need", need)
+            self.sub.style().unpolish(self.sub)
+            self.sub.style().polish(self.sub)
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - the whole line switches a switch
         from sprigcast.app.live_stage import Switch
 
-        if (event.button() == Qt.MouseButton.LeftButton and isinstance(self.control, Switch)
+        if (event.button() == Qt.MouseButton.LeftButton and isinstance(self.control, (Switch, QRadioButton))
                 and self.control.isEnabled() and self.rect().contains(event.pos())):
-            self.control.toggle()
+            self.control.click()
         super().mouseReleaseEvent(event)
 
 
