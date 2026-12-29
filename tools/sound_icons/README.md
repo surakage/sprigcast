@@ -7,3 +7,7 @@ One function per sound, named as its id in `companion/assets/fun/sounds.json` wi
 Needs Blender as a Python module: Python 3.13 and `pip install bpy==5.3.1`. `PX=224 SAMPLES=160` are the shipped
 settings; the phone's copies in `companion/assets/fun/sound-art/` are those cropped to the drawing (8% margin), shrunk to 112 px and saved as WebP
 (quality 92).
+
+Plush (the critters' fur look, on by default; `PLUSH=0` for the plain finish): every soft part grows short real hair
+in its own colour; metal, glass, glowing bits and glossy parts (coat .75 or more: eyes, teeth, horns) stay smooth.
+`FUR_LEN` and `FUR_N` set the hair's length and count. The Stream Deck keys use the same settings.

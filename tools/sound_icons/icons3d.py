@@ -10,6 +10,67 @@ _src = (Path(__file__).resolve().parents[1] / "voice_icons" / "icons3d.py").read
 exec(compile(_src[: _src.index("\nALL = {")], "voice_icons/icons3d.py", "exec"))
 OUT = sys.argv[1]; WANT = [w.replace("-", "_") for w in sys.argv[2:]]
 
+# Plush finish (the critters' plush look, user 12-29): soft parts grow short real hair in their own colour (a hair
+# shader on the strands, the old surface underneath), while metal, glass, glowing bits and glossy eyes stay smooth.
+PLUSH = os.environ.get("PLUSH", "1") != "0"
+FUR_LEN = float(os.environ.get("FUR_LEN", ".045")); FUR_N = int(os.environ.get("FUR_N", "9000"))
+_mat0 = mat
+
+
+def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40, glow=0.0, alpha=1.0, trans=0.0):
+    m = _mat0(col, rough, spec, sss, coat, metal, bump, grain, glow, alpha, trans)
+    soft = metal == 0 and glow == 0 and alpha == 1 and trans == 0 and coat < .75
+    m["fur"] = soft
+    if soft and PLUSH:
+        nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
+        b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"); out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        b.inputs["Coat Weight"].default_value = 0; b.inputs["Roughness"].default_value = max(rough, .75)
+        b.inputs["Sheen Weight"].default_value = .8; b.inputs["Sheen Roughness"].default_value = .4
+        h = N("ShaderNodeBsdfHairPrincipled"); h.parametrization = "COLOR"
+        h.inputs["Color"].default_value = (*lin(col), 1); h.inputs["Roughness"].default_value = .42
+        h.inputs["Radial Roughness"].default_value = .55
+        d = N("ShaderNodeBsdfDiffuse"); d.inputs["Color"].default_value = (*lin(col), 1)
+        mh = N("ShaderNodeMixShader"); mh.inputs[0].default_value = .38; L(d.outputs[0], mh.inputs[1]); L(h.outputs[0], mh.inputs[2])
+        info, mix = N("ShaderNodeHairInfo"), N("ShaderNodeMixShader")
+        L(info.outputs["Is Strand"], mix.inputs[0]); L(b.outputs[0], mix.inputs[1]); L(mh.outputs[0], mix.inputs[2]); L(mix.outputs[0], out.inputs[0])
+    return m
+
+
+def _groom():
+    """Short soft hair on every soft part, as many strands as its size calls for."""
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render and o.data.materials
+            and o.data.materials[0].get("fur")]
+    if not objs: return
+    dg = bpy.context.evaluated_depsgraph_get()
+    area = {}
+    for o in objs:
+        me = o.evaluated_get(dg).to_mesh(); s = o.matrix_world.to_scale()
+        area[o] = sum(p.area for p in me.polygons) * abs(s.x * s.y * s.z) ** (2 / 3); o.evaluated_get(dg).to_mesh_clear()
+    tot = sum(area.values()) or 1
+    import bmesh
+    for o in objs:  # hair grows along the normals, so they must all face out
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
+        if not any(m.type == "SUBSURF" for m in o.modifiers):  # big flat faces (a can's ends) get even hair too
+            sd = o.modifiers.new("even", "SUBSURF"); sd.subdivision_type = "SIMPLE"; sd.levels = sd.render_levels = 3
+        ps = o.modifiers.new("fur", "PARTICLE_SYSTEM").particle_system.settings
+        ps.use_modifier_stack = True
+        ps.type = "HAIR"; ps.count = max(200, int(FUR_N * area[o] / tot)); ps.hair_length = FUR_LEN
+        ps.use_advanced_hair = True; ps.use_rotations = True; ps.rotation_mode = "NOR"
+        ps.child_type = "INTERPOLATED"; ps.rendered_child_count = 12
+        ps.roughness_1 = .012; ps.roughness_2 = .02; ps.roughness_endpoint = .01; ps.length_random = .45
+        ps.clump_factor = .15; ps.root_radius = .004; ps.tip_radius = .0006; ps.radius_scale = 1.0
+        ps.material_slot = o.data.materials[0].name
+        ps.render_step = 3
+        if os.environ.get("FUR_LOG"): print("fur", o.name, ps.count, round(area[o], 3))
+
+
+_render0 = render
+
+
+def render(name):
+    if PLUSH: _groom()
+    _render0(name)
+
 
 def _hbar(at, length, r, m, bevel=.02): return cyl(at, r, length, m, rot=rad(0, 90, 0), bevel=bevel)
 
@@ -228,8 +289,8 @@ def scream():
 
 def monster_roar():
     reset(2.7)
-    skin = mat("#5fae4a", rough=.6, bump=.6, grain=80, sss=.2); mouth = mat("#4a1820", rough=.5); tooth = mat("#f4f0e8", rough=.3, coat=.4)
-    horn = mat("#f0e2c0", rough=.4, coat=.3)
+    skin = mat("#5fae4a", rough=.6, bump=.6, grain=80, sss=.2); mouth = mat("#4a1820", rough=.5); tooth = mat("#f4f0e8", rough=.2, coat=.85)
+    horn = mat("#f0e2c0", rough=.25, coat=.85)
     ball((0, 0, 0), (.85, .7, .8), skin)
     ball((0, -.52, -.25), (.5, .2, .34), mouth)
     for i, x in enumerate((-.3, -.1, .1, .3)):
@@ -285,7 +346,7 @@ def thunder():
 
 def heartbeat():
     reset(2.5)
-    red = mat("#e2334a", rough=.2, coat=.8, sss=.3); line = mat("#ffe3e8", rough=.3, glow=1.2)
+    red = mat("#e2334a", rough=.4, coat=.3, sss=.3); line = mat("#ffe3e8", rough=.3, glow=1.2)
     for sx in (-1, 1):
         ball((sx * .25, 0, .02), (.36, .34, .6), red, rot=rad(0, sx * 40, 0))
     ball((-.42, -.3, .42), (.09, .04, .06), WHITE())
