@@ -164,11 +164,12 @@ def test_the_panel_says_sign_in_and_the_pause_above_chat(app):
 
     from sprigcast.app.chat_panel import ChatPanel
 
-    for state, shown in (("offline: " + youtube.SIGN_IN, youtube.SIGN_IN),
+    for state, shown in (("offline: " + youtube.SIGN_IN, "Sign"),
                          ("offline: " + youtube.paused_words(youtube.next_youtube_day()), "YouTube's daily limit"),
                          ("offline: couldn't reach YouTube", ""), ("live", "")):
         fake = SimpleNamespace(hub=SimpleNamespace(states={"youtube": state}, readers={"youtube": object()}))
-        assert ChatPanel._youtube_note(fake).startswith(shown) and bool(ChatPanel._youtube_note(fake)) == bool(shown)
+        why = ChatPanel.needs(fake).get("youtube", ("", False))[0]
+        assert why.startswith(shown) and bool(why) == bool(shown)
 
 
 def test_youtube_is_asked_only_while_sending_to_youtube(monkeypatch):

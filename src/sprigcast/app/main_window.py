@@ -1293,7 +1293,9 @@ class MainWindow(QMainWindow):
         """Chat on Live: your Twitch, YouTube and Kick chats mixed, or any chat link, in this one panel."""
         from sprigcast.app.chat_panel import KEY, ChatPanel
 
-        self.chat_panel = ChatPanel(self._connect_twitch)
+        self.chat_panel = ChatPanel()
+        self.chat_panel.main = self
+        self.chat_panel.signed_in.connect(self._signed_in_from_chat)
         self.panels.add(Panel(KEY, "Chat", self.chat_panel, on_show=self.chat_panel.activate), shown_in=("live",))
         # Version 1: Activity, a built-in tab beside Chat (subs, raids, cheers, Super Chats), fed by the same readers.
         from sprigcast.app import activity_panel
@@ -1526,10 +1528,36 @@ class MainWindow(QMainWindow):
             except Exception:
                 log.debug("alert event not sent", exc_info=True)
 
-    def _connect_twitch(self) -> None:
-        from sprigcast.app.accounts_page import open_accounts
+    def _signed_in_from_chat(self, service: str, fetched) -> None:
+        """Sign In in the Chat panel turns on streaming there too: its key goes to that platform's destination. With
+        none yet, one is added, switched off when you already go live somewhere else (nobody goes live on a new
+        platform without choosing to)."""
+        def theirs() -> list:
+            return [o for o in self.collection.outputs if o.type == "stream" and o.service == service]
 
-        open_accounts(self, "twitch")  # Settings → Stream, on the Twitch place; the Chat panel hears the new account
+        places = theirs()
+        if not places:
+            others = any(o.type == "stream" and o.enabled for o in self.collection.outputs)
+            self._new_destination(service)
+            places = theirs()
+            for output in places:
+                output.enabled = not others and self.streaming is None
+        for output in places:
+            if service == "twitch":
+                output.twitch_account = True
+            else:
+                output.account = fetched.account
+            if service == "youtube" and output.canvas == "vertical":
+                continue  # its own key, made for the vertical stream
+            if fetched.server:
+                output.server = fetched.server
+            if fetched.key and not self._has_key(output.key_ref):
+                try:
+                    set_key(output.key_ref, fetched.key)
+                except Exception as exc:  # noqa: BLE001 - no password store: the key is read again at Go Live
+                    log.warning("places: couldn't save the fetched %s key: %s", service, exc)
+        self.collection.save(self.scenes_path)
+        self._refresh_stream_boxes()
 
     def open_stream_details(self) -> None:
         """Stream details: title, category and the rest, saved straight to Twitch, YouTube and Kick."""
@@ -10722,7 +10750,7 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
-            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels…) to fill it."), 8000)
+            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels) to fill it."), 8000)
 
     def _interact(self, source_id: str, parent: QWidget | None = None):
         """Open a browser source's page on screen so you can click and type in it. From the page's settings card

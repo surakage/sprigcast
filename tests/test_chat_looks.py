@@ -85,17 +85,3 @@ def test_panel_menu_has_the_look_choices(app, monkeypatch):
     next(a for a in look.actions() if a.text() == "Times").trigger()
     assert panel.view.look.times and panel.view.look.style == "bubbles"
     panel.sleep()
-
-
-def test_sign_in_under_the_chat_signs_you_in_with_the_box_empty(app, monkeypatch):
-    """User 2026-12-28: "The sign in button here does not work": with nothing typed it did nothing."""
-    from sprigcast.app import chat_panel
-
-    asked = []
-    panel = chat_panel.ChatPanel(connect_twitch=lambda: asked.append(True))
-    monkeypatch.setattr(panel, "_say_target", lambda: ("twitch", "slothbloom"))
-    monkeypatch.setattr(panel, "_send_to", lambda: [])
-    monkeypatch.setattr(panel, "_mine", lambda platform: "")  # not signed in: the button reads Sign In
-    panel.say.clear()
-    panel.send()
-    assert asked == [True]
