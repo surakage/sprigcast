@@ -453,3 +453,55 @@ def test_a_sign_in_saved_by_an_older_build_still_loads(store):
     old = {"access_token": "x", "refresh_token": "y", "scope": ["user:write:chat", "moderator:manage:warnings"]}
     t.set_key(t.TOKEN_REF, json.dumps(old))
     assert t._load() == old
+
+
+def test_a_sign_in_that_cant_be_saved_says_so_in_the_log(store, monkeypatch, caplog):
+    """Dew 12-29: CredWrite 1783 showed only in the pop-up; the log had no line, so no report could show it."""
+    def refuse(ref, value):
+        raise OSError(1783, "CredWrite", "The stub received bad data.")
+
+    monkeypatch.setattr(t, "set_key", refuse)
+    reply = {"access_token": "secret-access", "refresh_token": "secret-refresh", "expires_in": 3600, "scope": []}
+    with caplog.at_level("WARNING"), pytest.raises(t.NotSaved) as info:
+        t._save_tokens(reply, "cid", {"login": "someone", "user_id": "1"})
+    assert "CredWrite" in info.value.detail and "CredWrite" not in str(info.value)
+    line = next(r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+    assert "couldn't be saved" in line and "CredWrite" in line and "secret" not in line
+
+
+def test_twitch_signs_in_in_the_browser_without_a_code(store, monkeypatch):
+    """User 2026-12-29 13:30Z: "go straight to authorize, to save a step" (Twitch's PKCE flow for Public apps)."""
+    import threading
+    import urllib.parse
+    import urllib.request
+
+    from sprigcast.output import service_signin
+
+    asked = []
+
+    def post(url, fields):
+        asked.append((url, fields))
+        return {"access_token": "acc", "refresh_token": "ref", "expires_in": 3600, "scope": t.SCOPES.split()}
+
+    monkeypatch.setattr(t, "_post", post)
+    monkeypatch.setattr(t, "_get", lambda path, token, cid: {"data": [{"login": "sura", "id": "42"}]})
+    monkeypatch.setattr(t, "fetch_stream_key", lambda cid=None: "live_key")
+    import socket
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setattr(t, "BROWSER_PORT", port)
+    monkeypatch.setattr(t, "BROWSER_REDIRECT", f"http://localhost:{port}/callback")
+    flow = service_signin.begin("twitch")
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(flow.url).query))
+    assert flow.url.startswith(t.AUTH_URL) and query["response_type"] == "code"
+    assert query["code_challenge_method"] == "S256" and query["redirect_uri"] == flow.waiter.url
+    assert query["scope"] == t.SCOPES
+    back = f"http://127.0.0.1:{port}/callback?code=abc&state={query['state']}"
+    threading.Timer(0.2, lambda: urllib.request.urlopen(back, timeout=5).read()).start()
+    fetched = flow.finish(threading.Event())
+    assert (fetched.account, fetched.key) == ("sura", "live_key")
+    url, fields = asked[-1]
+    assert url == t.TOKEN_URL and fields["grant_type"] == "authorization_code" and fields["code"] == "abc"
+    assert fields["code_verifier"] and "client_secret" not in fields
+    assert t._load()["login"] == "sura"  # kept where a device sign-in is

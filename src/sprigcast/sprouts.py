@@ -2421,7 +2421,9 @@ def _links() -> None:
     for key in [k for k in _LINKS if k not in wanted]:
         _LINKS.pop(key).forget()
     for sid, platform, reward in sorted(wanted):
-        if (sid, platform, reward) not in _LINKS:
+        if (sid, platform, reward) in _LINKS:
+            _LINKS[(sid, platform, reward)].catch_up()  # (Twitch's list read since: the pick can take now)
+        else:
             link = RewardLink(f"{sid}:{reward}", platform)
             if link.pick(reward):
                 link.forget()  # not one of SprigCast's: the picker says why
@@ -2433,6 +2435,7 @@ def _show_rewards() -> None:
     """A Sprout's reward shows while the Sprout is on (one that two share: while either is)."""
     on = {(w["platform"], w["reward"]) for s in _items() if s["on"] for w in s["when"] if w["kind"] == "reward"}
     for (_sid, platform, reward), link in _LINKS.items():
+        link.catch_up()
         link.set_on((platform, reward) in on)
 
 

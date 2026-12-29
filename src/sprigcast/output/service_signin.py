@@ -28,6 +28,7 @@ from sprigcast.output.oauth_loopback import (
     HEADERS,
     HELPER_TIMEOUT,
     Cancelled,
+    NotSaved,
     SignInError,
     Waiter,
     free_port,
@@ -104,8 +105,8 @@ TIKTOK_API = "https://open.tiktokapis.com/v2"
 TIKTOK_SCOPES = "user.info.basic,user.info.profile"
 TIKTOK_FIELDS = "open_id,display_name,username"
 
-WHO = {"youtube": "Google", "kick": "Kick", "tiktok": "TikTok"}
-LABEL = {"youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+WHO = {"youtube": "Google", "kick": "Kick", "tiktok": "TikTok", "twitch": "Twitch"}
+LABEL = {"youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok", "twitch": "Twitch"}
 GIVES_KEY = ("youtube", "kick")  # TikTok's sign-in names the account only
 
 
@@ -187,7 +188,9 @@ class Flow:
         who = WHO[self.service]
         try:
             code = self.waiter.wait(WAIT_SECONDS, cancelled, who)
-            if self.bot:
+            if self.service == "twitch":
+                fetched = _twitch_rest(self, code)
+            elif self.bot:
                 fetched = _bot_rest(self, code)
             elif self.service == "tiktok":
                 fetched = _tiktok_rest(self, code)
@@ -218,6 +221,8 @@ def begin(service: str, keep: bool = False, vertical: bool = False, bot: bool = 
 
     Every sign-in stays signed in for Stream details and names your channel for chat; keep: Stream details
     only (no stream key is read)."""
+    if service == "twitch":
+        return _twitch_begin()
     cid = setting(f"{service}/client_id")
     label = LABEL[service]
     if not cid:
@@ -251,6 +256,40 @@ def begin(service: str, keep: bool = False, vertical: bool = False, bot: bool = 
                           "try again.") from exc
     log.info("sign-in: %s started, waiting on port %d", service, waiter.port)
     return Flow(service, f"{auth}?{urllib.parse.urlencode(params)}", waiter, verifier, keep, vertical, bot)
+
+
+def _twitch_begin() -> Flow:
+    """Twitch in the browser, no code (user 2026-12-29): Twitch's PKCE flow for Public apps, coming back to the fixed
+    twitch_auth.BROWSER_REDIRECT (Twitch matches it exactly). The tokens go where a device sign-in keeps them."""
+    from sprigcast.output import twitch_auth
+
+    if not twitch_auth.browser_ready():
+        raise SignInError("Twitch sign-in isn't set up in this copy of SprigCast. Paste the key instead.")
+    verifier, challenge = pkce_pair()
+    waiter = Waiter(twitch_auth.BROWSER_PORT, host="localhost", label="Twitch", key=False)
+    try:
+        waiter.start()
+    except OSError as exc:
+        log.info("sign-in: twitch couldn't listen on port %d: %s", waiter.port, exc)
+        raise SignInError(f"Port {waiter.port} is busy, so Twitch sign-in can't come back here. Use a Code "
+                          "instead.") from exc
+    log.info("sign-in: twitch started, waiting on port %d", waiter.port)
+    url = f"{twitch_auth.AUTH_URL}?{urllib.parse.urlencode(twitch_auth.browser_params(waiter.state, challenge))}"
+    return Flow("twitch", url, waiter, verifier)
+
+
+def _twitch_rest(flow: Flow, code: str) -> Fetched:
+    """Swap the code (the sign-in is saved), then read the stream key as Connect Twitch does."""
+    from sprigcast.output import twitch_auth
+
+    try:
+        tokens = twitch_auth.swap_browser_code(code, flow.verifier)
+        key = twitch_auth.fetch_stream_key()
+    except twitch_auth.NotSaved as exc:
+        raise NotSaved(str(exc), exc.detail) from exc
+    except twitch_auth.TwitchAuthError as exc:
+        raise SignInError(str(exc)) from exc
+    return Fetched(str(tokens.get("login") or ""), key or "")
 
 
 def _run(service: str, cancelled: threading.Event | None, open_url: Callable[[str], object]) -> Fetched:
