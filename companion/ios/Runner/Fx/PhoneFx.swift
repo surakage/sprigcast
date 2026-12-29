@@ -66,6 +66,7 @@ final class PhoneSounds {
   final class Playing {
     let id: String
     let volume: Float
+    let ms: Int  // how long it is
     private let file: AVAudioFile
     private let converter: AVAudioConverter
     private let chunk: AVAudioPCMBuffer
@@ -79,6 +80,7 @@ final class PhoneSounds {
       if file.processingFormat.channelCount == 1 { converter.channelMap = [0, 0] }  // both sides
       self.id = id
       self.volume = max(0, min(1, volume))
+      ms = Int((Double(file.length) / file.processingFormat.sampleRate * 1000).rounded())
       self.file = file
       self.converter = converter
       self.chunk = chunk
@@ -103,8 +105,8 @@ final class PhoneSounds {
     channels: AVAudioChannelCount(AudioEncoder.channels), interleaved: false)!
   private static let opening = DispatchQueue(label: "sprigcast.golive.sounds", qos: .userInitiated)
 
-  /// A sound started or ended.
-  var onChange: ((_ id: String, _ playing: Bool) -> Void)?
+  /// A sound started or ended; [ms]: how long it is.
+  var onChange: ((_ id: String, _ playing: Bool, _ ms: Int) -> Void)?
   private var playing: [Playing] = []
 
   /// Opens the file away from the stream's queue. Nil: not a sound iOS can play (it can't play .ogg).
@@ -122,7 +124,7 @@ final class PhoneSounds {
     let going = playing.filter { !$0.stopping }
     if going.count >= Self.most { going[0].stopping = true }
     playing.append(sound)
-    onChange?(sound.id, true)
+    onChange?(sound.id, true, sound.ms)
   }
 
   /// Nil: all of them. They fade out over the next piece of sound (about 20 ms).
@@ -157,6 +159,6 @@ final class PhoneSounds {
     }
     guard !over.isEmpty else { return }
     playing.removeAll { p in over.contains { $0 === p } }
-    for p in over where !playing.contains(where: { $0.id == p.id }) { onChange?(p.id, false) }
+    for p in over where !playing.contains(where: { $0.id == p.id }) { onChange?(p.id, false, p.ms) }
   }
 }

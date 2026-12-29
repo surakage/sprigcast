@@ -11,7 +11,7 @@
 //   fx {voice, beauty, face}   the whole state each time (null: off); voice = a recipe as the PC's voices.py
 //   soundPlay {id, path, volume} -> Bool, soundStop {id} ({}: all)   the sound board (Camera)
 //   network         -> "wifi" | "mobile" | "ethernet" | "none"   (for the network test before Go Live)
-// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing}, ...}.
+// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing, ms}, ...}.
 //
 // Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
 // app saves the plan to the App Group, opens the Start Broadcast sheet and answers at once; the extension streams
@@ -429,7 +429,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     self.textures = textures
     stream = PhoneLiveStream(plan: plan, kind: "camera")
     super.init()
-    sounds.onChange = { id, playing in PhoneLiveChannel.event(["type": "sound", "id": id, "playing": playing]) }
+    sounds.onChange = { id, playing, ms in
+      PhoneLiveChannel.event(["type": "sound", "id": id, "playing": playing, "ms": ms])
+    }
     stream.setFx(
       change: { [voice] in voice.run($0) }, forget: { [voice] in voice.forget() },
       sounds: { [sounds] in sounds.mix(into: $0, silent: $1) })
