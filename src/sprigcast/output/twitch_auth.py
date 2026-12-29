@@ -239,7 +239,7 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None, by: str = "
     tokens.update(login=account["login"], user_id=account["user_id"])
     global _turned_down
     _turned_down = ""  # a fresh sign-in (or renewal): not expired any more
-    set_key(TOKEN_REF, json.dumps(tokens))
+    set_key(TOKEN_REF, _dump(tokens))
     _announce(account["login"])
     return tokens
 
@@ -297,14 +297,51 @@ def _announce(login: str) -> None:
         _events.changed.emit(login)
 
 
+# Windows Credential Manager keeps at most 2560 bytes an entry, and keyring saves it as UTF-16: 1280 characters.
+# With the moderation and poll scopes of Dec 28 the sign-in's scope list alone was about 800 of them, and saving a
+# new sign-in failed with "(1783, 'CredWrite', 'The stub received bad data.')" (user's PC, build 8). So the scopes
+# are kept short ("~mm:warnings" for "moderator:manage:warnings") and the JSON without spaces.
+WINDOWS_MAX_CHARS = 1280
+_SHORT = (("moderator:manage:", "~mm:"), ("moderator:read:", "~mr:"), ("channel:manage:", "~cm:"),
+          ("channel:read:", "~cr:"), ("channel:edit:", "~ce:"), ("user:", "~u:"))
+
+
+def _short(scope: str) -> str:
+    for long, short in _SHORT:
+        if scope.startswith(long):
+            return short + scope[len(long):]
+    return scope
+
+
+def _long(scope: str) -> str:
+    for long, short in _SHORT:
+        if scope.startswith(short):
+            return long + scope[len(short):]
+    return scope
+
+
+def _dump(tokens: dict) -> str:
+    """The saved sign-in as it goes in the password store: short scopes, no spaces."""
+    out = {k: v for k, v in tokens.items() if k != "scope"}
+    out["scopes"] = " ".join(_short(s) for s in tokens.get("scope") or [])
+    text = json.dumps(out, separators=(",", ":"))
+    if len(text) > WINDOWS_MAX_CHARS:  # still too long for Windows: the notes on who saved it can go
+        out = {k: v for k, v in out.items() if k not in ("saved_at", "saved_pid", "saved_by", "renewing")}
+        text = json.dumps(out, separators=(",", ":"))
+    return text
+
+
 def _load() -> dict | None:
     raw = get_key(TOKEN_REF)
     if not raw:
         return None
     try:
-        return json.loads(raw)
+        tokens = json.loads(raw)
     except ValueError:
         return None
+    if isinstance(tokens, dict) and "scopes" in tokens:  # saved by _dump; older builds saved the "scope" list
+        tokens["scope"] = [_long(s) for s in str(tokens.pop("scopes") or "").split()]
+    return tokens
 
 
 _turned_down = ""  # the refresh token Twitch last turned down: every call then failed on it again (build 18 PC log)
@@ -391,7 +428,7 @@ def _note_renewal(tokens: dict, note: dict) -> None:
     """Saves the sign-in with a renewal under way noted in it (best effort: the renewal goes ahead regardless)."""
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
-            set_key(TOKEN_REF, json.dumps({**tokens, "renewing": note}))
+            set_key(TOKEN_REF, _dump({**tokens, "renewing": note}))
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't note the renewal before asking (%s)", exc)
 
@@ -399,7 +436,7 @@ def _note_renewal(tokens: dict, note: dict) -> None:
 def _clear_renewal(tokens: dict) -> None:
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
-            set_key(TOKEN_REF, json.dumps({k: v for k, v in tokens.items() if k != "renewing"}))
+            set_key(TOKEN_REF, _dump({k: v for k, v in tokens.items() if k != "renewing"}))
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't clear the renewal note (%s)", exc)
 
@@ -413,7 +450,7 @@ def _check_saved(saved: dict) -> None:
             return
         log.warning("twitch: the renewed sign-in didn't read back as saved (token %s read, %s saved); saving it "
                     "again", _mark(str(back.get("refresh_token") or "")), _mark(saved["refresh_token"]))
-        set_key(TOKEN_REF, json.dumps(saved))
+        set_key(TOKEN_REF, _dump(saved))
     except Exception as exc:  # noqa: BLE001
         log.warning("twitch: couldn't read the renewed sign-in back (%s)", exc)
 
