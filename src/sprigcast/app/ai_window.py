@@ -55,6 +55,7 @@ from sprigcast.app.chat_bot_window import (
 from sprigcast.app.leaf_pops import _number
 from sprigcast.app.media_dialog import Choice
 from sprigcast.app.rewards_window import TEXT_BOX, _Runner, _switch_row
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -864,7 +865,7 @@ class AIWindow(CardDialog):
         last = _ai().AUTO
         if not last or self.summary.text():
             return
-        at = time.strftime("%I:%M %p", time.localtime(last["at"])).lstrip("0")
+        at = lang.clock(last["at"])
         if last.get("summary"):
             self.summary.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
             self.summary.setText(last["summary"].replace("- ", "•  "))

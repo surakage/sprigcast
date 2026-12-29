@@ -31,9 +31,9 @@ def level_word() -> str:
     try:
         s = mp.automod().get()
     except Exception:  # noqa: BLE001
-        return tt("Off")
+        return tt("Off||state")
     if not s.get("on"):
-        return tt("Off")
+        return tt("Off||state")
     return tt(dict(mp.LEVELS).get(str(s.get("level") or ""), "Custom"))
 
 
@@ -77,7 +77,7 @@ class ShieldButton(QPushButton):
         if waiting is None:
             waiting = mp.needs_count()
         word = level_word()
-        off = word == tt("Off")
+        off = word == tt("Off||state")
         picked = self.isChecked()
         # (Petal) the normal raised pill while closed, the picked fill only while its card is open; Off is muted
         ink = theme.PICK_TEXT if picked else (theme.MUTED if off else theme.TEXT)

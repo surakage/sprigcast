@@ -30,7 +30,7 @@ import urllib.request
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from sprigcast.chat import ChatMessage
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import clock, tr
 
 log = logging.getLogger(__name__)
 
@@ -200,8 +200,7 @@ def next_youtube_day(now: float | None = None) -> float:
 
 def paused_words(until: float) -> str:
     """'YouTube's daily limit is used up. YouTube chat is paused until 2:00 AM.' in this computer's own time."""
-    when = _dt.datetime.fromtimestamp(until).strftime("%I:%M %p").lstrip("0")
-    return tr("YouTube's daily limit is used up. YouTube chat is paused until {time}.", time=when)
+    return tr("YouTube's daily limit is used up. YouTube chat is paused until {time}.", time=clock(until))
 
 
 def quota_paused() -> float:

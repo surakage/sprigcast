@@ -186,3 +186,19 @@ def test_signing_in_from_chat_fills_the_destination_and_never_adds_a_second_live
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_a_clock_reads_as_the_language_writes_it():
+    import datetime
+
+    from sprigcast.core import lang
+
+    at, before = datetime.datetime(2026, 12, 29, 14, 0), lang.chosen()
+    try:
+        said = []
+        for code in ("en", "es", "fr"):
+            lang.use(code)
+            said.append((lang.clock(at), lang.clock(at.timestamp())))
+    finally:
+        lang.use(before)
+    assert said == [("2:00 PM",) * 2, ("14:00",) * 2, ("14\u00a0h\u00a000",) * 2]
