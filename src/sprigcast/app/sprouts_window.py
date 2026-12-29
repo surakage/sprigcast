@@ -67,7 +67,7 @@ STEP_ICONS = {"brightness": ("bulb", "yellow"), "blur": ("filters", "blue"), "pi
               "volume": ("mixer", "orange"), "bloom": ("bloom", "green"), "clip": ("clip", "rose"),
               "say": ("chat", "lime"), "chat_mode": ("lock", "slate"), "live": ("live", "rose"),
               "record": ("record", "amber"), "shoutout": ("star", "lime"), "wait": ("stopwatch", "amber"),
-              "lights": ("bulb", "amber"), "punishment": ("skull", "orange")}
+              "lights": ("bulb", "amber"), "punishment": ("skull", "orange"), "alert": ("bulb", "amber")}
 SPROUT_ICONS = ("sprig", "star", "bulb", "sound", "chat", "live", "bloom", "palette", "people", "clock", "target",
                 "film", "picture", "mute", "skull", "gamepad")
 
@@ -77,7 +77,7 @@ FIELD_WORDS = {"platform": "Place", "reward": "Reward", "word": "Command", "plac
                "on": "Change", "in": "Only In", "for_s": "For", "soft": "Softer Flashes", "size": "Size",
                "speed": "Speed", "how": "Which Way", "strength": "Strength", "color": "Color", "item": "Sprig",
                "words": "Words", "show": "Show It", "sound": "Sound", "muted": "Muted", "db": "Volume",
-               "mode": "Mode", "turn_on": "Turn It On", "amount": "Amount", "go": "Do", "name": "Punishment",
+               "mode": "Mode", "turn_on": "Turn It On", "amount": "Amount", "go": "Do", "name": "Punishment", "alert": "Alert",
                "seconds": "Wait"}
 CHOICE_WORDS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok",
                 "everyone": "Everyone", "subscribers": "Subscribers", "vips": "VIPs", "moderators": "Mods",
@@ -245,7 +245,7 @@ def summary(row: dict[str, Any], garden: Garden, step: bool = True) -> tuple[str
         elif ftype == "text":
             if value:
                 parts.append(str(value))
-            elif name in ("words", "who", "name"):
+            elif name in ("words", "who", "name", "alert"):
                 missing = True
                 parts.append(tr("Add the Words") if name == "words" else tr("Pick a Name"))
     if kind == "chat_mode":

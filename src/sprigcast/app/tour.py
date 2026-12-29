@@ -738,7 +738,8 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump.") + " " + tr(
              # (PR 2818) one list of blooms: each bloom's own Show on Live in place of Live folders
-             "Show on Live, in a bloom's right-click menu in Build, picks which blooms are here."),
+             "Only blooms with Show on Live ticked are here. It's in each bloom's right-click menu in Build, so if one "
+             "is missing, tick it there."),
              _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(

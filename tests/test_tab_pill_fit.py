@@ -30,15 +30,14 @@ def test_alerts_settings_stay_inside_their_column(monkeypatch):
         app.processEvents()
     d._steady_size()
     try:
-        # (Petal's plugins10) a list per platform: every alert, with its More open, fits the settings' column
+        # (Petal pc-08 alerts) a step per platform: every alert's tiles and all its tabs fit the settings' column
         assert d.tabs is None
-        lists = [f.event_list for f in d.step_cards.values() if getattr(f, "event_list", None) is not None]
-        assert lists
-        for found in lists:
-            for n, event in enumerate(found.events):
-                found.open(n)
-                found.folds[n][0].setChecked(True)
-                for part in (found.pages[n], found.folds[n][1]):
-                    assert part.minimumSizeHint().width() <= found.frame.width(), (found.title, event["name"])
+        for step in d.alerts_page.steps.values():
+            for which in list(step.cards):
+                step.open(which)
+                for button in step.pill.group.buttons():
+                    button.click()
+                for part in (step.tiles_page, *step.tabs.values(), step.pill):
+                    assert part.minimumSizeHint().width() <= step.frame.width(), (step.title, which)
     finally:
         d.close()

@@ -931,6 +931,63 @@ def test_a_filter_can_have_a_reward_of_its_own(cf, monkeypatch):
     cf.hold_rewards(s)
 
 
+def test_viewers_pick_from_the_twitch_extension(cf, monkeypatch):
+    """(user 2026-12-29) free ones and ones for Bits, one at a time; Bits are never spent on a filter nobody sees."""
+    clock = [1000.0]
+    monkeypatch.setattr(cf.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cf, "engine_can", lambda: True)
+    monkeypatch.setattr(cf, "warp_can", lambda: False)
+    cf.WAITING.clear()
+    cf._CHAT["last"] = cf.SEEN["at"] = float("-inf")
+    s = cf._SETTINGS
+    assert cf.extension_view(s) is None and cf.extension_boosts(s) == []  # off until the streamer turns it on
+    assert not cf.extension_pick("twitch:1", "Fern", "crown")[0] and not cf.extension_boost("twitch:1", "Fern", "sloth")[0]
+    s.update(extension=True, extension_prices="bear | 0\nfox | off\ncrown | 25\nnot_a_filter | 50\nlion | 7")
+    view = cf.extension_view(s)
+    prices = {row[0]: row[3] for row in view["faces"]}
+    assert ["sloth", "Sloth Face", "Critters", 100] in view["faces"] and view["on"] is None and view["wait"] == 0
+    assert prices["bear"] == 0 and prices["crown"] == 25 and prices["lion"] == 100 and "fox" not in prices
+    assert prices["glasses"] == prices["love"] == prices["rainbow"] == 0 and prices["skull"] == prices["santa"] == 50
+    assert prices["banana"] == prices["egg"] == 100 and "tiny" not in prices  # (this engine can't reshape a face)
+    assert {row[0]: row[2] for row in cf.extension_boosts(s)} == {k: v for k, v in prices.items() if v}
+
+    # the camera isn't showing: nothing goes on, and the extension keeps the Bits for the viewer
+    assert view["shown"] is False and not cf.extension_boost("twitch:1", "Fern", "sloth")[0] and not cf.PICK
+    cf.SEEN["at"] = clock[0]
+    assert not cf.extension_pick("twitch:1", "Fern", "sloth")[0]  # not free
+    assert cf.extension_pick("twitch:1", "Fern", "glasses") == (True, "Round Specs is on!") and "Round Specs" in cf.said[-1]
+    view = cf.extension_view(s)
+    assert view["on"][:2] == ["glasses", "Fern"] and view["wait"] == 30
+    assert abs(view["on"][2] - (cf.time.time() + 30)) < 3
+    assert not cf.extension_boost("twitch:2", "Moss", "sloth")[0] and not cf.extension_pick("twitch:2", "Moss", "bear")[0]
+
+    clock[0] = cf.SEEN["at"] = 1031.0
+    assert cf.extension_boost("twitch:2", "Moss", "sloth")[0] and cf.on_now(s, 1032.0) == "sloth"
+
+
+def test_a_pick_made_with_bits_isnt_cut_short(cf, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(cf.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cf.community, "gated", lambda event, group, reward: "")
+    monkeypatch.setattr(cf.community.OwnReward, "settle", lambda self, ref, keep: None)
+    from sprigcast import viewer_requests
+
+    charged = []
+    monkeypatch.setattr(viewer_requests, "charge", lambda key, cost: charged.append(cost) or "")
+    cf.WAITING.clear()
+    cf._CHAT["last"] = float("-inf")
+    cf._SETTINGS.update(extension=True)
+    cf.SEEN["at"] = clock[0]
+    assert cf.extension_boost("twitch:2", "Moss", "santa")[0]
+    chat = SimpleNamespace(text="!face fox", user="Fern", badges=(), platform="twitch", user_id="1")
+    assert "Santa Hat is on for 30" in cf.from_chat(chat, 1000.0) and not charged
+    monkeypatch.setattr(cf.REWARD, "id", "typed")
+    event = SimpleNamespace(kind="redeem", platform="twitch", reward_id="typed", text="bunny", user="Fern", ref="1")
+    assert cf.heard(event) == "bunny" and cf.on_now(cf._SETTINGS, 1029.0) == "santa"  # it waits its turn
+    assert cf.on_now(cf._SETTINGS, 1031.0) == "bunny" and cf.PICK["by"] == "Fern"
+    assert cf.on_now(cf._SETTINGS, 1062.0) == "sloth" and not cf.WAITING  # then the streamer's own
+
+
 def test_without_its_pictures_yet_it_draws_nothing_and_never_fails(monkeypatch, tmp_path):
     """A build leaves them out (sprigcast/art_packs.py): from adding it until they're downloaded there are none."""
     from sprigcast.store import critter_faces as faces
