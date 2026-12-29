@@ -446,6 +446,7 @@ def controls(kind: str, name: str, actions: dict[str, tuple[str, Callable, str]]
             return exc.message
         return None
 
+    list_hotkeys.plugin = kind  # (Settings > Hotkeys has a card per plugin)
     register_hotkeys(list_hotkeys, run_hotkey)
 
     def menu(api, source, add):

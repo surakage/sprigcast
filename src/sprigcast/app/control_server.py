@@ -415,6 +415,10 @@ class WindowHost:
         w.live_side.set_clip(w.replay is not None, rec.replay_seconds)
 
     def set_clips(self, on: bool) -> str | None:
+        from sprigcast.app import features
+
+        if on and not features.on("clips"):  # said here, so the answer never claims on for clips that can't start
+            return features.OFF_NOTE["clips"]
         if on and not self.w._clip_canvases():
             return "Turn on a canvas first (Settings › Canvas)."
         QTimer.singleShot(0, lambda: self.w._toggle_replay(on))

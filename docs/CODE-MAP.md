@@ -59,10 +59,12 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/about.py`](../src/sprigcast/app/about.py) [125] | Help → About SprigCast: the sloth, the S logo, the version, the code, the licenses and a tip link. |
 | [`app/accounts_page.py`](../src/sprigcast/app/accounts_page.py) [85] | Accounts: who is signed in to Twitch, YouTube and Kick, and signing out. |
 | [`app/activity_panel.py`](../src/sprigcast/app/activity_panel.py) [272] | Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and how long ago. Filter … |
+| [`app/add_effect_key.py`](../src/sprigcast/app/add_effect_key.py) [175] | Hotkeys' Add an Effect Key pop-up: a sprig, where, one of the effects it can do there, and its key. |
 | [`app/add_sound.py`](../src/sprigcast/app/add_sound.py) [586] | Add a Sound, the sheet behind the + beside Build's Sound: mics, desktop sound, app sounds and audio files, with live meters. |
 | [`app/android_screen_dialog.py`](../src/sprigcast/app/android_screen_dialog.py) [263] | The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging. |
 | [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks. |
 | [`app/app_split_page.py`](../src/sprigcast/app/app_split_page.py) [677] | Tools → Sound → App Split: your sound split into channels the way Wave Link does it, with no virtual driver. |
+| [`app/effect_keys.py`](../src/sprigcast/app/effect_keys.py) [111] | The effects a hotkey can play, read from their action ids: which effect, on which sprig, in which bloom. |
 | [`app/rail_window.py`](../src/sprigcast/app/rail_window.py) [244] | One window with its pages in a rail on the left (0.7): Sound, and the windows after it. Pages are made when first picked. |
 | [`app/sound_menu.py`](../src/sprigcast/app/sound_menu.py) [109] | The mute and Monitor row and the Keep On Live switch in a sound's right-click menu. |
 | [`app/sound_window.py`](../src/sprigcast/app/sound_window.py) [219] | Tools → Sound (0.7): devices, App Split, loudness, all sounds, ducking and tracks in one window that saves by itself. |
@@ -115,7 +117,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/health_page.py`](../src/sprigcast/app/health_page.py) [180] | The Stream health pop-up: how a recent stream went, at a glance (app/health.py keeps the numbers). |
 | [`app/health_word.py`](../src/sprigcast/app/health_word.py) [163] | The one word in the status bar (Smooth / Busy / Struggling), judged the way a viewer would notice. |
 | [`app/hotkeys.py`](../src/sprigcast/app/hotkeys.py) [359] | Hotkeys that work even while a game or another app has focus. |
-| [`app/hotkeys_dialog.py`](../src/sprigcast/app/hotkeys_dialog.py) [265] | Hotkeys page: a key for going live, clips, blooms, sounds, sprig looks and videos, in soft cards. |
+| [`app/hotkeys_dialog.py`](../src/sprigcast/app/hotkeys_dialog.py) [644] | Hotkeys page: a key for going live, clips, blooms, sounds and videos, on cards; the effects that have a key on one card, and a card for each plugin. |
 | [`app/hotkeys_mac.py`](../src/sprigcast/app/hotkeys_mac.py) [139] | Global hotkeys on a Mac: Carbon's RegisterEventHotKey, the way Mac apps have long had keys that work while another app is in front. Unlike watching every key press (pynput, an event tap), it needs no Input Monitoring or Accessibility permission, and macOS … |
 | [`app/hotkeys_x11.py`](../src/sprigcast/app/hotkeys_x11.py) [168] | Global hotkeys on Linux (X11): each combo is grabbed on the root window, so it reaches SprigCast while a game or another app has focus, as RegisterHotKey does on Windows. |
 | [`app/icon_pack.py`](../src/sprigcast/app/icon_pack.py) [225] | The Version 1 icon pack (Petal's set, mockups/icons.html, approved 2026-12-02 as icon style B). |

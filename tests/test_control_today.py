@@ -51,8 +51,19 @@ def test_clips_set_on_still_works_alone(api):
     asked = []
     api.host.clips_ready = lambda: False
     api.host.set_clips = lambda on: asked.append(on)
-    api.run("clips.set", {"on": True})
+    assert api.run("clips.set", {"on": True})["on"] is True  # the window starts them a moment later
     assert asked == [True]
+
+
+def test_clips_set_answers_what_was_asked_not_the_state_before(api):
+    """Dew, build 11 on the PC: off was answered on: true (the window turns clips off a moment later)."""
+    ready = {"on": True}
+    api.host.clips_ready = lambda: ready["on"]
+    api.host.set_clips = lambda on: None  # deferred: the state changes after the answer
+    assert api.run("clips.set", {"on": False})["on"] is False
+    ready["on"] = False
+    assert api.run("clips.set", {"on": True})["on"] is True
+    assert api.run("clips.set", {"seconds": 60})["on"] is False  # nothing asked about on: the state as it is
 
 
 class Mod:

@@ -56,8 +56,9 @@ def _no_shelf() -> list[tuple[str, str]]:
 shelf_actions = _no_shelf
 
 
-def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Everything a hotkey can do, grouped as the Hotkeys page shows it: (title, [(action id, label)])."""
+def sections(collection: SceneCollection,
+             owners: dict[str, str] | None = None) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Everything a hotkey can do, grouped: (title, [(action id, label)]). owners: see plugin_hooks.hotkey_actions."""
     groups: list[tuple[str, list[tuple[str, str]]]] = [
         ("Going live", [(TOGGLE_STREAM, "Go live / End stream"), (TOGGLE_RECORD, "Start / Stop recording"),
                         (PAUSE_RECORD, "Pause / Resume recording"), (CHAPTER_MARK, "Add a chapter mark")]),
@@ -120,7 +121,7 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
     from sprigcast import key_lights
 
     groups.append(("Lights", key_lights.hotkey_actions()))  # none (no group) until a light is added
-    groups.append(("Plugins", plugin_hooks.hotkey_actions(collection)))
+    groups.append(("Plugins", plugin_hooks.hotkey_actions(collection, owners)))
     groups.append(("Gardens and paths", shelf_actions()))
     groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live")]))
     return [(title, items) for title, items in groups if items]
