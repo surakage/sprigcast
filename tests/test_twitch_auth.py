@@ -453,3 +453,16 @@ def test_a_sign_in_saved_by_an_older_build_still_loads(store):
     old = {"access_token": "x", "refresh_token": "y", "scope": ["user:write:chat", "moderator:manage:warnings"]}
     t.set_key(t.TOKEN_REF, json.dumps(old))
     assert t._load() == old
+
+
+def test_a_sign_in_that_cant_be_saved_says_so_in_the_log(store, monkeypatch, caplog):
+    """Dew 12-29: CredWrite 1783 showed only in the pop-up; the log had no line, so no report could show it."""
+    def refuse(ref, value):
+        raise OSError(1783, "CredWrite", "The stub received bad data.")
+
+    monkeypatch.setattr(t, "set_key", refuse)
+    reply = {"access_token": "secret-access", "refresh_token": "secret-refresh", "expires_in": 3600, "scope": []}
+    with caplog.at_level("WARNING"), pytest.raises(OSError):
+        t._save_tokens(reply, "cid", {"login": "someone", "user_id": "1"})
+    line = next(r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+    assert "couldn't be saved" in line and "CredWrite" in line and "secret" not in line
