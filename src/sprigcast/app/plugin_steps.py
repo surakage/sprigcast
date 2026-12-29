@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import event_list, settings_parts, step_cards, theme
+from sprigcast.app import alerts_page, event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
 
@@ -90,7 +90,8 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     rest = [k for k in have if k not in placed]
     out.append((MORE_TITLE, rest))
     tiles = bool(getattr(cls, "looks", None) or getattr(cls, "tile_key", None))  # Pick a Look's ready-made looks
-    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles)]
+    drawn = getattr(cls, "own_pages", None) or ()  # steps the plugin's own page draws (alerts_page): no keys here
+    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
 
 
 def _number(n: int) -> QLabel:
@@ -333,6 +334,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     listed = getattr(frame, "event_list", None)
     if listed is not None and listed.shown is not None:  # (Petal plugins10) a step's line goes back to its list
         listed.back()
+    if getattr(getattr(frame, "alert_step", None), "opened", None) is not None:
+        frame.alert_step.back()
     stack = getattr(dialog, "step_stack", None)
     page = frame.parentWidget()
     if stack is not None and page is not None and stack.indexOf(page) >= 0:
@@ -851,7 +854,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # Preview and Test in a column at the right; under FOLD_BELOW wide the Preview folds under the Steps list
     dialog.preview_right = bool(getattr(dialog, "_flat", False)) and (room is None or room.width() >= FOLD_BELOW)
     steps_w = STEPS_W if dialog.preview_right else side
-    right_w = (RIGHT_W + 1) if dialog.preview_right else 0
+    dialog.right_w = alerts_page.SIDE_W if alerts_page.wanted(cls) else RIGHT_W
+    right_w = (dialog.right_w + 1) if dialog.preview_right else 0
     _Wide.WIDTH = TAB_RIGHT + TAB_LEFT - side - 70  # a row's inside: the page less the cards' and rows' padding
     keys = [k for k in made if k not in off_form]
     if any(hasattr(made[k], "pick_value") for k in keys) and "every_bloom" in keys:
@@ -941,6 +945,14 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 link_inner.addWidget(_row(dialog, key, made[key], _label))
             dialog.linked_panel = (link_frame, frame)
 
+        if alerts_page.wanted(cls) and title in cls.own_pages:  # (Petal, Alerts' makeover) its alerts as cards
+            frame.alert_step = alerts_page.build(dialog, title, column, frame, head, inner)
+            rows.board = True
+            built.append((title, frame, rows, inner, False))
+            frame.step_keys = ()
+            dialog.step_cards[title] = frame
+            tabbed.append((title, frame))
+            continue
         listed = event_list.lists_of(cls).get(title) if not more else None
         if listed:  # (Petal plugins10) the step is a list of events, each opens to its own rows
             from sprigcast.app.settings_dialog import _label as _lbl
@@ -1641,7 +1653,7 @@ def _preview_column(dialog, row: QHBoxLayout) -> None:
     side = QWidget()
     side.setObjectName("previewSide")
     side.setStyleSheet("#previewSide { background: transparent; }")
-    side.setFixedWidth(RIGHT_W)
+    side.setFixedWidth(getattr(dialog, "right_w", RIGHT_W))
     box = QVBoxLayout(side)
     box.setContentsMargins(0, 0, 0, 0)
     box.setSpacing(0)
@@ -1771,7 +1783,9 @@ def place_test(dialog) -> None:
         # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
         QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
-    if len(sims) > 1:  # several events (by platform): pick one
+    if alerts_page.of(dialog) is not None:  # the open alert, as it's set now
+        test.clicked.connect(lambda _=False: alerts_page.of(dialog).test())
+    elif len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)
         small.sim_menu.triggered.connect(played)
     elif sims and hasattr(grab, "simulate"):  # one event: Test plays it (or the opened card), no menu
@@ -2469,7 +2483,7 @@ def no_preview(dialog) -> None:
     if side is not None:  # the right column goes, and the pop-up is that much narrower
         side[0].hide()
         side[2].hide()
-        dialog._card.setFixedWidth(dialog._card.width() - RIGHT_W - 1)
+        dialog._card.setFixedWidth(dialog._card.width() - getattr(dialog, "right_w", RIGHT_W) - 1)
     if getattr(dialog, "step_lines", None):
         return  # (Petal) the Steps card has the column: it lists the steps, nothing empty is left
     holder.hide()

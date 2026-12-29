@@ -60,7 +60,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 83, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 84, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -925,23 +925,6 @@ VERSION_PARTS = {"text": "", "sub_text": SUB_WORDS, "sound": "", "volume": 100, 
 MINE_PARTS = {**VERSION_PARTS, "text": WORDS[MINE], "show_for": 0}
 
 
-def _event(p: str, k: str) -> dict:
-    """(Petal plugins10, user OK 2026-12-27) one alert on its place's list: its switch, Big Message and sound on the
-    line; opened, the everyday rows (Volume, picture, how it comes in), and More folds the rest of its own."""
-    key = lambda part: place_key(p, k, part)  # noqa: E731
-    everyday = (key("volume"), key("media"), key("comes"))
-    mine = place_key(p, k, "")
-    shown = {key("on"), key("text"), key("sound"), *everyday}
-    more = tuple(x for x in AlertsSource.defaults if x.startswith(mine) and x not in shown)
-    more += tuple(_EXTRA.get(k, ())) if p == "twitch" else ()
-    if (p, k) == ("twitch", "cheer"):  # its own words, picture and sound for exact amounts of Bits
-        more += tuple(exact_key(n, part) for n in range(1, EXACT_SLOTS + 1) for part in EXACT_PARTS
-                      if exact_key(n, part) in AlertsSource.defaults)
-    return {"name": ALERT_NAMES[p][k], "on": key("on"), "text": key("text"), "sound": key("sound"), "keys": everyday,
-            "more": more, "volume": key("volume"), "more_words": "Layout, text style, shadow, position",
-            "sample": f"{p}:{k}"}
-
-
 def _card(p: str, k: str) -> str:
     return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
 
@@ -1303,14 +1286,11 @@ class AlertsSource(Source):
                   for n in range(1, EXACT_SLOTS + 1)}}
     cards = CARDS
     tabs = TABS
-    # (Petal plugins10, user OK 2026-12-27 "Looks good") the shared pop-up: Quick Start, then a step per place, its
-    # alerts one list (on, Big Message, sound; the arrow opens one). The old list page (LISTED) is left unused.
-    listed = None  # (event_lists and steps are set under the class: they're made from its defaults)
+    listed = None  # (its steps are set under the class; the old list page, LISTED, is left unused)
     tab_names = TAB_NAMES
     tab_samples = TAB_SAMPLES
     card_switches = CARD_SWITCHES
     labels = LABELS
-    shows_when = SHOWS_WHEN
     # (user 2026-12-20 "the color wheel or color picker") ..._color keys get the colour pill: its dot opens the picker;
     # left empty, the Text Style's own colour is used
     placeholders = {**{place_key(p, k, part): "Style's Color" for p, k in _ALL
@@ -1896,9 +1876,9 @@ register_hotkeys(_hotkeys, _run_hotkey)
 register_event_watcher(lambda _api, _message: None, _chat_wanted)
 
 
-# (Petal plugins10, user OK 2026-12-27) the shared pop-up's steps: Quick Start, then one per place with its alerts
-AlertsSource.event_lists = {PLACE_NAMES[p]: (f"{PLACE_NAMES[p]} Alerts", tuple(_event(p, k) for k in PLACE_KINDS[p]))
-                            for p in PLACE_KINDS}
-AlertsSource.steps = (("Quick Start", ("show_for", "sound_level")),
-                      *((title, tuple(k for e in events for k in (e["on"], e["text"], e["sound"], *e["keys"], *e["more"])))
-                        for title, (_bar, events) in AlertsSource.event_lists.items()))
+# (Petal pc-08 ALERTS-SPEC, user OK 2026-12-29 "Looks good") the pop-up: Quick Start, then a step per place and My
+# Alerts, drawn by the app's alerts_page: cards, each alert's versions, four tabs. Pick a Look comes last by itself.
+AlertsSource.alerts_page = True
+AlertsSource.own_pages = (*(PLACE_NAMES[p] for p in PLACE_KINDS), "My Alerts")
+AlertsSource.steps = (("Quick Start", ("sound_level", *community.WAIT_KEYS)), *((t, ()) for t in AlertsSource.own_pages))
+AlertsSource.unshown = ("show_for",)  # an alert with no Stays Up of its own still goes by it
