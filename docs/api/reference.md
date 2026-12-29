@@ -1538,8 +1538,8 @@ Black out a source for a while (no seconds: its usual time; 0: until hide.show).
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `seconds` | no | number | how long |
 
 ```json
@@ -1553,8 +1553,8 @@ Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `seconds` | no | number | how long |
 | `size` | no | integer | block size in pixels |
 
@@ -1569,8 +1569,8 @@ Show a hidden source again.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 
 ```json
 {"id": "1", "do": "hide.show"}
@@ -1583,8 +1583,8 @@ Hide a source until toggled again, or show it if it's hidden.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `how` | no | `pixelate` \| `blackout`, default `"pixelate"` | pixelate (default) or blackout |
 
 ```json

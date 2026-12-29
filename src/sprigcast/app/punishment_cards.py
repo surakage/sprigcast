@@ -88,6 +88,9 @@ def leaves(collection) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
         info = filter_kind(flt.kind)
         return str(flt.name or "") or (tt(info.label) if info is not None else flt.kind)
 
+    def picks(source) -> list:
+        return [f for f in source.filters if f.kind not in ("move", "move_value", "move_camera")]  # (played, never on)
+
     out, placed = [], {}
     for source in getattr(collection, "sources", None) or ():
         if source.kind == "scene":
@@ -95,9 +98,9 @@ def leaves(collection) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
             if part is not None:
                 placed.setdefault(part.id, (part.name, source))
             continue
-        out.append((source.id, source.name, [(f.id, named(f), f.kind) for f in source.filters]))
+        out.append((source.id, source.name, [(f.id, named(f), f.kind) for f in picks(source)]))
     for sprig, (name, source) in placed.items():  # by kind: each place it's in has a filter of its own
-        out.append((sprig, name, [(f.kind, named(f), f.kind) for f in source.filters]))
+        out.append((sprig, name, [(f.kind, named(f), f.kind) for f in picks(source)]))
     return sorted(out, key=lambda row: (not row[2], row[1].lower()))
 
 
@@ -348,11 +351,27 @@ class PunishmentCards:
                            and getattr(self.dialog.collection.part_of(s), "id", None) == leaf), None)
         if source is None or self.opened is None:
             return
+        had = {f.id for s in self.dialog.collection.sources for f in s.filters}
         self.dialog.parent()._open_filters(source.id)
+        self._switch_off_new(source.id, had)
         self._filling = True
         self._list_leaves(self.opened)
         self._filling = False
         self._refit()
+
+    def _switch_off_new(self, source_id: str, had: set[str]) -> None:
+        """A filter added from here is for the punishment, so it starts off: on, every redeem would be refunded."""
+        from sprigcast.core.filters import switch
+
+        window = self.dialog.parent()
+        garden = self.dialog.collection
+        owner = next((s for s in garden.sources if s.id == source_id), None)
+        places = [owner, *garden.filter_twins(owner)] if owner is not None else []  # (a sprig: on each canvas)
+        new = [f for s in places for f in s.filters if f.id not in had and f.enabled]
+        for flt in new:
+            switch(flt, False)
+        if new and callable(getattr(window, "_changed", None)):
+            window._changed()
 
     def _set(self, part: str, value: Any) -> None:
         if self._filling or self.opened is None or value == "gone":

@@ -6080,14 +6080,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6116,14 +6116,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6158,14 +6158,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         }
@@ -6188,14 +6188,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },

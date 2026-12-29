@@ -72,11 +72,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 78, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 79, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, chat commands and the Twitch extension",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "Every effect plays on a whole sprig too. A Freeze or Spin filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -92,6 +92,7 @@ EFFECT_SAID = "{viewer} hit the stream with {name} for {seconds}s!"
 BOUGHT = "{viewer} bought {reps} {name}! Starting in {seconds}s."
 STARTS = "Time for {reps} {name} from {viewer}! A mod types !done when they're done."
 DONE = "{reps} {name} done! {name} this month: {month}."
+CLOSED = "SprigCast closed before its turn"
 LEFT = "{remaining} of {limit} exercises left this stream."
 NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points are back."
 REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
@@ -203,13 +204,17 @@ class Tracker:
         # left on by a closed app goes off again at the next start (until 0: at once)
         lit = data.get("lit")
         self.lit: dict | None = {**lit, "until": 0.0} if isinstance(lit, dict) else None
+        # effects still waiting when SprigCast closed, to give back: [name, viewer, reward id, redemption id or ref]
+        self.back: list[list] = [w for w in data.get("waiting") or [] if isinstance(w, list) and len(w) == 4]
         self.used = 0  # exercises bought this stream
         self.live = False
         self.card: tuple[str, str] = ("", "")  # what the leaf shows, read by the render thread
 
     def save(self) -> None:
         community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals,
-                                        "lit": self.lit})
+                                        "lit": self.lit, "waiting": self.back + [
+                                            [e.name, who, "" if isinstance(ref, tuple) or e.name not in REWARDS
+                                             else REWARDS[e.name].id, ref] for e, who, ref in self.effects]})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -298,6 +303,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return _refund(settings, reward, event, bought.name, "too many effects are waiting")
         TRACK.effects.append((bought, viewer, event.ref))
+        TRACK.save()
         return "effect"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
@@ -392,8 +398,16 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
     return current
 
 
+HIDES = ("blackout", "pixelate")  # kept in TRACK.lit too: saved black when SprigCast closes, they'd stay black
+PLAYED = {"freeze": "freeze.start", "barrel_roll": "roll.spin"}  # filters with a time of their own: played for the
+# punishment's seconds instead (that time's setting stays as it is)
+MOVES = ("move", "move_value", "move_camera")  # these do nothing by being switched on
+
+
 def _filter_on(row: dict) -> bool:
-    """On and doing something: a Freeze whose time ran out counts as off."""
+    """On and doing something: a Freeze whose time ran out counts as off, and so does a Spin (it spins once)."""
+    if row.get("kind") == "barrel_roll":
+        return False
     until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") == "freeze" else 0
     return bool(row.get("on")) and (not until or time.time() < until)
 
@@ -408,8 +422,13 @@ def _light(api, effect: Effect, now: float) -> str:
                         or key == "sprig" and f.get("kind") == effect.filter), None)  # (each place has its own)
             if row is None:
                 return "its filter isn't on that sprig anymore"
+            if row.get("kind") in MOVES:
+                return "a filter that moves things can't be switched on for a while"
             if _filter_on(row):
                 return "it's on already"
+            if action := PLAYED.get(str(row.get("kind"))):
+                api.run(action, {key: effect.target, "seconds": effect.seconds})
+                return ""
             TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
             TRACK.save()
             api.run("filter.set", {key: effect.target, "filter": effect.filter, "on": True})
@@ -440,7 +459,14 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     data = {"seconds": effect.seconds}
     for key in ("source", "sprig"):
         try:
+            if effect.effect in HIDES:
+                rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
+                if any(f.get("kind") in HIDES and f.get("on") for f in rows):
+                    return "it's hidden already"  # (hidden by the streamer: it never comes back into view by this)
             api.run(action, {**data, key: effect.target})
+            if effect.effect in HIDES:
+                TRACK.lit = {"key": key, "target": effect.target, "filter": effect.effect, "until": now + effect.seconds}
+                TRACK.save()
             return ""
         except ApiError as exc:
             if exc.code != "not_found":
@@ -448,15 +474,33 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     return f"there's no {effect.target}"
 
 
+def _give_back(settings: dict[str, Any]) -> None:
+    """Effects that were waiting when SprigCast closed: their points go back (a Bits one waits in the Pouch)."""
+    back, TRACK.back = TRACK.back, []
+    TRACK.save()
+    for name, viewer, reward_id, ref in back:
+        if isinstance(ref, list):
+            if len(ref) == 3:
+                _undo(settings, tuple(ref), str(viewer), str(name), CLOSED)
+        elif reward_id and ref:
+            from sprigcast.output import twitch_auth
+
+            community.twitch_call(twitch_auth.settle, reward_id, ref, False)
+            _say(settings, community.words(REFUNDED, viewer=viewer, name=name, reason=CLOSED))
+
+
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(live_for_viewers() is not None, settings)
+    if TRACK.back:
+        _give_back(settings)
     open_rewards(api)
     if TRACK.lit is not None and api is not None and now >= TRACK.lit["until"]:
         _unlight(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
+        TRACK.save()
         ours = isinstance(ref, tuple)  # from the Twitch extension: ("points", key, cost) or ("bits", key, item)
         reward = None if ours else REWARDS.get(effect.name)
         why = _run_effect(api, effect, now)
@@ -471,7 +515,7 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
             if reward is not None:
                 reward.settle(ref, True)
             _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
-            TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
+            TRACK.effect_until = now + effect.seconds + max(0.5, number(settings, "effect_gap", 1, 0, 60))
             community.stage_hold(KIND, effect.seconds, now, settings)
     current = TRACK.now
     if current is not None and current["phase"] == "grace" and now >= current["at"] \
@@ -566,6 +610,7 @@ def _take(settings: dict[str, Any], line, viewer: str, ref: tuple, name: str) ->
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return False, "Too many effects are waiting."
         TRACK.effects.append((replace(line, name=name, reward=NONE), viewer, ref))
+        TRACK.save()
         return True, f"{name} is on its way!"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:

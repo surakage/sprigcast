@@ -241,6 +241,7 @@ class OwnReward:
         self._old: str | None = None  # the id of the reward this plugin made before, once read
         self._old_for = ""  # the Twitch account _old was read for
         self.manages_on = False  # its plugin turns it on and off itself (First Five, Critter Catch's jars)
+        self.wanted = ""  # the pick last given to ensure(), also while the account's reward list isn't read yet
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
@@ -254,6 +255,7 @@ class OwnReward:
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        self.wanted = picked
         picked = _this_accounts(self.key, picked)
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
@@ -302,6 +304,7 @@ class OwnReward:
                 self.id = ""
 
 
+_REDEEMED: set[tuple[str, str]] = set()  # (account, reward id) redeemed there this run: it's that account's for sure
 _READING: set[str] = set()  # Twitch accounts whose reward list is being read now
 _UNREADABLE: set[str] = set()  # accounts whose list couldn't be read this run: their picks are used as before
 _ASKED_AT: dict[str, float] = {}  # account -> when its list was last read again for a reward it didn't have
@@ -316,6 +319,8 @@ def on_this_account(reward_id: str) -> bool:
     account = _account()
     if not reward_id or not account:
         return False
+    if (account, reward_id) in _REDEEMED:
+        return True
     if account in _UNREADABLE:
         return True  # no list to go by (a missing permission, Twitch unreachable): Twitch says if it's not there
     listed = rewards.LAST_FOR.get("twitch") == account
@@ -1065,6 +1070,12 @@ def _heard_redeem(event) -> None:
         return
     _keep_redeem(event)
     rid = str(getattr(event, "reward_id", "") or "")
+    if rid and event.platform == "twitch" and not is_gone(rid):  # just opened, the account's reward list not read
+        for reward in list(_REWARDS):  # yet: a redeem of the picked reward is proof enough (plugins hear it after this)
+            if not reward.id and getattr(reward, "wanted", "") == rid:
+                _REDEEMED.add((_account(), rid))
+                reward.id = rid
+                log.info("community: a redeem came before the reward list was read; its plugin takes it")
     own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
     # Said in the log (Dew 2026-12-08: no redemption showed there, so overlaps couldn't be checked); no viewer name
     log.info("redemption: %s (%s)", own.title if own else str(getattr(event, "reward_title", "") or "a reward"),

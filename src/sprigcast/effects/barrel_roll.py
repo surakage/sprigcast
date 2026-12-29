@@ -75,7 +75,7 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
         run = int(usual.get("run", 0)) + 1
         if isinstance(source, Place) and run < ITEM_RUNS:
             run += ITEM_RUNS  # the engine times a roll by (source, run): an item's own never shares its source's
-        settings = {"seconds": secs, "turns": n, "run": run}
+        settings = {"for_s": secs, "turns": n, "run": run}  # this time only: its own Spin For stays as it's set
         way = direction if direction in DIRECTIONS else usual.get("direction")
         if way == "either":  # (Thyme 2026-12-22) a surprise each time: picked here, the engine just spins
             settings["direction"] = random.choice(("clockwise", "anticlockwise"))

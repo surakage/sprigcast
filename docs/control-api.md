@@ -673,10 +673,10 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 
 | Action | Plugin | What it does | Fields |
 | --- | --- | --- | --- |
-| `hide.pixelate` | Hide it | Pixelate a source for a while. | `source` (or `sprig` with `in`), `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
-| `hide.blackout` | Hide it | Black a source out for a while. | `source` (or `sprig` with `in`), `in` (optional), `seconds` (optional) |
-| `hide.toggle` | Hide it | Hide it until toggled back, or show it. | `source` (or `sprig` with `in`), `in` (optional), `how` (optional): pixelate or blackout |
-| `hide.show` | Hide it | Show it again now. | `source` (or `sprig` with `in`), `in` (optional) |
+| `hide.pixelate` | Hide it | Pixelate a source for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
+| `hide.blackout` | Hide it | Black a source out for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional) |
+| `hide.toggle` | Hide it | Hide it until toggled back, or show it. | `source` or `sprig`, `in` (optional), `how` (optional): pixelate or blackout |
+| `hide.show` | Hide it | Show it again now. | `source` or `sprig`, `in` (optional) |
 | `roll.spin` | Barrel Roll | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
 | `freeze.start` | Freeze | Hold a sprig (everywhere it's shown) or one thing still on the frame showing now, then it's live again. Called again while frozen, it keeps the picture and restarts the time. | `sprig` or `source`, `in` (optional: a bloom or sprig, to freeze only the one in there), `seconds` (optional; 0 = until `freeze.stop`) |
 | `freeze.stop` | Freeze | Let it move again now. | `sprig` or `source`, `in` (optional) |

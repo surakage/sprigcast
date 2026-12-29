@@ -14,6 +14,7 @@ from sprigcast.core.source import create_source, known_kinds
 from sprigcast.events import StreamEvent
 
 pytest.importorskip("PySide6.QtWidgets")
+_THIS_ACCOUNTS, _ON_THIS_ACCOUNT = community._this_accounts, community.on_this_account
 
 
 class Api:
@@ -89,7 +90,7 @@ def test_an_effect_runs_then_waits_its_turn(pu):
     assert ("settle", ("Blackout", "w", False)) in pu.calls
     assert pu.heard(buy("Blackout", user="Moss", ref="y")) == "effect"
     pu.tick(api, pu._SETTINGS, 100.0)
-    assert api.ran[0] == ("hide.blackout", {"seconds": 10, "source": "Game"})
+    assert [r for r in api.ran if r[0] != "filters.list"][0] == ("hide.blackout", {"seconds": 10, "source": "Game"})
     assert ("settle", ("Blackout", "x", True)) in pu.calls
     assert said(pu)[-1] == "Fern hit the stream with Blackout for 10s!"
     pu.tick(api, pu._SETTINGS, 105.0)
@@ -355,6 +356,107 @@ def test_a_filter_left_on_by_a_closed_app_goes_off(pu):
     pu.TRACK = pu.Tracker(pu.TRACK.path)  # started again
     pu.tick(api, pu._SETTINGS, 1.0)
     assert not api.blur["on"]
+
+
+def test_blackout_plays_on_a_sprig_and_never_uncovers_what_you_hid(pu):
+    """(user 2026-12-29 "does blackout n others work did streamer punishment now?")"""
+    from sprigcast import effects
+    from sprigcast.control.native import NativeApi
+    from sprigcast.core.filters import video_effects
+    from sprigcast.core.scene import Filter
+    from test_control_api import FakeHost, _collection
+
+    for one in ("hide_it", "freeze", "barrel_roll"):
+        assert effects.load(one) is None
+    col = _collection()
+    api = NativeApi(FakeHost(col))
+    sprig = next(s for s in col.sources if s.kind == "scene")
+    name = col.part_of(sprig).name
+
+    def line(text):
+        return pu.parse_effects(text)[0]
+
+    for kind in ("blackout", "pixelate"):
+        assert pu._run_effect(api, line(f"Dark | {kind} | {name} | 10 | 5"), 100.0) == ""
+        assert video_effects(sprig.filters).active and pu.TRACK.lit["until"] == 110.0
+        pu.TRACK = pu.Tracker(pu.TRACK.path)  # closed in the middle of it, and opened again
+        pu.tick(api, pu._SETTINGS, 1.0)
+        assert not any(f.enabled for f in sprig.filters) and pu.TRACK.lit is None
+    api.run("hide.blackout", {"sprig": name, "seconds": 0})  # the streamer's own
+    assert pu._run_effect(api, line(f"Mosaic | pixelate | {name} | 10 | 5"), 100.0) == "it's hidden already"
+    assert any(f.kind == "blackout" and f.enabled for f in sprig.filters) and pu.TRACK.lit is None
+    cam = next(s for s in col.sources if s.kind != "scene" and s.name == "Cam")
+    cam.filters = [Filter(id="s", kind="barrel_roll", name="Spin", settings={"seconds": 3.0, "speed": 0.5}),
+                   Filter(id="z", kind="freeze", name="Freeze", enabled=False, settings={"seconds": 5.0}),
+                   Filter(id="m", kind="move", name="Glide", enabled=False)]
+    assert pu._run_effect(api, line(f"Spin | filter | {cam.id} | 20 | 5 |  | off | chat | s | barrel_roll"), 1.0) == ""
+    assert video_effects(cam.filters).spin[:2] == (10.0, 20.0)  # the punishment's seconds, at the filter's own speed
+    assert cam.filters[0].settings["seconds"] == 3.0
+    api.run("filter.set", {"source": cam.id, "filter": "s", "on": False})
+    api.run("filter.set", {"source": cam.id, "filter": "s", "on": True})
+    assert video_effects(cam.filters).spin[:2] == (2.0, 3.0)  # switched on by hand: its own again
+    import time
+
+    assert pu._run_effect(api, line(f"Ice | filter | {cam.id} | 60 | 5 |  | off | chat | z | freeze"), 1.0) == ""
+    assert cam.filters[1].settings["until"] > time.time() + 50 and cam.filters[1].settings["seconds"] == 5.0
+    assert "can't be switched on" in pu._run_effect(api, line(f"Go | filter | {cam.id} | 5 | 5 |  | off | chat | m | move"), 1.0)
+
+
+def test_effects_still_waiting_when_it_closed_give_the_points_back(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    back = []
+    monkeypatch.setattr(viewer_requests, "give_back", lambda *a: back.append(a))
+    pu._SETTINGS["effects"] = "Blackout | blackout | Game | 5 | 500 | Blackout"
+    assert pu.heard(buy("Blackout", ref="r1")) == "effect"
+    assert pu._take(pu._SETTINGS, pu.parse_effects(FILTER)[0], "Moss", ("points", "twitch:2", 300), "Foggy")[0]
+    pu.TRACK = pu.Tracker(pu.TRACK.path)
+    pu.calls.clear()
+    pu.tick(None, pu._SETTINGS, 1.0)
+    assert ("settle", ("Blackout", "r1", False)) in pu.calls and back == [("twitch:2", 300, "Moss")]
+    pu.TRACK = pu.Tracker(pu.TRACK.path)
+    assert pu.TRACK.back == []  # once
+
+
+def test_a_redeem_before_the_reward_list_is_read_still_plays(pu, monkeypatch):
+    """(user 2026-12-29: redeems missed after a restart)"""
+    from sprigcast import rewards
+
+    monkeypatch.setattr(community, "_account", lambda: "me")
+    monkeypatch.setattr(community, "_this_accounts", _THIS_ACCOUNTS)  # (conftest leaves accounts out)
+    monkeypatch.setattr(community, "on_this_account", _ON_THIS_ACCOUNT)
+    monkeypatch.setattr(community, "_PICKS_BY_ACCOUNT", {})
+    monkeypatch.setattr(community, "_REDEEMED", set())
+    monkeypatch.setattr(community, "_UNREADABLE", set())
+    monkeypatch.setitem(rewards.LAST_FOR, "twitch", "")
+    reward = community.OwnReward("Early", 5)
+    reward.ensure(picked="r-early")
+    assert reward.id == ""
+    community._heard_redeem(buy("r-other"))
+    assert reward.id == ""
+    community._heard_redeem(buy("r-early"))
+    assert reward.id == "r-early"
+    reward.ensure(picked="r-early")
+    assert reward.id == "r-early"  # and it stays, so the points can be kept or given back
+    reward.ensure(picked="")
+    assert reward.id == ""
+
+
+def test_a_filter_added_from_the_card_starts_off(pu, qapp_lists, monkeypatch):
+    from sprigcast.core.scene import Filter
+
+    dialog, cards, garden = _cards(pu, qapp_lists, monkeypatch, "")
+    cam, changed = garden.source("cam"), []
+    had = {f.id for f in cam.filters}
+    cam.filters += [Filter(id="new", kind="blackout", name="Curtain"), Filter(id="go", kind="move", name="Glide")]
+    monkeypatch.setattr(dialog, "parent", lambda: type("W", (), {"_changed": staticmethod(lambda: changed.append(1))}))
+    cards._switch_off_new("cam", had)
+    assert [f.enabled for f in cam.filters] == [True, True, False, False] and changed == [1]
+    from sprigcast.app import punishment_cards
+
+    listed = next(row[2] for row in punishment_cards.leaves(garden) if row[0] == "cam")
+    assert [f[2] for f in listed] == ["blur", "color", "blackout"]  # one that only moves things can't be picked
+    dialog.close()
 
 
 def test_a_filter_already_on_or_gone_gives_the_points_back(pu, monkeypatch):

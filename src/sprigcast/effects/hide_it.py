@@ -69,7 +69,18 @@ def _targets(api, data) -> list:
     """The items named ("in" a bloom or sprig), else the source everywhere."""
     if data.get("in") is not None:
         return place_targets(api, data, "sprig" if data.get("sprig") is not None else "source")
+    if data.get("sprig") is not None:  # every place that sprig shows
+        placed = _placed_in(api.col, api._sprig(data))
+        if not placed:
+            raise ApiError("not_allowed", "That sprig isn't placed in any bloom yet.")
+        return placed
     return [api._source(data, "source")]
+
+
+def _placed_in(col, sprig) -> list:
+    ids = {s.id for s in col.shapes(sprig)} | {sprig.id}
+    return [s for s in col.sources if s.kind == "scene"
+            and (s.settings.get("scene") in ids or getattr(col.part_of(s), "id", None) in ids)]
 
 
 def _each(targets, fn) -> dict:
@@ -104,8 +115,8 @@ def _blackout(api, data):
     return _each(_targets(api, data), lambda t: hide(api, t, "blackout", seconds))
 
 
-_WHERE = {"source": "?name or id", "sprig": "?with in: that sprig placed in there",
-          "in": "?a bloom or sprig: only the one in there (without it: the source everywhere)"}
+_WHERE = {"source": "?name or id", "sprig": "?a sprig's name or id (instead of source)",
+          "in": "?a bloom or sprig: only the one in there (without it: everywhere it shows)"}
 register_action("hide.pixelate", "Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).",
                 {**_WHERE, "seconds": "?how long", "size": "?block size in pixels"}, _pixelate)
 register_action("hide.blackout", "Black out a source for a while (no seconds: its usual time; 0: until hide.show).",
