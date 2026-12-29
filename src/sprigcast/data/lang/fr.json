@@ -10456,5 +10456,6 @@
  "{voice} Bits": "Bits pour {voice}",
  "One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses.": "Une seule liste de filtres : ceux du sprig, puis ceux tout prêts que SprigCast ajoute pour vous, avec les noms de la fenêtre Filtres.",
  "Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back.": "Chaque effet s'applique aussi à un sprig entier. Un filtre Figer, Tourner ou Retourner dure les secondes du gage. Un effet se termine même si SprigCast se ferme en plein milieu, et un effet en attente rend les points.",
- "The day's free Worms no longer make SprigCast pause when a viewer first chats.": "Les Worms gratuits du jour ne font plus marquer de pause à SprigCast quand un spectateur écrit pour la première fois."
+ "The day's free Worms no longer make SprigCast pause when a viewer first chats.": "Les Worms gratuits du jour ne font plus marquer de pause à SprigCast quand un spectateur écrit pour la première fois.",
+ "Viewer Voices lets viewers change your voice from your Twitch extension, for Bits or free, for as long as you set.": "Voix du public permet aux spectateurs de changer votre voix depuis votre extension Twitch, avec des Bits ou gratuitement, aussi longtemps que vous le réglez."
 }
