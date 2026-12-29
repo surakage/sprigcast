@@ -389,12 +389,6 @@ class ChatView(QTextBrowser):
         self.jump.setCursor(Qt.CursorShape.PointingHandCursor)
         self.jump.clicked.connect(self.to_bottom)
         self.jump.hide()
-        # "Twitch chat reconnecting…": a chat that dropped shouldn't look like a quiet one
-        self.notice = QLabel(self)
-        self.notice.setStyleSheet(f"background: {theme.PANEL}; color: {theme.WARN}; border-radius: 12px;"
-                                  " padding: 4px 12px; font-size: 12px;")
-        self.notice.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.notice.hide()
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
         # Hover a line: Delete, Timeout and Ban at its right (where your sign-in may), no right-click needed.
         self.quick = QuickBar(self.viewport())
@@ -557,27 +551,6 @@ class ChatView(QTextBrowser):
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.popup(event.globalPos())  # popup(), not exec(): no second event loop inside the click
 
-    def set_notice(self, text: str) -> None:
-        if not text:
-            self.notice.hide()
-            return
-        self.notice.setText(tr(text))
-        self.notice.show()
-        self._place_notice()
-
-    def _place_notice(self) -> None:
-        self.notice.ensurePolished()  # measured with its padding, not the plain look
-        self.notice.setWordWrap(False)
-        self.notice.setMinimumSize(0, 0)
-        self.notice.setMaximumSize(16777215, 16777215)
-        self.notice.adjustSize()
-        if self.notice.width() > self.width() - 24:  # a narrow chat: wrap instead of cutting it off
-            self.notice.setWordWrap(True)
-            self.notice.setFixedWidth(max(80, self.width() - 24))
-            self.notice.setFixedHeight(self.notice.heightForWidth(self.notice.width()))
-        self.notice.move((self.width() - self.notice.width()) // 2, 10)
-        self.notice.raise_()
-
     def at_bottom(self) -> bool:
         bar = self.verticalScrollBar()
         return bar.value() >= bar.maximum() - 4
@@ -644,8 +617,6 @@ class ChatView(QTextBrowser):
         super().resizeEvent(event)
         if self.jump.isVisible():
             self._place_jump()
-        if self.notice.isVisible():
-            self._place_notice()
 
     def _fresh_cache(self) -> None:
         """Start the page over (the document keeps every picture it was given), then redraw what's on screen.
@@ -1966,12 +1937,6 @@ class ChatPanel(QWidget):
         return out
 
     def _hub_changed(self) -> None:
-        dropped = self.reconnecting()
-        if dropped:
-            titles = " and ".join(PLATFORMS[p][0] for p in dropped)
-            self.view.set_notice(f"● {titles} chat reconnecting…")
-        else:
-            self.view.set_notice("")
         if self.active and self.pages.currentWidget() is self.view:
             self._show_states()
         self._show_fix()
@@ -1994,9 +1959,15 @@ class ChatPanel(QWidget):
         return {"youtube": (why, False)} if why.startswith(paused) else {}
 
     def _show_fix(self) -> None:
-        needs = self.needs() if self.pages.currentWidget() is self.view else {}
-        platform, (why, fixable) = next(iter(needs.items()), ("", ("", False)))
-        self.fix_bar.say(platform, why, fixable)
+        """The bar over the chat: what a sign-in fixes first, then a chat that dropped and is coming back (it
+        shouldn't look like a quiet one)."""
+        bars = []
+        if self.pages.currentWidget() is self.view:
+            needs = self.needs()
+            bars = sorted(((p, why, fixable) for p, (why, fixable) in needs.items()), key=lambda bar: not bar[2])
+            bars += [(p, tr("{name} Chat Reconnecting…", name=PLATFORMS[p][0]), False)
+                     for p in self.reconnecting() if p not in needs]
+        self.fix_bar.say(*(bars[0] if bars else ("", "", False)))
 
     def _show_states(self) -> None:
         """The top line: a logo per platform read, its dot and, in its tooltip, its channel and how it's going."""
@@ -2018,7 +1989,8 @@ class ChatPanel(QWidget):
                 words = tr("reconnecting")
             if platform in needs:
                 words = needs[platform][0]
-            lost = platform in needs or "not found" in state  # a wrong name waits on you too
+            # (a wrong name waits on you too; one that dropped is amber until it's back)
+            lost = platform in needs or "not found" in state or (state != "live" and platform in dropped)
             shown = platform not in self.view.away
             title, name = PLATFORMS[platform][0], reader.channel.removeprefix("v:")
             tip = f"{title} ({name}): {words}" + ("" if shown else "\n" + tr("Its lines are put away. Click to show them."))

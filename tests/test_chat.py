@@ -396,17 +396,17 @@ def test_a_dropped_chat_says_it_is_reconnecting(app, monkeypatch):
     panel.activate()
     panel.view.resize(300, 400)
     panel.hub._state("twitch", "connecting")
-    assert panel.view.notice.isHidden()  # first connect: nothing has dropped
+    assert panel.fix_bar.isHidden()  # first connect: nothing has dropped
     panel.hub._state("twitch", "live")
     panel.hub._state("twitch", "offline: network blip")
-    assert not panel.view.notice.isHidden() and "Twitch chat reconnecting" in panel.view.notice.text()
+    assert not panel.fix_bar.isHidden() and panel.fix_bar.text.text() == "Twitch Chat Reconnecting…"
     assert "reconnecting" in panel.chips["twitch"].toolTip()
     panel.hub._state("twitch", "connecting")
-    assert not panel.view.notice.isHidden()
+    assert not panel.fix_bar.isHidden()
     panel.hub._state("twitch", "live")
-    assert panel.view.notice.isHidden()
+    assert panel.fix_bar.isHidden()
     panel.hub._state("twitch", "waiting: stream ended")  # ended, not dropped
-    assert panel.view.notice.isHidden()
+    assert panel.fix_bar.isHidden()
 
 
 def test_a_busy_chat_is_drawn_in_batches_and_clears_only_remove_their_lines(app):

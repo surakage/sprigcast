@@ -122,6 +122,10 @@ class ConnectPage(QScrollArea):
             self._tight(not self._narrow)
 
 
+# A dot is a fill, not words: on Light, WARN (dark enough to read) looked like the green beside it (Petal 12-29).
+AMBER = "#e39a0b" if QColor(theme.PANEL).lightnessF() > 0.5 else theme.WARN
+
+
 class SourceChip(QAbstractButton):
     """One platform on the panel's top line: its logo, and a dot (green: reading, amber: needs you, gray: waiting).
     Raised while its lines show here, bare while you put them away."""
@@ -152,7 +156,7 @@ class SourceChip(QAbstractButton):
         p.setOpacity(1.0 if self.shown else 0.45)
         p.drawPixmap((self.width() - 18) // 2, 6, platform_logos.tile(self.platform, 18, ratio=self.devicePixelRatioF() or 2.0))
         p.setOpacity(1.0)
-        dot = {"live": theme.ACCENT, "needs": theme.WARN}.get(self.state, theme.MUTED)
+        dot = {"live": theme.ACCENT, "needs": AMBER}.get(self.state, theme.MUTED)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.PANEL))
         p.drawEllipse(QRectF(self.width() - 12, 18, 12, 12))
@@ -170,7 +174,7 @@ class SourceChip(QAbstractButton):
 
 
 class FixBar(QFrame):
-    """One bar over the chat for a platform that signed you out or reached its daily limit. Gone once it's fixed."""
+    """One bar over the chat for a platform that signed you out, reached its daily limit or dropped. Gone once it's fixed."""
 
     pressed = Signal(str)  # the platform to sign in to
 
@@ -201,7 +205,7 @@ class FixBar(QFrame):
         self.platform = platform
         self.text.setText(text)
         if text:
-            self.mark.setPixmap(platform_logos.mark(platform, 18))
+            self.mark.setPixmap(platform_logos.tile(platform, 18, ratio=self.devicePixelRatioF() or 2.0))
             self.press.setVisible(sign_in)
         self.setVisible(bool(text))
 
