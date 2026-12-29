@@ -205,6 +205,9 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("sprouts.run", "values"): {"type": "object"},
+    ("sprouts.signal", "words"): {"type": "string"},
+    ("sprouts.setValue", "words"): {"type": "string"},
     ("twitch.pin", "id"): {"type": "string", "accepts": "a Twitch chat line's id (chat.recent)"},
     ("twitch.unpin", "id"): {"type": "string", "accepts": "the pinned line's id"},
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
@@ -659,6 +662,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("running", "array", "{id, sprout, name, user, platform, step, skipped, trying}"),
                      ("waiting", "array", "the same, the next first")],
     "sprouts.run": [("running", "array", "as sprouts.list"), ("waiting", "array", "as sprouts.list")],
+    "sprouts.signal": [("started", "integer", "how many it started")],
+    "sprouts.values": [("values", "array", "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}")],
+    "sprouts.setValue": [("now", "string", "what it is now, as its kind holds it")],
     "sprouts.stop": [("stopped", "integer", "how many were running")],
     "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
                       ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],

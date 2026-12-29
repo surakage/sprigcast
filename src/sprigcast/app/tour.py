@@ -903,10 +903,10 @@ def _stops() -> list[Stop]:
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
                         "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugins",)),
-        # (0.8) Sprouts, PRs 2220-2223/2308
-        Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. Each one has When, like a reward, a "
-             "!command, a gift or going live, and Do, its steps from top to bottom, like a flash, a sound, a bloom "
-             "switch, your lights or words in chat."), _menu(tr("Tools")),
+        # (0.8) Sprouts, PRs 2220-2223/2308; its new page, PR 2888
+        Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. When there's a reward, a !command, "
+             "a gift or a hotkey, its steps run from top to bottom: sounds, pictures, sprigs that move and grow, even "
+             "If / Else. Test tries it, and Ready-Made has some to start with."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "

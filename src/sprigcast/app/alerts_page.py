@@ -1415,7 +1415,7 @@ def _in_sprouts() -> set[str]:
         from sprigcast import sprouts
 
         return {str(s.get("alert") or "").strip().lower() for sprout in sprouts.all_sprouts()
-                for s in sprout.get("steps") or () if s.get("kind") == "alert"}
+                for s in sprouts.every_step(sprout.get("do") or []) if s.get("kind") == "alert"}
     except Exception:  # noqa: BLE001 (a card's small word never stops the page)
         log.info("alerts: the Sprouts couldn't be read", exc_info=True)
         return set()
