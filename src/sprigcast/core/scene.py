@@ -1451,6 +1451,160 @@ class SceneCollection(BaseModel):
             original.settings = {**original.settings, "keep_running": True}
         self.sources = [s for s in self.sources if s.id != copy.id]
 
+    # One sprig in many places (user 2026-12-29) -------------------------------------------------------------
+    # "if the same sprig share the same name in another bloom treat it as one in multiple places so that what
+    # affects one affects all ... moving it does not affect the other placements". A sprig is a main part; each
+    # bloom places it with its own SceneItem (place, size, crop), so one part shown in many blooms already runs
+    # once. Same-named copies are joined into one, and a vertical sprig can become a horizontal one's layout.
+
+    def _things(self, part: Scene) -> list[SourceConfig] | None:
+        """The sources a sprig holds, in order, or None when one is missing."""
+        by_id = self._by_id()[0]
+        found = [by_id.get(i.source) for i in part.items]
+        return None if any(c is None for c in found) else found
+
+    def _same_things(self, a: Scene, b: Scene) -> bool:
+        """Two sprigs holding the same kinds of things in the same order (one thing each, for now)."""
+        ta, tb = self._things(a), self._things(b)
+        return (ta is not None and tb is not None and len(ta) == len(tb) == 1
+                and all(x.kind == y.kind and x.kind != PART_KIND for x, y in zip(ta, tb)))
+
+    def _placements_of(self, part: Scene) -> list[SourceConfig]:
+        return [c for c in self.sources if c.kind == PART_KIND and c.settings.get("scene") == part.id]
+
+    def _retarget(self, old: Scene, new: Scene) -> None:
+        """Every placement of `old` in a bloom or sprig shows `new` there instead, where it was."""
+        for config in self._placements_of(old):
+            config.settings = {**config.settings, "scene": new.id}
+
+    def _same_layout(self, a: SceneItem, b: SceneItem) -> bool:
+        keys = ("x", "y", "scale", "scale_y", "rotation", "flip_x", "flip_y", "align", "crop", "bounds",
+                "bounds_size", "bounds_align")
+        return all(getattr(a, k) == getattr(b, k) for k in keys)
+
+    def same_name_groups(self) -> tuple[list[list[Scene]], list[list[Scene]]]:
+        """Main sprigs on one canvas with the same name and the same kinds of things: (join, differ). join: the
+        same settings and filters, and the thing sits the same way inside each (where each bloom places the sprig
+        never counts: that stays its own), so joining them changes nothing on screen. differ: anything else; they
+        stay apart until you choose (Garden check → Make One)."""
+        groups: dict[tuple[str, str], list[Scene]] = {}
+        for part in self.scenes:
+            if part.kind == "part" and part.shape_of is None and part.name.strip():
+                groups.setdefault((part.canvas, part.name.strip().casefold()), []).append(part)
+        join, differ = [], []
+        for parts in groups.values():
+            first = parts[0]
+            alike = [p for p in parts if p is first or self._same_things(first, p)]
+            if len(alike) < 2:
+                continue
+            if all(self._joins_quietly(first, p) for p in alike[1:]):
+                join.append(alike)
+            else:
+                differ.append(alike)
+        return join, differ
+
+    def _joins_quietly(self, a: Scene, b: Scene) -> bool:
+        ta, tb = self._things(a), self._things(b)
+        if ta is None or tb is None or not self._same_things(a, b) or self.shapes(b)[1:]:
+            return False
+        return all(x.id == y.id or (_same_setup(x, y) and [f.model_dump() for f in x.filters] ==
+                                    [f.model_dump() for f in y.filters] and x.canvas_filters == y.canvas_filters)
+                   for x, y in zip(ta, tb)) and all(self._same_layout(i, j) for i, j in zip(a.items, b.items))
+
+    def join_sprig(self, copy: Scene, original: Scene) -> None:
+        """The copy's placements show the original instead, each where it was; the copy and the things only it
+        held go. The original's settings win (Garden check → Make One picks which one that is)."""
+        if copy is original or copy.kind != "part" or original.kind != "part":
+            return
+        self._retarget(copy, original)
+        held = [i.source for s in self.shapes(copy) for i in s.items]
+        gone = {s.id for s in self.shapes(copy)}
+        self.scenes = [s for s in self.scenes if s.id not in gone]
+        self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") in gone)]
+        for source_id in dict.fromkeys(held):
+            self.remove_source_if_unused(source_id)
+
+    def join_same_named(self) -> int:
+        """On load: same-named sprigs that would look the same become one (same_name_groups' join). Returns how
+        many copies went; ones that differ are left as they are."""
+        join, _differ = self.same_name_groups()
+        gone = 0
+        for parts in join:
+            for copy in parts[1:]:
+                self.join_sprig(copy, parts[0])
+                gone += 1
+        return gone
+
+    def link_choices(self, part: Scene) -> list[Scene]:
+        """Horizontal sprigs a vertical sprig can become the layout of: main ones holding the same kinds of things,
+        with no layout on its canvas yet."""
+        part = self.main_part(part)
+        canvas = self.canvas(part.canvas)
+        if canvas.height <= canvas.width or self.shapes(part)[1:]:
+            return []
+        out = []
+        for other in self.scenes:
+            if other.kind != "part" or other.shape_of is not None or other is part:
+                continue
+            there = self.canvas(other.canvas)
+            if (there.width >= there.height and other.canvas != part.canvas and self._same_things(part, other)
+                    and not any(s.canvas == part.canvas for s in self.shapes(other))):
+                out.append(other)
+        return out
+
+    def linked_sprig(self, part: Scene) -> Scene | None:
+        """The horizontal sprig this one is the vertical layout of, or None."""
+        return None if part.shape_of is None else self._by_id()[1].get(part.shape_of)
+
+    def link_sprig(self, part: Scene, to: Scene) -> None:
+        """(user 2026-12-29) A vertical sprig becomes `to`'s layout for its canvas: it takes `to`'s settings (its
+        things are `to`'s things now), keeps where and how big each thing is, and is called "<to> (Vertical)".
+        Every placement of it shows `to` there instead, where it was. What only it held goes."""
+        if not any(c is to for c in self.link_choices(part)):
+            raise ValueError(f"{part.name!r} can't be linked with {to.name!r}")
+        held = [i.source for i in part.items]
+        things = self._things(to) or []
+        for item, thing in zip(part.items, things):
+            item.source = thing.id
+        self._retarget(part, to)
+        self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
+        part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
+        part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
+        for source_id in dict.fromkeys(held):
+            self.remove_source_if_unused(source_id)
+
+    def unlink_sprig(self, part: Scene) -> Scene:
+        """A linked vertical sprig goes back to being its own: a copy of each thing with the same settings, in the
+        same place, and the blooms on its canvas place it as before. Returns it."""
+        main = self.linked_sprig(part)
+        if main is None:
+            return part
+        by_id = self._by_id()[0]
+        for item in part.items:
+            thing = by_id.get(item.source)
+            if thing is None:
+                continue
+            own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind),
+                                                      "name": f"{thing.name} (Vertical)"
+                                                      if not thing.name.lower().endswith("(vertical)") else thing.name,
+                                                      "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
+            own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, part.canvas)]
+            self.sources.append(own)
+            item.source = own.id
+        part.shape_of = None
+        placement = SourceConfig(id=self.new_source_id(PART_KIND), kind=PART_KIND, name=part.name,
+                                 settings={"scene": part.id})
+        self.sources.append(placement)
+        by_id = self._by_id()[0]
+        for scene in self.scenes:
+            if scene.canvas != part.canvas:
+                continue
+            for item in scene.items:
+                config = by_id.get(item.source)
+                if config is not None and config.kind == PART_KIND and config.settings.get("scene") == main.id:
+                    item.source = placement.id
+        return part
+
     def named_for_canvas(self, name: str) -> tuple[SourceConfig, str] | None:
         """The source a copy's old name reaches now, and the canvas it means (share_copy)."""
         for source in self.sources:

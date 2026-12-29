@@ -64,6 +64,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "peak_color": {"type": "string"},
     "shape": {"type": "string", "values": list(SHAPES), "default": "both"},
     "to": {"type": "string", "values": ["top", "bottom", "up", "down"]},
+    "horizontal": {"type": "string"},
+    "into": {"type": "string"},
     "bounds": {"type": "string", "values": ["off", "fit", "fill", "stretch"]},
     "align": {"type": "string", "values": list(ALIGNS)},
     "bounds_align": {"type": "string", "values": list(ALIGNS)},
