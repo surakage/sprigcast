@@ -211,6 +211,12 @@ def blank_garden(like: SceneCollection) -> SceneCollection:
 # Copies SprigCast keeps beside a garden or path: an unreadable one set aside, the one from before sprigs.
 # (Maple, Mac build 22: "Slothbloom 24 7 mac.before sound files" showed as a garden) any ".before-*.json" copy
 _SPARE_FILES = (".tmp", ".broken.json", ".before-sprigs.json", ".before-sound-files.json", ".bak.json")  # .bak: backups.last_good
+_BEFORE_COPY = re.compile(r"\.before-[a-z0-9-]+\.json$")  # every safety copy made on open (app/main.py): Dew,
+# 0.7 build 11: "Test garden.before one list" showed as a garden, and six other kinds would have too
+
+
+def _spare(file: str) -> bool:
+    return file.endswith(_SPARE_FILES) or bool(_BEFORE_COPY.search(file))
 
 
 class Shelf:
@@ -235,7 +241,7 @@ class Shelf:
         changed = False
         for kind in ("garden", "path"):  # a backup listed as one of them by an older version ("Gaming 2.bak")
             entries = self.index.gardens if kind == "garden" else self.index.paths
-            spares = [e for e in entries if e.file.endswith(_SPARE_FILES)
+            spares = [e for e in entries if _spare(e.file)
                       and e.id != (self.index.garden if kind == "garden" else self.index.path)]
             for entry in spares:
                 entries.remove(entry)
@@ -245,7 +251,7 @@ class Shelf:
             known = {e.file for e in entries}
             for file in sorted((self.folder / f"{kind}s").glob("*.json")):
                 rel = f"{kind}s/{file.name}"
-                if rel not in known and not file.name.endswith(_SPARE_FILES):
+                if rel not in known and not _spare(file.name):
                     name = file.stem.removeprefix(f"{kind}-").replace("-", " ").strip().capitalize() or kind
                     taken = {e.name.casefold() for e in entries}
                     base, n = name[:NAME_MAX], 2
