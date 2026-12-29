@@ -18,7 +18,10 @@ _mat0 = mat
 
 
 def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40, glow=0.0, alpha=1.0, trans=0.0, fur=False):
+    # softer shine everywhere (user 12-29): no mirror-sharp surfaces, thinner clear coats
+    rough = max(rough, .3 if metal else .38); coat *= .45; spec = min(spec, .4)
     m = _mat0(col, rough, spec, sss, coat, metal, bump, grain, glow, alpha, trans)
+    b0 = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b0.inputs["Coat Roughness"].default_value = .25
     m["fur"] = fur
     if fur:
         nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
@@ -92,6 +95,13 @@ def scan(asset, at=(0, 0, 0), size=1.9, rot=(0, 0, 0), pick=None, hue=0.0, brigh
             if o.type == "MESH" and pick not in o.name: bpy.data.objects.remove(o)
         new = [o for o in bpy.context.scene.objects if o not in before]
     meshes = [o for o in new if o.type == "MESH"]
+    for m in {m for o in meshes for m in o.data.materials if m and m.use_nodes}:  # scans shine softer too
+        b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if b and not b.inputs["Roughness"].links: b.inputs["Roughness"].default_value = max(b.inputs["Roughness"].default_value, .4)
+        elif b:
+            mr = m.node_tree.nodes.new("ShaderNodeMath"); mr.operation = "MAXIMUM"; mr.inputs[1].default_value = .4
+            src = b.inputs["Roughness"].links[0].from_socket; m.node_tree.links.new(src, mr.inputs[0]); m.node_tree.links.new(mr.outputs[0], b.inputs["Roughness"])
+        if b: b.inputs["Specular IOR Level"].default_value = min(b.inputs["Specular IOR Level"].default_value, .4)
     if hue or bright != 1.0:  # a scan's paint nudged toward the thing's usual colour (an amber duck made yellow)
         for m in {m for o in meshes for m in o.data.materials if m and m.use_nodes}:
             nt = m.node_tree; b = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -122,9 +132,14 @@ def reset(scale=2.3, front=False):
     # stay, softer, for shape
     hdr = _fetch(f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/{HDRI}_1k.hdr", CACHE / f"{HDRI}_1k.hdr")
     nt = s.world.node_tree; env = nt.nodes.new("ShaderNodeTexEnvironment"); env.image = bpy.data.images.load(str(hdr))
-    bg = nt.nodes["Background"]; nt.links.new(env.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1.0
-    for ob in s.objects:
-        if ob.type == "LIGHT": ob.data.energy *= .55
+    bg = nt.nodes["Background"]; nt.links.new(env.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = float(os.environ.get("ENV", ".6"))
+    # what shiny parts mirror of the studio is dimmer than the light it gives (user 12-29: reflections "to intense")
+    lp, mx, bg2 = nt.nodes.new("ShaderNodeLightPath"), nt.nodes.new("ShaderNodeMixShader"), nt.nodes.new("ShaderNodeBackground")
+    nt.links.new(env.outputs[0], bg2.inputs[0]); bg2.inputs[1].default_value = bg.inputs[1].default_value * float(os.environ.get("MIRROR", ".35"))
+    wout = nt.nodes["World Output"]; nt.links.new(lp.outputs["Is Glossy Ray"], mx.inputs[0])
+    nt.links.new(bg.outputs[0], mx.inputs[1]); nt.links.new(bg2.outputs[0], mx.inputs[2]); nt.links.new(mx.outputs[0], wout.inputs[0])
+    for ob in s.objects:  # toned down (user 12-29: "tone down on the lighting")
+        if ob.type == "LIGHT": ob.data.energy *= float(os.environ.get("LAMPS", ".35"))
     # a real lens (about 85 mm) from a little further back, not a flat drawing camera
     cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 85; cam.data.sensor_width = 36
     d = scale / 2 / math.tan(math.atan(18 / 85)) * 1.0
@@ -133,7 +148,7 @@ def reset(scale=2.3, front=False):
     cam.rotation_euler = (-cam.location).to_track_quat("-Z", "Y").to_euler()
     s.view_settings.view_transform = os.environ.get("VIEW", "Standard"); s.view_settings.look = os.environ.get("LOOK", "None")
     # the critters' warm rim light from behind, so edges read on the dark panel
-    l = bpy.data.lights.new("rim", "AREA"); l.size = 2.5; l.energy = 260; l.color = (1, .86, .7)
+    l = bpy.data.lights.new("rim", "AREA"); l.size = 2.5; l.energy = 120; l.color = (1, .86, .7)
     ob = bpy.data.objects.new("rim", l); s.collection.objects.link(ob); ob.location = (-1.5, 3.4, 2.6)
     from mathutils import Vector as _V
     ob.rotation_euler = (-_V(ob.location)).to_track_quat("-Z", "Y").to_euler()
