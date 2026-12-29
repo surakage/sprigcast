@@ -45,7 +45,7 @@ _RAN = "bloom sprig"
 
 _OWN: tuple[Ready, ...] = (
     # Screen
-    _r("item.toggle", "Show or Hide", "Screen", "item " + _RAN),
+    _r("item.toggle", "Flip Show or Hide", "Screen", "item " + _RAN),
     _r("item.place", "Move, Size or Turn", "Screen", "item x y scale rotation " + _RAN),
     _r("item.place:by", "Move By", "Screen", "item dx dy " + _RAN),
     _r("item.order", "Bring Forward or Back", "Screen", "item to " + _RAN),
@@ -64,7 +64,7 @@ _OWN: tuple[Ready, ...] = (
     _r("screenshot.take", "Take a Screenshot", "Screen", "source bloom"),
     # Sound
     _r("sound.volume:by", "Volume Up or Down", "Sound", "sound change", must="change"),
-    _r("sound.toggle", "Mute or Unmute", "Sound", "sound"),
+    _r("sound.toggle", "Flip Mute", "Sound", "sound"),
     _r("sound.balance", "Left or Right", "Sound", "sound balance"),
     _r("sound.monitor", "Who Hears It", "Sound", "sound mode"),
     _r("sound.vodSafe", "Keep Out of VODs", "Sound", "sound on"),

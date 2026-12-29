@@ -53,6 +53,10 @@ def when_tiles(ctx) -> dict[str, list[Tile]]:
     return out
 
 
+# A step of its own does these already; Any SprigCast Action still finds them
+_SAID = {"filter.set", "item.place", "item.place:by", "source.rotate"}
+
+
 def step_tiles(ctx, inside: tuple[str, ...]) -> dict[str, list[Tile]]:
     from sprigcast import light_steps, sprout_actions
 
@@ -81,7 +85,7 @@ def step_tiles(ctx, inside: tuple[str, ...]) -> dict[str, list[Tile]]:
                 tile.why = tr("Two levels deep at most")
             out[group].append(tile)
         out[group] += [Tile(tt(r.label), words.GROUP_ICONS[group], {"kind": "api", "do": r.key}, group) for r in ready.values()
-                       if r.group == group and r.key != "filter.set"]
+                       if r.group == group and r.key not in _SAID]
     return {group: tiles for group, tiles in out.items() if tiles}
 
 

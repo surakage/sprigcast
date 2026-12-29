@@ -64,6 +64,7 @@ def test_a_glide_goes_there_smoothly_and_comes_back(sized):
     move = video_effects(item.effects).move
     assert move[0] == -24 and move[1] == -14 and move[2] == 0.5 and move[4] == pytest.approx(0.1)
     tall = next(i for i in sized.col.scene("chat-v").items if i.source == "alert")
+    _until(lambda: tall.x != 0)  # (set right after the first, by the sprout's own thread)
     assert (tall.x, tall.y) == (2, 24), "its vertical one goes to its own middle"
     _idle()
     assert glides.spot(item) == home and not run.problem and not sprouts.HELD
