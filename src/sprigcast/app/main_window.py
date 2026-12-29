@@ -6508,18 +6508,21 @@ class MainWindow(QMainWindow):
             self._user_close = False
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        from sprigcast.app import logbook
+
         tray = getattr(self, "tray", None)
         user = event.spontaneous() or getattr(self, "_user_close", False)
-        if user and tray is not None and tray.closing():
+        with logbook.crash_notes_paused():  # (the tray and "You're live" questions: COM's 0x8001010d, Dew build 11)
+            to_tray = user and tray is not None and tray.closing()
+            stays = not to_tray and user and not self._may_close()
+        if to_tray:
             event.ignore()  # Close to the tray: hidden, and everything carries on
             self._pace_poll()
             return
-        if user and not self._may_close():
+        if stays:
             event.ignore()
             return
         log.info("closing: %s", close_reason(user, QApplication.instance()))  # who ended this run, in the log
-        from sprigcast.app import logbook
-
         logbook.crash_notes_off_for_closing()  # Windows: COM's handled 0x8001010d isn't a crash (Dew, 0.7 build 4)
         if tray is not None:
             tray.remove()
