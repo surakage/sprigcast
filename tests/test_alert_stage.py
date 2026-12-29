@@ -185,10 +185,6 @@ def test_text_shadow_falls_down_right_and_stays_in_the_box(st):
 def test_exact_bits_get_their_own_alert(al):
     s = {**al.AlertsSource.defaults, "min_bits": 100, "bits1_amount": 69, "bits1_text": "Nice, {name}!",
          "bits1_media": "/x/nice.gif", "bits2_amount": 67}
-    assert al.exact_bits(s, ev("cheer", amount=69)) == 1
-    assert al.exact_bits(s, ev("cheer", amount=67)) == 2
-    assert al.exact_bits(s, ev("cheer", amount=70)) is None
-    assert al.exact_bits(s, ev("follow", amount=69)) is None
     assert al.wanted(ev("cheer", amount=69), s)  # below Fewest Bits, but it has an alert of its own
     assert not al.wanted(ev("cheer", amount=70), s)
     exact = al.event_settings(s, ev("cheer", amount=69))

@@ -61,7 +61,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 - [Store plugin actions](#store-plugin-actions)
   - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.special`](#acornsspecial), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
-  - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
+  - **[Alerts](#alerts)**: [`alerts.get`](#alertsget), [`alerts.pause`](#alertspause), [`alerts.play`](#alertsplay), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.answers`](#quizanswers), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart), [`quiz.undo`](#quizundo)
@@ -3584,12 +3584,34 @@ Push Twitch's next ad break back 5 minutes (while you have snoozes left).
 
 ### Alerts
 
+#### `alerts.get`
+
+My Alerts: each one's name and whether it's on, and whether the queue is paused. *(looks only)*
+
+```json
+{"id": "1", "do": "alerts.get"}
+```
+
 #### `alerts.pause`
 
 Hold the alerts waiting (the one showing finishes).
 
 ```json
 {"id": "1", "do": "alerts.pause"}
+```
+
+#### `alerts.play`
+
+Play one of My Alerts, by its name.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the alert's name |
+| `viewer` | no | string | who started it, shown on the alert |
+| `text` | no | string | their message |
+
+```json
+{"id": "1", "do": "alerts.play", "name": "Name"}
 ```
 
 #### `alerts.resume`
@@ -3610,7 +3632,7 @@ End the alert showing now.
 
 #### `alerts.test`
 
-Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
+Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

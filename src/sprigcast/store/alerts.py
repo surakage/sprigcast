@@ -16,8 +16,10 @@ while they wait become one card ("Pal gifted 10 subs!").
                    (Pop, Bounce, Wiggle, Pulse, Wave) and Text Delay
     Text tab       a Text Style to start from (Match the Scene, Sunny, Snow, Canopy...) and its Font, Text Color,
                    Outline Color and Text Size (empty: the style's)
-    Exact Bits     (Twitch Bits) five amounts with an alert of their own (69, 420...): its words, picture, sound
-                   and scene; an empty part keeps the Bits alert's. An exact amount shows even under Fewest bits
+    Versions       any alert can have more of itself (core/alert_versions.py): an amount or more, an exact amount, a
+                   tier, a reward or at random, each with its own words, sound, picture and time. An amount's own
+                   version shows even under Fewest bits. The five old Exact Bits slots are read as versions
+    My Alerts      alerts you name yourself, played by a chat command, a hotkey, a Sprout or an app (alerts.play)
     A video with sound and no sound file of its own plays its own sound.
     Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount} {money}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
@@ -50,20 +52,20 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import alert_stage, avatars, cards, family, painted
+from sprigcast.core import alert_stage, alert_versions, avatars, cards, family, painted
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import live_for_viewers
+from sprigcast.plugin_hooks import live_for_viewers, register_event_watcher, register_hotkeys
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 82, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
-          "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
+          "new": "A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -73,7 +75,7 @@ KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
          "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!",
-         "hello": "{name} says hi!"}
+         "hello": "{name} says hi!", "hype": "A Hype Train is here!", "mine": "{alert}"}
 SUB_WORDS = "{message}"  # the small line under them: what the viewer wrote, if they did
 SOUND_LATE_S = 2.0  # a sound still being read when its alert comes on may start this late
 PLACE_S = 0.35  # an alert's new box is known this long before it shows: its places move first
@@ -104,7 +106,9 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # who has a partner critter gets a card with it on their first chat line of the day (read from chat, never sent to
 # the event bus). Viewers without a partner get none. It has no sound until one is picked.
 HELLO = "hello"
-PLACE_KINDS = {"twitch": (*KINDS, HELLO), "youtube": ("follow", "sub", "resub", "gift", "cheer", HELLO),
+HYPE = "hype"  # (user 2026-12-29 "Add all five") Twitch says a Hype Train started; off until it's switched on
+MINE = alert_versions.MINE_KIND  # one of My Alerts: reward = its name, reward_id = its id
+PLACE_KINDS = {"twitch": (*KINDS, HELLO, HYPE), "youtube": ("follow", "sub", "resub", "gift", "cheer", HELLO),
                "kick": ("follow", "sub", "resub", "gift", "cheer", HELLO),
                # (user 2026-12-16) TikTok through the TikFinity app: a gift is a "cheer" worth coins, shares count
                # once a viewer a session, likes only at each milestone (chat/tikfinity.py)
@@ -127,7 +131,7 @@ def place_key(platform: str, kind: str, part: str) -> str:
     return f"{kind}_{part}" if platform in ("twitch", "") else f"{platform}_{kind}_{part}"
 
 
-EXACT_SLOTS = 5
+EXACT_SLOTS = alert_versions.OLD_SLOTS
 EXACT_PARTS = ("amount", "text", "media", "sound", "scene")
 
 
@@ -157,27 +161,36 @@ def _giver(event: StreamEvent) -> tuple[str, str]:
 
 def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     """Does this event get an alert with these settings?"""
+    if event.kind == MINE:
+        row = alert_versions.find(settings, event.reward_id)
+        return row is not None and bool(row.get("on", True))
     if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
-            place_key(event.platform, event.kind, "on"), True):
+            place_key(event.platform, event.kind, "on"), event.kind != HYPE):
         return False
-    if event.kind == "cheer" and event.platform in ("twitch", "") and event.amount < _n(settings, "min_bits", 1, 1,
-                                                                                         1_000_000):
-        return exact_bits(settings, event) is not None  # (user 2026-12-20) an exact amount has its own alert
+    few = (event.kind == "cheer" and event.platform in ("twitch", "")
+           and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000)) or (
+        event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000))
+    return not few or alert_versions.amount_reached(settings, event)  # (user 2026-12-20) an amount with its own alert
 
-    if event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000):
-        return False
-    return True
+
+def name_on(event: StreamEvent) -> str:
+    """The name its card leads with: the viewer's, or what it is when nobody did it (a Hype Train, My Alerts)."""
+    if event.kind == MINE:
+        return event.reward or "My Alert"
+    return event.user or ("Hype Train" if event.kind == HYPE else "Someone")
 
 
 def words(event: StreamEvent, settings: dict[str, Any], mark: bool = False) -> tuple[str, str]:
     """(big line, small line) of an event's card; mark: the viewer's name marked for the card's accent (173)."""
     template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
-    name = cards.marked(event.user or "Someone") if mark else event.user or "Someone"
+    who = event.user or ("Hype Train" if event.kind == HYPE else "Someone")
+    name = cards.marked(who) if mark else who
     money = str(getattr(event, "money", "") or "")  # (#1286) "$5.00" for a Super Chat, "100 Kicks"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
             "money": money or f"{event.amount:,}",
             "bits": money or _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
             "months": _plural(event.amount, "month", "months"), "reward": event.reward or "a reward",
+            "alert": event.reward or "My Alert",
             "tier": "Prime" if event.tier == "prime" else f"Tier {event.tier or 1}"}
     try:
         big = template.format_map(_Missing(fill))
@@ -664,10 +677,10 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 HELLO_LINE = "Stopped by with their partner"
 KIND_COLOURS = {"follow": family.LEAF, "sub": family.TWITCH, "resub": "#c39bff", "gift": family.GOLD,
                 "cheer": family.SKY, "raid": family.CORAL, "redeem": "#3fd6c6", "share": "#8fd3ff",
-                "likes": "#ff8fb1", HELLO: "#9be37a"}
+                "likes": "#ff8fb1", HELLO: "#9be37a", HYPE: "#ff7ac6", MINE: family.GOLD}
 OLD_PURPLE = ("", "#a970ff", "#a970ffff")
 TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Bits",
-                   "raid": "New Raid", "redeem": "Redeemed", HELLO: "Partner Hello"},
+                   "raid": "New Raid", "redeem": "Redeemed", HELLO: "Partner Hello", HYPE: "Hype Train"},
         "youtube": {"follow": "New Subscriber", "sub": "New Member", "resub": "Member Milestone",
                     "gift": "Gifted Members", "cheer": "Super Chat", HELLO: "Partner Hello"},
         "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks",
@@ -676,7 +689,8 @@ TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub",
                    "likes": "Likes", HELLO: "Partner Hello"}}
 LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed", "resub": "Subscribed again",
                     "gift": "Gifted subs to the community", "cheer": "Cheered Bits",
-                    "raid": "Is raiding with their whole crew!", "redeem": "{reward}", HELLO: HELLO_LINE},
+                    "raid": "Is raiding with their whole crew!", "redeem": "{reward}", HELLO: HELLO_LINE,
+                    HYPE: "Just left the station. All aboard!"},
          "youtube": {"follow": "Subscribed on YouTube", "sub": "Joined as a member", "resub": "Has been a member a while",
                      "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat", HELLO: HELLO_LINE},
          "kick": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on Kick",
@@ -763,13 +777,15 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     own = str(settings.get(place_key(place, kind, "accent_color")) or "").lower() if settings.get(
         place_key(place, kind, "own_look")) else ""
     accent = own if own not in OLD_PURPLE else KIND_COLOURS.get(kind, family.TWITCH)
-    name = event.user or "Someone"
+    name = name_on(event)
     custom = str(settings.get(place_key(place, kind, "text")) or "")
     if custom and custom not in (_word(place, kind), WORDS.get(kind, "")):  # (left as it came: the new line)  # their own words: what follows the name
         line = family.split_name(words(event, settings, mark=True)[0])[1]
     else:
         line = LINES.get(place, {}).get(kind, "").format(reward=event.reward or ("a gift" if place == "tiktok"
                                                                                   else "a reward"))
+    if kind == MINE and custom in ("", WORDS[MINE]):
+        line = f"{event.user} started it" if event.user else ""
     if kind == HELLO and line == HELLO_LINE:  # "Stopped by with Mosslow"
         partner = partner_of(event)
         if partner:
@@ -804,7 +820,8 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     if kind in BIG and (place == "twitch" or kind != "cheer") and amount >= BIG[kind][0]:
         flag = BIG[kind][1]
     burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
-    return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
+    return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"),
+                        "" if kind == MINE and not event.platform else PLACE_NAMES.get(place, ""),
                         family.PLATFORM.get(place, family.TWITCH), partner_art(place, name), name, line, num, unit,
                         sub_words(event, settings)[:SAY_MOST], left, enter, burst, flag, avatars.ready(event))
 
@@ -854,7 +871,7 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
 # then that alert's Alert | Media | Sound | Style; what all alerts share (their look, the overall volume) under All
 # Alerts. An alert's Style is All Alerts' look until its "Own Look" is on.
 ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
-                          "raid": "Raid", "redeem": "Points", HELLO: "Partner Hello"},
+                          "raid": "Raid", "redeem": "Points", HELLO: "Partner Hello", HYPE: "Hype Train"},
                "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
                            "cheer": "Super Chat", HELLO: "Partner Hello"},
                "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks",
@@ -902,6 +919,10 @@ STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": 
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
                  "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Big Message"), *alert_stage.FONTS[1:])}
 PER_ALERT = PER_ALERT + STAGE_PARTS
+# Every setting one version (or one of My Alerts) has of its own, with what a new alert of your own starts from
+VERSION_PARTS = {"text": "", "sub_text": SUB_WORDS, "sound": "", "volume": 100, "media": "", "show_for": 6,
+                 "text_at": "bottom", "media_size": 360, **STAGE_DEFAULTS, "own_look": False, **LOOK_DEFAULTS}
+MINE_PARTS = {**VERSION_PARTS, "text": WORDS[MINE], "show_for": 0}
 
 
 def _event(p: str, k: str) -> dict:
@@ -1017,59 +1038,56 @@ SHOWS_WHEN = {**{place_key(p, k, part): (place_key(p, k, "on"), (True,)) for p, 
 # (user 2026-12-20) "custom for bits so i can add one universal alert for bits but i can also add custom like a 69 bit,
 # or 67 bit when that is cheered it shows a specific alert": Exact Bits slots on Twitch's Bits alert. A cheer of
 # exactly that many bits gets the slot's words, picture, sound and scene (an empty one keeps the Bits alert's).
-def exact_bits(settings: dict[str, Any], event: StreamEvent) -> int | None:
-    """The Exact Bits slot (1..EXACT_SLOTS) for a Twitch cheer of exactly its amount, or None."""
-    if event.kind != "cheer" or event.platform not in ("twitch", "") or event.amount <= 0:
-        return None
-    for n in range(1, EXACT_SLOTS + 1):
-        try:
-            if int(float(settings.get(exact_key(n, "amount"), 0) or 0)) == event.amount:
-                return n
-        except (TypeError, ValueError):
-            continue
-    return None
-
-
-def exact_amounts(settings: dict[str, Any]) -> list[tuple[int, int]]:
-    """The Exact Bits slots in use: (slot, its bits)."""
-    out = []
-    for n in range(1, EXACT_SLOTS + 1):
-        try:
-            bits = int(float(settings.get(exact_key(n, "amount"), 0) or 0))
-        except (TypeError, ValueError):
-            continue
-        if bits > 0:
-            out.append((n, bits))
-    return out
-
-
+# Since 2026-12-29 they are versions (core/alert_versions.py), and every alert can have them.
 def made_event(simulation: str, settings: dict[str, Any]) -> StreamEvent:
-    """The made-up event of a Preview pick: "twitch:follow", or "twitch:cheer:#2" for Exact Bits' second amount."""
-    from sprigcast.events import simulated
+    """The made-up event of a Preview pick: "twitch:follow" (the everyday alert), "twitch:cheer:#<version's id>" for
+    one of its versions, "mine:<id>" for one of My Alerts."""
+    from sprigcast.events import SIMULATED_USER, simulated
 
-    kind, _, slot = str(simulation or "").partition(":#")
-    event = simulated(kind)
-    bits = dict(exact_amounts(settings)).get(int(slot)) if slot.isdigit() else None
-    return replace(event, amount=bits, text="") if bits else event
+    pick, _, which = str(simulation or "").partition(":#")
+    if pick.startswith(MINE + ":"):
+        row = alert_versions.find(settings, pick[len(MINE) + 1:])
+        if row is None:
+            raise ValueError("no such alert")
+        return mine_event(row, SIMULATED_USER, test=True)
+    event = simulated(pick)
+    if which.isdigit() and int(which) <= EXACT_SLOTS:  # (the old Exact Bits slots)
+        which = f"bits{which}"
+    rows = alert_versions.versions(settings, event.platform, event.kind)
+    return alert_versions.sample_event(event, next((r for r in rows if r["id"] == which), None))
 
 
-def with_exact(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
-    """The settings with a matching Exact Bits slot's words, picture, sound and scene in place of Bits'."""
-    n = exact_bits(settings, event)
-    if n is None:
-        return settings
-    out = dict(settings)
-    for part in ("text", "media", "sound", "scene"):
-        value = str(settings.get(exact_key(n, part)) or "").strip()
-        if value:
-            out[place_key("twitch", "cheer", part)] = value
-    return out
+def mine_event(row: dict[str, Any], user: str = "", platform: str = "", user_id: str = "", text: str = "",
+               picture: str = "", test: bool = False) -> StreamEvent:
+    """One of My Alerts, as the event its card is drawn from (never on the event bus)."""
+    return StreamEvent(kind=MINE, platform=platform, user=user, user_id=user_id, text=text[:SAY_MOST],
+                       reward=str(row.get("name") or "")[:alert_versions.MOST_NAME], reward_id=str(row["id"]),
+                       picture=picture, test=test, at=time.monotonic())
+
+
+def with_version(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
+    """The settings with this event's version (or its own alert) in place of the everyday alert's."""
+    return alert_versions.overlay(settings, event, lambda part: place_key(event.platform, event.kind, part),
+                                  MINE_PARTS)
+
+
+def parts_of(settings: dict[str, Any], place: str, kind: str, row: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Everything one version is set to (None: the everyday alert): what Add and Duplicate copy."""
+    out = {part: settings.get(place_key(place, kind, part), VERSION_PARTS[part]) for part in VERSION_PARTS}
+    out["show_for"] = settings.get(place_key(place, kind, "show_for")) or settings.get("show_for", 6)
+    return {**out, **((row or {}).get("set") or {})}
+
+
+def stays_up(settings: dict[str, Any], event: StreamEvent) -> float:
+    """Its own Stays Up, else All Alerts' Show For. (Its sound can keep it up longer: _lasts.)"""
+    own = with_version(settings, event).get(place_key(event.platform, event.kind, "show_for"))
+    return _n({"s": own}, "s", 6, 2, 180) if own else _n(settings, "show_for", 6, 2, 30)
 
 
 def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
     """The settings one alert is drawn with: its own picture place and size, and All Alerts' look unless its Own
     Look is on (then its own colours)."""
-    settings = with_exact(settings, event)
+    settings = with_version(settings, event)
     out = dict(settings)
     for part in PER_ALERT:
         key = place_key(event.platform, event.kind, part)
@@ -1086,7 +1104,7 @@ def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, An
 
 
 def media_of(settings: dict[str, Any], event: StreamEvent) -> str:
-    return str(with_exact(settings, event).get(place_key(event.platform, event.kind, "media")) or "")
+    return str(with_version(settings, event).get(place_key(event.platform, event.kind, "media")) or "")
 
 
 def staged(settings: dict[str, Any], media: str) -> bool:
@@ -1178,15 +1196,15 @@ class Film:
     steady = True  # every picture has the same box (SampleGrab doesn't cut each one to what's drawn)
 
     def __init__(self, event: StreamEvent, settings: dict[str, Any]):
-        exact = with_exact(settings, event)
+        own = with_version(settings, event)
         self.event, self.settings = event, event_settings(settings, event)
         self.media = media_of(settings, event)
-        self._sound = str(exact.get(place_key(event.platform, event.kind, "sound")) or "")
+        self._sound = str(own.get(place_key(event.platform, event.kind, "sound")) or "")
         if self.media and not self._sound and is_video(self.media):
             self._sound = self.media
-        self._level = _n(exact, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100 * \
+        self._level = _n(own, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100 * \
             _n(settings, "sound_level", 100, 0, 200) / 100
-        self.seconds = max(_n(settings, "show_for", 6, 2, 30), sound_seconds(self._sound))
+        self.seconds = max(stays_up(settings, event), sound_seconds(self._sound))
         self.partner = partner_of(event)
         self._tall = _tall(self.settings)
         self._first: np.ndarray | None = None  # a video's or GIF's first picture, until the rest is read
@@ -1260,7 +1278,7 @@ class Film:
 class AlertsSource(Source):
     label = "Alerts"
     preview_in_column = True  # its snug card previews beside the settings, not across the top
-    defaults = {**{place_key(p, k, "on"): True for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
+    defaults = {**{place_key(p, k, "on"): k != HYPE for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
                 **{place_key(p, k, "sub_text"): SUB_WORDS for p, k in _ALL},
                 **{place_key(p, k, "media"): "" for p, k in _ALL},
                 **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
@@ -1368,13 +1386,16 @@ class AlertsSource(Source):
 
         s = {**cls.defaults, **settings}
         out = []
-        for sim in simulations_for((*KINDS, "share", "likes", HELLO), tuple(PLACE_KINDS)):
+        for sim in simulations_for((*KINDS, "share", "likes", HELLO, HYPE), tuple(PLACE_KINDS)):
             kind = sim[0].split(":")[1]
             if kind not in PLACE_KINDS.get(sim[2], ()) or not s.get(place_key(sim[2], kind, "on"), True):
                 continue
             out.append(sim)
-            if sim[0] == "twitch:cheer":  # its Exact Bits, each with the alert that amount gets
-                out += [(f"twitch:cheer:#{n}", f"{bits:,} Bits", "twitch") for n, bits in exact_amounts(s)]
+            rows = alert_versions.versions(s, sim[2], kind)
+            out += [(f"{sim[0]}:#{row['id']}", f"{sim[1]}: {name}", sim[2])
+                    for row, name in zip(rows, alert_versions.names(rows))]
+        out += [(f"{MINE}:{row['id']}", str(row.get("name") or "My Alert"), "") for row in alert_versions.mine(s)
+                if row.get("on", True)]
         return out
 
     def simulate(self, simulation: str) -> bool:
@@ -1397,6 +1418,8 @@ class AlertsSource(Source):
         self._box_said = False
         self._ended_at = 0.0
         self._skip = False
+        self._chat_version, self._chat_at = -1, None  # how far chat was read for My Alerts' commands
+        self._used: dict[str, float] = {}  # one of My Alerts -> when its command last played it
         self._hidden_key: tuple | None = None
         self._w = W
         self._h = H
@@ -1435,7 +1458,7 @@ class AlertsSource(Source):
 
     def _take_media(self, showing: Showing) -> None:
         """The picture and sound the settings give this alert now (picked as it came in, or changed since)."""
-        settings, event = with_exact(self.settings, showing.event), showing.event
+        settings, event = with_version(self.settings, showing.event), showing.event
         showing.sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
         media = media_of(settings, event)
         if media and not showing.sound and is_video(media):
@@ -1527,6 +1550,8 @@ class AlertsSource(Source):
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
+        if not event.id and not event.at:  # (told apart from the last one, for the versions picked at random)
+            event = replace(event, at=time.monotonic())
         coming = Showing(event)
         coming.made_up = preview
         self._take_media(coming)
@@ -1542,6 +1567,7 @@ class AlertsSource(Source):
                 for waiting in self._waiting:
                     if waiting.event.kind == "gift" and _giver(waiting.event) == _giver(event):
                         waiting.event = replace(waiting.event, amount=waiting.event.amount + event.amount)
+                        self._take_media(waiting)  # (the total may reach a version of its own)
                         return True
             self._waiting.append(coming)
             while len(self._waiting) > MOST_WAITING:
@@ -1550,6 +1576,34 @@ class AlertsSource(Source):
 
     def skip(self) -> None:
         self._skip = True
+
+    def _asked(self) -> list[StreamEvent]:
+        """The chat commands of My Alerts typed since the last look (render thread; nothing while chat is quiet)."""
+        from sprigcast import chat_bot
+        from sprigcast.chat.feed import FEED
+
+        if FEED.version == self._chat_version:
+            return []
+        self._chat_version, lines = FEED.snapshot()
+        before = self._chat_at
+        self._chat_at = max((line.at for line in lines), default=before or 0.0)
+        commands = alert_versions.chat_words(self.settings)
+        if before is None or not commands:  # what was said before Alerts came on air plays nothing
+            return []
+        out = []
+        for line in lines:
+            m = line.message
+            if line.at <= before or m.notice or not m.text.startswith("!") or getattr(m, "ignored", "") not in ("", "own"):
+                continue
+            word, _, rest = m.text[1:].strip().partition(" ")
+            row = commands.get(word.lower())
+            if row is None or not chat_bot._rank_ok(str(row.get("who") or "everyone"), m.badges):
+                continue
+            if line.at - self._used.get(row["id"], -1e9) < _n(row, "wait", 30, 0, 86_400):
+                continue
+            self._used[row["id"]] = line.at
+            out.append(mine_event(row, m.user, m.platform, m.user_id, rest.strip(), getattr(m, "picture", "") or ""))
+        return out
 
     # The picture (render thread) ------------------------------------------------------------------------------
 
@@ -1583,7 +1637,7 @@ class AlertsSource(Source):
 
     def _lasts(self, showing: Showing) -> float:
         """How long it stays up: Show For, or until its sound has played all the way through (user 2026-12-29)."""
-        return max(_n(self.settings, "show_for", 6, 2, 30), showing.sound_ends)
+        return max(stays_up(self.settings, showing.event), showing.sound_ends)
 
     def _start_sound(self, current: Showing, now: float) -> None:
         """Its sound, as it comes on. A file read for the first time (a video's own sound most of all) lands a moment
@@ -1591,7 +1645,8 @@ class AlertsSource(Source):
         samples = SOUNDS.get(current.sound)
         if samples is not None and now - current.since <= SOUND_LATE_S:
             event = current.event
-            self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100
+            own = with_version(self.settings, event)
+            self._sound_volume = _n(own, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100
             self._sound_at, self._sound = 0, samples
             self._sound_heard = False
             current.sound_ends = now - current.since + len(samples) / SOUND_RATE
@@ -1610,6 +1665,8 @@ class AlertsSource(Source):
             log.info(f"alerts: partner hello for a {event.platform} viewer")
             for wall in list(_WALLS):
                 wall.offer(event)
+        for event in self._asked():
+            self.offer(event)
         showing = self._next(time.monotonic())
         if showing is None and on_screen.editing(self.id) and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
@@ -1747,14 +1804,41 @@ def _walls(api) -> list:
 
 def _test(api, data):
     kind = str(data.get("kind") or "follow")
-    if kind not in KINDS:
-        raise ApiError("bad_request", f"kind: one of {', '.join(KINDS)}")
+    if kind not in (*KINDS, HYPE):
+        raise ApiError("bad_request", f"kind: one of {', '.join((*KINDS, HYPE))}")
     walls = _walls(api)
     if not walls:
         raise ApiError("not_allowed", "Alerts isn't on air.")
     for wall in walls:
         wall.offer(sample(kind), test=True)
     return {"sent": kind}
+
+
+def _settings(api) -> dict[str, Any]:
+    source = next((s for s in api.col.sources if s.kind == KIND), None)
+    if source is None:
+        raise ApiError("not_found", "Add Alerts first (+ → Plugins → Alerts).")
+    return source.settings or {}
+
+
+def _play(api, data):
+    row = alert_versions.find(_settings(api), str(data.get("name") or ""))
+    if row is None:
+        raise ApiError("not_found", "None of My Alerts has that name.")
+    walls = _walls(api)
+    if not walls:
+        raise ApiError("not_allowed", "Alerts isn't on air.")
+    if not row.get("on", True):
+        raise ApiError("not_allowed", f"{row.get('name') or 'That alert'} is switched off.")
+    event = mine_event(row, str(data.get("viewer") or "")[:60], text=str(data.get("text") or ""))
+    for wall in walls:
+        wall.offer(event)
+    return {"played": row.get("name") or ""}
+
+
+def _get(api, data):
+    return {"alerts": [{"name": row.get("name") or "", "on": bool(row.get("on", True))}
+                       for row in alert_versions.mine(_settings(api))], "paused": bool(_PAUSED[0])}
 
 
 def _skip(api, data):
@@ -1775,11 +1859,41 @@ def _resume(api, data):
     return {"paused": False}
 
 
-register_action("alerts.test", "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+register_action("alerts.test", "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).",
                 {"kind": "string"}, _test)
 register_action("alerts.skip", "End the alert showing now.", {}, _skip)
 register_action("alerts.pause", "Hold the alerts waiting (the one showing finishes).", {}, _pause)
 register_action("alerts.resume", "Let the waiting alerts show again.", {}, _resume)
+
+
+register_action("alerts.play", "Play one of My Alerts, by its name.",
+                {"name": "the alert's name", "viewer": "?who started it, shown on the alert", "text": "?their message"}, _play)
+register_action("alerts.get", "My Alerts: each one's name and whether it's on, and whether the queue is paused.", {},
+                _get)
+
+
+def _hotkeys(collection):
+    return [(f"alerts:play:{row['id']}", f"Alerts: {row.get('name') or 'My Alert'}")
+            for source in collection.sources if source.kind == KIND
+            for row in alert_versions.mine(source.settings or {}) if row.get("on", True)]
+
+
+def _run_hotkey(api, hid):
+    if not hid.startswith("alerts:play:"):
+        return None
+    try:
+        return f"Alerts: played {_play(api, {'name': hid[len('alerts:play:'):]})['played']}."
+    except ApiError as exc:
+        return str(exc)
+
+
+def _chat_wanted(collection) -> bool:
+    """One of My Alerts has a chat command: your chats are read for it, with the Chat panel closed too."""
+    return any(source.kind == KIND and alert_versions.chat_words(source.settings or {}) for source in collection.sources)
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
+register_event_watcher(lambda _api, _message: None, _chat_wanted)
 
 
 # (Petal plugins10, user OK 2026-12-27) the shared pop-up's steps: Quick Start, then one per place with its alerts
