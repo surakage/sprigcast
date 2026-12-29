@@ -1028,8 +1028,8 @@ class StreamSetup(CardDialog):
 
                 server = "server" in (problem(output, self.collection, self.host._has_key) or "")
                 signs = self.can_sign_in(service)
-                text = tr("{place} Needs a Server Address", place=label) if server else tr("{place} Needs a Stream Key", place=label)
-                out.append((text, False, "Sign In" if signs else "Add Key",
+                text = tr("{place} Needs a Server URL", place=label) if server else tr("{place} Needs a Stream Key", place=label)
+                out.append((text, False, "Sign In" if signs else "Set Up" if server else "Add Key",
                             (lambda s=service: self.sign_in(s)) if signs
                             else (lambda s=service, o=output: self.open_channel(s, o))))
             elif not self._shape_allows(output):
