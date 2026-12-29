@@ -13416,7 +13416,7 @@ class MainWindow(QMainWindow):
             if same is None or not same("stream", "clips"):
                 return {}
         try:
-            found = streaming.encoders_by_canvas()
+            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)()
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
