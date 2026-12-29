@@ -9,6 +9,7 @@
 //
 // Accurate words (project rule): "weak" and a lower quality only when a place really drops pictures; quality
 // steps back up after 30 calm seconds. A hot phone steps down too, and says so.
+import AVFoundation
 import CoreImage
 import CoreMedia
 import Foundation
