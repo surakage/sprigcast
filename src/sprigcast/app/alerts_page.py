@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -77,10 +78,9 @@ def wanted(cls) -> bool:
     return bool(getattr(cls, "alerts_page", False))
 
 
-def _alerts():
-    from sprigcast.store import alerts
-
-    return alerts
+def _module(cls):
+    """The plugin's own module, as it's installed: its places, alerts and parts."""
+    return sys.modules[cls.__module__]
 
 
 def lazy_keys(cls) -> set[str]:
@@ -90,14 +90,17 @@ def lazy_keys(cls) -> set[str]:
     from sprigcast.app import plugin_steps
 
     placed = {k for _title, keys in plugin_steps.own_steps(cls) for k in keys or ()}
-    al = _alerts()
+    al = _module(cls)
     mine = tuple(al.place_key(p, k, "") for p, k in al._ALL)
     return {k for k in cls.defaults if k not in placed
             and (k.startswith(mine) or k in ("min_bits", "min_raid") or k[:4] == "bits" and k[4:5].isdigit())}
 
 
 def _n(value: int) -> str:
-    return QLocale().toString(int(value))
+    """"1,000" as your language writes it."""
+    here = QLocale()
+    here.setNumberOptions(here.numberOptions() & ~QLocale.NumberOption.OmitGroupSeparator)
+    return here.toString(int(value))
 
 
 def _whole(value: Any, default: int = 0) -> int:
@@ -156,6 +159,12 @@ def _unit(text: str) -> QLabel:
     return label
 
 
+def _axis(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;")
+    return label
+
+
 def _spin(least: int, most: int, wide: int = 62) -> QSpinBox:
     from sprigcast.app.settings_dialog import _snug_number
 
@@ -164,7 +173,7 @@ def _spin(least: int, most: int, wide: int = 62) -> QSpinBox:
     box.setGroupSeparatorShown(most >= 10_000)
     box.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
     _snug_number(box, _n(min(most, 100_000)))
-    box.setMinimumWidth(max(wide, box.minimumWidth()))
+    box.setFixedWidth(max(wide, box.fontMetrics().horizontalAdvance(_n(most)) + 40))
     return box
 
 
@@ -261,11 +270,10 @@ class AlertCard(QFrame):
         picture.setStyleSheet(f"background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
                               " border-radius: 8px;")
         self.play = QPushButton()
-        self.play.setObjectName("alertPlay")
         self.play.setFixedSize(26, 28)
         self.play.setIcon(icons.icon("pack:play", PLAY_INK, 11))
         self.play.setIconSize(QSize(11, 11))
-        self.play.setStyleSheet(theme.button_style(13, "0px", selector="QPushButton#alertPlay")
+        self.play.setStyleSheet(theme.button_style(13, "0px")
                                 + theme.APPLY_COLORS)
         self.play.setAutoDefault(False)
         self.play.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -363,6 +371,7 @@ class AlertsPage:
 
     def __init__(self, dialog):
         self.dialog = dialog
+        self.al = _module(dialog._cls)
         self.v: dict[str, Any] = dialog._lazy_values
         for key in (av.VERSIONS, av.MINE):
             self.v[key] = list(dialog._kept.get(key) or [])
@@ -458,6 +467,9 @@ class AlertsPage:
         version = opened and (step.mine or step.row is not None)
         self.duplicate.setVisible(opened)
         self.delete.setVisible(bool(version))
+        link = getattr(self.dialog, "ignore_link", None)
+        if link is not None:
+            link.setVisible(not opened)
         self.delete.setText(tt("Delete Alert" if opened and step.mine else "Delete Version"))
 
     def ready(self) -> None:
@@ -495,7 +507,7 @@ class Step:
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.media_dialog import Choice
 
-        al = _alerts()
+        al = self.al = page.al
         self.page, self.dialog, self.title, self.frame = page, page.dialog, title, frame
         self.mine = title == MINE_STEP
         self.place = "" if self.mine else next(p for p, name in al.PLACE_NAMES.items() if name == title)
@@ -550,21 +562,35 @@ class Step:
         self.use_on_all.setStyleSheet(theme.button_style(12, "2px 12px"))
         self.use_on_all.setToolTip(tr("Every alert's words get this look: style, font, sizes and colors."))
         self.use_on_all.clicked.connect(self.copy_look)
-        rows = plugin_steps._next_panel(self.dialog, column, frame, "")
-        self.panel = self.dialog.step_panels[frame][-1]
-        self.panel.panel.title_words.hide()
-        bar = self.panel.panel.title_head
+        if self.mine:  # one panel: the tabs right under the alert's name
+            self.panel = QWidget()
+            self.panel.setStyleSheet("background: transparent;")
+            self.home = QVBoxLayout(self.panel)
+            self.home.setContentsMargins(0, 0, 0, 0)
+            self.home.setSpacing(0)
+            strip = QFrame()
+            strip.setObjectName("alertTabs")
+            strip.setStyleSheet(f"#alertTabs {{ background: transparent; border: none; border-bottom: 1px solid"
+                                f" {theme.PANE_LINE}; }}")
+            bar = QHBoxLayout(strip)
+            bar.setContentsMargins(0, 2, 0, 8)
+            self.home.addWidget(strip)
+            inner.addWidget(self.panel)
+        else:
+            self.home = plugin_steps._next_panel(self.dialog, column, frame, "")
+            self.panel = self.dialog.step_panels[frame][-1]
+            self.panel.panel.title_words.hide()
+            bar = self.panel.panel.title_head
         bar.insertWidget(0, self.pill)
         bar.insertStretch(1, 1)
         bar.addWidget(self.use_on_all)
-        self.home = rows
         self._turn_page()
 
     # the cards ------------------------------------------------------------------------------
 
     def deal(self) -> None:
         """The cards, laid out again."""
-        al, grid = _alerts(), self.cards_page.layout()
+        al, grid = self.al, self.cards_page.layout()
         while grid.count():
             card = grid.takeAt(0).widget()
             if card is not None:
@@ -640,7 +666,7 @@ class Step:
             row = next(r for r in av.mine(self.page.v) if r["id"] == which)
             self._keep_row({**row, "on": on})
         else:
-            self.page.v[_alerts().place_key(self.place, which, "on")] = on
+            self.page.v[self.al.place_key(self.place, which, "on")] = on
         for box in (self.cards[which].switch, self.switch if self.opened == which else None):
             if box is not None and box.isChecked() != on:
                 box.setChecked(on)
@@ -652,6 +678,9 @@ class Step:
     # an alert open --------------------------------------------------------------------------
 
     def open(self, which: str) -> None:
+        mid = getattr(self.dialog, "mid_scroll", None)
+        if mid is not None and mid.steady:  # one height from here on: a longer tab scrolls, the pop-up doesn't jump
+            mid.cap = min(mid.cap, max(mid.steady, 560))
         self.opened = self.last = which
         self.row = next((r for r in av.mine(self.page.v) if r["id"] == which), None) if self.mine else None
         self.tab = HOW[0] if self.mine else "alert"
@@ -759,7 +788,7 @@ class Step:
 
     def add_mine(self) -> None:
         if len(av.mine(self.page.v)) < av.MOST_MINE:
-            self._open_new(av.new_mine(self.page.v, dict(_alerts().MINE_PARTS)))
+            self._open_new(av.new_mine(self.page.v, dict(self.al.MINE_PARTS)))
 
     def copy_mine(self, which: str) -> None:
         """The same alert again under its own name, without the command and hotkey only one can have."""
@@ -794,7 +823,7 @@ class Step:
 
     def parts(self) -> dict[str, Any]:
         """Everything the open version is set to."""
-        al, v = _alerts(), self.page.v
+        al, v = self.al, self.page.v
         if self.mine:
             out = {**al.MINE_PARTS, **((self.row or {}).get("set") or {})}
             out["show_for"] = out.get("show_for") or self._usual()
@@ -811,7 +840,7 @@ class Step:
         if self.row is not None:
             self._keep_row({**self.row, "set": {**(self.row.get("set") or {}), **changed}})
             return
-        al = _alerts()
+        al = self.al
         for part, value in changed.items():
             self.page.v[al.place_key(self.place, self.opened, part)] = value
 
@@ -868,6 +897,30 @@ class Step:
         plugin_steps.panel_rows(self.panel)
         plugin_steps._even_rows(holder)
         plugin_steps._even_units(holder)
+        self._align(holder)
+
+    @staticmethod
+    def _align(holder: QWidget) -> None:
+        """Every unit ("%", "s", "Bits") one width, so the number boxes stand in one line."""
+        units, alone = [], []
+        for box in holder.findChildren(QAbstractSpinBox):
+            row = box.parentWidget()
+            lay = row.layout()
+            last = lay.itemAt(lay.count() - 1).widget() if lay is not None and lay.count() > 1 else None
+            while row is not None and row.objectName() != "setRow":
+                row = row.parentWidget()
+            if isinstance(last, QLabel) and last not in units and row is not None and not row.isHidden():
+                units.append(last)
+                if box.width() < 90:
+                    alone.append(box)
+        for box in alone:
+            box.setFixedWidth(max(b.width() for b in alone))
+        for unit in units:
+            unit.ensurePolished()
+        widest = max((u.fontMetrics().horizontalAdvance(u.text()) for u in units), default=0) + 4
+        for unit in units:
+            unit.setFixedWidth(widest)
+            unit.setProperty("snug", True)
 
     def _row(self, name: str, label: str, control: QWidget, lay: QVBoxLayout | None = None) -> settings_parts.SetRow:
         row = self.rows[name] = settings_parts.SetRow(tt(label), control)
@@ -876,7 +929,7 @@ class Step:
 
     def _part(self, part: str, wide: int = 0) -> QWidget:
         """The pop-up's own control for one part (made as Twitch's Follow has it), written to the open version."""
-        al, d = _alerts(), self.dialog
+        al, d = self.al, self.dialog
         key = al.place_key("twitch", "follow", part)
         widget = d._field(key, d._cls.defaults[key], d._cls.defaults[key])
         box = self.boxes[part] = dict.pop(d.fields, key)
@@ -884,6 +937,9 @@ class Step:
         if isinstance(widget, QComboBox):
             _fit(widget)
         elif wide:
+            if part.endswith("color"):  # (its empty words whole: "Color del estilo")
+                empty = tr(d.placeholders.get(key, ""))
+                wide = max(wide, widget.fontMetrics().horizontalAdvance(empty) + 62)
             widget.setFixedWidth(wide)
         return widget
 
@@ -896,15 +952,21 @@ class Step:
             self._refit()
 
     def _make_alert(self) -> None:
-        al = _alerts()
+        al = self.al
         if not self.mine:
             self.boxes["rule"] = rule = combo(9)
             self.amount = _spin(1, 1_000_000, 70)
             self.amount_unit = _unit("")
+            self.amount_unit.setObjectName("")  # (not a lone number's: its row holds the rule too)
             self.tier, self.reward = combo(9), combo(9)
             for value, name in av.TIERS:
                 self.tier.addItem(tt(name), value)
             _fit(self.tier)
+            for name in av.RULE_NAMES.values():
+                rule.addItem(tt(name))
+            _fit(rule)
+            for box in (self.tier, self.reward, self.amount_unit):  # (one of them at a time, so all on one line)
+                box.hide()
             self.reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
             self._row("when", "Plays When", _line(rule, self.amount, self.tier, self.reward, self.amount_unit, gap=8))
             told(rule, self._rule_changed)
@@ -912,14 +974,15 @@ class Step:
                 told(box, self._value_changed)
             self.fewest = _spin(1, 100_000)
             self.fewest_unit = _unit("Bits")
-            self._row("fewest", "Fewest Bits", _line(self.fewest, self.fewest_unit, gap=8))
+            self.fewest_unit.setObjectName("")
+            self._row("fewest", "Fewest Bits", _line(self.fewest, self.fewest_unit, gap=12))
             told(self.fewest, self._fewest_changed)
         self._row("text", "Message", self._part("text", WORDS_W))
         self._row("sub_text", "Small Message", self._part("sub_text", WORDS_W))
         self._row("sound", "Sound", self._sound_row())
         self._row("volume", "Volume", self._part("volume"))
         self.boxes["show_for"] = stay = _spin(2, int(al.SOUND_MOST_S))
-        self._row("show_for", "Stays Up", _line(stay, _unit("s"), gap=8))
+        self._row("show_for", "Stays Up", _line(stay, _unit("s"), gap=12))
         told(stay, self._stay_changed)
 
     # Plays When
@@ -951,6 +1014,7 @@ class Step:
         stay.setMinimum(max(2, min(stay.maximum(), self._long)))
         stay.setValue(_whole(parts.get("show_for"), 6))
         self._sound_words()
+        self._align(self.tabs["alert"])
 
     def _load_value(self) -> None:
         """Beside the rule: its number, its tier or its reward."""
@@ -988,6 +1052,7 @@ class Step:
         self._filling = True
         self._load_value()
         self._filling = False
+        self._align(self.tabs["alert"])
         self._deal_tiles()
 
     def _value_changed(self) -> None:
@@ -1021,10 +1086,9 @@ class Step:
         self.hear.clicked.connect(self._hear)
         return _line(widget, self.hear)
 
-    @staticmethod
-    def _length(path: str) -> int:
+    def _length(self, path: str) -> int:
         """The whole seconds a sound needs, 0 for none."""
-        return math.ceil(_alerts().sound_seconds(path)) if path else 0
+        return math.ceil(self.al.sound_seconds(path)) if path else 0
 
     def _sound_words(self) -> None:
         """"Big Horns.mp3 · 12 s", its middle cut when the name is long, never its length."""
@@ -1045,10 +1109,10 @@ class Step:
         path = self.boxes["sound"].text().strip()
         had, stay, ref = self._long, self.boxes["show_for"], self.ref()
         now = stay.value()
-        before = self.earlier.pop(ref, self._usual() if had and now == had else now)
+        before = self.page.earlier.pop(ref, self._usual() if had and now == had else now)
         self._sound, self._long = path, self._length(path)
         if self._long:
-            self.earlier[ref] = before
+            self.page.earlier[ref] = before
         self._filling = True
         stay.setMinimum(max(2, min(stay.maximum(), self._long)))
         stay.setValue(max(before, self._long))
@@ -1059,7 +1123,7 @@ class Step:
 
     def _stay_changed(self) -> None:
         if not self._filling:
-            self.earlier.pop(self.ref(), None)
+            self.page.earlier.pop(self.ref(), None)
             self.write({"show_for": self.boxes["show_for"].value()})
 
     def _hear(self) -> None:
@@ -1080,13 +1144,13 @@ class Step:
         self._row("media_size", "Picture Size", self._part("media_size"))
         self._row("layout", "Layout", self._part("layout"))
         for part in ("text_at", "text_place"):  # Card on Picture's, and Text Over Picture's
-            self._row(part, "Text At", self._pills(part, _alerts().TEXT_AT))
+            self._row(part, "Text At", self._pills(part, self.al.TEXT_AT))
         for name, label in (("picture", "Picture At"), ("text", "Text At")):
             made = []
             for axis in ("x", "y"):
                 self.boxes[f"{name}_{axis}"] = box = _spin(0, 100, 54)
                 told(box, lambda p=f"{name}_{axis}": self._changed(p))
-                made += [_unit(axis.upper()), box]
+                made += [_axis(axis.upper()), box]
             self._row(f"{name}_xy", label, _line(*made, gap=8))
         self._row("scene", "Moving Scene", self._part("scene"))
 
@@ -1116,10 +1180,12 @@ class Step:
         self._row("sub_edge", "Outline||small message", self._with_number("sub_edge_color", "sub_edge_size", "%"))
         self._row("sub_shadow", "Shadow||small message", self._with_number("sub_shadow_color", "sub_shadow_size", "px"))
         self._row("sub_shadow_soft", "Shadow Softness||small message", self._number("sub_shadow_soft", "px"))
+        for name in ("sub_font", "sub_size", "sub_fill_color", "sub_edge", "sub_shadow", "sub_shadow_soft"):
+            self.rows[name].label.setContentsMargins(18, 0, 0, 0)  # they belong to the row over them
 
     def _number(self, part: str, unit: str) -> QWidget:
         """A part's number alone, typed (its slider would only crowd the row)."""
-        least, most, step, _suffix = _alerts().STAGE_RANGES[part]
+        least, most, step, _suffix = self.al.STAGE_RANGES[part]
         self.boxes[part] = box = _spin(int(least), int(most), 54)
         box.setSingleStep(int(step))
         told(box, lambda: self._changed(part))
@@ -1137,16 +1203,15 @@ class Step:
         pill.group.idClicked.connect(lambda _i: self._small_picked())
         return pill
 
-    @staticmethod
-    def _small_own(parts: dict[str, Any]) -> bool:
-        usual = _alerts().STAGE_DEFAULTS
+    def _small_own(self, parts: dict[str, Any]) -> bool:
+        usual = self.al.STAGE_DEFAULTS
         return any(parts.get(p, usual[p]) != usual[p] for p in SMALL)
 
     def _small_picked(self) -> None:
         """Own starts looking just like Message; Same goes back to following it."""
         if self._filling:
             return
-        usual, parts = _alerts().STAGE_DEFAULTS, self.parts()
+        usual, parts = self.al.STAGE_DEFAULTS, self.parts()
         if self.boxes["small"].value() == "own":
             self.write({"sub_match": False, **{p: parts[q] for p, q in SMALL_FROM.items()}})
         else:
@@ -1156,7 +1221,7 @@ class Step:
 
     def copy_look(self) -> None:
         """This version's words' look onto every alert, every version and each of My Alerts."""
-        al, v, parts = _alerts(), self.page.v, self.parts()
+        al, v, parts = self.al, self.page.v, self.parts()
         look = {p: parts[p] for p in LOOK_PARTS}
         for place, kind in al._ALL:
             for part, value in look.items():

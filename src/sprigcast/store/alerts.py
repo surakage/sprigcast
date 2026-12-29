@@ -65,7 +65,7 @@ PLUGIN = {"id": "alerts", "name": "Alerts", "version": 84, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -917,7 +917,7 @@ STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_sta
                 "sub_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px")}
 STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
-                 "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Big Message"), *alert_stage.FONTS[1:])}
+                 "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Message"), *alert_stage.FONTS[1:])}
 PER_ALERT = PER_ALERT + STAGE_PARTS
 # Every setting one version (or one of My Alerts) has of its own, with what a new alert of your own starts from
 VERSION_PARTS = {"text": "", "sub_text": SUB_WORDS, "sound": "", "volume": 100, "media": "", "show_for": 6,
@@ -1295,7 +1295,7 @@ class AlertsSource(Source):
     # left empty, the Text Style's own colour is used
     placeholders = {**{place_key(p, k, part): "Style's Color" for p, k in _ALL
                        for part in ("text_fill_color", "text_edge_color", "sub_fill_color")},
-                    **{place_key(p, k, "sub_edge_color"): "Big Message's" for p, k in _ALL},
+                    **{place_key(p, k, "sub_edge_color"): "Message's" for p, k in _ALL},
                     **{place_key(p, k, "sub_text"): "Empty: no small line" for p, k in _ALL},
                     **{place_key(p, k, part): "Soft Black" for p, k in _ALL
                        for part in ("text_shadow_color", "sub_shadow_color")},
