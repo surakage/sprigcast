@@ -6,9 +6,10 @@ and pick it in that line's Reward column. A redeem of a reward no line has picke
 
     Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward | extension | chat | filter | kind
         effect "filter" (user 2026-12-27): a filter already on that leaf (its id, and its kind) is switched on for the
-        seconds, then off again; its own settings are never touched. The older effects:
-        effect: blackout, pixelate (Hide it), roll (Barrel roll), freeze (Freeze), flip (Hang). Add that plugin too.
-        e.g.  Blackout | blackout | Game | 10 | 500 | <reward id>
+        seconds, then off again; its own settings are never touched. Any other effect is
+        a ready-made filter, which SprigCast adds to that sprig itself, off, the first time it plays: blackout
+        (Curtain), pixelate (Mosaic), roll (Spin), freeze (Freeze), flip (Flip).
+        e.g.  Curtain | blackout | Game | 10 | 500 | <reward id>
     Exercises, one a line:        Name | reps | cost | reward | extension | chat     e.g.  Pushups | 10 | 1000 | <reward id>
     reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
     made for that line before rewards were picked, written in once it's found.
@@ -66,17 +67,18 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core import showing as on_screen
+from sprigcast.core.filter_list import PLAYED_ONLY as MOVES
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 78, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 80, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, chat commands and the Twitch extension",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -85,19 +87,23 @@ H = cards.H
 W = 900
 EFFECTS = {"blackout": "hide.blackout", "pixelate": "hide.pixelate", "roll": "roll.spin", "freeze": "freeze.start",
            "flip": "hang.start", "filter": ""}
-SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500 |  | points\nFreeze Frame | freeze | Game | 10 | 500 |  | bits"
+SAMPLE_EFFECTS = "Curtain | blackout | Game | 10 | 500 |  | points\nFreeze | freeze | Game | 10 | 500 |  | bits"
 SAMPLE_EXERCISES = ("Pushups | 10 | 1000 |  | points\nSquats | 20 | 1000 |  | points\n"
                     "Jumping Jacks | 20 | 800 |  | both\nBurpees | 5 | 1500 |  | bits")
 EFFECT_SAID = "{viewer} hit the stream with {name} for {seconds}s!"
 BOUGHT = "{viewer} bought {reps} {name}! Starting in {seconds}s."
 STARTS = "Time for {reps} {name} from {viewer}! A mod types !done when they're done."
 DONE = "{reps} {name} done! {name} this month: {month}."
+CLOSED = "SprigCast closed before its turn"
 LEFT = "{remaining} of {limit} exercises left this stream."
 NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points are back."
 REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
 # What the Twitch extension may offer for Bits: SprigCast's own names only (Twitch's extension rule 6.2.8: Bits
 # can't go to things a broadcaster or viewer specifies). A streamer's line counts when its name is one of these.
-EFFECT_NAMES = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze Frame", "flip": "Hang"}
+# An effect goes by its filter's name (user 2026-12-29 "Use these everywhere"); viewers may still type the old one
+OLD_NAMES = {"blackout": ("blackout",), "pixelate": ("hide it", "pixelate"), "roll": ("barrel roll",),
+             "freeze": ("freeze frame",), "flip": ("hang",)}
+WAS = {"Curtain": "Blackout", "Freeze": "Freeze Frame"}  # the sample lines, whose rewards were made under these
 BUILT_IN = {"pushups": "Pushups", "squats": "Squats", "situps": "Sit-Ups", "jumpingjacks": "Jumping Jacks",
             "lunges": "Lunges", "burpees": "Burpees", "crunches": "Crunches", "plank": "Plank", "wallsit": "Wall Sit",
             "highknees": "High Knees", "calfraises": "Calf Raises", "mountainclimbers": "Mountain Climbers",
@@ -203,13 +209,17 @@ class Tracker:
         # left on by a closed app goes off again at the next start (until 0: at once)
         lit = data.get("lit")
         self.lit: dict | None = {**lit, "until": 0.0} if isinstance(lit, dict) else None
+        # effects still waiting when SprigCast closed, to give back: [name, viewer, reward id, redemption id or ref]
+        self.back: list[list] = [w for w in data.get("waiting") or [] if isinstance(w, list) and len(w) == 4]
         self.used = 0  # exercises bought this stream
         self.live = False
         self.card: tuple[str, str] = ("", "")  # what the leaf shows, read by the render thread
 
     def save(self) -> None:
         community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals,
-                                        "lit": self.lit})
+                                        "lit": self.lit, "waiting": self.back + [
+                                            [e.name, who, "" if isinstance(ref, tuple) or e.name not in REWARDS
+                                             else REWARDS[e.name].id, ref] for e, who, ref in self.effects]})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -298,6 +308,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return _refund(settings, reward, event, bought.name, "too many effects are waiting")
         TRACK.effects.append((bought, viewer, event.ref))
+        TRACK.save()
         return "effect"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
@@ -392,9 +403,16 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
     return current
 
 
+HIDES = ("blackout", "pixelate")  # kept in TRACK.lit too: saved black when SprigCast closes, they'd stay black
+PLAYED = {"freeze": "freeze.start", "barrel_roll": "roll.spin", "hang": "hang.start"}  # filters with a time of their own: played for the
+# punishment's seconds instead (that time's setting stays as it is)
+
+
 def _filter_on(row: dict) -> bool:
-    """On and doing something: a Freeze whose time ran out counts as off."""
-    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") == "freeze" else 0
+    """On and doing something: a Freeze or Flip whose time ran out counts as off, and so does a Spin (it spins once)."""
+    if row.get("kind") == "barrel_roll":
+        return False
+    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") in ("freeze", "hang") else 0
     return bool(row.get("on")) and (not until or time.time() < until)
 
 
@@ -408,8 +426,13 @@ def _light(api, effect: Effect, now: float) -> str:
                         or key == "sprig" and f.get("kind") == effect.filter), None)  # (each place has its own)
             if row is None:
                 return "its filter isn't on that sprig anymore"
+            if row.get("kind") in MOVES:
+                return "a filter that moves things can't be switched on for a while"
             if _filter_on(row):
                 return "it's on already"
+            if action := PLAYED.get(str(row.get("kind"))):
+                api.run(action, {key: effect.target, "seconds": effect.seconds})
+                return ""
             TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
             TRACK.save()
             api.run("filter.set", {key: effect.target, "filter": effect.filter, "on": True})
@@ -440,7 +463,14 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     data = {"seconds": effect.seconds}
     for key in ("source", "sprig"):
         try:
+            if effect.effect in HIDES:
+                rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
+                if any(f.get("kind") in HIDES and f.get("on") for f in rows):
+                    return "it's hidden already"  # (hidden by the streamer: it never comes back into view by this)
             api.run(action, {**data, key: effect.target})
+            if effect.effect in HIDES:
+                TRACK.lit = {"key": key, "target": effect.target, "filter": effect.effect, "until": now + effect.seconds}
+                TRACK.save()
             return ""
         except ApiError as exc:
             if exc.code != "not_found":
@@ -448,15 +478,33 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     return f"there's no {effect.target}"
 
 
+def _give_back(settings: dict[str, Any]) -> None:
+    """Effects that were waiting when SprigCast closed: their points go back (a Bits one waits in the Pouch)."""
+    back, TRACK.back = TRACK.back, []
+    TRACK.save()
+    for name, viewer, reward_id, ref in back:
+        if isinstance(ref, list):
+            if len(ref) == 3:
+                _undo(settings, tuple(ref), str(viewer), str(name), CLOSED)
+        elif reward_id and ref:
+            from sprigcast.output import twitch_auth
+
+            community.twitch_call(twitch_auth.settle, reward_id, ref, False)
+            _say(settings, community.words(REFUNDED, viewer=viewer, name=name, reason=CLOSED))
+
+
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(live_for_viewers() is not None, settings)
+    if TRACK.back:
+        _give_back(settings)
     open_rewards(api)
     if TRACK.lit is not None and api is not None and now >= TRACK.lit["until"]:
         _unlight(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
+        TRACK.save()
         ours = isinstance(ref, tuple)  # from the Twitch extension: ("points", key, cost) or ("bits", key, item)
         reward = None if ours else REWARDS.get(effect.name)
         why = _run_effect(api, effect, now)
@@ -471,7 +519,7 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
             if reward is not None:
                 reward.settle(ref, True)
             _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
-            TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
+            TRACK.effect_until = now + effect.seconds + max(0.5, number(settings, "effect_gap", 1, 0, 60))
             community.stage_hold(KIND, effect.seconds, now, settings)
     current = TRACK.now
     if current is not None and current["phase"] == "grace" and now >= current["at"] \
@@ -523,12 +571,22 @@ def extension_menu(settings: dict[str, Any]) -> list[list]:
 
 def _own_name(effect: Effect) -> tuple[str, str]:
     """(id, SprigCast's own name) of an effect: a filter goes by its kind's name, never the streamer's."""
-    if effect.effect != "filter":
-        return effect.effect, EFFECT_NAMES[effect.effect]
+    from sprigcast.core import filter_list
     from sprigcast.core.filters import filter_kind
 
+    ready = effect.effect if effect.effect != "filter" else filter_list.READY_OF.get(effect.kind, "")
+    if ready:  # one and the same, whichever way the line was made
+        return ready, filter_list.ready_name(ready)
     info = filter_kind(effect.kind)
     return f"f-{effect.kind}"[:20], info.label if info is not None else ""
+
+
+def _also_called(line) -> set[str]:
+    """What a viewer may type for an effect besides its name: its filter's name, and the one it had before."""
+    if not isinstance(line, Effect):
+        return set()
+    own_id, own = _own_name(line)
+    return {own.lower(), *OLD_NAMES.get(own_id, ())} - {""}
 
 
 def _bits(settings: dict[str, Any], key: str) -> int:
@@ -566,6 +624,7 @@ def _take(settings: dict[str, Any], line, viewer: str, ref: tuple, name: str) ->
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return False, "Too many effects are waiting."
         TRACK.effects.append((replace(line, name=name, reward=NONE), viewer, ref))
+        TRACK.save()
         return True, f"{name} is on its way!"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
@@ -608,6 +667,8 @@ def chat_buy(key: str, viewer: str, wanted: str, settings: dict[str, Any]) -> st
     wanted = " ".join(wanted.lower().split())
     lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
     line = next((x for x in lines if x.chat and wanted in (x.name.lower(), getattr(x, "title", x.name).lower())), None)
+    if line is None:
+        line = next((x for x in lines if x.chat and wanted in _also_called(x)), None)
     if line is None:
         return ""
     from sprigcast import viewer_requests
@@ -722,7 +783,8 @@ def look_now(api) -> None:
     old = old if isinstance(old, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
         if effect.name not in REWARDS:  # made once (each one made stays in SprigCast's list of its own rewards)
-            REWARDS[effect.name] = community.OwnReward(effect.name, effect.cost, "A screen effect")
+            REWARDS[effect.name] = community.OwnReward(effect.name, effect.cost, "A screen effect",
+                                                       key="" if effect.reward else WAS.get(effect.name, ""))
         REWARDS[effect.name].ensure(effect.name, effect.cost, picked=_pick(effect.reward, old, effect.name))
     for exercise in parse_exercises(settings.get("exercises", "")):
         if exercise.title not in REWARDS:
@@ -740,7 +802,7 @@ def _pick(line_reward: str, old: dict | None, name: str) -> str | None:
         return ""
     if line_reward:
         return line_reward
-    return None if old is None else str(old.get(name) or "")
+    return None if old is None else str(old.get(name) or old.get(WAS.get(name, "")) or "")
 
 
 def with_costs(text: str, costs: dict[str, Any], name_of, cost_at: int) -> str:
