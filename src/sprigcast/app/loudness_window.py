@@ -219,6 +219,10 @@ def keep_open(window) -> LoudnessWindow:
     if card is None:
         engine = getattr(window, "engine", None)
         card = window._loudness_window = LoudnessWindow(getattr(engine, "mixer", None), window)
+    if not card.isVisible():
+        from sprigcast.app.modal import over_popup
+
+        over_popup(card)  # (from Settings: it takes clicks while Settings is open)
     card.show()
     card.raise_()
     card.activateWindow()

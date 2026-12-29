@@ -480,6 +480,12 @@ class RecordingCards(PageCards):
         if path:
             self.clips_folder.setText(path)
 
+    def tracks_again(self) -> None:
+        """Tools → Sound was open over Settings: its Tracks show here, unless they were picked here too."""
+        if self.record_tracks.value() == self._tracks_loaded:
+            self.record_tracks.set_value(self.collection.recording.audio_tracks)
+            self._tracks_loaded = self.record_tracks.value()
+
     def apply_to(self, collection: SceneCollection) -> None:
         from sprigcast.app import features
         from sprigcast.output import naming
@@ -496,6 +502,7 @@ class RecordingCards(PageCards):
             if self.record_tracks.value() != self._tracks_loaded:
                 rec.audio_tracks = self.record_tracks.value()
                 rec.voice_track = 3 in rec.audio_tracks
+                self._tracks_loaded = self.record_tracks.value()
         self.clip_seconds.interpretText()
         rec.replay_seconds = self.clip_seconds.value()
         rec.clips_folder = self.clips_folder.text().strip()

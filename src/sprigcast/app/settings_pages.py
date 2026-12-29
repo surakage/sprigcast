@@ -622,12 +622,40 @@ class SimplePages:
 
     # Updates -----------------------------------------------------------------------
 
-    def _sound_cards(self) -> QWidget:
-        from sprigcast.app.settings_apps import SoundCards
+    def _sound_page(self) -> QWidget:
+        from sprigcast.app.sound_cards import SoundPage
 
-        cards = SoundCards()
-        cards.opened.connect(self._open_sound)
-        return cards
+        def main(name: str, otherwise=None):  # (read when wanted: the window over the main one changes)
+            return getattr(self.parent(), name, otherwise)
+
+        page = self.sound_page = SoundPage(self.collection, self.recording, lambda: main("_last_levels", (0.0, {})),
+                                           lambda: getattr(main("engine"), "mixer", None))
+        page.wanted.connect(self._open_sound)
+        page.loud.keep.clicked.connect(self._keep_meter_open)
+        page.loud.keep.setEnabled(self.parent() is not None)
+        page.tracks_changed.connect(self._tracks_from_sound)
+        cards = self.__dict__.get("recording_cards")
+        if cards is not None:
+            page.show_tracks(cards.record_tracks.value())
+        self._saves["Sound", "Sound"] = page.apply
+        return page
+
+    def _keep_meter_open(self) -> None:
+        from sprigcast.app.loudness_window import keep_open
+
+        keep_open(self.parent())
+
+    def _tracks_from_sound(self, kept: list) -> None:
+        """Sound's Tracks and What Gets Recorded's Sound Tracks are one setting."""
+        cards = self.__dict__.get("recording_cards")
+        if cards is not None:
+            cards.record_tracks.set_value(kept)
+            cards.saved_to.say_left()
+
+    def _tracks_from_recording(self, kept: list) -> None:
+        page = self.__dict__.get("sound_page")
+        if page is not None:
+            page.show_tracks(kept)
 
     def _about_card(self) -> SetCard:
         from sprigcast import build_label, build_stamp, display_version

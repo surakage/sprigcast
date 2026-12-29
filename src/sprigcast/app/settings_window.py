@@ -218,6 +218,8 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Updates", "App/Updates", False), ("Check for updates", "App/Updates", False),
     ("What's new", "App/Updates", False), ("About SprigCast", "App/Updates", False),
 ]
+# What a search calls a setting -> its line's or card's name on the page, where they differ
+FOUND_AS: dict[str, str] = {}
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
              "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide SprigCast from capture": "windows",
@@ -927,7 +929,7 @@ class SettingsWindow(SimplePages, QDialog):
             "Going Live": self._stream_page,
             "Recording": self._recording_page,
             "Canvas": self._video_page,
-            "Sound": self._sound_cards,
+            "Sound": self._sound_page,
             "Look": self._look_page,
             "Building": self._building_page,
             "Performance": self._performance_page,
@@ -1163,8 +1165,8 @@ class SettingsWindow(SimplePages, QDialog):
 
     def open_tab(self, tab: str) -> None:
         """Show a page, or one of its own tabs ("Audio/Sounds"). Older names are taken too."""
-        page = sound_page(tab)
-        if page:  # Sound has a window of its own (Tools → Sound)
+        page = sound_page(tab) if "/" in TAB_ALIASES.get(tab, tab) else ""
+        if page:  # a page of Sound's own window (Tools → Sound); "Sound" itself is the page here
             self._open_sound(page)
             return
         tab, sub = where_is(tab)
@@ -1187,6 +1189,10 @@ class SettingsWindow(SimplePages, QDialog):
         self.on_sound(self, page)
         if setup is not None:
             setup.sound_changed(before)
+        if "sound_page" in self.__dict__:
+            self.sound_page.load()
+        if "recording_cards" in self.__dict__:
+            self.recording_cards.tracks_again()
 
     @staticmethod
     def _hits(text: str) -> list[tuple[str, str, bool]]:
@@ -1223,8 +1229,7 @@ class SettingsWindow(SimplePages, QDialog):
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)
-        if not sound_page(where):
-            self._reveal(label)
+        self._reveal(FOUND_AS.get(label, label))
 
     def _reveal(self, label: str) -> QWidget | None:
         """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
@@ -1767,7 +1772,7 @@ class SettingsWindow(SimplePages, QDialog):
         q.optimize.clicked.connect(self._optimize)
         ask, also, delay = self._start_and_stop()
         self._live_cards = ([grid, delay], [q.card], [ask, also])
-        self._live_expert = ([grid, also], [q.card, delay], [q.stream_form.fine, ask, q.sound])
+        self._live_expert = ([grid, also], [q.card, delay, ask], [q.stream_form.fine, q.sound])
         cards = self.live_cards = PageCards(*self._live_expert)
         self._show_live_expert()
         self.show_places()
@@ -1894,6 +1899,10 @@ class SettingsWindow(SimplePages, QDialog):
         cards = RecordingCards(self.collection, self.recording_page, self.recording, self._records_with_live())
         cards.record_with_live.toggled.connect(self._same_with_live)
         self.recording_cards = cards
+        sound = self.__dict__.get("sound_page")
+        if sound is not None:
+            cards.record_tracks.set_value(sound.tracks_kept())
+        cards.record_tracks.changed.connect(self._tracks_from_recording)
         return cards
 
     def _tab_changed(self, row: int) -> None:

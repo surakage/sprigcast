@@ -53,9 +53,9 @@ def held(*things: QWidget | str, gap: int = 8) -> QWidget:
     return holder
 
 
-def number(value: int, least: int, most: int, name: str = "", width: int = 0) -> QSpinBox:
+def number(value: int, least: int, most: int, name: str = "", width: int = 0, box: QSpinBox | None = None) -> QSpinBox:
     """A number you type: no arrows, as wide as its longest value."""
-    box = QSpinBox()
+    box = box if box is not None else QSpinBox()
     box.setRange(least, most)
     box.setValue(int(value))
     box.setKeyboardTracking(False)  # (a typed 120 isn't 12 on its way)
@@ -66,6 +66,31 @@ def number(value: int, least: int, most: int, name: str = "", width: int = 0) ->
     if name:
         box.setAccessibleName(tr(name))
     return box
+
+
+class Tenths(QSpinBox):
+    """A number with one decimal, counted in tenths: value() 9 reads "0.9"."""
+
+    def textFromValue(self, value: int) -> str:  # noqa: N802
+        return self.locale().toString(value / 10, "f", 1)
+
+    def valueFromText(self, text: str) -> int:  # noqa: N802
+        number, ok = self.locale().toDouble(text.strip())
+        if not ok:
+            try:
+                number = float(text.strip().replace(",", "."))
+            except ValueError:
+                return self.value()
+        return round(number * 10)
+
+    def validate(self, text: str, at: int):  # noqa: N802
+        from PySide6.QtGui import QValidator
+
+        good = all(c.isdigit() or c in ".," for c in text) and sum(c in ".," for c in text) <= 1
+        if not good:
+            return QValidator.State.Invalid, text, at
+        whole = any(c.isdigit() for c in text) and self.minimum() <= self.valueFromText(text) <= self.maximum()
+        return (QValidator.State.Acceptable if whole else QValidator.State.Intermediate), text, at
 
 
 def line(name: str, control: QWidget | QLayout | None = None, *, tip: str = "", lead: QWidget | None = None,
@@ -103,6 +128,29 @@ class Block(CardRow):
         self.layout().setContentsMargins(0, top, 0, bottom)
         self.layout().addWidget(inner, 1)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+
+class Under(CardRow):
+    """A line with something as wide as the card under its name and control (a level under its device)."""
+
+    def __init__(self, name: str, control: QWidget | None, under: QWidget, units: float = 1.75):
+        super().__init__(tt(name) if name else "", control)
+        self.units = units
+        row = self.layout()
+        while row.count():
+            row.takeAt(0)
+        both = QVBoxLayout()
+        both.setSpacing(9)
+        top = QHBoxLayout()
+        top.setSpacing(11)
+        top.addWidget(self.label, 1)
+        if control is not None:
+            top.addWidget(control)
+        both.addStretch(1)
+        both.addLayout(top)
+        both.addWidget(under)
+        both.addStretch(1)
+        row.addLayout(both, 1)
 
 
 class Ring(QRadioButton):
@@ -183,8 +231,9 @@ class SetCard(PictureCard):
         self.arrow.hide()
         self.changed: Callable[[], None] | None = None  # the page's: a line came or went
         self.action = action
+        self.leads = False
         if action is not None:
-            self.head.layout().addWidget(action)
+            self.head.layout().insertWidget(self.head.layout().indexOf(self.arrow), action)
         self.set_say(fact)
 
     def title(self) -> str:
@@ -193,8 +242,18 @@ class SetCard(PictureCard):
     def set_say(self, words: str, need: bool = False) -> None:
         super().set_say(words, need)
         self.button.hide()
-        self.arrow.hide()
+        self.arrow.setVisible(self.leads)
         self.say.setVisible(bool(words))
+
+    def leads_on(self, tip: str = "") -> SetCard:
+        """Its head opens more of it (a window of its own): a chevron at its right end, `opened` when pressed."""
+        self.leads, self.head.quiet = True, False
+        self.head.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.head.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.head.setAccessibleName(self.title())
+        self.head.setToolTip(tr(tip) if tip else "")
+        self.arrow.show()
+        return self
 
     def fact_label(self, label: QLabel, gap: int = 8) -> None:
         """A label of the page's own beside the fact line (Updates: "Checking…")."""
@@ -269,12 +328,16 @@ class PageCards(QWidget):
         self.across.setSpacing(GAP)
         page.addWidget(self.band)
         page.addStretch(1)
-        for card in self.cards():
-            card.setParent(self.band)
-            card.changed = self._later
-            card.installEventFilter(self)
         self._port: QWidget | None = None
+        self._take_in()
         self._lay()
+
+    def _take_in(self) -> None:
+        for card in self.cards():
+            if card.parentWidget() is not self.band:
+                card.setParent(self.band)
+                card.changed = self._later
+                card.installEventFilter(self)
 
     def cards(self) -> list[SetCard]:
         return [card for column in self.columns for card in column]
@@ -288,6 +351,7 @@ class PageCards(QWidget):
         columns = [list(column) for column in columns]
         if columns != self.columns:
             self.columns = columns
+            self._take_in()
             self._later()
 
     # Laying out ----------------------------------------------------------------------
@@ -397,4 +461,4 @@ def scrolled(page: QWidget) -> QScrollArea:
     return _scrolled(page)
 
 
-__all__ = ["HEAD", "Block", "PageCards", "Radios", "Ring", "SetCard", "held", "hidden", "line", "number", "ring_line", "scrolled"]
+__all__ = ["HEAD", "Block", "PageCards", "Radios", "Ring", "SetCard", "Tenths", "Under", "held", "hidden", "line", "number", "ring_line", "scrolled"]
