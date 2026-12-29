@@ -69,17 +69,17 @@ WHENS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "reward": ("Reward", "viewers", {"platform": ("pick", "twitch", ("twitch", "kick")), "reward": ("text", "", 80)}),
     "command": ("Chat Command", "viewers", {"word": ("text", "", 30), "more": ("text", "", 200), "places": ("places", _ALL, PLACES),
                                             "who": ("pick", "everyone", _WHO), "cost": ("num", 0, 0, 1_000_000)}),
-    "money": ("Super Chat / Cheer", "viewers", {"platform": ("pick", "youtube", ("twitch", "youtube", "kick")),
+    "money": ("Super Chat or Bits", "viewers", {"platform": ("pick", "youtube", ("twitch", "youtube", "kick")),
                                                 "least": ("num", 0, 0, 1_000_000), "most": ("num", 0, 0, 1_000_000)}),
     "gift": ("TikTok Gift", "viewers", {"gift": ("text", "", 60), "least": ("num", 0, 0, 1_000_000)}),
     "live": ("Goes Live", "stream", {"places": ("places", _ALL, PLACES)}),
     "offline": ("Goes Offline", "stream", {"places": ("places", _ALL, PLACES)}),
     "bloom": ("Bloom Changes", "stream", {"bloom": ("text", "", 120)}),
-    "record": ("Recording Starts / Stops", "stream", {"state": ("pick", "starts", ("starts", "stops"))}),
-    "ad": ("Ad Break Starts / Ends", "stream", {"state": ("pick", "starts", ("starts", "ends"))}),
+    "record": ("Recording", "stream", {"state": ("pick", "starts", ("starts", "stops"))}),
+    "ad": ("Ad Break", "stream", {"state": ("pick", "starts", ("starts", "ends"))}),
     "every": ("Every Few Minutes", "stream", {"minutes": ("num", 15, 1, 720)}),
     "follow": ("Follow", "community", {"places": ("places", _ALL, PLACES)}),
-    "sub": ("Sub / Gift Sub", "community", {"places": ("places", _ALL, PLACES),
+    "sub": ("Sub or Gift Sub", "community", {"places": ("places", _ALL, PLACES),
                                             "what": ("pick", "any", ("any", "sub", "resub", "gift")),
                                             "least": ("num", 0, 0, 10_000)}),
     "raid": ("Raid", "community", {"places": ("places", ["twitch", "kick"], ("twitch", "kick")),
@@ -155,7 +155,7 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
                                 **_for(0, 0, LONGEST_S)}),
     "text": ("Text", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "words": ("text", "", 300),
                               **_for(5, 0, LONGEST_S)}),
-    "leaf": ("Show / Hide Sprig", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
+    "leaf": ("Show or Hide Sprig", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
                                           "how": ("pick", "own", ("own", "fade", "slide", "swipe")),
                                           "side": ("pick", "left", ("left", "right", "up", "down")),
                                           **_for(0, 0, LONGEST_S)}),
@@ -170,13 +170,13 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "say": ("Say in Chat", "stream", {"words": ("text", "", 400), "places": ("places", [], PLACES)}),
     "chat_mode": ("Chat Mode", "stream", {"mode": ("pick", "shield", ("shield", "slow", "followers", "emote", "subs")),
                                           "turn_on": ("flag", True), "amount": ("num", 0, 0, 129_600)}),
-    "live": ("Go Live / End", "stream", {"go": ("pick", "live", ("live", "end"))}),
+    "live": ("Go Live or End", "stream", {"go": ("pick", "live", ("live", "end"))}),
     "record": ("Record", "stream", {"go": ("pick", "start", ("start", "stop"))}),
     "shoutout": ("Shoutout", "stream", {"who": ("text", "", 60)}),
     "wait": ("Wait", "stream", {"seconds": ("num", 5, 0.1, LONGEST_S), "most": ("num", 0, 0, LONGEST_S)}),
     "lights": ("Lights", "stream", {}),  # light_steps.clean keeps its fields
     "punishment": ("Punishment", "stream", {"name": ("text", "", 60)}),
-    "api": ("SprigCast Action", "more", {}),  # sprout_actions.py: what the API can do
+    "api": ("Any SprigCast Action", "more", {}),  # sprout_actions.py: what the API can do
     # Flow. "do" and "else" hold steps of their own, two levels deep at most
     "if": ("If / Else", "flow", dict(_QUESTION)),
     "switch": ("Switch", "flow", {"left": ("text", "{message}", 200)}),  # "cases": [{"is", "do"}], and "else"
@@ -1402,6 +1402,55 @@ def _value(run: Run, step: dict[str, Any]) -> None:
             keep_value(name, new)
         run.values.pop(name, None)
     _value_moved(run, name, was, new)
+
+
+def _names_in(row: Any, old: str, new: str | None) -> tuple[Any, bool]:
+    """A Sprout (or a part of one) with the value old called new, and whether it was in there. new None: only look."""
+    if isinstance(row, list):
+        done = [_names_in(x, old, new) for x in row]
+        return [d[0] for d in done], any(d[1] for d in done)
+    if isinstance(row, dict):
+        found, out = False, {}
+        for key, value in row.items():
+            if key == "name" and row.get("kind") in ("value", "get", "line") and isinstance(value, str):
+                same = _value_name(value) == old
+                out[key], found = new if same and new else value, found or same
+            else:
+                out[key], had = _names_in(value, old, new)
+                found = found or had
+        return out, found
+    if not isinstance(row, str) or "{value:" not in row:
+        return row, False
+    found = False
+
+    def swap(mark: re.Match) -> str:
+        nonlocal found
+        name = _value_name(mark[1])
+        part = name[len(old):] if name == old or re.fullmatch(re.escape(old) + r" (count|first|last|random|\d+)", name) else None
+        found = found or part is not None
+        return mark[0] if part is None or not new else f"{{value:{new}{part}}}"
+    return re.sub(r"\{value:([^{}]+)\}", swap, row), found
+
+
+def users_of(name: str) -> list[str]:
+    """The Sprouts that use this value, by name."""
+    return [s["name"] for s in all_sprouts() if _names_in({k: s[k] for k in ("when", "do", "only")}, _value_name(name), None)[1]]
+
+
+def rename_value(old: str, new: str) -> None:
+    """A value's new name, here and in every Sprout that uses it. The window's thread."""
+    old, new = _value_name(old), _value_name(new)
+    if old == new or not new:
+        return
+    sprout_values.rename(old, new)
+    with _LOCK:
+        items = _items()
+        for n, sprout in enumerate(items):
+            parts, found = _names_in({k: sprout[k] for k in ("when", "do", "only")}, old, new)
+            if found:
+                items[n] = clean({**sprout, **parts})
+        _keep()
+    _changed()
 
 
 def set_value(name: str, words: str) -> str:

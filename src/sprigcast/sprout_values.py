@@ -161,6 +161,19 @@ def start_of(name: str, usual: str = "0") -> str:
     return row["start"] if row else usual
 
 
+def rename(old: str, new: str) -> None:
+    """Call it something else (sprouts.rename_value does it in the Sprouts too)."""
+    old, new = plain(old), plain(new)
+    with LOCK:
+        _read()
+        if new in MADE or new in KEPT or new in THEIRS:
+            raise ActionError("another value is called that")
+        for rows in (KEPT, THEIRS, MADE):
+            if old in rows:
+                rows[new] = rows.pop(old)
+        _save()
+
+
 def forget(name: str) -> None:
     """The value itself and what it holds."""
     with LOCK:
