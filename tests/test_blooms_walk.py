@@ -82,6 +82,26 @@ def test_delete_takes_every_picked_sprig(shown, monkeypatch):  # noqa: F811
     assert [i.source for i in next(s for s in col.scenes if s.id == "b2").items] == ["s_frame"]
 
 
+@pytest.mark.parametrize("at, stays", [(0, False), (1, True), (None, True)])
+def test_delete_several_asks_once_for_both_canvases(linked, monkeypatch, at, stays):
+    """(Dew, build 11: five went, their copies on Vertical stayed and nothing said so)"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    col, w, app, twin = linked
+    asked = _answers(monkeypatch, at)
+    bloom = next(s for s in col.scenes if s.id == "b2")
+    had = [i.source for i in bloom.items]
+    _press(w, app, lambda: _sprig(w, "s_cam"), "name")
+    there = w.scene_tree.visualItemRect(_sprig(w, "bd")).center()  # (Backdrop is on Horizontal only)
+    QTest.mouseClick(w.scene_tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, there)
+    app.processEvents()
+    w._delete_key_in_list()
+    assert asked == [("Remove 2 Sprigs", ["Both Horizontal and Vertical", "Only Horizontal"])]
+    assert [i.source for i in bloom.items] == (had if at is None else ["s_frame"])
+    assert [i.source for i in twin.items] == (["s_frame", "s_cam"] if stays else ["s_frame"])
+
+
 @pytest.mark.parametrize("source_id", ["s_cam", "s_frame"])
 def test_rename_in_the_menu_renames_on_the_row(shown, source_id):  # noqa: F811
     from PySide6.QtCore import Qt

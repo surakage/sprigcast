@@ -12252,14 +12252,25 @@ class MainWindow(QMainWindow):
                         reverse=True)
         if ask and len(picked) > 1:  # (user 2026-12-17) Shift/Ctrl picked several leaves: one pop-up for them all
             names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
-            question = tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + \
-                "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
-            if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)), question) \
+            listed = "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
+            twin = self._also_twin()[1]
+            there = [i for i in twin.items if any(self._same_leaf(i.source, scene.items[at].source) for at in picked)] \
+                if twin else []
+            if there:  # (Dew, build 11: five went, their three copies on Vertical stayed) as removing one asks
+                where = self._remove_where("", scene, twin, title=tr("Remove {count} Sprigs", count=len(names)),
+                                           note=listed)
+                if where is None:
+                    return
+                there = there if where == "both" else []
+            elif msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)),
+                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
-            for i in picked:
-                removed = scene.items.pop(i)
+            gone = [scene.items.pop(i) for i in picked] + there
+            if there:
+                twin.items[:] = [i for i in twin.items if not any(i is t for t in there)]
+            for removed in gone:
                 self.collection.remove_source_if_unused(removed.source)
             self.source_list.clearSelection()
             self._changed()
@@ -12298,11 +12309,14 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._sounds_gone_with(had)
 
-    def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = ()) -> str | None:
-        """A bloom or sprig that is on both canvases: "both", "here", or None to keep it. going: what only they use."""
+    def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = (), *, title: str = "",
+                      note: str = "") -> str | None:
+        """A bloom or sprig (title and note: several) that is on both canvases: "both", "here", or None to keep it.
+        going: what only they use."""
         here, there = (canvas_tab_text(self.collection.canvas(s.canvas)) for s in (scene, twin))
-        note = tr("These go with it (nothing else uses them): {names}.", names=", ".join(going)) if going else ""
-        at = popups.ask_choice(self, tr("Remove {value}?", value=repr(name)), tt("Remove From"),
+        if going:
+            note = tr("These go with it (nothing else uses them): {names}.", names=", ".join(going))
+        at = popups.ask_choice(self, title or tr("Remove {value}?", value=repr(name)), tt("Remove From"),
                                [tr("Both {here} and {there}", here=here, there=there), tr("Only {here}", here=here)],
                                0, primary="Remove", note=note)
         return None if at is None else "both" if at == 0 else "here"
