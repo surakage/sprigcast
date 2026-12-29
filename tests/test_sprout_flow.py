@@ -51,7 +51,7 @@ def heard(said, monkeypatch):  # noqa: F811
     return lambda: [words for words, _places in said]
 
 
-GLIDE = {"kind": "glide", "on": "alert", "where": "center", "size": 200, "seconds": 0.1, "for_s": 0.2}
+GLIDE = {"kind": "glide", "on": "alert", "where": "center", "size": 200, "seconds": 0.1, "for_s": 0.8}
 
 
 def test_a_glide_goes_there_smoothly_and_comes_back(sized):

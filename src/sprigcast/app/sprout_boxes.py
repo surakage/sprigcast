@@ -619,7 +619,14 @@ class Editor:
         line.addWidget(insert)
         line.addStretch(1)
         if places:
-            line.addWidget(_Platforms(self.row["places"], self.fields["places"][2], lambda new: self.put("places", new)))
+            where = look.Words(tt("Where They Are"))  # none picked: the chat of whoever started it
+            where.setVisible(not self.row["places"])
+
+            def put(new: list[str]) -> None:
+                where.setVisible(not new)
+                self.put("places", new)
+            line.addWidget(where)
+            line.addWidget(_Platforms(self.row["places"], self.fields["places"][2], put))
         col.addLayout(line)
         self.boxes.whole(holder)
         self.boxes.named[name] = box
