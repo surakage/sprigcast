@@ -24,7 +24,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air, place_on_air,
                                     place_targets, register_hotkeys, register_place_menu, target_by_id)
 
-PLUGIN = {"id": "hide_it", "name": "Hide It", "version": 71, "adds": "Effect",
+PLUGIN = {"id": "hide_it", "name": "Curtain and Mosaic", "version": 71, "adds": "Effect",
           "works_with": "Any Sprig",
           "about": "Pixelate a camera, game or screen, or black it out, for a set time. Great for redeems.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
@@ -153,8 +153,8 @@ def _hotkeys(collection):
             if source is None or not (source.kind in CAPTURES or any(e.kind in KINDS for e in item.effects)):
                 continue
             place = Place(scene, item, source)
-            out += [(f"hide:pixelate:{place.id}", f"Pixelate {place.name}"),
-                    (f"hide:blackout:{place.id}", f"Black out {place.name}"),
+            out += [(f"hide:pixelate:{place.id}", f"Mosaic on {place.name}"),
+                    (f"hide:blackout:{place.id}", f"Curtain on {place.name}"),
                     (f"hide:show:{place.id}", f"Show {place.name} again")]
     return out
 
@@ -182,8 +182,8 @@ def _menu(api, place, add):
         return
     if hidden(place):
         add("Show it again", lambda: show(api, place))
-    add(f"Pixelate for {_usual(place, 'pixelate'):g} s", lambda: hide(api, place, "pixelate"))
-    add(f"Black out for {_usual(place, 'blackout'):g} s", lambda: hide(api, place, "blackout"))
+    add(f"Mosaic for {_usual(place, 'pixelate'):g} s", lambda: hide(api, place, "pixelate"))
+    add(f"Curtain for {_usual(place, 'blackout'):g} s", lambda: hide(api, place, "blackout"))
 
 
 register_place_menu(_menu)

@@ -2210,7 +2210,7 @@ Send a Twitch chatter a warning in your chat: they can't chat again until they a
 
 #### `move.camera`
 
-Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).
+Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2225,7 +2225,7 @@ Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back)
 
 #### `move.play`
 
-Move something in a bloom the way its Move filter says (or back where it was).
+Move something in a bloom the way its Glide filter says (or back where it was).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2254,7 +2254,7 @@ Move something there if it's home, or back home if it's there (one key for both)
 
 #### `move.value`
 
-Slide a setting the way the thing's Move Value filter says (or back).
+Slide a setting the way the thing's Slide filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2809,7 +2809,7 @@ Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first. *(lo
 
 #### `roll.spin`
 
-Barrel roll a sprig (every place it's shown) or one thing in a bloom.
+Spin a sprig (every place it's shown) or one thing in a bloom.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

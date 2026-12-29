@@ -19,7 +19,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_air, place_on_air, place_targets,
                                     register_hotkeys, target_by_id)
 
-PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 70, "adds": "Effect",
+PLUGIN = {"id": "barrel_roll", "name": "Spin", "version": 70, "adds": "Effect",
           "works_with": "Any Sprig",
           "about": "Spin a sprig round and round for a few seconds, then it lands back exactly where it was.",
           "new": "Either Way: it can pick clockwise or anticlockwise at random each spin."}
@@ -105,7 +105,7 @@ def _spin_action(api, data):
     return spin(api, sources, seconds, turns, direction, speed)
 
 
-register_action("roll.spin", "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+register_action("roll.spin", "Spin a sprig (every place it's shown) or one thing in a bloom.",
                 {"sprig": "?name or id", "source": "?name or id (instead of sprig)",
                  "in": "?a bloom or sprig: only the one in there", "seconds": "?how long",
                  "turns": "?whole turns (default: from the speed)",
@@ -121,14 +121,14 @@ def _hotkeys(collection):
     """A Barrel roll key for each sprig that's placed in a bloom (every place it shows; an unused sprig has
     nothing to spin), and one for each camera or capture in each bloom or sprig, or anything rolled there once,
     that rolls only that one."""
-    out = [(f"roll:{part.id}", f"Barrel roll {part.name}") for part in collection.parts() if _placed_in(collection, part)]
+    out = [(f"roll:{part.id}", f"Spin {part.name}") for part in collection.parts() if _placed_in(collection, part)]
     sources = {s.id: s for s in collection.sources}
     for scene in collection.scenes:
         for item in scene.items:
             source = sources.get(item.source)
             if source is not None and (source.kind in CAPTURES or any(e.kind == "barrel_roll" for e in item.effects)):
                 place = Place(scene, item, source)
-                out.append((f"roll:{place.id}", f"Barrel roll {place.name}"))
+                out.append((f"roll:{place.id}", f"Spin {place.name}"))
     return out
 
 

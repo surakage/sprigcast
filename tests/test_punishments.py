@@ -46,7 +46,7 @@ def pu(tmp_path, monkeypatch):
     module = sys.modules["sprigcast_plugin_punishments"]
     module.TRACK = module.Tracker(tmp_path / "pu.json")
     module.REWARDS.clear()
-    for title in ("Blackout", "10 Pushups", "20 Squats"):
+    for title in ("Curtain", "10 Pushups", "20 Squats"):
         module.REWARDS[title] = community.OwnReward(title, 100)
         module.REWARDS[title].id = title
     module._SETTINGS.clear()
@@ -77,22 +77,22 @@ def said(pu):
 
 
 def test_lines_are_read(pu):
-    assert pu.parse_effects("Blackout | blackout | Game | 10 | 500\nbad line\nX | nope | Game") == [
-        pu.Effect("Blackout", "blackout", "Game", 10, 500)]
+    assert pu.parse_effects("Curtain | blackout | Game | 10 | 500\nbad line\nX | nope | Game") == [
+        pu.Effect("Curtain", "blackout", "Game", 10, 500)]
     assert pu.parse_exercises("Pushups | 10 | 1000\nSquats") == [pu.Exercise("Pushups", 10, 1000),
                                                                 pu.Exercise("Squats", 10, 1000)]
 
 
 def test_an_effect_runs_then_waits_its_turn(pu):
     api = Api()
-    assert pu.heard(buy("Blackout")) == "effect"
-    assert pu.heard(buy("Blackout", ref="w")) == "yours is still waiting"  # one waiting effect per viewer
-    assert ("settle", ("Blackout", "w", False)) in pu.calls
-    assert pu.heard(buy("Blackout", user="Moss", ref="y")) == "effect"
+    assert pu.heard(buy("Curtain")) == "effect"
+    assert pu.heard(buy("Curtain", ref="w")) == "yours is still waiting"  # one waiting effect per viewer
+    assert ("settle", ("Curtain", "w", False)) in pu.calls
+    assert pu.heard(buy("Curtain", user="Moss", ref="y")) == "effect"
     pu.tick(api, pu._SETTINGS, 100.0)
     assert [r for r in api.ran if r[0] != "filters.list"][0] == ("hide.blackout", {"seconds": 10, "source": "Game"})
-    assert ("settle", ("Blackout", "x", True)) in pu.calls
-    assert said(pu)[-1] == "Fern hit the stream with Blackout for 10s!"
+    assert ("settle", ("Curtain", "x", True)) in pu.calls
+    assert said(pu)[-1] == "Fern hit the stream with Curtain for 10s!"
     pu.tick(api, pu._SETTINGS, 105.0)
     assert len([r for r in api.ran if r[0] == "hide.blackout"]) == 1  # still running
     pu.tick(api, pu._SETTINGS, 111.0)
@@ -101,10 +101,10 @@ def test_an_effect_runs_then_waits_its_turn(pu):
 
 def test_an_effect_that_cant_run_is_refunded(pu):
     api = Api(missing={"Game"})
-    pu.heard(buy("Blackout"))
+    pu.heard(buy("Curtain"))
     pu.tick(api, pu._SETTINGS, 100.0)
-    assert ("settle", ("Blackout", "x", False)) in pu.calls
-    assert said(pu) == ["Fern, Blackout couldn't run: there's no Game. Your points are back."]
+    assert ("settle", ("Curtain", "x", False)) in pu.calls
+    assert said(pu) == ["Fern, Curtain couldn't run: there's no Game. Your points are back."]
 
 
 def test_an_exercise_counts_down_switches_and_comes_back_on_done(pu):
@@ -238,7 +238,7 @@ def test_each_punishment_is_a_card_that_opens(pu, qapp_lists, monkeypatch):
     cards.show_pick.group.button(0).click()
     cards.cards[0].clicked.emit()
     assert cards.how_panel.isVisible() and cards.delete_button.isVisible() and dialog.preview_focus == "filter:0"
-    assert cards.filter.currentText() == "Blackout"  # an older one is named, and runs as it did till a filter's picked
+    assert cards.filter.currentText() == "Curtain"  # an older one goes by its filter's name, and runs as it did
     assert dialog.values()["effects"] == effects  # looking changes nothing
     cards.seconds.setValue(8)
     assert dialog.values()["effects"] == "Blackout | blackout | Game | 8 | 500"
@@ -261,7 +261,7 @@ def test_a_filter_card_lists_its_leafs_filters(pu, qapp_lists, monkeypatch):
     cards.kinds["filter"].clicked.emit()
     assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Sprig", "Facecam", "A Phone"]
     cards.leaf.setCurrentIndex(2)
-    assert cards.none_here.isVisible() and not cards.filter.isVisible()
+    assert not cards.none_here.isVisible() and cards.filter.findText("Curtain") > 0  # none of its own: ready-made ones
     cards.leaf.setCurrentIndex(1)
     assert not cards.none_here.isVisible() and pu.parse_effects(dialog.values()["effects"]) == []  # none picked yet
     cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))
@@ -407,13 +407,13 @@ def test_effects_still_waiting_when_it_closed_give_the_points_back(pu, monkeypat
 
     back = []
     monkeypatch.setattr(viewer_requests, "give_back", lambda *a: back.append(a))
-    pu._SETTINGS["effects"] = "Blackout | blackout | Game | 5 | 500 | Blackout"
-    assert pu.heard(buy("Blackout", ref="r1")) == "effect"
+    pu._SETTINGS["effects"] = "Curtain | blackout | Game | 5 | 500 | Curtain"
+    assert pu.heard(buy("Curtain", ref="r1")) == "effect"
     assert pu._take(pu._SETTINGS, pu.parse_effects(FILTER)[0], "Moss", ("points", "twitch:2", 300), "Foggy")[0]
     pu.TRACK = pu.Tracker(pu.TRACK.path)
     pu.calls.clear()
     pu.tick(None, pu._SETTINGS, 1.0)
-    assert ("settle", ("Blackout", "r1", False)) in pu.calls and back == [("twitch:2", 300, "Moss")]
+    assert ("settle", ("Curtain", "r1", False)) in pu.calls and back == [("twitch:2", 300, "Moss")]
     pu.TRACK = pu.Tracker(pu.TRACK.path)
     assert pu.TRACK.back == []  # once
 
@@ -452,9 +452,9 @@ def test_a_filter_added_from_the_card_starts_off(pu, qapp_lists, monkeypatch):
     monkeypatch.setattr(dialog, "parent", lambda: type("W", (), {"_changed": staticmethod(lambda: changed.append(1))}))
     cards._switch_off_new("cam", had)
     assert [f.enabled for f in cam.filters] == [True, True, False, False] and changed == [1]
-    from sprigcast.app import punishment_cards
+    from sprigcast.core import filter_list
 
-    listed = next(row[2] for row in punishment_cards.leaves(garden) if row[0] == "cam")
+    listed = next(row[2] for row in filter_list.sprigs(garden) if row[0] == "cam")
     assert [f[2] for f in listed] == ["blur", "color", "blackout"]  # one that only moves things can't be picked
     dialog.close()
 
@@ -609,3 +609,60 @@ def test_limits_and_bits_are_switches(pu):
     values = dialog.values()
     assert (values["most_exercises"], values["ext_effect_bits"], values["ext_exercise_bits"]) == (5, 0, 250)
     dialog.close()
+
+
+def test_one_list_of_filters_the_sprigs_own_then_ready_made(pu, qapp_lists, monkeypatch):
+    """(user 2026-12-29) "find a way to make it integrate neatly": one list, one set of names, old lines the same."""
+    from sprigcast.core.scene import Filter
+
+    line = "Lights Out | blackout | cam | 5 | 500 | none | off | chat"
+    dialog, cards, garden = _cards(pu, qapp_lists, monkeypatch, line)
+    cards.cards[0].clicked.emit()
+
+    def listed():
+        return [cards.filter.itemText(i) for i in range(cards.filter.count()) if cards.filter.itemText(i)]
+
+    assert listed() == ["Foggy", "Red", "Curtain", "Mosaic", "Spin", "Freeze", "Flip"]
+    assert cards.filter.currentText() == "Curtain" and dialog.values()["effects"] == line
+    cards.filter.setCurrentIndex(cards.filter.findText("Flip"))
+    assert dialog.values()["effects"] == "Lights Out | flip | cam | 5 | 500 | none | off | chat |  | "
+    cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))
+    assert dialog.values()["effects"] == "Lights Out | filter | cam | 5 | 500 | none | off | chat | f1 | blur"
+    # once SprigCast has added one, it's the sprig's own, and the list says it once
+    garden.source("cam").filters.append(Filter(id="f3", kind="blackout", name="Blackout", enabled=False))
+    cards.items[0].parts = line.split(" | ")
+    cards.open(cards.items[0])
+    assert listed() == ["Foggy", "Red", "Curtain", "Mosaic", "Spin", "Freeze", "Flip"]
+    assert cards.filter.currentData() == "f3" and dialog.values()["effects"] != ""
+    dialog.close()
+
+
+def test_a_new_punishment_takes_a_ready_made_ones_name(pu, qapp_lists, monkeypatch):
+    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, "")
+    cards.cards[-1].clicked.emit()
+    cards.kinds["filter"].clicked.emit()
+    cards.leaf.setCurrentIndex(cards.leaf.findText("A Phone"))  # none of its own: the ready-made ones are there
+    assert cards.filter.itemText(0) == "Pick a Filter" and not cards.none_here.isVisible()
+    cards.filter.setCurrentIndex(cards.filter.findText("Mosaic"))
+    assert cards.name.text() == "Mosaic"
+    assert pu.parse_effects(dialog.values()["effects"])[0].effect == "pixelate"
+    dialog.close()
+
+
+def test_an_old_name_still_answers_in_chat(pu, monkeypatch):
+    from sprigcast import viewer_requests
+
+    monkeypatch.setattr(viewer_requests, "charge", lambda key, cost: "")
+    settings = {**pu._SETTINGS, "exercises": "", "effects": "Mosaic | pixelate | cam | 5 | 100 | none | off | chat\n"
+                "My Spin | filter | cam | 5 | 100 | none | off | chat | f1 | barrel_roll"}
+    for typed, who in (("hide it", "A"), ("Mosaic", "B"), ("barrel roll", "C"), ("spin", "D"), ("my spin", "E")):
+        assert pu.chat_buy("twitch:1", who, typed, settings) == "bought", typed
+    assert pu.chat_buy("twitch:1", "F", "blackout", settings) == ""
+
+
+def test_the_sample_lines_keep_the_rewards_made_under_their_old_names(pu, monkeypatch):
+    pu.REWARDS.clear()
+    monkeypatch.setattr(community, "settings_of", lambda *_a: dict(pu.PunishmentsSource.defaults))
+    monkeypatch.setattr(community.OwnReward, "ensure", lambda self, *a, **k: None)
+    pu.look_now(None)
+    assert pu.REWARDS["Curtain"].key == "Blackout" and pu.REWARDS["Freeze"].key == "Freeze Frame"

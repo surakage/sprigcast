@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -26,16 +27,18 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import icons, settings_parts, theme
-from sprigcast.app.card import FIELD_STYLE, combo
+from sprigcast.app.card import FIELD_STYLE, ElideCombo, combo
 from sprigcast.app.list_cards import CARD_H, Lines  # noqa: F401 (settings_dialog and tests take them from here)
 from sprigcast.app.list_cards import Card as _Card
 from sprigcast.app.list_cards import Short as _Short  # noqa: F401
 from sprigcast.app.list_cards import number as _number
+from sprigcast.core import filter_list
 from sprigcast.core.lang import tr, tt
 
 ACROSS = 3
@@ -48,10 +51,24 @@ PLACES = {FILTER: {"name": 0, "effect": 1, "leaf": 2, "amount": 3, "points": 4, 
 NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", "", ""],
        EXERCISE: ["New Exercise", "10", "1000", "none", "off", "chat"]}
 EXTENSION = (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits"))
-OLD = "old:"  # a Filter pick's data for an effect from before filters could be picked ("old:blackout")
-OLD_EFFECTS = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze Frame",
-               "flip": "Hang"}
+READY_PICK = "ready:"  # a Filter pick's data for a ready-made filter ("ready:blackout"), which SprigCast adds itself
+MORE = "more:"  # the pick that opens the sprig's Filters window
 PICK_W = 200
+
+
+class _Lines(QStyledItemDelegate):
+    """The drop-down's lines between its groups, in the theme's own line colour (Qt's was lost on the dark one)."""
+
+    def paint(self, painter, option, index) -> None:
+        if index.data(Qt.ItemDataRole.AccessibleDescriptionRole) != "separator":
+            return super().paint(painter, option, index)
+        line = option.rect.adjusted(8, 0, -8, 0)
+        painter.fillRect(line.x(), line.center().y(), line.width(), 1, QColor(theme.EDGE))
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        if index.data(Qt.ItemDataRole.AccessibleDescriptionRole) == "separator":
+            return QSize(10, 9)
+        return super().sizeHint(option, index)
 
 
 class Punishment:
@@ -77,31 +94,6 @@ def read(effects: str, exercises: str) -> list[Punishment]:
     return [Punishment(what, [p.strip() for p in line.split("|")])
             for what, text in ((FILTER, effects), (EXERCISE, exercises))
             for line in str(text or "").splitlines() if line.strip()]
-
-
-def leaves(collection) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
-    """(id, name, its filters as (what picks it, name, kind)): the garden's leaves and placed sprigs, those with
-    filters first, A to Z."""
-    from sprigcast.core.filters import filter_kind
-
-    def named(flt) -> str:
-        info = filter_kind(flt.kind)
-        return str(flt.name or "") or (tt(info.label) if info is not None else flt.kind)
-
-    def picks(source) -> list:
-        return [f for f in source.filters if f.kind not in ("move", "move_value", "move_camera")]  # (played, never on)
-
-    out, placed = [], {}
-    for source in getattr(collection, "sources", None) or ():
-        if source.kind == "scene":
-            part = collection.part_of(source)
-            if part is not None:
-                placed.setdefault(part.id, (part.name, source))
-            continue
-        out.append((source.id, source.name, [(f.id, named(f), f.kind) for f in picks(source)]))
-    for sprig, (name, source) in placed.items():  # by kind: each place it's in has a filter of its own
-        out.append((sprig, name, [(f.kind, named(f), f.kind) for f in picks(source)]))
-    return sorted(out, key=lambda row: (not row[2], row[1].lower()))
 
 
 class PunishmentCards:
@@ -188,10 +180,11 @@ class PunishmentCards:
         self.name.setStyleSheet(FIELD_STYLE)
         self.name.setFixedWidth(PICK_W)
         self.name.setMaxLength(38)
-        self.leaf, self.filter, self.reward, self.ext = combo(9), combo(9), combo(9), combo(9)
+        self.leaf, self.filter, self.reward, self.ext = (combo(9, ElideCombo) for _ in range(4))
         for pick in (self.leaf, self.filter, self.reward, self.ext):
             pick.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             pick.setFixedWidth(PICK_W)
+        self.filter.view().setItemDelegate(_Lines(self.filter))
         self.none_here = QWidget()  # a leaf with no filters: says so, with the one way to fix it
         line = QHBoxLayout(self.none_here)
         line.setContentsMargins(0, 0, 0, 0)
@@ -280,10 +273,10 @@ class PunishmentCards:
             self._filling = False
 
     def _list_leaves(self, item: Punishment) -> None:
-        self._leaves = leaves(self.dialog.collection)
+        self._leaves = filter_list.sprigs(self.dialog.collection)
         self.leaf.clear()
         self.leaf.addItem(tt("Pick a Sprig"), "")
-        for leaf, name, _filters in self._leaves:
+        for leaf, name, _filters, _kind in self._leaves:
             self.leaf.addItem(name, leaf)
         wanted = item.get("leaf")
         at = self.leaf.findData(wanted) if wanted else 0
@@ -296,22 +289,39 @@ class PunishmentCards:
         self._list_filters(item)
 
     def _list_filters(self, item: Punishment) -> None:
+        """One list: the sprig's own filters, the ready-made ones SprigCast adds for it, then More Filters."""
         self.filter.clear()
         leaf = self.leaf.currentData()
-        found = next((row[2] for row in self._leaves if row[0] == leaf), [])
+        row = next((r for r in self._leaves if r[0] == leaf), None)
+        own = row[2] if row else []
         effect = item.get("effect").lower()
-        if effect != "filter":  # from before filters could be picked: runs as it did, till one is
-            self.filter.addItem(tt(OLD_EFFECTS.get(effect, effect)), OLD + effect)
-        elif found:
+        wanted = item.get("filter") if effect == "filter" else READY_PICK + effect
+        if effect != "filter":  # its own one of that kind is the very filter a ready-made one plays
+            kind = filter_list.READY.get(effect)
+            wanted = next((key for key, _name, k in own if k == kind), wanted)
+        ready = [(READY_PICK + e, name) for e, name in filter_list.ready_for(row[3], own)] if row else []
+        if not row and effect != "filter":  # its sprig is gone: still named
+            ready = [(wanted, tt(filter_list.ready_name(effect)))]
+        if not wanted and (own or ready):
             self.filter.addItem(tt("Pick a Filter"), "")
-        for key, name, _kind in found:
+        for key, name, _kind in own:
             self.filter.addItem(name, key)
-        if effect == "filter" and item.get("filter"):
-            self.filter.setCurrentIndex(max(0, self.filter.findData(item.get("filter"))))
+        if own and ready:
+            self.filter.insertSeparator(self.filter.count())
+        for key, name in ready:
+            self.filter.addItem(name, key)
+        if wanted and self.filter.findData(wanted) < 0:  # taken off the sprig since
+            self.filter.insertItem(0, tt("Pick a Filter"), "")
+            wanted = ""
+        opens = callable(getattr(self.dialog.parent(), "_open_filters", None))
+        if ready and opens:
+            self.filter.insertSeparator(self.filter.count())
+            self.filter.addItem(tt("More Filters"), MORE)
+        self.filter.setCurrentIndex(max(0, self.filter.findData(wanted)))
         self.filter.setVisible(self.filter.count() > 0 or not leaf)
         self.filter.setEnabled(self.filter.count() > 0)
-        self.none_here.setVisible(bool(leaf) and self.filter.count() == 0)
-        self.add_filter.setVisible(callable(getattr(self.dialog.parent(), "_open_filters", None)))
+        self.none_here.setVisible(bool(leaf) and self.filter.count() == 0)  # (a sound with none)
+        self.add_filter.setVisible(opens)
 
     def _leaf_picked(self, _index: int) -> None:
         if self._filling or self.opened is None:
@@ -329,8 +339,15 @@ class PunishmentCards:
         if self._filling or self.opened is None:
             return
         key = self.filter.currentData() or ""
-        if key.startswith(OLD):
-            self.opened.put("effect", key[len(OLD):])
+        if key == MORE:
+            self._filling = True
+            self._list_filters(self.opened)  # back to what was picked, whatever that window adds
+            self._filling = False
+            self._open_filters()
+            return
+        name = self.filter.currentText()
+        if ready := key.startswith(READY_PICK):
+            self.opened.put("effect", key[len(READY_PICK):])
             key = ""
         elif key:
             self.opened.put("effect", "filter")
@@ -338,8 +355,8 @@ class PunishmentCards:
                    None)
         self.opened.put("filter", key)
         self.opened.put("kind", row[2] if row else "")
-        if row and self.opened.get("name") in ("", NEW[FILTER][0]):
-            self.name.setText(row[1])  # a new one takes its filter's name till you give it yours
+        if (row or ready) and self.opened.get("name") in ("", NEW[FILTER][0]):
+            self.name.setText(name)  # a new one takes its filter's name till you give it yours
         self._write()
 
     def _open_filters(self) -> None:
@@ -396,12 +413,12 @@ class PunishmentCards:
         if item.get("effect").lower() == "filter" and not item.get("filter"):
             return tt("Pick a Filter"), ""
         wanted = item.get("leaf")
-        leaf = next((name for key, name, _f in self._named if wanted in (key, name)), wanted)
+        leaf = next((name for key, name, _f, _k in self._named if wanted in (key, name)), wanted)
         return leaf, f" · {_whole(item.get('amount'), 10)} s"
 
     def _deal(self) -> None:
         """The cards, laid out again."""
-        self._named = leaves(self.dialog.collection)
+        self._named = filter_list.sprigs(self.dialog.collection)
         for card in self.cards:
             self.grid.removeWidget(card)
             card.hide()

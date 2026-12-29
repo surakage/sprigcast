@@ -669,15 +669,15 @@ Pages shown by a Web page source get `window.sprigcast` (the same object as `win
 
 Plugins added from **Tools → Plugins → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
 
-Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Barrel roll filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
+Curtain, Mosaic and Spin take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Spin filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
 
 | Action | Plugin | What it does | Fields |
 | --- | --- | --- | --- |
-| `hide.pixelate` | Hide it | Pixelate a source for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
-| `hide.blackout` | Hide it | Black a source out for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional) |
-| `hide.toggle` | Hide it | Hide it until toggled back, or show it. | `source` or `sprig`, `in` (optional), `how` (optional): pixelate or blackout |
-| `hide.show` | Hide it | Show it again now. | `source` or `sprig`, `in` (optional) |
-| `roll.spin` | Barrel Roll | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
+| `hide.pixelate` | Mosaic | Pixelate a source for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
+| `hide.blackout` | Curtain | Black a source out for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional) |
+| `hide.toggle` | Curtain and Mosaic | Hide it until toggled back, or show it. | `source` or `sprig`, `in` (optional), `how` (optional): pixelate or blackout |
+| `hide.show` | Curtain and Mosaic | Show it again now. | `source` or `sprig`, `in` (optional) |
+| `roll.spin` | Spin | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
 | `freeze.start` | Freeze | Hold a sprig (everywhere it's shown) or one thing still on the frame showing now, then it's live again. Called again while frozen, it keeps the picture and restarts the time. | `sprig` or `source`, `in` (optional: a bloom or sprig, to freeze only the one in there), `seconds` (optional; 0 = until `freeze.stop`) |
 | `freeze.stop` | Freeze | Let it move again now. | `sprig` or `source`, `in` (optional) |
 | `freeze.toggle` | Freeze | Freeze until toggled back, or let it go. | `sprig` or `source`, `in` (optional) |
@@ -815,13 +815,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `battles.get` | Critter Battles | The battle on now (`a`, `b`, `left`, `winner`, or null), how many are `waiting` and how many challenges are `asked`. | |
 | `battles.test` | Critter Battles | A made-up battle now (even off air), to see how it looks. | |
 | `battles.clear` | Critter Battles | End the battle on now and drop the waiting ones and open challenges; nobody wins and nothing is said in chat. Answers `ended` and `dropped`. | |
-| `hang.start` | Hang | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
-| `hang.stop` | Hang | Flip it back. | `sprig` or `source`, `in` (optional) |
-| `hang.toggle` | Hang | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
-| `move.play` | Move | Move something in a bloom the way its Move filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
-| `move.toggle` | Move | Move it there if it's home, or back home if it's there. Answers `at`: `moved` or `home`. | `source` or `sprig`, `in` (optional) |
-| `move.value` | Move | Slide a setting the way its Move value filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
-| `move.camera` | Move | Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `hang.start` | Flip | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
+| `hang.stop` | Flip | Flip it back. | `sprig` or `source`, `in` (optional) |
+| `hang.toggle` | Flip | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
+| `move.play` | Glide | Move something in a bloom the way its Glide filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.toggle` | Glide | Move it there if it's home, or back home if it's there. Answers `at`: `moved` or `home`. | `source` or `sprig`, `in` (optional) |
+| `move.value` | Slide | Slide a setting the way its Slide filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.camera` | Pan & Zoom | Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
 | `pngtuber.outfit` | PNGtuber | Put on one of the PNGtuber's saved outfits. | `outfit`, `source` (optional; default all of them) |
 | `pngtuber.outfits` | PNGtuber | The saved outfits and the one it's wearing. | `source` (optional) |
 | `pngtuber.react` | PNGtuber | A quick reaction, for a follow, a sub or a raid. | `reaction` (`hop`, `sparkle` or `shake`), `source` (optional) |
