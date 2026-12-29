@@ -436,54 +436,15 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # Edit opens the list on the first one; only + Add makes a new one.
         w._edit_destination(None)
         assert opened == ["tw"] and len(col.outputs) == 2  # opening settings adds nothing
-        # + Add picks a service; one that needs a key opens Settings on the new place.
-        from sprigcast.output import twitch_auth
-
-        monkeypatch.setattr(twitch_auth, "connected_account", lambda: None)
-        next(a for a in side.add_menu.actions() if "YouTube" in a.text()).trigger()  # YouTube (the menu is A-Z)
-        assert len(col.outputs) == 2  # not from inside the menu's click: once the menu has closed
+        # + Add opens Stream Setup, where every platform is, once its click is over.
+        setups = []
+        monkeypatch.setattr(w, "open_stream_setup", lambda *a, **k: setups.append(a))
+        side.add_place.click()
+        assert not setups
         QApplication.processEvents()
-        assert len(col.outputs) == 3 and col.outputs[2].service == "youtube" and opened[-1] == col.outputs[2].id
-        monkeypatch.setattr(twitch_auth, "connected_account", lambda: "someone")
-        next(a for a in side.add_menu.actions() if "Twitch" in a.text()).trigger()  # Twitch with a connected account: ready, nothing to open
-        QApplication.processEvents()
-        assert col.outputs[3].twitch_account and len(opened) == 2
-        # A place + Add made: Settings closed without saving takes it away again; saved without a key, it stays
-        # but switched off; saved with its server and key, it stays on.
-        answers = iter([False, True, True])
-        monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: next(answers))
-        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
-        monkeypatch.setattr(w, "_has_key", lambda ref: False)
-        w._edit_destination("new:facebook")
-        assert len(col.outputs) == 4 and "facebook" not in [o.service for o in col.outputs]
-        w._edit_destination("new:facebook")
-        assert col.outputs[4].service == "facebook" and not col.outputs[4].enabled
-        col.outputs.pop()
-        monkeypatch.setattr(w, "_has_key", lambda ref: True)
-        made = []
-        real_new, real_has_key = w._new_destination, type(w)._has_key.__get__(w)
-        monkeypatch.setattr(w, "_new_destination", lambda key: (
-            made.append(real_new(key)), setattr(col.outputs[-1], "server", "rtmps://example.invalid/live"))[0] or made[-1])
-        w._edit_destination("new:facebook")
-        assert col.outputs[4].service == "facebook" and col.outputs[4].enabled
-        col.outputs.pop()
-        monkeypatch.setattr(w, "_new_destination", real_new)
-        monkeypatch.setattr(w, "_has_key", real_has_key)
-        monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
-        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
-        w._live_destinations()
-        # The menu: the five everyday places A-Z (Dew's sweep 50), Custom RTMP, then Show all… with every other
-        # place behind it.
-        assert [a.text() for a in side.add_menu.actions() if not a.isSeparator()] == [
-            "Facebook", "Kick", "TikTok", "Twitch", "YouTube", "Custom RTMP", "Show All…"]
-        from sprigcast.app import place_picker
-
-        monkeypatch.setattr(place_picker, "pick_place", lambda parent=None: "soop")
-        side.show_all_places.trigger()
-        QApplication.processEvents()
-        assert col.outputs[4].service == "soop" and opened[-1] == col.outputs[4].id
-        col.outputs.pop()
-        opened.pop()
+        assert len(setups) == 1 and len(col.outputs) == 2
+        col.outputs += [Output(id=f"out-{n}", type="stream", service="youtube", canvas="horizontal",
+                               key_ref=f"sprigcast/out-{n}") for n in (1, 2)]
         w._live_destinations()
         # Edit works right here: shape and remove (twice) without opening Settings. V1: no arrows (drag only),
         # no "All stream settings…", and Twitch's test mode lives in its gear.
@@ -505,7 +466,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         assert remove.text() == "Remove?" and len(col.outputs) == 4
         remove.click()
         assert gone not in [o.id for o in col.outputs] and removed_keys == [f"sprigcast/{gone}"]
-        assert len(opened) == 2
+        assert opened == ["tw"]
         col.outputs[:] = col.outputs[:2]
         w._live_destinations()
         side.manage.click()

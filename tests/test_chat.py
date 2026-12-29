@@ -133,10 +133,14 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel.use_link()  # the saved link is one click away
     assert panel.source()[0] == "link"
 
-    panel.ask_names()  # just names: YouTube joins the same chat
-    assert panel.name_fields["twitch"].placeholderText() == "surakage (connected)"
-    panel.name_fields["youtube"].setText("youtube.com/@SlothBloom")
-    panel._use_names()
+    from PySide6.QtWidgets import QLabel
+
+    from sprigcast.app.chat_connect import ChatNames
+
+    names = ChatNames(panel)  # just names: YouTube joins the same chat
+    assert "twitch" not in names.fields and "surakage" in [t.text() for t in names.findChildren(QLabel)]  # yours: fixed
+    names.fields["youtube"].setText("youtube.com/@SlothBloom")
+    names.accept()
     assert panel.source() == ("chat", {"twitch": "surakage", "youtube": "@SlothBloom"})
     assert set(panel.readers) == {"twitch", "youtube"} and panel.view.mixed
     # Version 1: logos only (one each, named for screen readers), the channels in the tooltip
@@ -149,9 +153,9 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel._use_link()
     assert panel.source()[1]["youtube"] == "v:dQw4w9WgXcQ"
 
-    panel.ask_names()
-    panel.name_fields["youtube"].setText("")
-    panel._use_names()
+    names = ChatNames(panel)
+    names.fields["youtube"].setText("")
+    names.accept()
     assert set(panel.readers) == {"twitch"} and not panel.view.mixed  # the others stop
 
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link

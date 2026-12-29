@@ -706,6 +706,10 @@ def plugin_words(api=None) -> dict[str, str]:
             key, word, needs = PLUGIN_ASKS[kind]
             if not needs or settings.get(needs):
                 words[_word(str(settings.get(key) or word).lstrip("!"))] = name
+        if kind == "alerts":  # My Alerts' own commands
+            from sprigcast.core import alert_versions
+
+            words.update({w: "Alerts" for w in alert_versions.chat_words(settings)})
         if kind == "chat_walkers" and settings.get("duels"):
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):

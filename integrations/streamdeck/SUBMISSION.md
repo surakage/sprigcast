@@ -81,9 +81,9 @@ to 1920×960, makes a strong fifth one.
 `npm ci && npm run build && npm test && npm run validate && npm run pack` → `dist/com.slothbloom.sprigcast.streamDeckPlugin`.
 (`validate` needs internet to check the website link.)
 
-## Release notes for 0.6.2 (next upload, as a new version in the Maker Console; at most 1500 characters)
+## Release notes for 0.6.3 (next upload, as a new version in the Maker Console; at most 1500 characters; 0.6.2 was never uploaded)
 
-New look: every key is now a soft-lit 3D picture, made to match SprigCast's phone app. Off keys dim; Live and Recording light up pink. Prefer the old look? Pick "SprigCast flat" (or Canopy, Color, Graphite) under Key style.
+New look: every key shares one base, a raised dark key with SprigCast's own line icons. A key that's on glows in its color; Live and Recording glow pink. Prefer the old look? Pick "SprigCast flat" (or Canopy, Color, Graphite) under Key style.
 
 For SprigCast 0.7, and now on Mac too.
 - Plugin action (was Run action): pick any SprigCast or plugin action from a list grouped by plugin, games, moderation and polls included. It fills in what the action needs.

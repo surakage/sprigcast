@@ -89,7 +89,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 79, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 80, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1225,7 +1225,8 @@ def react(d, name: str, look: Look, t: float, now: float, show: bool = False, si
 # Who picked what -------------------------------------------------------------------------------------------------
 
 _LOCK = threading.Lock()
-PICK: dict[str, Any] = {}  # a viewer's pick on now: {"name", "by", "until"}
+PICK: dict[str, Any] = {}  # a viewer's pick on now: {"name", "by", "until", "bits": it was picked with Bits}
+WAITING: list[tuple[str, str]] = []  # (filter, who): redemptions that came during a pick made with Bits, on after it
 _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
 REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
@@ -1275,21 +1276,30 @@ def filter_named(text: str) -> str | None:
     return None
 
 
-def wear(name: str, by: str = "", seconds: float | None = None, now: float | None = None) -> None:
+def wear(name: str, by: str = "", seconds: float | None = None, now: float | None = None, bits: bool = False) -> None:
     """A filter goes on for a while (a viewer's pick), then the streamer's own comes back."""
     now = time.monotonic() if now is None else now
     seconds = _n(_SETTINGS, "pick_s", 30, 5, 600) if seconds is None else seconds
     with _LOCK:
-        PICK.update(name=name, by=str(by)[:40], until=now + seconds)
+        PICK.update(name=name, by=str(by)[:40], until=now + seconds, bits=bits)
+
+
+def _pick(now: float) -> dict[str, Any]:
+    """The viewer's pick on now ({} for none); one that waited for a pick made with Bits goes on once that ends."""
+    with _LOCK:
+        if not PICK or now >= PICK["until"]:
+            PICK.clear()
+            if WAITING:
+                name, by = WAITING.pop(0)
+                PICK.update(name=name, by=by[:40], until=now + _n(_SETTINGS, "pick_s", 30, 5, 600), bits=False)
+        return dict(PICK)
 
 
 def on_now(settings: dict[str, Any], now: float | None = None) -> str:
     """The filter showing: a viewer's pick while it lasts, else the streamer's own ("" for none)."""
     now = time.monotonic() if now is None else now
-    with _LOCK:
-        if PICK and now < PICK["until"]:
-            return PICK["name"]
-        PICK.clear()
+    if pick := _pick(now):
+        return pick["name"]
     name = str(settings.get("filter") or "")
     return name if name in NAMES else ""
 
@@ -1318,6 +1328,7 @@ def from_chat(message, now: float) -> str:
         if is_mod:
             with _LOCK:
                 PICK.clear()
+                WAITING.clear()
         return ""
     if not settings.get("chat_pick", True):
         return ""
@@ -1327,6 +1338,8 @@ def from_chat(message, now: float) -> str:
     wait = _n(settings, "wait_s", 10, 0, 600)
     if not is_mod and now - _CHAT["last"] < wait:
         return ""
+    if not is_mod and (pick := _pick(now)).get("bits"):  # (nothing is charged)
+        return f"@{message.user} {NAMES[pick['name']]} is on for {math.ceil(pick['until'] - now)} more seconds."
     if not is_mod:
         why = viewer_requests.charge(chat_bot.viewer_key(message), int(_n(settings, "cost", 200, 0, 10_000_000)))
         if why:
@@ -1381,7 +1394,11 @@ def heard(event) -> str | None:
         return why
     name = name or filter_named(event.text) or random.choice([k for k, _ in FILTERS])
     reward.settle(event.ref, True)
-    wear(name, event.user)
+    if _pick(time.monotonic()).get("bits"):
+        with _LOCK:
+            WAITING.append((name, str(event.user)))
+    else:
+        wear(name, event.user)
     _say(f"{event.user} gave the streamer {NAMES[name]}!")
     return name
 
@@ -1404,6 +1421,103 @@ def _look(api) -> None:
 
 
 _TIMER = community.every(1000, _look)
+
+
+# The Twitch extension's Face & Voice page ---------------------------------------------------------------------------
+# (user 2026-12-29, the free and Bits split) a viewer picks a filter there: free, or for the Bits the streamer set.
+
+PRICES = (("0", "Free"), ("25", "25 Bits"), ("50", "50 Bits"), ("100", "100 Bits"), ("250", "250 Bits"),
+          ("500", "500 Bits"), ("off", "Not Offered"))  # the extension's boost-<n> products
+FREE = {"glasses", "shades", "hearts", "stache", "crown", "love", "sparkle", *SHAPES, *REACTIONS}
+SHOWN_S = 3.0  # a camera drawn this lately is on the stream or in the preview
+
+
+def usual_price(name: str) -> int:
+    """A filter's Bits (0: free) until the streamer sets its own."""
+    if name in FREE:
+        return 0
+    return 100 if name in FRUIT or name in dict(dict(GALLERY)["Critters"]) else 50
+
+
+def extension_prices(settings: dict[str, Any]) -> dict[str, int]:
+    """{filter: Bits, 0 for free}: what the page offers, only what this computer's engine can draw."""
+    own = {}
+    for line in str(settings.get("extension_prices") or "").splitlines():
+        name, _bar, price = (part.strip() for part in line.partition("|"))
+        if name in NAMES and price in dict(PRICES):
+            own[name] = price
+    out = {}
+    for name in NAMES:
+        price = own.get(name, str(usual_price(name)))
+        can = warp_can() if name in SHAPES else engine_can() if kind_of(name) in ("paint", "fruit") else True
+        if price != "off" and can:
+            out[name] = int(price)
+    return out
+
+
+def _why_not(now: float) -> str:
+    """Why no pick from the extension can go on now ("" when one can)."""
+    if not _SETTINGS.get("extension", False):
+        return "Face filters aren't on right now."
+    if now - SEEN["at"] > SHOWN_S:
+        return "The streamer's camera isn't showing right now."
+    if pick := _pick(now):
+        return f"{NAMES[pick['name']]} is on for {math.ceil(pick['until'] - now)} more seconds."
+    return ""
+
+
+def extension_view(settings: dict[str, Any]) -> dict[str, Any] | None:
+    """The page's filters: {"faces": [[id, name, group, Bits (0: free)]], "on": [id, who, when it ends] or None (a
+    viewer's pick), "wait": seconds until a free pick can go on, "shown": the camera is}. None: the streamer hasn't
+    turned it on."""
+    if not settings.get("extension", False):
+        return None
+    now, prices = time.monotonic(), extension_prices(settings)
+    pick = _pick(now)
+    left = pick["until"] - now if pick else 0.0
+    wait = max(left, _CHAT["last"] + _n(settings, "wait_s", 10, 0, 600) - now, 0.0)
+    return {"faces": [[key, label, title, prices[key]] for title, pairs in GALLERY for key, label in pairs if key in prices],
+            "on": [pick["name"], pick["by"], round(time.time() + left)] if pick else None,
+            "wait": math.ceil(wait), "shown": now - SEEN["at"] <= SHOWN_S}
+
+
+def extension_pick(key: str, name: str, face: str) -> tuple[bool, str]:
+    """A viewer's free pick: (it went on, words for them). One at a time, with !face's wait between two."""
+    now = time.monotonic()
+    if why := _why_not(now):
+        return False, why
+    if extension_prices(_SETTINGS).get(face) != 0:
+        return False, "That filter isn't free right now."
+    if (left := _CHAT["last"] + _n(_SETTINGS, "wait_s", 10, 0, 600) - now) > 0:
+        return False, f"Try again in {math.ceil(left)} seconds."
+    _CHAT["last"] = now
+    return _put_on_by(name, face, now, False)
+
+
+def extension_boosts(settings: dict[str, Any]) -> list[list]:
+    """The filters for Bits: [[id, label, Bits]]."""
+    if not settings.get("extension", False):
+        return []
+    return [[face, NAMES[face], bits] for face, bits in extension_prices(settings).items() if bits]
+
+
+def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
+    """A pick made with Bits: (it went on, words for the viewer). One that can't now is kept for them by the extension,
+    and is good later whatever the filter costs by then."""
+    now = time.monotonic()
+    if boost not in NAMES:
+        return False, "That filter isn't there any more."
+    if why := _why_not(now):
+        return False, why
+    if boost not in extension_prices(_SETTINGS):
+        return False, "The streamer isn't offering that filter right now."
+    return _put_on_by(name, boost, now, True)
+
+
+def _put_on_by(viewer: str, face: str, now: float, bits: bool) -> tuple[bool, str]:
+    wear(face, viewer, now=now, bits=bits)
+    _say(f"{viewer} gave the streamer {NAMES[face]}!")
+    return True, f"{NAMES[face]} is on!"
 
 
 # The leaf --------------------------------------------------------------------------------------------------------
@@ -1468,7 +1582,7 @@ class CritterFaces:
     kind = KIND
     label = "Critter Faces"
     defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "filter_rewards": "", "pick_s": 30,
-                "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": ""}
+                "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": "", "extension": False, "extension_prices": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
     choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
@@ -1476,15 +1590,19 @@ class CritterFaces:
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
     labels = {"cameras": "Cameras", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
               "cost": "Each Pick Costs", "reward_id": "Reward to Type a Filter", "filter_rewards": "Filter Rewards", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
-              "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter"}
+              "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter",
+              "extension": "Viewers Can Pick", "extension_prices": "Change a Price"}
     cards = (("Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
+             ("Viewers", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
+             ("Twitch Extension", ("extension", "extension_prices")))
     steps = (("Your Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
+             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
+             ("Twitch Extension", ("extension", "extension_prices")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
     camera_keys = {"cameras"}  # none picked: any camera (app/cameras_pick.py)
-    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", "")))}
+    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", ""))),
+              "extension_prices": (("Filter", "choice", FILTERS), ("Price", "choice", PRICES))}
     page_buttons = (("Filter Gallery", "open_gallery"),)
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
 
@@ -1767,6 +1885,7 @@ def _wear(api, data):
 def _off(api, data):
     with _LOCK:
         PICK.clear()
+        WAITING.clear()
     return {}
 
 

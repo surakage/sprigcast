@@ -417,3 +417,63 @@ class HideFromChat(CardDialog):
         self.hub.set_hidden(self.names.items)
         self.hub.set_word_filter(self.words.items, self.links.isChecked(), save=True)
         super().accept()
+
+
+class ChatNames(CardDialog):
+    """Chats read by their channel's name, without signing in. An empty box: that platform isn't read by name."""
+
+    def __init__(self, panel, parent: QWidget | None = None):
+        from sprigcast.app.card import FIELD_STYLE
+        from sprigcast.app.chat_panel import HINTS, PLATFORMS, saved_names
+
+        super().__init__("Chat Names", parent, width=460)
+        self.panel = panel
+        self.flat_shell()
+        self.body.setSpacing(12)
+        names, mine = saved_names(), panel._account()
+        self.fields: dict[str, QLineEdit] = {}
+        for platform, (title, _colour) in PLATFORMS.items():
+            if platform == "tiktok":
+                continue  # no name to type: Tools > TikFinity turns it on
+            line = QHBoxLayout()
+            line.setSpacing(12)
+            mark = QLabel()
+            mark.setPixmap(platform_logos.tile(platform, 28))
+            mark.setFixedSize(28, 28)
+            mark.setStyleSheet("background: transparent;")
+            line.addWidget(mark)
+            if platform == "twitch" and mine and not names.get("twitch"):  # your own chat: nothing to type
+                line.addWidget(words(mine, 14, 700, theme.LABEL), 1)
+                line.addWidget(words(tt("Signed In"), 13, 700, theme.LABEL))
+                self.body.addLayout(line)
+                continue
+            field = self.fields[platform] = QLineEdit(names.get(platform, ""))
+            field.setStyleSheet(FIELD_STYLE)
+            field.setMinimumHeight(34)
+            field.setAccessibleName(title)
+            field.setPlaceholderText(tr(HINTS[platform]))
+            line.addWidget(field, 1)
+            self.body.addLayout(line)
+        self.told = words("", 13, 700, theme.WARN)
+        self.told.hide()
+        self.body.addWidget(self.told)
+        self.add_buttons("Save")
+
+    def accept(self) -> None:
+        from sprigcast.app.chat_panel import name_for
+
+        names = {}
+        for platform, field in self.fields.items():
+            text = field.text().strip()
+            if not text:
+                continue
+            name = name_for(platform, text)
+            if name is None:
+                field.setFocus()
+                field.selectAll()
+                self.told.setText(tr("That doesn't look like a channel name"))
+                self.told.show()
+                return
+            names[platform] = name
+        self.panel.use_names(names)
+        super().accept()

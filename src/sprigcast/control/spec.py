@@ -262,6 +262,7 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("look.flash", "soft"): {"type": "boolean", "default": True},
     ("voice.set", "voice"): {"type": "string"},
     ("voice.set", "seconds"): {"type": "number", "default": 30},
+    ("voice.set", "by"): {"type": "string"},
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
