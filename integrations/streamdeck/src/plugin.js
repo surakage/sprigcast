@@ -12,9 +12,9 @@ const sprigcast = new SprigCast();
 const visible = new Set(); // action contexts on screen
 const all = [];
 
-// Key style in the key settings: app (SprigCast's own V1 icons, the manifest's pictures), canopy, colour or graphite
+// Key style in the key settings: app (SprigCast's 3D pictures, the manifest's), flat (the V1 icons), canopy, colour or graphite
 let keyStyle = "app";
-const STYLES = new Set(["app", "canopy", "colour", "graphite"]);
+const STYLES = new Set(["app", "flat", "canopy", "colour", "graphite"]);
 let settingsLoaded = false; // connect only once the password is known (else SprigCast refuses the first tries)
 
 function refreshConnection() {
@@ -659,7 +659,7 @@ class Pngtuber extends SprigCastAction {
 }
 
 class FreezeKey extends SprigCastAction {
-	// Freeze, Hang (flip it sideways or back) or Hide (pixelate or black out, or show again): each its own plugin.
+	// Freeze, Flip (sideways or back), Mosaic or Curtain (hide it, or show it again): all built into SprigCast.
 	constructor() { super("freeze", 1); this.okAfterPress = true; }
 	variant(s) {
 		const mode = String(s?.mode ?? "");
