@@ -105,6 +105,13 @@ def load_collection(path: Path) -> SceneCollection:
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
                 logging.info("garden: %d bloom folder%s became one list of blooms", flat, "" if flat == 1 else "s")
+            joined = collection.join_same_named()  # same-named sprigs that look the same are one (user 2026-12-29)
+            if joined:
+                backup = path.with_suffix(".before-one-sprig.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d same-named sprig%s joined into one", joined, "" if joined == 1 else "s")
             twins = collection.tall_twins()
             if twins:
                 backup = path.with_suffix(".before-vertical-twins.json")

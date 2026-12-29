@@ -89,6 +89,7 @@ FEATURES = (
     "places.ready",        # places.list name, ready, problem ("Needs a stream key"): why a place can't go live yet
     "app_audio.pids",      # app_audio settings pids: [process id, ...] catches those processes' trees instead of apps
     "sprig.remove",        # sprig.remove: a sprig in every shape; sounds always stay
+    "sprig.link",          # sprig.link, sprig.unlink, sprig.join: one sprig in many places (same things, own placing)
     "app.protocol",        # app.protocol and /api/protocol.json: every action's typed fields, events, errors
     "events.by_name",      # events takes single events by name ("place.changed"); welcome lists unknown ones
     "errors.field",        # bad_request (and a taken name's busy) errors carry field and reason
@@ -1589,6 +1590,42 @@ class NativeApi:
         removed = self.col.remove_sprig(part)
         self.host.commit("scenes")
         return {"removed": part.name, "sources_removed": removed}
+
+    @action("sprig.link", "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal "
+            "sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". "
+            "Only sprigs holding the same kind of thing can be linked.", sprig="name or id (vertical)",
+            horizontal="name or id")
+    def sprig_link(self, data):
+        part, to = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "horizontal", str)})
+        try:
+            self.col.link_sprig(part, to)
+        except ValueError as exc:
+            raise ApiError("not_allowed", f"{part.name} can't be linked with {to.name}.", reason="kind") from exc
+        self.host.commit("scenes")
+        return {"sprig": part.name, "to": to.name}
+
+    @action("sprig.unlink", "A linked vertical sprig becomes its own again, with its own copy of each thing "
+            "(same settings, same place).", sprig="name or id of the vertical one")
+    def sprig_unlink(self, data):
+        wanted = _get(data, "sprig", str)
+        part = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
+            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+        if self.col.linked_sprig(part) is None:
+            raise ApiError("not_allowed", f"{part.name} isn't linked.", reason="not_linked")
+        self.col.unlink_sprig(part)
+        self.host.commit("scenes")
+        return {"sprig": part.name}
+
+    @action("sprig.join", "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows "
+            "`into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+            sprig="name or id (goes)", into="name or id (stays)")
+    def sprig_join(self, data):
+        part, into = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "into", str)})
+        if part is into:
+            raise ApiError("not_allowed", "That's the same sprig.", reason="same")
+        self.col.join_sprig(part, into)
+        self.host.commit("scenes")
+        return {"joined": part.name, "into": into.name}
 
     @action("sprig.state", "Switch a sprig to one of its Live states (null: as built).", sprig="name or id",
             state="state name or null")

@@ -51,7 +51,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **shop**: [`shop.answer`](#shopanswer), [`shop.get`](#shopget), [`shop.set`](#shopset)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
-  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.join`](#sprigjoin), [`sprig.link`](#spriglink), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprig.unlink`](#sprigunlink), [`sprigs.list`](#sprigslist)
   - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
@@ -3176,6 +3176,32 @@ Give one bloom (and its twins) its own copy of a sprig, so changing it there lea
 {"id": "1", "do": "sprig.copyForBloom", "sprig": "Name", "bloom": "Name"}
 ```
 
+#### `sprig.join`
+
+Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id (goes) |
+| `into` | yes | string | name or id (stays) |
+
+```json
+{"id": "1", "do": "sprig.join", "sprig": "Name", "into": "Name"}
+```
+
+#### `sprig.link`
+
+Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs holding the same kind of thing can be linked.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id (vertical) |
+| `horizontal` | yes | string | name or id |
+
+```json
+{"id": "1", "do": "sprig.link", "sprig": "Name", "horizontal": "Name"}
+```
+
 #### `sprig.remove`
 
 Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. *(can be in one_step)*
@@ -3212,6 +3238,18 @@ Switch a sprig to one of its Live states (null: as built).
 
 ```json
 {"id": "1", "do": "sprig.state", "sprig": "Name", "state": "Name"}
+```
+
+#### `sprig.unlink`
+
+A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id of the vertical one |
+
+```json
+{"id": "1", "do": "sprig.unlink", "sprig": "Name"}
 ```
 
 #### `sprigs.list`
