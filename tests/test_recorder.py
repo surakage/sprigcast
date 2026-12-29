@@ -215,7 +215,7 @@ def test_nvenc_shared_context_is_optional(monkeypatch):
     assert recorder.encoder_hwaccel("hevc_amf") is None
 
 
-def test_nvenc_without_b_frames_keeps_two_surfaces_and_no_delay():
+def test_nvenc_without_b_frames_keeps_two_surfaces_and_no_delay(monkeypatch):
     from sprigcast.core.scene import EncoderSettings
     from sprigcast.output.recorder import video_options
 
@@ -224,6 +224,9 @@ def test_nvenc_without_b_frames_keeps_two_surfaces_and_no_delay():
     for enc in (EncoderSettings(b_frames=2), EncoderSettings(b_frames=0, lookahead=True)):
         opts = video_options("h264_nvenc", enc, 6000)
         assert "delay" not in opts and "surfaces" not in opts
+    monkeypatch.setenv("SPRIGCAST_NVENC_AHEAD", "1")  # the trial: a packet is taken once the next picture is in
+    lean = video_options("h264_nvenc", EncoderSettings(b_frames=0), 6000)
+    assert lean["delay"] == "1" and lean["surfaces"] == "3"
 
 
 def test_timer_jitter_leaves_no_holes_but_real_lateness_does(tmp_path):
