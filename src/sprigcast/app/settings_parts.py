@@ -347,7 +347,7 @@ def hints_into_rows(root: QWidget) -> None:
 # line of facts under the name, and rows whose controls change the setting right there. My Setup is six of them; the
 # other Settings pages are drawn from the same pieces.
 
-PIC_HEAD, PIC_BOX, PIC_ICON, PIC_RADIUS, PIC_ROW = 66, 46, 26, 14, 44
+PIC_HEAD, PIC_ICON, PIC_RADIUS, PIC_ROW = 66, 24, 14, 44
 
 
 class CardRow(QFrame):
@@ -452,10 +452,10 @@ class PictureCard(QFrame):
         head = self.head = _PicHead(self)
         head.pressed.connect(self.opened)
         row = QHBoxLayout(head)
-        row.setContentsMargins(13, 0, 13, 0)
+        row.setContentsMargins(15, 0, 13, 0)
         row.setSpacing(12)
-        self.picture = QLabel()  # 46 px of room: a 3D picture goes here once its look is picked
-        self.picture.setFixedSize(PIC_BOX, PIC_BOX)
+        self.picture = QLabel()  # the line icon of its page in the list on the left
+        self.picture.setFixedSize(PIC_ICON, PIC_ICON)
         line_mark(self.picture, icon, PIC_ICON)
         words = QVBoxLayout()
         words.setSpacing(1)

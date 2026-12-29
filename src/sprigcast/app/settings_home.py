@@ -37,7 +37,7 @@ class Part:
 
 def parts() -> list[Part]:
     return [
-        Part("stream", "Going Live", "broadcast", "Going Live/Destinations"),
+        Part("stream", "Going Live", "live", "Going Live/Destinations"),
         Part("sound", "Sound", "mixer", "Sound/Devices"),
         Part("picture", "Canvas", "monitor", "Canvas/Canvases"),
         Part("look", "Look", "palette", "Look/Theme"),
@@ -176,8 +176,8 @@ class StatusStrip(QFrame):
         self.count.setObjectName("stripName")
         self.count.setWordWrap(True)
         mark = QLabel()
-        mark.setFixedSize(26, 26)
-        line_mark(mark, "health", 24)
+        mark.setFixedSize(24, 24)
+        line_mark(mark, "monitor", 24)
         self.computer, self.when = QLabel(tt("This Computer")), QLabel()
         self.computer.setObjectName("stripComputer")
         self.when.setObjectName("stripWhen")
