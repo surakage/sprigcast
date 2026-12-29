@@ -58,12 +58,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 81, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -81,8 +81,9 @@ BOX_LATE_S = 1.5
 GAP_S = 0.6  # hidden between two alerts, so the next reads as new
 MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the oldest waiting go
 SOUND_RATE = 48000
-SOUND_MOST_S = 15.0
+SOUND_MOST_S = 180.0  # (user 2026-12-29 "so it plays all the way through") the alert stays up as long as it plays
 SOUNDS_KEPT = 8
+SOUND_BYTES = 64 * 2**20  # all kept sounds together (~3 minutes); the newest is always kept
 PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
@@ -245,7 +246,8 @@ class _Sounds:
         with self._lock:
             self._reading.discard(path)
             self._kept[path] = samples
-            while len(self._kept) > SOUNDS_KEPT:
+            while len(self._kept) > SOUNDS_KEPT or (
+                    len(self._kept) > 1 and sum(s.nbytes for s in self._kept.values() if s is not None) > SOUND_BYTES):
                 self._kept.popitem(last=False)
 
 
@@ -272,6 +274,22 @@ def read_sound(path: str) -> np.ndarray:
 
 
 SOUNDS = _Sounds()
+
+
+def sound_seconds(path: str) -> float:
+    """How long a sound (or a video's sound) is, from the file's own word: nothing is decoded. 0: none, or unreadable."""
+    if not path:
+        return 0.0
+    try:
+        import av
+
+        with av.open(path) as box:
+            stream = next(s for s in box.streams if s.type == "audio")
+            long = float(stream.duration * stream.time_base) if stream.duration else (box.duration or 0) / 1_000_000
+        return min(SOUND_MOST_S, max(0.0, long))
+    except Exception as exc:  # noqa: BLE001 (gone, not a sound...)
+        log.info("alert sound's length not read (%s)", type(exc).__name__)
+        return 0.0
 
 
 # Pictures: a GIF, an image or a video under the words -----------------------------------------------------------
@@ -532,6 +550,7 @@ class Showing:
     media: str = ""  # its picture: a GIF, an image or a video ("": the card alone)
     player: Any = None  # the video playing while it shows (VideoPlayer)
     sounded: bool = False  # its sound has started (or came too late to)
+    sound_ends: float = 0.0  # seconds after `since` its sound is over (0: none playing)
     made_up: bool = False  # a preview: the next one picked takes its place
     box: tuple[int, int] | None = None  # how big it will show (alert_box, worked out on a helper), for its places
     asked: tuple | None = None  # what `box` was worked out for
@@ -1150,6 +1169,93 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
     where it sits while editing; nothing of it goes out (showing.EDITING is off once a stream or recording runs)."""
     return cls.sample(settings, detail)
 
+
+class Film:
+    """An alert as it plays on stream, for the pop-up's own Preview (user 2026-12-29 "alerts preview still does not
+    work": Test showed one still, silent picture): it comes in, its GIF or video moves, its sound is heard, and it
+    stays as long as it will on air. It touches no leaf, queue or platform."""
+
+    steady = True  # every picture has the same box (SampleGrab doesn't cut each one to what's drawn)
+
+    def __init__(self, event: StreamEvent, settings: dict[str, Any]):
+        exact = with_exact(settings, event)
+        self.event, self.settings = event, event_settings(settings, event)
+        self.media = media_of(settings, event)
+        self._sound = str(exact.get(place_key(event.platform, event.kind, "sound")) or "")
+        if self.media and not self._sound and is_video(self.media):
+            self._sound = self.media
+        self._level = _n(exact, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100 * \
+            _n(settings, "sound_level", 100, 0, 200) / 100
+        self.seconds = max(_n(settings, "show_for", 6, 2, 30), sound_seconds(self._sound))
+        self.partner = partner_of(event)
+        self._tall = _tall(self.settings)
+        self._first: np.ndarray | None = None  # a video's or GIF's first picture, until the rest is read
+        self.player = None
+        if self.media:
+            try:
+                self._first = first_picture(self.media, self._tall)
+            except Exception as exc:  # noqa: BLE001 (gone, not a picture...): the words alone
+                log.info("alert picture not read (%s)", type(exc).__name__)
+                self.media = ""
+        if self.media and is_video(self.media):
+            self.player = VideoPlayer(self.media, self._tall)
+        elif self.media:
+            PICTURES.get(self.media, self._tall)
+        self._stage = None
+        if staged(self.settings, self.media):
+            self._setup, self._title = stage_setup(self.settings), stage_title(event)
+            self._words = words(event, self.settings)
+            size = (self._first.shape[1], self._first.shape[0]) if self._first is not None else None
+            self._stage = alert_stage.plan(self._setup, size, *self._words, self._title)
+        self._box: tuple[int, int, int, int] | None = None  # the settled card on its canvas: every picture's box
+
+    def _media_at(self, t: float) -> np.ndarray | None:
+        if self.player is not None:
+            return self.player.latest if self.player.latest is not None else self._first
+        made = PICTURES.get(self.media, self._tall) if self.media else None
+        if not made:
+            return self._first
+        frames, seconds = made
+        at = t % sum(seconds)
+        for frame, s in zip(frames, seconds):
+            if at < s:
+                return frame
+            at -= s
+        return frames[-1]
+
+    def _card(self, t: float) -> np.ndarray:
+        enter = min(1.0, max(1 / ENTER_STEPS, t / ENTER_S))
+        cheer = int(t * CHEER_FPS) if self.partner and t < CHEER_S else -1
+        card = painted.Frame()(paint_alert(self.event, dict(self.settings), 1.0, 1 - min(1.0, t / self.seconds), enter,
+                                           cheer, self.partner)).copy()
+        return with_picture(card, self._media_at(t), str(self.settings.get("text_at") or "bottom"))
+
+    def picture(self, t: float):
+        t = max(0.0, min(t, self.seconds))
+        if self._stage is not None:
+            big, small = self._words
+            return alert_stage.paint(self._setup, self._stage, self._media_at(t), big, small, self._title, t, self.seconds)
+        if self._box is None:
+            alpha = self._card(ENTER_S)[..., 3]
+            rows, cols = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+            self._box = (rows[0], rows[-1] + 1, cols[0], cols[-1] + 1) if len(rows) else (0, *alpha.shape[:1], 0, alpha.shape[1])
+        top, bottom, left, right = self._box
+        return as_image(self._card(t)[top:bottom, left:right])
+
+    def sound(self) -> np.ndarray | None:
+        """Read on the player's thread, at the alert's own Volume and All Alerts Volume."""
+        if not self._sound or not self._level:
+            return None
+        samples = SOUNDS.get(self._sound)
+        if samples is None:
+            samples = read_sound(self._sound)
+        return np.clip(samples * self._level, -1.0, 1.0)
+
+    def stop(self) -> None:
+        if self.player is not None:
+            self.player.stop()
+
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
@@ -1235,6 +1341,11 @@ class AlertsSource(Source):
             log.info("alert picture not read (%s)", type(exc).__name__)
             return card
         return as_image(with_picture(painted.Frame()(card).copy(), picture, str(s.get("text_at") or "bottom")))
+
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        s = {**cls.defaults, **settings}
+        return Film(made_event(simulation, s), s)
 
     @classmethod
     def copy_look(cls, settings: dict[str, Any], ref: str) -> dict[str, Any]:
@@ -1445,7 +1556,7 @@ class AlertsSource(Source):
     def _next(self, now: float) -> Showing | None:
         with self._lock:
             current = self._now
-            if current is not None and (self._skip or now - current.since >= _n(self.settings, "show_for", 6, 2, 30)):
+            if current is not None and (self._skip or now - current.since >= self._lasts(current)):
                 if current.player is not None:
                     current.player.stop()
                     current.player = None
@@ -1461,13 +1572,18 @@ class AlertsSource(Source):
                 self._readying = None
                 current = self._now = self._waiting.popleft()
                 current.since = now
-                if redeem:
-                    community.stage_hold(KIND, _n(self.settings, "show_for", 6, 2, 30), now, self.settings)
+                self._start_sound(current, now)
+                if redeem:  # its turn in the queue is as long as it stays up
+                    community.stage_hold(KIND, self._lasts(current), now, self.settings)
                 if current.media and is_video(current.media):
                     current.player = VideoPlayer(current.media, self._media_tall(current.event))
             if current is not None and not current.sounded:
                 self._start_sound(current, now)
             return current
+
+    def _lasts(self, showing: Showing) -> float:
+        """How long it stays up: Show For, or until its sound has played all the way through (user 2026-12-29)."""
+        return max(_n(self.settings, "show_for", 6, 2, 30), showing.sound_ends)
 
     def _start_sound(self, current: Showing, now: float) -> None:
         """Its sound, as it comes on. A file read for the first time (a video's own sound most of all) lands a moment
@@ -1478,6 +1594,7 @@ class AlertsSource(Source):
             self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100
             self._sound_at, self._sound = 0, samples
             self._sound_heard = False
+            current.sound_ends = now - current.since + len(samples) / SOUND_RATE
             # (Dew, PC 0.7-3: a previewed Follow sound left no trace) say what plays, and how loud
             log.info("alerts: %s %s sound (%s) plays, %.1f s at volume %d%% (sound level %d%%)", event.platform,
                      event.kind, _kind_of(current.sound), len(samples) / SOUND_RATE, round(self._sound_volume * 100),
@@ -1520,7 +1637,7 @@ class AlertsSource(Source):
             return painted.clear_frame(self._w, self._h)
         self._hidden_key = None
         self.status = "showing an alert"
-        lasts = _n(settings, "show_for", 6, 2, 30)
+        lasts = self._lasts(showing)
         settings = event_settings(settings, showing.event)
         if staged(settings, showing.media):
             return self._stage_frame(showing, settings, lasts)

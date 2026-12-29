@@ -2110,6 +2110,7 @@ class MainWindow(QMainWindow):
     def _tree_item_menu(self, under: QTreeWidgetItem, pos) -> None:
         """Right-click on the open bloom's sprigs: their usual menu, with Group for several picked and Ungroup on a
         group (user 12-27)."""
+        began = time.perf_counter()
         kind = under.data(0, ROLE_ROW)
         where = self.scene_tree.viewport().mapToGlobal(pos)
         key = self._tree_row_key(under)
@@ -2137,6 +2138,7 @@ class MainWindow(QMainWindow):
             if first is not None and not first.property(menu_look.GROUP):  # (a headed group brings its own line)
                 menu.insertSeparator(first)
         theme.ui_burst()
+        menu.filling_since = began
         menu.exec(where)
         menu.deleteLater()
 
@@ -2148,7 +2150,9 @@ class MainWindow(QMainWindow):
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
 
     def _on_preview_menu(self, canvas_id: str, index: int, where) -> None:
+        began = time.perf_counter()
         menu = self._preview_menu(canvas_id, index)
+        menu.filling_since = began
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(where)
         menu.deleteLater()
@@ -5605,6 +5609,15 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
 
     def _poll_engine(self) -> None:
+        from sprigcast.app.menu_look import note_poll
+
+        began = time.perf_counter()
+        try:
+            self._poll_engine_now()
+        finally:
+            note_poll(began)  # (a menu coming up runs this in its own loop)
+
+    def _poll_engine_now(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
@@ -6809,6 +6822,8 @@ class MainWindow(QMainWindow):
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
+        if scene_id != self._open_bloom_id():
+            self._shut_blooms.discard(scene_id)  # (user 2026-12-29) folded earlier, its arrow took two presses
         self.selected_scene_id = scene_id
         self.selected_folder_id = self.collection.scene(scene_id).folder
         self.last_bloom_id = scene_id
@@ -7174,8 +7189,6 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             raise guest.GuestError(tr("Select a scene first."))
-        if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
-            scene = self._open_bloom_sprig(scene)
         self._guest_session = guest.add_leaf(self.collection, scene, made)
         log.info("guest link %s: started for this bloom (%s)", guest.short(made.room), self._from())
         self._changed()
@@ -7268,8 +7281,6 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             raise guest.GuestError(tr("Select a scene first."))
-        if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
-            scene = self._open_bloom_sprig(scene)
         self._guest_session, added = guest.place(self.collection, scene, session)
         if added:
             self._changed()
@@ -8596,6 +8607,8 @@ class MainWindow(QMainWindow):
             scene = self.collection.scene(scene_id)
             self.selected_folder_id = self.collection.main_part(scene).folder if scene.kind == "part" else scene.folder
             if scene.kind == "show":
+                if scene.id != self._open_bloom_id():
+                    self._shut_blooms.discard(scene.id)  # picked again, it shows its sprigs (its arrow, or its name)
                 self.last_bloom_id = scene.id
                 self._show_sound_where()
             if self.in_place is not None:
@@ -11996,13 +12009,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("Pasted {pasted} filter{value}.", pasted=pasted, value='s' if pasted > 1 else ''), 3000)
 
     def _paste_leaves(self, own: bool = False, leaves: list | None = None) -> None:
-        """The copied leaves on top of the selected sprig (a bloom's own sprig, for a bloom), where they were."""
+        """The copied leaves on top of the open bloom or sprig, where they were. (user 2026-12-29 "blooms keep grouping
+        the sprigs automatically") In a bloom each is a sprig of its own: they went inside its top sprig, which
+        made that a group, or in a new one called "<bloom> 2"."""
         scene = self._scene()
         leaves = self._leaf_clipboard if leaves is None else leaves
         if scene is None or not leaves:
             return
-        if scene.kind == "show" and any(config.kind != PART_KIND for _, config in leaves):
-            scene = self._open_bloom_sprig(scene)  # blooms hold sprigs only
         sources = {c.id: c for c in self.collection.sources}
         names = {c.name.casefold() for c in self.collection.sources}
         pasted, refused = 0, []
