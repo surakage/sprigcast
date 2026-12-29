@@ -29,6 +29,7 @@ from sprigcast.app.hotkeys import (
     taken_by,
     to_pynput,
 )
+from sprigcast.app.live_stage import Elided
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.settings_cards import GAP, LEVEL, PageCards, SetCard, hidden
 from sprigcast.app.settings_parts import CardRow
@@ -187,7 +188,7 @@ class HotkeysPage(QWidget):
         self.kinds.setAccessibleName(tr("Show"))
         self.kinds.picked.connect(self.show_kind)
         top.addWidget(self.kinds)
-        self.count = QLabel()
+        self.count = Elided()  # (it gives way first on a narrow window)
         self.count.setObjectName("cardRowSay")
         top.addWidget(self.count, 1)
         self.search = QLineEdit()
@@ -195,7 +196,7 @@ class HotkeysPage(QWidget):
         self.search.setPlaceholderText(tt("Find an action"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
-        self.search.setMinimumWidth(150)
+        self.search.setMinimumWidth(110)
         self.search.setMaximumWidth(280)
         self.search.setProperty("snug", True)
         self.search.textChanged.connect(self._filter)
