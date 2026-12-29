@@ -501,7 +501,31 @@ def test_a_garden_switch_writes_the_garden_out_once(window, monkeypatch):
     assert w.gardens.do("garden", "switch", "Other") is None
     assert len(written) == 2  # the garden left (saved) and the one coming in
     assert w._undo_current == real(w.collection) and not w._undo
+    import time
+
+    end = time.monotonic() + 5  # (written on a worker: Dew, 0.7 build 11, 1.1 s held on the window's thread)
+    while w.scenes_path.read_text(encoding="utf-8") != real(w.collection) and time.monotonic() < end:
+        time.sleep(0.02)
     assert w.scenes_path.read_text(encoding="utf-8") == real(w.collection)
+
+
+def test_the_garden_switched_to_is_written_off_the_windows_thread(window, monkeypatch):
+    import threading
+
+    from sprigcast.core import scene
+
+    w = window
+    w.gardens.do("garden", "new", "Other")
+    threads = []
+    real = scene.write_garden
+    monkeypatch.setattr(scene, "write_garden", lambda *a: threads.append(threading.current_thread()) or real(*a))
+    assert w.gardens.do("garden", "switch", "Other") is None
+    import time
+
+    end = time.monotonic() + 5
+    while len(threads) < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert threads[0] is threading.main_thread() and threads[1] is not threading.main_thread()
 
 
 def test_window_restores_an_earlier_version_of_the_garden(window):
