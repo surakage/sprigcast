@@ -64,6 +64,7 @@ def _boards(key: str) -> int:
 
     names = _names(key)
     partners.PARTNERS.flush()  # (chat XP waits up to 15 s to be written)
+    community.finish_saves()
     place, _, uid = key.partition(":")
     changed = 0
     for name in dict.fromkeys([*(row[0] for row in community._BOARDS), *ALSO]):
@@ -101,4 +102,5 @@ def forget(key: str, why: str = "as they asked in the phone app") -> None:
             part()
         except Exception:  # noqa: BLE001
             log.warning("forget viewer: the %s part didn't go", what, exc_info=True)
+    community.finish_saves()  # gone from the disk too before it's said
     log.info("forget viewer: a viewer's data was deleted, %s", why)  # (no name, no id)
