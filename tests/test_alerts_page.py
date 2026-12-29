@@ -302,3 +302,15 @@ def test_the_cards_say_what_plays_an_own_alert(form):
     d = form({"my_alerts": [HYPE, {**HYPE, "id": "m9", "name": "Goal", "command": ""}]})
     cards = d.alerts_page.steps["My Alerts"].cards
     assert cards["m9"].note.text() == "Not Set" and cards["m9"].warned and not cards["m1"].warned
+
+
+def test_an_own_alerts_name_has_the_cards_whole_width(form):
+    d = form({"my_alerts": [{**HYPE, "name": "Subscriber Goal Reached"}]})
+    d.step_stack.setCurrentIndex(d.step_stack.count() - 2)
+    d.show()
+    step = d.alerts_page.steps["My Alerts"]
+    card = step.cards["m1"]
+    QApplication.processEvents()
+    assert card.note.y() > card.name.y() and card.note.x() == card.name.x()
+    assert card.name.width() >= card.width() - 26 and step.add_card.height() == card.height()
+    assert card.toolTip() == "Subscriber Goal Reached"

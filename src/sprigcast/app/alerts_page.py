@@ -47,7 +47,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 ACROSS = 3
-CARD_H, TILE_H = 96, 40
+CARD_H, MINE_H, TILE_H = 96, 108, 40
 WORDS_W = 280  # Message, Small Message
 COLOR_W = 130
 WIDE = 1040  # the pop-up (Petal), where the screen has it
@@ -245,13 +245,14 @@ class AlertCard(QFrame):
 
     clicked = Signal()
 
-    def __init__(self, icon: str, name: str, on: bool):
+    def __init__(self, icon: str, name: str, on: bool, under: bool = False):
+        """under: the short word on a line of its own, so a name someone typed has the whole width (Petal)."""
         from sprigcast.app.list_cards import Short
         from sprigcast.app.live_stage import Switch
 
         super().__init__()
         self.setObjectName("alertCard")
-        self.setFixedHeight(CARD_H)
+        self.setFixedHeight(MINE_H if under else CARD_H)
         self.setMinimumWidth(96)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -290,8 +291,8 @@ class AlertCard(QFrame):
         top.addWidget(self.switch)
         box.addLayout(top)
         box.addStretch(1)
-        foot = QHBoxLayout()
-        foot.setSpacing(8)
+        foot = QVBoxLayout() if under else QHBoxLayout()
+        foot.setSpacing(1 if under else 8)
         self.name = Short(name)
         self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"
                                 " background: transparent; border: none;")
@@ -301,9 +302,12 @@ class AlertCard(QFrame):
         for label in (self.name, self.note):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         foot.addWidget(self.name, 1)
-        foot.addWidget(self.note, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        foot.addWidget(self.note, 0, Qt.AlignmentFlag.AlignLeft if under else
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
         box.addLayout(foot)
         self.words, self.warned = name, False
+        if under:
+            self.setToolTip(name)  # (whole, where a long one is cut)
         self.say("")
 
     def say(self, note: str, warn: bool = False) -> None:
@@ -613,7 +617,7 @@ class Step:
             entries = [(k, tt(al.ALERT_NAMES[self.place][k]), bool(self.page.v.get(al.place_key(self.place, k, "on"))))
                        for k in self.kinds]
         for n, (which, name, on) in enumerate(entries):
-            card = AlertCard(ICONS[MINE if self.mine else which], name, on)
+            card = AlertCard(ICONS[MINE if self.mine else which], name, on, under=self.mine)
             card.clicked.connect(lambda w=which: self.open(w))
             card.play.clicked.connect(lambda _=False, w=which: self.play(w))
             card.switch.toggled.connect(lambda to, w=which: self._set_on(w, to))
@@ -625,6 +629,7 @@ class Step:
             from sprigcast.app.list_cards import Card
 
             self.add_card = Card("", tt("Add"), empty=True)
+            self.add_card.setFixedHeight(MINE_H)
             self.add_card.clicked.connect(self.add_mine)
             grid.addWidget(self.add_card, *divmod(len(entries), ACROSS))
         self.notes()
