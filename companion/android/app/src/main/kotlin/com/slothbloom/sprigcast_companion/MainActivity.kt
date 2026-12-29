@@ -417,7 +417,7 @@ class MainActivity : FlutterActivity() {
                     PhoneLive.mute(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
-                "effects" -> result.success(PhoneLive.effects())
+                "effects" -> result.success(PhoneLive.effects(call.argument<String>("source") ?: "camera"))
                 "fx" -> {
                     PhoneLive.fx(call.arguments as? Map<*, *> ?: emptyMap<String, Any?>())
                     result.success(null)

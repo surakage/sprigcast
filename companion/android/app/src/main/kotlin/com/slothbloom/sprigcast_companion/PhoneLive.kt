@@ -319,8 +319,7 @@ object PhoneLive {
         soundThread?.interrupt()
         soundThread = null
         pads.stop(null)
-        voice = null // Dart sends the voice again with the next stream
-        voiceRecipe = null
+        voice = VoiceChain.from(voiceRecipe) // the voice stays for the next stream, from a clean start
         for (c in listOfNotNull(video, audio)) {
             try { c.stop() } catch (_: Exception) {}
             try { c.release() } catch (_: Exception) {}
@@ -360,7 +359,9 @@ object PhoneLive {
     // board"). Dart sends the whole state each time ([fx]), so a restart, flip or resume puts it all back.
 
     /** What this phone can do on Go Live; Dart hides the rest. */
-    fun effects(): Map<String, Boolean> = mapOf("voice" to true, "sounds" to true, "beauty" to false, "face" to false)
+    fun effects(source: String): Map<String, Any> = mapOf(
+        "voice" to true, "sounds" to true, "beauty" to false, "face" to false, "blocks" to VoiceChain.RUNS.toList(),
+    ).let { if (source == "screen") it + mapOf("beauty" to false, "face" to false) else it }
 
     @Volatile private var voice: VoiceChain? = null
     @Volatile private var voiceRecipe: Map<*, *>? = null
@@ -449,6 +450,7 @@ object PhoneLive {
         if (!on && locked) return // only an unlock brings the picture back
         if (userPaused == on) return
         userPaused = on
+        if (on) pads.stop(null) // Stand By ends the sounds (both phones)
         if (deadZone && on) AppLog.i(TAG, "live: paused during a dead zone (the streamer's card takes over)")
         showCard()
     }

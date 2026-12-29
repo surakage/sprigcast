@@ -51,21 +51,27 @@ class GoFun extends ChangeNotifier {
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
   bool get any => (can['voice'] ?? false) || (can['sounds'] ?? false);
 
-  Future<void> load({AssetBundle? bundle}) async {
-    if (_loaded) return;
+  /// Reads the voices and sounds once, and asks the phone what it can do for this stream's [source] (an iPhone
+  /// sharing its screen can do none of it).
+  Future<void> load(String source, {AssetBundle? bundle}) async {
     final b = bundle ?? rootBundle;
-    try {
-      final v = jsonDecode(await b.loadString('assets/fun/voices.json')) as Map<String, dynamic>;
-      voices = [for (final j in v['voices'] as List) FunVoice.from(Map<String, dynamic>.from(j as Map))];
-      voiceGroups = [for (final g in (v['groups'] as List? ?? const [])) '$g'];
-      final s = jsonDecode(await b.loadString('assets/fun/sounds.json')) as Map<String, dynamic>;
-      sounds = [for (final j in s['sounds'] as List) FunSound('${(j as Map)['id']}', '${j['name']}', '${j['mood']}')];
-    } catch (e) {
-      PhoneLog.add('go live: fun sheet not read ($e)');
+    if (!_loaded) {
+      try {
+        final v = jsonDecode(await b.loadString('assets/fun/voices.json')) as Map<String, dynamic>;
+        voices = [for (final j in v['voices'] as List) FunVoice.from(Map<String, dynamic>.from(j as Map))];
+        voiceGroups = [for (final g in (v['groups'] as List? ?? const [])) '$g'];
+        final s = jsonDecode(await b.loadString('assets/fun/sounds.json')) as Map<String, dynamic>;
+        sounds = [for (final j in s['sounds'] as List) FunSound('${(j as Map)['id']}', '${j['name']}', '${j['mood']}')];
+      } catch (e) {
+        PhoneLog.add('go live: fun sheet not read ($e)');
+      }
     }
     try {
-      final r = await _ch.invokeMapMethod<String, dynamic>('effects');
-      can = {for (final e in (r ?? const {}).entries) e.key: e.value == true};
+      final r = await _ch.invokeMapMethod<String, dynamic>('effects', {'source': source});
+      can = {
+        for (final e in (r ?? const {}).entries)
+          if (e.value is bool) e.key: e.value == true,
+      };
     } catch (_) {
       can = const {}; // an older phone side: nothing to offer
     }
