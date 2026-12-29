@@ -515,12 +515,22 @@ TOOL_TILES = {"clip": "magenta", "screenshot": "cocoa", "camera": "teal", "edit"
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
 BARE_ICON_STYLE = (
-    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 0;"
     " min-height: 0; min-width: 0; }"
-    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    "QPushButton:hover { background: rgba(128, 128, 128, 46); }"  # (seen on dark and light panes alike)
+    "QPushButton:pressed { background: rgba(128, 128, 128, 90); }"
     f"QPushButton:focus {{ border-color: {ACCENT}; }}"
     "QPushButton:disabled { background: transparent; }"
 )
+
+
+def line_button_style(size: int = 28, selector: str = "QPushButton") -> str:
+    """(user 2026-12-29 "smaller icons like this turn them into the line art style and remove the buttons") a small
+    button that is its line icon alone, in the words' ink: a soft round fill under the mouse, a step darker pressed."""
+    return (f"{selector} {{ background: transparent; border: none; border-radius: {size // 2}px; padding: 0;"
+            f" color: {TEXT}; min-width: {size}px; max-width: {size}px; min-height: {size}px; max-height: {size}px; }}"
+            f"{selector}:hover {{ background: rgba(128, 128, 128, 46); }}"
+            f"{selector}:pressed {{ background: rgba(128, 128, 128, 90); }}")
 
 
 def bare_icon_style(tile: int) -> str:

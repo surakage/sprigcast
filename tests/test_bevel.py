@@ -78,7 +78,7 @@ def test_an_off_button_keeps_one_quiet_look(app):
 
 
 @pytest.mark.parametrize("name", ["add", "pencil", "gear", "info", "chat"])
-def test_a_small_square_buttons_icon_sits_in_its_middle(app, name):
+def test_a_small_line_button_sits_in_its_middle(app, name):
     seen = {}
 
     class Spy:
@@ -96,11 +96,11 @@ def test_a_small_square_buttons_icon_sits_in_its_middle(app, name):
     pix = QPixmap(QSize(52, 52))
     pix.setDevicePixelRatio(2.0)
     p = QPainter(pix)
-    icons._press_tile(Spy(p), name, "green", 26, 2.0)
+    icons._line_button(Spy(p), name, "#ffffff", 26, 2.0)
     p.end()
     at, line = seen["all"][-1]
     dx, dy = icons.ink_offset(line)
     side = line.width() / line.devicePixelRatio()
-    assert abs(at.x() + side / 2 + dx - 13) < 0.3 and abs(at.y() + side / 2 + dy - 12.5) < 0.3
+    assert abs(at.x() + side / 2 + dx - 13) < 0.3 and abs(at.y() + side / 2 + dy - 13) < 0.3
 
 
