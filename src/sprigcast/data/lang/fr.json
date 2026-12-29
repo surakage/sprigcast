@@ -10790,5 +10790,8 @@
  "Join Words": "Joindre des mots",
  "Pick From List": "Choisir dans la liste",
  "If It Fails": "En cas d'échec",
- "Anything Else": "Tout le reste"
+ "Anything Else": "Tout le reste",
+ "Round||number": "Arrondir",
+ "Try||step": "Tenter",
+ "If": "Si"
 }

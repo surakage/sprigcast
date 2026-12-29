@@ -10806,5 +10806,8 @@
  "Join Words": "Unir palabras",
  "Pick From List": "Elegir de la lista",
  "If It Fails": "Si falla",
- "Anything Else": "Cualquier otro"
+ "Anything Else": "Cualquier otro",
+ "Round||number": "Redondear",
+ "Try||step": "Intentar",
+ "If": "Si"
 }
