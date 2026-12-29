@@ -86,6 +86,12 @@ def test_few_lines_sit_by_the_message_box(app):
     view.flush()
     app.processEvents()
     assert view.at_bottom() and view.document().rootFrame().frameFormat().topMargin() < 20
+    for size in ((300, 260), (420, 180), (360, 620)):  # popped out, or a smaller window: the newest line stays in sight
+        view.resize(*size)
+        app.processEvents()
+        view._recut.timeout.emit()
+        app.processEvents()
+        assert view.at_bottom(), size
 
 
 def test_the_cards_head_holds_the_chats_tools_and_gives_them_back(app):

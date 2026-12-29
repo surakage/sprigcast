@@ -648,11 +648,14 @@ class ChatView(QTextBrowser):
         self.jump.raise_()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        following = self.at_bottom()
         super().resizeEvent(event)
         if self.look.style == "classic" and self._cut_at and abs(self.viewport().width() - self._cut_at) > 12:
             self._recut.start()  # (a bot's two lines are cut for the width)
         if not self.verticalScrollBar().maximum() or self.document().rootFrame().frameFormat().topMargin() > 6:
             self._sit_low()
+        if following:  # a smaller window keeps the newest line in sight
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
         if self.jump.isVisible():
             self._place_jump()
 
@@ -1313,7 +1316,7 @@ class ChatPanel(QWidget):
         row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         row.setStyleSheet(f"#chatSay {{ background: transparent; border-top: 1px solid {theme.PANE_LINE}; }}")
         around = QHBoxLayout(row)
-        around.setContentsMargins(10, 9, 10, 9)
+        around.setContentsMargins(8, 9, 8, 9)
         box = QFrame()  # one rounded box: where to send, the words, emoji, Send
         box.setObjectName("chatBox")
         box.setFixedHeight(40)
@@ -1323,7 +1326,7 @@ class ChatPanel(QWidget):
         around.addWidget(box)
         layout = QHBoxLayout(box)
         layout.setContentsMargins(6, 0, 5, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(2)
         self._say_on = ""  # the platform a message goes to, when there's more than one to choose from
         self.say_where = QPushButton("")  # its chat's logo: click to change where you're chatting
         self.say_where.setStyleSheet(

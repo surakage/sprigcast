@@ -57,7 +57,7 @@ NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide scre
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH, SMALL_SIDE = 1000, 780, 232
 MID_UNDER, MID_SIDE = 1600, 312
-BLOOMS_WIDTH, PLACES_WIDTH, NARROW_PLACES = 204, 300, 230  # Blooms is one column; Sound has the rest
+BLOOMS_WIDTH, PLACES_WIDTH, NARROW_PLACES = 204, 300, 226  # Blooms is one column; Sound has the rest
 BARE_PLACES_UNDER = 1000  # (0.8) Destinations shows logos and switches alone under this
 
 
@@ -2487,8 +2487,8 @@ class LiveStage(QWidget):
                      # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
                      self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
                                                + 2 * 14 + 14),
-                     # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
-                     self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
+                     # its title and buttons whole, and a name with its Good or Slow (Spanish: Lento)
+                     self.side.where_card: max(NARROW_PLACES, self.side.where_card.layout().sizeHint().width())}
         else:
             least = dict(self.least)
         # Blooms and Destinations stop at what they show; the row's spare width goes to Sound, which carries the most
