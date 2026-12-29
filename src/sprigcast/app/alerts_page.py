@@ -70,6 +70,7 @@ LOOK_PARTS = ("text_style", "text_font", "text_fill_color", "text_edge_color", "
               "own_look", "text_color", "card_color", "accent_color")
 SMALL = ("sub_font", "sub_fill_color", "sub_edge_color", "sub_size", "sub_match", "sub_edge_size", "sub_shadow_color",
          "sub_shadow_size", "sub_shadow_soft")
+OWN_COLORS = ("card_color", "accent_color")  # the card's, where an alert has its own
 SMALL_FROM = {"sub_edge_size": "text_edge_size", "sub_shadow_color": "text_shadow_color",
               "sub_shadow_size": "text_shadow_size", "sub_shadow_soft": "text_shadow_soft"}
 
@@ -302,11 +303,15 @@ class AlertCard(QFrame):
         foot.addWidget(self.name, 1)
         foot.addWidget(self.note, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
         box.addLayout(foot)
-        self.words = name
+        self.words, self.warned = name, False
         self.say("")
 
-    def say(self, note: str) -> None:
+    def say(self, note: str, warn: bool = False) -> None:
         self.note.setText(note)
+        if warn != self.warned:
+            self.warned = warn
+            self.note.setStyleSheet(self.note.styleSheet().replace(theme.LABEL, theme.WARN) if warn else
+                                    self.note.styleSheet().replace(theme.WARN, theme.LABEL))
         self.note.setVisible(bool(note))
         self.setAccessibleName(f"{self.words}, {note}" if note else self.words)
 
@@ -475,6 +480,10 @@ class AlertsPage:
     def ready(self) -> None:
         """The pop-up is built, and what it showed is kept: Exact Bits become versions now, so Save writes both."""
         d = self.dialog
+        mid = getattr(d, "mid_scroll", None)
+        if mid is not None:  # one width on every page: the cards don't move as an alert opens or a tab is longer
+            mid.keeps_room = True
+            mid._bar_room()
         for at, button in enumerate((self.duplicate, self.delete)):
             d.button_row.insertWidget(at, button)
         stack = getattr(d, "step_stack", None)
@@ -628,7 +637,7 @@ class Step:
                 word, key = av.word_of(row), self.page.hotkey(row["id"])
                 said = f"!{word}" if word else QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) \
                     if key else tt("Sprout") if str(row.get("name") or "").lower() in sprouted else ""
-                self.cards[row["id"]].say(said)
+                self.cards[row["id"]].say(said or tt("Not Set"), warn=not said)
             return
         for kind, card in self.cards.items():
             n = 1 + len(self.page.versions(self.place, kind))
@@ -867,6 +876,8 @@ class Step:
         self._filling = True
         try:
             parts = self.parts()
+            parts = {**parts, **self._own_colors(parts),
+                     "text_fill_color": parts["text_fill_color"] or self._text_ink(parts)}
             for part, box in self.boxes.items():
                 if part in parts and part != "show_for":
                     put(box, parts[part])
@@ -931,7 +942,8 @@ class Step:
         """The pop-up's own control for one part (made as Twitch's Follow has it), written to the open version."""
         al, d = self.al, self.dialog
         key = al.place_key("twitch", "follow", part)
-        widget = d._field(key, d._cls.defaults[key], d._cls.defaults[key])
+        usual = "" if part in OWN_COLORS else d._cls.defaults[key]  # (a color of its own can be cleared again)
+        widget = d._field(key, usual, usual)
         box = self.boxes[part] = dict.pop(d.fields, key)
         told(box, lambda: self._changed(part))
         if isinstance(widget, QComboBox):
@@ -946,10 +958,37 @@ class Step:
     def _changed(self, part: str) -> None:
         if self._filling:
             return
-        self.write({part: get(self.boxes[part])})
-        if part in ("media", "layout", "text_shadow_size", "sub_shadow_size"):
+        value = get(self.boxes[part])
+        if part in OWN_COLORS:
+            self.write(self._own_color(part, value))
+        elif part == "text_fill_color":  # (an older own text color goes with it, or it would come back)
+            self.write({part: value, "text_color": ""})
+        else:
+            self.write({part: value})
+        if part in ("media", "layout", "scene", "text_shadow_size", "sub_shadow_size"):
             self._show_rows()
             self._refit()
+
+    def _own_color(self, part: str, value: str) -> dict[str, Any]:
+        """Card Color or Accent Color of the alert's own; with none left, it follows the look every alert has."""
+        now = {**self._own_colors(self.parts()), part: value}
+        return {**now, "own_look": any(now.values()) or bool(self._text_ink(self.parts()))}
+
+    def _own_colors(self, parts: dict[str, Any]) -> dict[str, str]:
+        """The colors it has of its own, "" for the look's (the old untouched purple never counted)."""
+        if not parts.get("own_look"):
+            return dict.fromkeys(OWN_COLORS, "")
+        card, accent = (str(parts.get(p) or "") for p in OWN_COLORS)
+        return dict(zip(OWN_COLORS, (card, "" if accent.lower() in self.al.OLD_PURPLE else accent)))
+
+    def _text_ink(self, parts: dict[str, Any]) -> str:
+        """An older own text color, still in use while Text Color is empty."""
+        old = str(parts.get("text_color") or "")
+        return old if parts.get("own_look") and old.lower() != self.al.LOOK_DEFAULTS["text_color"] else ""
+
+    def _staged(self, parts: dict[str, Any]) -> bool:
+        """Drawn as a picture with big words or a moving scene, not as the card."""
+        return bool(parts["scene"]) or bool(parts["media"]) and parts["layout"] != "card"
 
     def _make_alert(self) -> None:
         al = self.al
@@ -1154,6 +1193,8 @@ class Step:
                 made += [_axis(axis.upper()), box]
             self._row(f"{name}_xy", label, _line(*made, gap=8))
         self._row("scene", "Moving Scene", self._part("scene"))
+        self._row("card_color", "Card Color", self._part("card_color", COLOR_W))
+        self._row("accent_color", "Accent Color", self._part("accent_color", COLOR_W))
 
     def _pills(self, part: str, choices) -> QWidget:
         from sprigcast.app.leaf_pops import crisp_pill
@@ -1224,6 +1265,7 @@ class Step:
         """This version's words' look onto every alert, every version and each of My Alerts."""
         al, v, parts = self.al, self.page.v, self.parts()
         look = {p: parts[p] for p in LOOK_PARTS}
+        look.update(text_fill_color=parts["text_fill_color"] or self._text_ink(parts), text_color="")
         for place, kind in al._ALL:
             for part, value in look.items():
                 key = al.place_key(place, kind, part)
@@ -1265,10 +1307,10 @@ class Step:
         command.setPlaceholderText("!hype")
         self._row("command", "Chat Command", _line(who, command))
         self.boxes["hotkey"] = key = KeyBox()
-        key.setPlaceholderText(tt("Set Hotkey"))
         key.setStyleSheet(FIELD_STYLE)
         key.ensurePolished()
-        key.setFixedWidth(max(140, key.fontMetrics().horizontalAdvance(key.placeholderText()) + 34))
+        words = max((key.placeholderText(), tr("Press a key")), key=key.fontMetrics().horizontalAdvance)
+        key.setFixedWidth(max(140, key.fontMetrics().horizontalAdvance(words) + 34))
         self.no_key = QPushButton()
         theme.make_cross(self.no_key, 26)
         self.no_key.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1326,17 +1368,30 @@ class Step:
     def _show_rows(self) -> None:
         """Rows that hang on another only show when they apply."""
         parts = self.parts()
-        media, layout = bool(parts["media"]), parts["layout"]
-        staged = bool(parts["scene"]) or media and layout != "card"
+        media, layout, staged = bool(parts["media"]), parts["layout"], self._staged(parts)
         own = "small" in self.boxes and self.boxes["small"].value() == "own"
         shown = {"media_size": media, "layout": media, "text_at": media and layout == "card",
                  "text_place": staged and layout == "over", "picture_xy": media and layout == "manual",
                  "text_xy": staged and layout == "manual", "text_shadow_soft": _whole(parts["text_shadow_size"]) > 0,
                  **{r: own for r in ("sub_font", "sub_size", "sub_fill_color", "sub_edge", "sub_shadow")},
                  "sub_shadow_soft": own and _whole(parts["sub_shadow_size"]) > 0}
+        if not staged:  # the card: only what changes it
+            shown.update(dict.fromkeys((r for r in self.rows if r.startswith("sub_") and r != "sub_text"), False),
+                         text_shadow_soft=False)
+        shown.update(text_edge=staged, text_shadow=staged, small=staged, card_color=not staged, accent_color=not staged)
+        if "text_style" in self.boxes:
+            self.boxes["text_style"].setItemText(0, tt("Match the Scene" if staged else "Match the Look"))
+        self._motion_tab(staged)
         for name, on in shown.items():
             if name in self.rows:
                 self.rows[name].setVisible(on)
+
+    def _motion_tab(self, staged: bool) -> None:
+        """Motion moves a picture, a scene and big words; the card has its own entrance."""
+        self.pill.chip("motion").setVisible(staged)
+        if not staged and self.tab == "motion":
+            self.pill.set_value("alert")
+            self.turn("alert")
 
     def _refit(self) -> None:
         from sprigcast.app import plugin_steps

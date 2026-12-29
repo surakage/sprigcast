@@ -176,7 +176,7 @@ def test_the_tab_stays_when_the_version_changes_and_rows_show_when_they_apply(fo
 
 
 def test_small_message_same_or_own(form):
-    d = form({"raid_text_edge_size": 40})
+    d = form({"raid_text_edge_size": 40, "raid_media": "/tmp/any.png"})
     twitch = d.alerts_page.steps["Twitch"]
     twitch.open("raid")
     twitch.pill.group.buttons()[2].click()
@@ -260,3 +260,45 @@ def test_a_saved_hotkey_reaches_the_app(form):
     assert d.collection.hotkeys == {"alerts:play:m1": "F10", "mic:toggle": "F8"} and applied
     MainWindow._keep_alert_keys(window, d)
     assert applied == [1]  # nothing new: the keys aren't set again
+
+
+def test_a_card_has_only_the_rows_that_change_it(form):
+    """(Petal) a row never does nothing: with no picture or scene the alert is the card."""
+    step = form().alerts_page.steps["Twitch"]
+    step.open("follow")
+    step.pill.chip("text").click()
+    on = {n for n, row in step.rows.items() if not row.isHidden() and n.startswith("text_")}
+    assert {"text_style", "text_font", "text_size", "text_fill_color"} <= on and not {"text_edge", "text_shadow"} & on
+    assert step.rows["small"].isHidden() and step.pill.chip("motion").isHidden()
+    assert step.boxes["text_style"].itemText(0) == "Match the Look"
+    step.pill.chip("picture").click()
+    step.boxes["scene"].setCurrentIndex(1)  # a moving scene: big words over it
+    assert not step.pill.chip("motion").isHidden() and step.rows["card_color"].isHidden()
+    step.pill.chip("text").click()
+    assert not step.rows["text_edge"].isHidden() and step.boxes["text_style"].itemText(0) == "Match the Scene"
+
+
+def test_an_alerts_own_colors_show_and_go_back_to_the_look(form):
+    d = form({"follow_own_look": True, "follow_card_color": "#112233", "follow_text_color": "#aabbcc"})
+    step = d.alerts_page.steps["Twitch"]
+    step.open("follow")
+    step.pill.chip("picture").click()
+    assert step.boxes["card_color"].text() == "#112233" and step.boxes["accent_color"].text() == ""  # (the old purple)
+    step.boxes["card_color"].setText("")
+    v = d.alerts_page.v
+    assert v["follow_own_look"] is True  # its old text color is still its own
+    step.pill.chip("text").click()
+    assert step.boxes["text_fill_color"].text() == "#aabbcc"
+    step.boxes["text_fill_color"].setText("")
+    assert v["follow_text_color"] == "" and v["follow_card_color"] == ""
+    step.pill.chip("picture").click()
+    step.boxes["accent_color"].setText("#ff0000")
+    assert v["follow_own_look"] is True and v["follow_accent_color"] == "#ff0000"
+    step.boxes["accent_color"].setText("")
+    assert v["follow_own_look"] is False
+
+
+def test_the_cards_say_what_plays_an_own_alert(form):
+    d = form({"my_alerts": [HYPE, {**HYPE, "id": "m9", "name": "Goal", "command": ""}]})
+    cards = d.alerts_page.steps["My Alerts"].cards
+    assert cards["m9"].note.text() == "Not Set" and cards["m9"].warned and not cards["m1"].warned

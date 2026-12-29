@@ -2696,10 +2696,10 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if key == "text_scale":  # snug, the number in the middle
-            box = _number(min(200, max(50, int(value or 100))), 50, 200, "%")
+            box = _number(min(200, max(50, int(value or 100))), 50, 200, "" if self.stepped else "%")
             box.setSingleStep(10)
             self.fields[key] = box
-            return box
+            return box  # (with steps, plugin_steps._row puts the % beside the box, as on every other row)
         live = dict(getattr(self._cls, "live_choices", None) or {})
         if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
             box = combo()

@@ -52,7 +52,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import alert_stage, alert_versions, avatars, cards, family, painted
+from sprigcast.core import alert_stage, alert_versions, avatars, cards, family, painted, style
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers, register_event_watcher, register_hotkeys
@@ -655,7 +655,7 @@ def partner_art(place: str, name: str) -> str:
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
-    look = cards.look_of(settings)
+    look = card_look(settings)
     if family.alert_wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
         name, rest = family.split_name(big)
         accent = PLACE_COLOURS.get(chip, family.TWITCH)
@@ -829,7 +829,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
 def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
                 enter: float = 1.0, cheer: int = -1, partner: dict[str, Any] | None = None):
     """The alert's card: the family card in Night Canopy, Village Post and Pixel; the old words card in other looks."""
-    look = cards.look_of(settings)
+    look = card_look(settings)
     if family.alert_wanted(look):
         # (user 2026-12-09) the glass card like every other: their picture, name, what they did, and the place
         from sprigcast.core.people_card import Person, paint_spotlight
@@ -1081,9 +1081,43 @@ def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, An
             value = settings.get(place_key(event.platform, event.kind, part))
             if value:
                 out[part] = value
+                if part == "card_color" or part == "accent_color" and value.lower() not in OLD_PURPLE:
+                    out["own_card" if part == "card_color" else "own_accent"] = value
                 if part == "text_color" and value.lower() != LOOK_DEFAULTS[part] and not out.get("text_fill_color"):
                     out["text_fill_color"] = value  # big words on a picture or scene take it too
+    if not staged(out, media_of(settings, event)):
+        _words_look(out)
     return out
+
+
+def _words_look(out: dict[str, Any]) -> None:
+    """(Petal 2026-12-29 "a row must never do nothing") what an alert drawn as the card changes of the look itself:
+    its own Text Style, Font, Text Size and Text Color, and its own colours (card_look puts them on)."""
+    pick = alert_stage.TEXT_STYLES.get(str(out.get("text_style") or ""))
+    out["own_font"] = str(out.get("text_font") or "") or (pick.font if pick else "")
+    out["own_ink"] = str(out.get("text_fill_color") or "") or (pick.fill if pick else "")
+    out["own_size"] = _n(out, "text_size", 100, 50, 200)
+
+
+def card_look(settings: dict[str, Any]) -> style.Style:
+    """All Alerts' look with what this alert has of its own on top: a season or a ready-made look has its own font and
+    colours, so the settings alone would not change them."""
+    look, own = cards.look_of(settings), {}
+    if settings.get("own_font"):
+        own.update(font=str(settings["own_font"]), font_file="", big_font="", small_font="")
+    ink = style.colour(str(settings.get("own_ink") or ""))
+    if ink:
+        own.update(text=ink, label=ink)
+    accent = style.colour(str(settings.get("own_accent") or ""))
+    if accent:
+        own.update(accent=accent, eyebrow=None)
+    card = style.colour(str(settings.get("own_card") or ""))
+    if card and str(settings.get("custom_look") or "").strip():  # (with no look picked, the card's colour is its look)
+        own.update(card=card, gradient=None)
+    size = _n(settings, "own_size", 100, 50, 200) / 100
+    if size != 1:
+        own["scale"] = min(2.0, max(0.5, look.scale * size))
+    return replace(look, **own) if own else look
 
 
 def media_of(settings: dict[str, Any], event: StreamEvent) -> str:
@@ -1299,6 +1333,7 @@ class AlertsSource(Source):
                     **{place_key(p, k, "sub_text"): "Empty: no small line" for p, k in _ALL},
                     **{place_key(p, k, part): "Soft Black" for p, k in _ALL
                        for part in ("text_shadow_color", "sub_shadow_color")},
+                    **{place_key(p, k, part): "Look's Color" for p, k in _ALL for part in ("card_color", "accent_color")},
                     **{exact_key(n, "text"): "Empty: the Bits alert's words" for n in range(1, EXACT_SLOTS + 1)},
                     **{exact_key(n, part): "Empty: the Bits alert's" for n in range(1, EXACT_SLOTS + 1)
                        for part in ("media", "sound")}}

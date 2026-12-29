@@ -1420,6 +1420,7 @@ class _MidScroll(QScrollArea):
         self.cap = cap
         self.stack = stack
         self.steady = 0
+        self.keeps_room = False  # the scroll bar's room is always kept (a page that grows and shrinks as it's used)
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1440,7 +1441,7 @@ class _MidScroll(QScrollArea):
         """(Petal 12-28) where one step scrolls, the scroll bar's room is kept on the others too, so the panels'
         right edge doesn't shift from step to step."""
         bar = self.verticalScrollBar()
-        spare = bar.sizeHint().width() if self.steady >= self.cap and bar.maximum() == 0 else 0
+        spare = bar.sizeHint().width() if (self.keeps_room or self.steady >= self.cap) and bar.maximum() == 0 else 0
         if self.viewportMargins().right() != spare:
             self.setViewportMargins(0, 0, spare, 0)
 
@@ -1968,7 +1969,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         return widget
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
-    unit = (getattr(dialog._cls, "units", None) or {}).get(key)
+    unit = (getattr(dialog._cls, "units", None) or {}).get(key) or ("%" if key == "text_scale" else None)
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
         holder = QWidget()
         line = QHBoxLayout(holder)
