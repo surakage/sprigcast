@@ -13,12 +13,12 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform
+from PySide6.QtGui import QBitmap, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform
 # At import, on the main thread: imported lazily, its first icon could load it while a worker thread imported av,
 # and two PySide imports at once crashed the test run now and then (shiboken's import hook).
 from PySide6.QtSvg import QSvgRenderer
 
-from sprigcast.app import icon_pack, theme
+from sprigcast.app import bevel, icon_pack, lift, theme
 
 
 def _leaf(p: QPainter, base: QPointF, tip: QPointF, bulge: float) -> None:
@@ -790,6 +790,17 @@ def recolor_widget(widget, mapping: dict[str, str], made_before: dict[int, tuple
     widget.setIcon(icon(name, new_colour, size, new_grey))
 
 
+def greyed(widget) -> bool:
+    """A switched-off 3D button's icon in the off ink (a white or dark drawing hardly showed on its quiet grey).
+    True when the icon changed."""
+    current = widget.icon()
+    made = _made.get(current.cacheKey()) if not current.isNull() else None
+    if made is None or made[3] is not None:
+        return False
+    widget.setIcon(icon(made[0], made[1], made[2], theme.OFF_INK))
+    return True
+
+
 TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 
 
@@ -861,6 +872,49 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
     p.setBrush(Qt.BrushStyle.NoBrush)
 
 
+# (Petal's 3D buttons, BUTTONS3D-SPEC.md) the faces of the panel heads' small square buttons; other kinds: their own mix
+PRESS_FACE = {"green": "#2fc376", "yellow": "#f2c615", "orange": "#ff6e25", "blue": "#408cf6"}
+DARK_INK_ON = ("yellow",)
+
+
+def _press_tile(p: QPainter, name: str, kind: str, size: int, ratio: float) -> None:
+    """(user 2026-12-29 "whole button 3d but the icon line art style") a small square button: its colour with the 3D
+    finish, a short shadow under it, and the plain line icon in white (dark on yellow), its drawing in the middle."""
+    top, bottom, edge = icon_pack.TILE[kind]
+    own = theme.colors_in_use == "default" and PRESS_FACE.get(kind)
+    face = own or theme.mix(top, bottom, 0.7)
+    box = QRectF(1, 0.5, size - 2, size - 2)
+    radius = box.width() * TILE_RADIUS
+    p.setPen(Qt.PenStyle.NoPen)
+    r, g, b, a = lift.steps(theme.mode_in_use, size)[0]
+    p.setBrush(QColor(r, g, b, a))
+    p.drawRoundedRect(box.translated(0, 1.5), radius, radius)
+    lit = QLinearGradient(box.topLeft(), box.bottomLeft())
+    lit.setColorAt(0, QColor(theme.mix(face, "#ffffff", theme.LIT)))
+    lit.setColorAt(1, QColor(theme.mix(face, "#000000", theme.SHADED)))
+    p.setBrush(lit)
+    p.drawRoundedRect(box, radius, radius)
+    bevel.paint(p, box, radius)
+    ink = "#3a2f00" if kind in DARK_INK_ON else "#ffffff"
+    drawn = icon_pack.APP_NAMES.get(name, name)
+    glyph = round(size * 0.66 * ratio) / ratio
+    line = pixmap("plus" if drawn == "add" else "outline:" + drawn, ink, glyph, ratio)
+    dx, dy = ink_offset(line)
+    p.drawPixmap(QPointF(box.center().x() - glyph / 2 - dx, box.center().y() - glyph / 2 - dy), line)
+
+
+def ink_offset(pix: QPixmap) -> tuple[float, float]:
+    """How far a drawing's middle sits from its box's middle, in screen-independent pixels: many icons sit a little
+    to one side of their 24 x 24 box, and a button should centre what is seen."""
+    image = pix.toImage()
+    box = QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect()
+    if box.isEmpty():
+        return 0.0, 0.0
+    ratio = pix.devicePixelRatio()
+    return ((box.x() + box.width() / 2 - image.width() / 2) / ratio,
+            (box.y() + box.height() / 2 - image.height() / 2) / ratio)
+
+
 def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True,
                  ledge: bool = False) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
@@ -871,6 +925,10 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fal
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if ledge and not bevel.flat():
+        _press_tile(p, name, kind, size, ratio)
+        p.end()
+        return pix
     if bold:  # (user 2026-12-04 "give them the darker outline so they pop") the leaf tiles: a deeper, firmer edge
         edge = QColor(edge).darker(135).name()
     paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold, glow, ledge)
