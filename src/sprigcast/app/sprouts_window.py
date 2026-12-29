@@ -59,7 +59,8 @@ WHEN_ICONS = {"reward": ("star", "yellow"), "command": ("chat", "lime"), "money"
               "every": ("clock", "amber"), "follow": ("people", "violet"), "sub": ("star", "violet"),
               "raid": ("people", "orange"), "first": ("chat", "lime"), "hype": ("target", "rose"),
               "clip": ("clip", "rose")}
-STEP_ICONS = {"brightness": ("bulb", "yellow"), "blur": ("filters", "blue"), "pixelate": ("shapes", "blue"),
+STEP_ICONS = {"glide": ("redo", "teal"), "brightness": ("bulb", "yellow"),
+              "blur": ("filters", "blue"), "pixelate": ("shapes", "blue"),
               "freeze": ("pause", "teal"), "spin": ("redo", "violet"), "flip": ("undo", "violet"),
               "shake": ("bars", "teal"), "tint": ("palette", "rose"), "picture": ("picture", "blue"),
               "video": ("film", "orange"), "text": ("type", "blue"), "leaf": ("eye", "teal"),
@@ -76,7 +77,8 @@ FIELD_WORDS = {"platform": "Place", "reward": "Reward", "word": "Command", "plac
                "gift": "Gift", "bloom": "Bloom", "state": "When It", "minutes": "Every", "what": "Which",
                "on": "Change", "in": "Only In", "for_s": "For", "soft": "Softer Flashes", "size": "Size",
                "speed": "Speed", "how": "Which Way", "strength": "Strength", "color": "Color", "item": "Sprig",
-               "words": "Words", "show": "Show It", "sound": "Sound", "muted": "Muted", "db": "Volume",
+               "words": "Words", "show": "Show It", "where": "Goes To", "x": "Right By", "y": "Down By", "turn": "Turn",
+               "easing": "Easing", "wait": "Next Step Waits", "side": "From", "sound": "Sound", "muted": "Muted", "db": "Volume",
                "mode": "Mode", "turn_on": "Turn It On", "amount": "Amount", "go": "Do", "name": "Punishment",
                "seconds": "Wait"}
 CHOICE_WORDS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok",
@@ -86,7 +88,14 @@ CHOICE_WORDS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tikto
                 "both": "Both", "light": "Light", "medium": "Medium", "strong": "Strong",
                 "shield": "Shield Mode", "slow": "Slow Mode", "followers": "Followers Only",
                 "emote": "Emote Only", "subs": "Subscribers Only", "live": "Go Live", "end": "End the Stream",
-                "start": "Start", "stop": "Stop"}
+                "start": "Start", "stop": "Stop", "stay": "Where It Is", "by": "By Some Pixels", "center": "Center",
+                "left": "Left", "right": "Right", "top": "Top", "bottom": "Bottom", "top_left": "Top Left",
+                "top_right": "Top Right", "bottom_left": "Bottom Left", "bottom_right": "Bottom Right",
+                "off_left": "Off the Left", "off_right": "Off the Right", "off_top": "Off the Top",
+                "off_bottom": "Off the Bottom", "at": "A Spot (%)", "home": "Back Where It Was", "smooth": "Smooth",
+                "ease_out": "Ease Out", "ease_in": "Ease In", "linear": "Linear", "back": "Back",
+                "bounce": "Bounce", "elastic": "Elastic", "own": "Its Own Way", "fade": "Fade", "slide": "Slide",
+                "swipe": "Swipe", "up": "Top", "down": "Bottom"}
 UNITS = {"for_s": "sec", "seconds": "sec", "minutes": "min", "size": "px", "db": "dB", "strength": "%"}
 FILL_INS = "Fill-ins: {user} {amount} {what} {message}"
 # (Petal's mock: Ready-Made) a start for the usual ones; each is made as a new Sprout of your own, to finish there
@@ -297,8 +306,8 @@ def result_words(sprout: dict[str, Any], result: dict[str, Any]) -> str:
     if 0 <= at < len(names):
         return tr("Step {n}, {step}, didn't work: {why}", n=at + 1, step=names[at], why=tr(result["problem"]))
     left = [n for n in result["skipped"] if n < len(names)]
-    quiet = list(dict.fromkeys(names[n] for n in left if sprout["do"][n]["kind"] in sprouts.NOT_TRIED))
-    cant = list(dict.fromkeys(names[n] for n in left if sprout["do"][n]["kind"] not in sprouts.NOT_TRIED))
+    quiet = list(dict.fromkeys(names[n] for n in left if sprouts.is_quiet(sprout["do"][n])))
+    cant = list(dict.fromkeys(names[n] for n in left if not sprouts.is_quiet(sprout["do"][n])))
     if cant:
         return tr("Can't run here yet: {steps}", steps=", ".join(cant))
     if quiet:
@@ -1565,7 +1574,7 @@ class SproutsWindow(QDialog):
         when = sprouts.clean_when({"kind": kind})
         if when is None or self.current is None:
             return
-        if kind == "command" and any(s["kind"] in sprouts.BIG for s in self.current["do"]):
+        if kind == "command" and sprouts.is_big(self.current["do"]):
             when["who"] = "moderators"  # it switches blooms or goes live: Mods, until you pick others
         if len(self.current["when"]) >= sprouts.MOST_WHENS:
             self._show_note(tr("That's {n} Whens, the most one Sprout can have.", n=sprouts.MOST_WHENS))
@@ -1619,7 +1628,8 @@ class SproutsWindow(QDialog):
         from sprigcast import light_steps
 
         hide = () if light_steps.available() else ("lights",)  # (Lights office) only once a light is added
-        picker = Picker("Add Step", sprouts.STEPS, STEP_ICONS, hide=hide, parent=self)
+        table = {k: row for k, row in sprouts.STEPS.items() if k not in sprouts.NOT_IN_WINDOW}  # the new page shows those
+        picker = Picker("Add Step", table, STEP_ICONS, hide=hide, parent=self)
         picker.picked.connect(self._new_step)
         picker.show_under(self.add_step)
 

@@ -134,9 +134,10 @@ def test_the_add_step_list_hides_lights_until_a_light_is_added(monkeypatch):
     from sprigcast import light_steps
 
     monkeypatch.setattr(light_steps, "available", lambda: False)
-    picker = sw.Picker("Add Step", sprouts.STEPS, sw.STEP_ICONS, hide=("lights",))
+    shown = {k: row for k, row in sprouts.STEPS.items() if k not in sprouts.NOT_IN_WINDOW}
+    picker = sw.Picker("Add Step", shown, sw.STEP_ICONS, hide=("lights",))
     assert "lights" not in picker.buttons and "brightness" in picker.buttons
-    assert set(picker.buttons) == set(sprouts.STEPS) - {"lights"}
+    assert set(picker.buttons) == set(shown) - {"lights"}
 
 
 def test_folded_the_waiting_line_is_a_tile_with_its_count(monkeypatch):

@@ -388,7 +388,8 @@ NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes fr
 
 # Looks a Sprout, a hotkey or an app puts on for a few seconds (quick_looks.py), each its own kind so the streamer's own Mist
 # or Tone on the same picture is never touched. Never offered in the Filters window.
-LOOK_KINDS = {"look_flash": "Brightness", "look_shake": "Shake", "look_blur": "Blur", "look_tint": "Color Tint"}
+LOOK_KINDS = {"look_flash": "Brightness", "look_shake": "Shake", "look_blur": "Blur", "look_tint": "Color Tint",
+              "look_move": "Glide"}
 for _kind, _label in LOOK_KINDS.items():
     _KINDS[_kind] = FilterKind(_kind, _label, "video", [], offered=False)
 PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt", "hang")  # drawn by the GPU, offered by plugins
@@ -589,6 +590,8 @@ def _look(fx: VideoEffects, kind: str, s: dict[str, Any]) -> bool:
     elif kind == "look_blur":  # the whole picture, over any Mist on part of it
         fx.blur = max(fx.blur, 0.5, min(64.0, float(s.get("size", 16.0))))
         fx.blur_kind, fx.blur_area = 0, VideoEffects.blur_area
+    elif kind == "look_move":  # a Sprout's trip (glides.py), over the streamer's own Glide while it lasts
+        fx.move = move_of(s)
     else:
         share = _unit(s.get("strength", 1.0))
         fx.tint = tuple(was * (1.0 - share + share * c) for was, c in
