@@ -54,7 +54,7 @@ def when_tiles(ctx) -> dict[str, list[Tile]]:
 
 
 # A step of its own does these already; Any SprigCast Action still finds them
-_SAID = {"filter.set", "item.toggle", "sound.toggle", "item.place", "item.place:by", "source.rotate"}
+_SAID = {"filter.set", "item.toggle", "sound.toggle", "item.place", "item.place:by", "source.rotate", "alerts.play"}
 
 
 def step_tiles(ctx, inside: tuple[str, ...]) -> dict[str, list[Tile]]:

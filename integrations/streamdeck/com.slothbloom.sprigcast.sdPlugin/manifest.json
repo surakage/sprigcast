@@ -1,6 +1,6 @@
 {
   "Name": "SprigCast",
-  "Version": "0.6.1.0",
+  "Version": "0.6.2.0",
   "Author": "SlothBloom",
   "Actions": [
     {
@@ -526,10 +526,10 @@
       ]
     },
     {
-      "Name": "Freeze, Hang or Hide",
+      "Name": "Freeze, Flip or Hide",
       "UUID": "com.slothbloom.sprigcast.freeze",
       "Icon": "imgs/actions/freeze/icon",
-      "Tooltip": "Freeze a sprig or group, flip it (Hang), or pixelate or black it out (Hide it). Each is its own plugin.",
+      "Tooltip": "Freeze a sprig or group, flip it, or hide it behind a Mosaic or Curtain.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"

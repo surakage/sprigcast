@@ -20,7 +20,7 @@ STEP_ICONS = {"glide": "move", "brightness": "bulb", "blur": "drops", "pixelate"
               "spin": "redo", "flip": "mirror", "shake": "shot", "tint": "palette", "picture": "picture", "video": "film",
               "text": "type", "leaf": "eye", "sound": "sound", "mute": "mute", "read": "ear", "volume": "mixer",
               "bloom": "bloom", "clip": "clip", "say": "chat", "chat_mode": "lock", "live": "live", "record": "record",
-              "shoutout": "star", "wait": "clock", "lights": "bulb", "punishment": "skull", "api": "wrench",
+              "shoutout": "star", "wait": "clock", "lights": "bulb", "punishment": "skull", "alert": "bulb", "api": "wrench",
               "if": "split", "switch": "list", "while": "loop", "value": "equal", "get": "search", "until": "hourglass",
               "each": "people", "try": "shield", "leave": "out", "next": "skip", "signal": "signal",
               "wait_signal": "ear", "line": "file", "add_line": "filep", "notify": "bell", "key": "hotkey",
@@ -75,7 +75,7 @@ STEP_GROUPS: dict[str, tuple] = {
     "Stream": ("live", "record", "clip", "link"),
     "Chat": ("say", "chat_mode"),
     "Viewers": ("shoutout",),
-    "Plugins": ("punishment",),
+    "Plugins": ("alert", "punishment"),
     "This PC": ("line", "add_line", "notify", "key", "program", "lights"),
     "Advanced": ("api",),
 }
@@ -252,10 +252,13 @@ class Garden:
     """What a Sprout's steps can pick from: the open garden's leaves, sprigs, blooms and sounds."""
 
     def __init__(self, collection=None):
+        from sprigcast.core import alert_versions
         from sprigcast.core.scene import SOUND_KINDS
 
         sources = list(getattr(collection, "sources", None) or [])
         scenes = list(getattr(collection, "scenes", None) or [])
+        self.alerts = [str(a.get("name") or "") for s in sources if s.kind == "alerts" for a in alert_versions.mine(s.settings or {})
+                       if a.get("name")]
         self.leaves = [(s.id, s.name) for s in sources if s.kind not in SOUND_KINDS and s.kind != "scene"]
         self.sounds = [(s.id, s.name) for s in sources if s.kind in SOUND_KINDS or s.kind == "media"]
         self.media = [(s.id, s.name) for s in sources if s.kind == "media"]
@@ -475,6 +478,10 @@ def _step_parts(row: dict[str, Any], garden: Garden) -> list[str]:
         return [seconds_words(row["seconds"]) + (f" {tr('to')} {seconds_words(row['most'])}" if row["most"] > row["seconds"] else "")]
     if kind == "punishment":
         return [row["name"] or _pick("Punishment")]
+    if kind == "alert":
+        if not row["alert"]:
+            raise Need(tt("Pick an Alert"))
+        return [row["alert"]]
     if kind in ("if", "while"):
         return [questions(asked(row), row["any"], garden)]
     if kind == "until":

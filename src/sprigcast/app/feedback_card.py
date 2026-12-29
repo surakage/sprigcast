@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, problem_report, theme
 from sprigcast.app.card import CardDialog
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -91,7 +92,7 @@ def when(value) -> str:
     if at.tzinfo is not None:
         at = at.astimezone().replace(tzinfo=None)
     now = datetime.now()
-    clock = at.strftime("%I:%M %p").lstrip("0")
+    clock = lang.clock(at)
     if at.date() == now.date():
         return tr("Today, {time}", time=clock)
     if at.year == now.year:

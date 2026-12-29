@@ -167,6 +167,7 @@ def test_while_live_the_memory_line_leaves_the_walks_out_unless_memory_grew(monk
     monkeypatch.setattr(pacing, "SHOW_ON", True)
     monkeypatch.setattr(pacing, "_memory_logged", None)
     monkeypatch.setattr(pacing, "_map_was", 0.0)
+    monkeypatch.setattr(pacing, "_map_at", None)
     assert pacing.watch_memory(now=1000.0).startswith("memory now:")
     assert asked == []
     monkeypatch.setattr(pacing, "_memory_was", 1.0)
@@ -187,6 +188,7 @@ def test_while_live_a_slow_climb_gets_a_map_too(monkeypatch):
     monkeypatch.setattr(pacing, "_memory_logged", None)
     monkeypatch.setattr(pacing, "_memory_switch_due", None)
     monkeypatch.setattr(pacing, "_map_was", 0.0)
+    monkeypatch.setattr(pacing, "_map_at", None)
     monkeypatch.setattr(pacing, "_committed_mb", lambda: have[0])
     for i in range(25):  # 10 MB every ten minutes
         assert pacing.watch_memory(now=1000.0 + 600.0 * i).startswith("memory now:")
@@ -196,6 +198,25 @@ def test_while_live_a_slow_climb_gets_a_map_too(monkeypatch):
     have[0] += 500.0
     assert pacing.watch_memory(now=1000.0 + 600.0 * 25).startswith("memory now")
     assert len(asked) == 2
+
+
+def test_a_long_show_gets_a_map_every_six_hours(monkeypatch):
+    """The Mac's 24/7, build 8: 5 MB an hour all night, so the last map was from its second hour."""
+    from sprigcast.core import pacing
+
+    asked, have = [], [990.0]
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(mm, "_weak_pc", lambda: False)
+    monkeypatch.setattr(pacing, "SHOW_ON", True)
+    monkeypatch.setattr(pacing, "_memory_logged", None)
+    monkeypatch.setattr(pacing, "_memory_switch_due", None)
+    monkeypatch.setattr(pacing, "_map_was", 0.0)
+    monkeypatch.setattr(pacing, "_map_at", None)
+    monkeypatch.setattr(pacing, "_committed_mb", lambda: have[0])
+    for i in range(6 * 13):  # 13 hours, a line every ten minutes
+        assert pacing.watch_memory(now=1000.0 + 600.0 * i).startswith("memory now:")
+        have[0] += 1.0
+    assert asked == [("+36 MB in the 6 hours since the last map",)] * 2
 
 
 def test_a_macs_memory_is_added_up_by_what_it_is_for():

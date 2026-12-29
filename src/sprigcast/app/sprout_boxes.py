@@ -929,6 +929,13 @@ class Editor:
     def _step_punishment(self) -> None:
         self.boxes.add("Punishment", text_box(self.row["name"], lambda v: self.put("name", v), most=60), key="name")
 
+    def _step_alert(self) -> None:
+        """One of My Alerts, by its name; one that's gone (or not made yet) still shows as it was saved."""
+        now = self.row["alert"]
+        rows = [(name, name) for name in self.ctx.garden.alerts]
+        same = next((name for name, _l in rows if name.strip().lower() == now.strip().lower()), now)
+        self.boxes.add("Alert", pick_box(rows, same, lambda v: self.put("alert", v), now or tt("Pick an Alert")), key="alert")
+
     def _step_value(self) -> None:
         row = self.row
         self._name_list("name", "Name", row["name"], lambda v: None)

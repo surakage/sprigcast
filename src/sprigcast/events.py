@@ -147,6 +147,7 @@ SIMULATED = {
     "twitch:cheer": ("Bits", "cheer", {"amount": 500, "text": "Cheer500 nice play"}),
     "twitch:raid": ("Raid", "raid", {"amount": 24}),
     "twitch:redeem": ("Channel Points", "redeem", {"reward": "Hydrate!", "amount": 500}),
+    "twitch:hype": ("Hype Train", "hype", {"amount": 1, "user": ""}),
     "youtube:follow": ("Subscriber", "follow", {}),
     "youtube:sub": ("Member", "sub", {"tier": "1"}),
     "youtube:resub": ("Member Milestone", "resub", {"tier": "1", "amount": 3, "text": "Three months!"}),
@@ -183,8 +184,8 @@ def simulated(simulation: str) -> StreamEvent:
     if found is None:
         raise ValueError(f"simulation: one of {', '.join(SIMULATED)}")
     _label, kind, extra = found
-    return StreamEvent(kind=kind, platform=simulation.split(":")[0], user=SIMULATED_USER, user_id="0", test=True,
-                       **extra)
+    return StreamEvent(kind=kind, platform=simulation.split(":")[0], user_id="0", test=True,
+                       **{"user": SIMULATED_USER, **extra})
 
 
 def register_actions() -> None:

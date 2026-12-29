@@ -685,13 +685,16 @@ def switch(flt: Filter, on: bool) -> None:
     the engines time a roll by its `run`, and the same run again would sit still. A Freeze switched on (from
     off, or after its time ran out) catches the picture showing now and holds it for its time."""
     if on and not active(flt) and flt.kind in ("barrel_roll", "freeze"):
-        settings = {**flt.settings, "run": int(flt.settings.get("run", 0) or 0) + 1}
+        settings = {k: v for k, v in flt.settings.items() if flt.kind != "barrel_roll" or k not in ("for_s", "turns")}
+        settings["run"] = int(settings.get("run", 0) or 0) + 1  # (by hand: its own Spin For, not the last trigger's)
         if flt.kind == "freeze":
             import time
 
             seconds = float(settings.get("seconds", 5.0) or 0)
             settings["until"] = time.time() + seconds if seconds > 0 else 0
         flt.settings = settings
+    if on and not flt.enabled and flt.kind == "hang" and "until" in flt.settings:  # (its own Flip Back After, not the
+        flt.settings = {k: v for k, v in flt.settings.items() if k != "until"}  # last trigger's time, long up)
     flt.enabled = on
 
 
@@ -812,7 +815,7 @@ def _video_effects(filters) -> VideoEffects:
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
             else:
-                seconds = max(0.1, float(s.get("seconds", 2.0)))
+                seconds = max(0.1, float(flt.settings.get("for_s") or s.get("seconds", 2.0)))  # (a trigger's own time)
                 turns = flt.settings.get("turns")  # a trigger's own turns; else whole turns at the Speed set
                 turns = float(turns) if turns else max(1.0, float(round(seconds * float(s.get("speed", 0.5)))))
                 turns *= -1.0 if s.get("direction") == "anticlockwise" else 1.0

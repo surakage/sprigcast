@@ -56,6 +56,12 @@ PATHS = {
     'bounce': '<circle T_ cx="17" cy="7.5" r="3.6"/><path d="M3.5 20h17M4.5 12.5c1.6 1 2.8 3.6 3.4 7.3.7-4.4 2.4-7.6 5.2-9.4"/>',
     'panzoom': '<circle T_ cx="12" cy="12" r="3.6"/><path d="M12 5.6V2.8M12 21.2v-2.8M5.6 12H2.8M21.2 12h-2.8M10.3 4.4L12 2.7l1.7 1.7'
                'M10.3 19.6l1.7 1.7 1.7-1.7M4.4 10.3L2.7 12l1.7 1.7M19.6 10.3l1.7 1.7-1.7 1.7"/>',
+    # (Petal pc-08 alerts) Alerts' cards: Gift, Bits, Hype Train
+    'gift': '<rect T_ x="4" y="10" width="16" height="10" rx="1.5"/><path d="M3 7h18v3H3zM12 7v13M12 7c-4 0-5-4-2.5-4S12 7 12 7z'
+            'M12 7c4 0 5-4 2.5-4S12 7 12 7z"/>',
+    'gem': '<path T_ d="M7 4h10l4 5-9 11L3 9z"/><path d="M3 9h18M9 9l3 11 3-11"/>',
+    'train': '<rect T_ x="5" y="4" width="14" height="13" rx="3"/><path d="M5 11h14M8 17l-2 3M16 17l2 3"/>'
+             '<circle S_ cx="9" cy="14" r="1"/><circle S_ cx="15" cy="14" r="1"/>',
     'folder': '<path T_ d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
     'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',

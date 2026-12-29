@@ -176,6 +176,7 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "wait": ("Wait", "stream", {"seconds": ("num", 5, 0.1, LONGEST_S), "most": ("num", 0, 0, LONGEST_S)}),
     "lights": ("Lights", "stream", {}),  # light_steps.clean keeps its fields
     "punishment": ("Punishment", "stream", {"name": ("text", "", 60)}),
+    "alert": ("My Alert", "show", {"alert": ("text", "", 60)}),  # one of Alerts' own, by its name
     "api": ("Any SprigCast Action", "more", {}),  # sprout_actions.py: what the API can do
     # Flow. "do" and "else" hold steps of their own, two levels deep at most
     "if": ("If / Else", "flow", dict(_QUESTION)),
@@ -211,7 +212,8 @@ BLOCKS = ("if", "switch", "while", "each", "try", "random", "together", "repeat"
 MOST_CASES = 12
 DEEPEST = 2  # a block in a block, no further
 _NAMED = {"sound": "sound", "mute": "sound", "volume": "sound", "bloom": "bloom", "picture": "item", "video": "item",
-          "text": "item", "leaf": "item", "say": "words", "read": "words", "punishment": "name"}
+          "text": "item", "leaf": "item", "say": "words", "read": "words", "punishment": "name",
+          "alert": "alert"}
 _LOOKS = ("brightness", "blur", "pixelate", "freeze", "spin", "flip", "shake", "tint")
 BIG = ("bloom", "chat_mode", "live", "record")  # a command with one of these starts as Mods only
 # Try It leaves these out: other people would see them, or they change the stream itself
@@ -537,7 +539,7 @@ def needs(step: dict[str, Any]) -> str:
     from sprigcast.control import native
 
     action = {"pixelate": "hide.pixelate", "freeze": "freeze.start", "spin": "roll.spin", "flip": "hang.start",
-              "read": "tts.say", "punishment": "punish.add"}.get(step.get("kind", ""))
+              "read": "tts.say", "punishment": "punish.add", "alert": "alerts.play"}.get(step.get("kind", ""))
     if not action or action in native._PLUGIN_ACTIONS:
         return ""
     return native._store_action_plugins().get(action, "")
@@ -1562,11 +1564,15 @@ def _punishment(run: Run, step: dict[str, Any]) -> None:
     _do("punish.add", {"name": step["name"], "viewer": run.who.user or "Someone"})
 
 
+def _alert(run: Run, step: dict[str, Any]) -> None:
+    _do("alerts.play", {"name": step["alert"], "viewer": run.who.user, "text": run.who.text})
+
+
 RUNNERS: dict[str, Callable[[Any, dict[str, Any]], None]] = {
     **{kind: _look for kind in _LOOKS}, "picture": _leaf, "video": _leaf, "text": _leaf, "leaf": _leaf,
     "sound": _sound, "mute": _mute, "read": _read_aloud, "volume": _volume, "bloom": _bloom, "clip": _clip,
     "say": _say, "chat_mode": _chat_mode, "live": _live, "record": _record, "shoutout": _shoutout, "wait": _wait,
-    "lights": _lights, "punishment": _punishment,
+    "lights": _lights, "punishment": _punishment, "alert": _alert,
     "glide": _glide, "api": _api_step, "if": _if, "switch": _switch, "while": _while, "value": _value, "get": _get, "until": _until, "each": _each, "try": _try,
     "leave": _leave, "next": _next_round, "signal": _signal, "wait_signal": _wait_signal, "line": _line,
     "add_line": _add_line, "notify": _notify, "key": _key, "program": _program, "link": _link, "random": _random, "together": _together, "repeat": _repeat,

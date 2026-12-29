@@ -35,8 +35,8 @@ SprigCast is built to work hand in hand with [Streamer.bot](https://streamer.bot
 | `ChapterMark` | optional `name` (a chapter mark in the recording) |
 | `SwitchGarden` / `SwitchPath` | `garden` / `path` |
 | `DeathAdd`, `DeathRemove`, `DeathReset`, `DeathShow` | none (Death count plugin) |
-| `Pixelate`, `Blackout` | `source`, optional `seconds` (Hide it plugin) |
-| `BarrelRoll` | `sprig`, optional `seconds` (Barrel Roll plugin) |
+| `Pixelate`, `Blackout` | `source`, optional `seconds` (the Mosaic and Curtain filters) |
+| `BarrelRoll` | `sprig`, optional `seconds` (the Spin filter) |
 | `Freeze`, `Unfreeze` | `sprig` or `source`, optional `seconds` (Freeze plugin) |
 | `PngtuberExpression` | `expression`, optional `seconds` (PNGtuber plugin) |
 | `PngtuberNext`, `PngtuberReset` | none (PNGtuber plugin) |
@@ -86,7 +86,7 @@ The part after `/api/` is the action; everything after `?` is its fields. Spaces
 | Switch garden (a whole set of blooms) | `http://127.0.0.1:4455/api/garden.switch?garden=Gaming&password=…` |
 | Switch path before going live (Twitch only, Multistream…) | `http://127.0.0.1:4455/api/path.switch?path=Twitch%20only&password=…` |
 
-Store plugins (Audio visualizer, Hide it, Barrel Roll, Freeze, Snap, Death count, Stream timer, Countdown, Now playing, PNGtuber) must be added first in Tools → Plugins → Plugin store.
+Store plugins (Audio visualizer, Snap, Death count, Stream timer, Countdown, Now playing, PNGtuber) must be added first in Tools → Plugins → Plugin store.
 
 `!song` answers `{"ok": true, "result": {"playing": true, "title": "…", "artist": "…", …}}`: save `title` and `artist` to variables and post them in chat. To switch blooms when the countdown ends, listen for the `timer.done` event (below).
 

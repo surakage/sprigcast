@@ -203,7 +203,7 @@ def test_punishments_from_the_extension_for_points_and_bits(monkeypatch, tmp_pat
     assert p.extension_menu(settings)[0] == ["Lights Out", 500, "effect", 1]
     assert [row[3] for row in p.extension_menu(settings)] == [1, 1, 0, 0, 0, 1, 1]  # a line from before the column: off
     # Bits: SprigCast's names, never the streamer's; the custom exercise isn't offered
-    assert p.extension_boosts(settings) == [["blackout", "Blackout · 10s", 100], ["freeze", "Freeze Frame · 5s", 100],
+    assert p.extension_boosts(settings) == [["blackout", "Curtain · 10s", 100], ["freeze", "Freeze · 5s", 100],
                                             ["pushups", "10 Pushups", 250]]
     # points: any line, at its cost; a changed list is refused before anything is taken
     assert "changed" in p.extension_buy("twitch:1", "Ann", 0, 499) and not took

@@ -48,7 +48,7 @@ Ask for groups in the auth message (`"events": ["bloom", "sound"]`, `"all"` or `
 
 ## Plugins
 
-Store plugins (Death count, Hide it, Barrel Roll, Snap...) add their own actions (`deaths.add`, `hide.pixelate`, `roll.spin`) and events (`deaths.changed`). They show up in `app.actions` and `plugins.list` while added, so a native integration picks them up without changes.
+Store plugins (Death count, Snap...) add their own actions (`deaths.add`) and events (`deaths.changed`). They show up in `app.actions` and `plugins.list` while added, so a native integration picks them up without changes.
 
 ## Without a WebSocket
 

@@ -329,6 +329,15 @@ def test_a_missing_plugin_is_skipped_and_named(api, said):
     assert said and said[-1][0] == "Fern did it"
 
 
+def test_one_of_my_alerts_is_played_with_the_viewers_name(api, monkeypatch):
+    asked = []
+    monkeypatch.setattr(sprouts, "_do", lambda name, data: asked.append((name, data)))
+    sprouts.offer(sprouts.Run(_sprout([{"kind": "alert", "alert": "Hype Time"}]), "follow",
+                              sprouts.Who("twitch", "Fern", text="hi", place="twitch")))
+    _idle()
+    assert asked == [("alerts.play", {"name": "Hype Time", "viewer": "Fern", "text": "hi"})]
+
+
 def _stream(monkeypatch, since, places=frozenset({"twitch"}), record=None):
     monkeypatch.setattr(plugin_hooks, "output_since", {"stream": since, "record": record}.get)
     monkeypatch.setattr(chat_extras, "live_places", lambda: set(places))

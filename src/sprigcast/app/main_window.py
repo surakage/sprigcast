@@ -1293,7 +1293,9 @@ class MainWindow(QMainWindow):
         """Chat on Live: your Twitch, YouTube and Kick chats mixed, or any chat link, in this one panel."""
         from sprigcast.app.chat_panel import KEY, ChatPanel
 
-        self.chat_panel = ChatPanel(self._connect_twitch)
+        self.chat_panel = ChatPanel()
+        self.chat_panel.main = self
+        self.chat_panel.signed_in.connect(self._signed_in_from_chat)
         self.panels.add(Panel(KEY, "Chat", self.chat_panel, on_show=self.chat_panel.activate), shown_in=("live",))
         # Version 1: Activity, a built-in tab beside Chat (subs, raids, cheers, Super Chats), fed by the same readers.
         from sprigcast.app import activity_panel
@@ -1526,10 +1528,36 @@ class MainWindow(QMainWindow):
             except Exception:
                 log.debug("alert event not sent", exc_info=True)
 
-    def _connect_twitch(self) -> None:
-        from sprigcast.app.accounts_page import open_accounts
+    def _signed_in_from_chat(self, service: str, fetched) -> None:
+        """Sign In in the Chat panel turns on streaming there too: its key goes to that platform's destination. With
+        none yet, one is added, switched off when you already go live somewhere else (nobody goes live on a new
+        platform without choosing to)."""
+        def theirs() -> list:
+            return [o for o in self.collection.outputs if o.type == "stream" and o.service == service]
 
-        open_accounts(self, "twitch")  # Settings → Stream, on the Twitch place; the Chat panel hears the new account
+        places = theirs()
+        if not places:
+            others = any(o.type == "stream" and o.enabled for o in self.collection.outputs)
+            self._new_destination(service)
+            places = theirs()
+            for output in places:
+                output.enabled = not others and self.streaming is None
+        for output in places:
+            if service == "twitch":
+                output.twitch_account = True
+            else:
+                output.account = fetched.account
+            if service == "youtube" and output.canvas == "vertical":
+                continue  # its own key, made for the vertical stream
+            if fetched.server:
+                output.server = fetched.server
+            if fetched.key and not self._has_key(output.key_ref):
+                try:
+                    set_key(output.key_ref, fetched.key)
+                except Exception as exc:  # noqa: BLE001 - no password store: the key is read again at Go Live
+                    log.warning("places: couldn't save the fetched %s key: %s", service, exc)
+        self.collection.save(self.scenes_path)
+        self._refresh_stream_boxes()
 
     def open_stream_details(self) -> None:
         """Stream details: title, category and the rest, saved straight to Twitch, YouTube and Kick."""
@@ -7582,15 +7610,15 @@ class MainWindow(QMainWindow):
     # One sprig on both canvases (user 2026-12-29) -------------------------------------------
 
     def _link_layout(self, config: SourceConfig | None) -> Scene | None:
-        """The picked sprig's own layout for the tall canvas showing, when it holds one thing: what can be linked
-        with a horizontal sprig. None on a wide canvas, for a group, and for a sprig with no layout of its own here."""
+        """The picked sprig's own layout for the tall canvas showing: what can be linked with a horizontal sprig,
+        a group too (user 2026-12-29). None on a wide canvas, and for a sprig with no layout of its own here."""
         part = self.collection.part_of(config) if config is not None and config.kind == PART_KIND else None
         scene = self._scene()
         if part is None or scene is None or scene.kind != "show":
             return None
         canvas = self.collection.canvas(scene.canvas)
         layout = self.collection.shape_for(part, scene.canvas)
-        if canvas.height <= canvas.width or layout.canvas != scene.canvas or self._only_thing(config) is None:
+        if canvas.height <= canvas.width or layout.canvas != scene.canvas:
             return None
         return layout
 
@@ -7651,19 +7679,15 @@ class MainWindow(QMainWindow):
         self._refresh_previews()
 
     def _same_sprig(self, config: SourceConfig, name: str) -> bool:
-        """(user 2026-12-29 "treat it as one in multiple places") A sprig given the name of another of its kind:
-        asks if it's that sprig, and makes it so. False when it isn't one, or the answer is no."""
+        """(user 2026-12-29 "treat it as one in multiple places") A sprig or group given the name of another
+        holding the same kinds of things: asks if it's that sprig, and makes it so. False when it isn't one, or the answer is no."""
         part = self.collection.part_of(config) if config.kind == PART_KIND else None
-        mine = self._only_thing(config)
-        if part is None or mine is None or getattr(self, "_asking_same", False):
+        if part is None or getattr(self, "_asking_same", False):
             return False
         wanted = name.strip().casefold()
         for other in self.collection.parts():
             if other is part or other.canvas != part.canvas or other.name.casefold() != wanted \
-                    or len(other.items) != 1:
-                continue
-            thing = self.collection.source(other.items[0].source)
-            if thing is None or thing.kind != mine.kind:
+                    or not self.collection.same_things(part, other):
                 continue
             self._asking_same = True  # (the question takes the name box's focus, which says "edited" again)
             try:
@@ -7683,9 +7707,9 @@ class MainWindow(QMainWindow):
         return False
 
     def _name_one_sprig(self, config: SourceConfig, name: str) -> bool:
-        """A sprig of one thing is one sprig wherever it shows (user 2026-12-29): its new name goes to every place."""
+        """A sprig or group is one wherever it shows (user 2026-12-29): its new name goes to every place."""
         part = self.collection.part_of(config) if config.kind == PART_KIND else None
-        if part is None or self._only_thing(config) is None:
+        if part is None:
             return False
         scene = self._scene()
         layout = self.collection.shape_for(part, scene.canvas) if scene is not None else part
@@ -10726,7 +10750,7 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
-            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels…) to fill it."), 8000)
+            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels) to fill it."), 8000)
 
     def _interact(self, source_id: str, parent: QWidget | None = None):
         """Open a browser source's page on screen so you can click and type in it. From the page's settings card
@@ -11318,6 +11342,15 @@ class MainWindow(QMainWindow):
             hotkeys[action] = combo
         self.collection.hotkeys = hotkeys
         self._apply_hotkeys()
+
+    def _keep_alert_keys(self, dialog) -> None:
+        """Save the hotkeys set for My Alerts (a deleted alert's goes)."""
+        page = getattr(dialog, "alerts_page", None)
+        changes = page.key_changes() if page is not None else {}
+        hotkeys = {a: c for a, c in {**self.collection.hotkeys, **changes}.items() if c}
+        if changes and hotkeys != self.collection.hotkeys:
+            self.collection.hotkeys = hotkeys
+            self._apply_hotkeys()
 
     def _set_media_loop(self, source_id: str, on: bool) -> None:
         config = self.collection.source(source_id)
@@ -12564,6 +12597,7 @@ class MainWindow(QMainWindow):
             if canvas_draft is not None:
                 config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)
+            self._keep_alert_keys(dialog)
             if getattr(dialog, "transitions", None) is not None:
                 dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":

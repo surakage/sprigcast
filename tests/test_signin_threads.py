@@ -80,8 +80,9 @@ def test_an_error_is_shown_plainly():
         raise SignInError("Google didn't allow the sign-in. Try again, or paste the stream key instead.")
 
     dialog = signin_dialog.SignInDialog("youtube", begin=lambda s: FakeFlow(denied), open_url=lambda u: True)
-    assert _wait_until(lambda: "didn't allow" in dialog.message.text())
-    assert dialog.cancel_button.text() == "Close" and dialog.fetched is None
+    assert _wait_until(lambda: "didn't allow" in dialog.why.text())
+    assert dialog.problem.text() == "Your Sign-In Didn't Finish" and dialog.fetched is None
+    assert not dialog.again_button.isHidden() and dialog.cancel_button.text() == "Cancel"
     dialog.deleteLater()
 
 
@@ -90,7 +91,7 @@ def test_a_sign_in_that_cannot_start_says_so_without_a_worker():
         raise SignInError("Port 51587 is busy, so Kick sign-in can't finish.")
 
     dialog = signin_dialog.SignInDialog("kick", begin=broken, open_url=lambda u: pytest.fail("no browser"))
-    assert dialog._thread is None and "busy" in dialog.message.text()
+    assert dialog._thread is None and "busy" in dialog.why.text()
     dialog.reject()
     dialog.deleteLater()
 

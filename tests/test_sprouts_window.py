@@ -409,3 +409,24 @@ def test_the_cards_never_grow_wider_than_the_page():
                     assert area.widget().width() <= area.viewport().width(), f"{kind} at {width}"
     w.current["do"] = []
     w.close()
+
+
+def test_the_alert_step_lists_my_alerts_and_the_alerts_page_sees_it():
+    from sprigcast.app import alerts_page
+    from sprigcast.core import alert_versions
+
+    w = _window({"kind": "if", "do": [{"kind": "alert", "alert": "Hype Time"}]})
+    mine = [{"id": "a1", "name": "Hype Time", "on": True}, {"id": "a2", "name": "New High Score", "on": True}]
+    w.garden.alerts = words.Garden(SceneCollection(canvases=[], scenes=[], sources=[
+        SourceConfig(id="al", kind="alerts", name="Alerts", settings={alert_versions.MINE: mine})])).alerts
+    assert w.garden.alerts == ["Hype Time", "New High Score"]
+    step = w.current["do"][0]["do"][0]
+    w.page.show_sprout(w.current, step)
+    _pump()
+    box = next(b for b in w.page.findChildren(QComboBox) if b.accessibleName() == "Alert")
+    assert box.currentText() == "Hype Time"
+    box.setCurrentIndex(1)
+    box.activated.emit(1)
+    assert step["alert"] == "New High Score"
+    assert alerts_page._in_sprouts() & {"hype time", "new high score"}
+    w.close()

@@ -88,17 +88,18 @@ def test_plugin_words_are_found_for_the_catalogs():
 
 
 def _listed(dialog) -> list:
-    """Each step's list as it's laid out: every alert, and how many rows stand on its page."""
+    """Each step's alerts, and how many rows stand on each one's tabs."""
     out = []
-    for title, frame in dialog.step_cards.items():
-        events = getattr(frame, "event_list", None)
-        for i, event in enumerate(events.events if events else ()):
-            events.open(i)
-            out.append((title, event["on"], sum(k in dialog.rows for k in (*event["keys"], *event["more"]))))
+    for title, step in dialog.alerts_page.steps.items():
+        for which in list(step.cards):
+            step.open(which)
+            for button in step.pill.group.buttons():
+                button.click()
+            out.append((title, which, len(step.rows)))
     return out
 
 
-def test_the_alert_lists_stay_the_same_in_spanish(app):
+def test_the_alert_cards_stay_the_same_in_spanish(app):
     """Every place's alerts hold the same rows in another language, under translated names."""
     from sprigcast.store import alerts
 
@@ -107,12 +108,11 @@ def test_the_alert_lists_stay_the_same_in_spanish(app):
     try:
         dialog = _dialog(alerts, "alerts")
         spanish = _listed(dialog)
-        shown = [row.words.text() for frame in dialog.step_cards.values() if getattr(frame, "event_list", None)
-                 for row in frame.event_list.rows]
+        shown = [card.words for step in dialog.alerts_page.steps.values() for card in step.cards.values()]
     finally:
         lang.use(lang.ENGLISH)
     assert spanish == english and len(english) == sum(len(k) for k in alerts.PLACE_KINDS.values())
-    assert all(rows > 5 for _title, _on, rows in english)
+    assert all(rows > 20 for _title, _on, rows in english)
     assert "Regalo" in shown  # Gift Sub's short name
 
 
