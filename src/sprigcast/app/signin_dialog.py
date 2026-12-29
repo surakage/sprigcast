@@ -13,6 +13,7 @@ to it and free Qt objects off the UI thread, which crashes Windows with heap cor
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import sys
@@ -285,6 +286,7 @@ class SignInDialog(CardDialog):
         self.problem.setWordWrap(True)
         self.why = _words("", 13, theme.MUTED, 700)
         self.why.setWordWrap(True)
+        self.why.linkActivated.connect(self._open_url)
         words.addWidget(self.problem)
         words.addWidget(self.why)
         words.addStretch(1)
@@ -451,12 +453,13 @@ class SignInDialog(CardDialog):
         if not_saved:
             self.problem.setText(tr("Your Sign-In Wasn't Saved"))
             self.why.setText(tr("Windows refused to store it.") if sys.platform == "win32" else
-                             tr("Your Mac refused to store it.") if sys.platform == "darwin" else
-                             tr("This PC's password store refused it."))
+                             tr("Your computer refused to store it."))
             self._error = self.why.text()
         else:
             self.problem.setText(tr("Your Sign-In Didn't Finish"))
-            self.why.setText(tr(re.sub(r"^\w+ said \d{3}: ", "", text)))
+            words = html.escape(tr(re.sub(r"^\w+ said \d{3}: ", "", text)), quote=False)
+            link = "<a href='https://www.youtube.com/features' style='color:%s'>youtube.com/features</a>" % theme.ACCENT
+            self.why.setText(words.replace("youtube.com/features", link))
         self._show("failed")
 
     def _reporter(self):
@@ -470,7 +473,7 @@ class SignInDialog(CardDialog):
 
     def _send_report(self) -> None:
         window = self._reporter()
-        words = tr("Signing in to {label} didn't work.", label=self.label) + f" {self.why.text()}"
+        words = tr("Signing in to {label} didn't work.", label=self.label) + f" {self._error or ''}"
         self.reject()
         if window is not None:
             from sprigcast.app import feedback_card

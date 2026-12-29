@@ -176,3 +176,16 @@ def test_open_again_on_kick_asks_for_the_key_alone(monkeypatch):
     assert _wait_until(lambda: len(powers) == 2)
     dialog.reject()
     dialog.deleteLater()
+
+
+def test_youtubes_turn_on_page_is_a_link(monkeypatch):
+    def refused(_service):
+        raise SignInError("Live streaming isn't on yet. Turn it on at youtube.com/features, then sign in again.")
+
+    opened = []
+    dialog = signin_dialog.SignInDialog("youtube", begin=refused, open_url=lambda u: opened.append(u) or True)
+    assert "href='https://www.youtube.com/features'" in dialog.why.text()
+    dialog.why.linkActivated.emit("https://www.youtube.com/features")
+    assert opened == ["https://www.youtube.com/features"]
+    dialog.reject()
+    dialog.deleteLater()
