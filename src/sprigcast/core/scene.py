@@ -1466,7 +1466,7 @@ class SceneCollection(BaseModel):
         found = [by_id.get(i.source) for i in part.items]
         return None if any(c is None for c in found) else found
 
-    def _same_things(self, a: Scene, b: Scene) -> bool:
+    def same_things(self, a: Scene, b: Scene) -> bool:
         """Two sprigs or groups holding the same kinds of things in the same order (user 2026-12-29 "can it work
         for groups?"). Groups with sprigs nested inside are left out for now."""
         ta, tb = self._things(a), self._things(b)
@@ -1498,7 +1498,7 @@ class SceneCollection(BaseModel):
         join, differ = [], []
         for parts in groups.values():
             first = parts[0]
-            alike = [p for p in parts if p is first or self._same_things(first, p)]
+            alike = [p for p in parts if p is first or self.same_things(first, p)]
             if len(alike) < 2:
                 continue
             if all(self._joins_quietly(first, p) for p in alike[1:]):
@@ -1509,7 +1509,7 @@ class SceneCollection(BaseModel):
 
     def _joins_quietly(self, a: Scene, b: Scene) -> bool:
         ta, tb = self._things(a), self._things(b)
-        if ta is None or tb is None or not self._same_things(a, b) or self.shapes(b)[1:]:
+        if ta is None or tb is None or not self.same_things(a, b) or self.shapes(b)[1:]:
             return False
         return all(x.id == y.id or (_same_setup(x, y) and [f.model_dump() for f in x.filters] ==
                                     [f.model_dump() for f in y.filters] and x.canvas_filters == y.canvas_filters)
@@ -1551,7 +1551,7 @@ class SceneCollection(BaseModel):
             if other.kind != "part" or other.shape_of is not None or other is part:
                 continue
             there = self.canvas(other.canvas)
-            if (there.width >= there.height and other.canvas != part.canvas and self._same_things(part, other)
+            if (there.width >= there.height and other.canvas != part.canvas and self.same_things(part, other)
                     and not any(s.canvas == part.canvas for s in self.shapes(other))):
                 out.append(other)
         return out
