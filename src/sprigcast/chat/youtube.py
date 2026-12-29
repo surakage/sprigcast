@@ -187,9 +187,12 @@ def stream_objects(chunks):
 
 def next_youtube_day(now: float | None = None) -> float:
     """When YouTube's daily limit starts again: the next midnight Pacific, as time.time()."""
-    from zoneinfo import ZoneInfo
+    try:
+        from zoneinfo import ZoneInfo
 
-    pacific = ZoneInfo("America/Los_Angeles")
+        pacific = ZoneInfo("America/Los_Angeles")
+    except Exception:  # noqa: BLE001 (no time zone data on this PC: build 8 on Windows, 2026-12-28): UTC-8
+        pacific = _dt.timezone(_dt.timedelta(hours=-8))
     here = _dt.datetime.fromtimestamp(time.time() if now is None else now, pacific)
     midnight = _dt.datetime.combine(here.date() + _dt.timedelta(days=1), _dt.time(0), pacific)
     return midnight.timestamp()
