@@ -14,6 +14,7 @@ which the next start reads, as on Windows.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import platform
@@ -40,10 +41,15 @@ def system_and_chip(machine: str | None = None, arm64: bool | None = None) -> tu
     return None
 
 
+@functools.lru_cache(maxsize=1)
 def _apple_chip() -> bool:
-    """An Apple chip, even when this copy is the Intel one running through Rosetta."""
+    """An Apple chip, even when this copy is the Intel one running through Rosetta. Asked once a run: the update check
+    asked twice for each of up to 50 releases, and a hundred programs started one after another held the window for
+    0.4 s at a time over 4 s, about 20 s after opening (24/7 Mac's logs, 0.7 builds 5 to 8)."""
+    from sprigcast.core.processes import run_light
+
     try:
-        out = subprocess.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
+        out = run_light(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
         return out.stdout.strip() == "1"
     except (OSError, subprocess.SubprocessError):
         return platform.machine() == "arm64"
