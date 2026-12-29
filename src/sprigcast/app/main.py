@@ -834,6 +834,9 @@ def run() -> None:
     crash_test.schedule(QTimer.singleShot)  # SPRIGCAST_CRASH_TEST: crash on purpose, for testing the crash guard
     code = app.exec()
     window.engine.finish_stopping()  # the window is gone: now wait for drawing and sound to stop
+    from sprigcast import community
+
+    community.finish_saves()  # before a new copy reads them
     if app.property("sprigcast_restart"):  # Settings' Restart now
         if server is not None:
             server.close()  # let go first, or the new copy would only bring this closing one forward
