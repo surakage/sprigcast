@@ -38,7 +38,7 @@ QUIET_S = 60.0  # nobody has drawn from a film for this long: it's let go, whoev
 # far less to scale for every picture drawn.
 SHRINKS = (0.375, 0.5, 0.75)
 GRID = 8
-WEAK_MOST = 0.5  # on a weak or older PC (lowend.weak_now) a film is never kept above half size
+WEAK_MOST = 0.5  # on a weak or older PC (engine_level.light) a film is never kept above half size
 _WEAK: list = []
 _INDEX: dict[str, Any] = {}
 _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
@@ -70,12 +70,9 @@ def info(name: str) -> dict[str, Any] | None:
 
 def _weak() -> bool:
     if not _WEAK:
-        try:
-            from sprigcast.app import lowend
+        from sprigcast.core import engine_level
 
-            _WEAK.append(bool(lowend.weak_now()))
-        except Exception:  # noqa: BLE001 (no window: tests, tools)
-            _WEAK.append(False)
+        _WEAK.append(engine_level.light())
     return _WEAK[0]
 
 
