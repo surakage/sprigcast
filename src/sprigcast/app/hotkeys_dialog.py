@@ -1,13 +1,14 @@
-"""Hotkeys page: a key for going live, clips, blooms, sounds, sprig looks and videos, in soft cards."""
+"""Settings → Hotkeys (Petal pc-08 settings2/hotkeys, user 12-29 "they look good"): a key for going live, clips, blooms,
+sounds, plugins and the rest, on cards. Each sound is one line of a table: its four keys side by side."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+import re
+
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QFrame,
     QHBoxLayout,
-    QKeySequenceEdit,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -16,23 +17,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import pop_look, theme
-from sprigcast.app.card import FIELD_STYLE, section_title
-from sprigcast.app.hotkeys import SCENE_PREFIX, STATE_PREFIX, heard_everywhere, sections, taken_by, to_pynput
-from sprigcast.core.scene import SceneCollection
+from sprigcast.app import icons, theme
+from sprigcast.app.audio_page import KeyBox
+from sprigcast.app.hotkeys import (
+    MUTE_ALL,
+    SCENE_PREFIX,
+    SOUND_PREFIX,
+    STATE_PREFIX,
+    heard_everywhere,
+    sections,
+    taken_by,
+    to_pynput,
+)
+from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_cards import GAP, LEVEL, PageCards, SetCard, hidden
+from sprigcast.app.settings_parts import CardRow
 from sprigcast.core.lang import tr, tt
+from sprigcast.core.scene import SceneCollection
 
-KEY_W = 160  # every key box the same width, so the column reads straight down
-KEY_LEAST = 112  # (Poppy 12-27) a tight row gives the name room from its key box first, down to this
-
-
-def _key_style() -> str:
-    # (user 2026-12-03, V1 pass) a box you can see: the fields' own fill and edge, the keys bold and bright
-    return (f"QKeySequenceEdit QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 10px; padding: 6px 12px; min-height: 20px; qproperty-alignment: AlignCenter;"
-            f" color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 700;"
-            f" placeholder-text-color: {theme.LABEL}; }}"
-            f"QKeySequenceEdit QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
+KEY_W = 132  # every key box in a list, so the column reads straight down; a long combo widens its own
+LINE = 48
+KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
+CARDS = {  # section (hotkeys.sections) -> its card's icon and name
+    "Going live": ("live", "Going Live"), "Clips and screenshots": ("clip", "Clips and Screenshots"),
+    "SprigCast": ("sprig", "SprigCast"), "Plugins": ("plugleaf", "Plugins"), "Show a bloom": ("bloom", "Blooms"),
+    "Sound": ("speaker", "Sound"), "Sprig looks": ("palette", "Sprig Looks"), "Sound files": ("sound", "Sound Files"),
+    "Videos": ("film", "Videos"), "Game capture": ("gamepad", "Game Capture"), "Stand By": ("clock", "Stand By"),
+    "Lights": ("light", "Lights"), "Gardens and paths": ("garden", "Gardens and Paths")}
+TABLE = (("toggle", "Mute / Unmute"), ("mute", "Mute"), ("unmute", "Unmute"), ("vod", "VOD-Safe"))
 
 
 def shown_name(action: str, label: str) -> str:
@@ -46,219 +58,350 @@ def shown_name(action: str, label: str) -> str:
     return f"{name}{colon}{tt(what)}"
 
 
-class HotkeyRow(QWidget):
-    """One action: its name, the key box, and a small × to clear it."""
+class HotkeyBox(KeyBox):
+    """Click it and press the keys: they're kept at once. Backspace, or the × while the mouse is over it, clears it."""
 
-    def __init__(self, action: str, label: str, combo: str, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.action, self.label = action, label
-        # (0.8 flat, Petal set13, user OK 12-24) a flat line split from the next by a hairline
-        self.setObjectName("hotkeyRow")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(2, 5, 2, 5)
-        row.setSpacing(10)
-        from sprigcast.app.live_stage import Elided
+    def __init__(self, sequence, name: str, wide: int = 0):
+        self.cross = None
+        super().__init__(sequence)
+        self.wide = wide
+        self.setProperty("snug", True)
+        self.setAccessibleName(name)
+        cross = QPushButton(self)
+        cross.setIcon(icons.icon("close", theme.LABEL, 12))
+        cross.setIconSize(QSize(12, 12))
+        cross.setFixedSize(22, 22)
+        cross.setStyleSheet(theme.bare_icon_style(22))
+        cross.setCursor(Qt.CursorShape.PointingHandCursor)
+        cross.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        cross.setToolTip(tr("Clear this hotkey"))
+        cross.clicked.connect(self.clear)
+        cross.hide()
+        self.cross = cross
+        self._show()
 
-        # One line, ending in "…" when it hasn't room (all of it on hover): a word-wrapped label is measured
-        # again for its height on every layout, and each step of rows laid the whole page out again (PC
-        # 2026-11-18, about 280 ms of the open while live).
-        name = self.name = Elided(shown_name(action, label))
-        name.setStyleSheet(pop_look.NAME)
-        row.addWidget(name, 1)
-        self._key_w = KEY_W
-        self.edit = QKeySequenceEdit(QKeySequence(combo))
-        self.edit.setMaximumSequenceLength(1)
-        self.edit.setFixedWidth(KEY_W)  # styled by the page (one style sheet for every row, see HotkeysPage)
-        line = self.edit.findChild(QLineEdit)
-        if line is not None:
-            line.setPlaceholderText(tt("Press keys…"))
-            line.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(self.edit)
-        self.clear = theme.make_cross(QPushButton(), 34, styled=False)  # the page's one style sheet styles it
-        self.clear.setObjectName("hotkeyClear")
-        self.clear.setToolTip(tr("Clear this hotkey"))
-        self.clear.clicked.connect(self.edit.clear)
-        row.addWidget(self.clear)
-        self.edit.keySequenceChanged.connect(self._mark)
-        self._mark()
+    def _show(self) -> None:
+        super()._show()
+        if self.cross is None:
+            return
+        self.setPlaceholderText(tr("Press a key") if self.hasFocus() else tt("Press keys"))
+        words = re.sub(r"(?<=.)\+(?=.)", " + ", self.text())
+        self.setText(words)
+        self.setToolTip(words or tr("Click, then press the keys. Backspace clears it."))
+        self.cross.setVisible(self.underMouse() and not self._kept.isEmpty())
+        if self.wide:
+            self.setFixedWidth(max(self.wide, self.fontMetrics().horizontalAdvance(words) + 30))
 
-    def _mark(self, *_):
-        self.clear.setVisible(not self.edit.keySequence().isEmpty())
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete) and not event.modifiers():
+            self.clear()
+            self.clearFocus()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+        if self._waiting is not None:
+            self.setKeySequence(self._waiting)
+            self.clearFocus()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
-        """(Names are never cut) a row too narrow for its whole name takes the room from its key box, down to
-        KEY_LEAST; every roomy row keeps KEY_W so the column still reads straight down."""
         super().resizeEvent(event)
-        m, spacing = self.layout().contentsMargins(), self.layout().spacing()
-        need = self.name.fontMetrics().horizontalAdvance(self.name.text()) + 4
-        cross = spacing + self.clear.width() if self.clear.isVisibleTo(self) else 0
-        room = self.width() - m.left() - m.right() - spacing - cross - need
-        key = max(KEY_LEAST, min(KEY_W, room))
-        if key != self._key_w:
-            self._key_w = key
-            self.edit.setFixedWidth(key)
-        self._two_lines(room < KEY_LEAST)
+        if self.cross is not None:
+            self.cross.move(self.width() - 26, (self.height() - 22) // 2)
 
-    def _two_lines(self, on: bool) -> None:
-        """Still short of room at KEY_LEAST: the name wraps onto two lines (a wrapped label only on the rows that
-        need it, since measuring wrapped heights on every row slowed the page's open)."""
-        wrapped = getattr(self, "_wrapped", None)
-        if on == (wrapped is not None and wrapped.isVisibleTo(self)):
-            return
-        if on and wrapped is None:
-            wrapped = self._wrapped = QLabel(self.name.text())
-            wrapped.setWordWrap(True)
-            wrapped.setStyleSheet(pop_look.NAME)
-            wrapped.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            wrapped.setMinimumWidth(30)
-            self.layout().insertWidget(0, wrapped, 1)
-        self.name.setVisible(not on)
-        if wrapped is not None:
-            wrapped.setVisible(on)
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self.cross.setVisible(not self._kept.isEmpty())
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self.cross.hide()
+
+
+class HotkeyRow(CardRow):
+    """One action and its key."""
+
+    units = 1.0
+
+    def __init__(self, action: str, label: str, combo: str):
+        self.action = action
+        name = shown_name(action, label)
+        self.words = f"{label} {name}".lower()
+        self.edits = {action: HotkeyBox(QKeySequence(combo), name, KEY_W)}
+        super().__init__(name, self.edits[action])
+
+
+class SoundRow(CardRow):
+    """One sound: its name, then a key for each thing a hotkey can do to it. combos None: the table's head."""
+
+    def __init__(self, name: str, source_id: str = "", combos: dict | None = None):
+        super().__init__(name)
+        self.units = 1.0 if combos is not None else 0.75
+        self.edits: dict[str, HotkeyBox] = {}
+        self.words = " ".join([name, *(what for _k, what in TABLE), *(tt(what) for _k, what in TABLE), "vod-safe on / off"]).lower()
+        row = self.layout()
+        while row.count():
+            row.takeAt(0)
+        self.sub.hide()
+        row.setSpacing(10)
+        self.label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.label.setMinimumWidth(70)
+        row.addWidget(self.label, 11)
+        for key, what in TABLE:
+            if combos is None:
+                cell = QLabel(tt(what))
+                cell.setObjectName("cardRowSay")
+                cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            else:
+                action = f"{SOUND_PREFIX}{source_id}:{key}"
+                cell = self.edits[action] = HotkeyBox(QKeySequence(combos.get(action, "")), f"{name}: {tt(what)}")
+            cell.setMinimumWidth(76)
+            cell.setSizePolicy(QSizePolicy.Policy.Ignored, cell.sizePolicy().verticalPolicy())
+            row.addWidget(cell, 10)
 
 
 class HotkeysPage(QWidget):
-    """Every hotkey, a card per section. cards_later: the cards are made one per tick (cards_made fires once
-    they all are), so the window keeps drawing; made all at once, with a style sheet on each row's key box
-    and × button, they held the window 427 ms on the PC (2026-11-18 pop-up sweep, live)."""
+    """Every hotkey. cards_later: its lines are made a few per tick (on_done once they all are), so the window keeps
+    drawing: made in one go they held it 427 ms on the PC (2026-11-18, live)."""
 
-    CARD_GAP_MS = 15
+    GAP_MS = 15
     ROWS_PER_STEP = 4
-
-    def __init__(self, collection: SceneCollection, parent: QWidget | None = None, cards_later: bool = False):
-        super().__init__(parent)
-        self.setStyleSheet(_key_style() + theme.button_style(16, "0", selector="QPushButton#hotkeyClear",
-                                                             extra="font-size: 16px;")
-                           # (0.8 flat) sections are a title over flat lines, no card
-                           + "QFrame#hotkeyCard { background: transparent; border: none; border-radius: 0px; }"
-                           + f"QWidget#hotkeyRow {{ background: transparent; border: none;"
-                             f" border-bottom: 1px solid {theme.PANE_LINE}; }}"
-                           + f"QLabel#hotkeyTitle {{ border-bottom: 1px solid {theme.PANE_LINE}; padding: 4px 0px 8px 0px; }}")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tt("Find an action…"))
-        self.search.setClearButtonEnabled(True)
-        self.search.setStyleSheet(FIELD_STYLE)
-        self.search.setMinimumHeight(36)
-        self.search.textChanged.connect(self._filter)
-        top.addWidget(self.search, 1)
-        self.count = QLabel()
-        self.count.setStyleSheet(pop_look.NOTE)
-        top.addWidget(self.count)
-        layout.addLayout(top)
-        # (accurate words: on a Wayland desktop without the system's shortcuts feature they don't reach games)
-        intro = pop_look.text("Click a box and press keys. They work in games too." if heard_everywhere() else
-                              "Click a box and press keys. They only work in SprigCast here.", pop_look.NOTE)
-        if not heard_everywhere():
-            intro.setToolTip(tr("On this desktop they work only while SprigCast is the focused window."))
-        layout.addWidget(intro)
-        self._kind = "all"
-        self.nothing = pop_look.text("None of your plugins has a hotkey yet.", pop_look.NOTE)
-        layout.addWidget(self.nothing)
-        self.nothing.hide()
-
-        from sprigcast.app.settings_window import CardColumns
-
-        self._columns = CardColumns()
-        self._columns.MIN_COLUMN = 380
-        layout.addWidget(self._columns)
-        self.edits: dict[str, QKeySequenceEdit] = {}
-        self.rows: list[HotkeyRow] = []
-        self.cards: list[tuple[QFrame, list[HotkeyRow]]] = []
-        self._layout, self._hotkeys = layout, dict(collection.hotkeys)
-        # Made a few rows at a time (ROWS_PER_STEP): a whole card at once was still 60-80 ms on the PC while live.
-        found = sections(collection)
-        self._waiting = [(title, items[i:i + self.ROWS_PER_STEP], i == 0)
-                         for title, items in found
-                         for i in range(0, max(1, len(items)), self.ROWS_PER_STEP)]
-        layout.addStretch(1)
-        self.on_done = None  # called once every card is made
-        made = {action for _t, items in found for action, _label in items}
-        self._say_count(sum(1 for a, combo in self._hotkeys.items() if combo and a in made))
-        if cards_later:
-            self._next_card()
-        else:
-            self.finish()
-
-    def _add_card(self, title: str, items, new: bool = True) -> None:
-        """A section's card (new) with its first rows, or more rows for the last card."""
-        if new or not self.cards:
-            card = QFrame()
-            card.setObjectName("hotkeyCard")
-            card.setProperty("section", title)
-            box = self._box = QVBoxLayout(card)
-            box.setContentsMargins(0, 4, 0, 8)
-            box.setSpacing(0)
-            heading = section_title(tr(title))
-            heading.setObjectName("hotkeyTitle")
-            box.addWidget(heading)
-            self.cards.append((card, []))
-            self._columns.add(card)  # (0.8 flat) two columns when there's room
-        card, rows = self.cards[-1]
-        box = self._box
-        for action, label in items:
-            row = HotkeyRow(action, label, self._hotkeys.get(action, ""))
-            row.edit.keySequenceChanged.connect(self._update_count)
-            box.addWidget(row)
-            rows.append(row)
-            self.rows.append(row)
-            self.edits[action] = row.edit
-        if self.search.text() or self._kind != "all":
-            self._filter(self.search.text())
-
-    def _next_card(self) -> None:
-        if not self._waiting:
-            return
-        self._add_card(*self._waiting.pop(0))
-        if self._waiting:
-            from PySide6.QtCore import QTimer
-
-            QTimer.singleShot(self.CARD_GAP_MS, self, self._next_card)  # not after the page is gone
-        else:
-            self._update_count()  # once, not each step (it reads every key box made so far)
-            if self.on_done is not None:
-                self.on_done()
-
-    def finish(self) -> None:
-        """Make every card still waiting, now (before reading or saving the keys)."""
-        while self._waiting:
-            self._add_card(*self._waiting.pop(0))
-        self._update_count()
-
-    # Which cards each kind shows (Settings → Hotkeys: All, Stream, Blooms, Sound, Plugins)
+    # Which sections each kind shows
     KINDS = {"stream": ("Going live", "Clips and screenshots", "Stand By", "Gardens and paths", "SprigCast"),
              "blooms": ("Show a bloom", "Sprig looks", "Videos", "Game capture", "Lights"),
              "sound": ("Sound", "Sound files"), "plugins": ("Plugins",)}
 
+    def __init__(self, collection: SceneCollection, parent: QWidget | None = None, cards_later: bool = False):
+        super().__init__(parent)
+        self._hotkeys = dict(collection.hotkeys)
+        self._kind = "all"
+        self.on_done = None
+        self.edits: dict[str, HotkeyBox] = {}
+        self.rows: list[CardRow] = []
+        self.cards: dict[str, SetCard] = {}  # section -> its card, in the order made
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(GAP)
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        self.kinds = Segmented(list(KINDS), "all")
+        self.kinds.setAccessibleName(tr("Show"))
+        self.kinds.picked.connect(self.show_kind)
+        top.addWidget(self.kinds)
+        self.count = QLabel()
+        self.count.setObjectName("cardRowSay")
+        top.addWidget(self.count, 1)
+        self.search = QLineEdit()
+        self.search.setObjectName("settingsSearch")
+        self.search.setPlaceholderText(tt("Find an action"))
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.setFixedWidth(280)
+        self.search.setProperty("snug", True)
+        self.search.textChanged.connect(self._filter)
+        top.addWidget(self.search)
+        col.addLayout(top)
+        if not heard_everywhere():  # (a Wayland desktop without the system's shortcuts feature)
+            only = QLabel(tr("On this desktop they work only while SprigCast is the focused window."))
+            only.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
+            only.setWordWrap(True)
+            col.addWidget(only)
+        self.nothing = QLabel(tr("None of your plugins has a hotkey yet."))
+        self.nothing.setObjectName("cardRowSay")
+        self.nothing.hide()
+        col.addWidget(self.nothing)
+        self.top, self.more = PageCards([], [], [], most=LINE), PageCards([], [], [], most=LINE)
+        self.wide = QWidget()  # the sounds' table over two columns, the blooms in the third
+        self.across = QHBoxLayout(self.wide)
+        self.across.setContentsMargins(0, 0, 0, 0)
+        self.across.setSpacing(GAP)
+        for part in (self.top, self.wide, self.more):
+            part.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+            col.addWidget(part)
+        col.addStretch(1)
+        self._three: bool | None = None
+
+        found = self._sections(collection)
+        self._waiting = [(section, items[i:i + self.ROWS_PER_STEP]) for section, items in found
+                         for i in range(0, len(items), self.ROWS_PER_STEP)]
+        here = {action for _s, items in found for item in items for action in self._actions(item)}
+        self._say_count(sum(1 for action, combo in self._hotkeys.items() if combo and action in here))
+        if cards_later:
+            self._step()
+        else:
+            self.finish()
+
+    # Making it -------------------------------------------------------------------------
+
+    @staticmethod
+    def _sections(collection: SceneCollection) -> list[tuple[str, list[tuple]]]:
+        """What hotkeys.sections lists, a sound's four actions as one item (its id, its name, None), and Mute
+        Everything on SprigCast's card."""
+        found, everything = [], []
+        for section, items in sections(collection):
+            if section != "Sound":
+                found.append((section, [(action, label, "") for action, label in items]))
+                continue
+            sounds = []
+            for action, label in items:
+                if action == MUTE_ALL:
+                    everything.append((action, label, ""))
+                elif action.endswith(":toggle"):
+                    source_id = action[len(SOUND_PREFIX):-len(":toggle")]
+                    sounds.append((source_id, collection.source(source_id).name, None))
+            if sounds:
+                found.append((section, sounds))
+        for i, (section, items) in enumerate(found):
+            if section == "SprigCast":
+                found[i] = (section, items + everything)
+        order = list(CARDS)
+        return sorted(found, key=lambda part: order.index(part[0]) if part[0] in order else len(order))
+
+    @staticmethod
+    def _actions(item: tuple) -> list[str]:
+        key, _name, table = item
+        return [key] if table is not None else [f"{SOUND_PREFIX}{key}:{what}" for what, _w in TABLE]
+
+    def _add(self, section: str, items: list[tuple]) -> None:
+        card = self.cards.get(section)
+        new = card is None
+        if new:
+            icon, name = CARDS.get(section, ("keyboard", section))
+            card = self.cards[section] = SetCard(icon, name, tr("Jump straight to one") if section == "Show a bloom" else "")
+            card.setProperty("section", section)
+            if section == "Sound":
+                card.add(SoundRow(""))
+        for key, name, table in items:
+            row = SoundRow(name, key, self._hotkeys) if table is None else HotkeyRow(key, name, self._hotkeys.get(key, ""))
+            for action, edit in row.edits.items():
+                edit.keySequenceChanged.connect(self._update_count)
+                self.edits[action] = edit
+            self.rows.append(row)
+            card.add(row)
+        if new:
+            self._place()
+        else:
+            self._level()
+        if self.search.text() or self._kind != "all":
+            self._filter()
+
+    def _step(self) -> None:
+        if not self._waiting:
+            return
+        self._add(*self._waiting.pop(0))
+        if self._waiting:
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(self.GAP_MS, self, self._step)
+        elif self.on_done is not None:
+            self.on_done()
+
+    def finish(self) -> None:
+        """Make every line still waiting, now (before reading or saving the keys)."""
+        while self._waiting:
+            self._add(*self._waiting.pop(0))
+
+    # Laying out ------------------------------------------------------------------------
+
+    def _place(self) -> None:
+        """Three columns with the sounds' table over two of them; on a smaller window the table takes the width and
+        the blooms join the other cards."""
+        got = self.cards.get
+        three = self._three is not False
+        sound, blooms = got("Sound"), got("Show a bloom")
+
+        def cards(*names: str) -> list[SetCard]:
+            return [self.cards[n] for n in names if n in self.cards]
+
+        while self.across.count():
+            self.across.takeAt(0)
+        beside = three and sound is not None and blooms is not None
+        if beside:
+            self.top.arrange(cards("Going live"), cards("Clips and screenshots"), cards("SprigCast", "Plugins"))
+        elif three:
+            self.top.arrange(cards("Going live"), cards("Clips and screenshots", "Show a bloom"),
+                             cards("SprigCast", "Plugins"))
+        else:
+            self.top.arrange(cards("Going live", "Show a bloom"), cards("Clips and screenshots", "SprigCast", "Plugins"))
+        if sound is not None:
+            self.across.addWidget(sound, 2)
+        if beside:
+            self.across.addWidget(blooms, 1)
+        rest: list[list[SetCard]] = [[] for _ in range(3 if three else 2)]
+        for section, card in self.cards.items():
+            if section not in list(CARDS)[:6]:
+                min(rest, key=lambda column: sum(c.lines() + 2 for c in column)).append(card)
+        self.more.arrange(*rest)
+        self.more.setVisible(any(rest))
+        self.wide.setVisible(sound is not None)
+        self._level()
+
+    def _level(self) -> None:
+        """The table and the blooms beside it end on one line when they nearly do anyway."""
+        cards = [self.across.itemAt(i).widget() for i in range(self.across.count())]
+        shown = [c for c in cards if c is not None and not hidden(c)]
+        for card in shown:
+            card.set_line(LINE)
+        lines = [c.lines() for c in shown]
+        near = len(shown) < 2 or (max(lines) - min(lines)) * LINE <= LEVEL * max(1.0, min(lines))
+        for card in shown:
+            self.across.setAlignment(card, Qt.AlignmentFlag(0) if near else Qt.AlignmentFlag.AlignTop)
+        if len(cards) == 2:
+            cards[1].setFixedWidth(max(1, (self.width() - 2 * GAP) // 3))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() == event.oldSize().width():
+            return
+        three = event.size().width() >= 3 * PageCards.LEAST + 2 * GAP
+        if three != self._three:
+            self._three = three
+            blooms = self.cards.get("Show a bloom")
+            if blooms is not None and not three:
+                blooms.setMinimumWidth(0)
+                blooms.setMaximumWidth(16777215)
+            self._place()
+        else:
+            self._level()
+
+    # Finding ---------------------------------------------------------------------------
+
     def show_kind(self, kind: str) -> None:
         """Only that kind's cards ("all": every one)."""
         self._kind = kind
+        self.kinds.set_value(kind)
         self.finish()
-        self._filter(self.search.text())
-        none = kind != "all" and not any(card.property("section") in self.KINDS[kind] for card, _rows in self.cards)
-        self.nothing.setVisible(none)
+        self._filter()
 
-    def _filter(self, text: str) -> None:
-        words = text.lower().split()
+    def _filter(self, *_args) -> None:
+        words = self.search.text().lower().split()
         kinds = self.KINDS.get(self._kind)
-        for card, rows in self.cards:
-            shown = 0
-            for row in rows:
-                hit = all(w in row.label.lower() for w in words) and (kinds is None or card.property("section") in kinds)
+        shown = 0
+        for section, card in self.cards.items():
+            here = 0
+            for row in card.rows:
+                if not getattr(row, "edits", None):
+                    continue  # (the table's head)
+                asked = kinds is None or section in kinds or (self._kind == "sound" and getattr(row, "action", "") == MUTE_ALL)
+                hit = asked and all(w in row.words for w in words)
                 row.setVisible(hit)
-                shown += hit
-            card.setVisible(shown > 0)
+                here += hit
+            card.setVisible(here > 0)
+            shown += here
+        self.nothing.setText(tr("None of your plugins has a hotkey yet.") if self._kind == "plugins" and not words else
+                             tr("Nothing found. Try another word."))
+        self.nothing.setVisible(not shown)
+        self._level()
 
-    def _update_count(self, *_):
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self._level()
+
+    def _update_count(self, *_args) -> None:
         self._say_count(sum(1 for e in self.edits.values() if not e.keySequence().isEmpty()))
 
     def _say_count(self, n: int) -> None:
-        self.count.setText((tt("No keys set") if n == 0 else (tt("1 key set") if n == 1 else tt("{n} keys set", n=n))))
+        self.count.setText(tt("No keys set") if n == 0 else tt("1 key set") if n == 1 else tt("{n} keys set", n=n))
 
     def result_hotkeys(self) -> dict[str, str]:
         self.finish()

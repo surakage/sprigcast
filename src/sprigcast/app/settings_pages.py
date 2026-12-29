@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -31,7 +30,6 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-HOTKEY_KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
 
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -581,44 +579,18 @@ class SimplePages:
     def _hotkeys_page(self) -> QWidget:
         from sprigcast.app.hotkeys_dialog import HotkeysPage
 
-        holder = QWidget()
-        col = QVBoxLayout(holder)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(14)
-        self.hotkey_kinds = Segmented(list(HOTKEY_KINDS), "all")
-        self.hotkey_kinds.setAccessibleName(tr("Show"))
-        col.addWidget(self.hotkey_kinds, 0, Qt.AlignmentFlag.AlignLeft)
         self.hotkeys_page = HotkeysPage(self.collection, cards_later=self.isVisible())
-        self.hotkey_kinds.picked.connect(self.hotkeys_page.show_kind)
-        col.addWidget(self.hotkeys_page, 1)
-        return holder
+        return self.hotkeys_page
 
     # Connections -------------------------------------------------------------------
 
     def _connections_page(self, control) -> QWidget:
-        def apps() -> QWidget:
-            from sprigcast.app.settings_apps import AppCards
+        from sprigcast.app.connections_page import ConnectionsPage
 
-            self.app_cards = AppCards(control)
-            self.app_cards.opened.connect(self._app_opened)
-            return self.app_cards
-
-        def remote() -> QWidget:
-            from sprigcast.app.connections_page import ConnectionsPage
-
-            self.connections_page = ConnectionsPage(control)
-            self.connections_page.set_expert(self._expert)
-            self._saves["Connections", "Remote Control"] = self.connections_page.apply
-            return self.connections_page
-
-        return self._short_tabs("Connections", (("Apps", apps), ("Remote Control", remote)))
-
-    def _app_opened(self, key: str) -> None:
-        """An app's card: TikFinity has a window of its own; the rest connect through Remote Control."""
-        if key == "tikfinity" and self.on_tikfinity is not None:
-            self.on_tikfinity(self)
-        else:
-            self.open_tab("Connections/Remote Control")
+        page = self.connections_page = ConnectionsPage(control)
+        page.opened.connect(lambda _key: self.on_tikfinity is not None and self.on_tikfinity(self))
+        self._saves["Connections", "Remote Control"] = page.apply
+        return page
 
     # Updates -----------------------------------------------------------------------
 

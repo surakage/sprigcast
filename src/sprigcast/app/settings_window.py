@@ -1353,7 +1353,7 @@ class SettingsWindow(SimplePages, QDialog):
                 **dict.fromkeys(("tier", "priority", "priority_row", "optimize_button", "sleep_sources", "preview_live",
                                  "preview_live_on", "plugin_motion", "graphics_card", "hide_from_capture"),
                                 "Performance"),
-                "connections_page": "Connections", "app_cards": "Connections",
+                "connections_page": "Connections",
                 "hotkeys_page": "Hotkeys", "setup_page": "My Setup", "theme": "Look", "text_size": "Look",
                 "spacing": "Look", "color_preset": "Look", "color_preview": "Look", "theme_tiles": "Look",
                 "theme_mode": "Look", "language": "Look", "auto_updates": "App", "update_channel": "App",
