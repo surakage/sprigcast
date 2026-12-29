@@ -48,7 +48,7 @@ def test_it_is_off_until_the_streamer_turns_it_on(asked):
 
 
 def test_plain_voices_are_free_and_the_rest_cost_bits(asked):
-    voice_viewers.save({"on": True, "seconds": 20, "bits": {"robot": 100, "deep": 25, "cave": 0, "nothing": 5}})
+    voice_viewers.save({"on": True, "seconds": 20, "bits": {"robot": 100, "deep": 25, "cave": 0, "nothing": 50}})
     view = voice_viewers.extension_view(1000.0)
     rows = {row[0]: row for row in view["voices"]}
     assert "clear" not in rows and len(rows) == 66
@@ -82,3 +82,11 @@ def test_bits_for_a_voice_that_cant_run_arent_spent(asked, monkeypatch):
     monkeypatch.setattr(chat_actions, "_api_run", busy)
     assert voice_viewers.extension_boost("k", "ana", "robot") == (False, "Too many voices are waiting already.")
     assert voice_viewers.extension_boost("k", "ana", "no_such_voice") == (False, "That voice isn't here.")
+
+
+def test_a_price_twitch_cant_sell_becomes_the_nearest_one_it_can(asked):
+    """(Heather 2026-12-29) Bits are sold as products of 25, 50, 100, 250 and 500: any other price left the voice
+    off the extension's page with no reason given."""
+    voice_viewers.save({"on": True, "seconds": 30, "bits": {"robot": 75, "cave": 1000, "ghost": 10, "deep": 30}})
+    assert voice_viewers.load()["bits"] == {"robot": 50, "cave": 500, "ghost": 0, "deep": 25}
+    assert {b[2] for b in voice_viewers.extension_boosts()} <= {25, 50, 100, 250, 500}

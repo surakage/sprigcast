@@ -40,6 +40,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -107,6 +108,34 @@ struct WriteError : Error {
 
 void must(int code, const char *what) {
     if (code < 0) throw Error(std::string(what) + ": " + av_text(code));
+}
+
+// The calling thread's work so far, for what share of it each step takes: processor cycles on Windows (its thread
+// times only move every 15.6 ms), nanoseconds elsewhere.
+uint64_t thread_work() {
+#ifdef _WIN32
+    ULONG64 cycles = 0;
+    return QueryThreadCycleTime(GetCurrentThread(), &cycles) ? cycles : 0;
+#else
+    timespec t{};
+    return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0
+                                                      : static_cast<uint64_t>(t.tv_sec) * 1000000000u +
+                                                            static_cast<uint64_t>(t.tv_nsec);
+#endif
+}
+
+// The calling thread's processor time so far, in ms.
+double thread_ms() {
+#ifdef _WIN32
+    FILETIME made, gone, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &made, &gone, &kernel, &user)) return 0;
+    const auto ticks = [](const FILETIME &f) {
+        return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
+    };
+    return static_cast<double>(ticks(kernel) + ticks(user)) / 1e4;
+#else
+    return static_cast<double>(thread_work()) / 1e6;
+#endif
 }
 
 struct Track {
@@ -229,6 +258,8 @@ struct Core {
     bool catching_up = false;
     int64_t hole_from = -1;    // frames of textures lost with the encoder on the card start here (writer thread)
     double write_seconds = 0, longest_write = 0;
+    uint64_t work_began = 0, work_encoder = 0, work_packets = 0, work_sound = 0, work_upload = 0;  // (say_cost)
+    double ms_began = 0;
     double encode_seconds = 0;  // time handing pictures to the encoder and taking its packets, writing them not counted
     bool yuv420 = false;  // the encoder took no NV12: pictures are repacked as I420 (writer thread only)
     std::deque<int64_t> faults;  // SPRIGCAST_WRITER_FAULT (tests): pictures whose encoding fails ("10" or "10,20")
@@ -309,7 +340,7 @@ struct Core {
     sc::CardUploader uploader;       // the writer thread's: pictures from memory, copied up without waiting
     bool upload_busy_told = false;   // logged once that the card kept every texture of it too long
 #endif
-    void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr);
+    void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr, uint64_t *work = nullptr);
     bool dts_told = false;  // logged once that the encoder's decode times ran ahead
     void encode_video(AVFrame *frame, bool key = false);
     bool caption(AVFrame *frame);
@@ -343,6 +374,23 @@ struct Core {
                       : apart_ms > 0          ? "the sound came up short: it ran ahead of the picture by the end"
                                               : "the sound ran longer: it fell behind the picture by the end");
         sc::log_line(std::fabs(apart_ms) < 200.0 ? SC_LOG_INFO : SC_LOG_WARNING, text);
+    }
+
+    // At the end: what a picture cost this thread, and where it went (user reports, 0.7 builds 5 to 8: this thread was
+    // among the three busiest on every computer, 9 to 20% of a core, and nothing said with what).
+    void say_cost() {
+        const uint64_t all = thread_work() - work_began;
+        if (frames_written < 300 || !all) return;
+        const double ms = thread_ms() - ms_began;
+        const auto share = [&](uint64_t part) { return 100.0 * static_cast<double>(part) / static_cast<double>(all); };
+        const uint64_t encoder = work_encoder > work_packets ? work_encoder - work_packets : 0;
+        char text[300];
+        std::snprintf(text, sizeof text, "writer: a picture took %.2f ms of processor time (%s): the encoder %.0f%%, the "
+                      "sound %.0f%%, copying to the card %.0f%%, handing the video on %.0f%%, the rest %.0f%%",
+                      ms / static_cast<double>(frames_written), venc && venc->codec ? venc->codec->name : "encoder closed",
+                      share(encoder), share(work_sound), share(work_upload), share(work_packets),
+                      std::max(0.0, 100.0 - share(encoder + work_sound + work_upload + work_packets)));
+        sc::log_line(SC_LOG_INFO, text);
     }
 
     void set_failed(const std::string &why) {
@@ -528,12 +576,18 @@ void Core::upload(FramePtr &picture) {
     picture = std::move(card);
 }
 
-void Core::write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use) {
+void Core::write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use, uint64_t *work) {
     AVPacket *p = use ? use : pkt;  // the helper finishing an old encoder brings its own
     for (;;) {
         const int r = ff.avcodec_receive_packet(enc, p);
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return;
         must(r, "encoding");
+        struct Counted {  // what is done with this packet, apart from the encoder's own work
+            uint64_t *to, before;
+            ~Counted() {
+                if (to) *to += thread_work() - before;
+            }
+        } counted{work, work ? thread_work() : 0};
         // FFmpeg's AMD encoder takes decode times from a list of the frames handed in, apart from the
         // pictures it gives back; on an older Radeon (tester PC 2026-11-22, Radeon R2) that list ran a
         // frame ahead, so every stream ended at its second frame with "pts < dts" -> "Invalid argument".
@@ -661,11 +715,13 @@ void Core::encode_video(AVFrame *frame, bool key) {
     const bool captioned = frame && caption(frame);
     const bool hinted = frame && hint(frame);
     regions_now = nullptr;
+    const uint64_t before = thread_work();
     const int sent = ff.avcodec_send_frame(venc, frame);
     if (captioned) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_A53_CC);  // the frame goes back to its pool
     if (hinted) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_REGIONS_OF_INTEREST);
     must(sent, "encoding a picture");
-    write_packets(venc, vstream);
+    write_packets(venc, vstream, nullptr, &work_packets);
+    work_encoder += thread_work() - before;
 }
 
 // What moved in this picture (writer_regions) as regions of interest: the encoder spends its bits there and fewer
@@ -2086,6 +2142,8 @@ void Core::close_all(bool trailer) {
 
 void Core::run() {
     sc::name_thread(L"SprigCast writer");
+    work_began = thread_work();
+    ms_began = thread_ms();
     bool header = false;
     try {
         open();
@@ -2133,7 +2191,9 @@ void Core::run() {
             }
             for (size_t i = 0; i < audio.size(); ++i) {
                 audio[i].waiting.insert(audio[i].waiting.end(), sound[i].begin(), sound[i].end());
+                const uint64_t before = thread_work();
                 encode_sound(audio[i], false);
+                work_sound += thread_work() - before;
             }
             if (picture.frame && picture.frame->format == AV_PIX_FMT_D3D11 && !hw_frames) {
                 std::lock_guard<std::mutex> hold(lock);  // a texture queued before the encoder left the card
@@ -2160,7 +2220,9 @@ void Core::run() {
                         own = std::move(picture.frame);
                         picture.frame.reset(ff.av_frame_clone(own.get()));
                         if (!picture.frame) throw std::bad_alloc();
+                        const uint64_t before = thread_work();
                         upload(picture.frame);
+                        work_upload += thread_work() - before;
                     }
                     for (; k < picture.count && !abort.load(); ++k) {  // the encoder keeps its own reference
                         picture.frame->pts = picture.pts + k;
@@ -2206,6 +2268,7 @@ void Core::run() {
             encode_video(nullptr);
             for (Track &t : audio) encode_sound(t, true);
         }
+        say_cost();
         say_lengths();  // also when closed without finishing (a stream that ended: nothing takes its last packets)
         close_all(!abort.load());
     } catch (const std::exception &e) {

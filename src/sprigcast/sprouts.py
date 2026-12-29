@@ -189,7 +189,7 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
                                     "name": ("text", "", 40), "keep": ("flag", False)}),
     "until": ("Wait Until", "flow", {**_QUESTION, "most_s": ("num", 30, 0.5, LONGEST_S)}),
     "each": ("For Each", "flow", {"list": ("text", "", 400), "name": ("text", "item", 40)}),  # commas between them
-    "try": ("Try", "flow", {}),  # "do", and "else" when one of those doesn't work ({value:problem} says why)
+    "try": ("Try||step", "flow", {}),  # "do", and "else" when one of those doesn't work ({value:problem} says why)
     "leave": ("Leave the Loop", "flow", {}),
     "next": ("Skip to the Next Round", "flow", {}),
     "signal": ("Send a Signal", "flow", {"name": ("text", "", 40), "words": ("text", "", 300)}),

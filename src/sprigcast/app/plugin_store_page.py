@@ -185,6 +185,7 @@ PAGE_STYLE = (
     f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
     f' {{ color: {theme.MUTED}; }}'
     f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
+    f'#storeNote[tone="pictures"] {{ color: {theme.LABEL}; }}'
     + f"#storeRow:hover {{ background: {theme.SELECT_BG}; }}"
     f"#storeBadge {{ color: {theme.SELECT_TEXT}; background: {theme.SELECT_BG}; border: 1px solid {theme.SELECT_EDGE};"
     f" border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 800; }}"
@@ -453,6 +454,22 @@ class StoreRow(QFrame):
             details.sync(self)
         self._fit_height()
 
+    def pictures(self, text: str) -> None:
+        """How far its pictures are (app/art_fetch.py), under its card's words; "": they're here."""
+        ours = self.note.property("tone") == "pictures"
+        if not text and not ours or text and ours and self.note.text() == text:
+            return
+        if text and not ours:
+            self._before = (self.note.text(), self.note.property("tone"), not self.note.isHidden())
+        words, tone, shown = (text, "pictures", True) if text else self._before
+        self.note.setText(words)
+        _restyle(self.note, "tone", tone)
+        self.note.setVisible(shown)
+        details = self.page.details
+        if details is not None and details.plugin is not None and details.plugin.id == self.plugin.id:
+            details.sync(self)
+        self._fit_height()
+
     def _clicked(self) -> None:
         if getattr(self, "needs", ""):
             self.page.sign_in.emit()
@@ -689,6 +706,12 @@ class PluginStorePage(QWidget):
         self.collection = collection  # to warn before removing a plugin something still uses
         self.report = report if report is not None else PluginReport()
         self.rows: dict[str, StoreRow] = {}
+        from sprigcast import art_packs
+        from sprigcast.app import art_fetch
+
+        self._games = sorted({p for _folders, plugins in art_packs.PACKS.values() for p in plugins})
+        if art_fetch.running() is not None:
+            art_fetch.running().changed.connect(self._pictures_moved)
         self.setStyleSheet(PAGE_STYLE + (card_style() if cards else ""))
 
         # The top: a search and the category picks (gray pick, as every pick-one switch)
@@ -1007,6 +1030,7 @@ class PluginStorePage(QWidget):
             self._add_row(plugin, lay=False)
         del self._rows_waiting[:self.ROWS_PER_STEP]
         self._apply_filter()
+        self._pictures_moved()
         if self._rows_waiting:
             from PySide6.QtCore import QTimer
 
@@ -1039,6 +1063,17 @@ class PluginStorePage(QWidget):
         kinds = {k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module}
         return [s.name for s in self.collection.sources if s.kind in kinds]
 
+    def _pictures_moved(self) -> None:
+        """The games' big pictures: each added game's card says how far they are."""
+        from sprigcast.app import art_fetch
+
+        fetcher = art_fetch.running()
+        if fetcher is not None:
+            for plugin_id in self._games:
+                row = self.rows.get(plugin_id)
+                if row is not None:
+                    row.pictures(fetcher.status(plugin_id) if not row.badge.isHidden() else "")
+
     def install(self, plugin: plugin_store.StorePlugin) -> None:
         if self.plugins_dir is None:
             return
@@ -1051,6 +1086,7 @@ class PluginStorePage(QWidget):
         if error is None:
             row.say("Added. Find it beside Sprigs: + › Plugins." if plugin.adds == "Source"
                     else "Added.")
+            self._pictures_moved()
         self.changed.emit()
 
     def update_plugin(self, plugin: plugin_store.StorePlugin) -> None:
