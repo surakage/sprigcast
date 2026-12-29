@@ -251,59 +251,60 @@ APP_KEY_PICTURES = ("app", "updates", "break", "end", "alerts", "tts", "hydrate"
                     "chat", "reward", "light", "points", "battles", "acorns", "poll", "prediction")
 
 # Key styles the user can pick in the key settings (Key style). The first is the one in the manifest:
-# "app" is the 3D look (tools/key3d.py's renders, 2026-12-29), "flat" the V1 icons on coloured tiles it replaced.
+# "app" is one base for every key (user 2026-12-29: "one base style like how all other deck icons work", picked
+# "Dark key, colour glow"): the same raised dark key, the app's own white line icon, a soft glow in its colour while on.
+# "flat" is the V1 icons on coloured tiles.
 STYLES = ("app", "flat", "canopy", "colour", "graphite")
 
-# The 3D picture each key state wears (tools/key3d/<name>.png). A key whose two states share a picture shows it
-# dimmed while off (APP's colour None); two different pictures (Mute: sound / muted) both show in full.
-THREE_D = {
-    "bloom": ("bloom", "bloom"), "mute": ("sound", "muted"), "item": ("eye", "eye-off"), "live": ("live", "live"),
-    "record": ("record", "record"), "place": ("place", "place"), "clip": ("clip",), "volume": ("volume",),
-    "clips": ("clips", "clips"), "camera": ("camera", "camera"), "media": ("media", "media-on"),
-    "filter": ("filter", "filter"), "transition": ("transition", "transition"), "garden": ("garden", "garden"),
-    "path": ("path", "path"), "screenshot": ("screenshot",), "sprig-state": ("sprig",), "deaths": ("deaths",),
-    "timer": ("timer", "timer-on"), "timer-reset": ("timer-reset",), "timer-add": ("timer-add",), "replay": ("replay",),
-    "freeze": ("freeze",), "record-pause": ("record-pause", "record-pause"), "chapter": ("chapter",),
-    "pngtuber": ("pngtuber",), "run": ("run",), "teleprompter": ("teleprompter",), "countdown": ("countdown", "countdown"),
-    "app": ("app",), "monitor": ("monitor", "monitor"), "ducking": ("ducking", "ducking"), "updates": ("updates",),
-    "move": ("move", "move"), "vodsafe": ("vodsafe", "vodsafe"), "hang": ("hang",), "hide": ("hide",), "break": ("break",),
-    "end": ("end",), "alerts": ("alerts",), "tts": ("tts",), "hydrate": ("hydrate",), "clipnext": ("clipnext",),
-    "nametag": ("nametag",), "emotes": ("emotes",), "goal": ("goal",), "chat": ("chat",), "reward": ("reward",),
-    "points": ("points",), "battles": ("battles",), "acorns": ("acorns",), "poll": ("poll",), "prediction": ("prediction",),
-    "light": ("light", "light"),
-}
-RENDERS = HERE / "tools" / "key3d"
+
+def line_icon(name: str, colour: str, width: float = 1.7) -> str:
+    """A V1 icon as plain line art (its bodies outlined, its small parts solid), in a 24 x 24 box."""
+    import re
+
+    paths = re.sub(r"<([a-z]+) T_", r"<\1", v1_icons.PATHS[name]).replace("S_", f'fill="{colour}" stroke="none"')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="{colour}" '
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{paths}</g></svg>')
 
 
-def three_d_key(action: str, n: int, size: int):
-    """The 3D style: the render, a little raised, on one dark key (lit from the top, a fine rim); dimmed while off."""
-    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+def rounded_mask(size: int, inset: float, radius: float):
+    from PIL import Image, ImageDraw
 
-    pictures = THREE_D[action]
-    name = pictures[min(n, len(pictures) - 1)]
-    off = APP[action][min(n, len(APP[action]) - 1)][1] is None and len(set(pictures)) == 1
-    art = Image.open(RENDERS / f"{name}.png").convert("RGBA")
-    art = art.crop(art.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
-    scale = size * 0.7 / max(art.size)
-    art = art.resize((max(1, round(art.width * scale)), max(1, round(art.height * scale))), Image.LANCZOS)
-    if off:
-        art = ImageEnhance.Brightness(ImageEnhance.Color(art).enhance(0.15)).enhance(0.55)
-    out = Image.fromarray(np.clip(gradient(size, "#34363c", "#1a1b1f"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
-    shadow = Image.new("RGBA", art.size, (0, 0, 0, 0))
-    shadow.putalpha(art.getchannel("A").point(lambda v: int(v * 0.55)))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(size / 36))
-    at = ((size - art.width) // 2, (size - art.height) // 2)
-    out.alpha_composite(shadow, (at[0], at[1] + size // 30))
-    out.alpha_composite(art, at)
-    radius, w = size * 26 / 144, max(1, round(size * 1.5 / 144))
-    rim = Image.new("RGBA", (size, size))
-    ImageDraw.Draw(rim).rounded_rectangle([0, 0, size - 1, size - 1], radius, outline=(255, 255, 255, 30), width=w)
-    out.alpha_composite(rim)
-    shape = Image.new("L", (size * 4, size * 4))
-    ImageDraw.Draw(shape).rounded_rectangle([0, 0, size * 4 - 1, size * 4 - 1], radius * 4, fill=255)
-    keyimg = Image.new("RGBA", (size, size), (0, 0, 0, 255))
-    keyimg.paste(out, (0, 0), shape.resize((size, size), Image.LANCZOS))
-    return keyimg.convert("RGB")
+    big = Image.new("L", (size * 4, size * 4))  # drawn big, shrunk: smooth corners
+    ImageDraw.Draw(big).rounded_rectangle([inset * 4, inset * 4, (size - inset) * 4 - 1, (size - inset) * 4 - 1], radius * 4, fill=255)
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def deck_key(action: str, n: int, size: int):
+    """The base key: a raised graphite face (lit top lip, shaded bottom lip) with the white line icon pressed a little
+    into it. On, the icon glows in its key's colour (pink only for live and recording); off, the icon is grey."""
+    from PIL import Image, ImageFilter
+
+    name, colour = APP[action][min(n, len(APP[action]) - 1)]
+    glow = v1_icons.TILE[colour][1] if colour else None
+    y, x = np.mgrid[0:size, 0:size] / size
+    face = Image.fromarray(np.clip(gradient(size, "#3a3e45", "#22252a"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    face.alpha_composite(layer((255, 255, 255), np.clip(1 - np.hypot(x - 0.5, y + 0.1), 0, 1) ** 2 * 255 * 0.22, size))
+    mask = rounded_mask(size, size * 0.045, size * 0.17)
+    inside = np.asarray(mask).astype(float) / 255
+    soft = np.asarray(mask.filter(ImageFilter.GaussianBlur(size * 0.03))).astype(float) / 255
+    step = max(1, int(size * 0.02))
+    face.alpha_composite(layer((255, 255, 255), np.clip(inside - np.roll(soft, step, 0), 0, 1) * 255 * 0.55, size))
+    face.alpha_composite(layer((0, 0, 0), np.clip(inside - np.roll(soft, -step, 0), 0, 1) * 255 * 0.55, size))
+    face.putalpha(mask)
+    out = Image.fromarray(np.clip(gradient(size, "#17181b", "#0b0c0d"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    drop = np.asarray(mask.filter(ImageFilter.GaussianBlur(size * 0.025))).astype(float) * 0.6
+    out.alpha_composite(layer((0, 0, 0), drop, size), (0, step))
+    out.alpha_composite(face)
+    inset = size * 0.26
+    icon = to_pil(raster(line_icon(name, WHITE), size, (inset, inset, size - 2 * inset, size - 2 * inset))).getchannel("A")
+    if glow:
+        out.alpha_composite(layer(rgb(glow), np.asarray(icon.filter(ImageFilter.GaussianBlur(size * 0.05))).astype(float) * 0.9, size))
+    out.alpha_composite(layer((0, 0, 0), np.asarray(icon.filter(ImageFilter.GaussianBlur(size * 0.012))).astype(float) * 0.45, size),
+                       (0, max(1, round(size * 0.015))))
+    out.alpha_composite(layer(rgb(WHITE if glow else "#9aa0a8"), np.asarray(icon).astype(float), size))
+    key = Image.new("RGBA", (size, size), (0, 0, 0, 255))
+    key.paste(out, (0, 0), rounded_mask(size, 0, size * 0.2))
+    return key.convert("RGB")
 
 
 def rgb(colour: str) -> tuple[int, int, int]:
@@ -495,7 +496,7 @@ def offline_image(glyph: str, size: int):
 
 def key_image(style: str, action: str, glyph: str, colour: str, size: int, n: int = 0):
     if style == "app":
-        return three_d_key(action, n, size)
+        return deck_key(action, n, size)
     if style == "flat":
         name, tile = APP[action][n]
         return app_key(name, tile, size)
