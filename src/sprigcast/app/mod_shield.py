@@ -38,7 +38,7 @@ def level_word() -> str:
 
 
 class ShieldButton(QPushButton):
-    """A raised pill in place of the old Mod pill: shield, level word, amber count."""
+    """In place of the old Mod pill: shield, level word, amber count."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -79,11 +79,14 @@ class ShieldButton(QPushButton):
         word = level_word()
         off = word == tt("Off||state")
         picked = self.isChecked()
-        # (Petal) the normal raised pill while closed, the picked fill only while its card is open; Off is muted
+        # (Petal) plain while closed, the picked fill only while its card is open; Off is muted
         ink = theme.PICK_TEXT if picked else (theme.MUTED if off else theme.TEXT)
         self.setStyleSheet(
-            theme.button_style(14, "0px", "QPushButton#shieldPill")
-            + "QPushButton#shieldPill { min-height: 26px; max-height: 26px; }"
+            # (user 2026-12-29 "smaller icons ... remove the buttons") the plain line shield and its word
+            "QPushButton#shieldPill { background: transparent; border: 1px solid transparent; border-radius: 14px;"
+            " padding: 0px; min-height: 26px; max-height: 26px; }"
+            "QPushButton#shieldPill:hover { background: rgba(128, 128, 128, 46); }"
+            "QPushButton#shieldPill:pressed { background: rgba(128, 128, 128, 90); }"
             + theme.pick_checked("QPushButton#shieldPill"))
         self.mark.setPixmap(icons.pixmap("outline:shield", ink, 16))
         self.mark.setFixedSize(16, 16)

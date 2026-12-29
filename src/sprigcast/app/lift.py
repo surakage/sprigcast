@@ -2,13 +2,14 @@
 elevated off the screen"; Petal's lift recipe, user "looks better").
 
 A raised button (one whose style went through theme.raise_up) casts a hard, fading shadow under its foot: copies of
-its rounded shape, each 1 px lower and fainter (Dark black 80, 55, 32, 14 %; Light warm brown 34, 20, 11, 5 %). Bar
+its rounded shape, each 1 px lower and fainter (Dark black 90, 66, 36, 15 %; Light warm brown 62, 40, 18, 7 %). Bar
 buttons and small discs (28 px or less) take two steps (the first and third strengths) so their words keep room.
 No blur and no QGraphicsEffect: the shadow is painted by the button's parent, after its own paint, in the 4 px under
 the button, so no button changes size and nothing moves. Pressed, off and picked (checked) buttons cast none.
 
 Lightweight on purpose: only buttons given a raised style sheet are watched (theme hooks setStyleSheet), and only
-their parents' paint events come through here; the shapes are cached per size and corner.
+their parents' paint events come through here; the shapes are cached per size and corner. The same watch lays the
+3D finish (app/bevel.py) over each button's own paint.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 
 MARK = "/*lift*/"  # theme.raise_up puts it in a raised style sheet
+RAISED_PICK = "raisedPick"  # (Petal) Live | Build: the picked side is raised, the other is bare
 _RADIUS = re.compile(r"border-radius:\s*(\d+)px")
 _WATCH = {QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.EnabledChange,
           QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease}
@@ -30,9 +32,9 @@ SMALL = 28  # buttons this tall or less: two steps
 def steps(mode: str, high: int) -> tuple[tuple[int, int, int, int], ...]:
     """(r, g, b, alpha) per step, nearest first."""
     if mode == "light":
-        rgb, alphas = (60, 45, 10), (0.34, 0.20, 0.11, 0.05)
+        rgb, alphas = (84, 66, 30), (0.62, 0.40, 0.18, 0.07)
     else:
-        rgb, alphas = (0, 0, 0), (0.80, 0.55, 0.32, 0.14)
+        rgb, alphas = (0, 0, 0), (0.90, 0.66, 0.36, 0.15)
     if high <= SMALL:
         alphas = (alphas[0], alphas[2])
     return tuple((*rgb, round(255 * a)) for a in alphas)
@@ -64,7 +66,8 @@ def _bands(w: int, h: int, radius: float, count: int) -> tuple[QPainterPath, ...
 
 def _lifted(button) -> bool:
     return (button.isVisible() and button.isEnabled() and not button.isDown()
-            and not button.isCheckable() and button.property("liftRadius") is not None)  # a pick stays flat
+            and button.property("liftRadius") is not None
+            and (button.isChecked() if button.property(RAISED_PICK) else not button.isCheckable()))  # a pick stays flat
 
 
 class _Lifter(QObject):
@@ -82,8 +85,8 @@ class _Lifter(QObject):
                 button.setProperty("liftRadius", None)
                 self._redraw(button)
             return
-        found = _RADIUS.search(sheet)
-        button.setProperty("liftRadius", int(found.group(1)) if found else 0)
+        found = _RADIUS.findall(sheet)  # the last one wins, as in the style sheet
+        button.setProperty("liftRadius", int(found[-1]) if found else 0)
         if not button.property("liftWatched"):
             button.setProperty("liftWatched", True)
             button.installEventFilter(self)
@@ -159,10 +162,12 @@ class _Lifter(QObject):
 
                     (getattr(watched, "paint_bar", None) or paint_flat_bar)(watched)  # (a panel card: its own)
                 type(watched).paintEvent(watched, event)  # the host's own paint first, then the shadows on it
-                self._paint(watched, self.hosts[id(watched)])
+                self._paint(watched, self.hosts[id(watched)], event.rect())
                 return True
             return False
         if watched.property("liftWatched"):
+            if kind == QEvent.Type.Paint:
+                return self._finish(watched, event)
             if kind in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.ParentChange):
                 self._place(watched)
                 host = self.host_of.get(id(watched))
@@ -172,7 +177,30 @@ class _Lifter(QObject):
                 self._redraw(watched)
         return False
 
-    def _paint(self, host, buttons) -> None:
+    def _finish(self, button, event) -> bool:
+        """The button's own paint, then the 3D finish on its edge."""
+        from sprigcast.app import bevel
+
+        radius = button.property("liftRadius")
+        if radius is None or bevel.flat():
+            return False
+        if button.property(RAISED_PICK):
+            if not button.isChecked():
+                return False
+        elif button.isCheckable() and button.isChecked() and button.width() != button.height():
+            return False  # a pick stays flat
+        if not button.isEnabled():
+            from sprigcast.app import icons
+
+            icons.greyed(button)  # before it paints; once per icon
+        type(button).paintEvent(button, event)
+        p = QPainter(button)
+        bevel.paint(p, QRectF(button.rect()), float(radius), bevel.OFF if not button.isEnabled() else
+                    bevel.PRESSED if button.isDown() else bevel.READY)
+        p.end()
+        return True
+
+    def _paint(self, host, buttons, asked=None) -> None:
         from sprigcast.app import theme
 
         painter = None
@@ -187,6 +215,8 @@ class _Lifter(QObject):
                 continue  # moved to another place since: its new host draws it
             if parent is not host:
                 g.moveTopLeft(parent.mapTo(host, g.topLeft()))
+            if asked is not None and not asked.intersects(g.adjusted(-1, 0, 1, 5)):
+                continue  # only this part of the host is being drawn again
             radius = min(float(child.property("liftRadius") or 0), g.height() / 2, g.width() / 2)
             colours = steps(theme.mode_in_use, g.height())
             if painter is None:

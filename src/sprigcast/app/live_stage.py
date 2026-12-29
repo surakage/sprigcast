@@ -233,7 +233,7 @@ _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT
 # (0.8 flat layout, user OK 12-23 9:08 PM CT: "Record and Go Live were round icon bubbles, now buttons with words")
 # Record is a plain raised pill with its word; its ⌄ (the recording menu) sits beside it. The dot stays plain ink until
 # it records (user 2026-12-04: a red dot looked like it was recording), then blinks red.
-HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 34px 0px 12px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
+HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 44px 0px 14px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
 RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same pill: the blinking red dot and "Recording" say it
 # Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
@@ -252,19 +252,23 @@ HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=
 # bubble as Record: dark waves while waiting, blinking On Air pink while live
 # (0.8 flat layout, user OK 12-23) the one loud button: Go Live in Go's green with its word; live, it turns On Air pink
 # and says End Stream, its waves blinking white and pale pink.
-HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b;"
+# (Petal's 3D buttons, 2026-12-29) Go Live's own green in Dark and Light alike, in each theme's accent hue
+GO_FACE = theme.ACCENT if theme.colors_in_use != "default" else theme.tint(
+    "#33c87c", theme.THEME_LOOKS[theme.theme_in_use])
+GO_FACE_HOVER = theme.ACCENT_HOVER if theme.colors_in_use != "default" else theme.mix(GO_FACE, "#ffffff", 0.08)
+GO_INK = theme.ACCENT_TEXT if theme.colors_in_use != "default" else "#07130d"
+HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 16px 0px 16px", extra=_PIN + " font-weight: 800;") + theme.raise_up(
+    f"QPushButton {{ background: {theme.lit_fill(GO_FACE)}; color: {GO_INK}; border-color: #2fae6b;"
     f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
-    f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; border-color: #2fae6b;"
+    f"QPushButton:hover {{ background: {theme.lit_fill(GO_FACE_HOVER)}; border-color: #2fae6b;"
     f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
-    f"QPushButton:pressed {{ background: #3cc27c; }}")
-HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
+    f"QPushButton:pressed {{ background: {theme.mix(GO_FACE, '#000000', 0.08)}; }}")
+HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 16px 0px 16px", extra=_PIN + " font-weight: 800;") + theme.raise_up(
     f"QPushButton {{ background: {theme.lit_fill(theme.LIVE)}; color: #ffffff; border-color: {theme.LIVE_EDGE};"
     f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}"
     f"QPushButton:hover {{ background: {theme.lit_fill(theme.LIVE_HOVER)}; border-color: {theme.LIVE_EDGE};"
     f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}")
 LIVE_BLINK = "#ffd6e4"  # the waves' second step on the pink button
-GO_INK = theme.ACCENT_TEXT
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
     ("both", "Both", "dual", "Show both canvases"),
@@ -315,6 +319,8 @@ TOOL_DISC = BAR_HEIGHT
 CLIP_HUE = "#c2369b"
 SHOT_HUE = "#8f5e3c"
 CAPTURE_HUE = "#2aa596"  # Virtual Cam (icon_pack TILE "teal")
+if theme.colors_in_use == "default":  # (Petal's 3D buttons, 2026-12-29)
+    CLIP_HUE, SHOT_HUE, CAPTURE_HUE = "#d736a5", "#98623d", "#23a997"
 CHAT_HUE = "#8cbf26"  # the colour sheet's Chat job (icon_pack TILE "lime")
 
 
@@ -1219,13 +1225,14 @@ class LiveSide(QWidget):
             f"QPushButton#recordMore:hover {{ background: {theme.RAISED}; }}")
         # (user 12-24) the ⌄ sits inside Record's pill, so it reads as Record's own menu
         self.record_more.setParent(self.record)
-        self.record_more.setFixedSize(26, HEADER_PILL_HEIGHT - 8)
+        self.record_more.setFixedSize(29, HEADER_PILL_HEIGHT - 8)
         self.record_more.setStyleSheet(
             f"QPushButton#recordMore {{ background: transparent; border: none; border-left: 1px solid {theme.EDGE};"
             f" border-radius: 0px; padding: 0px; min-height: 0px; }}"
-            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER}; }}")
+            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER};"
+            " border-top-right-radius: 13px; border-bottom-right-radius: 13px; }")
         inside = QHBoxLayout(self.record)  # (no event filter: a layout keeps it at the pill's right edge)
-        inside.setContentsMargins(0, 0, 6, 0)
+        inside.setContentsMargins(0, 0, 1, 0)  # its arrow in the middle of the part right of the line
         inside.addStretch(1)
         inside.addWidget(self.record_more, 0, Qt.AlignmentFlag.AlignVCenter)
         head.addWidget(self.record)
@@ -1294,7 +1301,7 @@ class LiveSide(QWidget):
         self.camera = tool_disc("camera", CAPTURE_HUE, "", "Virtual Cam", checkable=True)
         if on_camera is not None:
             self.camera.clicked.connect(on_camera)
-        self.camera_settings = tool_disc("gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
+        self.camera_settings = tool_disc("outline:gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
                                          "Virtual Cam Settings")
         if on_camera_settings is not None:
             self.camera_settings.clicked.connect(on_camera_settings)

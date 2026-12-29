@@ -36,9 +36,13 @@ def zoom_style() -> str:
         f"#zoomStep QPushButton:hover, #zoomPicks QPushButton:hover {{ background: {theme.RAISED}; }}"
         f"#zoomPicks QPushButton:checked {{ background: {theme.pick_fill()}; }}"
         "#zoomStep QPushButton:disabled { background: transparent; }"
-        + theme.button_style(14, "0px 14px", "#zoomControl QPushButton#zoomFit",
-                             "font-size: 13px; font-weight: 800; min-height: 26px; max-height: 26px;")
     )
+
+
+def fit_style() -> str:
+    """Fit's own style, on the button itself: a raised button is known by it (app/lift.py)."""
+    return theme.button_style(14, "0px 14px", "QPushButton#zoomFit",
+                              "font-size: 13px; font-weight: 800; min-height: 26px; max-height: 26px;")
 
 
 class ZoomControl(QFrame):
@@ -64,6 +68,7 @@ class ZoomControl(QFrame):
         self.inn.setIconSize(QSize(14, 14))
         self.fit = QPushButton(tt("Fit"))
         self.fit.setObjectName("zoomFit")
+        self.fit.setStyleSheet(fit_style())
         self.lock = QPushButton()
         self.lock.setObjectName("zoomLock")
         self.lock.setCheckable(True)
