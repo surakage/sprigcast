@@ -191,6 +191,26 @@ def fish() -> tuple[bytes, bytes, list[tuple[str, bytes]]]:
     return dump(rows), dump(facts), files
 
 
+def voices() -> tuple[str, list[tuple[str, bytes]]]:
+    """Viewer Voices for the Face & Voice page's Voices tab: voices.json ({id: [name, group, icon]} in the Voices
+    window's order) and each icon (voices/<icon>.webp, as the Voices window draws them). Prices and the one on now
+    come live."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from sprigcast import voice_viewers
+
+    art = ROOT / "src" / "sprigcast" / "app" / "art" / "voices"
+    names, files = {}, []
+    for voice in voice_viewers.offered():
+        names[voice.id] = [voice.name, voice.group, voice.icon]
+        picture = art / f"{voice.icon}.webp"
+        if picture.is_file() and all(name != picture.name for name, _ in files):
+            buffer = io.BytesIO()  # 144 px in the app; 96 px is plenty on a shop card
+            Image.open(picture).convert("RGBA").resize((96, 96), Image.LANCZOS).save(buffer, "WEBP", quality=82)
+            files.append((picture.name, buffer.getvalue()))
+    return json.dumps(names, separators=(",", ":")), files
+
+
 def faces() -> tuple[bytes, list[tuple[str, bytes]]]:
     """Critter Faces for the Face & Voice page: faces.json ({id: [name, group]} in the gallery's order) and each
     filter's picture at 96 px (faces/<id>.webp): its prop, its fruit, or its critter or paint stand-in. The prices
@@ -202,21 +222,39 @@ def faces() -> tuple[bytes, list[tuple[str, bytes]]]:
         sys.path.insert(0, str(ROOT / "src"))
     from sprigcast.store import critter_faces
 
+    from PySide6.QtGui import QGuiApplication
+
+    _app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841 (critter_faces.tile paints)
     art = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_faces"
     names, files = {}, []
+    # (Marigold) the critters, Heart Freckles and the Reactions only read on a face: critter_faces' own gallery picture
+    # (its made-up person wearing the filter, ears and all); the rest are their prop, fruit or paint on their own
+    worn = {"love", *(key for group, pairs in critter_faces.GALLERY if group in ("Critters", "Reactions") for key, _ in pairs)}
+
+    def webp(image) -> bytes:
+        image = image.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "WEBP", 82)
+        return bytes(buffer.data())
+
     for group, pairs in critter_faces.GALLERY:
         for key, label in pairs:
             names[key] = [label, group]
+            if key in worn:
+                try:
+                    image = critter_faces.tile(key)
+                except Exception:  # noqa: BLE001 (falls back to the files below)
+                    image = QImage()
+                if not image.isNull():
+                    files.append((f"{key}.webp", webp(image)))
+                    continue
             for name in (f"prop-{key}.webp", f"fruit-{key}+00+00.webp", f"stand-in-{key}.webp", f"stand-in-on-{key}.webp",
                          f"paint-{key}.webp"):
                 image = QImage(str(art / name))
                 if image.isNull():
                     continue
-                image = image.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                buffer = QBuffer()
-                buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-                image.save(buffer, "WEBP", 82)
-                files.append((f"{key}.webp", bytes(buffer.data())))
+                files.append((f"{key}.webp", webp(image)))
                 break  # none: the page shows a plain face icon
     return json.dumps(names, separators=(",", ":"), ensure_ascii=False).encode(), files
 
@@ -272,6 +310,10 @@ def pack(out: Path) -> Path:
         z.writestr("fish-facts.json", fish_facts)
         for name, data in fish_pictures:
             z.writestr(f"fish/{name}", data)
+        voice_names, voice_pictures = voices()
+        z.writestr("voices.json", voice_names)
+        for name, data in voice_pictures:
+            z.writestr(f"voices/{name}", data)
         face_names, face_pictures = faces()
         z.writestr("faces.json", face_names)
         for name, data in face_pictures:

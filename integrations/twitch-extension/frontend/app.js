@@ -197,6 +197,7 @@ function openTab(tab, board) {
   state.shopOpen = "";
   state.bagOpen = "";
   state.faceOpen = "";
+  state.voiceOpen = "";
   if (tab === "spend") tab = "play";  // (the old Shop group is inside Play now)
   if (tab === "boards") tab = "rank";  // (the boards are the Ranks tab itself)
   if (NAVS.some(([id]) => id === tab)) {
@@ -2083,6 +2084,16 @@ function faceBand(faces) {
 }
 
 function drawFaces(view) {
+  const hasFaces = ((state.snapshot.faces || {}).b || []).length > 0, hasVoices = ((state.snapshot.voices || {}).b || []).length > 0;
+  if (!hasFaces || (hasVoices && state.fvTab === "voices")) state.fvTab = hasVoices ? "voices" : "filters";
+  else state.fvTab = "filters";
+  if (hasFaces && hasVoices && !state.faceOpen && !state.voiceOpen) {
+    view.append(el("nav", { class: "seg2", role: "tablist", "aria-label": "Face or voice" }, [["filters", "Filters"], ["voices", "Voices"]].map(([tab, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": tab === state.fvTab ? "true" : "false",
+                     onclick: () => { state.fvTab = tab; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  if (state.fvTab === "voices") return drawVoices(view);
+  state.voiceOpen = "";
   loadFaces();
   const faces = state.snapshot.faces || {};
   if (faces.shown === false) view.append(el("p", { class: "away" }, "The streamer's camera isn't on stream right now, so filters wait until it is."));
@@ -2091,8 +2102,7 @@ function drawFaces(view) {
   if (open) return drawFace(view, faces, open);
   state.faceOpen = "";
   view.append(el("p", { class: "say" }, "Put a filter on the streamer's face"));
-  const band = faceBand(faces);
-  if (band) view.append(band);
+  view.append(bothBand(faces, state.snapshot.voices || {}));
   const chips = FACE_CHIPS.filter(([chip]) => chip === "all" || rows.some((row) => (chip === "free" ? row.free : row.chip === chip)));
   if (!chips.some(([chip]) => chip === state.faceChip)) state.faceChip = "all";
   if (chips.length > 2) {
@@ -2115,18 +2125,123 @@ function drawFace(view, faces, row) {
   if (band) view.append(band);
   const now = Date.now() / 1000;
   const body = { kind: "boost", part: "critter_faces", id: row.id };
+  // (Marigold) nothing can go on while the camera isn't on stream, and Bits wait until no other filter is on, so a
+  // viewer never uses Bits and sees nothing happen
+  const off = faces.shown === false;
+  const busy = !!faces.on && faces.on[2] > now;
+  const waitFor = (words) => el("button", { type: "button", class: `${row.free || row.saved ? "primary wide" : "bits-button"} go`, disabled: "" }, words);
   if (row.saved) {
-    view.append(el("button", { type: "button", class: "primary wide go", onclick: () => act({ ...body, saved: true }, "Putting it on…") }, "Put It On From Your Bag"),
+    view.append(off ? waitFor("Waiting For The Camera")
+      : busy ? waitFor(ticking("Put It On in ", faces.on[2]))
+        : el("button", { type: "button", class: "primary wide go", onclick: () => act({ ...body, saved: true }, "Putting it on…") }, "Put It On From Your Bag"),
       el("p", { class: "quiet small center" }, "Nothing is charged."));
   } else if (row.free) {
-    view.append(faces.ready > now
-      ? el("button", { type: "button", class: "primary wide go", disabled: "" }, ticking("Put It On in ", faces.ready))
-      : el("button", { type: "button", class: "primary wide go", onclick: () => act({ kind: "face", id: row.id }, "Putting it on…") }, "Put It On · Free"),
-      el("p", { class: "quiet small center" }, "Free filters take turns, one at a time."));
+    view.append(off ? waitFor("Waiting For The Camera")
+      : faces.ready > now ? waitFor(ticking("Put It On in ", faces.ready))
+        : el("button", { type: "button", class: "primary wide go", onclick: () => act({ kind: "face", id: row.id }, "Putting it on…") }, "Put It On · Free"),
+      off ? "" : el("p", { class: "quiet small center" }, "Free filters take turns, one at a time."));
+  } else {
+    view.append(off ? waitFor("Waiting For The Camera")
+      : busy ? waitFor(ticking("Put It On in ", faces.on[2]))
+        : el("button", { type: "button", class: "bits-button go", "aria-label": `Put ${row.name} on: use ${row.sku} Bits`, onclick: () => buy(`boost-${row.bits}`, body) },
+          el("span", {}, "Put It On"), el("b", { class: "bits" }, num(row.sku))),
+      off ? "" : el("p", { class: "quiet small center" }, busy ? "Another filter is on. Yours can go on when it ends." : "Shows on stream right away."));
+  }
+}
+
+// Viewer Voices (Sorrel's voice_viewers, Tools → Voices): the Voices tab of Face & Voice. A voice goes on the
+// streamer's mic for a while; plain ones are free, the rest use Bits. Voices queue, so one picked while another is on
+// waits its turn. Names, groups and icons come in the zip (voices.json: {id: [name, group, icon]}, voices/<icon>.webp).
+const VOICE_CHIPS = [["all", "All"], ["free", "Free"], ["Critters", "Critters"], ["Scary", "Scary"], ["Silly", "Silly"], ["more", "More"]];
+
+function loadVoices() {
+  if (state.voiceNames || state.voiceAsked) return;
+  state.voiceAsked = true;
+  fetch("voices.json").then((r) => r.json()).then((names) => { state.voiceNames = names || {}; draw(); })
+    .catch(() => { state.voiceNames = {}; draw(); });
+}
+
+function voiceName(id) {
+  const known = (state.voiceNames || {})[id];
+  if (!known) loadVoices();
+  return known ? known[0] : String(id).split("_").map((w) => `${w[0].toUpperCase()}${w.slice(1)}`).join(" ");
+}
+
+function voicePicture(id, cls = "") {
+  const icon = ((state.voiceNames || {})[id] || [])[2] || id;
+  const image = el("img", { src: `voices/${icon}.webp`, alt: "", class: cls });
+  image.addEventListener("error", () => image.replaceWith(glyph("faces", cls ? "glyph face-glyph big" : "glyph face-glyph")));
+  return image;
+}
+
+function voiceRows() {
+  const voices = state.snapshot.voices || {};
+  const names = state.voiceNames || {};
+  return (voices.b || []).map(([id, bits]) => {
+    const saved = pouchOf(`boost:voices:${id}`);
+    const sku = bits ? bitsFor(`boost-${bits}`) : 0;
+    if (bits && !sku && !saved) return null;  // a Bits voice with no product set up (or no Bits on this channel)
+    const group = (names[id] || [])[1] || "";
+    return { id, name: voiceName(id), chip: ["Critters", "Scary", "Silly"].includes(group) ? group : "more", bits, sku, free: !bits, saved };
+  }).filter(Boolean);
+}
+
+function voiceBand(voices) {
+  if (!voices.on) return "";
+  const [id, by, ends] = voices.on;
+  const waiting = voices.waiting ? ` · ${voices.waiting} waiting` : "";
+  return el("div", { class: "now-band" }, voicePicture(id), el("span", {}, el("b", {}, `${voiceName(id)} is on`),
+    el("small", {}, by ? `Picked by ${by} · ` : "", ticking("", ends, " left"), waiting)));
+}
+
+// (the approved drawing) a filter and a voice on together share one band
+function bothBand(faces, voices) {
+  if (!faces.on || !voices.on) return faceBand(faces) || voiceBand(voices);
+  const waiting = voices.waiting ? ` · ${voices.waiting} waiting` : "";
+  return el("div", { class: "now-band" }, facePicture(faces.on[0]),
+    el("span", { class: "grow" }, el("b", {}, `${faceName(faces.on[0])} + ${voiceName(voices.on[0])}`),
+      el("small", {}, ticking("Face ", faces.on[2]), " · ", ticking("Voice ", voices.on[2]), waiting)), voicePicture(voices.on[0]));
+}
+
+function drawVoices(view) {
+  loadVoices();
+  const voices = state.snapshot.voices || {};
+  const rows = voiceRows();
+  const open = rows.find((row) => row.id === state.voiceOpen);
+  if (open) return drawVoice(view, voices, open);
+  state.voiceOpen = "";
+  view.append(el("p", { class: "say" }, "Change the streamer's voice"));
+  view.append(bothBand(state.snapshot.faces || {}, voices));
+  const chips = VOICE_CHIPS.filter(([chip]) => chip === "all" || rows.some((row) => (chip === "free" ? row.free : row.chip === chip)));
+  if (!chips.some(([chip]) => chip === state.voiceChip)) state.voiceChip = "all";
+  if (chips.length > 2) {
+    view.append(el("nav", { class: "chips tight", role: "tablist", "aria-label": "Kinds" }, chips.map(([chip, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": chip === state.voiceChip ? "true" : "false",
+                     onclick: () => { state.voiceChip = chip; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  const shown = rows.filter((row) => state.voiceChip === "all" || (state.voiceChip === "free" ? row.free : row.chip === state.voiceChip));
+  view.append(el("div", { class: "shop-cards" }, shown.map((row) =>
+    el("button", { type: "button", class: voices.on && voices.on[0] === row.id ? "shop-card on-now" : "shop-card",
+                   onclick: () => { state.voiceOpen = row.id; $("view").scrollTop = 0; draw(); } },
+      voices.on && voices.on[0] === row.id ? el("i", { class: "live-pill" }, "On") : "",
+      el("b", {}, row.name), voicePicture(row.id), faceMark(row)))));
+}
+
+function drawVoice(view, voices, row) {
+  view.append(el("div", { class: "item-hero" }, voicePicture(row.id, "item-big"), el("b", {}, row.name),
+    el("small", {}, row.saved ? `You have ${row.saved} saved` : row.free ? "Free" : "Uses Bits")));
+  const band = voiceBand(voices);
+  if (band) view.append(band);
+  const busy = !!voices.on && voices.on[2] > Date.now() / 1000;
+  const body = { kind: "boost", part: "voices", id: row.id };
+  const note = el("p", { class: "quiet small center" }, busy ? "Another voice is on. Yours goes on after it." : "Plays on stream right away.");
+  if (row.saved) {
+    view.append(el("button", { type: "button", class: "primary wide go", onclick: () => act({ ...body, saved: true }, "Putting it on…") }, "Put It On From Your Bag"), note);
+  } else if (row.free) {
+    view.append(el("button", { type: "button", class: "primary wide go", onclick: () => act({ kind: "voice", id: row.id }, "Putting it on…") }, "Put It On · Free"), note);
   } else {
     view.append(el("button", { type: "button", class: "bits-button go", "aria-label": `Put ${row.name} on: use ${row.sku} Bits`, onclick: () => buy(`boost-${row.bits}`, body) },
-      el("span", {}, "Put It On"), el("b", { class: "bits" }, num(row.sku))),
-      el("p", { class: "quiet small center" }, faces.on ? "Another filter is on. If yours can't go on yet, it's saved in your Bag." : "Shows on stream right away."));
+      el("span", {}, "Put It On"), el("b", { class: "bits" }, num(row.sku))), note);
   }
 }
 
@@ -2613,9 +2728,12 @@ function rowsOf(nav) {
       if (id === "catch" && !snap.catch) continue;  // between critters the Basket shop is under Me › Shop
       rows.push([id, ...names[id]]);
     }
-    const faces = snap.faces;
-    if (faces && (faces.b || []).length) {
-      rows.push(["faces", "Face & Voice", faces.on ? `${faceName(faces.on[0])} is on now` : "Put a filter on the streamer's face", !!faces.on]);
+    const faces = (snap.faces || {}).b || [], voices = (snap.voices || {}).b || [];
+    if (faces.length || voices.length) {
+      const on = [(snap.faces || {}).on && faceName(snap.faces.on[0]), (snap.voices || {}).on && voiceName(snap.voices.on[0])].filter(Boolean);
+      rows.push(["faces", "Face & Voice", on.length ? `${on.join(" + ")} ${on.length > 1 ? "are" : "is"} on now`
+        : faces.length && voices.length ? "Change the streamer's face or voice" : faces.length ? "Put a filter on the streamer's face"
+          : "Change the streamer's voice", on.length > 0]);
     }
     const throws = (state.throws || []).length;
     for (const [id] of spendParts()) {
@@ -2754,6 +2872,7 @@ function pageTitle() {
   if (state.page === "throw" && state.throwOpen) return nameOf(state.throwOpen);
   if (state.page === "bag" && state.shopOpen) return (itemRow(state.shopOpen) || {}).name || "Shop";
   if (state.page === "faces" && state.faceOpen) return faceName(state.faceOpen);
+  if (state.page === "faces" && state.voiceOpen) return voiceName(state.voiceOpen);
   if (state.page === "pouch" && state.bagOpen) return (bagRows().find(([id]) => id === state.bagOpen) || [])[2] || "My Bag";
   if (!state.page) return state.nav === "play" ? "SprigCast" : new Map(NAVS).get(state.nav);
   for (const [nav] of NAVS) {
@@ -2794,6 +2913,7 @@ function draw() {
       if (state.page === "throw" && state.throwOpen) { state.throwOpen = ""; $("view").scrollTop = 0; return draw(); }
       if (state.page === "bag" && state.shopOpen) { state.shopOpen = ""; $("view").scrollTop = 0; return draw(); }
       if (state.page === "faces" && state.faceOpen) { state.faceOpen = ""; $("view").scrollTop = 0; return draw(); }
+      if (state.page === "faces" && state.voiceOpen) { state.voiceOpen = ""; $("view").scrollTop = 0; return draw(); }
       if (state.page === "pouch" && state.bagOpen) { state.bagOpen = ""; $("view").scrollTop = 0; return draw(); }
       openTab(state.nav);
     } })
