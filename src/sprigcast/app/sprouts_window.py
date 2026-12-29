@@ -113,7 +113,7 @@ class SproutsWindow(QDialog):
         title.setObjectName("sproutTitle")
         top.addWidget(title)
         top.addStretch(1)
-        self.pages_pick = Segmented([("sprouts", tt("Sprouts")), ("values", tt("My Values")), ("history", tt("History"))], "sprouts")
+        self.pages_pick = Segmented([("sprouts", tt("Sprouts")), ("values", tt("My Values")), ("history", tt("History||log"))], "sprouts")  # (its own word: not the past)
         self.pages_pick.picked.connect(self.open_page)
         top.addWidget(self.pages_pick)
         head.setObjectName("sproutBand")
