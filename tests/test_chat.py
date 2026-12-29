@@ -214,7 +214,10 @@ def test_mentions_stand_out_and_scrolling_up_shows_a_jump_pill(app):
     view.add(ChatMessage("twitch", "a", "plain"))
     view.flush()
     last = view.document().lastBlock()
-    # (the line is washed in SELECT_SOFT; a theme where it matched SELECT_BG now keeps each its own value)
+    # (user 12-29: Classic paints its tint behind the line, with more room over it; the other looks wash it)
+    assert last.previous().blockFormat().topMargin() > last.blockFormat().topMargin()
+    view.set_look(chat_panel.Look(style="compact"))
+    last = view.document().lastBlock()
     assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_SOFT
     assert not last.blockFormat().hasProperty(last.blockFormat().Property.BackgroundBrush)
 
@@ -750,7 +753,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     # Writing back: Twitch by default, Kick too once signed in; replying to a line picks that line's chat
     panel._show_say()
     assert panel._say_targets() == [("twitch", "surakage"), ("kick", "moss")] and not panel.say_where.isHidden()
-    assert panel._say_target() == ("twitch", "surakage") and panel.say_where.text() == "Twitch"
+    assert panel._say_target() == ("twitch", "surakage") and panel.say_where.accessibleName() == "Twitch"
     panel.reply_to(oak)
     assert panel._say_target() == ("kick", "moss") and panel.say.text() == "@Oak "
     said = []
@@ -761,7 +764,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     panel._pick_say("twitch")  # (the chat button's menu: All, Twitch, YouTube, Kick)
     assert panel._say_target() == ("twitch", "surakage") and panel.say.placeholderText() == "Message"
     panel._pick_say("all")  # All: one message to each chat you can write in
-    assert panel.say_where.text() in ("All", "All Chats")
+    assert panel.say_where.accessibleName() == "All Chats"
     said.clear()
     monkeypatch.setattr(twitch_auth_mod(), "can_send_chat", lambda: True)
     panel.say.setText("hi all")

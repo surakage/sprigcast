@@ -1195,7 +1195,8 @@ class SoundStrips(QFrame):
         self.on_filters = on_filters  # a strip's Filters button
         self.on_types = on_types or (lambda _name: None)  # opens Types on that type (None: the first)
         self.setObjectName("soundCard")
-        self.setStyleSheet(theme.flat_pane("soundCard"))  # (0.8) a flat pane, its title on a tinted bar (paintEvent)
+        # (Petal BUILD3-SPEC) a rounded card, its title on a tinted bar (paintEvent); its rows as they were
+        self.setStyleSheet("#soundCard { background: transparent; border: none; }")
         # As wide as the canvas above, never wider: its heading fits itself to that (_fit_head).
         self.setSizePolicy(QSizePolicy.Policy.Ignored, self.sizePolicy().verticalPolicy())
         self.on_change, self.on_open = on_change, on_open
@@ -1453,18 +1454,17 @@ class SoundStrips(QFrame):
         return pill, chips
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        """(0.8 flat) the title row on a plain tinted bar with a line under it, as every pane."""
-        super().paintEvent(event)
+        """The title row on a plain tinted bar with a line under it, as every card."""
+        from sprigcast.app.live_stage import CARD_ROUND, paint_card
+
         if self.side:
+            paint_card(self, CARD_ROUND, 0)
             return
         top = self.layout().contentsMargins().top()
         bar = top + max(self.toggle.height(), self.add.height()) + top
         if self.wrapped:
             bar += self.layout().spacing() + max((w.height() for w in (self.finder,) if not w.isHidden()), default=0)
-        p = QPainter(self)
-        p.fillRect(0, 0, self.width(), bar, QColor(theme.PANE_TITLE))
-        p.fillRect(0, bar, self.width(), 1, QColor(theme.PANE_LINE))
-        p.end()
+        paint_card(self, CARD_ROUND, bar)
 
     def set_where(self, bloom: str, sprig: bool = False) -> None:
         """"Plays in <bloom>": whose sound you're hearing while you build. sprig: a sprig is open, so the chip is
@@ -1505,11 +1505,10 @@ class SoundStrips(QFrame):
 
     def _lay(self) -> None:
         """The strips upright in one line, lying in a grid (Rows), or lying one under another (beside a tall canvas)."""
-        grid = self.look == "rows" and not self.side
-        down = grid or self.side
+        # (Petal, user 2026-12-29 "keep the way the sounds look") beside a tall canvas: the same rows, in one column
+        grid = down = self.look == "rows" or self.side
         self.row.grid = grid
-        self.row.setDirection(QBoxLayout.Direction.TopToBottom if self.side else QBoxLayout.Direction.LeftToRight)
-        self.row.setSpacing(6 if self.side else ROW_GAP if grid else SLIM_GAP)
+        self.row.setSpacing(ROW_GAP if grid else SLIM_GAP)
         self.row.setContentsMargins(0, 0, 0, 0)
         off, needed = Qt.ScrollBarPolicy.ScrollBarAlwaysOff, Qt.ScrollBarPolicy.ScrollBarAsNeeded
         self.scroller.setHorizontalScrollBarPolicy(off if down else needed)
