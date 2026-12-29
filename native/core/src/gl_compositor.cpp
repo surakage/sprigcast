@@ -149,6 +149,11 @@ bool cuts_right_here(const sc_device &dev) {
     return said && *said == '0';
 }
 
+int cut_try() {  // (temporary)
+    const char *said = std::getenv("SPRIGCAST_CUT_TRY");
+    return said ? std::atoi(said) : 0;
+}
+
 struct Renderer {
     sc_device &dev;
     const Snapshot &snap;
@@ -348,6 +353,8 @@ struct Renderer {
             if (!lean && !sc::cut_meets(cut, k.corners)) continue;
             glScissor(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0);  // (a canvas's top row is OpenGL's bottom one)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            if (cut_try() == 3) glFinish();
+            if (cut_try() == 4) glFlush();
         }
         glDisable(GL_SCISSOR_TEST);
     }
@@ -993,9 +1000,17 @@ struct Renderer {
         glClearColor(0, 0, 0, 0);
         if (cuts && fbo == cut_fbo) {
             glEnable(GL_SCISSOR_TEST);
+            if (cut_try() == 1) glFinish();
             for (const sc::Cut &cut : *cuts) {
                 glScissor(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0);
-                glClear(GL_COLOR_BUFFER_BIT);
+                if (cut_try() == 2) {
+                    const float none[4] = {0, 0, 0, 0};
+                    glClearBufferfv(GL_COLOR, 0, none);
+                } else {
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                if (cut_try() == 3) glFinish();
+                if (cut_try() == 4) glFlush();
             }
             glDisable(GL_SCISSOR_TEST);
         } else {
@@ -1033,7 +1048,7 @@ struct Renderer {
             std::vector<sc::Cut> changed;  // (no canvas is being cut yet)
             const auto &comp = dev.comp;
             if (sc::list_cuts<Piece>(*this, d.items, !d.faces.empty(), d.width, d.height, comp.changed_at,
-                                     comp.all_changed_at, comp.frame, time, d.last, changed) && cuts_right_here(dev)) {
+                                     comp.all_changed_at, comp.frame, time, d.last, changed) && cuts_right_here(dev) && cut_try() != 6) {
                 cuts = &changed;
                 cut_fbo = t.fbo;
             }
@@ -1280,9 +1295,17 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     if (code != SC_OK) return code;
     sc::CanvasDrawn now = was;
     std::vector<sc::Cut> cuts;
-    if (last && cuts_right_here(dev) &&
+    if (last && cuts_right_here(dev) && cut_try() != 7 &&
         sc::cuts_since<Piece>(r, scene_id, scene, width, height, dev.comp.changed_at, dev.comp.all_changed_at,
                               dev.comp.frame, time, now, cuts)) {
+        if (cut_try() == 5 && cuts.size() > 1) {  // one box over all of them
+            sc::Cut all = cuts[0];
+            for (const sc::Cut &c : cuts) {
+                all.x0 = std::min(all.x0, c.x0); all.y0 = std::min(all.y0, c.y0);
+                all.x1 = std::max(all.x1, c.x1); all.y1 = std::max(all.y1, c.y1);
+            }
+            cuts = {all};
+        }
         r.cuts = &cuts;
         r.cut_fbo = fbo;
         ++dev.comp.cut_draws;

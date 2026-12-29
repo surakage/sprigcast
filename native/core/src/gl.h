@@ -40,6 +40,7 @@ namespace sc::gl {
     X(glTexSubImage2D, PFNGLTEXSUBIMAGE2DPROC)                               \
     X(glTexImage3D, PFNGLTEXIMAGE3DPROC)                                     \
     X(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC)                             \
+    X(glClearBufferfv, PFNGLCLEARBUFFERFVPROC)                               \
     X(glTexParameteri, PFNGLTEXPARAMETERIPROC)                               \
     X(glTexParameteriv, PFNGLTEXPARAMETERIVPROC)                             \
     X(glTexParameterfv, PFNGLTEXPARAMETERFVPROC)                             \
