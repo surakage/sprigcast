@@ -8,6 +8,7 @@ from test_control_native import _api
 
 from sprigcast import chat_bot, chat_extras, community, plugin_hooks, sprouts
 from sprigcast.chat import ChatMessage
+from sprigcast.core.scene import SourceConfig
 from sprigcast.events import StreamEvent
 
 
@@ -62,7 +63,7 @@ def test_a_saved_sprout_has_safe_values():
     got = sprouts.clean({"name": " Hi ", "when": [COMMAND, {"kind": "nope"}, {"kind": "every", "minutes": 0}],
                          "do": [{"kind": "wait", "seconds": "x"}, {"kind": "tint", "color": "red", "for_s": 9999}, 5],
                          "viewer_wait_s": -4})
-    assert got["when"][0] == {"kind": "command", "word": "flash", "places": list(sprouts.PLACES), "who": "everyone",
+    assert got["when"][0] == {"kind": "command", "word": "flash", "more": "", "places": list(sprouts.PLACES), "who": "everyone",
                               "cost": 0}
     assert got["when"][1]["minutes"] == 1 and got["viewer_wait_s"] == 0 and got["on"]
     assert got["do"][0]["seconds"] == 5 and got["do"][1]["color"] == "#ff4040" and got["do"][1]["for_s"] == 600
@@ -80,6 +81,15 @@ def test_mute_goes_back_when_its_time_is_up(api):
     _until(lambda: _muted(api))
     _idle()
     assert not _muted(api) and not sprouts.HELD
+
+
+def test_the_other_way_mutes_or_unmutes_and_goes_back(api):
+    for before in (False, True):
+        api._sound({"sound": "Mic"}).settings["muted"] = before
+        sprouts.offer(sprouts.Run(_sprout([{"kind": "mute", "sound": "Mic", "flip": True, "for_s": 0.3}]), "follow"))
+        _until(lambda before=before: _muted(api) != before)
+        _idle()
+        assert _muted(api) == before
 
 
 def test_stop_puts_everything_back_at_once(api):
@@ -475,3 +485,35 @@ def test_the_bloom_on_air_finds_the_item_there_or_in_a_sprig_it_shows(api):
     _until(lambda: not alert.visible)
     _idle()
     assert alert.visible
+
+
+def test_every_few_minutes_follows_a_changed_time(monkeypatch):
+    from sprigcast import plugin_hooks
+
+    monkeypatch.setattr(plugin_hooks, "live_for_viewers", lambda: 1.0)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})
+    ran = []
+    monkeypatch.setattr(sprouts, "offer", lambda run: ran.append(run.kind) or "")
+    s = sprouts.clean({"when": [{"kind": "every", "minutes": 60}], "do": [SAY]})
+    monkeypatch.setitem(sprouts._DATA, "sprouts", [s])
+    sprouts.tick(1000.0)
+    s["when"][0]["minutes"] = 5
+    sprouts.tick(1001.0)
+    sprouts.tick(1200.0)
+    assert not ran
+    sprouts.tick(1302.0)
+    assert ran == ["every"], "it kept to the hour it had before"
+    s["on"] = False
+    sprouts.tick(1303.0)
+    s["on"] = True
+    sprouts.tick(9000.0)
+    assert ran == ["every"], "turned on again, it waits its time first"
+
+
+def test_a_texts_own_words_come_back(api):
+    api.col.sources.append(SourceConfig(id="words", kind="text", name="Words", settings={"text": "Mine"}))
+    run = sprouts.Run(_sprout([]), "follow")
+    sprouts._change(run, ("words", "Words"), "Theirs", 0.1)
+    assert sprouts._read(api, ("words", "Words")) == "Theirs"
+    run.sleep(0.3)
+    assert sprouts._read(api, ("words", "Words")) == "Mine"

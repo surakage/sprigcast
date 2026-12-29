@@ -30,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import critter_light, critter_models, critter_stage
+from sprigcast import art_packs, critter_light, critter_models, critter_stage
 from sprigcast.core import pacing
 
 log = logging.getLogger(__name__)
@@ -884,6 +884,17 @@ def half(name: str) -> float:
     if film:
         return min(0.8, film["half"] / film["tall"] * (r.ground - r.top) / r.full)
     return min(0.8, r.half / r.full)
+
+
+def _here(pack: str) -> None:
+    """The critters' films were downloaded: moves kept as drawings are painted again from them."""
+    if pack == "critters":
+        with _LOCK:
+            _STRIPS.clear()
+            _ZIPPED.clear()
+
+
+art_packs.on_ready(_here)
 
 
 def ready(name: str, glimmer: bool, side: int, right: bool, action: str) -> Strip | None:

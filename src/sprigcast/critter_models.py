@@ -15,11 +15,26 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast import art_packs
+
 log = logging.getLogger(__name__)
 
-FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "models"
 _INDEX: dict[str, Any] = {}
 _BROKEN: set[str] = set()  # films this computer couldn't read: those critters are drawn
+
+
+def folder():
+    return art_packs.folder("critters/models")
+
+
+def _here(pack: str) -> None:
+    """The films were downloaded: the critters drawn until now are filmed ones."""
+    if pack == "critters":
+        _INDEX.clear()
+        _BROKEN.clear()
+
+
+art_packs.on_ready(_here)
 
 
 def one_by_one(text: str):
@@ -37,7 +52,7 @@ def info(name: str) -> dict[str, Any] | None:
     """What models.json says of a critter: size, foot, tall, half, actions, heads. None: it's drawn."""
     if not _INDEX:
         try:
-            for one, known, _written in one_by_one((FOLDER / "models.json").read_text(encoding="utf-8")):
+            for one, known, _written in one_by_one((folder() / "models.json").read_text(encoding="utf-8")):
                 known["heads"] = np.array(known["heads"], np.float64)  # (as lists, 5 MB of them)
                 _INDEX[one] = known
         except (OSError, ValueError):
@@ -58,7 +73,7 @@ def frames(name: str, action: str) -> tuple[np.ndarray, list[list[float]]] | Non
     else:
         return None
     try:
-        pictures = _read(FOLDER / f"{name}.webm", first, count, *known["size"])
+        pictures = _read(folder() / f"{name}.webm", first, count, *known["size"])
     except Exception:  # noqa: BLE001 (no AV1 reader here, or a damaged file: the drawn critter stands in)
         log.warning("chat walkers: %s's film couldn't be read; it's drawn instead", name, exc_info=True)
         _BROKEN.add(name)

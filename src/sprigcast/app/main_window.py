@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
+from sprigcast.app.lift import RAISED_PICK
 from sprigcast.app.menu_look import ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
@@ -578,6 +579,7 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
 
 
 SMALL_SCREEN = 1600  # (user 2026-12-22) under this wide, words give way to icons and tooltips (_small_saves)
+MODE_GAP, MODE_WORD_GAP = 4, 4  # Live | Build: the room after the icon, and Qt's own before the word
 TINY_SCREEN = 1100  # and under this, Live | Build show their icons alone
 
 
@@ -1130,6 +1132,10 @@ class MainWindow(QMainWindow):
         self.updater = Updater(self, busy=lambda: self.streaming is not None or self.recording is not None)
         self.updater.start()
         QTimer.singleShot(2500, self._plugin_updates)  # say which store plugins updated at this start
+        from sprigcast.app.art_fetch import ArtFetcher
+
+        self.art_fetcher = ArtFetcher(self, busy=lambda: self.streaming is not None or self.recording is not None)
+        QTimer.singleShot(5000, self._game_pictures)
         if sys.platform == "darwin":  # opened from Downloads or the disk image: offer to move to Applications
             from sprigcast.app import mac_move
 
@@ -4094,14 +4100,41 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _mode_icon(mode: str) -> QIcon:
-        """Live | Build's icon in the words' ink: the soft one when not picked, the pick's own ink when picked."""
+        """Live | Build's icon in the words' ink: the soft one when not picked, the pick's own ink when picked. With
+        a little room at its right, before the word."""
         mode_icon = QIcon()
+
+        def spaced(ink, ratio: float) -> QPixmap:
+            drawn = icons.pixmap(shape, ink, 16, ratio)
+            wide = QPixmap(round((16 + MODE_GAP) * ratio), drawn.height())
+            wide.setDevicePixelRatio(ratio)
+            wide.fill(Qt.GlobalColor.transparent)
+            p = QPainter(wide)
+            p.drawPixmap(0, 0, drawn)
+            p.end()
+            return wide
+
         shape = "broadcast" if mode == "live" else "pack:wrench"
         for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.PICK_TEXT)):
             for ratio in (1.0, 1.5, 2.0, 3.0):
-                mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
-                mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
+                mode_icon.addPixmap(spaced(ink, ratio), QIcon.Mode.Normal, state)
+                mode_icon.addPixmap(spaced(ink, ratio), QIcon.Mode.Active, state)
         return mode_icon
+
+    def _center_mode_words(self) -> None:
+        """(user 2026-12-29 "make sure everything is aligned evenly inside the buttons") a tool button starts its icon
+        and word at its left; both halves are as wide as the wider one, so each gets its own even start."""
+        for button in self.mode_buttons.values():
+            if button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly:
+                left = MODE_GAP  # Qt centers the icon itself: this evens out the room drawn at its right
+            else:
+                word = button.fontMetrics().horizontalAdvance(button.text()) + MODE_WORD_GAP
+                left = max(0, (button.minimumWidth() - 16 - MODE_GAP - word) // 2 - 3)
+            own = f"QToolButton {{ border-radius: 14px; padding-left: {left}px; padding-right: 0px; text-align: left; }}"
+            if theme.colors_in_use != "contrast":  # (Petal) the picked side raised like the buttons beside it
+                own = theme.raise_up(own + f"QToolButton:checked {{ background: {theme.lit_fill(theme.PICK_FILL)};"
+                                     f" color: {theme.PICK_TEXT}; border: 1px solid transparent; }}")
+            button.setStyleSheet(own)
 
     def _paint_mode_icons(self) -> None:
         for mode, action in self.mode_actions.items():
@@ -4360,10 +4393,12 @@ class MainWindow(QMainWindow):
             action.setIcon(self._mode_icon(mode))
             button = QToolButton()
             button.setDefaultAction(action)
-            button.setIconSize(QSize(16, 16))
+            button.setIconSize(QSize(16 + MODE_GAP, 16))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
+            button.setProperty(RAISED_PICK, True)
+            button.toggled.connect(lambda _on: pills.update())  # its shadow is drawn by the pill
             self.mode_actions[mode] = action
             self.mode_buttons = getattr(self, "mode_buttons", {})
             self.mode_buttons[mode] = button
@@ -4371,6 +4406,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app.segmented import same_width
 
         same_width(self.mode_buttons.values())  # (user 2026-12-24) Live and Build halves the same: the pick sits flush
+        self._center_mode_words()
         from sprigcast.app import restyle
 
         restyle.on_new_look(self._paint_mode_icons)  # (a new theme on Apply: the icons' inks follow)
@@ -4490,7 +4526,7 @@ class MainWindow(QMainWindow):
             # its widgets again by itself
             menu_slot.setVisible(False)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", "#ffffff", 18))
+        self.settings_button.setIcon(icons.icon("outline:gear", "#ffffff", 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
@@ -6392,6 +6428,7 @@ class MainWindow(QMainWindow):
             # maximized, so the next start came back un-maximized (Dew's V1 check, 2026-12-03).
             self._save_layout()
         self.hide()  # gone at once; what follows only tidies up
+        self.art_fetcher.close()
         from sprigcast.core import pacing
 
         pacing.ui_rest()  # a hidden window isn't one that doesn't answer
@@ -13846,6 +13883,8 @@ class MainWindow(QMainWindow):
         for mode, button in getattr(self, "mode_buttons", {}).items():
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tiny
                                       else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        if getattr(self, "mode_buttons", None):
+            self._center_mode_words()
         for preview in getattr(self, "previews", {}).values():  # the canvas's quick bar: icons alone when tiny
             preview.quick_icons = tiny
             preview.update()
@@ -14782,6 +14821,16 @@ class MainWindow(QMainWindow):
         """Tools › Plugins › Plugin Store: the Plugins window on its Store. find: shown searched for that plugin (a
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
+
+    def _game_pictures(self) -> None:
+        """The big pictures of the games already added, when this PC doesn't have them (app/art_fetch.py)."""
+        from sprigcast import art_packs, plugin_store
+
+        if self.plugins_dir is None:
+            return
+        for plugin_id in sorted({p for _folders, plugins in art_packs.PACKS.values() for p in plugins}):
+            if plugin_store.installed_path(self.plugins_dir, plugin_id).is_file():
+                self.art_fetcher.want(plugin_id)
 
     def open_plugins(self, page: str = "yours", find: str = "") -> None:
         """Tools › Plugins: Your Plugins as cards, and the Store (app/plugins_window.py)."""

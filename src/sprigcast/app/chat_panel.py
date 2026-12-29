@@ -1053,9 +1053,7 @@ class ChatPanel(QWidget):
         top.addStretch(1)
         self.more = QPushButton("⋯")
         self.more.setToolTip(tr("Channels, look and what's hidden"))
-        # (user 2026-12-04) More menus are violet on the colour sheet, white dots
-        self.more.setStyleSheet(theme.hue_disc_style(28, theme.HEADER_HUES["menu"], "QPushButton")
-                                + "QPushButton { color: #ffffff; font-size: 15px; font-weight: 800; }")
+        self.more.setStyleSheet(theme.line_button_style(28) + "QPushButton { font-size: 18px; font-weight: 800; }")
         self.more.setFixedSize(28, 28)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)

@@ -68,7 +68,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import acorn_extras, acorn_pranks, acorn_specials, acorn_trouble
+from sprigcast import acorn_extras, acorn_pranks, acorn_specials, acorn_trouble, art_packs
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, motion, painted
@@ -78,7 +78,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 99, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 100, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1034,18 +1034,11 @@ def _thumb(path: Path) -> str:
     return ""
 
 
-ART = Path(__file__).parent / "assets" / "acorn_toss"
 SPLATS_EACH = 3  # <item>-splat-<n>.webp
 
 
 def _art_folder() -> Path:
-    if ART.exists():
-        return ART
-    from sprigcast import (
-        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
-    )
-
-    return plugin_store.STORE_DIR / "assets" / "acorn_toss"
+    return art_packs.folder("acorn_toss")
 
 
 def drawn_art(kind: str, item: str, px: int, seed: int = 0):
@@ -1100,6 +1093,17 @@ def _squashed(image):
 
 
 PICTURES = _Pictures()
+
+
+def _here(pack: str) -> None:
+    """The throwables' pictures were downloaded: what was painted in their place is made again from them."""
+    if pack == "acorn_toss":
+        PICTURES._made.clear()
+        acorn_specials._PAINTED.clear()
+        acorn_trouble._PAINTED.clear()
+
+
+art_packs.on_ready(_here)
 
 
 def spot(t: Throw, size: tuple[int, int] = (W, H), keep: float = 0.0,
