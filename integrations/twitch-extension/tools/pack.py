@@ -36,7 +36,7 @@ def alive(name: str, glimmer: bool) -> bytes:
     known = critter_stage.info(name)
     if known is None:
         return b""
-    film = critter_models._read(critter_stage.FOLDER / f"{name}.webm", 0, dict(known["actions"])["idle"], *known["size"])
+    film = critter_models._read(critter_stage.folder() / f"{name}.webm", 0, dict(known["actions"])["idle"], *known["size"])
     film = film[[i for i, _ms in ALIVE]]
     if glimmer:
         film = critter_models.recoloured(film, critter_rig._palette(critter_rig.rig(name)))
@@ -82,7 +82,7 @@ def baskets() -> list[tuple[str, bytes]]:
     from sprigcast import critter_models, critter_stage
 
     files = []
-    for film in sorted(critter_stage.FOLDER.glob("basket-*.webm")):
+    for film in sorted(critter_stage.folder().glob("basket-*.webm")):
         known = critter_stage.info(film.stem)
         if known is None:
             continue

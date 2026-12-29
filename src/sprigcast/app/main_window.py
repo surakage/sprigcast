@@ -1132,6 +1132,10 @@ class MainWindow(QMainWindow):
         self.updater = Updater(self, busy=lambda: self.streaming is not None or self.recording is not None)
         self.updater.start()
         QTimer.singleShot(2500, self._plugin_updates)  # say which store plugins updated at this start
+        from sprigcast.app.art_fetch import ArtFetcher
+
+        self.art_fetcher = ArtFetcher(self, busy=lambda: self.streaming is not None or self.recording is not None)
+        QTimer.singleShot(5000, self._game_pictures)
         if sys.platform == "darwin":  # opened from Downloads or the disk image: offer to move to Applications
             from sprigcast.app import mac_move
 
@@ -6424,6 +6428,7 @@ class MainWindow(QMainWindow):
             # maximized, so the next start came back un-maximized (Dew's V1 check, 2026-12-03).
             self._save_layout()
         self.hide()  # gone at once; what follows only tidies up
+        self.art_fetcher.close()
         from sprigcast.core import pacing
 
         pacing.ui_rest()  # a hidden window isn't one that doesn't answer
@@ -14816,6 +14821,16 @@ class MainWindow(QMainWindow):
         """Tools › Plugins › Plugin Store: the Plugins window on its Store. find: shown searched for that plugin (a
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
+
+    def _game_pictures(self) -> None:
+        """The big pictures of the games already added, when this PC doesn't have them (app/art_fetch.py)."""
+        from sprigcast import art_packs, plugin_store
+
+        if self.plugins_dir is None:
+            return
+        for plugin_id in sorted({p for _folders, plugins in art_packs.PACKS.values() for p in plugins}):
+            if plugin_store.installed_path(self.plugins_dir, plugin_id).is_file():
+                self.art_fetcher.want(plugin_id)
 
     def open_plugins(self, page: str = "yours", find: str = "") -> None:
         """Tools › Plugins: Your Plugins as cards, and the Store (app/plugins_window.py)."""

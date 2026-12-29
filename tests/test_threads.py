@@ -130,7 +130,7 @@ def test_a_critter_film_leaves_no_threads_behind():
     from sprigcast import critter_models
 
     process = psutil.Process()
-    file = sorted(critter_models.FOLDER.glob("*.webm"))[0]
+    file = sorted(critter_models.folder().glob("*.webm"))[0]
     known = critter_models.info(file.stem)
     before = process.num_threads()
     assert critter_models.frames(file.stem, known["actions"][0][0]) is not None

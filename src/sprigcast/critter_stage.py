@@ -14,16 +14,15 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from sprigcast import art_packs
 from sprigcast.core import pacing
 
 log = logging.getLogger(__name__)
 
-FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "stage"
 UNIT = 110 * 0.0112  # pixels in a critter's film for one unit of its drawing (200 units square)
 OWN = ("stand",)  # moves only some films have, always packed last: a rebuilt critter's own standing loop
 MOST = 5  # films kept: a critter or two and the Baskets in use
@@ -46,12 +45,24 @@ _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
 _LOCK = threading.Lock()
 
 
+def folder():
+    return art_packs.folder("critters/stage")
+
+
+def _here(pack: str) -> None:
+    if pack == "critters":
+        _INDEX.clear()
+
+
+art_packs.on_ready(_here)
+
+
 def info(name: str) -> dict[str, Any] | None:
     """What stage.json says of a critter ("moplet") or a Basket ("basket-jar"): size, foot, actions; a critter's tall
     and half (its half width), in its film's pixels."""
     if not _INDEX:
         try:
-            _INDEX.update(json.loads((FOLDER / "stage.json").read_text(encoding="utf-8")))
+            _INDEX.update(json.loads((folder() / "stage.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
             _INDEX["-"] = None
     return _INDEX.get(name)
@@ -137,7 +148,7 @@ class Film:
             table = critter_models.recolouring(pairs) if pairs else None
         wide, high = self.known["size"]
         foot_x, foot_y = self.known["foot"]
-        with av.open(str(FOLDER / f"{self.name}.webm")) as film:
+        with av.open(str(folder() / f"{self.name}.webm")) as film:
             critter_models.two_threads(film.streams.video[0])
             for frame in film.decode(video=0):
                 if len(self.pictures) >= self.most:
