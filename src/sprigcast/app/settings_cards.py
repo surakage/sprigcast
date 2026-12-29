@@ -29,7 +29,7 @@ from sprigcast.core.lang import tr, tt
 HEAD = 62
 ROW_LEAST, ROW_MOST = 45, 60
 GAP = 14
-FOOT = 7  # under a card's last line, with its edge
+FOOT = 10  # above a card's first line and under its last
 LEVEL = 24  # a column ends on the same line as the tallest when that makes its lines at most this much taller
 
 
@@ -132,6 +132,18 @@ class Ring(QRadioButton):
         p.end()
 
 
+def ring_line(name: str, sub: str = "", units: float = 1.2) -> CardRow:
+    """One choice of a few with more to say: its ring first, then its name over what it is. row.control is the ring."""
+    ring = Ring()
+    ring.setAutoExclusive(False)
+    row = line(name, lead=ring, units=units)
+    row.control = ring  # (a click anywhere on the line picks it)
+    row.setCursor(Qt.CursorShape.PointingHandCursor)
+    ring.setAccessibleName(f"{tt(name)}, {sub}" if sub else tt(name))
+    row.set_sub(sub)
+    return row
+
+
 class Radios(QObject):
     """One choice of a few, a line each with its ring at the right. Read like Segmented: picked, buttons, value()."""
 
@@ -202,11 +214,11 @@ class SetCard(PictureCard):
         else:
             self.say.setText(getattr(self, "_words", ""))
 
-    def add(self, *rows: CardRow) -> SetCard:
-        for row in rows:
+    def add(self, *rows: CardRow, at: int | None = None) -> SetCard:
+        for i, row in enumerate(rows, len(self.rows) if at is None else at):
             row.units = getattr(row, "units", 1.0)
-            self.rows_box.addWidget(row, round(row.units * 100))
-            self.rows.append(row)
+            self.rows_box.insertWidget(i, row, round(row.units * 100))
+            self.rows.insert(i, row)
             row.installEventFilter(self)
         self._last()
         return self
@@ -217,6 +229,11 @@ class SetCard(PictureCard):
             if self.changed is not None:
                 self.changed()
         return False
+
+    def hold(self, on: bool) -> None:
+        """Its lines can't be changed now (live, or recording)."""
+        for row in self.rows:
+            row.setEnabled(not on)
 
     def lines(self) -> float:
         """How many lines tall it is."""
@@ -229,7 +246,7 @@ class SetCard(PictureCard):
     def set_line(self, height: float) -> None:
         for row in self.rows:
             if row.units:
-                row.setMinimumHeight(round(height * row.units))
+                row.setMinimumHeight(int(height * row.units))
 
 
 class PageCards(QWidget):
@@ -265,6 +282,13 @@ class PageCards(QWidget):
     def card(self, title: str) -> SetCard | None:
         wanted = {title.lower(), tt(title).lower()}
         return next((c for c in self.cards() if c.title().lower() in wanted), None)
+
+    def arrange(self, *columns: list[SetCard]) -> None:
+        """The same cards in other columns (Expert on or off)."""
+        columns = [list(column) for column in columns]
+        if columns != self.columns:
+            self.columns = columns
+            self._later()
 
     # Laying out ----------------------------------------------------------------------
 
@@ -336,7 +360,7 @@ class PageCards(QWidget):
 
     @staticmethod
     def _height(card: SetCard, height: int) -> float:
-        return HEAD + FOOT + sum(max(round(height * r.units), r.minimumSizeHint().height())
+        return HEAD + FOOT + sum(max(int(height * r.units), r.minimumSizeHint().height())
                                  for r in card.rows if not hidden(r))
 
     def _line(self, columns: list[list[SetCard]]) -> int:
@@ -373,4 +397,4 @@ def scrolled(page: QWidget) -> QScrollArea:
     return _scrolled(page)
 
 
-__all__ = ["HEAD", "Block", "PageCards", "Radios", "Ring", "SetCard", "held", "hidden", "line", "number", "scrolled"]
+__all__ = ["HEAD", "Block", "PageCards", "Radios", "Ring", "SetCard", "held", "hidden", "line", "number", "ring_line", "scrolled"]

@@ -8,11 +8,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
-    QFormLayout,
-    QHBoxLayout,
-    QLabel,
     QLineEdit,
-    QSpinBox,
     QWidget,
 )
 
@@ -56,8 +52,7 @@ REPOT_DELETE = "advanced/remux_delete_mkv"
 
 
 def pick_pill(text: str):
-    """A choice that is on or off, as mockup 36 shows them (Record: Horizontal / Vertical, Source Record's
-    sources): a small pill, lit green when on. Any number can be on."""
+    """A choice that is on or off (Record: Horizontal / Vertical): a small pill, lit when on. Any number can be on."""
     from PySide6.QtWidgets import QPushButton
 
     pill = QPushButton(text)
@@ -72,13 +67,6 @@ def pick_pill(text: str):
     return pill
 
 
-def switch_row(form, name: str, switch) -> "QLabel":
-    """A switch with its name on the left, as mockup 36 lays out Repot as MP4 and Then Delete MKV."""
-    label = QLabel(name)
-    form.addRow(label, switch)
-    return label
-
-
 def repot_choice() -> tuple[bool, bool]:
     """(repot each MKV recording as an MP4 when it stops, delete the MKV afterwards)."""
     q = QSettings()
@@ -86,51 +74,35 @@ def repot_choice() -> tuple[bool, bool]:
 
 
 class RecordingPage(QWidget):
+    """Recording's everyday cards: What Gets Recorded, Files and Picture (what_card, files_card, picture_card). The page
+    (recording_cards.py) puts its own lines among them; on its own this holds them one under the other."""
+
     def __init__(
         self,
         settings: RecordingSettings,
         default_folder: str,
-        encoder: str,
         canvases: list[Canvas] = (),
         parent: QWidget | None = None,
         path: str = "",
     ):
-        super().__init__(parent)
-        # V1 mockup 36: two cards, Files (where and how it's saved) and Picture (what's recorded and how sharp).
-        # Settings → Recording puts them among its other cards; on its own this page holds them one under the other.
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QGroupBox, QVBoxLayout
+        """path: the path these are for, when there's more than one."""
+        from PySide6.QtWidgets import QVBoxLayout
 
+        from sprigcast.app.card import snug_combo
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.settings_cards import SetCard, held, line, number
+
+        super().__init__(parent)
         own = QVBoxLayout(self)
         own.setContentsMargins(0, 0, 0, 0)
-        self.files_card, self.picture_card = QGroupBox(tt("Files")), QGroupBox(tt("Picture"))
-        # (Settings 0.8) What Gets Recorded comes first on Recording › Record: the canvases, then the sound
-        self.what_card = QGroupBox(tt("What gets recorded"))
-        self.files_form, self.picture_form = QFormLayout(self.files_card), QFormLayout(self.picture_card)
-        self.what_form = QFormLayout(self.what_card)
-        for card, each in ((self.what_card, self.what_form), (self.files_card, self.files_form),
-                           (self.picture_card, self.picture_form)):
-            each.setVerticalSpacing(12)
-            each.setHorizontalSpacing(18)
-            each.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        # (user, 0.7: what's recorded is kept for each path: say which one this is)
+        self.what_card = SetCard("record", "What gets recorded", tr("On the {path} path", path=path) if path else "")
+        self.files_card, self.picture_card = SetCard("film", "Files"), SetCard("monitor", "Picture")
+        for card in (self.what_card, self.files_card, self.picture_card):
             own.addWidget(card)
-        form = self.files_form
+        self.folder = QLineEdit(settings.folder or default_folder, self)  # Saved To's Change sets it
+        self.folder.hide()
 
-        from sprigcast.app.card import snug_combo, snug_number, snug_text
-
-        self.folder = QLineEdit(settings.folder or default_folder)
-        from sprigcast.app.card import browse_pill
-
-        browse = browse_pill()
-        browse.clicked.connect(self._browse)
-        # (Petal 12-23) the box fills its row and Browse sits at the end: snug to the name, a short path left the
-        # row half empty at 1024
-        self.folder.setMinimumWidth(160)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        row.addWidget(self.folder, 1)
-        row.addWidget(browse)
-        form.addRow(tt("Folder"), row)  # (Settings → Recording puts it in its Saved To card)
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
             if key != "mov" or is_mac():
@@ -140,74 +112,45 @@ class RecordingPage(QWidget):
         self.container.setToolTip(tr(CONTAINER_LABELS["mkv"]))
         self.container.currentIndexChanged.connect(
             lambda i: self.container.setToolTip(self.container.itemData(i, Qt.ItemDataRole.ToolTipRole) or ""))
-        snug_combo(self.container)
-        form.addRow(tt("File type"), self.container)
-        self.container.setAccessibleName(tt("File type"))
+        snug_combo(self.container, 80)
         repot, delete = repot_choice()
-        from sprigcast.app.live_stage import Switch
-
-        self.repot = Switch()  # the mockup's switches, not tick boxes (user 2026-12-03)
-        self.repot.setAccessibleName(tt("Repot as MP4"))
-        self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
+        self.repot = Switch()
         self.repot.setChecked(repot)
-        switch_row(form, tt("Repot as MP4"), self.repot)
         self.repot_delete = Switch()
-        self.repot_delete.setAccessibleName(tt("Then delete the MKV"))
         self.repot_delete.setChecked(delete)
-        self.repot_delete_label = switch_row(form, tt("Then delete the MKV"), self.repot_delete)
+        self.repot_row = line("Repot as MP4", self.repot)
+        self.repot_delete_row = line("Then delete the MKV", self.repot_delete)
+        self.files_card.add(line("File type", self.container), self.repot_row, self.repot_delete_row)
 
         def follow(*_):
             kind = self.container.currentData()
-            mkv = kind in ("mkv", "mov")  # a Mac's MOV repots too (user 2026-12-02)
-            self.repot.setEnabled(mkv)
-            self.repot_delete.setEnabled(mkv and self.repot.isChecked())
-            if kind == "mov":
-                self.repot.setToolTip(tr("Copies the MOV into an MP4 in seconds: same video and sound, no quality change"))
-                self.repot_delete_label.setText(tt("Then delete the MOV"))
-            else:
-                self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
-                self.repot_delete_label.setText(tt("Then delete the MKV"))
+            again = kind in ("mkv", "mov")  # a Mac's MOV repots too (user 2026-12-02)
+            self.repot_row.setEnabled(again)
+            self.repot_delete_row.setVisible(again and self.repot.isChecked())
+            tip = tr("Copies the MOV into an MP4 in seconds: same video and sound, no quality change") if kind == "mov" \
+                else tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change")
+            self.repot.setToolTip(tip)
+            self.repot_row.setToolTip(tip)
+            self.repot_delete_row.label.setText(tt("Then delete the MOV") if kind == "mov" else tt("Then delete the MKV"))
+            self.repot_delete.setAccessibleName(self.repot_delete_row.label.text())
 
         self.container.currentIndexChanged.connect(follow)
         self.repot.toggled.connect(follow)
         follow()
 
-        form = self.what_form
         self.canvas_boxes: dict = {}
-        shapes = QHBoxLayout()
-        shapes.setSpacing(8)
+        self.sound_only_now = settings.sound_only != "off"
         for canvas in canvases:
             box = pick_pill(tt(canvas.id.capitalize()))
             box.setToolTip(tr("{width}×{height}", width=canvas.width, height=canvas.height))
             box.setChecked(canvas.id in settings.canvases)
+            box.toggled.connect(lambda _=False: self._say_none())
             self.canvas_boxes[canvas.id] = box
-            shapes.addWidget(box)
-        shapes.addStretch(1)
+        self.canvases_row = line("Canvases", held(*self.canvas_boxes.values(), gap=6))
+        self._say_none()
         if canvases:
-            form.addRow(tt("Canvases"), shapes)
-            # (user, 0.7 test build 3) a path saved with nothing ticked records nothing: say so here, as it happens
-            self.none_ticked = QLabel(tr("Nothing is ticked: Record won't work on this path until you tick one."))
-            self.none_ticked.setWordWrap(True)
-            self.none_ticked.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
-            form.addRow("", self.none_ticked)
-            # (Dew's settings review 12-23) what's recorded is kept per path: say which one this is
-            self.path_note = QLabel(tr("Kept for each path. This is the {path} path.", path=path) if path else "")
-            self.path_note.setWordWrap(True)
-            self.path_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-            form.addRow("", self.path_note)
-            form.setRowVisible(self.path_note, bool(path))
+            self.what_card.add(self.canvases_row)
 
-            # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
-            self.sound_only_now = settings.sound_only != "off"
-
-            def say_none() -> None:  # (its own form: `form` is the Picture card's by the time this runs)
-                self.what_form.setRowVisible(self.none_ticked, not self.sound_only_now
-                                   and not any(b.isChecked() for b in self.canvas_boxes.values()))
-            self._say_none = say_none
-            for box in self.canvas_boxes.values():
-                box.toggled.connect(lambda _=False: say_none())
-            say_none()
-        form = self.picture_form
         self.size_box = QComboBox()
         # (user 12-23 "the options in quality does not truly support the settings") only sizes that change
         # something: 1080p and 720p show when they're smaller than a canvas; the canvases' real sizes are the tip
@@ -225,41 +168,28 @@ class RecordingPage(QWidget):
             self.size_box.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size_box.setCurrentIndex(self.size_box.findData(settings.short_side))
         snug_combo(self.size_box)
-        form.addRow(tt("Size"), self.size_box)
-        self.bitrate = QSpinBox()
-        self.bitrate.setRange(1000, 99000)  # five numbers at most (user 2026-12-03)
-        self.bitrate.setSingleStep(1000)
-        # kbps beside the box, the number alone inside (user 2026-12-03), so the box stays small
-        self.bitrate.setValue(settings.bitrate_kbps)
-        snug_number(self.bitrate, "99000")
-        rate = QHBoxLayout()
-        rate.setSpacing(10)
-        rate.addWidget(self.bitrate)
-        unit = QLabel("kbps")
-        unit.setObjectName("unit")
-        rate.addWidget(unit)
-        rate.addStretch(1)
-        form.addRow(tt("Video bitrate"), rate)
-        hint = QLabel()
-        self.bitrate_hint = hint
-        hint.setObjectName("recordHint")
-        hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
-        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
-        hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # a wrapped label's guessed
-        # height is taller than its one line: centred, it floated well below its box (user 2026-12-15 "too much space")
-        form.addRow(hint)  # spanning: the same left edge as every hint on the page (Petal 12-23)
+        self.bitrate = number(settings.bitrate_kbps, 1000, 99000, "Bitrate", 74)  # (five numbers at most)
+        self.bitrate_row = line("Bitrate", held(self.bitrate, tr("kbps")))
+        self.picture_card.add(line("Size", self.size_box), self.bitrate_row)
         self.size_box.currentIndexChanged.connect(self._say_good_kbps)
         self._say_good_kbps()
 
+    def _say_none(self) -> None:
+        """(user, 0.7 test build 3) a path saved with nothing ticked records nothing: say so here, as it happens. With
+        Sound Only on, Record needs no canvas (Dew)."""
+        none = bool(self.canvas_boxes) and not self.sound_only_now \
+            and not any(box.isChecked() for box in self.canvas_boxes.values())
+        self.canvases_row.set_sub(tr("Record won't work until you pick one") if none else "", need=none)
+
     def _say_good_kbps(self, *_):
-        """The bitrate hint for the size picked and the canvases' fps (it was always "1080p60", user 12-23)."""
+        """The bitrate's tip for the size picked and the canvases' fps (it was always "1080p60", user 12-23)."""
         short = self.size_box.currentData() or self._canvas_short or 1080
         short = min(short, self._canvas_short) if self._canvas_short else short
         good, fast = good_kbps(short, self._fps)
         text = tr("For {short}p at {fps} fps, {good} is a good start. Fast games look better at {fast} or more.",
                   short=short, fps=self._fps, good=good, fast=fast)
-        self.bitrate_hint.setText(text)
         self.bitrate.setToolTip(text)
+        self.bitrate_row.setToolTip(text)
 
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("Recording folder"), self.folder.text())
@@ -267,10 +197,9 @@ class RecordingPage(QWidget):
             self.folder.setText(folder)
 
     def follow_sound_only(self, choice: str) -> None:
-        """The Where tab's Sound Only changed: the nothing-ticked warning shows only when a picture is recorded."""
+        """Sound Only changed: the nothing-ticked warning shows only when a picture is recorded."""
         self.sound_only_now = (choice or "off") != "off"
-        if hasattr(self, "_say_none"):
-            self._say_none()
+        self._say_none()
 
     def apply_to(self, settings: RecordingSettings, default_folder: str) -> None:
         folder = self.folder.text().strip()

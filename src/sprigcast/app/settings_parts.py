@@ -61,6 +61,8 @@ def style() -> str:
 #settingsWindow QSpinBox#cardNumber::up-button, #settingsWindow QSpinBox#cardNumber::down-button {{ width: 0px; height: 0px;
     border: none; }}
 #settingsWindow QSpinBox#cardNumber QLineEdit {{ padding: 0px; border: none; background: transparent; }}
+#settingsWindow QLabel#cardRowBest {{ color: {t.reach(t.ACCENT, t.PANE_FILL, 4.5)}; font-size: 13px; font-weight: 800;
+    background: transparent; }}
 #settingsWindow QLabel#cardRowSay {{ color: {t.MUTED}; font-size: 14px; font-weight: 700; background: transparent; }}
 """
 

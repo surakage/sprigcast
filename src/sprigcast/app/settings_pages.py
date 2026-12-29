@@ -26,7 +26,6 @@ from sprigcast.app import message as msgbox
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.settings_cards import SetCard, line
-from sprigcast.app.settings_parts import SetRow, rows_card
 from sprigcast.core import systems
 from sprigcast.core.lang import tr, tt
 
@@ -192,45 +191,39 @@ class SimplePages:
             except OSError as exc:
                 msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
 
-    def _going_live_part(self) -> QWidget:
+    def _start_and_stop(self) -> tuple[SetCard, SetCard, SetCard]:
+        """Ask Me First, Also Start (going live and recording together, user 2026-12-02) and the stream's delay."""
         from sprigcast.app import settings_window as sw
+        from sprigcast.app.going_live_cards import DelayCard
 
         q = QSettings()
         self.confirm_go_live = _switch(q.value(sw.CONFIRM_GO_LIVE, False, type=bool))
         self.confirm_stream = _switch(sw.confirm_enabled(sw.CONFIRM_STREAM))
         self.confirm_recording = _switch(sw.confirm_enabled(sw.CONFIRM_RECORDING))
-        ask = rows_card("Ask me first", SetRow("Before going live", self.confirm_go_live),
-                        SetRow("Before ending the stream", self.confirm_stream),
-                        SetRow("Before stopping a recording", self.confirm_recording))
-        # Going live and recording together (user 2026-12-02): only here, not on the Recording page.
-        self.record_with_live = _switch(self.collection.recording.record_when_live,
+        ask = SetCard("outline:shield", "Ask me first").add(line("Before going live", self.confirm_go_live),
+                                                    line("Before ending the stream", self.confirm_stream),
+                                                    line("Before stopping a recording", self.confirm_recording))
+        self.record_with_live = _switch(self._records_with_live(),
                                         "Recording starts with the stream and stops when it ends.")
-        self.record_with_live.toggled.connect(lambda _on: self.say_record_with_live())
+        self.record_with_live.toggled.connect(self._same_with_live)
         # (Dew's settings review 12-23) "Instant replay" here and "Clips" on the Recording page were one thing: one name
         self.replay_on_live = _switch(q.value(sw.REPLAY_ON_LIVE, False, type=bool),
                                       "Keeps your last seconds ready, so Save Replay makes a clip (Recording › Clips)")
         self.keep_recording = _switch(q.value(sw.KEEP_RECORDING, False, type=bool),
                                       "With Recording on: it carries on when the stream ends")
-        also = rows_card("Also start", SetRow("Recording", self.record_with_live),
-                         SetRow("Clips", self.replay_on_live),
-                         SetRow("Keep recording after the stream", self.keep_recording))
-        page = sw.CardColumns()
-        page.add(ask)
-        page.add(also)
-        from sprigcast.app import output_page
-
+        also = SetCard("record", "Also start", tr("When you go live")).add(
+            line("Recording", self.record_with_live), line("Clips", self.replay_on_live),
+            line("Keep recording after the stream", self.keep_recording))
         # (Settings 0.8, user OK 12-23) the stream delay is about when viewers see it: here, not with the picture
-        delay, self.stream_delay, self.delay_quick = output_page.delay_card(self.streaming)
-        # (Dew 12-23) the seconds box: with Expert, and always for a delay none of the picks is (37 s lights none)
-        unusual = lambda: self.stream_delay.value() not in dict(output_page.DELAY_PICKS)  # noqa: E731
-        self.experts.add(self.stream_delay, keep=unusual)
-        self.stream_delay.setVisible(self.experts.on or unusual())  # (add only hides: it was measured hidden)
-        page.add(delay, wide=True)
+        delay = DelayCard(self.streaming)
+        self.delay_on, self.stream_delay = delay.switch, delay.seconds
 
         def save() -> None:
+            from sprigcast.app import output_page
+
             settings = QSettings()
             if not self.streaming:
-                settings.setValue(output_page.STREAM_DELAY, self.stream_delay.value())
+                settings.setValue(output_page.STREAM_DELAY, delay.value())
             self.collection.recording.record_when_live = self.record_with_live.isChecked()
             for key, tick in ((sw.CONFIRM_STREAM, self.confirm_stream), (sw.CONFIRM_RECORDING, self.confirm_recording),
                               (sw.CONFIRM_GO_LIVE, self.confirm_go_live), (sw.KEEP_RECORDING, self.keep_recording),
@@ -238,7 +231,21 @@ class SimplePages:
                 settings.setValue(key, tick.isChecked())
 
         self._saves["Going Live", "Start and Stop"] = save
-        return page
+        return ask, also, delay
+
+    def _records_with_live(self) -> bool:
+        """Record When I Go Live as it is now, saved or not: one switch on two pages, Going Live and Recording."""
+        for switch in (self.__dict__.get("record_with_live"),
+                       getattr(self.__dict__.get("recording_cards"), "record_with_live", None)):
+            if switch is not None:
+                return switch.isChecked()
+        return self.collection.recording.record_when_live
+
+    def _same_with_live(self, on: bool) -> None:
+        for switch in (self.__dict__.get("record_with_live"),
+                       getattr(self.__dict__.get("recording_cards"), "record_with_live", None)):
+            if switch is not None and switch.isChecked() != on:
+                switch.setChecked(on)
 
     def _editing_part(self) -> QWidget:
         from sprigcast.app import projector

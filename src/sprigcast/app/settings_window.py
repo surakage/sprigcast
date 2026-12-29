@@ -50,8 +50,6 @@ from sprigcast.app.segmented import Segmented, room_for_bold
 from sprigcast.app.live_stage import Switch, heading
 from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_naming are imported from here)
     CameraTab,
-    RecordingTabs,
-    StreamQuality,
     _scrolled,
 )
 from sprigcast.app.recording_dialog import RecordingPage
@@ -108,7 +106,8 @@ def where_is(tab: str) -> tuple[str, str]:
 
 
 # A page's old tab -> the card it is now (one page each, no tabs: user 12-29)
-OLD_TABS = {"canvases": "Horizontal", "virtual camera": "SprigCast Camera", "startup": "When your PC starts", "your data": "Settings File"}
+OLD_TABS = {"canvases": "Horizontal", "virtual camera": "SprigCast Camera", "startup": "When your PC starts", "your data": "Settings File",
+            "picture and encoder": "Picture", "start and stop": "Ask me first", "what to record": "What gets recorded"}
 
 ABOUT = {  # one line about each page, for screen readers
     "My Setup": "What's ready, and what still needs setting up.",
@@ -925,8 +924,8 @@ class SettingsWindow(SimplePages, QDialog):
         # of them before showing anything kept the window from answering 2.4 s on the PC (2026-11-16).
         self._makers = {
             "My Setup": lambda: self._setup_page(control),
-            "Going Live": lambda: self._stream_page(encoder),
-            "Recording": lambda: self._recording_page(encoder),
+            "Going Live": self._stream_page,
+            "Recording": self._recording_page,
             "Canvas": self._video_page,
             "Sound": self._sound_cards,
             "Look": self._look_page,
@@ -1275,6 +1274,8 @@ class SettingsWindow(SimplePages, QDialog):
         sub = self._subs.pop(tab, "")
         if not sub:
             return
+        if tab == "Going Live" and sub.lower() != "destinations":  # (a destination's own form may be over the cards)
+            self.show_all_places()
         page = self.stack.widget(TABS.index(tab)).findChild(PageCards)
         if page is not None:  # (12-29) one page, no tabs: to the card that was its tab
             self._show_card(page, sub)
@@ -1341,8 +1342,8 @@ class SettingsWindow(SimplePages, QDialog):
 
     # Making pages ------------------------------------------------------------------
 
-    _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "stream_tabs": "Going Live",
-                "recording_tabs": "Recording", "recording_page": "Recording",
+    _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "place_grid": "Going Live",
+                "recording_cards": "Recording", "recording_page": "Recording",
                 "video_tabs": "Canvas", "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
                 **dict.fromkeys(("tier", "priority", "priority_row", "optimize_button", "sleep_sources", "preview_live",
                                  "preview_live_on", "plugin_motion", "graphics_card", "hide_from_capture"),
@@ -1353,7 +1354,7 @@ class SettingsWindow(SimplePages, QDialog):
                 "theme_mode": "Look", "language": "Look", "auto_updates": "App", "update_channel": "App",
                 "check_updates_button": "App", "go_back_button": "App", "stable_button": "App",
                 **dict.fromkeys(("confirm_go_live", "confirm_stream", "confirm_recording", "record_with_live",
-                                 "keep_recording", "replay_on_live", "stream_delay", "delay_quick"), "Going Live"),
+                                 "keep_recording", "replay_on_live", "stream_delay", "delay_on"), "Going Live"),
                 **dict.fromkeys(("snap_on", "snap_distance", "snap_to", "projector_on_top", "projector_hide_pointer",
                                  "projector_reopen", "show_overflow", "show_samples"), "Building"),
                 **dict.fromkeys(("start_with_windows", "start_minimized", "tray_show", "tray_close", "tray_minimize",
@@ -1594,11 +1595,13 @@ class SettingsWindow(SimplePages, QDialog):
         """Show or hide the expert rows on every page made so far (and on the ones made later)."""
         self._expert = bool(on)
         QSettings().setValue(EXPERT, self._expert)
-        for holder in ("stream_quality", "stream_page", "recording_tabs", "connections_page"):
+        for holder in ("stream_page", "recording_cards", "connections_page"):
             page = self.__dict__.get(holder)
             if page is not None and hasattr(page, "set_expert"):
                 page.set_expert(self._expert)
         self.experts.show(self._expert)
+        if "stream_quality" in self.__dict__:
+            self._show_live_expert()
         if "Canvas" in self._built:
             self._video_expert()
 
@@ -1738,54 +1741,11 @@ class SettingsWindow(SimplePages, QDialog):
         self.optimize_requested.emit()
         self.reject()
 
-    def _stream_page(self, encoder: str) -> QWidget:
-        """Destinations: a card for each place (settings_places.py); a card opens that place's own form (StreamPage,
-        made the first time one is opened). Quality: how it looks, the encoder and what each place gets."""
-        def places() -> QWidget:
-            from sprigcast.app.settings_places import PlaceGrid
-
-            self.place_grid = PlaceGrid()
-            self.place_grid.opened.connect(self.open_place)
-            self.place_grid.add_wanted.connect(self.add_place)
-            self.place_grid.switched.connect(self.stream_page.set_enabled)
-            self.place_grid.moved.connect(self._place_moved)
-            self.place_grid.show_places(self.stream_page)
-            form = self._place_form = QWidget()
-            col = QVBoxLayout(form)
-            col.setContentsMargins(0, 0, 0, 0)
-            col.setSpacing(10)
-            back = self.all_places = QPushButton(tt("All places"))
-            from sprigcast.app import icons
-
-            back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
-            back.setStyleSheet(theme.SMALL_PILL_STYLE)
-            back.setCursor(Qt.CursorShape.PointingHandCursor)
-            back.setAutoDefault(False)
-            back.clicked.connect(self.show_all_places)
-            col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
-            col.addWidget(self.stream_page, 1)
-            stack = self.places_stack = QStackedWidget()
-            stack.addWidget(_scrolled(self.place_grid))
-            stack.addWidget(form)
-            return stack
-
-        def quality() -> QWidget:
-            q = self.stream_quality = StreamQuality(self.collection, encoder, streaming=self.streaming)
-            q.set_expert(self._expert)
-            q.live_ids = self.live_places
-            q.go_to_places = lambda: (self.show_all_places(), self.stream_tabs.setCurrentIndex(0))
-            q.looks_changed = self.stream_page.show_outputs
-            q.optimize.setEnabled(not (self.streaming or self.recording))
-            q.optimize.clicked.connect(self._optimize)
-            if self._short:  # (0.8 flat) a short screen: each look's name and numbers on one line, snugger gaps
-                for tile in q.looks.values():
-                    tile.compact()
-                q.cards.grid.setVerticalSpacing(8)
-                q.cards._lay_out(q.cards.count, force=True)
-            q.show_places(self.stream_page.outputs, self.collection.canvases)
-            self._show_encoder_room()
-            QTimer.singleShot(0, self, lambda: self._tab_changed(self.stack.currentIndex()))
-            return q
+    def _stream_page(self) -> QWidget:
+        """Destinations (settings_places.py), Picture and Delay (going_live_cards.py), Ask Me First and Also Start. A
+        destination's line opens its own form over the cards (StreamPage, made the first time one is opened)."""
+        from sprigcast.app.going_live_cards import StreamPicture
+        from sprigcast.app.settings_places import PlacesCard
 
         self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list; its form when wanted
         self.stream_page.hide()
@@ -1795,10 +1755,56 @@ class SettingsWindow(SimplePages, QDialog):
             self.stream_page.other_paths_ids = gardens.taken_output_ids()
         if self.streaming:  # only the places sending right now are locked; the rest can be fixed and started
             self.stream_page.set_live(self.live_places)
-        self.stream_tabs = self._short_tabs("Going Live", (("Destinations", places), ("Picture and Encoder", quality),
-                                                           ("Start and Stop", self._going_live_part)))
-        self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
-        return self.stream_tabs
+        grid = self.place_grid = PlacesCard()
+        grid.place_opened.connect(self.open_place)
+        grid.add_wanted.connect(self.add_place)
+        grid.switched.connect(self._place_switched)
+        grid.moved.connect(self._place_moved)
+        q = self.stream_quality = StreamPicture(self.collection, streaming=self.streaming, parent=self)
+        q.live_ids = self.live_places
+        q.looks_changed = lambda: (self.stream_page.show_outputs(), grid.show_places(self.stream_page, q.audio_kbps()))
+        q.optimize.setEnabled(not (self.streaming or self.recording))
+        q.optimize.clicked.connect(self._optimize)
+        ask, also, delay = self._start_and_stop()
+        self._live_cards = ([grid, delay], [q.card], [ask, also])
+        self._live_expert = ([grid, also], [q.card, delay], [q.stream_form.fine, ask, q.sound])
+        cards = self.live_cards = PageCards(*self._live_expert)
+        self._show_live_expert()
+        self.show_places()
+        self._show_encoder_room()
+
+        form = self._place_form = QWidget()
+        col = QVBoxLayout(form)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(10)
+        back = self.all_places = QPushButton(tt("All places"))
+        from sprigcast.app import icons
+
+        back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
+        back.setStyleSheet(theme.SMALL_PILL_STYLE)
+        back.setCursor(Qt.CursorShape.PointingHandCursor)
+        back.setAutoDefault(False)
+        back.clicked.connect(self.show_all_places)
+        col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
+        col.addWidget(self.stream_page, 1)
+        stack = self.places_stack = QStackedWidget()
+        stack.addWidget(_scrolled(cards))
+        stack.addWidget(form)
+        return stack
+
+    def _show_live_expert(self) -> None:
+        self.stream_quality.set_expert(self._expert)
+        self.live_cards.arrange(*(self._live_expert if self._expert else self._live_cards))
+
+    def show_places(self) -> None:
+        """Destinations and Picture as the place list is now, unsaved choices too."""
+        if "place_grid" in self.__dict__:
+            self.place_grid.show_places(self.stream_page, self.stream_quality.audio_kbps())
+            self.stream_quality.show_places(self.stream_page.outputs, self.collection.canvases)
+
+    def _place_switched(self, output_id: str, on: bool) -> None:
+        self.stream_page.set_enabled(output_id, on)
+        QTimer.singleShot(0, self, self.show_places)  # (once its click is over: the lines are made again)
 
     def open_place(self, output_id: str) -> None:
         """That place's own form, over the cards."""
@@ -1807,7 +1813,7 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _place_moved(self, output_id: str, to: int) -> None:
         self.stream_page.place_at(output_id, to)
-        self.place_grid.show_places(self.stream_page)
+        self.show_places()
         self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def add_place(self) -> None:
@@ -1845,8 +1851,6 @@ class SettingsWindow(SimplePages, QDialog):
     def _show_place_form(self) -> None:
         self.open_tab("Going Live/Destinations")
         self.ensure("Going Live")
-        if "places_stack" not in self.__dict__:  # (Quality was opened first)
-            self.stream_tabs.setCurrentIndex(0)
         if not getattr(self, "_form_asked", False):
             self._form_asked = True
             if self.isVisible():  # a part a tick: the window answers in between
@@ -1860,18 +1864,11 @@ class SettingsWindow(SimplePages, QDialog):
 
     def show_all_places(self) -> None:
         if "places_stack" in self.__dict__:
-            self.place_grid.show_places(self.stream_page)
+            self.show_places()
             self.places_stack.setCurrentIndex(0)
 
-    def _stream_tab_changed(self, index: int) -> None:
-        """Quality shows what each place gets from the place list as it is now, unsaved choices too."""
-        quality = self.__dict__.get("stream_quality")
-        if index == 1 and quality is not None:
-            quality.show_places(self.stream_page.outputs, self.collection.canvases)
-            self._show_encoder_room()
-
     def _show_encoder_room(self) -> None:
-        """The encoder's load (Garden check's last reading) on Quality's Load row; hidden when there is none."""
+        """The encoder's load (Garden check's last reading) on Picture's Load line; hidden when there is none."""
         from sprigcast.app.destinations import encoder_room, room_line
 
         main = self.parent()
@@ -1884,56 +1881,24 @@ class SettingsWindow(SimplePages, QDialog):
         else:
             form.set_room(load, (encoder_room(load, sessions) or 0) > 0, line[1])
 
-    def _recording_page(self, encoder: str) -> QWidget:
+    def _recording_page(self) -> QWidget:
+        from sprigcast.app.recording_cards import RecordingCards
+
         gardens = getattr(self.parent(), "gardens", None)
         try:
-            path = gardens.shelf.path().name if gardens is not None else ""
+            path = gardens.shelf.path().name if gardens is not None and len(gardens.shelf.paths()) > 1 else ""
         except Exception:  # noqa: BLE001 (no shelf yet: the page just doesn't name it)
             path = ""
-        self.recording_page = RecordingPage(
-            self.collection.recording, self.default_recordings_folder, encoder, self.collection.canvases, path=path
-        )
-        self.recording_tabs = RecordingTabs(self.collection, encoder, self.recording_page, recording=self.recording,
-                                            parts_later=True)
-        # (0.8) Record When I Go Live lives on Going Live › Start and Stop: said here, with the way there
-        from sprigcast.app.settings_pages import _pill
-        from sprigcast.app.settings_parts import rows_card
-
-        with_stream = QHBoxLayout()
-        with_stream.setSpacing(10)
-        state = self.record_with_live_said = QLabel()
-        state.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        self.say_record_with_live()
-        go = _pill("Change in Going Live")
-        go.clicked.connect(lambda: self.open_tab("Going Live/Start and Stop"))
-        with_stream.addWidget(state)
-        with_stream.addWidget(go)
-        self.recording_tabs.cards.add(rows_card("With the stream", SetRow("Record when I go live", with_stream)))
-        for _part in self.recording_tabs.later:  # one part a tick (_slice); Save makes any left first
-            self._slice(self.recording_tabs.take_part)
-        tabs = self._tabs_of["Recording"] = self.recording_tabs.tabs
-        for i in range(tabs.count()):  # each of its tabs scrolls on its own
-            holder, inner = tabs.widget(i), self.recording_tabs.insides[i]
-            holder.layout().setContentsMargins(0, TAB_GAP, 0, 0)
-            holder.layout().addWidget(_scrolled(inner))
-        return self.recording_tabs
-
-    def say_record_with_live(self) -> None:
-        """Recording › With the Stream: On or Off as Going Live's switch is now, saved or not (Dew 12-23)."""
-        said = getattr(self, "record_with_live_said", None)
-        if said is None:
-            return
-        switch = getattr(self, "record_with_live", None)
-        on = switch.isChecked() if switch is not None else self.collection.recording.record_when_live
-        said.setText(tr("On") if on else tr("Off"))
+        self.recording_page = RecordingPage(self.collection.recording, self.default_recordings_folder,
+                                            self.collection.canvases, path=path)
+        cards = RecordingCards(self.collection, self.recording_page, self.recording, self._records_with_live())
+        cards.record_with_live.toggled.connect(self._same_with_live)
+        self.recording_cards = cards
+        return cards
 
     def _tab_changed(self, row: int) -> None:
-        quality = self.__dict__.get("stream_quality")  # (made a tick after the page: then this runs again)
-        if 0 <= row < len(TABS) and TABS[row] == "Going Live" and quality is not None:
-            # the banner follows the place list's unsaved choices
-            quality.banner.setVisible(any(
-                o.enabled and o.service == "twitch" and o.enhanced for o in self.stream_page.outputs
-            ))
+        if 0 <= row < len(TABS) and TABS[row] == "Going Live":
+            self.show_places()
 
     def _show_fps_warning(self, canvas_id: str, fps: int) -> None:
         """Under Frame Rate: one amber line when it's more than this PC can encode, the reasons on hover."""
@@ -1955,7 +1920,7 @@ class SettingsWindow(SimplePages, QDialog):
         """Canvas: a card for each canvas (its size, frame rate, who gets it and, for experts, what's sent out) and
         SprigCast Camera."""
         columns = [[card] for card in self._canvas_cards()]
-        self.scaling_card = SetCard("place-fit", "Expert Scaling").add(line("Filter", self.scaling))
+        self.scaling_card = SetCard("outline:place-fit", "Expert Scaling").add(line("Filter", self.scaling))
         columns[0].append(self.scaling_card)
         if systems.has("virtual_camera"):
             self.camera_tab = CameraTab(self.collection)
@@ -2276,12 +2241,11 @@ class SettingsWindow(SimplePages, QDialog):
             if not self.stream_page.apply_to(self.collection):
                 self._show_place_form()
                 return False
-            if "stream_quality" in self.__dict__:
-                self.stream_quality.apply_to(self.collection)
+            self.stream_quality.apply_to(self.collection)
         if "Recording" in built:
             if not self.recording:
                 self.recording_page.apply_to(self.collection.recording, self.default_recordings_folder)
-            self.recording_tabs.apply_to(self.collection)
+            self.recording_cards.apply_to(self.collection)
         for save in list(self._saves.values()):  # the plain pages' tabs, those that were opened
             save()
         if "setup_page" in self.__dict__:
