@@ -46,7 +46,7 @@ class GoFun extends ChangeNotifier {
   bool _loaded = false;
 
   /// Moods in the order they show (the sound board's, user 2026-12-24 "funny, scary etc").
-  List<String> get moods => [for (final s in sounds) s.mood].toSet().toList();
+  List<String> get moods => {for (final s in sounds) s.mood}.toList();
 
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
   bool get any => (can['voice'] ?? false) || (can['sounds'] ?? false);
