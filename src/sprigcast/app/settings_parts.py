@@ -494,6 +494,9 @@ class PictureCard(QFrame):
         for row in rows:
             self.rows_box.addWidget(row, 1)
             self.rows.append(row)
+        # a card's only row sits at its top, not in the middle of an empty card
+        for row in self.rows:
+            self.rows_box.setAlignment(row, Qt.AlignmentFlag.AlignTop if len(self.rows) == 1 else Qt.AlignmentFlag(0))
         self._last()
 
     def clear(self) -> None:
@@ -515,13 +518,13 @@ class PictureCard(QFrame):
 
     def set_say(self, words: str, need: bool = False) -> None:
         self._words = words
+        self.button.setVisible(need)
+        self.arrow.setVisible(not need)
         if self.need != need or self.say.property("need") is None:
             self.need = need
             self.say.setProperty("need", need)
             self.say.style().unpolish(self.say)
             self.say.style().polish(self.say)
-            self.button.setVisible(need)
-            self.arrow.setVisible(not need)
             self.update()
         self.head.setAccessibleName(f"{self.name.text()}, {words}")
         self._fit()

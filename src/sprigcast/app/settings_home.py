@@ -19,6 +19,7 @@ from sprigcast.app.live_stage import Switch
 from sprigcast.app.menu_look import line_mark
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.settings_parts import CardGrid, CardRow, PictureCard
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 ORDER = ("stream", "picture", "recording", "sound", "look", "connections")  # across, then down
@@ -152,7 +153,9 @@ def checked_words(found: dict | None) -> str:
     at = QDateTime.fromSecsSinceEpoch(int(found["when"])).date()
     if at == QDateTime.currentDateTime().date():
         return tr("Checked today")
-    return tr("Checked {day}", day=QLocale().toString(at, QLocale.FormatType.ShortFormat))
+    english = lang.chosen() == lang.ENGLISH
+    names = QLocale(QLocale.Language.English if english else lang.LOCALES[lang.chosen()])
+    return tr("Checked {day}", day=names.toString(at, "MMM d" if english else "d MMM"))  # "Dec 23", es "23 dic"
 
 
 class StatusStrip(QFrame):
@@ -393,6 +396,8 @@ class SetupPage(QWidget):
         shown = SimpleNamespace(outputs=self._outputs(), canvases=self.collection.canvases)
         ready, detail = stream_state(shown)
         self._put("stream", ready, detail, stream_line(shown) if ready else detail)
+        if not shown.outputs:  # its one row has the green Add: one way in is enough
+            self.cards["stream"].button.hide()
 
     # Canvas --------------------------------------------------------------------------
 
@@ -707,7 +712,7 @@ class SetupPage(QWidget):
         colours = self._made("color_preset")
         preset = (colours.value() if colours is not None else None) or theme.chosen_colors()
         words = {"default": "Default colors", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
-        self._put("look", True, tt(words.get(preset, "Default colors")))
+        self._put("look", True, tr(words.get(preset, "Default colors")))
 
     # Connections ---------------------------------------------------------------------
 
