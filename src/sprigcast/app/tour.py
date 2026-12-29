@@ -771,7 +771,7 @@ def _stops() -> list[Stop]:
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Sprigs and groups"), tr("The bloom you're editing lists its sprigs right under it, front "
-             "at the top: your camera, your screen, a plugin. A group opens with its arrow to the things in it. The eye "
+             "at the top: your camera, your screen, a plugin. A group's arrow shows the things in it. The eye "
              "hides one, and the lock keeps it in place.") + " " + tr(
              # (user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")
              "Group, beside + Add a Sprig under them, puts tick boxes on the sprigs: tick two or more, name the group and "
@@ -781,8 +781,8 @@ def _stops() -> list[Stop]:
              # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
              "The Search at the top of this column finds a bloom or sprig by name."),
              _open_bloom_rows, mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open a group"), tr("Try it: open a group under your bloom with its arrow, then click "
-             "something inside it. The canvas lets you edit just that group. Next lights up once it's open."),
+        Stop(tr("Build"), tr("Open a group"), tr("Try it: pick a group under your bloom, then press Inside on its "
+             "card, or double-click the group. The canvas lets you edit just that group. Next lights up once it's open."),
              _open_bloom_rows, mode="build", done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add a Sprig under your bloom. Pick Camera "
              "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
