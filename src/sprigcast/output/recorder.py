@@ -800,14 +800,15 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
         if enc.lookahead:
             opts["rc-lookahead"] = str(LOOKAHEAD_FRAMES)
         elif not getattr(enc, "b_frames", 2):
-            # Without B-frames or lookahead NVENC never needs to hold frames back: take each packet as soon
-            # as it's done and keep two input surfaces instead of FFmpeg's default pool. Measured on an
-            # RTX card: 26 MB less for two 1080p60 encoders, no extra dropped frames.
-            opts.update(delay="0", surfaces="2")
-            if os.environ.get("SPRIGCAST_NVENC_AHEAD") == "1":
-                # A trial: each packet is taken once the next picture is in, so the thread never waits for the card
-                # (one picture later, about 7 MB more). The writer's "a picture took" log line says what it saves.
-                opts.update(delay="1", surfaces="3")
+            # Without B-frames or lookahead NVENC needn't hold frames back, so few input surfaces do instead of
+            # FFmpeg's default pool (an RTX card: 26 MB less for two 1080p60 encoders, no extra dropped frames).
+            # Each packet is taken once the next picture is in (one picture later, about 7 MB more), so the thread
+            # doesn't wait on the card for the picture it just handed over. The engine uses the same
+            # connection to the card: with Twitch Enhanced Broadcasting's qualities beside two clip encoders, up
+            # to 10% of frames were drawn late, 22 ms in the outputs' step (Dew, 0.7 build 11, 2026-12-29).
+            # SPRIGCAST_NVENC_AHEAD=0: taken at once, as before.
+            ahead = os.environ.get("SPRIGCAST_NVENC_AHEAD") != "0"
+            opts.update(delay="1", surfaces="3") if ahead else opts.update(delay="0", surfaces="2")
         return opts
     if codec in _plain:
         return dict(BASE_OPTIONS.get(codec, {}))
