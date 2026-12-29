@@ -3388,7 +3388,9 @@ class MainWindow(QMainWindow):
             return
 
         def keep(name: str) -> None:
-            if name.strip() and name.strip() != config.name:
+            if name.strip() and name.strip() != config.name and not self._same_sprig(config, name):
+                if self._name_one_sprig(config, name):
+                    return
                 config.name = self._free_name(name, "leaf", config)
                 self._changed()
                 self._refresh_sources(keep_row=self.source_list.currentRow())
@@ -3410,7 +3412,9 @@ class MainWindow(QMainWindow):
             return
 
         def keep(name: str) -> None:
-            if name.strip() and name.strip() != config.name:
+            if name.strip() and name.strip() != config.name and not self._same_sprig(config, name):
+                if self._name_one_sprig(config, name):
+                    return
                 config.name = self._free_name(name, "leaf", config)
                 self._changed()
                 self._refresh_sources(keep_row=self.source_list.currentRow())
@@ -3510,6 +3514,14 @@ class MainWindow(QMainWindow):
         self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
         self.prop_also.setMenu(self.prop_also_menu)
         self.prop_also.hide()
+        # (user 2026-12-29) a sprig on the vertical side linked with a horizontal one: one sprig, its own place here
+        self.prop_link = QPushButton("")
+        self.prop_link.setStyleSheet(self.prop_also.styleSheet())
+        self.prop_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prop_link_menu = V1Menu("", self)
+        self.prop_link_menu.aboutToShow.connect(self._fill_link_menu)
+        self.prop_link.setMenu(self.prop_link_menu)
+        self.prop_link.hide()
         from sprigcast.app.card import NameRow
 
         # (Petal's lighter inspector, user 12-25) the name alone on its line; Only Here moves down beside Open Sprig
@@ -3613,6 +3625,8 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.prop_open_sprig, 1)
         top.addSpacing(4)
         top.addLayout(actions)
+        top.addSpacing(6)
+        top.addWidget(self.prop_link)
         from sprigcast.app.inspector_fields import UsedIn
 
         self.prop_used_in = UsedIn(self._jump_to_bloom, word=SHOW)
@@ -7557,6 +7571,126 @@ class MainWindow(QMainWindow):
         self._refresh_previews()
         self._show_also(item)
 
+    # One sprig on both canvases (user 2026-12-29) -------------------------------------------
+
+    def _link_layout(self, config: SourceConfig | None) -> Scene | None:
+        """The picked sprig's own layout for the tall canvas showing, when it holds one thing: what can be linked
+        with a horizontal sprig. None on a wide canvas, for a group, and for a sprig with no layout of its own here."""
+        part = self.collection.part_of(config) if config is not None and config.kind == PART_KIND else None
+        scene = self._scene()
+        if part is None or scene is None or scene.kind != "show":
+            return None
+        canvas = self.collection.canvas(scene.canvas)
+        layout = self.collection.shape_for(part, scene.canvas)
+        if canvas.height <= canvas.width or layout.canvas != scene.canvas or self._only_thing(config) is None:
+            return None
+        return layout
+
+    def _show_link(self, config: SourceConfig | None) -> None:
+        layout = self._link_layout(config)
+        linked = self.collection.linked_sprig(layout) if layout is not None else None
+        self.prop_link.setVisible(linked is not None
+                                  or (layout is not None and bool(self.collection.link_choices(layout))))
+        words = tr("Linked with {name}", name=linked.name) if linked is not None else tr("Link with Horizontal")
+        shown = self.prop_link.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, 210)
+        self.prop_link.setText("\u2003" + shown)
+        self.prop_link.setAccessibleName(words)
+        self.prop_link.setToolTip(
+            tr("Same settings as {name}. Its place and size here are its own.", name=linked.name)
+            if linked is not None else tr("Use a horizontal sprig's settings here. Its place and size stay."))
+
+    def _fill_link_menu(self) -> None:
+        menu = self.prop_link_menu
+        menu.clear()
+        item = self._item()
+        layout = self._link_layout(self.collection.source(item.source)) if item is not None else None
+        if layout is None:
+            return
+        if self.collection.linked_sprig(layout) is not None:
+            menu.addAction(tt("Unlink")).triggered.connect(lambda _=False: self._unlink_sprig())
+            return
+        for other in self.collection.link_choices(layout):
+            menu.addAction(literal(other.name)).triggered.connect(
+                lambda _=False, to=other.id: self._link_sprig(to))
+
+    def _link_sprig(self, to_id: str) -> None:
+        """The picked vertical sprig becomes this horizontal one's: its settings and name, its own place kept."""
+        item, to = self._item(), self.collection.scene(to_id)
+        layout = self._link_layout(self.collection.source(item.source)) if item is not None else None
+        if layout is None or to is None:
+            return
+        name = self._tall_name(to.name, layout.canvas)
+        self.collection.link_sprig(layout, to)
+        self.collection.source(item.source).name = name
+        log.info("sprig link: %s linked with %s", layout.id, to.id)
+        self._link_changed()
+
+    def _unlink_sprig(self) -> None:
+        item = self._item()
+        layout = self._link_layout(self.collection.source(item.source)) if item is not None else None
+        if layout is None or self.collection.linked_sprig(layout) is None:
+            return
+        self.collection.unlink_sprig(layout)
+        log.info("sprig link: %s unlinked", layout.id)
+        self._link_changed()
+
+    def _link_changed(self) -> None:
+        row = self.source_list.currentRow()
+        self._changed()
+        self._refresh_scenes()
+        self._refresh_sources(keep_row=row)
+        self._refresh_properties()
+        self._refresh_previews()
+
+    def _same_sprig(self, config: SourceConfig, name: str) -> bool:
+        """(user 2026-12-29 "treat it as one in multiple places") A sprig given the name of another of its kind:
+        asks if it's that sprig, and makes it so. False when it isn't one, or the answer is no."""
+        part = self.collection.part_of(config) if config.kind == PART_KIND else None
+        mine = self._only_thing(config)
+        if part is None or mine is None or getattr(self, "_asking_same", False):
+            return False
+        wanted = name.strip().casefold()
+        for other in self.collection.parts():
+            if other is part or other.canvas != part.canvas or other.name.casefold() != wanted \
+                    or len(other.items) != 1:
+                continue
+            thing = self.collection.source(other.items[0].source)
+            if thing is None or thing.kind != mine.kind:
+                continue
+            self._asking_same = True  # (the question takes the name box's focus, which says "edited" again)
+            try:
+                answer = msgbox.question(
+                    self, tr("Same Sprig?"),
+                    tr("You already have {name}. Use the same one here? Its settings are shared, and its place and"
+                       " size here stay.", name=repr(other.name)))
+            finally:
+                self._asking_same = False
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+            self.collection.join_sprig(part, other)
+            config.name = other.name
+            log.info("sprig link: %s joined into %s", part.id, other.id)
+            self._link_changed()
+            return True
+        return False
+
+    def _name_one_sprig(self, config: SourceConfig, name: str) -> bool:
+        """A sprig of one thing is one sprig wherever it shows (user 2026-12-29): its new name goes to every place."""
+        part = self.collection.part_of(config) if config.kind == PART_KIND else None
+        if part is None or self._only_thing(config) is None:
+            return False
+        scene = self._scene()
+        layout = self.collection.shape_for(part, scene.canvas) if scene is not None else part
+        row = self.source_list.currentRow()
+        if name.strip() == layout.name:  # only this place was called something else
+            config.name = layout.name
+            self._changed()
+        else:
+            self._name_scene(layout, name)
+        self._refresh_sources(keep_row=row)
+        self._refresh_properties()
+        return True
+
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
@@ -7709,6 +7843,7 @@ class MainWindow(QMainWindow):
             self.prop_uncrop.setVisible(any(item.crop) and not self.collection.hugging(item))
             self._fill_leaf_card(config)
             self._show_also(item)
+            self._show_link(config)
             self.prop_status.setText(self._status_text(item.source))
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
@@ -7753,6 +7888,7 @@ class MainWindow(QMainWindow):
             self.prop_name.clear()
             self.prop_extra.setText("")
             self.prop_also.hide()
+            self.prop_link.hide()
             self.prop_status.setText("")
             self.prop_locked.setChecked(False)
         self._updating = False
@@ -9837,6 +9973,12 @@ class MainWindow(QMainWindow):
         if name.strip() and name.strip() != scene.name:
             own = self.collection.own_sprig_of(scene) if scene.kind == "show" else None
             old = scene.name
+            family = scene if scene.kind == "part" else own  # the sprig that is renamed, by its first layout's name
+            old_part = self.collection.main_part(family).name if family is not None else ""
+            if scene.shape_of is not None and scene.name == self._tall_name(old_part, scene.canvas):
+                # a linked vertical layout: "Cam (Vertical)" renames the one sprig "Cam"
+                scene = self.collection.main_part(scene)
+                name = re.sub(r"\s*\(vertical\)$", "", name.strip(), flags=re.IGNORECASE) or old_part
             scene.name = self._free_name(name, "sprig" if scene.kind == "part" else "bloom", scene)
             if scene.kind == "show" and scene.linked_to is None:
                 # (user 2026-12-16 "things feel redundant") one rename: its twins that carried its name follow
@@ -9849,11 +9991,15 @@ class MainWindow(QMainWindow):
                     scene.name = self._free_name(name, "sprig", scene)
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
+                tall = {}  # a linked layout, and its places, keep " (Vertical)" (user 2026-12-29)
                 for shape in self.collection.shapes(main):
+                    was = shape.name
                     shape.name = scene.name
+                    if shape is not main and was == self._tall_name(old_part, shape.canvas) != old_part:
+                        shape.name = tall[was] = self._tall_name(scene.name, shape.canvas)
                 for source in self.collection.sources:
                     if self.collection.part_of(source) is main:
-                        source.name = scene.name
+                        source.name = tall.get(source.name, scene.name)
             self._changed()
             self._refresh_all()
 
@@ -12159,12 +12305,17 @@ class MainWindow(QMainWindow):
 
     def _on_name_edited(self) -> None:
         item = self._item()
-        if self._updating or item is None or not self.prop_name.text().strip():
+        if self._updating or item is None or not self.prop_name.text().strip() \
+                or getattr(self, "_asking_same", False):
             return
         config = self.collection.source(item.source)
         if self.prop_name.text().strip() == config.name:
             return
-        # a sprig's placement keeps the name it's given; a leaf gets one no other leaf has
+        if self._same_sprig(config, self.prop_name.text()):
+            return
+        if self._name_one_sprig(config, self.prop_name.text()):
+            return
+        # a group's placement keeps the name it's given; a leaf gets one no other leaf has
         config.name = self.prop_name.text().strip() if config.kind == PART_KIND else \
             self._free_name(self.prop_name.text(), "leaf", config)
         if config.name != self.prop_name.text().strip():
