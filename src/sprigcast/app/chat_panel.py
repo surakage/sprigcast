@@ -1521,6 +1521,11 @@ class ChatPanel(QWidget):
             return
         sends = self._send_to() or [target]
         platform, channel = target
+        if not self._mine(platform) and not (self._say_on == "all" and len(self._say_targets()) > 1):
+            # The button reads Sign In (_show_say): it signs you in, message or not. With the box empty it did
+            # nothing at all (user 2026-12-28).
+            self._connect()
+            return
         text = self.say.text().strip()
         if not text:
             return
