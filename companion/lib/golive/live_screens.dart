@@ -561,11 +561,11 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           children: [
             _top(),
             const SizedBox(height: 10),
+            // the picture keeps its own size; the panel fills the rest (no empty band, Petal)
             if (fx && !roomBeside) ...[
-              Expanded(child: picture),
+              SizedBox(height: min(media.size.height * 0.45, (media.size.width - 28) * 9 / 16), child: picture),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 300,
+              Expanded(
                 child: ClipRRect(borderRadius: BorderRadius.circular(18), child: _fxPanel(false)),
               ),
             ] else
@@ -697,7 +697,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                           Positioned(left: 0, top: 0, right: 0, child: _top()),
                           // the two newest chat lines stay in view above the panel
                           if (chatOn && _hasChat)
-                            Positioned(left: 0, right: 40, bottom: 0, child: _chat(sideways, most: 64)),
+                            Positioned(left: 0, right: 40, bottom: 0, child: _chat(sideways, most: sideways ? 92 : 64)),
                           if (live.locked) Positioned.fill(child: Center(child: _lockBanner(sideways))),
                         ],
                       ),
@@ -882,7 +882,12 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 children: [
                   _buttons(false, effects: true),
                   if (_fx && _fxAny)
-                    Expanded(child: _fxPanel(false))
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 4),
+                        child: ClipRRect(borderRadius: BorderRadius.circular(18), child: _fxPanel(false)),
+                      ),
+                    )
                   else if (chatOn && _hasChat)
                     Expanded(
                       child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),

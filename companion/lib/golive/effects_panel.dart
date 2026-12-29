@@ -153,7 +153,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
                   duration: const Duration(milliseconds: 150),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: t0 == tab ? Canopy.pearl : Colors.transparent,
+                    color: t0 == tab ? (Canopy.dark ? Canopy.pearl : const Color(0xFF36443D)) : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: FittedBox(
@@ -162,7 +162,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
                       name(t0),
                       maxLines: 1,
                       style: TextStyle(
-                        color: t0 == tab ? Canopy.pearlText : Canopy.bright,
+                        color: t0 == tab ? (Canopy.dark ? Canopy.pearlText : const Color(0xFFFFFFFB)) : Canopy.bright,
                         fontWeight: FontWeight.w800,
                         fontSize: 14.5,
                       ),
@@ -185,26 +185,43 @@ class _EffectsPanelState extends State<EffectsPanel> {
       child: Container(
         width: 40,
         height: 40,
-        decoration: BoxDecoration(
-          color: Canopy.field,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Canopy.fieldEdge),
-        ),
-        child: Icon(Icons.close_rounded, size: 20, color: Canopy.bright),
+        decoration: RaisedLook(Canopy.plain, radius: 12),
+        child: Icon(Icons.close_rounded, size: 20, color: Canopy.plain.ink),
       ),
     ),
   );
 
-  /// Tiles [cols] to a row, as wide as the panel lets them.
+  /// Tiles as many to a row as fit at phone size ([cols] on a phone), and sized so the list always ends part way
+  /// down a tile's picture, never through a name (Petal): what's below is plainly more to slide to.
   Widget _grid(int cols, List<Widget> tiles, {double ratio = 0.86}) => LayoutBuilder(
     builder: (context, box) {
       const gap = 8.0;
-      final w = (box.maxWidth - gap * (cols - 1)) / cols;
+      const most = 84.0; // a tile's widest (tablets get more columns, not bigger tiles)
+      final n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
+      final w = (box.maxWidth - gap * (n - 1)) / n;
+      var h = w / ratio;
+      final rows = (tiles.length / n).ceil();
+      if (rows * (h + gap) - gap > box.maxHeight) {
+        // more than fits: whole rows, then about a third of the next row (its picture, not its name) showing; of
+        // the row counts that do that, the one that changes the tiles least
+        final rough = (box.maxHeight / (h + gap)).floor();
+        var best = h;
+        var change = double.infinity;
+        for (var k = rough - 1; k <= rough + 1; k++) {
+          if (k < 1 || k >= rows) continue;
+          final fitted = box.maxHeight / (k + 0.33) - gap;
+          if ((fitted - h).abs() < change) {
+            change = (fitted - h).abs();
+            best = fitted;
+          }
+        }
+        h = best;
+      }
       return SingleChildScrollView(
         child: Wrap(
           spacing: gap,
           runSpacing: gap,
-          children: [for (final t0 in tiles) SizedBox(width: w, height: w / ratio, child: t0)],
+          children: [for (final t0 in tiles) SizedBox(width: w, height: h, child: t0)],
         ),
       );
     },
@@ -240,12 +257,17 @@ class _EffectsPanelState extends State<EffectsPanel> {
                 ),
                 child: Stack(
                   children: [
-                    Center(child: art),
+                    Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: progress >= 0 ? 6 : 0),
+                        child: Center(child: art),
+                      ),
+                    ),
                     if (progress >= 0)
                       Positioned(
-                        left: 8,
-                        right: 8,
-                        bottom: 5,
+                        left: 10,
+                        right: 10,
+                        bottom: 3,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(2),
                           child: LinearProgressIndicator(
@@ -280,7 +302,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _icon(IconData i, Color c) => LayoutBuilder(
     builder: (context, box) {
-      final s = (box.biggest.shortestSide * 0.62).clamp(24.0, 40.0);
+      final s = (box.biggest.shortestSide * 0.58).clamp(22.0, 40.0);
       return Container(
         width: s,
         height: s,
@@ -292,8 +314,22 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   // Voice ----------------------------------------------------------------------------------------------------------
 
+  /// The voice's drawn picture (the PC's Voices art), else a plain icon.
+  Widget _voiceArt(FunVoice v) => LayoutBuilder(
+    builder: (context, box) {
+      final s = (box.biggest.shortestSide * 0.78).clamp(28.0, 60.0);
+      return Image.asset(
+        'assets/fun/voices/${v.icon}.webp',
+        width: s,
+        height: s,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => _icon(voiceIcon(v), voiceColor(v)),
+      );
+    },
+  );
+
   Widget _voices() {
-    final cols = widget.sideways ? 4 : 5;
+    final cols = widget.sideways || MediaQuery.sizeOf(context).width < 360 ? 4 : 5;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -310,7 +346,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
               _tile(
                 key: Key('voice-${v.id}'),
                 label: t(v.name),
-                art: _icon(voiceIcon(v), voiceColor(v)),
+                art: _voiceArt(v),
                 picked: fun.voiceId == v.id,
                 onTap: () => fun.setVoice(v.id),
               ),
@@ -420,63 +456,67 @@ class EffectsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = small ? 40.0 : 52.0;
-    return Semantics(
-      button: true,
-      label: t('Effects'),
-      child: GestureDetector(
-        key: const Key('liveEffects'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          Buzz.lightImpact();
-          onTap();
-        },
-        child: SizedBox(
-          width: small ? size : 76,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: size,
-                    height: size,
-                    decoration: const RaisedLook(effectsJob),
-                    child: Icon(Icons.auto_awesome_rounded, size: size * 0.5, color: Colors.white),
-                  ),
-                  if (on)
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: Container(
-                        key: const Key('effectsOnDot'),
-                        width: 11,
-                        height: 11,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: effectsJob.edge, width: 2),
+    return Padding(
+      // the same gap as the live buttons under it (Petal)
+      padding: EdgeInsets.only(bottom: small ? 6 : 0),
+      child: Semantics(
+        button: true,
+        label: t('Effects'),
+        child: GestureDetector(
+          key: const Key('liveEffects'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            Buzz.lightImpact();
+            onTap();
+          },
+          child: SizedBox(
+            width: small ? size : 76,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: size,
+                      height: size,
+                      decoration: const RaisedLook(effectsJob),
+                      child: Icon(Icons.auto_awesome_rounded, size: size * 0.5, color: Colors.white),
+                    ),
+                    if (on)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Container(
+                          key: const Key('effectsOnDot'),
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: effectsJob.edge, width: 2),
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-              if (!small) ...[
-                const SizedBox(height: 5),
-                Text(
-                  t('Effects'),
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-                  ),
+                  ],
                 ),
+                if (!small) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    t('Effects'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 4)],
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

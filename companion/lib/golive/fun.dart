@@ -10,8 +10,11 @@ import '../log.dart';
 
 /// One of the PC's voices (core/voices.py) that the phone can run (assets/fun/voices.json, tool/fun_pack.py).
 class FunVoice {
-  FunVoice(this.id, this.name, this.group, this.blurb, this.recipe);
+  FunVoice(this.id, this.name, this.group, this.blurb, this.recipe, {this.icon = ''});
   final String id, name, group, blurb;
+
+  /// Its drawn picture: assets/fun/voices/(icon).webp (the PC's Voices art).
+  final String icon;
 
   /// What goes to the phone: {pitch, formant, mix, level, blocks}.
   final Map<String, dynamic> recipe;
@@ -19,7 +22,7 @@ class FunVoice {
   static FunVoice from(Map<String, dynamic> j) =>
       FunVoice('${j['id']}', '${j['name']}', '${j['group']}', '${j['blurb'] ?? ''}', {
         for (final k in const ['pitch', 'formant', 'mix', 'level', 'blocks']) k: j[k],
-      });
+      }, icon: '${j['icon'] ?? ''}');
 }
 
 /// One of the sound board's own sounds (assets/fun/sounds/), made from waves, no recordings.

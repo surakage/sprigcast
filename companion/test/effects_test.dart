@@ -10,11 +10,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/fun.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
+import 'fake_sprigcast.dart';
 import 'fit_test.dart' show loadFonts;
 import 'spacing.dart';
 
@@ -92,15 +95,16 @@ void main() {
     live.dispose();
   });
 
-  for (final (form, w, h, fold) in const [
-    ('phone', 412.0, 915.0, null),
-    ('small', 320.0, 568.0, null),
-    ('phone-sideways', 915.0, 412.0, null),
-    ('small-sideways', 568.0, 320.0, null),
-    ('tablet-upright', 800.0, 1280.0, null),
-    ('tablet-sideways', 1280.0, 800.0, null),
-    ('fold-open', 884.0, 1104.0, Rect.fromLTWH(440, 0, 4, 1104)),
-    ('flip-tabletop', 412.0, 915.0, Rect.fromLTWH(0, 448, 412, 18)),
+  for (final (form, w, h, fold, source) in const [
+    ('phone', 412.0, 915.0, null, 'camera'),
+    ('small', 320.0, 568.0, null, 'camera'),
+    ('phone-sideways', 915.0, 412.0, null, 'camera'),
+    ('small-sideways', 568.0, 320.0, null, 'camera'),
+    ('small-sideways-cameras', 568.0, 320.0, null, 'cameras'),
+    ('tablet-upright', 800.0, 1280.0, null, 'camera'),
+    ('tablet-sideways', 1280.0, 800.0, null, 'camera'),
+    ('fold-open', 884.0, 1104.0, Rect.fromLTWH(440, 0, 4, 1104), 'camera'),
+    ('flip-tabletop', 412.0, 915.0, Rect.fromLTWH(0, 448, 412, 18), 'camera'),
   ]) {
     for (final dark in [true, false]) {
       final name = '$form-${dark ? 'dark' : 'light'}';
@@ -118,12 +122,15 @@ void main() {
         }
         addTearDown(tester.view.reset);
         Canopy.use(dark);
-        final live = PhoneLive()..live = true;
+        final live = PhoneLive()
+          ..live = true
+          ..source = source;
         live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
         live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': 4400, 'health': 'good'});
         await tester.runAsync(() => live.fun.load('camera'));
         final s = await tester.runAsync(_setup);
-        await _show(tester, LiveScreen(live: live, setup: s!, stand: _person()));
+        final model = await _chatModel(tester);
+        await _show(tester, LiveScreen(live: live, setup: s!, model: model, stand: _person()));
         expect(find.byKey(const Key('liveEffects')), findsOneWidget);
         Future<void> shot(String what) async {
           expect(tester.takeException(), isNull);
@@ -138,9 +145,17 @@ void main() {
         expect(find.byKey(const Key('effectsTab-face')), findsNothing);
         await tester.tap(find.byKey(const Key('voice-deep')));
         await tester.pump();
+        // the voices' drawn pictures load before the picture is taken
+        await tester.runAsync(() async {
+          for (final e in find.byType(Image).evaluate()) {
+            await precacheImage((e.widget as Image).image, e);
+          }
+        });
+        await tester.pump();
         await shot('fx-voice');
         await tester.tap(find.byKey(const Key('effectsTab-sounds')));
         await tester.pump();
+        await shot('fx-sounds-idle');
         live.onEvent({'type': 'sound', 'id': 'air-horn', 'playing': true, 'ms': 2000});
         await tester.pump(const Duration(milliseconds: 600));
         await shot('fx-sounds');
@@ -189,7 +204,40 @@ Future<void> _show(WidgetTester tester, Widget page) async {
   await tester.pump();
 }
 
-Widget _person() => Container(
+/// A linked PC with three chat lines.
+Future<CompanionModel> _chatModel(WidgetTester tester) async {
+  final pc = FakeSprigCast()
+    ..answers['app.info'] = {
+      'features': ['chat.parts'],
+    }
+    ..answers['chat.recent'] = {
+      'lines': [
+        for (final (i, (u, t)) in [
+          ('pip_fan', 'lets goooo'),
+          ('cozy_newbie', 'hi from the phone!'),
+          ('night_owl', 'audio sounds great'),
+        ].indexed)
+          {'platform': 'twitch', 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t, 'color': '#C79BFF'},
+      ],
+    };
+  final model = CompanionModel(
+    SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+  );
+  await tester.runAsync(() async => model.client.connect());
+  for (var i = 0; i < 40 && model.chat.length < 3; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  return model;
+}
+
+/// The camera as the phone shows it: the stream's 16:9 box fitted whole (so a shrunk view shows the whole face).
+Widget _person() => FittedBox(
+  fit: BoxFit.contain,
+  child: SizedBox(width: 1920, height: 1080, child: _room()),
+);
+
+Widget _room() => Container(
   decoration: const BoxDecoration(
     gradient: RadialGradient(
       center: Alignment(0, -0.5),
@@ -198,11 +246,18 @@ Widget _person() => Container(
     ),
   ),
   child: Align(
-    alignment: const Alignment(0, 0.4),
+    alignment: const Alignment(0, 0.2),
     child: Container(
-      width: 120,
-      height: 150,
-      decoration: const BoxDecoration(color: Color(0xFF3A2A20), shape: BoxShape.circle),
+      width: 340,
+      height: 440,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0B48C),
+        borderRadius: BorderRadius.circular(170),
+        border: Border.all(color: const Color(0xFF3A2A20), width: 40),
+      ),
+      child: const Center(
+        child: Text('face', style: TextStyle(fontSize: 90, color: Color(0xFF3A2A20))),
+      ),
     ),
   ),
 );

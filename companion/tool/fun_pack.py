@@ -5,7 +5,7 @@
   python3 tool/fun_pack.py check         says if voices.json is out of date (also checked by test/fun_test.dart)
   python3 tool/fun_pack.py sounds DIR    makes assets/fun/sounds/ from the sound board's own sounds in DIR
 
-voices.json: {"from": a mark of voices.py, "voices": [the PC's built-in voices the phone can run, as to_json() plus
+voices.json and voices/<icon>.webp: {"from": a mark of voices.py, "voices": [the PC's built-in voices the phone can run, as to_json() plus
 "id"]}. The phone runs every block but robot, whisper, clean and de_ess (VoiceChain.kt RUNS); a voice with
 one of those is left out until the phone can run it.
 Sounds: our own (made from waves by the sound board's make_sounds.py, no recordings), 96 kbps AAC, levelled as made
@@ -52,9 +52,22 @@ def voices() -> dict:
     return {'from': mark(), 'groups': list(v.GROUPS), 'voices': out}
 
 
+ART = SRC / 'sprigcast/app/art/voices'
+
+
 def write_voices() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     data = voices()
+    # each voice's drawn picture (the PC's Voices window art, user-picked): 112 px WebP
+    from PIL import Image
+    pics = OUT / 'voices'
+    pics.mkdir(exist_ok=True)
+    for old in pics.glob('*.webp'):
+        old.unlink()
+    for v in data['voices']:
+        src = ART / f"{v['icon']}.webp"
+        if src.exists():
+            Image.open(src).convert('RGBA').resize((112, 112), Image.LANCZOS).save(pics / src.name, 'WEBP', quality=86)
     (OUT / 'voices.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
     print(f"voices.json: {len(data['voices'])} voices")
 
