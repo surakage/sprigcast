@@ -29,7 +29,7 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Reset timer | puts the Stream timer back to the start, stopped | ✓ on success | |
 | Add time | adds a minute to the Stream timer (or the seconds you set; below 0 takes time off) | its amount as its title | |
 | Instant replay | plays the last seconds back on stream, or stops a replay (Instant replay plugin) | ✓ on success | |
-| Freeze, Hang or Hide | freezes a sprig or group (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin); flips it or back (Hang plugin); pixelates or blacks out a source or shows it again (Hide it plugin) | ✓ and Frozen, Moving, Flipped, Back, Hidden or Shown | |
+| Freeze, Flip or Hide | freezes a sprig or group (for its usual time or the seconds you set), toggles, or lets it go; flips it or back; hides a source behind a Mosaic or a Curtain, or shows it again (all built into SprigCast) | ✓ and Frozen, Moving, Flipped, Back, Hidden or Shown | |
 | PNGtuber | shows an expression (for some seconds, or until changed), the next one, or default (PNGtuber plugin) | ✓ and the expression's name | |
 | Countdown | start or pause, start, pause, reset, or add time (Countdown plugin) | while counting, the time as its title (H:MM:SS from an hour on) | |
 | SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up); your lights (Tools > Lights: on or off, brighter, dimmer, warmer, cooler or a color, one light or all; lit while on); points games on or off (one game or all), end the Critter Battle, Acorn Toss pause or resume throws or swipe them off the screen; or a plugin's job: break start or end, stay live or end later (Break & End Guard), alerts hold, let through or skip, Text to Speech skip or clear, hydration show or snooze, next random clip, name tag, clear the emote wall, add to goal 1-3, send a chat message, pause or resume a reward | ✓ and "Up to date" or the new version | |
@@ -57,8 +57,9 @@ While its API runs (on by default: Settings → Connections), SprigCast keeps it
 reads obs-websocket's settings. If OBS holds port 4455, SprigCast takes the next free port and the file says so.
 The plugin looks for the file every 2 seconds, so keys come alive as soon as SprigCast opens.
 
-**Key style** in any key's settings switches every key's look: SprigCast (the default: SprigCast's own V1 icons on
-their colored tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own color) or
+**Key style** in any key's settings switches every key's look: SprigCast 3D (the default: soft-lit 3D pictures in the
+finish of the app's voice icons, made by `tools/key3d.py` in Blender), SprigCast flat (the V1 icons on their colored
+tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own color) or
 Graphite (dark and plain, mint when on). The keys that need a newer SprigCast (Monitor, Ducking state, Optimize,
 Check for updates, a Filter's canvas) check SprigCast's `features` and say so on an older one.
 
