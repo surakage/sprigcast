@@ -915,6 +915,7 @@ class StreamQuality(QWidget):
         while grid.count():
             item = grid.takeAt(0)
             if item.widget() is not None and item.widget() not in (self.upload, self.upload_name):
+                item.widget().hide()  # (Petal 12-29) gone a moment later: until then it drew under the new rows
                 item.widget().deleteLater()
         rows = place_rows(outputs, canvases)
         self.places_grid_holder.setVisible(bool(rows))
