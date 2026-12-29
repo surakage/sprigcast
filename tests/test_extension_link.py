@@ -440,7 +440,8 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
     bot = _bot_data()
     found = {"fan_crown": {}, "critter_catch": {"jar_rewards": False}, "break_guard": {}, "punishments": {"effects": " "}}
     setup = ext.setup_of(found, {"fan_crown", "roll_call"}, bot, 3, True)
-    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes"}
+    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes",
+                          "critter_faces"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
     assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Store."
@@ -791,3 +792,30 @@ def test_an_empty_pairing_is_read_again_and_a_refused_key_is_not(monkeypatch):
     link._auth, link._auth_refused = "", True  # the helper answered 4401
     clock[0] += 10 * ext.AUTH_RECHECK_S
     assert link.auth() == "" and len(reads) == 2
+
+
+def test_face_filters_go_in_the_snapshot_small_and_a_free_pick_reaches_critter_faces(monkeypatch):
+    """Critter Faces is a webcam tool with no leaf: its part comes from the loaded module, names stay in the zip."""
+    import sys
+    import types
+
+    from sprigcast import extension_acts
+
+    picked = []
+    fake = types.SimpleNamespace(
+        settings=lambda: {"extension": True},
+        extension_view=lambda settings: {"faces": [["sloth", "Sloth Face", "Critters", 100], ["glasses", "Round Specs", "Wear", 0]],
+                                         "on": ["sloth", "Fern", 2_000_000_000], "wait": 12, "shown": True},
+        extension_pick=lambda key, name, face: (picked.append((key, name, face)) or (True, "Round Specs is on!")))
+    monkeypatch.setitem(sys.modules, "sprigcast_plugin_critter_faces", fake)
+    live = ext.live_parts({})
+    assert live["faces"]["b"] == [["sloth", 100], ["glasses", 0]] and live["faces"]["on"] == ["sloth", "Fern", 2_000_000_000]
+    assert live["faces"]["ready"] > 0 and live["faces"]["shown"] is True
+    assert '"faces"' in ext.snapshot(set(), {}, {}, live)
+    assert extension_acts._one({"kind": "face", "user": "U1", "name": "Moss", "id": "glasses"}, {}) == "Round Specs is on!"
+    assert picked and picked[0][2] == "glasses"
+    assert ext.setup_of({}, set(), {}, 0, True, 0, 0)["critter_faces"] == [True, ""]
+    monkeypatch.delitem(sys.modules, "sprigcast_plugin_critter_faces")
+    assert "faces" not in ext.live_parts({})
+    assert extension_acts._one({"kind": "face", "user": "U1", "name": "Moss", "id": "glasses"}, {}) == \
+        "Face filters aren't on right now."
