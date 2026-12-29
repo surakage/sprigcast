@@ -25,7 +25,7 @@ def test_looks_change_what_a_line_shows():
     from sprigcast.app.chat_panel import Look, clock, message_html
 
     line = ChatMessage("twitch", "Moss", "hi", color="#f5c518", badges=("moderator", "first"), at=1_700_000_000)
-    classic = message_html(line, True)
+    classic = message_html(line, True, look=Look(times=False))
     assert "platform:twitch" in classic and "First" in classic and "●" in classic and clock(line.at) not in classic
     plain = message_html(line, True, look=Look(logos=False, badges=False, colors=False, times=True))
     assert "platform:" not in plain and "First" not in plain and "●" not in plain
@@ -82,6 +82,6 @@ def test_panel_menu_has_the_look_choices(app, monkeypatch):
                       "Animated Emotes", "7TV, BTTV and FFZ Emotes"]
     next(a for a in look.actions() if a.text() == "Bubbles").trigger()
     assert panel.view.look.style == "bubbles" and chat_panel.Look.saved().style == "bubbles"
-    next(a for a in look.actions() if a.text() == "Times").trigger()
-    assert panel.view.look.times and panel.view.look.style == "bubbles"
+    next(a for a in look.actions() if a.text() == "Times").trigger()  # (on until you turn it off)
+    assert not panel.view.look.times and panel.view.look.style == "bubbles"
     panel.sleep()

@@ -20,14 +20,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLayout,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -42,28 +41,29 @@ from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 380  # Chat: the whole right side of Live, top to bottom (0.8 flat layout)
-STAGE_PAD, BAR_HEIGHT = 14, 48  # (0.8) the room round the pictures, the slim row over them
+STAGE_PAD, BAR_HEIGHT = 4, 48  # the room round the pictures, the slim row over them
 SHORT_STAGE = 620  # (Dew, build 22) under this, the bottom row gives Chat the height its lines ask for
 LOW_STAGE, LOW_SHARE = 760, 0.395  # under this height the bottom row keeps to its share, so the canvases get the rest
 BOTTOM_HEIGHT = 268  # the Blooms | Sound | Destinations row under the canvas
-# (0.8 flat layout, user OK 12-23 9:08 PM CT) panes touch the window's edges and each other: the 1 px between them
-# is the hairline, the stage's own background (theme.EDGE) showing through. No card edges, shadows or gradients.
-GAP = 1
+# (user 12-29 "card is good") Chat, Blooms, Sound and Destinations are rounded cards on the dark well, GAP apart and
+# GAP from the window's edges; a title bar CARD_BAR high on each.
+GAP, CARD_ROUND, CARD_BAR = 10, 14, 42
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 1, 264  # (232: room for the bottom cards whole, real PC 2026-12-03)
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 180}
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 8, 264  # (232: room for the bottom cards whole, real PC 2026-12-03)
+NARROW_LEAST = {"blooms": 168, "sound": 180}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH, SMALL_SIDE = 1000, 780, 232
 MID_UNDER, MID_SIDE = 1600, 312
-BARE_PLACES_UNDER = 1100  # (0.8) Destinations shows logos and switches alone under this  # (0.8) a laptop screen: Chat a little narrower, so the bottom row keeps its columns
+BLOOMS_WIDTH, PLACES_WIDTH, NARROW_PLACES = 204, 300, 230  # Blooms is one column; Sound has the rest
+BARE_PLACES_UNDER = 1000  # (0.8) Destinations shows logos and switches alone under this
 
 
 
 QWIDGETSIZE_MAX = 16777215  # Qt's "no most"
-WIDTHS_KEY = "live/bottom_widths"  # the Blooms | Sound | Destinations widths you dragged, as shares
+WIDTHS_KEY = "live/card_widths"  # ("live/bottom_widths" was for Blooms two across)
 _CARD_NAMES = ("blooms", "sound", "where")
 
 
@@ -190,8 +190,6 @@ class LabeledSwitch(Switch):
 
     def setText(self, text: str) -> None:  # noqa: N802
         super().setText(text)
-        from PySide6.QtGui import QFontMetrics
-
         self.setFixedSize(self.W + self.GAP + QFontMetrics(self.font()).horizontalAdvance(text) + 4, self.H)
         self._x = self.width() - self.W if getattr(self, "words_first", False) else 0
 
@@ -761,14 +759,37 @@ SURE_STYLE = theme.button_style(9, "0px 10px", extra="min-height: 26px; max-heig
     f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}")
 
 
+def paint_card(widget: QWidget, radius: int, bar: int) -> None:
+    """A rounded card: the pane's fill, a tinted title bar `bar` high with a line under it, and a thin edge."""
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    edge = QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.PANE_FILL))
+    p.drawRoundedRect(edge, radius, radius)
+    p.setClipRect(0, 0, widget.width(), bar)
+    p.setBrush(QColor(theme.PANE_TITLE))
+    p.drawRoundedRect(edge, radius, radius)
+    p.setClipping(False)
+    p.fillRect(1, bar, widget.width() - 2, 1, QColor(theme.PANE_LINE))
+    p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(edge, radius, radius)
+    p.end()
+
+
 class FlatPane(QFrame):
     """(0.8 flat layout, user 12-23 "Strengthen them") a pane: the pane fill, and its title (the layout's first row) on
     a plain tinted bar with a line under it. Plain fills and lines only, painted once per resize or change."""
 
     titled = True
+    round = 0  # over 0: a card of its own on the dark well, with these corners and a thin edge
     bar = 44  # the title bar's height: the title row sits in its middle (the card's top margin)
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        if self.round:
+            paint_card(self, self.round, self.bar)
+            return
         super().paintEvent(event)
         if not self.titled:
             return
@@ -779,18 +800,18 @@ class FlatPane(QFrame):
 
 
 def side_card() -> QFrame:
-    """A flat pane for one of Live's sections (0.8): the pane colour, no edge and no corners; the hairline between
-    panes is the stage behind them. Padded so nothing touches its edges."""
+    """A rounded card for one of Live's sections, its title on a tinted bar. Padded so nothing touches its edges."""
     card = FlatPane()
+    card.round, card.bar = CARD_ROUND, CARD_BAR
     card.setObjectName("sideCard")
-    card.setStyleSheet(theme.flat_pane("sideCard"))
+    card.setStyleSheet("#sideCard { background: transparent; border: none; }")
     layout = QVBoxLayout(card)
-    layout.setContentsMargins(14, 9, 14, 12)  # (the title row in the middle of FlatPane.bar)
+    layout.setContentsMargins(14, 8, 14, 10)  # (the title row in the middle of the bar)
     layout.setSpacing(14)  # (the title bar's line sits in this)
     return card
 
 
-PLACES_HEIGHT = 4 * 40 + 3 * 6  # four destinations; more scroll inside the card
+PLACES_HEIGHT = 4 * 45  # four destinations; more scroll inside the card
 
 
 class _ToldLayout(QVBoxLayout):
@@ -911,20 +932,6 @@ class FitScroll(QScrollArea):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         shortest = self.SHORTEST if self.cap is None else 40  # a capped list may shrink and scroll
         return QSize(0, min(shortest, self._content.sizeHint().height()))
-
-
-def short_note(note: str) -> str:
-    """A place's problem in a word or two for its row; the whole of it goes in the hover (user 2026-12-02: "make the
-    warnings one or two words and if they hover over it share a more in depth detail")."""
-    words = {"Needs a server URL": "No server", "Needs a stream key": "No key", "Won't connect": "Can't connect"}
-    if note in words:
-        return words[note]
-    if note.startswith("The ") and note.endswith(" canvas is off"):
-        return "Canvas off"
-    if "kbps" in note:  # live: just the bitrate
-        return note.split(" · ")[0]
-    parts = note.split()
-    return note if len(parts) <= 2 else " ".join(parts[:2])
 
 
 class _Bubble(QWidget):
@@ -1068,8 +1075,8 @@ class _ProblemIcon(QWidget):
 
 
 class _PlaceNote(QWidget):
-    """A place's second line, only while live: its bitrate in its health colour. Problems are a _ProblemIcon by the
-    switch, and its shape and on/off show in the switch and shape buttons (user 2026-12-02)."""
+    """A dot and a word by the switch, only while live: Good, Slow or Poor; its bitrate on hover. Problems are a
+    _ProblemIcon by the switch, and its shape and on/off show in the switch and shape buttons (user 2026-12-02)."""
 
     def __init__(self):
         super().__init__()
@@ -1078,8 +1085,7 @@ class _PlaceNote(QWidget):
         self.words = QLabel()
         self.words.setTextFormat(Qt.TextFormat.RichText)  # its colour inline: a new state re-polishes nothing
         self.words.setStyleSheet("background: transparent; font-size: 12px; font-weight: 700;")
-        self.words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        row.addWidget(self.words, 1)
+        row.addWidget(self.words)
         self._parts = ("", "", "")
         self.hide()
 
@@ -1096,8 +1102,68 @@ class _PlaceNote(QWidget):
             return
         self._parts = (short, full, colour)
         self.setVisible(bool(short))
-        self.words.setText(f'<span style="color:{colour}">{html.escape(short)}</span>')
+        words = theme.MUTED if colour == theme.ACCENT else colour
+        self.words.setText(f'<span style="color:{colour}">●</span>&nbsp; <span style="color:{words}">{html.escape(short)}</span>')
         self.setToolTip(full if full != short else "")
+
+
+class FootLine(QPushButton):
+    """The foot of Destinations: how the last stream went (a click opens its report) or, while live, the total
+    upload. Painted, so a new number every second is one small repaint."""
+
+    HIGH = 34
+
+    def __init__(self):
+        super().__init__("")
+        self.short, self.dot, self.upload = "", "", ""
+        self.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0;"
+                           f" min-height: {self.HIGH}px; max-height: {self.HIGH}px; }}")
+        self.setFixedHeight(self.HIGH)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def set_last(self, text: str, short: str, dot: str) -> None:
+        self.short, self.dot = short, dot
+        self.setText(text)
+        self.update()
+
+    def set_upload(self, text: str) -> None:
+        if text != self.upload:
+            self.upload = text
+            self.setAccessibleName(tt("Upload") + " " + text if text else "")
+            self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(0, 0, self.width(), 1, QColor(theme.PANE_LINE))
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.Bold)
+        p.setFont(font)
+        metrics = QFontMetrics(font)
+        line = QRectF(0, 1, self.width(), self.height() - 1)
+        middle = Qt.AlignmentFlag.AlignVCenter
+        if self.upload:
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(line, Qt.AlignmentFlag.AlignRight | middle, self.upload)
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(line, Qt.AlignmentFlag.AlignLeft | middle, metrics.elidedText(
+                tt("Upload"), Qt.TextElideMode.ElideRight,
+                self.width() - metrics.horizontalAdvance(self.upload) - 10))
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(self.dot or theme.MUTED))
+            p.drawEllipse(QRectF(1, line.center().y() - 4, 8, 8))
+            p.setPen(QColor(theme.TEXT if self.underMouse() or self.hasFocus() else theme.MUTED))
+            room = self.width() - 18 - 20
+            text = tt(self.text())
+            if metrics.horizontalAdvance(text) > room and self.short:
+                text = tt(self.short)
+            p.drawText(line.adjusted(18, 0, -20, 0), Qt.AlignmentFlag.AlignLeft | middle,
+                       metrics.elidedText(text, Qt.TextElideMode.ElideRight, room))
+            p.drawPixmap(QPoint(self.width() - 13, round(line.center().y() - 6)),
+                         icons.pixmap("chevron-right", theme.MUTED, 12, self.devicePixelRatioF()))
+        p.end()
 
 
 class _PlaceDrag:
@@ -1195,7 +1261,7 @@ class LiveSide(QWidget):
         # header (header_box); Clip, Screenshot and Virtual Cam in a small bar under the canvases (stage_bar).
         where_card = side_card()
         where = where_card.layout()
-        where.setSpacing(10)
+        where.setSpacing(0)
         self.header_box = QWidget()
         head = QHBoxLayout(self.header_box)
         head.setContentsMargins(0, 0, 0, 0)
@@ -1397,6 +1463,7 @@ class LiveSide(QWidget):
         top.addWidget(self.manage)
         top.addWidget(self.add_place)
         where.addLayout(top)
+        where.addSpacing(10)
         places_box = _PlacesBox()
         # Drag a place up or down the list to set its order (Edit mode has Move up and Move down too).
         places_box.setAcceptDrops(True)
@@ -1409,22 +1476,21 @@ class LiveSide(QWidget):
         self._drag: tuple[str, object] | None = None  # (place id, where the press was)
         self.places = QVBoxLayout(places_box)
         self.places.setContentsMargins(0, 0, 0, 0)
-        self.places.setSpacing(6)
+        self.places.setSpacing(0)  # (a thin line between the places: _row_high)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
         # (V1: no "All stream settings…" link in Edit: each place's gear and Settings → Stream reach everything)
         self.on_health: Callable[[], None] = lambda: None  # the Garden check opens the last stream's health
         where.addStretch(1)
         # How the last stream went, under the places: a click opens Stream health.
-        self.last_stream = QPushButton("")
-        self.last_stream.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED}; text-align: left;"
-            f" padding: 2px 0; }} QPushButton:hover {{ color: {theme.TEXT}; }}")
+        self.last_stream = FootLine()
         self.last_stream.setCursor(Qt.CursorShape.PointingHandCursor)
         self.last_stream.setToolTip(tr("Stream health: how your last streams went"))
         self.last_stream.clicked.connect(lambda: self.on_health())
         self.last_stream.setVisible(False)
-        where.addWidget(self.last_stream, 0, Qt.AlignmentFlag.AlignLeft)  # a short list sits at the top, its title level with Blooms, Sound and Transitions
+        self.last_stream.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        where.addWidget(self.last_stream)  # at the card's foot, edge to edge of its rows
+        where.setContentsMargins(14, 8, 14, 1)  # (its foot sits on the card's edge)
         self.where_card = where_card  # LiveStage puts it at the end of the row under the canvas
         self.place_rows: dict[str, tuple[QLabel, QLabel, QLabel, QCheckBox]] = {}
         self.place_tools: dict[str, dict[str, QPushButton]] = {}
@@ -1469,10 +1535,11 @@ class LiveSide(QWidget):
         if on == self.low:
             return
         self.low = on
-        self.places.setSpacing(4 if on else 6)
+        self.places.setSpacing((4 if on else 6) if self.editing else 0)
         for box in self.where_card.findChildren(QPushButton, "placeRow"):
             if not self.editing:
                 self._row_high(box)
+        self.places_scroll._fit()
 
     def set_places_bare(self, bare: bool) -> None:
         """(0.8, Petal's flat plan) under 1100 px wide, Destinations shows each place's logo and switch alone; the name
@@ -1484,18 +1551,21 @@ class LiveSide(QWidget):
             name.setVisible(not bare)
 
     def _row_high(self, box: QPushButton) -> None:
-        """A destination's line at its height. (0.8 flat layout) a flat line on the pane, as the sounds beside it: a soft
-        fill only under the pointer."""
-        high = 32 if self.low else 36
-        box.setStyleSheet(f"#placeRow {{ background: transparent; border: none;"
-                          f" border-radius: 8px; padding: 0; text-align: left; min-height: {high}px;"
+        """A destination's line at its height: flat on the card, a thin line under all but the last, a soft fill only
+        under the pointer."""
+        high = 34 if self.low else 44
+        last = not self._places or box.property("place_id") == self._places[-1].id
+        line = "" if last else f" border-bottom: 1px solid {theme.PANE_LINE};"
+        box.setStyleSheet(f"#placeRow {{ background: transparent; border: none;{line}"
+                          f" border-radius: 0px; padding: 0; text-align: left; min-height: {high}px;"
                           f" max-height: {high}px; }}#placeRow:hover {{ background: {theme.RAISED}; }}")
         box.setFixedHeight(high)
 
     def set_last_stream(self, record) -> None:
         """ "Last stream: smooth", or "bumpy · 12 drops" (app/health.HealthRecord; None hides it)."""
+        self._has_last = record is not None
         if record is None:
-            self.last_stream.setVisible(False)
+            self.last_stream.setVisible(bool(self.last_stream.upload))
             return
         level, _line = record.verdict()
         # A stream with no drops and no reconnects read "bumpy" for a few late frames at Go Live (Maple, build 9
@@ -1506,32 +1576,38 @@ class LiveSide(QWidget):
 
         # (user 2026-12-17 "it is misleading") each word names what happened: "bumpy" only for lost frames
         if level == "good":
-            text = "Last stream: smooth"
+            how = tr("smooth")
         elif level == "bad" and record.lossy:
-            text = "Last stream: bumpy" + (f"  ·  {drops(record.dropped)}" if record.dropped else "")
+            how = tr("bumpy") + (f"  ·  {drops(record.dropped)}" if record.dropped else "")
         elif level == "bad":  # a place lost its connection and didn't come back quickly
-            text = "Last stream: connection lost"
+            how = tr("connection lost")
         elif record.quick_comebacks():  # a place that blinked and came back by itself (user 2026-12-17)
             n = record.quick_comebacks()
-            text = "Last stream: " + (tr("1 quick reconnect") if n == 1 else
-                                      tr("{count} quick reconnects", count=n))
+            how = tr("1 quick reconnect") if n == 1 else tr("{count} quick reconnects", count=n)
         elif record.dropped:
-            text = f"Last stream: {drops(record.dropped)}"
+            how = drops(record.dropped)
         elif record.stuttered:
             from sprigcast.app.busy_pc import MACHINE  # (Maple, build 19: "PC hitches" on a Mac)
 
-            text = "Last stream: " + (tr("{count} {machine} hitch", count=record.hitches, machine=MACHINE)
-                                      if record.hitches == 1 else
-                                      tr("{count} {machine} hitches", count=record.hitches, machine=MACHINE))
+            how = (tr("{count} {machine} hitch", count=record.hitches, machine=MACHINE) if record.hitches == 1 else
+                   tr("{count} {machine} hitches", count=record.hitches, machine=MACHINE))
         else:
-            text = "Last stream: bitrate lowered"
+            how = tr("bitrate lowered")
         dot = {"good": theme.ACCENT, "warning": theme.WARN}.get(level, theme.BAD)
-        self.last_stream.setIcon(_dot_icon(dot, 8))
-        self.last_stream.setText(" " + text)
+        self.last_stream.set_last(tr("Last stream: {how}", how=how), how[:1].upper() + how[1:], dot)
         self.last_stream.setVisible(True)
+
+    def _show_upload(self) -> None:
+        """While live, the foot adds up what goes to every place."""
+        import re
+
+        rates = [int(m.group(1)) for m in (re.search(r"(\d+) kbps", p.note) for p in self._places) if m] if self.is_live else []
+        self.last_stream.set_upload(f"{sum(rates) / 1000:.1f} Mbps" if rates else "")
+        self.last_stream.setVisible(bool(rates) or getattr(self, "_has_last", False))
 
     def set_live(self, live: bool) -> None:
         self.is_live = live
+        self._show_upload()
         self.add_place.setEnabled(not live)
         if live and self.editing:
             self.set_editing(False)
@@ -1714,6 +1790,8 @@ class LiveSide(QWidget):
     def show_destinations(self, places: list[Destination], levels: dict[str, str]) -> None:
         """levels: destination id -> health level ("good", "warning", "bad", "idle", "off")."""
         self._places, self._levels = list(places), dict(levels)
+        self._show_upload()
+        self.places.setSpacing((4 if self.low else 6) if self.editing else 0)
         shape = ([p.id for p in places], self.editing)
         if shape != self._shape_key:
             self._shape_key = shape
@@ -1753,14 +1831,17 @@ class LiveSide(QWidget):
             level = levels.get(place.id, "idle" if place.on else "off")
             colour = HEALTH_COLORS.get(level, HEALTH_COLORS['idle'])
             # No words for Ready, Off or the shape (the switch and shape buttons say them); a problem is an icon by
-            # the switch with the why on hover; live, the second line is the bitrate in its health colour.
+            # the switch with the why on hover; live, a dot and a word there, its bitrate and the why on hover.
             blocked = place.note.startswith(("Needs", "The "))  # can't go live at all: an error
             problem = ("error" if blocked or level == "bad" else
                        "warning" if place.note == "Won't connect" or level == "warning" else "")
             why = tr(_sentence(place.note))
             if place.detail:
                 why += f"\n{tr(place.detail)}"
-            live_words = tr(short_note(place.note)) if "kbps" in place.note else ""
+            live_words = ""
+            if "kbps" in place.note:
+                live_words = {"good": tr("Good"), "warning": tr("Slow"), "bad": tr("Poor")}.get(level, "")
+                problem = ""  # (the word and its colour say it; the hover tells why)
             text = (live_words, why, colour, problem)
             key = (place.on, self.is_live, place.name, text, place.canvas, place.test)
             if switch.isChecked() != place.on:  # (also a switch flipped by hand that didn't take: it goes back)
@@ -1813,24 +1894,19 @@ class LiveSide(QWidget):
             grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             line.addWidget(grip)
         tile = QLabel()
-        logo = 26 if self.editing else 28  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
+        logo = 26
         tile.setFixedSize(logo, logo)
         tile.setPixmap(platform_logos.tile(place.service, logo, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
                                            ratio=max(2.0, self.devicePixelRatioF())))
         tile.setAccessibleName(place.name)
         tile.setStyleSheet("background: transparent;")
         name, note = Elided(), _PlaceNote()
-        for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            label.setMinimumWidth(40)
+        name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # a long name is cut, never the switch
+        name.setMinimumWidth(40)
         # (mockup: heavy) (user 2026-12-25 "destination text seem small") 14 px, as Sound's names
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700; font-size: 14px;")
         for label in (tile, name):  # (not the note: its hover tells the whole problem)
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        words = QVBoxLayout()
-        words.setSpacing(1)
-        words.addWidget(name)
-        words.addWidget(note)
         switch = Switch()
         switch.setCursor(Qt.CursorShape.PointingHandCursor)
         switch.setToolTip((tr(SWITCH_TIP_LIVE) if self.is_live else tr(SWITCH_TIP)))
@@ -1838,7 +1914,8 @@ class LiveSide(QWidget):
         problem = _ProblemIcon()
         self.place_problems[place.id] = problem
         line.addWidget(tile)
-        line.addLayout(words, 1)
+        line.addWidget(name, 1)
+        line.addWidget(note)
         line.addWidget(problem)
         tools_at = line.count()  # (Dew's sweep 45) Edit's tools go on this line, in place of the switch
         line.addWidget(switch)
@@ -1850,6 +1927,7 @@ class LiveSide(QWidget):
         if self.editing:
             box.setFixedHeight(50)
         else:
+            box.setProperty("place_id", place.id)  # (the last one has no line under it)
             self._row_high(box)
         self.place_rows[place.id] = (tile, name, note, switch)
         name.setVisible(not getattr(self, "places_bare", False))  # (0.8: under 1100 the logo says it, in Edit too)
@@ -2169,11 +2247,11 @@ class LiveStage(QWidget):
     def __init__(self, side: LiveSide):
         super().__init__()
         self.setObjectName("liveStage")
-        # (0.8) the hairlines: the panes sit GAP (1 px) apart on this colour, flush with the window's edges
-        self.setStyleSheet(f"#liveStage {{ background: {theme.PANE_LINE}; }}")  # (Petal's separation rule: a line that reads)
+        # the well the pictures and the cards sit on; the line is the header's foot
+        self.setStyleSheet(f"#liveStage {{ background: {theme.BG}; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(0, 1, 0, 0)  # (the 1 px: the hairline under the header)
+        outer.setContentsMargins(GAP, 1, GAP, GAP)  # (the 1 px: the line under the header)
         outer.setSpacing(GAP)
         root = self.root_box = QVBoxLayout()
         root.setContentsMargins(0, 0, 0, 0)
@@ -2193,6 +2271,7 @@ class LiveStage(QWidget):
         self.card.set_bar(side.stage_bar)
         top.addWidget(self.card, 1)
         root.addLayout(top, 1)
+        side.root_box.setContentsMargins(0, GAP, 0, 0)  # (the pictures' row of tools starts right under the header)
         outer.addWidget(side)  # Chat (and any other Live panels), top to bottom
         # Under the stage: Blooms | Sound | Destinations.
         self.bottom = QWidget()
@@ -2202,14 +2281,14 @@ class LiveStage(QWidget):
         self.blooms_card, self.transitions_card = side_card(), side_card()
         # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
         # (0.8) panes are flat, but this one opens as a pop-up: it keeps a pop-up's edge and corners, and no title bar
-        self.transitions_card.titled = False
+        self.transitions_card.titled, self.transitions_card.round = False, 0
         self.transitions_card.setStyleSheet(f"#sideCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
                                             " border-radius: 16px; }" + theme.v1_controls())
         # (user 2026-12-03: "bloom is way too long, give some to sound") Sound has the biggest share
         # (user 2026-12-04, on the Mac: Destinations "does not need that much space") its title row and places only
         self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 3}
         # Each card keeps enough room for its own controls; past that they share by these weights.
-        self.least = {self.blooms_card: 240, side.sound_card: 225, side.where_card: 240}
+        self.least = {self.blooms_card: BLOOMS_WIDTH, side.sound_card: 225, side.where_card: 240}
         for card, share in self.shares.items():
             card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             card.setMinimumWidth(self.least[card])
@@ -2221,14 +2300,14 @@ class LiveStage(QWidget):
         self.bottom.setFixedHeight(BOTTOM_HEIGHT)
         root.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
+        self.tiles_slot.setContentsMargins(7, 8, 7, 7)  # (its rows' fills sit close to the card's edge)
+        self.tiles_slot.setSpacing(0)
         self.side = side
         self._fit_side(SIDE_WIDTH)
 
     def set_blooms_wide(self, wide: bool) -> None:
-        """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
+        """Both canvases on the stage. Blooms is one column either way, so nothing to share again."""
         self._blooms_wide = wide
-        self._apply_shares()
-        self._set_least()
 
     def _named_cards(self) -> dict[str, QWidget]:
         return dict(zip(_CARD_NAMES, (self.blooms_card, self.side.sound_card, self.side.where_card)))
@@ -2253,10 +2332,7 @@ class LiveStage(QWidget):
         name = next(n for n, c in self._named_cards().items() if c is card)
         if self._custom.get(name) and getattr(self, "_use_custom", True):
             return max(1, round(self._custom[name] * 1000))
-        default = self.shares[card]
-        if card is self.blooms_card:
-            default = 4 if self._blooms_wide else 3
-        return default * (1000 // 13)  # (the same scale as a dragged share, so the two never mix oddly)
+        return self.shares[card] * (1000 // 13)  # (the same scale as a dragged share, so the two never mix oddly)
 
     def _apply_shares(self) -> None:
         self._use_custom = self._custom_fits() if not getattr(self._row_drag_or_none(), "_drag", None) else True
@@ -2281,18 +2357,12 @@ class LiveStage(QWidget):
 
     def drag_least(self, card: QWidget) -> int:
         """How narrow a drag may make a card: its least plus room to read it at ease. Sound keeps bars of
-        DRAG_BARS px, Blooms its names and the Horizontal tag on one line, Destinations its Details word."""
+        DRAG_BARS px, Destinations its Details word."""
         least = card.minimumWidth()
         if card is self.side.sound_card:
             from sprigcast.app.sound_card import METER_LEAST
 
             return least + max(0, self.DRAG_BARS - METER_LEAST)
-        if card is self.blooms_card:
-            from sprigcast.app.live_panel import BloomTile
-
-            tiles = card.findChildren(BloomTile)
-            names = max((t.comfortable_width() for t in tiles), default=0)
-            return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
         if card is self.side.where_card:
             details = self.side.details
             if not details.text():  # (V1: Details is its icon tile)
@@ -2370,8 +2440,10 @@ class LiveStage(QWidget):
             if content is not None:
                 inside = content.sizeHint().height()
             elif card is self.blooms_card and scrolled and scrolled[0].widget().hasHeightForWidth():
-                # (0.8) Blooms is its scroll alone (title inside): its tiles' height at the width they have
+                # its title, and its rows' height at the width they have
                 inside = scrolled[0].widget().heightForWidth(scrolled[0].viewport().width())
+                inside += sum(card.layout().itemAt(i).sizeHint().height() for i in range(card.layout().count())
+                              if card.layout().itemAt(i).widget() is not scrolled[0])
             else:
                 # its list whole: the list scrolls, so the card's own hint counts the scroller, not the rows in it
                 # (with Sound's More line the row came out short and Blooms and Destinations scrolled; 2026-12-04)
@@ -2410,30 +2482,26 @@ class LiveStage(QWidget):
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             # (0.8) a half-screen window: Blooms is one column of tiles that scrolls (Petal's flat plan)
-            least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide and not self.small else "blooms"],
+            least = {self.blooms_card: NARROW_LEAST["blooms"],
                      # what its lines need whole (dot, name, a readable bar, the speaker) plus edges and a scroll
                      # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
                      self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
                                                + 2 * 14 + 14),
                      # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
                      self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
-        else:  # two lists side by side need a little more
-            least = {**self.least, self.blooms_card: 240}  # one list for both canvases now (V1): its names set the rest
-        # The blooms' own names and hotkey chips, whole: the card was squeezed until Ctrl+Shift+A crowded the names
-        # on a 1440 px MacBook while Sound beside it had room to spare (user, 2026-12-03)
-        from sprigcast.app.live_panel import BloomTile
-
-        tiles = self.blooms_card.findChildren(BloomTile)
-        if tiles and not self.narrow:  # (a 1024 screen has no room to spare: its tiles wrap their names)
-            column = min(300, max(t.comfortable_width() for t in tiles))
-            least[self.blooms_card] = max(least[self.blooms_card], column + 44)  # (V1: one list for both canvases)
-        # Blooms and Destinations no wider than what they show needs, with some air: the row's spare width goes
-        # to Sound, which carries the most (user 2026-12-04: "set a min and max for destinations and blooms...
-        # sound is the only one that should be wider").
-        self._default_most = {card: max(self.drag_least(card), least.get(card, 0)) + air
-                              for card, air in ((self.blooms_card, 90), (self.side.where_card, 70))}
+        else:
+            least = dict(self.least)
+        # Blooms and Destinations stop at what they show; the row's spare width goes to Sound, which carries the most
+        # (user 2026-12-04: "sound is the only one that should be wider"; 12-29 "Bloom card can be one colum to save
+        # space for the others"). A long bloom name goes on two lines.
+        self._default_most = {self.blooms_card: least[self.blooms_card],
+                              self.side.where_card: max(least[self.side.where_card],
+                                                        NARROW_PLACES if self.narrow else PLACES_WIDTH)}
         self._apply_most()
         for card, width in least.items():
+            if card is self.blooms_card:  # (its names wrap: it never asks for more)
+                card.setMinimumWidth(width)
+                continue
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
             inside = card.layout().minimumSize().width() if card.layout() is not None else 0
@@ -2471,20 +2539,19 @@ class LiveStage(QWidget):
             return
         self.narrow = narrow
         gap, side = (NARROW_GAP, NARROW_SIDE) if narrow else (GAP, SIDE_WIDTH)
+        self.layout().setContentsMargins(gap, 1, gap, gap)
+        self.layout().setSpacing(gap)
+        self.side.root_box.setContentsMargins(0, gap, 0, 0)
         for box in (self.root_box, self.top_row, self.bottom_row, self.side.root_box):
             box.setSpacing(gap)
-        pad = 10 if narrow else STAGE_PAD
-        self.card.root.setContentsMargins(pad, 0, pad, pad)
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group, self.side.chat_group):
             group.set_tight(narrow)
         # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
         # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
         edge = 10 if narrow else 14
-        for card in (self.blooms_card, self.side.sound_card, self.side.where_card):
-            card.layout().setContentsMargins(edge, 7 if narrow else 9, edge, 10 if narrow else 12)
-            card.layout().setSpacing(12 if narrow else 14)
-            card.bar = 40 if narrow else 44
+        for card in (self.side.sound_card, self.side.where_card):
+            card.layout().setContentsMargins(edge, 8, edge, 1 if card is self.side.where_card else 10)
         self.side.sound.set_tight(narrow)
         self.side.where_top.setSpacing(4 if narrow else -1)
         self.on_narrow(narrow)

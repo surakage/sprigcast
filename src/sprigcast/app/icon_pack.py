@@ -267,6 +267,11 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
 OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
 
 
+# (user 12-29, the cleaner chat) a line's menu, and a follow
+PATHS["dots"] = "".join(f'<circle S_ cx="{x}" cy="12" r="1.1"/>' for x in (5.5, 12, 18.5))
+PATHS["heart"] = '<path T_ d="M12 20S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6C20.5 15 12 20 12 20z"/>'
+
+
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
     """The SVG of pack icon `name`: mode "line" in `colour`, "outline" (the line drawing with no tinted or solid
     body: menu rows, user 12-26), or "tile" (white body, `edge` lines)."""
