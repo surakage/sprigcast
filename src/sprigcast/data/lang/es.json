@@ -10334,5 +10334,12 @@
  "A Practice Round's results no longer name a level reached, and always say that nothing was saved.": "Los resultados de una ronda de práctica ya no indican un nivel alcanzado y siempre dicen que no se guardó nada.",
  "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off.": "Probar en sus ajustes reproduce una pesca completa, una pelea con un pez grande o un evento de Bits, con movimiento y sonidos. Ahora también oyes el estanque tú, no solo tu público; su ajuste Monitor en Sonido lo apaga.",
  "You're live or recording. You can update once you stop.": "Estás en directo o grabando. Puedes actualizar cuando termines.",
- "This version came without a list of changes.": "Esta versión no trae una lista de cambios."
+ "This version came without a list of changes.": "Esta versión no trae una lista de cambios.",
+ "Link with Horizontal": "Vincular con Horizontal",
+ "Linked with {name}": "Vinculado con {name}",
+ "Unlink": "Desvincular",
+ "Same Sprig?": "¿El mismo sprig?",
+ "Same settings as {name}. Its place and size here are its own.": "Mismos ajustes que {name}. Su lugar y tamaño aquí son propios.",
+ "Use a horizontal sprig's settings here. Its place and size stay.": "Usa aquí los ajustes de un sprig horizontal. Su lugar y tamaño se mantienen.",
+ "You already have {name}. Use the same one here? Its settings are shared, and its place and size here stay.": "Ya tienes {name}. ¿Usar el mismo aquí? Sus ajustes se comparten, y su lugar y tamaño aquí se mantienen."
 }

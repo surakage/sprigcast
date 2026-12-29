@@ -120,3 +120,35 @@ def test_group_names_act_on_sprigs(api):
     assert [g["name"] for g in answer(api, {"do": "groups.list", "id": 2})["result"]["sprigs"]] == ["Top Corner"]
     reply = answer(api, {"do": "group.remove", "id": 3, "groupId": made["groupId"]})
     assert reply["ok"] and reply["result"]["removed"] == "Top Corner"
+
+
+def test_an_ungrouped_bloom_stays_ungrouped_when_sprigcast_opens_again(tmp_path):
+    """User 2026-12-28: "sprigcast keep creating new groups I ungroup ... all the blooms in general". Each start ran
+    wrap_blooms, which put an ungrouped bloom's things back in a new group named after it ("Video Request 2")."""
+    from sprigcast.app.main import load_collection
+
+    col = _collection()
+    assert col.wrap_old_blooms()  # an older garden: every bloom wrapped in one sprig, once
+    bloom = col.scene("live-h")
+    assert len(bloom.items) == 1
+    col.ungroup(bloom, 0)
+    loose = [it.source for it in bloom.items]
+    assert loose == ["game", "cam", "logo"]
+    path = tmp_path / "scenes.json"
+    col.save(path)
+    again = load_collection(path)
+    assert [it.source for it in again.scene("live-h").items] == loose
+    assert not any(s.name.startswith("Live ") for s in again.scenes)  # no "Live 2" made
+
+
+
+def test_a_garden_from_before_this_is_wrapped_once_then_left_alone():
+    """Saved before blooms_wrapped existed: wrapped on the first start, as before, and never after."""
+    col = _collection()
+    assert not col.blooms_wrapped
+    assert col.wrap_old_blooms() and col.blooms_wrapped
+    col.ungroup(col.scene("live-h"), 0)
+    col.scene("solo").items = [SceneItem(source="cam")]
+    groups = [s.id for s in col.scenes if s.kind == "part"]
+    assert col.wrap_old_blooms() == []
+    assert [s.id for s in col.scenes if s.kind == "part"] == groups
