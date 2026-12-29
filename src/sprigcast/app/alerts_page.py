@@ -1015,6 +1015,7 @@ class Step:
         stay.setValue(_whole(parts.get("show_for"), 6))
         self._sound_words()
         self._align(self.tabs["alert"])
+        stay.setFixedWidth(self.boxes["volume"].width())
 
     def _load_value(self) -> None:
         """Beside the rule: its number, its tier or its reward."""
@@ -1266,7 +1267,8 @@ class Step:
         self.boxes["hotkey"] = key = KeyBox()
         key.setPlaceholderText(tt("Set Hotkey"))
         key.setStyleSheet(FIELD_STYLE)
-        key.setFixedWidth(140)
+        key.ensurePolished()
+        key.setFixedWidth(max(140, key.fontMetrics().horizontalAdvance(key.placeholderText()) + 34))
         self.no_key = QPushButton()
         theme.make_cross(self.no_key, 26)
         self.no_key.setCursor(Qt.CursorShape.PointingHandCursor)
