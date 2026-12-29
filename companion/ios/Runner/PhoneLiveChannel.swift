@@ -7,8 +7,11 @@
 //                   -> {textureId}              the camera preview, or -1 for Screen
 //   stop            -> {seconds, dropped, averageKbps, hottest, places}
 //   mute {on}, pause {on} (viewers see a dark picture, the sound goes on), flip (Camera), bubble (Android only)
+//   effects {source} -> {voice, sounds, beauty, face: Bool, blocks: [voice blocks this phone can run]}
+//   fx {voice, beauty, face}   the whole state each time (null: off); voice = a recipe as the PC's voices.py
+//   soundPlay {id, path, volume} -> Bool, soundStop {id} ({}: all)   the sound board (Camera)
 //   network         -> "wifi" | "mobile" | "ethernet" | "none"   (for the network test before Go Live)
-// Events to Dart: "event" {type: place|stats|stepdown|ended, ...}.
+// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing}, ...}.
 //
 // Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
 // app saves the plan to the App Group, opens the Start Broadcast sheet and answers at once; the extension streams
@@ -30,6 +33,8 @@ final class PhoneLiveChannel {
   private static var standByAway: CIImage?
   /// The Privacy Lock card ("lockCard"): shown while locked, never replaced by Stand By or away cards.
   private static var lockCard: CIImage?
+  /// The newest voice recipe (Dart "fx"), kept so a stream never starts with the plain voice before Dart's own fx.
+  private static var voiceRecipe: [String: Any]?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -142,6 +147,25 @@ final class PhoneLiveChannel {
         } else {
           result(FlutterError(code: "unsupported", message: "Only the camera can flip.", details: nil))
         }
+      case "effects":
+        // Screen runs in the extension, which has none of these
+        let own = (args["source"] as? String) != "screen"
+        result(["voice": own, "sounds": own, "beauty": false, "face": false, "blocks": PhoneVoice.blocks] as [String: Any])
+      case "fx":
+        Self.voiceRecipe = args["voice"] as? [String: Any]
+        camera?.setVoice(Self.voiceRecipe)
+        result(nil)
+      case "soundPlay":
+        guard let id = args["id"] as? String, let path = args["path"] as? String else { return result(false) }
+        let answer = { (ok: Bool) in
+          if !ok { event(["type": "sound", "id": id, "playing": false]) }  // Dart lit the pad already
+          DispatchQueue.main.async { result(ok) }
+        }
+        guard let camera else { return answer(false) }
+        camera.playSound(id: id, path: path, volume: (args["volume"] as? NSNumber)?.floatValue ?? 1, answer)
+      case "soundStop":
+        camera?.stopSound(args["id"] as? String)
+        result(nil)
       case "bubble":
         result(nil)  // Android only (no Both on iPhone)
       case "network":
@@ -242,6 +266,7 @@ final class PhoneLiveChannel {
     if let standBy = Self.standBy { cam.stream.setCard(standBy) }
     cam.awayCard = Self.standByAway
     if let lockCard = Self.lockCard { cam.stream.setLockCard(lockCard) }
+    cam.setVoice(Self.voiceRecipe)
     cam.begin { id, error in
       if let error {
         if camera === cam { camera = nil }
@@ -395,6 +420,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// The mic while iOS holds the camera (app off the screen): keeps the stream's sound going, and keeps the app
   /// running (background audio), so the places still get the Stand By card or the last picture.
   private let awayMic = AwayMic()
+  private let voice = PhoneVoice()
+  private let sounds = PhoneSounds()
 
   init(plan: PhoneLivePlan, front: Bool, textures: FlutterTextureRegistry) {
     self.plan = plan
@@ -402,6 +429,10 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     self.textures = textures
     stream = PhoneLiveStream(plan: plan, kind: "camera")
     super.init()
+    sounds.onChange = { id, playing in PhoneLiveChannel.event(["type": "sound", "id": id, "playing": playing]) }
+    stream.setFx(
+      change: { [voice] in voice.run($0) }, forget: { [voice] in voice.forget() },
+      sounds: { [sounds] in sounds.mix(into: $0, silent: $1) })
     stream.onPreview = { [weak self] picture in
       guard let self else { return }
       self.previewLock.lock()
@@ -419,6 +450,23 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         }
       }
     }
+  }
+
+  func setVoice(_ recipe: [String: Any]?) {
+    stream.onWork { [voice] in voice.set(recipe) }
+  }
+
+  func playSound(id: String, path: String, volume: Float, _ done: @escaping (Bool) -> Void) {
+    PhoneSounds.open(id: id, path: path, volume: volume) { [weak self] sound in
+      guard let self, let sound else { return done(false) }
+      self.stream.onWork { self.sounds.play(sound) }
+      done(true)
+    }
+  }
+
+  /// Nil: every sound.
+  func stopSound(_ id: String?) {
+    stream.onWork { [sounds] in sounds.stop(id) }
   }
 
   func begin(_ done: @escaping (Int64, String?) -> Void) {
