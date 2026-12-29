@@ -3109,13 +3109,7 @@ class MainWindow(QMainWindow):
         add = self._add_part if sprigs else self._add_scene
         menu.addAction(tt("New {KIND} Here…", KIND=PART if sprigs else SHOW)).triggered.connect(
             lambda: (setattr(self, "selected_folder_id", folder.id), add()))
-        menu.addSeparator()
-        if not sprigs:
-            live = menu.addAction(tt("Show in Live"))
-            live.setCheckable(True)
-            live.setChecked(folder.live)
-            live.setToolTip(tr("Its {SHOWS} become the buttons in Live mode", SHOWS=SHOWS))
-            live.toggled.connect(lambda on: self._set_folder_live(folder.id, on))
+        menu.addSeparator()  # (no Show in Live: each bloom has its own Show on Live)
         menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_folder(folder.id))
         if sprigs:  # user, 2026-11-20: "organize your sprig folders in alphabetic order either a-z or z-a"
             menu.addSeparator()
@@ -3190,11 +3184,6 @@ class MainWindow(QMainWindow):
         name, ok = popups.ask_text(self, tr("Rename folder"), tr("Folder name"), folder.name, "Rename")
         if ok:
             keep(name)
-
-    def _set_folder_live(self, folder_id: str, on: bool) -> None:
-        self.collection.folder(folder_id).live = on
-        self._changed()
-        self._refresh_scenes()
 
     def _pick_folder_colour(self, folder_id: str, at) -> None:
         """Click a folder's dot: a small palette to recolour it."""
@@ -6628,11 +6617,11 @@ class MainWindow(QMainWindow):
         folder_items: list[tuple[QTreeWidgetItem, object]] = []
 
         def folder_row(holder: QTreeWidgetItem, folder, count: int) -> QTreeWidgetItem:
-            row = QTreeWidgetItem([f"{folder.name}   ({count})" + ("   · Live" if folder.live else "")])
+            row = QTreeWidgetItem([f"{folder.name}   ({count})"])
             row.setData(0, ROLE_ROW, "folder")
             row.setData(0, ROLE_FOLDER, folder.id)
             row.setData(0, LIB_NAME, folder.name)
-            row.setData(0, LIB_TAG, "on Live" if folder.live else "")  # no count: open it to see
+            row.setData(0, LIB_TAG, "")  # no count: open it to see
             row.setData(0, ROLE_COLOUR, folder.colour)
             row.setFlags(FOLDER_FLAGS)
             row.setToolTip(0, "Folder: click to open or fold it, drag things in, right-click to rename, "

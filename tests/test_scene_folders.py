@@ -46,18 +46,15 @@ def test_a_folder_on_another_canvas_or_missing_is_ignored():
     assert col.scene("v1").folder is None and col.scene("h1").folder is None
 
 
-def test_live_lists_only_live_folders():
+def test_a_bloom_folder_never_hides_a_bloom_from_live():
+    """(user 2026-12-29 "my blooms are missing on live tab") Co-Stream or Get Started adds a Main Scenes folder."""
     col = _collection()
-    main = col.add_folder("horizontal", "Main Scenes")
-    other = col.add_folder("horizontal", "Browser Scenes")
-    assert main.live and not other.live  # only the first folder starts as Live
-    col.scene("h1").folder = main.id
-    col.scene("h3").folder = other.id
-    assert [(f.id, [s.id for s in shows]) for f, shows in col.live_scenes("horizontal")] == [(main.id, ["h1"])]
-    col.scene("h2").folder = main.id  # adding a bloom to Main Scenes makes it a Live button
-    assert [s.id for s in col.live_scenes("horizontal")[0][1]] == ["h1", "h2"]
-    other.live = True
-    assert [f.id for f, _ in col.live_scenes("horizontal")] == [main.id, other.id]
+    before = [s.id for s in col.scenes_for("horizontal")]
+    col.scene("h1").folder = col.add_folder("horizontal", "Main Scenes").id
+    assert [[s.id for s in shows] for _f, shows in col.live_scenes("horizontal")] == [before]
+    col.scene("h2").show_on_live = False  # switched off by hand: stays off, in and after a folder
+    col.flatten_bloom_folders()
+    assert not col.scene("h2").show_on_live and col.scene("h3").show_on_live
 
 
 def test_folder_colour_row_picks_a_colour():
@@ -85,22 +82,22 @@ def test_folder_colour_row_picks_a_colour():
 
 def test_bloom_folders_become_one_list_in_their_order_with_show_on_live():
     col = _collection()
-    main = col.add_folder("horizontal", "Main Scenes")  # the first one is the Live folder
+    main = col.add_folder("horizontal", "Main Scenes")
     other = col.add_folder("horizontal", "Browser Scenes")
     sprigs = col.add_folder("horizontal", "Overlays", holds="part")
     col.scene("h1").folder = other.id
     col.scene("h3").folder = main.id
-    # shown today: h2 (loose), then Main Scenes (h3), then Browser Scenes (h1); Live lists only h3
+    # shown today: h2 (loose), then Main Scenes (h3), then Browser Scenes (h1)
     assert col.flatten_bloom_folders() == 2
     assert [s.id for s in col.scenes_for("horizontal")] == ["h2", "h3", "h1"]
-    assert [s.id for s in col.scenes_for("horizontal") if s.show_on_live] == ["h3"]
-    assert col.scene("v1").show_on_live  # no Live folder on vertical: Live listed every bloom there
+    assert [s.id for s in col.scenes_for("horizontal") if s.show_on_live] == ["h2", "h3", "h1"]  # none leaves Live
+    assert col.scene("v1").show_on_live
     assert [f.id for f in col.folders] == [sprigs.id]  # sprig folders stay
     assert all(s.folder is None for s in col.scenes)
-    assert [[s.id for s in shows] for _, shows in col.live_scenes("horizontal")] == [["h3"]]
+    assert [[s.id for s in shows] for _, shows in col.live_scenes("horizontal")] == [["h2", "h3", "h1"]]
     assert col.flatten_bloom_folders() == 0  # once
     again = SceneCollection.from_json(col.model_dump_json())
-    assert not again.scene("h2").show_on_live and again.scene("h3").show_on_live
+    assert again.scene("h2").show_on_live and again.scene("h3").show_on_live
     for s in col.scenes_for("horizontal"):
         s.show_on_live = False
     assert [[s.id for s in shows] for _, shows in col.live_scenes("horizontal")] == [["h2", "h3", "h1"]]  # never empty
