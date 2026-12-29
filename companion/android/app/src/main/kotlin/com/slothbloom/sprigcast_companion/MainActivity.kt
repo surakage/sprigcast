@@ -417,6 +417,21 @@ class MainActivity : FlutterActivity() {
                     PhoneLive.mute(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
+                "effects" -> result.success(PhoneLive.effects())
+                "fx" -> {
+                    PhoneLive.fx(call.arguments as? Map<*, *> ?: emptyMap<String, Any?>())
+                    result.success(null)
+                }
+                "soundPlay" -> {
+                    val id = call.argument<String>("id")
+                    val path = call.argument<String>("path")
+                    if (id != null && path != null) PhoneLive.soundPlay(id, path, call.argument<Double>("volume") ?: 1.0)
+                    result.success(null)
+                }
+                "soundStop" -> {
+                    PhoneLive.soundStop(call.argument<String>("id"))
+                    result.success(null)
+                }
                 "lockCard" -> {
                     val rgba = call.argument<ByteArray>("rgba")
                     if (rgba != null) PhoneLive.lockCard(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
