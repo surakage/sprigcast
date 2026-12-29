@@ -51,7 +51,8 @@ MODULES = [
     # What the pop-ups load the first time they open. On the PC's pop-up sweep (2026-11-18, live, Heavy test)
     # loading them was most of the first open: the Audio page 256 ms, the plugin store 138 ms, Report a problem
     # 84 ms. None makes a Qt object as it loads, so a worker can load them.
-    "sprigcast.app.audio_page", "sprigcast.app.hotkeys_dialog", "sprigcast.plugin_store", "sprigcast.plugins",
+    "sprigcast.app.audio_page", "sprigcast.app.effect_keys", "sprigcast.app.hotkeys_dialog",
+    "sprigcast.plugin_store", "sprigcast.plugins",
     "sprigcast.app.plugin_store_page", "sprigcast.app.problem_report", "sprigcast.app.tester_report",
     "sprigcast.app.health_page", "sprigcast.app.about", "sprigcast.app.support", "sprigcast.app.busy_pc",
     "sprigcast.app.lowend", "sprigcast.app.optimize", "sprigcast.app.connections_page",

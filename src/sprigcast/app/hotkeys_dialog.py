@@ -1,9 +1,11 @@
 """Settings → Hotkeys (Petal pc-08 settings2/hotkeys, user 12-29 "they look good"): a key for going live, clips, blooms,
-sounds, plugins and the rest, on cards. Each sound is one line of a table: its four keys side by side."""
+sounds, plugins and the rest, on cards. Each sound is one line of a table: its four keys side by side. The effects are
+one card with only those that have a key, and each plugin has a card of its own (HOTKEYS2-SPEC, "Looks way better")."""
 
 from __future__ import annotations
 
 import re
+import sys
 
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QKeySequence
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, theme
+from sprigcast.app import effect_keys, icons, theme
 from sprigcast.app.audio_page import KeyBox
 from sprigcast.app.hotkeys import (
     MUTE_ALL,
@@ -30,6 +32,7 @@ from sprigcast.app.hotkeys import (
     to_pynput,
 )
 from sprigcast.app.live_stage import Elided
+from sprigcast.app.menu_look import line_icon
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.settings_cards import GAP, PageCards, SetCard
 from sprigcast.app.settings_parts import CardRow
@@ -41,10 +44,12 @@ LINE = 48
 KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
 CARDS = {  # section (hotkeys.sections) -> its card's icon and name
     "Going live": ("live", "Going Live"), "Clips and screenshots": ("clip", "Clips and Screenshots"),
-    "SprigCast": ("sprig", "SprigCast"), "Plugins": ("plugleaf", "Plugins"), "Show a bloom": ("bloom", "Blooms"),
-    "Sound": ("speaker", "Sound"), "Sprig looks": ("palette", "Sprig Looks"), "Sound files": ("sound", "Sound Files"),
+    "SprigCast": ("sprig", "SprigCast"), "Show a bloom": ("bloom", "Blooms"), "Sound": ("speaker", "Sound"),
+    "Effects": ("star", "Effects"), "Sprig looks": ("palette", "Sprig Looks"), "Sound files": ("sound", "Sound Files"),
     "Videos": ("film", "Videos"), "Game capture": ("gamepad", "Game Capture"), "Stand By": ("clock", "Stand By"),
     "Lights": ("light", "Lights"), "Gardens and paths": ("garden", "Gardens and Paths")}
+PLUGIN = "plugin "  # a plugin's own card: "plugin death_count"
+FOUND_MOST = 40  # effects without a key a search shows at once: more words find the rest
 TABLE = (("toggle", "Mute / Unmute"), ("mute", "Mute"), ("unmute", "Unmute"), ("vod", "VOD-Safe"))
 
 
@@ -57,6 +62,30 @@ def shown_name(action: str, label: str) -> str:
     if action.startswith(STATE_PREFIX) and not action.endswith(":"):  # a sprig's own look, by its name
         return label
     return f"{name}{colon}{tt(what)}"
+
+
+def plugin_look(plugin_id: str) -> tuple[str, str]:
+    """A plugin's line icon and name, as the Plugins window shows them."""
+    if plugin_id == "sprouts":
+        return "sprig", "Sprouts"
+    from sprigcast.app.build_stage import line_name
+    from sprigcast.app.plugin_store_page import KIND_OF_ID, OWN_ICONS
+
+    head = {}
+    for module in (f"sprigcast_plugin_{plugin_id}", f"sprigcast.store.{plugin_id}"):
+        head = head or getattr(sys.modules.get(module), "PLUGIN", None) or {}
+    icon = OWN_ICONS[plugin_id][0] if plugin_id in OWN_ICONS else line_name(KIND_OF_ID.get(plugin_id, plugin_id))
+    return icon, str(head.get("name") or plugin_id.replace("_", " ").title())
+
+
+def plugin_line(action: str, label: str, plugin: str) -> str:
+    """A plugin's action on its own card: its name is the card's head, so it goes from the line."""
+    if action.startswith("plugin:replay:"):  # ("Instant Replay", or "Instant Replay: Cam" when there are several)
+        return ": ".join([tt("Play"), *label.split(": ", 1)[1:]])
+    name, colon, what = label.partition(": ")
+    if not colon or not plugin.lower().startswith(name.lower()):
+        return label if action.startswith("plugin:sprout:") else shown_name(action, label)
+    return what if action.startswith("plugin:alerts:play:") else tt(what)  # (an alert's name is the user's own)
 
 
 class HotkeyBox(KeyBox):
@@ -123,12 +152,44 @@ class HotkeyRow(CardRow):
 
     units = 1.0
 
-    def __init__(self, action: str, label: str, combo: str):
+    def __init__(self, action: str, label: str, combo: str, plugin: str = ""):
         self.action = action
-        name = shown_name(action, label)
-        self.words = f"{label} {name}".lower()
+        name = plugin_line(action, label, plugin) if plugin else shown_name(action, label)
+        self.words = f"{label} {name} {plugin} {tt(plugin)}".lower()
         self.edits = {action: HotkeyBox(QKeySequence(combo), name, KEY_W)}
         super().__init__(name, self.edits[action])
+
+
+class EffectRow(CardRow):
+    """An effect with a key: its sprig, the effect and where, the key, and a trash. kept: it's on the list (it has a
+    key, or had one when the page opened); one that isn't shows only while a search finds it."""
+
+    def __init__(self, effect: effect_keys.Effect, combo: str):
+        from sprigcast.app.build_stage import line_name
+
+        self.effect, self.action, self.words = effect, effect.action, effect.words
+        self.kept = bool(combo)
+        self.edits = {effect.action: HotkeyBox(QKeySequence(combo), f"{effect.name}, {effect.line}", KEY_W)}
+        mark = QLabel()
+        mark.setFixedSize(18, 18)
+        mark.setPixmap(line_icon(line_name(effect.kind), 18, theme.LABEL).pixmap(QSize(18, 18)))
+        super().__init__(effect.name, self.edits[effect.action], lead=mark)
+        self.units = 1.15
+        self.set_sub(effect.line)
+        trash = self.trash = QPushButton()
+        trash.setIcon(line_icon("trash", 16, theme.MUTED))
+        trash.setIconSize(QSize(16, 16))
+        trash.setFixedSize(28, 28)
+        trash.setStyleSheet(theme.bare_icon_style(28))
+        trash.setCursor(Qt.CursorShape.PointingHandCursor)
+        trash.setAutoDefault(False)
+        trash.setToolTip(tr("Remove {name}", name=f"{effect.name}: {effect.line}"))
+        trash.setAccessibleName(trash.toolTip())
+        kept = trash.sizePolicy()
+        kept.setRetainSizeWhenHidden(True)  # (one a search found has none: its key box stays in line)
+        trash.setSizePolicy(kept)
+        trash.setVisible(self.kept)
+        self.layout().addWidget(trash)
 
 
 class SoundRow(CardRow):
@@ -168,8 +229,8 @@ class HotkeysPage(QWidget):
     ROWS_PER_STEP = 4
     # Which sections each kind shows
     KINDS = {"stream": ("Going live", "Clips and screenshots", "Stand By", "Gardens and paths", "SprigCast"),
-             "blooms": ("Show a bloom", "Sprig looks", "Videos", "Game capture", "Lights"),
-             "sound": ("Sound", "Sound files"), "plugins": ("Plugins",)}
+             "blooms": ("Show a bloom", "Effects", "Videos", "Sprig looks", "Game capture", "Lights"),
+             "sound": ("Sound", "Sound files"), "plugins": ()}  # (plugins: every plugin's own card)
 
     def __init__(self, collection: SceneCollection, parent: QWidget | None = None, cards_later: bool = False):
         super().__init__(parent)
@@ -213,6 +274,7 @@ class HotkeysPage(QWidget):
         col.addWidget(self.nothing)
         # the sounds' table under the first two columns' cards; the third column (side) runs on past it
         self.top, self.more, self.side = (PageCards([], [], [], most=LINE) for _ in range(3))
+        self.below = PageCards([], [], [], most=LINE)  # the plugins; all of the Blooms and Plugins tabs, and a search
         self.wide = QWidget()
         self.across = QHBoxLayout(self.wide)
         self.across.setContentsMargins(0, 0, 0, 0)
@@ -228,14 +290,20 @@ class HotkeysPage(QWidget):
         self.side.hide()
         both.addWidget(self.side, 0, Qt.AlignmentFlag.AlignTop)
         col.addLayout(both)
+        self.below.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.below.hide()
+        col.addWidget(self.below)
         col.addStretch(1)
         self._three: bool | None = None
+        self._shown: set[str] = set()  # the sections with something to show
         self._beside = False  # the third column stands beside the sounds' table
 
+        self.effects: dict[str, effect_keys.Effect] = {}
+        self.plugins: dict[str, tuple[str, str]] = {}  # a plugin's section -> its icon and name
         found = self._sections(collection)
         self._waiting = [(section, items[i:i + self.ROWS_PER_STEP]) for section, items in found
-                         for i in range(0, len(items), self.ROWS_PER_STEP)]
-        here = {action for _s, items in found for item in items for action in self._actions(item)}
+                         for i in range(0, max(1, len(items)), self.ROWS_PER_STEP)]
+        here = {action for _s, items in found for item in items for action in self._actions(item)} | set(self.effects)
         self._say_count(sum(1 for action, combo in self._hotkeys.items() if combo and action in here))
         if cards_later:
             self._step()
@@ -244,24 +312,36 @@ class HotkeysPage(QWidget):
 
     # Making it -------------------------------------------------------------------------
 
-    @staticmethod
-    def _sections(collection: SceneCollection) -> list[tuple[str, list[tuple]]]:
-        """What hotkeys.sections lists, a sound's four actions as one item (its id, its name, None), and Mute
-        Everything on SprigCast's card."""
+    def _sections(self, collection: SceneCollection) -> list[tuple[str, list[tuple]]]:
+        """What hotkeys.sections lists, a sound's four actions as one item (its id, its name, None), Mute Everything on
+        SprigCast's card, the effects that have a key on one card, and each plugin's on its own."""
         found, everything = [], []
-        for section, items in sections(collection):
-            if section != "Sound":
+        owners: dict[str, str] = {}
+        for section, items in sections(collection, owners):
+            if section == "Plugins":
+                effects, others = effect_keys.read(collection, items)
+                self.effects = {effect.action: effect for effect in effects}
+                if effects:
+                    found.append(("Effects", [(e.action, e.name, "") for e in effects if self._hotkeys.get(e.action)]))
+                cards: dict[str, list[tuple]] = {}
+                for action, label in others:
+                    cards.setdefault(PLUGIN + owners.get(action, ""), []).append((action, label, ""))
+                self.plugins = {name: plugin_look(name.removeprefix(PLUGIN)) for name in cards}
+                found += sorted(cards.items(), key=lambda card: tt(self.plugins[card[0]][1]).lower())
+            elif section != "Sound":
+                if section == "Show a bloom" and collection.canvases:  # (the main canvas goes without saying)
+                    items = [(action, label.removesuffix(f" ({collection.canvases[0].id})")) for action, label in items]
                 found.append((section, [(action, label, "") for action, label in items]))
-                continue
-            sounds = []
-            for action, label in items:
-                if action == MUTE_ALL:
-                    everything.append((action, label, ""))
-                elif action.endswith(":toggle"):
-                    source_id = action[len(SOUND_PREFIX):-len(":toggle")]
-                    sounds.append((source_id, collection.source(source_id).name, None))
-            if sounds:
-                found.append((section, sounds))
+            else:
+                sounds = []
+                for action, label in items:
+                    if action == MUTE_ALL:
+                        everything.append((action, label, ""))
+                    elif action.endswith(":toggle"):
+                        source_id = action[len(SOUND_PREFIX):-len(":toggle")]
+                        sounds.append((source_id, collection.source(source_id).name, None))
+                if sounds:
+                    found.append((section, sounds))
         for i, (section, items) in enumerate(found):
             if section == "SprigCast":
                 found[i] = (section, items + everything)
@@ -277,24 +357,109 @@ class HotkeysPage(QWidget):
         card = self.cards.get(section)
         new = card is None
         if new:
-            icon, name = CARDS.get(section, ("keyboard", section))
-            card = self.cards[section] = SetCard(icon, name, tr("Jump straight to one") if section == "Show a bloom" else "")
+            icon, name = self.plugins.get(section) or CARDS.get(section, ("keyboard", section))
+            card = self.cards[section] = SetCard(icon, name, tr("Jump straight to one") if section == "Show a bloom" else "",
+                                                 self._add_button() if section == "Effects" else None)
             card.setProperty("section", section)
             if section == "Sound":
                 card.add(SoundRow(""))
         for key, name, table in items:
-            row = SoundRow(name, key, self._hotkeys) if table is None else HotkeyRow(key, name, self._hotkeys.get(key, ""))
-            for action, edit in row.edits.items():
-                edit.keySequenceChanged.connect(self._update_count)
-                self.edits[action] = edit
-            self.rows.append(row)
+            if section == "Effects":
+                self._add_effect(self.effects[key])
+                continue
+            row = SoundRow(name, key, self._hotkeys) if table is None else HotkeyRow(
+                key, name, self._hotkeys.get(key, ""), self.plugins.get(section, ("", ""))[1])
+            self._keep(row)
             card.add(row)
+        if section == "Effects":
+            self._say_effects()
         if new:
             self._place()
         else:
             self._level()
-        if self.search.text() or self._kind != "all":
+        if not self._waiting and (self.search.text() or self._kind != "all"):
             self._filter()
+
+    def _keep(self, row: CardRow) -> None:
+        for action, edit in row.edits.items():
+            edit.keySequenceChanged.connect(self._update_count)
+            self.edits[action] = edit
+        self.rows.append(row)
+
+    # The effects -----------------------------------------------------------------------
+
+    def _add_button(self) -> QPushButton:
+        add = self.add_button = QPushButton(tt("Add"))
+        add.setAccessibleName(tt("Add an Effect Key"))
+        add.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+        add.setIcon(icons.icon("plus", theme.PICK_TEXT if theme.mode_in_use == "light" else "#0c2b1a", 14))
+        add.setIconSize(QSize(14, 14))
+        add.setAutoDefault(False)
+        add.setCursor(Qt.CursorShape.PointingHandCursor)
+        add.clicked.connect(self.add_effect)
+        return add
+
+    def _add_effect(self, effect: effect_keys.Effect, combo: str | None = None) -> EffectRow:
+        row = EffectRow(effect, self._hotkeys.get(effect.action, "") if combo is None else combo)
+        self._keep(row)
+        row.edits[effect.action].keySequenceChanged.connect(lambda key, row=row: self._effect_key(row, key))
+        row.trash.clicked.connect(lambda: self._drop_effect(row))
+        self.cards["Effects"].add(row)
+        return row
+
+    def _effect_row(self, action: str) -> EffectRow | None:
+        return next((r for r in self.cards["Effects"].rows if r.action == action), None)
+
+    def _effect_key(self, row: EffectRow, key) -> None:
+        row.kept = row.kept or not key.isEmpty()  # (one a search found stays once it has a key)
+        row.trash.setVisible(row.kept)
+        self._say_effects()
+
+    def _drop_effect(self, row: EffectRow) -> None:
+        row.edits[row.action].clear()
+        row.kept = False
+        row.trash.hide()
+        self._filter()
+
+    def _say_effects(self) -> None:
+        self.cards["Effects"].head_only(not any(r.kept for r in self.cards["Effects"].rows) and not self.search.text())
+        n = sum(1 for r in self.cards["Effects"].rows if not r.edits[r.action].keySequence().isEmpty())
+        self.cards["Effects"].set_say(tt("No Keys Yet") if n == 0 else tr("1 key") if n == 1 else tr("{n} keys", n=n))
+
+    def add_effect(self) -> None:
+        """Add in the Effects card's head: a pop-up picks the sprig, where, the effect and its key."""
+        from sprigcast.app.add_effect_key import AddEffectKey
+        from sprigcast.app.modal import modal
+
+        self.finish()
+        dialog = AddEffectKey(list(self.effects.values()), {a: e.keySequence() for a, e in self.edits.items()
+                                                            if not e.keySequence().isEmpty()}, self.window())
+        if modal(dialog):
+            self.set_effect(*dialog.answer())
+
+    def set_effect(self, effect: effect_keys.Effect, key: QKeySequence) -> None:
+        row = self._effect_row(effect.action) or self._add_effect(effect)
+        row.edits[effect.action].setKeySequence(key)
+        self._filter()
+        self._level()
+
+    def saved(self) -> None:
+        """The keys were saved: an effect whose key was cleared goes from the list."""
+        if "Effects" in self.cards:
+            for row in self.cards["Effects"].rows:
+                row.kept = not row.edits[row.action].keySequence().isEmpty()
+                row.trash.setVisible(row.kept)
+            self._filter()
+
+    def _find_effects(self, words: list[str]) -> None:
+        """A line for each effect a search finds that has none yet."""
+        if "Effects" not in self.cards or not words:
+            return
+        made = {r.action for r in self.cards["Effects"].rows}
+        found = [e for e in self.effects.values() if all(w in e.words for w in words)][:FOUND_MOST]
+        for effect in found:
+            if effect.action not in made:
+                self._add_effect(effect, "")
 
     def _step(self) -> None:
         if not self._waiting:
@@ -314,9 +479,32 @@ class HotkeysPage(QWidget):
 
     # Laying out ------------------------------------------------------------------------
 
+    def _as_list(self) -> bool:
+        """The Blooms and Plugins tabs, and a search: just the cards that show, side by side."""
+        return self._kind in ("blooms", "plugins") or bool(self.search.text().strip())
+
+    def _place_list(self) -> None:
+        order = [*self.KINDS.get(self._kind, ()), *self.cards]
+        shown = sorted(self._shown, key=order.index)
+        columns: list[list[SetCard]] = [[], [], []]
+        for section in shown:
+            if section != "Sound":
+                min(columns, key=lambda of: sum(c.lines() + 2 for c in of)).append(self.cards[section])
+        for part in (self.top, self.side, self.more):
+            part.arrange([], [], [])
+            part.hide()
+        self._beside = False
+        self.below.arrange(*columns)
+        self.below.setVisible(any(columns))
+        self.wide.setVisible("Sound" in shown)
+        self._level()
+
     def _place(self) -> None:
         """Three columns with the sounds' table under the first two; on a smaller window the table takes the width and
         the blooms join the other cards. The rest go where there's room."""
+        if self._as_list():
+            self._place_list()
+            return
         three = self._three is not False
         sound = self.cards.get("Sound")
 
@@ -328,22 +516,28 @@ class HotkeysPage(QWidget):
 
         if sound is not None and self.across.count() == 0:
             self.across.addWidget(sound, 1)
-        rest = [card for section, card in self.cards.items() if section not in list(CARDS)[:6]]
+        rest = [card for section, card in self.cards.items() if section not in list(CARDS)[:5] and section not in self.plugins]
         beside = three and sound is not None
         self._beside = beside
         if beside:
-            top, side = [cards("Going live"), cards("Clips and screenshots")], cards("SprigCast", "Plugins", "Show a bloom")
+            top, side = [cards("Going live"), cards("Clips and screenshots")], cards("SprigCast", "Show a bloom")
             under: list[list[SetCard]] = [[], []]
             over = max(tall(c) for c in top) + tall([sound])
             for card in rest:
                 least = min(under, key=tall)
                 (side if tall(side) <= over + tall(least) else least).append(card)
         else:
-            top = ([cards("Going live"), cards("Clips and screenshots", "Show a bloom"), cards("SprigCast", "Plugins")]
-                   if three else [cards("Going live", "Show a bloom"), cards("Clips and screenshots", "SprigCast", "Plugins")])
+            top = ([cards("Going live"), cards("Clips and screenshots", "Show a bloom"), cards("SprigCast")]
+                   if three else [cards("Going live", "Show a bloom"), cards("Clips and screenshots", "SprigCast")])
             side, under = [], [[] for _ in range(3 if three else 2)]
             for card in rest:
                 min(under, key=tall).append(card)
+        plugins: list[list[SetCard]] = [[], [], []]
+        for card in cards(*self.plugins):
+            min(plugins, key=tall).append(card)
+        self.below.arrange(*plugins)
+        self.below.setVisible(any(plugins))
+        self.top.show()
         self.top.arrange(*top)
         self.side.arrange(side)
         self.more.arrange(*under)
@@ -382,21 +576,37 @@ class HotkeysPage(QWidget):
     def _filter(self, *_args) -> None:
         words = self.search.text().lower().split()
         kinds = self.KINDS.get(self._kind)
-        shown = 0
+        if words and self._waiting:
+            self.finish()
+            return  # (that filtered it)
+        if self._kind in ("all", "blooms"):
+            self._find_effects(words)
+        self._shown = set()
         for section, card in self.cards.items():
             here = 0
+            mine = kinds is None or section in kinds or (self._kind == "plugins" and section in self.plugins)
             for row in card.rows:
                 if not getattr(row, "edits", None):
                     continue  # (the table's head)
-                asked = kinds is None or section in kinds or (self._kind == "sound" and getattr(row, "action", "") == MUTE_ALL)
-                hit = asked and all(w in row.words for w in words)
+                asked = mine or (self._kind == "sound" and getattr(row, "action", "") == MUTE_ALL)
+                hit = asked and all(w in row.words for w in words) and (bool(words) or getattr(row, "kept", True))
                 row.setVisible(hit)
                 here += hit
-            card.setVisible(here > 0)
-            shown += here
+            if here or (mine and section == "Effects" and not words):  # (with no keys yet its Add is there)
+                self._shown.add(section)
+        if "Effects" in self.cards:
+            self._say_effects()
+        self._place()
+        for section, card in self.cards.items():
+            card.setVisible(section in self._shown)
+        if not self._as_list():  # (an empty part's gap pushed the sounds' table under the card beside it)
+            shown = [self.cards[section] for section in self._shown]
+            for part in (self.top, self.side, self.more, self.below):
+                part.setVisible(any(card in shown for card in part.cards()))
+            self.wide.setVisible("Sound" in self._shown)
         self.nothing.setText(tr("None of your plugins has a hotkey yet.") if self._kind == "plugins" and not words else
                              tr("Nothing found. Try another word."))
-        self.nothing.setVisible(not shown)
+        self.nothing.setVisible(not self._shown)
         self._level()
 
     def changeEvent(self, event) -> None:  # noqa: N802

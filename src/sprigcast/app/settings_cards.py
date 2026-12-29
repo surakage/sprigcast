@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -230,6 +230,7 @@ class SetCard(PictureCard):
         self.head.still()
         self.arrow.hide()
         self.changed: Callable[[], None] | None = None  # the page's: a line came or went
+        self.lay_now: Callable[[], None] | None = None  # the page's: its lines were made again, laid out at once
         self.action = action
         self.leads = False
         if action is not None:
@@ -294,6 +295,11 @@ class SetCard(PictureCard):
         for row in self.rows:
             row.setEnabled(not on)
 
+    def head_only(self, on: bool) -> None:
+        """Nothing under its head: no strip of empty card there either."""
+        self.rows_box.parentWidget().setVisible(not on)
+        self.layout().setContentsMargins(1, 0, 1, 0 if on else 6)
+
     def lines(self) -> float:
         """How many lines tall it is."""
         return sum(r.units for r in self.rows if not hidden(r))
@@ -338,7 +344,7 @@ class PageCards(QWidget):
         for card in self.cards():
             if card.parentWidget() is not self.band:
                 card.setParent(self.band)
-                card.changed = self._later
+                card.changed, card.lay_now = self._later, self._lay_now
                 card.installEventFilter(self)
 
     def cards(self) -> list[SetCard]:
@@ -366,6 +372,12 @@ class PageCards(QWidget):
     def _now(self) -> None:
         self._waiting = False
         self._lay()
+
+    def _lay_now(self) -> None:
+        """At once: laid out a tick later, a card made again on screen cut its last line until then."""
+        self._lay()
+        if self.isVisible():
+            self._settle()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self._port:
@@ -436,14 +448,21 @@ class PageCards(QWidget):
     def _settle(self) -> None:
         """The page as tall as its cards are now: lines made shorter while it was being shown left the old height (the
         page began lower, and scrolled a little)."""
-        page = self.parentWidget()
         cards = self.cards()
-        for widget in (*(card.rows_box.parentWidget() for card in cards), *cards, self.band, self, page):
-            layout = widget.layout() if widget is not None else None
+        around, holder = [], self.parentWidget()  # out to what the scroll area holds
+        while holder is not None and holder is not self._port:
+            around.append(holder)
+            holder = holder.parentWidget()
+        if self._port is None:
+            del around[1:]
+        for widget in (*(card.rows_box.parentWidget() for card in cards), *cards, self.band, self, *around):
+            layout = widget.layout()
             if layout is not None:
                 layout.invalidate()
                 layout.activate()
                 widget.updateGeometry()
+        if self._port is not None:  # the page gets its new height now, not on a later event
+            QCoreApplication.sendEvent(self._port.parentWidget(), QEvent(QEvent.Type.LayoutRequest))
 
     @staticmethod
     def _height(card: SetCard, height: int) -> float:

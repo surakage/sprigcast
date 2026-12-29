@@ -2315,6 +2315,7 @@ class SettingsWindow(SimplePages, QDialog):
                 msgbox.warning(self, tr("Hotkeys"), tr(problem))
                 return False
             self.collection.hotkeys = self.hotkeys_page.result_hotkeys()
+            self.hotkeys_page.saved()
         if "Going Live" in built:
             if not self.stream_page.apply_to(self.collection):
                 self._show_place_form()

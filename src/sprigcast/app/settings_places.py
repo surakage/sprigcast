@@ -180,8 +180,8 @@ class PlacesCard(SetCard):
         words, much = upload_words(page.outputs, audio_kbps)
         self.set_say(words)
         self.say.setStyleSheet(f"color: {theme.WARN};" if much else "")
-        if self.changed is not None:
-            self.changed()
+        if self.lay_now is not None:
+            self.lay_now()
 
     def _spot(self, output_id: str) -> int:
         return next((i for i, card in enumerate(self.cards) if card.output_id == output_id), -1)
