@@ -166,6 +166,7 @@ def warm_encoders(recording=None, stream=None) -> None:
         from sprigcast.core import engine_level
 
         engine_level.say(picked)
+        engine_level.say_test()
     except Exception as exc:  # noqa: BLE001 (checked again when used)
         log.info("warm-up: encoder check failed: %s", exc)
 
