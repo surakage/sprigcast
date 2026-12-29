@@ -90,7 +90,7 @@ class HistoryPage(QWidget):
             names.setdefault(row["sprout"], str(row.get("name") or ""))
         if self.sprout not in names:
             self.sprout = ""
-        which = boxes.pick_box([("", tt("All Sprouts")), *names.items()], self.sprout, self._which, wide=160)
+        which = boxes.pick_box([("", tt("All Sprouts")), *names.items()], self.sprout, self._which)
         self.top.replaceWidget(self.which, which)
         self.which.hide()
         self.which.deleteLater()

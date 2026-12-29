@@ -49,7 +49,7 @@ from sprigcast.app.card import ElideCombo, keep_list_on_screen
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
 
-BOX_W, NUMBER_W, ROOM = 150, 70, 46
+BOX_W, NUMBER_W, ROOM, NAME_GAP = 150, 70, 46, 14
 VIEWER_WHENS = ("reward", "command", "word", "money", "gift", "follow", "sub", "raid", "first", "share", "likes", "hype")
 WITH_AMOUNT = ("reward", "money", "gift", "sub", "raid", "likes")
 WITH_WORDS = ("reward", "command", "word", "money", "first", "sub")
@@ -58,7 +58,20 @@ WITH_WHAT = ("money", "gift", "sap", "sub", "program")
 
 # One box each ----------------------------------------------------------------------------------------------------
 
-def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None], ask: str = "", wide: int = BOX_W) -> QComboBox:
+PICK_LEAST, PICK_MOST, PICK_SIDES = 70, 290, 58
+
+
+def fit_pick(box: QComboBox) -> None:
+    """As wide as its longest choice (user 12-29), so nothing is cut and nothing is empty; very long names end in "…"."""
+    font = QFont(box.font())
+    font.setPixelSize(13)
+    font.setWeight(QFont.Weight.Bold)
+    metrics = QFontMetrics(font)
+    longest = max((metrics.horizontalAdvance(box.itemText(n)) for n in range(box.count())), default=0)
+    box.setFixedWidth(max(PICK_LEAST, min(PICK_MOST, longest + PICK_SIDES)))
+
+
+def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None], ask: str = "") -> QComboBox:
     """A list. ask: what to say when nothing (or something gone) is picked, never another one in its place."""
     box = ElideCombo()
     for data, label in rows:
@@ -68,7 +81,7 @@ def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None],
         box.insertItem(0, ask or tt("Pick One"), value)
         at = 0
     box.setCurrentIndex(at)
-    box.setFixedWidth(wide)
+    fit_pick(box)
     box.setCursor(Qt.CursorShape.PointingHandCursor)
     keep_list_on_screen(box)
     box.activated.connect(lambda n: on(box.itemData(n)))
@@ -471,18 +484,19 @@ class InsertLine(QWidget):
 # Two columns of them ---------------------------------------------------------------------------------------------
 
 class Boxes(QFrame):
-    """Rows of a name and its box, two across."""
+    """Names with their boxes right beside them, as many across as fit (user 12-29, "too much empty space")."""
+
+    MOST_ACROSS, GAP = 3, 36
 
     def __init__(self, left: int = 50, right: int = 14):
         super().__init__()
         self.setObjectName("sproutClear")
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(left, 2, right, 8)
-        self.grid.setHorizontalSpacing(28)
+        self.grid.setHorizontalSpacing(0)
         self.grid.setVerticalSpacing(0)
-        self.grid.setColumnStretch(0, 1)
-        self.grid.setColumnStretch(1, 1)
-        self._row = self._col = 0
+        self.parts: list[tuple[str, QWidget | None, QWidget]] = []  # ("pair" | "wide" | "whole", its name, its box)
+        self._across = 0
         self.named: dict[str, QWidget] = {}
 
     def add(self, name: str, box: QWidget, unit: str = "", key: str = "", wide: bool = False) -> QWidget:
@@ -491,39 +505,85 @@ class Boxes(QFrame):
         line = QHBoxLayout(cell)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
-        label = look.Words(tt(name), "fieldName", stretch=True)
-        line.addWidget(label, 1)
         line.addWidget(box)
         box.setAccessibleName(tt(name))
         if unit:
             after = QLabel(tr(unit))
             after.setObjectName("rowWords")
-            after.setMinimumWidth(16)  # (boxes over each other end at one edge)
             line.addWidget(after)
-        if wide:
-            self.end_row()
-            self.grid.addWidget(cell, self._row, 0, 1, 2)
-            self._row += 1
-        else:
-            self.grid.addWidget(cell, self._row, self._col)
-            self._col += 1
-            if self._col == 2:
-                self._row, self._col = self._row + 1, 0
+        line.addStretch(1)
+        label = QLabel(tt(name))
+        label.setObjectName("fieldName")
+        self.parts.append(("wide" if wide else "pair", label, cell))
         self.named[key or name] = box
+        self._lay(self._across or 2)
         return box
-
-    def end_row(self) -> None:
-        if self._col:
-            self._row, self._col = self._row + 1, 0
 
     def whole(self, widget: QWidget) -> None:
         """Something the whole width."""
-        self.end_row()
-        self.grid.addWidget(widget, self._row, 0, 1, 2)
-        self._row += 1
+        self.parts.append(("whole", None, widget))
+        self._lay(self._across or 2)
 
     def is_empty(self) -> bool:
-        return self.grid.count() == 0
+        return not self.parts
+
+    def _fits(self, across: int) -> bool:
+        pairs = [(label, cell) for kind, label, cell in self.parts if kind == "pair"]
+        wide = self.GAP * (across - 1)
+        for col in range(across):
+            mine = pairs[col::across]
+            if mine:
+                wide += max(self._name_w(label) for label, _c in mine) + max(cell.sizeHint().width() for _l, cell in mine)
+        sides = self.grid.contentsMargins()
+        return wide <= self.width() - sides.left() - sides.right()
+
+    @staticmethod
+    def _name_w(label: QWidget) -> int:
+        label.ensurePolished()
+        return label.sizeHint().width() + NAME_GAP
+
+    def _lay(self, across: int) -> None:
+        self._across = across
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for col in range(self.grid.columnCount()):
+            self.grid.setColumnMinimumWidth(col, 0)
+            self.grid.setColumnStretch(col, 0)
+        end = across * 3  # name, box and a gap each; what's left over goes after the last
+        row = col = 0
+        for kind, label, cell in self.parts:
+            if kind != "pair" and col:
+                row, col = row + 1, 0
+            if kind == "whole":
+                self.grid.addWidget(cell, row, 0, 1, end)
+                row += 1
+                continue
+            label.setMinimumWidth(self._name_w(label))
+            self.grid.addWidget(label, row, col * 3)
+            if kind == "wide":
+                self.grid.addWidget(cell, row, 1, 1, end - 1)
+                row += 1
+                continue
+            self.grid.addWidget(cell, row, col * 3 + 1)
+            col += 1
+            if col == across:
+                row, col = row + 1, 0
+        for n in range(across - 1):
+            self.grid.setColumnMinimumWidth(n * 3 + 2, self.GAP)
+        self.grid.setColumnStretch(end - 1, 1)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        across = next((n for n in range(self.MOST_ACROSS, 1, -1) if self._fits(n)), 1)
+        if across != self._across:
+            self._lay(across)
 
 
 class Editor:
@@ -550,7 +610,7 @@ class Editor:
         if redraw:
             self.ctx.redraw()
 
-    def field(self, name: str, label: str = "", redraw: bool = False, unit: str = "", wide: int = BOX_W) -> None:
+    def field(self, name: str, label: str = "", redraw: bool = False, unit: str = "") -> None:
         """The usual box for one field."""
         kind, _default, *rest = self.fields[name]
         value = self.row[name]
@@ -571,7 +631,7 @@ class Editor:
                     return
             elif name == "bloom" and not self.step:
                 rows = [("", tt("Any Bloom")), *rows]
-            self.boxes.add(label, pick_box(rows, value, on, tt("Pick a {what}", what=tt(label)), 160 if name == "in" else BOX_W), key=name)
+            self.boxes.add(label, pick_box(rows, value, on, tt("Pick a {what}", what=tt(label))), key=name)
         elif name == "for_s" and rest[0] == 0:
             self._go_back()
         elif kind == "text":
@@ -581,7 +641,7 @@ class Editor:
             unit = unit or words.UNITS.get(name, "") or ("%" if name in ("volume", "strength") else "")
             self.boxes.add(label, number_box(value, rest[0], rest[1], on, whole, NUMBER_W if rest[1] < 1e6 else 90), unit, name)
         elif kind == "pick":
-            self.boxes.add(label, pick_box([(c, words.choice(c)) for c in rest[0]], value, on, wide=wide), key=name)
+            self.boxes.add(label, pick_box([(c, words.choice(c)) for c in rest[0]], value, on), key=name)
         elif kind == "flag":
             self.boxes.add(label, switch_box(value, on), key=name)
         elif kind == "color":
@@ -683,7 +743,7 @@ class Editor:
         rows = [r for r in sprout_rewards.picker(self.row["platform"]) if r["usable"]]
         self.boxes.add("Reward", pick_box([(r["id"], r["title"]) for r in rows], self.row["reward"], lambda v: self.put("reward", v),
                                           words.reward_words(self.row["platform"], self.row["reward"]) if self.row["reward"]
-                                          else tt("Pick a Reward"), 190), key="reward")
+                                          else tt("Pick a Reward")), key="reward")
 
     def _when_command(self) -> None:
         self.boxes.add("Command", text_box(self.row["word"], lambda v: self.put("word", v), "!flash"), key="word")
@@ -733,7 +793,7 @@ class Editor:
     def _when_sap(self) -> None:
         rows = [(ref, label) for ref, label, _now in saps()]
         self.boxes.add("Sap", pick_box(rows, self.row["sap"], lambda v: self.put("sap", v), words.chip_label("sap:" + self.row["sap"])
-                                       or tt("Pick a Sap"), 190), key="sap")
+                                       or tt("Pick a Sap")), key="sap")
         self._changes()
 
     def _when_signal(self) -> None:
@@ -935,7 +995,7 @@ class Editor:
 
     def _step_sprout(self) -> None:
         rows = [(s["id"], s["name"]) for s in sprouts.all_sprouts() if s["id"] != self.ctx.sprout["id"]]
-        self.boxes.add("Sprout", pick_box(rows, self.row["sprout"], lambda v: self.put("sprout", v), tt("Pick a Sprout"), 190), key="sprout")
+        self.boxes.add("Sprout", pick_box(rows, self.row["sprout"], lambda v: self.put("sprout", v), tt("Pick a Sprout")), key="sprout")
         if self.row["kind"] == "sprout_on":
             self.field("turn", "Turn It")
 
@@ -1189,7 +1249,7 @@ class QuestionRow(QWidget):
             self.line.addWidget(label)
         self.kinds: dict[str, str] = {}
         self.what = pick_box(self._whats(), q["test"] if q["test"] != "words" else "words " + q["left"], self._picked, words.shown(q["left"])
-                             or tt("Pick One"), 140)
+                             or tt("Pick One"))
         self.line.addWidget(self.what)
         ops = self._ops()
         if q["op"] not in ops:
@@ -1197,7 +1257,7 @@ class QuestionRow(QWidget):
         labels = {"live": ("Is Live", "Is Not Live"), "recording": ("Is On", "Is Off")}.get(q["test"])
         if q["test"] != "chance":
             self.op = pick_box([(o, tt(labels[n] if labels else words.OP_WORDS[o])) for n, o in enumerate(ops)], q["op"],
-                               lambda v: self._put("op", v), wide=126)
+                               lambda v: self._put("op", v))
             self.line.addWidget(self.op)
         self._value()
         self.line.addStretch(1)
@@ -1247,19 +1307,19 @@ class QuestionRow(QWidget):
         def on(value: Any) -> None:
             self._put("right", str(value))
         if test == "role":
-            box = pick_box([(r, tr(words.ROLE_WORDS[r])) for r in sprouts._WHO], right or "everyone", on, wide=136)
+            box = pick_box([(r, tr(words.ROLE_WORDS[r])) for r in sprouts._WHO], right or "everyone", on)
         elif test == "platform":
-            box = pick_box([(p, words.choice(p)) for p in sprouts.PLACES], right or "twitch", on, wide=130)
+            box = pick_box([(p, words.choice(p)) for p in sprouts.PLACES], right or "twitch", on)
         elif test == "bloom":
-            box = pick_box(garden.blooms, right, on, tt("Pick a Bloom"), 130)
+            box = pick_box(garden.blooms, right, on, tt("Pick a Bloom"))
         elif test == "shown":
-            box = pick_box(garden.leaves + garden.sprigs, right, on, tt("Pick a Sprig"), 130)
+            box = pick_box(garden.leaves + garden.sprigs, right, on, tt("Pick a Sprig"))
         elif test == "chance":
             box = number_box(sprout_values.number(right, 50), 0, 100, on)
         elif test in ("live", "recording"):
             return
         elif self._kind() == "yesno":
-            box = pick_box([("yes", tt("Yes")), ("no", tt("No"))], right.lower() if right.lower() in ("yes", "no") else "yes", on, wide=100)
+            box = pick_box([("yes", tt("Yes")), ("no", tt("No"))], right.lower() if right.lower() in ("yes", "no") else "yes", on)
             self.q["right"] = box.currentData()
         else:
             slim = test == "amount" or self._kind() in ("whole", "decimal")

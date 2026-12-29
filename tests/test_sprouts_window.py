@@ -370,3 +370,24 @@ def test_the_other_way_is_a_choice_of_show_and_mute():
         box.activated.emit(box.findData("no"))
         assert not step["flip"] and not step[name]
     w.close()
+
+
+def test_every_list_fits_its_longest_choice_and_boxes_sit_by_their_names():
+    """(user 12-29) "too much empty space and make sure the input boxes are as big as the biggest option"."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
+    w = _window({"kind": "wait"}, size=(1280, 800))
+    for kind in sprouts.STEPS:
+        w.current["do"] = []
+        step = w.page.insert_step(w.current["do"], {"kind": kind})
+        w.page.show_sprout(w.current, step)
+        _pump(2)
+        for box in w.page.findChildren(QComboBox):
+            option = QStyleOptionComboBox()
+            box.initStyleOption(option)
+            room = box.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, box).width() - 4
+            longest = max(box.fontMetrics().horizontalAdvance(box.itemText(n)) for n in range(box.count()))
+            assert longest <= room or box.width() == boxes.PICK_MOST, f"{kind}: {box.accessibleName()} is cut"
+            assert longest + 40 >= room or box.width() == boxes.PICK_LEAST, f"{kind}: {box.accessibleName()} is mostly empty"
+    w.current["do"] = []
+    w.close()

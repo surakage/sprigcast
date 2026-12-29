@@ -514,7 +514,7 @@ class Page(QWidget):
             head.setSpacing(8)
             if opened:
                 head.addWidget(boxes.pick_box([(o, tt(words.OP_WORDS[o])) for o in sprouts._OPS], case["op"],
-                                              lambda v, c=case: self._put(c, "op", v), wide=126))
+                                              lambda v, c=case: self._put(c, "op", v)))
                 head.addWidget(boxes.InsertLine(self, case["is"], lambda v, c=case: self._put(c, "is", v), 140, inside=inside[:-1]))
                 head.addStretch(1)
             else:

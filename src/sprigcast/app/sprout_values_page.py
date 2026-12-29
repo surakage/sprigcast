@@ -88,14 +88,14 @@ class AddValue(_Form):
         self.made = ""
         self.name = boxes.text_box("", lambda v: self.given.update(name=v), wide=210, most=40)
         self.row("Name", self.name)
-        self.row("Type", boxes.pick_box(_kinds(), "whole", self._kind, wide=210))
+        self.row("Type", boxes.pick_box(_kinds(), "whole", self._kind))
         self.start = QWidget()
         self.start.setObjectName("sproutClear")
         self.start_line = QHBoxLayout(self.start)
         self.start_line.setContentsMargins(0, 0, 0, 0)
         self.start_row = self.row("Starts As", self.start)
         self.row("Each Viewer", boxes.switch_box(False, lambda on: self.given.update(each=on)))
-        self.row("Keep", boxes.pick_box(_lasts(), "always", lambda v: self.given.update(lasts=v), wide=210), last=True)
+        self.row("Keep", boxes.pick_box(_lasts(), "always", lambda v: self.given.update(lasts=v)), last=True)
         self.body.addWidget(self.why)
         self.add_buttons("Add")
         self._kind("whole")
@@ -331,10 +331,10 @@ class ValuesPage(QWidget):
         called = boxes.text_box(words.value_label(name), lambda _v: None, wide=180, most=40)
         called.editingFinished.connect(lambda: self._rename(name, called.text()))
         form.add("Name", called)
-        form.add("Type", boxes.pick_box(_kinds(), kind, lambda v: self._retype(row, v), wide=180))
+        form.add("Type", boxes.pick_box(_kinds(), kind, lambda v: self._retype(row, v)))
         if kind != "list":
             form.add("Starts As", self._start(row, 180))
-        form.add("Keep", boxes.pick_box(_lasts(), row["lasts"], lambda v: make(lasts=v), wide=180))
+        form.add("Keep", boxes.pick_box(_lasts(), row["lasts"], lambda v: make(lasts=v)))
         if row["lasts"] != "run":
             form.add("Each Viewer", boxes.switch_box(row["each"], lambda on: self._each(row, on)))
         return form
