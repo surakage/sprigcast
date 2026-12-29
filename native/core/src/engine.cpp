@@ -1088,11 +1088,16 @@ void share_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, cons
             return;
         }
     }
+    // Apart in the late-frames line: a frame waits here on the engine's threads, on the card's driver (which the
+    // encoders' own threads use too) or on the writer, and "making the outputs' frames 22 ms" didn't say which.
+    at(e, "drawing an output's frame");
     const int drew = draw_nv12(dev, canvas->view.Get(), canvas->width, canvas->height, r.entries[free].y.Get(),
                                r.entries[free].uv.Get(), want.width, want.height, want.scale);
     check(drew);
     if (drew != SC_OK) return;  // nothing worth encoding in that texture
+    at(e, "sending an output's frame to the card");
     dev.context->Flush();  // sent to the card before the encoder's thread asks for it
+    at(e, "handing an output's frame to its encoder");
     std::shared_ptr<Link> link;
     {
         std::lock_guard<std::mutex> st(e.state);
@@ -1135,7 +1140,9 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
                  bool due) {
     OutReader &r = e.out_readers[index][slot];
     sc_device &dev = *e.dev;
+    if (want.width > 0) at(e, "waiting for the engine's other threads (an output)");
     std::lock_guard<std::mutex> lock(dev.lock);
+    if (want.width > 0) at(e, "making the outputs' frames");
     if (!canvas || want.width <= 0 || want.share != (r.pool != 0)) {
         const bool shared = r.pool != 0;
         r = OutReader();
@@ -1154,6 +1161,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         const int s = (r.next + k) % 3;
         if (!r.pending[s]) continue;
         if (!copy_done(dev, r.done[s].Get())) break;
+        at(e, "collecting an output's frame from the card");  // (Enhanced Broadcasting's go through memory)
         D3D11_MAPPED_SUBRESOURCE my, muv;
         HRESULT hr = dev.context->Map(r.ys[s].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &my);
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) break;
@@ -1195,7 +1203,9 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
             link = out.link;
         }
         // Outside `state`: the copy into the writer never holds up Python's calls.
+        at(e, "handing an output's frame to its encoder");
         const bool keep = !link || hand_over(*link, frame, w, h);
+        at(e, "making the outputs' frames");
         std::lock_guard<std::mutex> st(e.state);
         Output &out = e.outputs[index][slot];
         if (link && link->ended.load() && out.link == link) out.link.reset();
@@ -1246,8 +1256,10 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         ++e.outputs[index][slot].dropped;
         return;
     }
+    at(e, "drawing an output's frame");
     check(draw_nv12(dev, canvas->view.Get(), canvas->width, canvas->height, r.planes.y.target.Get(),
                     r.planes.uv.target.Get(), want.width, want.height, want.scale));
+    at(e, "copying an output's frame back");
     dev.context->CopyResource(r.ys[s].Get(), r.planes.y.texture.Get());
     dev.context->CopyResource(r.uvs[s].Get(), r.planes.uv.texture.Get());
     mark_copy(dev, r.done[s]);
