@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.chat_connect import ConnectPage, FixBar, SourceChip, link_button
+from sprigcast.app.chat_connect import ConnectPage, FixBar, SourceChip
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.chat import PLATFORMS, ChatMessage, name_for, readable_colour
 from sprigcast.chat.extra_emotes import EXTRA
@@ -1053,9 +1053,7 @@ class ChatPanel(QWidget):
         top.addStretch(1)
         self.more = QPushButton("⋯")
         self.more.setToolTip(tr("Channels, look and what's hidden"))
-        # (user 2026-12-04) More menus are violet on the colour sheet, white dots
-        self.more.setStyleSheet(theme.hue_disc_style(28, theme.HEADER_HUES["menu"], "QPushButton")
-                                + "QPushButton { color: #ffffff; font-size: 15px; font-weight: 800; }")
+        self.more.setStyleSheet(theme.line_button_style(28) + "QPushButton { font-size: 18px; font-weight: 800; }")
         self.more.setFixedSize(28, 28)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
@@ -1085,11 +1083,10 @@ class ChatPanel(QWidget):
         root.addWidget(self.pages, 1)
         self.empty = self._empty_page()
         self.link_page = self._link_page()
-        self.names_page = self._names_page()
         self.view = ChatView()
         self.web_holder = QWidget()
         QVBoxLayout(self.web_holder).setContentsMargins(0, 0, 0, 0)
-        for page in (self.empty, self.link_page, self.names_page, self.view, self.web_holder):
+        for page in (self.empty, self.link_page, self.view, self.web_holder):
             self.pages.addWidget(page)
         root.addWidget(self._say_row())
         self.pages.currentChanged.connect(lambda _: self._show_say())
@@ -1618,14 +1615,14 @@ class ChatPanel(QWidget):
 
     main = None  # the main window: the panel can be popped out to a window of its own
 
-    def sign_in(self, platform: str) -> None:
+    def sign_in(self, platform: str, parent: QWidget | None = None) -> None:
         """The one Sign In: chat reads the channel by itself after it, and the key goes to its destination."""
         from sprigcast.app.signin_dialog import SignInDialog
         from sprigcast.output import service_signin
 
         # pressed here, so its chat is wanted, even if its name was cleared from Channels before
         QSettings().remove(service_signin.CHAT_OFF.format(platform))
-        dialog = SignInDialog(platform, self.main or self.window())
+        dialog = SignInDialog(platform, parent or self.main or self.window())
         try:
             fetched = dialog.fetched if dialog.exec() else None
         finally:
@@ -1657,45 +1654,6 @@ class ChatPanel(QWidget):
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(hint)
         return _scrolls(page, self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE + theme.SAVE_COLORS, self._use_link)))
-
-    def _names_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(10)
-        label = QLabel(tr("Chat from"))
-        label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600")
-        layout.addWidget(label)
-        from sprigcast.app import platform_logos
-
-        self.name_fields: dict[str, QLineEdit] = {}
-        for platform, (title, _colour) in PLATFORMS.items():
-            if platform == "tiktok":
-                continue  # no name to type: Tools → TikFinity turns it on
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            tag = QLabel()  # (Dew's sweep 43) the place's own logo, not a coloured dot
-            tag.setPixmap(platform_logos.mark(platform, 20, max(2.0, self.devicePixelRatioF())))
-            tag.setToolTip(title)
-            tag.setAccessibleName(title)
-            tag.setFixedWidth(28)
-            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            row.addWidget(tag)
-            field = QLineEdit()
-            field.setStyleSheet(FIELD_STYLE)
-            field.setPlaceholderText(tr(HINTS[platform]))
-            field.returnPressed.connect(self._use_names)
-            row.addWidget(field, 1)
-            self.name_fields[platform] = field
-            layout.addLayout(row)
-        hint = QLabel(tr("Just names: SprigCast reads public chat, no sign-in. Leave any empty."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {theme.MUTED}")
-        layout.addWidget(hint)
-        link = link_button(tr("Paste a Chat Link"))
-        link.clicked.connect(lambda _=False: self.ask_link())
-        layout.addWidget(link, 0, Qt.AlignmentFlag.AlignHCenter)
-        return _scrolls(page, self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE + theme.SAVE_COLORS, self._use_names)))
 
     # Choosing a source --------------------------------------------------------------------
 
@@ -1763,7 +1721,12 @@ class ChatPanel(QWidget):
             dialog.deleteLater()
 
     def open_channels(self) -> None:
-        self.ask_names()
+        """Stream Setup, at Channels: signing in, and which chats are read."""
+        opened = getattr(self.main, "open_stream_setup", None)
+        if opened is not None:
+            opened("Channels")
+        else:
+            self.ask_names()
 
     def reply_to(self, message: ChatMessage) -> None:
         """Start a reply: the message box begins with @name (sent like any message, in that line's chat)."""
@@ -1777,31 +1740,17 @@ class ChatPanel(QWidget):
         self.say.setFocus()
         self.say.setCursorPosition(len(self.say.text()))
 
-    def ask_names(self) -> None:
-        names = saved_names()
-        mine = self._account()
-        for platform, field in self.name_fields.items():
-            field.setText(names.get(platform, ""))
-        if mine:
-            self.name_fields["twitch"].setPlaceholderText(tr("{mine} (connected)", mine=mine))
-        self.pages.setCurrentWidget(self.names_page)
-        self.source_strip.show()
-        self._where(tr("Your channels"))
-        self.name_fields["twitch" if not mine else "youtube"].setFocus()
+    def ask_names(self, parent: QWidget | None = None) -> None:
+        """Read a chat by its channel name, without signing in (from Stream Setup)."""
+        from sprigcast.app.chat_connect import ChatNames
 
-    def _use_names(self) -> None:
-        names = {}
-        for platform, field in self.name_fields.items():
-            text = field.text().strip()
-            if not text:
-                continue
-            name = name_for(platform, text)
-            if name is None:
-                field.setFocus()
-                field.selectAll()
-                field.setToolTip(tr("That doesn't look like a channel name"))
-                return
-            names[platform] = name
+        dialog = ChatNames(self, parent or self.window())
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def use_names(self, names: dict[str, str]) -> None:
         if names.get("twitch") == self._account():
             names["twitch"] = ""  # follow the connected account, even if it's renamed
         save_names(names)
@@ -1831,7 +1780,7 @@ class ChatPanel(QWidget):
     def use_chats(self) -> None:
         QSettings().setValue(SOURCE, "chat")
         if not self.reading():
-            self.ask_names()
+            self.open_channels()
             return
         self.refresh()
 

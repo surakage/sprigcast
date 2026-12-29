@@ -57,8 +57,8 @@ While its API runs (on by default: Settings → Connections), SprigCast keeps it
 reads obs-websocket's settings. If OBS holds port 4455, SprigCast takes the next free port and the file says so.
 The plugin looks for the file every 2 seconds, so keys come alive as soon as SprigCast opens.
 
-**Key style** in any key's settings switches every key's look: SprigCast 3D (the default: soft-lit 3D pictures in the
-finish of the app's voice icons, made by `tools/key3d.py` in Blender), SprigCast flat (the V1 icons on their colored
+**Key style** in any key's settings switches every key's look: SprigCast (the default: one raised dark key for every
+action with the app's white line icon, glowing in the key's color while on), SprigCast flat (the V1 icons on their colored
 tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own color) or
 Graphite (dark and plain, mint when on). The keys that need a newer SprigCast (Monitor, Ducking state, Optimize,
 Check for updates, a Filter's canvas) check SprigCast's `features` and say so on an older one.

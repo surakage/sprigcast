@@ -347,7 +347,7 @@ def hints_into_rows(root: QWidget) -> None:
 # line of facts under the name, and rows whose controls change the setting right there. My Setup is six of them; the
 # other Settings pages are drawn from the same pieces.
 
-PIC_HEAD, PIC_BOX, PIC_ICON, PIC_RADIUS, PIC_ROW = 66, 46, 26, 14, 44
+PIC_HEAD, PIC_ICON, PIC_RADIUS, PIC_ROW = 66, 24, 14, 44
 
 
 class CardRow(QFrame):
@@ -452,10 +452,10 @@ class PictureCard(QFrame):
         head = self.head = _PicHead(self)
         head.pressed.connect(self.opened)
         row = QHBoxLayout(head)
-        row.setContentsMargins(13, 0, 13, 0)
+        row.setContentsMargins(15, 0, 13, 0)
         row.setSpacing(12)
-        self.picture = QLabel()  # 46 px of room: a 3D picture goes here once its look is picked
-        self.picture.setFixedSize(PIC_BOX, PIC_BOX)
+        self.picture = QLabel()  # the line icon of its page in the list on the left
+        self.picture.setFixedSize(PIC_ICON, PIC_ICON)
         line_mark(self.picture, icon, PIC_ICON)
         words = QVBoxLayout()
         words.setSpacing(1)
@@ -494,6 +494,9 @@ class PictureCard(QFrame):
         for row in rows:
             self.rows_box.addWidget(row, 1)
             self.rows.append(row)
+        # a card's only row sits at its top, not in the middle of an empty card
+        for row in self.rows:
+            self.rows_box.setAlignment(row, Qt.AlignmentFlag.AlignTop if len(self.rows) == 1 else Qt.AlignmentFlag(0))
         self._last()
 
     def clear(self) -> None:
@@ -515,13 +518,13 @@ class PictureCard(QFrame):
 
     def set_say(self, words: str, need: bool = False) -> None:
         self._words = words
+        self.button.setVisible(need)
+        self.arrow.setVisible(not need)
         if self.need != need or self.say.property("need") is None:
             self.need = need
             self.say.setProperty("need", need)
             self.say.style().unpolish(self.say)
             self.say.style().polish(self.say)
-            self.button.setVisible(need)
-            self.arrow.setVisible(not need)
             self.update()
         self.head.setAccessibleName(f"{self.name.text()}, {words}")
         self._fit()

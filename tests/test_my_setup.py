@@ -104,7 +104,12 @@ def test_more_than_four_destinations_and_none(app, tmp_path):
     w.close()
     w = _open(app, _col(), tmp_path)
     assert not w.setup_page.places and len(w.setup_page.cards["stream"].rows) == 1
-    assert w.setup_page.cards["stream"].need and not w.setup_page.cards["stream"].button.isHidden()
+    card = w.setup_page.cards["stream"]
+    assert card.need and card.button.isHidden()  # the row's Add is the one way in
+    card.resize(400, 400)
+    card.show()
+    app.processEvents()
+    assert card.rows[0].y() < 10 and card.rows[0].height() < 100  # at the card's top, not in the middle
     w.close()
 
 
@@ -243,3 +248,23 @@ def test_cards_go_from_three_to_two_to_one_across(app):
         grid.resize(width, 700)
         app.processEvents()
         assert grid.columns == across
+
+
+def test_the_last_check_says_its_day_in_words(app):
+    import datetime
+
+    when = datetime.datetime(2026, 12, 23, 12).timestamp()
+    assert sh.checked_words({"when": when}) == "Checked Dec 23"
+    assert sh.checked_words({"when": time.time()}) == "Checked today" and sh.checked_words(None) == "Not checked yet"
+
+
+def test_the_quality_table_leaves_no_old_rows_drawn(app, tmp_path):
+    from PySide6.QtWidgets import QLabel
+
+    col = _col("youtube", "kick")
+    w = SettingsWindow(col, default_recordings_folder=str(tmp_path), encoder="NVENC", tab="Going Live/Quality")
+    quality = w.stream_quality
+    quality.show_places(col.outputs, col.canvases)
+    quality.show_places(col.outputs, col.canvases)
+    cells = [c for c in quality.places_grid_holder.findChildren(QLabel, "placeCell") if not c.isHidden()]
+    assert len(cells) == 2 * 5

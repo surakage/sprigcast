@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QPixmap
@@ -202,7 +203,7 @@ class VoicesWindow(RailWindow):
     ICON = "mic"
     SIZE = (1120, 720)
     PAGES = (("store", "Voice Store", ("voice_store", "teal")), ("yours", "Your Voices", ("mic", "green")),
-             ("make", "Make a Voice", ("mixer", "violet")))
+             ("make", "Make a Voice", ("mixer", "violet")), ("viewers", "Viewer Voices", ("people", "rose")))
 
     def __init__(self, collection, page: str = "store", parent: QWidget | None = None, *, changed=None,
                  try_voice=None, live: bool = False):
@@ -526,6 +527,94 @@ class VoicesWindow(RailWindow):
         return tr("Plays on your mic for {seconds} seconds. Turn on Monitor to hear yourself.", seconds=int(TRY_S))
 
     # Make a Voice --------------------------------------------------------------------------------------------
+
+    # Viewer Voices -------------------------------------------------------------------------------------------
+
+    def page_viewers(self) -> QWidget:
+        """(user 2026-12-29, the Twitch extension's Face & Voice page) viewers put a voice on you for a while: the
+        switch, how long one stays, and what each costs in Bits (0: free)."""
+        from sprigcast import voice_actions, voice_viewers
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.view_run import number_box
+
+        self._viewers = voice_viewers.load()
+        page = QFrame()
+        page.setObjectName("voicePage")
+        box = QVBoxLayout(page)
+        box.setContentsMargins(1, 1, 1, 1)
+        box.setSpacing(0)
+        bar = QFrame()
+        bar.setObjectName("voiceBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(16, 7, 16, 7)
+        row.setSpacing(10)
+        row.addWidget(_label(tr("Viewers Change Your Voice"), "voiceSection"))
+        self.viewers_on = Switch()
+        self.viewers_on.setAccessibleName(tr("Viewers Change Your Voice"))
+        self.viewers_on.setToolTip(tr("From your Twitch extension's Face & Voice page."))
+        self.viewers_on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.viewers_on.setChecked(self._viewers["on"])
+        self.viewers_on.clicked.connect(self._keep_viewers)
+        row.addWidget(self.viewers_on)
+        row.addStretch(1)
+        row.addWidget(_label(tr("Stays For"), "voiceQuiet"))
+        low, high, _usual = (int(n) for n in voice_actions.SECONDS)
+        self.viewers_seconds = number_box(self._viewers["seconds"], low, high, 5)
+        self.viewers_seconds.setSuffix(" s")
+        self.viewers_seconds.setAccessibleName(tr("Stays For"))
+        self.viewers_seconds.valueChanged.connect(self._keep_viewers)
+        row.addWidget(self.viewers_seconds)
+        box.addWidget(bar)
+        inside = QWidget()
+        inner = QVBoxLayout(inside)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(0)
+        self.viewer_bits: dict[str, Any] = {}
+        for voice in voice_viewers.offered():
+            frame = QFrame()
+            frame.setObjectName("voiceRow")
+            line = QHBoxLayout(frame)
+            line.setContentsMargins(16, 6, 16, 6)
+            line.setSpacing(12)
+            line.addWidget(tile(voice, 32))
+            line.addWidget(_label(tr(voice.name), "voiceName"))
+            line.addWidget(_label(tr(voice.group), "voiceGroup"), 1)
+            bits = number_box(voice_viewers.price(voice.id, self._viewers), 0, voice_viewers.MOST_BITS, 10)
+            bits.setSpecialValueText(tr("Free"))
+            bits.setSuffix(" " + tr("Bits"))
+            bits.setAccessibleName(tr("{voice} Bits", voice=tr(voice.name)))
+            bits.setFixedWidth(112)
+            bits.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            bits.installEventFilter(self)  # (the wheel scrolls the list, never a price under the pointer)
+            bits.valueChanged.connect(self._keep_viewers)
+            self.viewer_bits[voice.id] = bits
+            line.addWidget(bits)
+            inner.addWidget(frame)
+        inner.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setObjectName("voiceScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(inside)
+        box.addWidget(scroll, 1)
+        return page
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.Wheel and watched in getattr(self, "viewer_bits", {}).values():
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
+    def _keep_viewers(self, _value=None) -> None:
+        from sprigcast import voice_viewers
+
+        usual = {"on": True, "seconds": 0, "bits": {}}  # (each voice's price before the streamer set one)
+        self._viewers = {"on": self.viewers_on.isChecked(), "seconds": self.viewers_seconds.value(),
+                         "bits": {i: box.value() for i, box in self.viewer_bits.items()
+                                  if box.value() != voice_viewers.price(i, usual)}}
+        voice_viewers.save(self._viewers)
 
     def page_make(self) -> QWidget:
         page = QFrame()

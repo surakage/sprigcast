@@ -296,6 +296,17 @@ def test_add_place_asks_which_one_then_opens_it_filled_in(app):
     w.close()
 
 
+def test_stream_setup_opens_once_settings_has_saved_and_closed(app):
+    w = _window(_collection(), tab="Stream/Destinations")
+    w.show()
+    app.processEvents()
+    told = []
+    w.applied.connect(lambda: told.append("saved"))
+    w.stream_setup_requested.connect(lambda: told.append("setup"))
+    w.place_grid.setup_button.click()
+    assert told == ["saved", "setup"] and not w.isVisible()
+
+
 def test_startup_options_are_saved(app):
     from sprigcast.app import autostart
 
