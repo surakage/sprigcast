@@ -334,7 +334,8 @@ class AddLeafSheet(CardDialog):
 
     def __init__(self, window, sprig_name: str, *, plugins: list[Chip], again: list[Chip],
                  shown: Callable[[str], bool] = lambda key: True, loose: list[Chip] | None = None,
-                 manage: Callable[[Chip, str], object] | None = None):
+                 manage: Callable[[Chip, str], object] | None = None, had_plugins: bool = False):
+        """had_plugins: the garden has plugin sprigs, so none to offer means they are all here (or in no bloom)."""
         room = screen_room(window)
         super().__init__("Add a Sprig", window,  # (user 12-27: no "leaf" on screen, Root's Option A)
                          width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
@@ -395,7 +396,7 @@ class AddLeafSheet(CardDialog):
         more.setMinimumWidth(more.sizeHint().width())  # never cut ("Get Mor") when Plugins has no chips
         self.more = more
         # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
-        plug_card = self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more)
+        plug_card = self._chip_card("Plugins", "", plugins, "No Others to Add" if had_plugins else "No Plugin Sprigs Yet", more)
         # (Petal) never narrower than its title and Get More (Spanish and French are longer): the bar row rides on
         # the card, so its layout doesn't hold the card open by itself
         title = max((label.fontMetrics().horizontalAdvance(label.text()) for label in plug_card.findChildren(QLabel)
@@ -560,15 +561,15 @@ def _plugins_folder(collection) -> str | None:
 
 
 def loose_sprigs(window) -> list[Chip]:
-    """Sprigs used in no bloom, for this shape (never a plugin's own sprig, nor the one open)."""
+    """Sprigs used in no bloom, for this shape (never the one open). A plugin's too: here it has its bin (Dew, build 11:
+    one taken off every bloom could never be deleted)."""
     collection = window.collection
     scene = window._scene()
     if scene is None:
         return []
-    plugins_folder = _plugins_folder(collection)
     out = []
     for part in sorted(collection.parts(), key=lambda p: p.name.lower()):
-        if part.id == scene.id or (plugins_folder is not None and part.folder == plugins_folder):
+        if part.id == scene.id or collection.contains(part, scene.id):
             continue
         if not any(s.canvas == scene.canvas for s in collection.shapes(part)):
             continue
@@ -631,9 +632,12 @@ def ask(window) -> Picked | None:
     loose = loose_sprigs(window)
     gone = {c.id for c in loose}
     again = [c for c in again if c.id not in gone]  # (each sprig in one place on the sheet)
+    plugins = [c for c in plugins if c.id not in gone]
+    folder = _plugins_folder(window.collection)
+    had = folder is not None and any(p.folder == folder for p in window.collection.parts())
     manage = getattr(window, "_manage_loose_sprig", None)
     sheet = AddLeafSheet(window, scene.name if scene is not None else "", plugins=plugins, again=again,
-                         shown=kind_here, loose=loose, manage=lambda c, what: manage(c.id, what, sheet) if manage else None)
+                         had_plugins=had, shown=kind_here, loose=loose, manage=lambda c, what: manage(c.id, what, sheet) if manage else None)
     if not modal(sheet):
         return None
     return sheet.picked

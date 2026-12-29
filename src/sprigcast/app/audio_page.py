@@ -84,7 +84,8 @@ def duck_role(source: SourceConfig) -> str:
 
 
 def has_sound(source: SourceConfig) -> bool:
-    """Sounds that reach the mixer: mics, desktop sounds, videos and sound files, browser pages sending sound."""
+    """Sounds that reach the mixer: mics, desktop sounds, videos and sound files, browser pages sending
+    sound, plugins with a sound of their own."""
     if source.kind in AUDIO_DEVICE_KINDS or source.kind in ("app_audio", "media"):
         return True
     if source.kind == "browser":
@@ -95,7 +96,10 @@ def has_sound(source: SourceConfig) -> bool:
         from sprigcast.sources.android_screen import sound_on
 
         return sound_on(source.settings)
-    return False
+    # (Dew, build 11: All Sounds had 8, Ducking 18) a plugin with a sound of its own, as the Sound card lists it
+    from sprigcast.audio.split import has_sound as listed
+
+    return listed(None, source)
 
 
 _CENTRE = Qt.AlignmentFlag.AlignCenter  # looked up once: each look-up of a Qt enum is Python work
