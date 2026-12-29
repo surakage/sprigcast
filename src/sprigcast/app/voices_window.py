@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSettings, QSize, Qt
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -42,6 +44,9 @@ TRY_S = 8.0
 PICK = "sleepy_sloth"  # SlothBloom Pick
 TILE = 44
 CELL_MIN = 250  # a cell is never narrower: fewer columns instead
+CELL_H = 150  # about a cell's height: how many are in view
+ROW_H = 46  # a Viewer Voices row's
+SLICE_S = 0.008  # how long the ones out of view are made for before the window answers again
 OWN = "voice"  # the filter kind
 
 
@@ -211,9 +216,12 @@ class VoicesWindow(RailWindow):
         for a moment (voice_actions), or None where nothing can."""
         voice_icons.add()
         self.collection = collection
+        self._filler: QTimer | None = None
         self.changed = changed or (lambda: None)
         self._try, self.live = try_voice, live
-        self.cells: dict[str, _Cell] = {}
+        self.frames: dict[str, QFrame] = {}  # every voice's place in the store
+        self.cells: dict[str, _Cell] = {}  # the ones filled so far
+        self._later: dict[str, deque] = {}  # page: what is still to make, a few at a time
         self._added = added_ids()
         super().__init__(page, parent)
         self.setStyleSheet(self.styleSheet() + _style())
@@ -236,6 +244,37 @@ class VoicesWindow(RailWindow):
         self.top.addWidget(self.now)
         self.top.addWidget(self.power)
         self._say_now()
+
+    # (Dew, PC build 11: the store held the window 0.7 to 0.9 s) what is in view is made at once, the rest a few at
+    # a time in between, so the window answers all along ----------------------------------------------------------
+
+    def _fill_later(self, page: str, jobs) -> None:
+        """Runs these a few at a time (they replace what this page still had to make)."""
+        self._later[page] = deque(jobs)
+        if self._filler is None:
+            self._filler = QTimer(self)
+            self._filler.setInterval(0)
+            self._filler.timeout.connect(self._fill_some)
+        self._filler.start()
+
+    def _fill_some(self) -> None:
+        until = time.perf_counter() + SLICE_S
+        for jobs in self._later.values():
+            while jobs:
+                jobs.popleft()()
+                if time.perf_counter() > until:
+                    return
+        self._filler.stop()
+
+    def _fill_cell(self, voice: voices.Voice) -> None:
+        if voice.id not in self.cells:
+            frame = self.frames[voice.id]
+            self.cells[voice.id] = _Cell(self, voice, frame)
+            frame.setMinimumHeight(0)
+
+    def _in_view(self, high: int) -> int:
+        """How many lines this high the page shows."""
+        return max(1, -(-self.stack.height() // high))
 
     # What's on -----------------------------------------------------------------------------------------------
 
@@ -386,7 +425,8 @@ class VoicesWindow(RailWindow):
         for voice in sorted(voices.BUILT_IN, key=lambda v: v.name):
             frame = QFrame(self.grid_holder)
             frame.setObjectName("voiceCell")
-            self.cells[voice.id] = _Cell(self, voice, frame)
+            frame.setMinimumHeight(CELL_H)  # (until it's filled: the scroll bar is right from the start)
+            self.frames[voice.id] = frame
         self._fills = [QFrame(self.grid_holder) for _ in range(4)]  # the empty places of the last line
         for fill in self._fills:
             fill.setObjectName("voiceFill")
@@ -410,14 +450,20 @@ class VoicesWindow(RailWindow):
         shown = self._shown_voices() if shown is None else shown
         columns = max(1, min(4, (self.stack.width() - 20) // CELL_MIN))
         self._columns = columns
-        for cell in self.cells.values():
-            self.grid.removeWidget(cell.frame)
-            cell.frame.hide()
+        for frame in self.frames.values():
+            self.grid.removeWidget(frame)
+            frame.hide()
         for fill in self._fills:
             self.grid.removeWidget(fill)
             fill.hide()
+        first = columns * self._in_view(CELL_H)
+        for voice in shown[:first]:
+            self._fill_cell(voice)
+        rest = [v for v in [*shown[first:], *voices.BUILT_IN] if v.id not in self.cells]
+        if rest:
+            self._fill_later("store", [lambda v=v: self._fill_cell(v) for v in rest])
         for i, voice in enumerate(shown):
-            frame = self.cells[voice.id].frame
+            frame = self.frames[voice.id]
             self.grid.addWidget(frame, i // columns, i % columns)
             frame.show()
         for i in range(len(shown), -(-len(shown) // columns) * columns):
@@ -570,7 +616,9 @@ class VoicesWindow(RailWindow):
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(0)
         self.viewer_bits: dict[str, Any] = {}
-        for voice in voice_viewers.offered():
+        inner.addStretch(1)
+
+        def make(voice) -> None:
             frame = QFrame()
             frame.setObjectName("voiceRow")
             line = QHBoxLayout(frame)
@@ -589,8 +637,13 @@ class VoicesWindow(RailWindow):
             bits.valueChanged.connect(self._keep_viewers)
             self.viewer_bits[voice.id] = bits
             line.addWidget(bits)
-            inner.addWidget(frame)
-        inner.addStretch(1)
+            inner.insertWidget(inner.count() - 1, frame)  # above the stretch
+
+        offered = voice_viewers.offered()
+        first = self._in_view(ROW_H)
+        for voice in offered[:first]:
+            make(voice)
+        self._fill_later("viewers", [lambda v=v: make(v) for v in offered[first:]])
         scroll = QScrollArea()
         scroll.setObjectName("voiceScroll")
         scroll.setWidgetResizable(True)
@@ -611,9 +664,10 @@ class VoicesWindow(RailWindow):
         from sprigcast import voice_viewers
 
         usual = {"on": True, "seconds": 0, "bits": {}}  # (each voice's price before the streamer set one)
+        waiting = {i: n for i, n in self._viewers["bits"].items() if i not in self.viewer_bits}  # (rows not made yet)
         self._viewers = {"on": self.viewers_on.isChecked(), "seconds": self.viewers_seconds.value(),
-                         "bits": {i: box.value() for i, box in self.viewer_bits.items()
-                                  if box.value() != voice_viewers.price(i, usual)}}
+                         "bits": waiting | {i: box.value() for i, box in self.viewer_bits.items()
+                                            if box.value() != voice_viewers.price(i, usual)}}
         voice_viewers.save(self._viewers)
 
     def page_make(self) -> QWidget:
