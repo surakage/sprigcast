@@ -697,7 +697,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                           Positioned(left: 0, top: 0, right: 0, child: _top()),
                           // the two newest chat lines stay in view above the panel
                           if (chatOn && _hasChat)
-                            Positioned(left: 0, right: 40, bottom: 0, child: _chat(sideways, most: sideways ? 92 : 64)),
+                            Positioned(left: 0, right: 40, bottom: 0, child: _chat(sideways, last: 2)),
                           if (live.locked) Positioned.fill(child: Center(child: _lockBanner(sideways))),
                         ],
                       ),
@@ -748,7 +748,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 if (chat)
                   Positioned(
                     left: 0,
-                    right: sideways ? 380 : (_fxAny ? 76 : 0),
+                    right: sideways ? 398 : (_fxAny ? 76 : 0),
                     bottom: sideways ? 8 : 170,
                     child: _chat(sideways),
                   ),
@@ -1260,92 +1260,11 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   Widget _buttons(bool sideways, {bool effects = false}) {
-    final camera = live.source != 'screen';
-    final items = <Widget>[
-      if ((sideways || effects) && _fxAny)
-        EffectsButton(on: live.fun.onWords.isNotEmpty, onTap: () => _openFx(!_fx), small: sideways),
-      _LiveButton(
-        key: const Key('liveMic'),
-        label: live.muted ? t('Muted') : t('Mic'),
-        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-        fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
-        ink: live.muted ? Colors.white : Canopy.save.edge,
-        onTap: () => live.setMuted(!live.muted),
-        level: live.source == 'screen' && live.muted ? null : live.micLevel,
-        small: sideways,
-      ),
-      if (live.source == 'both' || live.source == 'cameras')
-        _LiveButton(
-          key: const Key('liveBubble'),
-          label: t('Bubble'),
-          icon: live.bubbleOn ? Icons.face_rounded : Icons.face_retouching_off_rounded,
-          fill: live.bubbleOn ? Canopy.camera : Canopy.button,
-          ink: live.bubbleOn ? Colors.white : Canopy.bright,
-          onTap: () {
-            live.bubble(show: !live.bubbleOn);
-            live.tell(live.bubbleOn ? t('Bubble Shown') : t('Bubble Hidden'));
-          },
-          small: sideways,
-        ),
-      // Privacy Lock (deep navy): one tap, picture and sound off for viewers; the banner's hold unlocks it
-      if (!live.locked)
-        _LiveButton(
-          key: const Key('liveLock'),
-          label: t('Lock'),
-          icon: Icons.lock_rounded,
-          fill: Canopy.privacy,
-          ink: Colors.white,
-          onTap: () {
-            Buzz.heavyImpact();
-            live.lock();
-          },
-          small: sideways,
-        ),
-      if (camera && live.source != 'both' && !live.locked)
-        _LiveButton(
-          key: const Key('liveCamera'),
-          // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
-          label: cameraPaused ? t('Resume') : t('Stand By'),
-          icon: cameraPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-          fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
-          ink: cameraPaused ? Canopy.save.ink : Colors.white,
-          onTap: () {
-            final on = !cameraPaused;
-            live.tell(on ? t('Camera Paused') : t('Camera On'));
-            live.pause(on);
-          },
-          small: sideways,
-        ),
-      if (camera)
-        _LiveButton(
-          key: const Key('liveFlip'),
-          // Two Cameras: the bubble's camera and the big one change places
-          label: live.source == 'cameras' ? t('Swap') : t('Flip'),
-          icon: Icons.cameraswitch_rounded,
-          fill: Canopy.camera,
-          ink: Colors.white,
-          onTap: live.flip,
-          small: sideways,
-        ),
-      if (_hasChat)
-        _LiveButton(
-          key: const Key('liveChat'),
-          label: t('Chat'),
-          icon: _chatShown ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
-          fill: _chatShown ? Canopy.chat.fill : Canopy.button,
-          ink: _chatShown ? Canopy.chat.ink : Canopy.bright,
-          onTap: () {
-            if (_viewSwitch) {
-              setState(() => _chatPicked = !_chatPicked);
-              live.tell(_chatPicked ? t('Chat') : t('Picture'));
-              return;
-            }
-            setState(() => chatOn = !chatOn);
-            live.tell(chatOn ? t('Chat Shown') : t('Chat Hidden'));
-          },
-          small: sideways,
-        ),
-    ];
+    final first = _buttonItems(sideways, effects, null);
+    // seven buttons sideways on a short screen (Two Cameras): 3 px between them so all of them fit (Petal)
+    final items = sideways && first.length >= 7 && MediaQuery.sizeOf(context).height < 420
+        ? _buttonItems(sideways, effects, 3)
+        : first;
     if (!sideways) {
       return Row(
         key: const Key('liveButtonRow'),
@@ -1367,9 +1286,117 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   /// Chat over the picture, newest at the bottom; drag it to read back (user 2026-12-11: it couldn't scroll).
+
+  List<Widget> _buttonItems(bool sideways, bool effects, double? gap) {
+    final camera = live.source != 'screen';
+    return <Widget>[
+      if ((sideways || effects) && _fxAny)
+        EffectsButton(on: live.fun.onWords.isNotEmpty, onTap: () => _openFx(!_fx), small: sideways, gap: gap),
+      _LiveButton(
+        key: const Key('liveMic'),
+        label: live.muted ? t('Muted') : t('Mic'),
+        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+        fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
+        ink: live.muted ? Colors.white : Canopy.save.edge,
+        onTap: () => live.setMuted(!live.muted),
+        level: live.source == 'screen' && live.muted ? null : live.micLevel,
+        small: sideways,
+        gap: gap,
+      ),
+      if (live.source == 'both' || live.source == 'cameras')
+        _LiveButton(
+          key: const Key('liveBubble'),
+          label: t('Bubble'),
+          icon: live.bubbleOn ? Icons.face_rounded : Icons.face_retouching_off_rounded,
+          fill: live.bubbleOn ? Canopy.camera : Canopy.button,
+          ink: live.bubbleOn ? Colors.white : Canopy.bright,
+          onTap: () {
+            live.bubble(show: !live.bubbleOn);
+            live.tell(live.bubbleOn ? t('Bubble Shown') : t('Bubble Hidden'));
+          },
+          small: sideways,
+          gap: gap,
+        ),
+      // Privacy Lock (deep navy): one tap, picture and sound off for viewers; the banner's hold unlocks it
+      if (!live.locked)
+        _LiveButton(
+          key: const Key('liveLock'),
+          label: t('Lock'),
+          icon: Icons.lock_rounded,
+          fill: Canopy.privacy,
+          ink: Colors.white,
+          onTap: () {
+            Buzz.heavyImpact();
+            live.lock();
+          },
+          small: sideways,
+          gap: gap,
+        ),
+      if (camera && live.source != 'both' && !live.locked)
+        _LiveButton(
+          key: const Key('liveCamera'),
+          // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
+          label: cameraPaused ? t('Resume') : t('Stand By'),
+          icon: cameraPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
+          ink: cameraPaused ? Canopy.save.ink : Colors.white,
+          onTap: () {
+            final on = !cameraPaused;
+            live.tell(on ? t('Camera Paused') : t('Camera On'));
+            live.pause(on);
+          },
+          small: sideways,
+          gap: gap,
+        ),
+      if (camera)
+        _LiveButton(
+          key: const Key('liveFlip'),
+          // Two Cameras: the bubble's camera and the big one change places
+          label: live.source == 'cameras' ? t('Swap') : t('Flip'),
+          icon: Icons.cameraswitch_rounded,
+          fill: Canopy.camera,
+          ink: Colors.white,
+          onTap: live.flip,
+          small: sideways,
+          gap: gap,
+        ),
+      if (_hasChat)
+        _LiveButton(
+          key: const Key('liveChat'),
+          label: t('Chat'),
+          icon: _chatShown ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
+          fill: _chatShown ? Canopy.chat.fill : Canopy.button,
+          ink: _chatShown ? Canopy.chat.ink : Canopy.bright,
+          onTap: () {
+            if (_viewSwitch) {
+              setState(() => _chatPicked = !_chatPicked);
+              live.tell(_chatPicked ? t('Chat') : t('Picture'));
+              return;
+            }
+            setState(() => chatOn = !chatOn);
+            live.tell(chatOn ? t('Chat Shown') : t('Chat Hidden'));
+          },
+          small: sideways,
+          gap: gap,
+        ),
+    ];
+  }
+
   /// Stream events show as small coloured cards in it.
-  Widget _chat(bool sideways, {double? most}) {
+  Widget _chat(bool sideways, {double? most, int? last}) {
     final lines = _feed;
+    if (last != null) {
+      // above the Effects panel: only the newest whole lines, nothing scrolled or faded (Petal)
+      return Column(
+        key: const Key('liveChatNewest'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final l in lines.skip(max(0, lines.length - last)))
+            Padding(padding: const EdgeInsets.only(top: 5), child: l.isEvent ? _eventChip(l) : _chatChip(l)),
+        ],
+      );
+    }
     final count = min(lines.length, OwnChat.keep);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: most ?? (sideways ? 150 : 220)),
@@ -1679,7 +1706,11 @@ class _LiveButton extends StatefulWidget {
     required this.onTap,
     this.level,
     this.small = false,
+    this.gap,
   });
+
+  /// The space under it (seven buttons down a 320 high screen get 3).
+  final double? gap;
   final String label;
   final IconData icon;
   final Color fill, ink;
@@ -1716,7 +1747,7 @@ class _LiveButtonState extends State<_LiveButton> {
   Widget build(BuildContext context) {
     final size = widget.small ? 40.0 : 52.0;
     return Padding(
-      padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
+      padding: EdgeInsets.only(bottom: widget.gap ?? (widget.small ? 6 : 10)),
       child: Semantics(
         button: true,
         label: widget.label,

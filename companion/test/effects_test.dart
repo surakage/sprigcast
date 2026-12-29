@@ -154,7 +154,7 @@ void main() {
         await tester.pump();
         await shot('fx-voice');
         await tester.tap(find.byKey(const Key('effectsTab-sounds')));
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300)); // the tab's slide finishes
         await shot('fx-sounds-idle');
         live.onEvent({'type': 'sound', 'id': 'air-horn', 'playing': true, 'ms': 2000});
         await tester.pump(const Duration(milliseconds: 600));

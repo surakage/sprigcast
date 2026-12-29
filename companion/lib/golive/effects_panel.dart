@@ -3,6 +3,7 @@
 // a panel beside the picture; the picture shrinks whole so the face is never covered (the stream never changes).
 
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -193,13 +194,17 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   /// Tiles as many to a row as fit at phone size ([cols] on a phone), and sized so the list always ends part way
   /// down a tile's picture, never through a name (Petal): what's below is plainly more to slide to.
-  Widget _grid(int cols, List<Widget> tiles, {double ratio = 0.86}) => LayoutBuilder(
+  Widget _grid(int cols, List<Widget> tiles, {double ratio = 0.86, double least = 0}) => LayoutBuilder(
     builder: (context, box) {
       const gap = 8.0;
       const most = 84.0; // a tile's widest (tablets get more columns, not bigger tiles)
-      final n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
+      var n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
+      // a narrow panel (568 sideways) gets fewer columns, never tiles too thin for a word
+      while (n > 2 && (box.maxWidth - gap * (n - 1)) / n < 68) {
+        n--;
+      }
       final w = (box.maxWidth - gap * (n - 1)) / n;
-      var h = w / ratio;
+      var h = max(w / ratio, least);
       final rows = (tiles.length / n).ceil();
       if (rows * (h + gap) - gap > box.maxHeight) {
         // more than fits: whole rows, then about a third of the next row (its picture, not its name) showing; of
@@ -210,6 +215,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
         for (var k = rough - 1; k <= rough + 1; k++) {
           if (k < 1 || k >= rows) continue;
           final fitted = box.maxHeight / (k + 0.33) - gap;
+          if (fitted < least) continue;
           if ((fitted - h).abs() < change) {
             change = (fitted - h).abs();
             best = fitted;
@@ -282,16 +288,16 @@ class _EffectsPanelState extends State<EffectsPanel> {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
+            // two lines at the normal small size for long names (es, fr), never shrunk to fit (Petal)
             SizedBox(
-              height: 17,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 12.5),
-                ),
+              height: 31,
+              child: Text(
+                label,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 12, height: 1.2),
               ),
             ),
           ],
@@ -302,7 +308,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _icon(IconData i, Color c) => LayoutBuilder(
     builder: (context, box) {
-      final s = (box.biggest.shortestSide * 0.58).clamp(22.0, 40.0);
+      final s = (box.biggest.shortestSide * 0.58).clamp(26.0, 36.0);
       return Container(
         width: s,
         height: s,
@@ -334,7 +340,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: _grid(cols, [
+          child: _grid(cols, least: 40 + 34, [
             _tile(
               key: const Key('voice-off'),
               label: t('Off'),
@@ -378,7 +384,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: _grid(cols, ratio: 1.15, [
+          child: _grid(cols, ratio: 0.95, least: 36 + 34, [
             for (final s in fun.sounds)
               _tile(
                 key: Key('sound-${s.id}'),
@@ -449,8 +455,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
 /// The Effects button (violet, sparkle): a white dot on it while anything is on.
 class EffectsButton extends StatelessWidget {
-  const EffectsButton({super.key, required this.on, required this.onTap, this.small = false});
+  const EffectsButton({super.key, required this.on, required this.onTap, this.small = false, this.gap});
   final bool on, small;
+  final double? gap;
   final VoidCallback onTap;
 
   @override
@@ -458,7 +465,7 @@ class EffectsButton extends StatelessWidget {
     final size = small ? 40.0 : 52.0;
     return Padding(
       // the same gap as the live buttons under it (Petal)
-      padding: EdgeInsets.only(bottom: small ? 6 : 0),
+      padding: EdgeInsets.only(bottom: gap ?? (small ? 6 : 0)),
       child: Semantics(
         button: true,
         label: t('Effects'),
