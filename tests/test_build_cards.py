@@ -1,0 +1,121 @@
+"""(user 2026-12-29 "make the inspector one card with the card banner style separating the sections", "also allow it to
+scroll", and a bloom's own card) Build's right side: one scrolling card for the picked sprig, a card for the bloom."""
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import keyring
+import pytest
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
+from PySide6.QtWidgets import QApplication
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def window(qapp, tmp_path, monkeypatch):
+    from sprigcast.app import theme
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    theme.apply_theme(qapp)
+    QSettings().clear()
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="c", kind="color", name="Red", settings={"color": "#ff0000"})],
+        scenes=[Scene(id="a", name="Game", canvas="horizontal", items=[SceneItem(source="c")]),
+                Scene(id="b", name="Chat", canvas="horizontal"), Scene(id="v", name="Tall", canvas="vertical")],
+        active_scenes={"horizontal": "a", "vertical": "v"})
+    w = MainWindow(col, tmp_path / "scenes.json")
+    w.resize(1280, 640)
+    w.show()
+    w._set_mode("build")
+    w._pick_bloom("a")
+    yield w
+    w.close()
+    QSettings().clear()
+
+
+def _settle():
+    for _ in range(5):
+        QApplication.processEvents()
+
+
+def _pick(w):
+    w.source_list.setCurrentRow(0)
+    w._refresh_properties()
+    _settle()
+
+
+def _wheel(widget):
+    from PySide6.QtTest import QTest
+
+    window = widget.window()
+    at = widget.mapTo(window, widget.rect().center())
+    QTest.wheelEvent(window.windowHandle(), QPointF(at), QPoint(0, -120))  # as a real wheel: ignored, it goes up
+    _settle()
+
+
+def test_the_name_stays_and_the_rows_scroll_under_it(window):
+    w = window
+    _pick(w)
+    scroll = w.prop_scroll
+    assert w.prop_head.isVisible() and not scroll.isAncestorOf(w.prop_head) and w.prop_name.text() == "Red"
+    assert w.prop_head.kind.text().startswith("Color")
+    bar = scroll.verticalScrollBar()
+    assert bar.maximum() > 0 and scroll.scrolls and scroll.over.isVisible()  # a short window: the thin bar shows
+    right = max(row.mapTo(scroll, QPoint(row.width(), 0)).x() for row in w.place_card.rows if row.isVisible())
+    assert right <= scroll.over.x() + 6  # and lies beside the rows, never over a control
+    for box in (w.spin["x"], w.spin["w"], w.bounds_mode):  # the wheel over a number or a list scrolls, never changes it
+        bar.setValue(0)
+        scroll.ensureWidgetVisible(box)
+        _settle()
+        at = bar.value()
+        before = box.value() if hasattr(box, "value") else box.currentIndex()
+        _wheel(box)
+        assert bar.value() > at and before == (box.value() if hasattr(box, "value") else box.currentIndex())
+
+
+def test_a_bloom_picked_shows_what_its_menu_has(window):
+    w, col = window, window.collection
+    _pick(w)
+    assert not w.bloom_card.isVisible() and w.leaf_card.isVisible()
+    w.source_list.clearSelection()
+    w.source_list.setCurrentRow(-1)
+    w._refresh_properties()
+    _settle()
+    assert w.bloom_card.isVisible() and not w.place_card.isVisible() and w.prop_name.text() == "Game"
+    assert w.prop_head.kind.text() == "Bloom · 1 sprig"
+    assert w.bloom_link_row.isVisible() and not w.bloom_overlay_row.isVisible()  # two canvases, no Overlay yet
+    assert "ms" in w.bloom_moves.text()
+    on = w.bloom_live.isChecked()
+    w.bloom_live.click()
+    assert col.scene("a").show_on_live is (not on)
+    w.prop_name.setText("Gaming")
+    w._on_name_edited()
+    assert col.scene("a").name == "Gaming"
+
+
+def test_clicking_the_open_bloom_leaves_its_sprig_for_the_bloom(window):
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    w = window
+    _pick(w)
+    assert w._item() is not None
+    tree = w.scene_tree
+    rows = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    for each in rows:
+        rows += [each.child(i) for i in range(each.childCount())]
+    row = next(r for r in rows if r.data(0, ROLE_ID) == "a" and r.data(0, ROLE_ROW) not in ("item", "inner", "add"))
+    rect = tree.visualItemRect(row)
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(rect.left() + 60, rect.center().y()))
+    _settle()
+    assert w._item() is None and w.bloom_card.isVisible()

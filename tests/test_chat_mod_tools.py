@@ -38,10 +38,10 @@ def _view(app, *messages, powers=("timeout", "ban", "delete")):
 def _line_point(view, row: int) -> QPoint:
     block = view.document().findBlockByNumber(row)
     rect = view.document().documentLayout().blockBoundingRect(block)
-    return QPoint(40, round(rect.center().y() - view.verticalScrollBar().value()))
+    return QPoint(40, round(rect.bottom() - 8 - view.verticalScrollBar().value()))
 
 
-def test_hover_bar_shows_what_the_line_allows_and_ban_asks_first(app):
+def test_hover_bar_shows_what_the_line_allows(app):
     view = _view(app, ChatMessage("twitch", "moss", "hello", id="m1", user_id="7"),
                  ChatMessage("twitch", "me", "hi", id="m2", user_id="1", badges=("broadcaster",)))
     asked = []
@@ -49,31 +49,32 @@ def test_hover_bar_shows_what_the_line_allows_and_ban_asks_first(app):
 
     view._hover_line(_line_point(view, 0))
     assert view.quick.isVisible()
-    assert all(b.isVisibleTo(view.quick) for b in view.quick.buttons.values())
+    # (user 12-29, the cleaner chat) Reply, Pin, Timeout and the menu; Delete and Ban are in the menu
+    assert [a for a, b in view.quick.buttons.items() if b.isVisibleTo(view.quick)] == ["pin", "timeout", "menu"]
 
     view.quick.buttons["timeout"].click()
     assert asked == [("m1", "timeout", 600)]
 
+    pins = []
+    view.pin_asked.connect(lambda m: pins.append(m.id))
     view._hover_line(_line_point(view, 0))
-    view.quick.buttons["ban"].click()  # first press only asks
-    assert asked == [("m1", "timeout", 600)] and view.quick.buttons["ban"].text() == "Sure?"
-    view.quick.buttons["ban"].click()
-    assert asked[-1] == ("m1", "ban", 0)
+    view.quick.buttons["pin"].click()
+    assert pins == ["m1"]
 
-    view._hover_line(_line_point(view, 1))  # the channel's owner: nothing to offer
-    assert not view.quick.isVisible()
+    view._hover_line(_line_point(view, 1))  # the channel's owner: nothing to time out
+    assert not view.quick.buttons["timeout"].isVisibleTo(view.quick)
     view._hover_line(None)
     assert not view.quick.isVisible()
 
 
-def test_hover_bar_hides_delete_without_a_message_id_and_stays_off_without_powers(app):
+def test_hover_bar_hides_pin_without_a_message_id_and_offers_only_the_menu_without_powers(app):
     view = _view(app, ChatMessage("kick", "moss", "hello", user_id="7"), powers=("timeout", "ban"))
     view._hover_line(_line_point(view, 0))
-    assert view.quick.isVisible() and not view.quick.buttons["delete"].isVisibleTo(view.quick)
+    assert view.quick.isVisible() and not view.quick.buttons["pin"].isVisibleTo(view.quick)
 
     quiet = _view(app, ChatMessage("kick", "moss", "hello", user_id="7"), powers=())
     quiet._hover_line(_line_point(quiet, 0))
-    assert not quiet.quick.isVisible()
+    assert [a for a, b in quiet.quick.buttons.items() if b.isVisibleTo(quiet.quick)] == ["menu"]  # Hide, Copy Message
 
 
 def test_clicking_a_name_asks_for_the_card_and_keeps_the_chat(app):
@@ -87,8 +88,9 @@ def test_clicking_a_name_asks_for_the_card_and_keeps_the_chat(app):
     view.user_asked.connect(lambda m: asked.append(m.user))
     point = None
     for x in range(0, 120, 2):  # find the name's link on the line
-        if view.anchorAt(QPoint(x, _line_point(view, 0).y())).startswith(chat_panel.USER_LINK):
-            point = QPoint(x, _line_point(view, 0).y())
+        y = _line_point(view, 0).y() - 20  # (the name's line is over the words)
+        if view.anchorAt(QPoint(x, y)).startswith(chat_panel.USER_LINK):
+            point = QPoint(x, y)
             break
     assert point is not None
     for kind in (QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease):

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -128,9 +128,9 @@ AMBER = "#e39a0b" if QColor(theme.PANEL).lightnessF() > 0.5 else theme.WARN
 
 class SourceChip(QAbstractButton):
     """One platform on the panel's top line: its logo, and a dot (green: reading, amber: needs you, gray: waiting).
-    Raised while its lines show here, bare while you put them away."""
+    Faded while you put its lines away."""
 
-    SIZE = QSize(34, 30)
+    SIZE = QSize(28, 30)
 
     def __init__(self, platform: str, name: str, parent: QWidget | None = None):
         super().__init__(parent)
@@ -149,19 +149,73 @@ class SourceChip(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.shown or self.underMouse():
-            p.setPen(QColor(theme.CARD_EDGE))
-            p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() else theme.RAISED))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
-        p.setOpacity(1.0 if self.shown else 0.45)
-        p.drawPixmap((self.width() - 18) // 2, 6, platform_logos.tile(self.platform, 18, ratio=self.devicePixelRatioF() or 2.0))
-        p.setOpacity(1.0)
-        dot = {"live": theme.ACCENT, "needs": AMBER}.get(self.state, theme.MUTED)
+        _soft(p, self)
+        _logo(p, self.platform, self.rect(), self.shown, self.state)
+        p.end()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self.update()
+
+
+def _soft(p: QPainter, button: QAbstractButton) -> None:
+    """The line icons' soft fill under the pointer."""
+    if button.underMouse() or button.isDown():
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.PANEL))
-        p.drawEllipse(QRectF(self.width() - 12, 18, 12, 12))
-        p.setBrush(QColor(dot))
-        p.drawEllipse(QRectF(self.width() - 10, 20, 8, 8))
+        p.setBrush(QColor(128, 128, 128, 90 if button.isDown() else 46))
+        p.drawRoundedRect(QRectF(button.rect()).adjusted(0, 1, 0, -1), 9, 9)
+
+
+def _logo(p: QPainter, platform: str, box, shown: bool, state: str) -> None:
+    """A platform's logo in the middle of `box`, its dot at the corner in a ring of the title bar's color."""
+    size = 20
+    x, y = box.x() + (box.width() - size) / 2 - 1, box.y() + (box.height() - size) / 2 - 1
+    p.setOpacity(1.0 if shown else 0.4)
+    p.drawPixmap(QPointF(x, y), platform_logos.tile(platform, size, ratio=p.device().devicePixelRatioF() or 2.0))
+    p.setOpacity(1.0)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.PANE_TITLE))
+    p.drawEllipse(QRectF(x + size - 8, y + size - 8, 12, 12))
+    p.setBrush(QColor({"live": theme.ACCENT, "needs": AMBER}.get(state, theme.MUTED)))
+    p.drawEllipse(QRectF(x + size - 6, y + size - 6, 8, 8))
+
+
+class LogosFold(QAbstractButton):
+    """A narrow chat's platforms in one: the first logo and how many there are; a click lists them."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.platform, self.count, self.state = "", 0, ""
+        self.setFixedSize(42, 30)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(tr("Channels"))
+        self.setToolTip(tr("Channels"))
+
+    def show_state(self, chips: list[SourceChip]) -> None:
+        """The one that needs you shows first; the dot is the worst of them."""
+        worst = next((c for want in ("needs", "") for c in chips if c.state == want), chips[0] if chips else None)
+        if worst is not None:
+            self.platform, self.state = worst.platform, worst.state
+        self.count = len(chips)
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        if not self.platform:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _soft(p, self)
+        _logo(p, self.platform, QRect(0, 0, 28, 30), True, self.state)
+        font = self.font()
+        font.setPixelSize(13)
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(QRectF(28, 0, 12, 30), Qt.AlignmentFlag.AlignCenter, str(self.count))
         p.end()
 
     def enterEvent(self, event) -> None:  # noqa: N802

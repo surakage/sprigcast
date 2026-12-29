@@ -470,6 +470,12 @@ def test_a_short_window_puts_sound_beside_a_tall_canvas_as_rows(tmp_path, monkey
         assert stage.sound_beside and sound.side
         strip = sound.strips["mic"]
         assert strip.row_mode and strip.fader.across
+        # (Petal, 2026-12-29) the same rows as under the canvas, in one column; the icon mutes
+        assert strip.in_grid and sound.row.cells(sound.scroller.viewport().width())[0] == 1
+        strip.mute.click()
+        assert col.source("mic").settings.get("muted") is True
+        strip.mute.click()
+        assert not col.source("mic").settings.get("muted")
         assert sound.chips["all"].text() == "" and not sound.chips["all"].icon().isNull()
         assert sound.kind.text() == "" and sound.find_button.isVisible() and not sound.search.isVisible()
         fader = strip.fader

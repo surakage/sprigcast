@@ -14,16 +14,15 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from sprigcast import art_packs
 from sprigcast.core import pacing
 
 log = logging.getLogger(__name__)
 
-FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "stage"
 UNIT = 110 * 0.0112  # pixels in a critter's film for one unit of its drawing (200 units square)
 OWN = ("stand",)  # moves only some films have, always packed last: a rebuilt critter's own standing loop
 MOST = 5  # films kept: a critter or two and the Baskets in use
@@ -39,11 +38,23 @@ QUIET_S = 60.0  # nobody has drawn from a film for this long: it's let go, whoev
 # far less to scale for every picture drawn.
 SHRINKS = (0.375, 0.5, 0.75)
 GRID = 8
-WEAK_MOST = 0.5  # on a weak or older PC (lowend.weak_now) a film is never kept above half size
+WEAK_MOST = 0.5  # on a weak or older PC (engine_level.light) a film is never kept above half size
 _WEAK: list = []
 _INDEX: dict[str, Any] = {}
 _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
 _LOCK = threading.Lock()
+
+
+def folder():
+    return art_packs.folder("critters/stage")
+
+
+def _here(pack: str) -> None:
+    if pack == "critters":
+        _INDEX.clear()
+
+
+art_packs.on_ready(_here)
 
 
 def info(name: str) -> dict[str, Any] | None:
@@ -51,7 +62,7 @@ def info(name: str) -> dict[str, Any] | None:
     and half (its half width), in its film's pixels."""
     if not _INDEX:
         try:
-            _INDEX.update(json.loads((FOLDER / "stage.json").read_text(encoding="utf-8")))
+            _INDEX.update(json.loads((folder() / "stage.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
             _INDEX["-"] = None
     return _INDEX.get(name)
@@ -59,12 +70,9 @@ def info(name: str) -> dict[str, Any] | None:
 
 def _weak() -> bool:
     if not _WEAK:
-        try:
-            from sprigcast.app import lowend
+        from sprigcast.core import engine_level
 
-            _WEAK.append(bool(lowend.weak_now()))
-        except Exception:  # noqa: BLE001 (no window: tests, tools)
-            _WEAK.append(False)
+        _WEAK.append(engine_level.light())
     return _WEAK[0]
 
 
@@ -137,7 +145,7 @@ class Film:
             table = critter_models.recolouring(pairs) if pairs else None
         wide, high = self.known["size"]
         foot_x, foot_y = self.known["foot"]
-        with av.open(str(FOLDER / f"{self.name}.webm")) as film:
+        with av.open(str(folder() / f"{self.name}.webm")) as film:
             critter_models.two_threads(film.streams.video[0])
             for frame in film.decode(video=0):
                 if len(self.pictures) >= self.most:

@@ -350,6 +350,9 @@ def test_set_aside_files_are_not_gardens(setup):
     file.with_suffix(".broken.json").write_text("{", encoding="utf-8")
     file.with_suffix(".before-sprigs.json").write_text("{}", encoding="utf-8")
     file.with_suffix(".before-sound-files.json").write_text("{}", encoding="utf-8")  # (Maple, Mac build 22)
+    for kind in ("tools", "sprig-only", "one-list", "one-sprig", "vertical-twins", "vertical-cards",
+                 "built-in-plugins"):  # every copy app/main.py makes on open (Dew, 0.7 build 11)
+        file.with_suffix(f".before-{kind}.json").write_text("{}", encoding="utf-8")
     shelf.index_path.unlink()  # a lost list is rebuilt from the files: the set-aside copies stay out of it
     again = Shelf(folder)
     assert sorted(g.name for g in again.gardens()) == ["Gaming", "Main"]

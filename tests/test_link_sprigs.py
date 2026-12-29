@@ -89,7 +89,7 @@ def test_a_vertical_sprig_links_with_a_horizontal_one_from_the_inspector(window)
     _pick(w, "b1", "p1")
     assert w.prop_link.isHidden()  # the horizontal one is what others link with
     _pick(w, "b3", "p3")
-    assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "Link with Horizontal"
+    assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "None"
     w._fill_sprig_link_menu()
     assert [a.text() for a in w.prop_link_menu.actions()] == ["Card", "Moss"]
     before = _spot(col, "b3")
@@ -99,7 +99,7 @@ def test_a_vertical_sprig_links_with_a_horizontal_one_from_the_inspector(window)
     assert _thing(col, placed, "vertical") is _thing(col, "p1", "horizontal")
     assert _spot(col, "b3") == before
     assert col.source(placed).name == "Card (Vertical)" and col.source("p1").name == "Card"
-    assert w.prop_name.text() == "Card (Vertical)" and w.prop_link.text().strip() == "Linked with Card"
+    assert w.prop_name.text() == "Card (Vertical)" and w.prop_link.text().strip() == "Card"
 
 
 def test_renaming_the_horizontal_one_renames_the_linked_one_and_unlink_keeps_the_settings(window):
@@ -116,7 +116,7 @@ def test_renaming_the_horizontal_one_renames_the_linked_one_and_unlink_keeps_the
     w.prop_link_menu.actions()[0].trigger()
     mine = _thing(col, col.scene("b3").items[0].source, "vertical")
     assert mine is not _thing(col, "p1", "horizontal") and mine.settings["color"] == "#ff0000"
-    assert w.prop_link.text().strip() == "Link with Horizontal"
+    assert w.prop_link.text().strip() == "None"
 
 
 def test_moving_it_in_one_bloom_leaves_the_others_where_they_are(window):
@@ -185,7 +185,7 @@ def test_by_mouse_link_and_drag_the_number_boxes_stay_apart(window):
     act = next(a for a in menu.actions() if a.text() == "Card")
     QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
     QTest.qWait(200)
-    assert w.prop_link.text().strip() == "Linked with Card" and _spot(col, "b3") == before
+    assert w.prop_link.text().strip() == "Card" and _spot(col, "b3") == before
     assert any(r.text(0) == "Card (Vertical)" for r in rows())
     if os.environ.get("LINK_SHOT"):
         w.grab().save(os.environ["LINK_SHOT"])
@@ -203,7 +203,7 @@ def test_a_vertical_group_links_with_a_horizontal_one(window):
     _grouped(col)
     w._refresh_all()
     _pick(w, "b3", "p3")
-    assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "Link with Horizontal"
+    assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "None"
     before, inside = _spot(col, "b3"), [(i.x, i.y) for i in col.scene("v").items]
     w._fill_sprig_link_menu()
     next(a for a in w.prop_link_menu.actions() if a.text() == "Card").trigger()
@@ -211,7 +211,7 @@ def test_a_vertical_group_links_with_a_horizontal_one(window):
     layout = col.shape_for(col.part_of(col.source(placed)), "vertical")
     assert [i.source for i in layout.items] == [i.source for i in col.scene("h").items]
     assert _spot(col, "b3") == before and [(i.x, i.y) for i in layout.items] == inside
-    assert col.source(placed).name == "Card (Vertical)" and w.prop_link.text().strip() == "Linked with Card"
+    assert col.source(placed).name == "Card (Vertical)" and w.prop_link.text().strip() == "Card"
 
 
 def test_a_group_of_other_things_has_nothing_to_link_with(window):

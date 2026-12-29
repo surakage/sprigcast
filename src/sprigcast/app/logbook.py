@@ -22,6 +22,7 @@ import contextlib
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -169,9 +170,34 @@ def flush() -> None:
         _handler.flush()
 
 
+# COM's own handled "can't call out during an input call" (0x8001010d), noted by faulthandler as the window's Close
+# button was pressed, just before the window started closing and turned the notes off (Dew, 0.7 build 11: closing
+# normally put "Windows fatal exception" in crash.log again). A note like that, with the closing line right after it,
+# is no crash: it is taken out at the next start, before anything reads crash.log.
+_CLOSING_NOTE = re.compile(r"Windows fatal exception: code 0x8001010d\n(?:(?!Windows fatal exception)(?!=== )[^\n]*\n)"
+                           r"{0,200}?(?=closing: crash notes off)")
+
+
+def drop_closing_notes(text: str) -> tuple[str, int]:
+    """crash.log's text without the handled 0x8001010d notes written while closing, and how many went."""
+    return _CLOSING_NOTE.subn("", text)
+
+
+def _tidy_crash_log(path: Path) -> None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        tidy, gone = drop_closing_notes(text)
+        if gone:
+            path.write_text(tidy, encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _sweep(folder: Path, today: Path) -> None:
     """What faulthandler wrote straight to crash.log or today's log last run is scrubbed now, before this run
     writes to them; older logs (anything an older SprigCast wrote) on a side thread that rests as it goes."""
+    if (folder / "crash.log").exists():
+        _tidy_crash_log(folder / "crash.log")
     first = [p for p in (folder / "crash.log", today) if p.exists()]
     privacy.sweep(folder, first)
     rest = [p for p in privacy.log_files(folder) if p not in first]

@@ -173,12 +173,19 @@ def test_viewer_voices_keeps_the_switch_the_seconds_and_each_price(window):
     window.open_page("viewers")
     assert not window.viewers_on.isChecked() and window.viewers_seconds.value() == 30
     assert "clear" not in window.viewer_bits and len(window.viewer_bits) == 66
-    assert window.viewer_bits["deep"].text() == "Free" and window.viewer_bits["robot"].text() == "50 Bits"
+    assert window.viewer_bits["deep"].currentText() == "Free" and window.viewer_bits["robot"].currentText() == "50 Bits"
+    assert [window.viewer_bits["robot"].itemData(i) for i in range(6)] == [0, 25, 50, 100, 250, 500]
+
+    def pick(voice_id, bits):
+        box = window.viewer_bits[voice_id]
+        box.setCurrentIndex(box.findData(bits))
+        box.activated.emit(box.currentIndex())
+
     window.viewers_on.click()
     window.viewers_seconds.setValue(45)
-    window.viewer_bits["robot"].setValue(200)
-    window.viewer_bits["deep"].setValue(10)
-    window.viewer_bits["ghost"].setValue(0)
-    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 200, "deep": 10, "ghost": 0}}
-    window.viewer_bits["robot"].setValue(50)  # back to the usual: not kept
-    assert voice_viewers.load()["bits"] == {"deep": 10, "ghost": 0}
+    pick("robot", 250)
+    pick("deep", 25)
+    pick("ghost", 0)
+    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 250, "deep": 25, "ghost": 0}}
+    pick("robot", 50)  # back to the usual: not kept
+    assert voice_viewers.load()["bits"] == {"deep": 25, "ghost": 0}

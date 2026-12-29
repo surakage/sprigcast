@@ -88,7 +88,8 @@ TILE = 20  # a sprig's kind tile
 PLUS = 26  # the round + on a heading
 INDENT = 14
 CARDS = False  # (user 2026-12-28) the blooms are a plain list on the column, no card behind them
-CARD_BAR = 34  # (Petal) the Blooms card's bar, as the inspector's cards
+CARD_BAR = 34  # (Petal) a folder card's bar
+HEAD_BAR = 42  # the Blooms card's own head, as every card on Build and Live
 
 
 def heading_item(title: str, note: str, folder_key: str) -> QTreeWidgetItem:
@@ -133,6 +134,11 @@ def name_left(tree, item) -> int:
     if row == "bloom":
         return int(x)  # (user 12-26) no bloom picture
     return int(x + TILE + 8)
+
+
+def lock_ink() -> str:
+    """A locked sprig's amber lock: the deeper one the sound levels have on a light theme."""
+    return theme.WARN if theme.mode_of(theme.theme_in_use) == "light" else "#d9a420"
 
 
 def _row_font(font: QFont) -> QFont:
@@ -503,8 +509,9 @@ class LibraryDelegate(QStyledItemDelegate):
         if row == "bloom":
             out["band"] = QRectF(x0, top, full.right() - x0, h)
             out["arrow"] = QRectF(x0 + 2, mid - 7, 14, 14)
-            out["icon"] = QRectF(x0 + 24, mid - 8, 16, 16)
-            right = full.right() - 8
+            # (Petal, 1024) a narrow column: tighter gaps, so a picked (bolder) name still reads whole beside LIVE
+            name_at, right = (x0 + 42, full.right() - 6) if narrow else (x0 + 48, full.right() - 8)
+            out["icon"] = QRectF(x0 + (20 if narrow else 24), mid - 8, 16, 16)
             hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
             if index.data(ROLE_OPEN) and (not narrow or hovered):  # (Petal, 1024) its name first: menu on hover
                 out["menu"] = QRectF(right - 20, mid - 10, 20, 20)
@@ -514,13 +521,13 @@ class LibraryDelegate(QStyledItemDelegate):
                 f.setPixelSize(10)
                 f.setWeight(QFont.Weight.Black)
                 pill = max(38, QFontMetrics(f).horizontalAdvance(tr("LIVE")) + 14)  # (fr "EN DIRECT": its words whole)
-                if right - x0 - 48 - pill - 6 >= NAME_ROOM:
+                if right - name_at - pill - 6 >= NAME_ROOM:
                     out["live"] = QRectF(right - pill, mid - 8, pill, 16)
-                    right -= pill + 6
+                    right -= pill + (4 if narrow else 6)
                 else:  # (a narrow column) the name first: on air is a dot
                     out["dot"] = QRectF(right - 10, mid - 4, 8, 8)
                     right -= 16
-            out["name"] = QRectF(x0 + 48, top, right - x0 - 48, h)
+            out["name"] = QRectF(name_at, top, right - name_at, h)
             return out
         guide = x0 + 8 + (level - 1) * LEVEL_STEP  # each level's guide line under its arrow
         out["guide"] = QRectF(guide, top, 2, full.height())
@@ -676,7 +683,7 @@ class LibraryDelegate(QStyledItemDelegate):
                 p, g["icon"].toRect())
             if "lock" in g:
                 locked = bool(index.data(ROLE_LOCK))
-                lock = icons.pixmap("lock" if locked else "unlock", theme.PICK_TEXT if lit else "#d9a420" if locked else theme.MUTED, 15)
+                lock = icons.pixmap("lock" if locked else "unlock", theme.PICK_TEXT if lit else lock_ink() if locked else theme.MUTED, 15)
                 p.drawPixmap(QRectF(g["lock"].center().x() - 7.5, g["lock"].center().y() - 7.5, 15, 15).toRect(), lock)
             if "trash" in g:
                 bin_ = icons.pixmap("trash", theme.PICK_TEXT if lit else theme.BAD, 15)  # (on the bright row: its ink)
@@ -1135,6 +1142,14 @@ class Library(QFrame):
     under it (a group opens to its things), so there's no second list. While you search, sprigs no bloom shows
     are found too."""
 
+    SIDES = (8, 0, 8, 8)  # round its bar and rows, inside the card's thin edge
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        """(Petal BUILD3-SPEC) one rounded card on the well: its bar, then the plain list."""
+        from sprigcast.app.live_stage import CARD_ROUND, paint_card
+
+        paint_card(self, CARD_ROUND, HEAD_BAR)
+
     tab_picked = Signal(str)  # kept for the tour's old stops: "" Blooms, PART_ROOT every sprig (search / tests)
 
     def rows_need(self) -> int:
@@ -1152,7 +1167,7 @@ class Library(QFrame):
             if item.isExpanded():
                 todo.extend(item.child(i) for i in range(item.childCount()))
         m = self.layout().contentsMargins()
-        return m.top() + m.bottom() + self.search.sizeHint().height() + 14 + CARD_BAR + rows
+        return m.top() + m.bottom() + self.search.sizeHint().height() + 21 + HEAD_BAR + rows
 
     def __init__(self, tree: LibraryTree):
         super().__init__()
@@ -1161,10 +1176,9 @@ class Library(QFrame):
         self.tab_buttons: dict[str, QPushButton] = {}
         self.small = None
         self.setObjectName("libraryCard")
-        self.setStyleSheet(f"#libraryCard {{ background: {theme.BG}; border: none; }}")  # the well, as the inspector
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("#libraryCard { background: transparent; border: none; }")  # (paintEvent: a rounded card)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(*self.SIDES)
         layout.setSpacing(10)
         self.head = layout
         self.search = QLineEdit()
@@ -1190,13 +1204,13 @@ class Library(QFrame):
         inside.setSpacing(0)
         bar = self.tabs_pill = QFrame()  # (the tour's old name for what heads the list)
         bar.setObjectName("bloomsBar")
-        bar.setFixedHeight(CARD_BAR)
+        bar.setFixedHeight(HEAD_BAR)
         self._bar_style(open_=True)
         line = QHBoxLayout(bar)
-        line.setContentsMargins(4, 0, 0, 0)
+        line.setContentsMargins(6, 0, 0, 0)
         line.setSpacing(8)
         self.title = QLabel(tr("Blooms"))
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 900;")
         line.addWidget(self.title, 1)
         self.add = QPushButton()
         self.add.setObjectName("bloomsAdd")
@@ -1227,7 +1241,7 @@ class Library(QFrame):
         room.setObjectName("bloomsSearch")
         room.setStyleSheet("#bloomsSearch { background: transparent; border: none; }")
         room_lay = QHBoxLayout(room)
-        room_lay.setContentsMargins(0, 2, 0, 6)
+        room_lay.setContentsMargins(0, 9, 0, 6)
         room_lay.addWidget(self.search)
         inside.addWidget(room)
         tree.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._fit_bar_room))
@@ -1286,8 +1300,8 @@ class Library(QFrame):
         if small == self.small:
             return
         self.small = small
-        side = 6 if small else 10
-        self.layout().setContentsMargins(side, 10, side, 10)
+        side = 6 if small else self.SIDES[0]
+        self.layout().setContentsMargins(side, 0, side, self.SIDES[3])
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().resizeEvent(event)

@@ -730,7 +730,7 @@ def test_every_critter_and_basket_has_its_stage_film(cc):
     critter_models.info("-")
     baskets = {f"basket-{kind}" for kind in cc.BASKETS}
     assert set(index) == {n for n in critter_models._INDEX if n != "-"} | baskets
-    files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
+    files = {f.stem: f.stat().st_size for f in critter_stage.folder().glob("*.webm")}
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
     plain_moves = {move: count for move, count in moves[plain()].items() if move != "stand"}
