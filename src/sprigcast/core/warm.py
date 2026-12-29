@@ -57,7 +57,8 @@ MODULES = [
     "sprigcast.app.lowend", "sprigcast.app.optimize", "sprigcast.app.connections_page",
     "sprigcast.app.getting_started", "sprigcast.app.media_dialog", "sprigcast.app.game_dialog",
     "sprigcast.app.camera_popup", "sprigcast.app.web_page_dialog",
-    "sprigcast.app.source_record_box", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
+    "sprigcast.app.settings_cards", "sprigcast.app.going_live_cards", "sprigcast.app.recording_cards",
+    "sprigcast.app.sound_cards", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
     "sprigcast.app.projector", "sprigcast.app.stream_details_dialog",
     # A place's pop-up (Mike SC-QEEB52, live on an E2-7110): its first open held the window 8.5 s, inside the SVG
     # library's first load for the platform logos (platform_logos.tile) and the pop-up's own modules.
