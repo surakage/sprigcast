@@ -1,0 +1,13 @@
+name: Scratch iPhone sound check
+on: push
+jobs:
+  fx:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd companion/ios
+          clang++ -std=gnu++17 -O2 -c Runner/Fx/VoiceFx.cpp -o /tmp/v.o
+          swiftc -O -import-objc-header Runner/Fx/VoiceFx.h Runner/Fx/PhoneFx.swift ScreenShare/Direct/AudioEncoder.swift ../../scratch/fx/main.swift /tmp/v.o -lc++ -o /tmp/fx
+          /tmp/fx
