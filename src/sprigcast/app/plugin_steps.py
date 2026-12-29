@@ -575,24 +575,9 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     for chip in pill.group.buttons():
         chip.setMinimumHeight(30)
 
-    # (Petal 12-23) the stack is as tall as the tab shown, so a short tab leaves no empty patch: the pop-up then
-    # follows the taller column (often the Steps card). It grows and shrinks downward from where its top sits,
-    # so the Steps list (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)
-    stack = _ShownStack()
-    stack.setStyleSheet("background: transparent;")
-    # (Dew, 0.7 build 5) the stack and its holders go into the page empty, and each card moves inside the page:
-    # a filled card taken out of the page and put back was restyled twice (Acorn Toss froze the window 4 s)
-    column.insertWidget(column.indexOf(tabbed[0][1]), stack)
+    stack = dialog.step_stack
     for _t, frame in tabbed:
-        holder = QWidget()  # each tab's card as tall as its rows, at the top: never stretched to the tallest tab
-        holder.setStyleSheet("background: transparent;")
-        lay = QVBoxLayout(holder)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addStretch(1)
-        stack.addWidget(holder)
-        column.removeWidget(frame)
-        lay.insertWidget(0, frame)
-        frame.setVisible(True)
+        frame.parentWidget().layout().addStretch(1)  # as tall as its rows, at the top: never stretched
 
     stack.currentChanged.connect(lambda _i: (stack.updateGeometry(), _fit_height(dialog)))
 
@@ -605,7 +590,24 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     column.insertWidget(0, pill)
     dialog.step_pill = pill
     dialog.step_tab_titles = [t for t, _f in tabbed if t != MORE_TITLE]
-    dialog.step_stack = stack
+
+
+def _tab_stack(titles: list[str], homes: dict) -> QWidget:
+    """The steps' stack with an empty tab for each, its layout in homes[title].
+
+    (Petal 12-23) The stack is as tall as the tab shown, so a short tab leaves no empty patch: the pop-up then follows
+    the taller column (often the Steps card). It grows and shrinks downward from where its top sits, so the Steps list
+    (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)."""
+    stack = _ShownStack()
+    stack.setStyleSheet("background: transparent;")
+    for title in titles:
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        homes[title] = QVBoxLayout(holder)
+        homes[title].setContentsMargins(0, 0, 0, 0)
+        homes[title].setSpacing(0)
+        stack.addWidget(holder)
+    return stack
 
 
 WIDE_ROOM = 1240  # (Petal pc-08 rule B) a screen this wide gives a tall step two columns (the pop-up 860+ wide)
@@ -869,6 +871,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     page = QWidget(dialog.body.parentWidget())
     page.setObjectName("settingsWindow")  # settings_parts' rows are styled under this name
     page.setStyleSheet(settings_parts.style())
+    # (user 2026-12-28, build 7: "opening plugin settings also freezes the screen") and its scroll holds it from the
+    # start too: put there once filled, every box on it was styled a second time
+    mid = _mid_well(dialog, page) if getattr(dialog, "_flat", False) else None
     column = QVBoxLayout(page)
     column.setContentsMargins(0, 0, 6, 0)
     column.setSpacing(14)
@@ -881,9 +886,15 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
         tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
     tabbed: list[tuple[str, QWidget]] = []
+    homes: dict[str, QVBoxLayout] = {}  # each step's own tab, there before its card: a filled card is never moved
+    if tab_names and steps:
+        dialog.step_stack = _tab_stack([title for title, _m in steps], homes)
+        column.addWidget(dialog.step_stack)
+    page_column = column
     built: list[tuple] = []  # each numbered step: (its card, its rows, their layout, holds a grid)
     n = 0
     for title, members in steps:
+        column = homes.get(title, page_column)
         more = title == MORE_TITLE
         if not more:
             n += 1
@@ -1068,6 +1079,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         dialog.step_cards[title] = frame
         if tab_names and (not more or own_page):
             tabbed.append((title, frame))
+    column = page_column
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     _tables_full(page)
@@ -1096,11 +1108,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         link_frame, first_frame = panel
         holder_lay = first_frame.parentWidget().layout() if first_frame.parentWidget() is not None else None
         if holder_lay is not None and holder_lay is not column:
-            column.removeWidget(link_frame)
-            at = holder_lay.indexOf(first_frame)
-            holder_lay.insertWidget(at, link_frame)
-            holder_lay.insertSpacing(at + 1, LINKED_GAP)  # (Petal plugins6) a 12 px gap between the two panels
-            link_frame.setVisible(True)
+            holder_lay.insertSpacing(holder_lay.indexOf(first_frame), LINKED_GAP)  # (Petal plugins6) a 12 px gap
     for held, frame in getattr(dialog, "event_more_panels", []):  # an event's More panel: under its step, on its tab
         lay = frame.parentWidget().layout() if frame.parentWidget() is not None else None
         if lay is not None and lay is not column and lay.indexOf(held) < 0:
@@ -1126,7 +1134,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     row = QHBoxLayout()
     row.setSpacing(16)
     row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
-    row.addWidget(page, 0 if tabbed else 1, Qt.AlignmentFlag.AlignTop)
+    row.addWidget(mid or page, 0 if tabbed else 1, Qt.AlignmentFlag.AlignTop)
     if tabbed:  # the scroll bar's kept room sits at the right, so nothing slides when it comes and goes
         row.addStretch(1)
     dialog.body.addLayout(row)
@@ -1148,8 +1156,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         dialog.step_pill.hide()
     left.addStretch(1)
     if getattr(dialog, "_flat", False):
+        dialog.breathe()
         _go_flat(dialog, row, left, column, holder)
-        _middle_scrolls(dialog, row, page)
+        dialog.breathe()
+        _middle_scrolls(dialog, row, page, mid)
     for frame in dialog.step_cards.values():
         box = frame.layout()
         if getattr(frame, "two_columns", False) and box is not None:
@@ -1183,10 +1193,10 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     for i in reversed(range(row.count())):  # the room kept for a scroll bar goes to the steps too
         if row.itemAt(i).spacerItem() is not None:
             row.takeAt(i)
-    row.setStretchFactor(page, 1)
     flatten_all(holder, edge=True)
     flatten_all(dialog.step_page)
     _even_bars(holder, dialog.step_page)
+    dialog.breathe()
     dialog.flat_bar_h = FLAT_BAR_H  # (the Preview comes in later: source_preview gives its bar this height too)
     # (user 12-27 cleared Petal's plugins5 C / plugins10-12, PLUGIN-POPUP-SPEC.md) the step's panel says only its name
     # (its number is in the list); the Steps list has no bar and no count, its rows rounded picks
@@ -1197,6 +1207,7 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     _steps_column(dialog)
     column.setContentsMargins(MID_PAD, MID_PAD, MID_PAD, MID_PAD)
     _panel_cards(dialog)
+    dialog.breathe()
     _preview_under_steps(dialog, left)
     if getattr(dialog, "preview_right", False):
         _preview_column(dialog, row)
@@ -1449,29 +1460,34 @@ class _MidScroll(QScrollArea):
         return QSize(hint.width(), min(hint.height(), 160))
 
 
-def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
-    """The middle pane in a scroll of its own, as tall as the screen allows (the pop-up's own scroll then never
-    has to): its scroll bar sits inside the pane, left of the Preview's column."""
+def _mid_well(dialog, page: QWidget) -> "_MidScroll":
+    """The middle pane's scroll, as tall as the screen allows (the pop-up's own scroll then never has to), holding
+    its page while that's still empty."""
     from sprigcast.app.card import screen_room
 
     room = screen_room(dialog.parentWidget() or dialog)
     cap = max(240, (room.height() if room is not None else 900) - MID_CHROME)
-    at = row.indexOf(page)
-    if at < 0:
-        return
-    row.removeWidget(page)
-    bar = dialog._scroll.verticalScrollBar().sizeHint().width() if getattr(dialog, "_scroll", None) else 12
-    least = page.minimumWidth()
-    page.setMinimumWidth(max(0, least - bar))  # room for its own scroll bar when it shows
-    mid = _MidScroll(page, cap, getattr(dialog, "step_stack", None))
-    mid.setMinimumWidth(least)
+    mid = _MidScroll(page, cap)
+    mid.setParent(dialog.body.parentWidget())
     # (Petal spec) the middle is a darker well under its panel cards
     mid.setObjectName("midWell")  # (by name: a bare "background" reached every box inside, Thyme's dark block)
     mid.viewport().setObjectName("midWellView")
     mid.setStyleSheet(f"#midWell {{ background: {theme.BG}; border: none; }}")
     mid.viewport().setStyleSheet(f"#midWellView {{ background: {theme.BG}; }}")
-    row.insertWidget(at, mid, 1)
     mid.fill()
+    return mid
+
+
+def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") -> None:
+    """The middle pane in a scroll of its own: its scroll bar sits inside the pane, left of the Preview's column."""
+    at, cap = row.indexOf(mid), mid.cap
+    row.removeWidget(mid)
+    bar = dialog._scroll.verticalScrollBar().sizeHint().width() if getattr(dialog, "_scroll", None) else 12
+    least = page.minimumWidth()
+    page.setMinimumWidth(max(0, least - bar))  # room for its own scroll bar when it shows
+    mid.stack = getattr(dialog, "step_stack", None)
+    mid.setMinimumWidth(least)
+    row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
     _even_units(page)
@@ -1752,7 +1768,8 @@ def place_test(dialog) -> None:
     def played(_action=None) -> None:
         from sprigcast.app.source_preview import SIMULATE_S
 
-        view.play(SIMULATE_S)
+        # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
+        QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
     if len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)
@@ -1931,6 +1948,7 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
+    dialog.breathe()
     if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
         dialog.rows[key] = widget
         return widget

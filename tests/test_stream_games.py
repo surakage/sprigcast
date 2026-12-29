@@ -2641,3 +2641,89 @@ def test_pond_cast_previews_play_on_the_card_and_change_nothing(monkeypatch, qui
     assert pc._STATE.get("busy_at")  # a Bits event brings a hidden pond back
     strip = {**leaf.settings, "card_size": "small"}
     assert [s[0] for s in leaf.simulations(strip)] == ["twitch:catch", "twitch:fight"]  # the strip shows no pranks
+
+
+def test_pond_cast_test_in_its_settings_moves_and_sounds(monkeypatch, quiet, tmp_path):
+    """(user 2026-12-28) "doesnt show the actual preview properly or does it make any sounds": the settings' Test showed
+    one still picture, silent, and the pond's sounds went to the stream only."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import source_preview
+    from sprigcast.app.main_window import hear_plugins
+    from sprigcast.audio import play_here
+    from sprigcast.store import pond_cast as pc
+
+    _app = QApplication.instance() or QApplication([])
+    _fresh(pc, monkeypatch, Feed())
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
+    monkeypatch.setattr(pc, "_STATE", {})
+    cls, settings = pc.PondCastSource, dict(pc.PondCastSource.defaults)
+    monkeypatch.setattr("sprigcast.app.main_window.source_class", lambda _kind: cls)
+    leaf, off = (SimpleNamespace(kind="pond_cast", settings=s) for s in ({}, {"monitor": False}))
+    hear_plugins(SimpleNamespace(sources=[leaf, off]))
+    assert leaf.settings["monitor"] is True and off.settings["monitor"] is False  # your own pick is kept
+
+    for sid, want in (("twitch:catch", ["cast", "wait", "bite", "leap"]), ("twitch:fight", ["cast", "wait", "fight", "leap"])):
+        film = cls.film(settings, sid)
+        seen: list = []
+        for step in range(int(film.seconds * 10)):
+            phase = film.view(step / 10)["phase"]
+            if not seen or seen[-1] != phase:
+                seen.append(phase)
+        assert seen == want and film.view(0.5)["phase"] == "cast"  # and again from its start
+        sound = film.sound()
+        assert sound.shape == (int(film.seconds * 48000), 2) and 0.2 < float(abs(sound).max()) <= pc.SOUND_TOP + 0.01
+    assert cls.film({**settings, "sound": False}, "twitch:catch").sound() is None
+    assert cls.film(settings, "twitch:nothing") is None
+    assert pc.POND.now is None and "demo" not in pc._STATE and not quiet.said  # nothing of the real pond is touched
+
+    heard: list = []
+    monkeypatch.setattr(play_here, "Playing", lambda make, device, began: heard.append(device) or SimpleNamespace(stop=lambda: heard.append("stop")))
+    clock = [100.0]
+    monkeypatch.setattr("time.monotonic", lambda: clock[0])
+    grab = source_preview.SampleGrab(cls)
+    grab.device = "Headphones"
+    grab.show(settings)
+    got: list = []
+    grab("x", got.append, False, 480)
+    grab.simulate("twitch:catch")
+    for _ in range(2):
+        clock[0] += 0.5
+        grab("x", got.append, False, 480)
+    assert heard == ["Headphones"] and got[1].tobytes() != got[2].tobytes()  # it moves
+    clock[0] += grab.seconds()
+    grab("x", got.append, False, 480)
+    assert grab.film is None and heard[-1] == "stop" and got[-1].shape == got[0].shape  # the plain picture is back
+    grab.on_air = lambda: True
+    grab.simulate("twitch:fight")
+    assert heard == ["Headphones", "stop"] and grab.film is not None  # live: the picture only
+    grab.stop()
+
+
+def test_a_settings_sound_plays_in_step_and_stops(monkeypatch):
+    from sprigcast.audio import monitor, play_here
+
+    wrote: list = []
+
+    class Speaker:
+        def __init__(self, device=None):
+            self.device, self._ring = device, None
+
+        def start(self):
+            self._ring = object()
+
+        def write(self, block):
+            wrote.append(len(block))
+
+        def stop(self):
+            wrote.append("stopped")
+
+    monkeypatch.setattr(monitor, "Monitor", Speaker)
+    playing = play_here.Playing(lambda: np.ones((9600, 2), np.float32))
+    playing.thread.join(5)
+    assert wrote[-1] == "stopped" and 7000 < sum(wrote[:-1]) <= 9600
+    wrote.clear()
+    playing = play_here.Playing(lambda: np.ones((480000, 2), np.float32))
+    playing.stop()
+    playing.thread.join(5)
+    assert not playing.thread.is_alive() and sum(n for n in wrote if n != "stopped") < 48000

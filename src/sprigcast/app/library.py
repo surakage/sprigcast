@@ -629,7 +629,11 @@ class LibraryDelegate(QStyledItemDelegate):
         if row in ("item", "inner") and not shown:
             ink = muted
         if "arrow" in g:
-            if row == "bloom" and not index.data(ROLE_OPEN) or (row != "bloom" and not index.data(ROLE_UNFOLDED)):
+            # (user 2026-12-29) a folded open bloom's arrow points right too: it pointed down over no sprigs
+            view = self._view()
+            shown_open = index.data(ROLE_OPEN) and (view is None or view.isExpanded(index)) if row == "bloom" \
+                else index.data(ROLE_UNFOLDED)
+            if not shown_open:
                 self._paint_closed(p, g["arrow"], theme.PICK_TEXT if lit else None)
             else:
                 icons.paint_icon(p, g["arrow"], "chevron-down", theme.PICK_TEXT if lit else theme.MUTED, 1.8)
@@ -800,7 +804,14 @@ class LibraryDelegate(QStyledItemDelegate):
         if (row in ("bloom", "item", "inner") and event.type() == QEvent.Type.MouseButtonRelease
                 and event.button() == Qt.MouseButton.LeftButton
                 and not event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
-            g = self.geometry(option, index)
+            # (user 2026-12-28, build 7: "these icons when press does nothing") Qt hands a click's option over without
+            # saying the row is picked or under the mouse, and the lock and the bin are only there on a picked row
+            under = QStyleOptionViewItem(option)
+            under.state |= QStyle.StateFlag.State_MouseOver
+            tree = self.parent()
+            if tree is not None and tree.selectionModel() is not None and tree.selectionModel().isSelected(index):
+                under.state |= QStyle.StateFlag.State_Selected
+            g = self.geometry(under, index)
             for part in ("arrow", "eye", "lock", "trash", "menu"):
                 if part in g and g[part].adjusted(-3, -3, 3, 3).contains(event.position()):
                     self.icon_clicked.emit(part, QModelIndex(index))
@@ -823,6 +834,7 @@ class LibraryTree(QTreeWidget):
     let_go = Signal()  # the mouse button came up on the list (a click, not a drag)
     drag_ended = Signal()  # a drag that started on the list is over (dropped or called off)
     escaped = Signal()  # Esc on the list
+    restacked = Signal(str, str, list)  # sprigs dragged into a new order: the bloom, the group ("": the bloom's own), ids
 
     def __init__(self):
         super().__init__()
@@ -933,6 +945,20 @@ class LibraryTree(QTreeWidget):
         self.holding = event.button() == Qt.MouseButton.LeftButton
         super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        """(Dew, build 7) a sprig's double-click didn't rename: the first click's pick builds the list again, so Qt's
+        own double-click (the row pressed first) found no row. The row under the mouse now, then."""
+        heard = []
+        catch = lambda *_a: heard.append(True)  # noqa: E731
+        self.itemDoubleClicked.connect(catch)
+        try:
+            super().mouseDoubleClickEvent(event)
+        finally:
+            self.itemDoubleClicked.disconnect(catch)
+        item = self.itemAt(event.position().toPoint())
+        if not heard and item is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.itemDoubleClicked.emit(item, 0)
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         item = self.itemAt(event.position().toPoint())
         if (event.button() == Qt.MouseButton.LeftButton and item is not None
@@ -945,6 +971,63 @@ class LibraryTree(QTreeWidget):
             self.holding = False
             self.let_go.emit()
 
+    def selectionCommand(self, index, event=None):  # noqa: N802 (Qt naming)
+        """(user 2026-12-28, build 7: "ungroup and group does not work") Add a Sprig, Group and the making-a-group row
+        act on what's picked, so a press on them leaves the pick alone: Qt cleared it, and Ungroup found no group."""
+        from PySide6.QtCore import QItemSelectionModel
+
+        if index.isValid() and index.data(ROLE_ROW) in ("add", "grouping"):
+            return QItemSelectionModel.SelectionFlag.NoUpdate
+        return super().selectionCommand(index, event)
+
+    # Dragging sprigs into order (user 2026-12-28, build 7: "cant drag and drop the sprigs to put then in order") ---------
+
+    _drop_at: tuple | None = None  # while a sprig is dragged: (its place among its neighbours, the line's y, its x)
+
+    def _drop_place(self, y: float) -> tuple | None:
+        """Where the dragged sprig would go with the mouse at y: anywhere over its own neighbours counts, an open
+        group's things as part of the group. None off its bloom (or, for a group's thing, off its group)."""
+        moving = self.currentItem()
+        home = moving.parent() if moving is not None else None
+        if home is None:
+            return None
+        kind = moving.data(0, ROLE_ROW)
+        blocks = []  # each neighbour's top and bottom, the things it shows open included
+        for n in range(home.childCount()):
+            row = home.child(n)
+            if row.data(0, ROLE_ROW) != kind or row.isHidden():
+                continue
+            last = row
+            while last.isExpanded() and last.childCount():
+                last = last.child(last.childCount() - 1)
+            blocks.append((self.visualItemRect(row).top(), self.visualItemRect(last).bottom() + 1))
+        if not blocks:
+            return None
+        slack = ITEM_H  # a little past either end still means first or last
+        if not blocks[0][0] - slack <= y <= blocks[-1][1] + slack:
+            return None
+        at = sum(1 for top, bottom in blocks if y > (top + bottom) / 2)
+        line = blocks[at][0] if at < len(blocks) else blocks[-1][1]
+        left = 8 + LEVEL_STEP * (2 if kind == "inner" else 1)
+        return at, line, left
+
+    def _restacking(self) -> bool:
+        moving = self.currentItem()
+        return self.dragging and moving is not None and moving.data(0, ROLE_ROW) in ("item", "inner")
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().paintEvent(event)
+        if self._drop_at is not None:  # where the sprig would land
+            _at, y, left = self._drop_at
+            p = QPainter(self.viewport())
+            p.fillRect(QRectF(left, max(0, y - 1), self.viewport().width() - left - 6, 3), QColor(theme.ACCENT))
+            p.end()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().dragLeaveEvent(event)
+        self._drop_at = None
+        self.viewport().update()
+
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
@@ -952,10 +1035,15 @@ class LibraryTree(QTreeWidget):
         if len(self.selectedItems()) > 1 and current is not None:
             self.clearSelection()  # a drag moves one row, the one under the mouse, as it always did
             current.setSelected(True)
+        if current is not None and current.data(0, ROLE_ROW) in ("item", "inner"):
+            self.setDropIndicatorShown(False)  # (its own line, between its neighbours: paintEvent)
         self.dragging = True  # the list isn't rebuilt meanwhile: Qt's drop reads the rows it dragged (SC-XJR3BE)
         try:
             start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag
         finally:
+            self.setDropIndicatorShown(True)
+            self._drop_at = None
+            self.viewport().update()
             self.dragging = False
             self.holding = False
             self.drag_ended.emit()
@@ -969,7 +1057,7 @@ class LibraryTree(QTreeWidget):
         return data
 
     def _drop_fits(self, event) -> bool:
-        """(Petal) a bloom's sprig moves only up or down within its bloom; a bloom or folder never lands in a bloom."""
+        """(Petal) a bloom or folder never lands in a bloom. (A bloom's sprigs: _drop_place.)"""
         moving = self.currentItem()
         target = self.itemAt(event.position().toPoint())
         if moving is None or target is None:
@@ -977,20 +1065,43 @@ class LibraryTree(QTreeWidget):
         where = self.dropIndicatorPosition()
         parent = target if where == QAbstractItemView.DropIndicatorPosition.OnItem else target.parent()
         kind = moving.data(0, ROLE_ROW)
-        if kind == "item":
-            return parent is moving.parent() and target.data(0, ROLE_ROW) in ("item", "add", "bloom") \
-                and where != QAbstractItemView.DropIndicatorPosition.OnItem or (
-                    target is moving.parent() and where == QAbstractItemView.DropIndicatorPosition.OnItem)
         if kind in ("bloom", "sprig", "folder"):
             return parent is None or parent.data(0, ROLE_ROW) in ("heading", "folder")
         return False
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        super().dragMoveEvent(event)
+        super().dragMoveEvent(event)  # (it scrolls the list at its edges)
+        if self._restacking():
+            self._drop_at = self._drop_place(event.position().y())
+            if self._drop_at is None:
+                event.ignore()
+            else:
+                event.setDropAction(Qt.DropAction.MoveAction)
+                event.accept()
+            self.viewport().update()
+            return
         if event.isAccepted() and not self._drop_fits(event):
             event.ignore()
 
     def dropEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if self._restacking():  # the order is told, not the rows moved: the list is made again from it
+            place, moving = self._drop_place(event.position().y()), self.currentItem()
+            self._drop_at = None
+            self.stopAutoScroll()
+            self.setState(QAbstractItemView.State.NoState)
+            if place is None:
+                event.ignore()
+                return
+            home, kind = moving.parent(), moving.data(0, ROLE_ROW)
+            rows = [home.child(n) for n in range(home.childCount())]
+            rows = [row for row in rows if row.data(0, ROLE_ROW) == kind and not row.isHidden()]
+            ids = [row.data(0, ROLE_ID) for row in rows]
+            was = next(n for n, row in enumerate(rows) if row is moving)
+            ids.insert(place[0] - (place[0] > was), ids.pop(was))
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
+            self.restacked.emit(moving.data(0, ROLE_BLOOM), moving.data(0, ROLE_PLACED) or "", ids)
+            return
         if not self._drop_fits(event):
             event.ignore()
             return

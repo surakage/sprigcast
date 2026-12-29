@@ -727,7 +727,7 @@ class CameraSender extends ChangeNotifier {
         }
         await Future.delayed(const Duration(milliseconds: 500));
       }
-      if (_running && mine == _offer) _retry(t("SprigCast didn't answer. Is the Phone Camera leaf in a bloom?"));
+      if (_running && mine == _offer) _retry(t("SprigCast didn't answer. Is the Phone Camera sprig in a bloom?"));
     } on CameraError catch (e) {
       if (e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone') {
         // SprigCast was reset, the leaf deleted, or the PC forgot this phone: stop for good and drop the old link

@@ -30,6 +30,34 @@ def test_medal_cards_let_their_grounds_go(monkeypatch):
     assert not medal_card._KEPT
 
 
+def test_pictures_nobody_uses_go_while_live_too(monkeypatch):
+    """forget_art waits for the stream to end, and a 24/7 stream never does."""
+    kept = painted.Kept()
+    now = [1000.0]
+    monkeypatch.setattr(painted.time, "monotonic", lambda: now[0])
+    kept["pond"], kept["card"] = object(), object()
+    now[0] += painted.UNUSED_S - 10
+    assert kept.get("card") is not None and kept.get("none") is None
+    now[0] += 20
+    painted.forget_unused()
+    assert list(kept) == ["card"]  # drawn from ten seconds ago
+    now[0] += painted.UNUSED_S
+    monkeypatch.setenv("SPRIGCAST_KEEP_UNUSED_ART", "1")
+    painted.forget_unused()
+    assert list(kept) == ["card"]
+    monkeypatch.delenv("SPRIGCAST_KEEP_UNUSED_ART")
+    painted.forget_unused()
+    assert not kept and not kept._used
+
+
+def test_the_big_picture_caches_let_go_when_unused():
+    from sprigcast.store import pond_cast, wheel_puzzle
+
+    for cache in (painted._ART, medal_card._KEPT, pond_cast._SCENES, pond_cast._BASES, pond_cast._ANGLERS,
+                  wheel_puzzle._ART):
+        assert isinstance(cache, painted.Kept)
+
+
 def test_a_rail_window_closed_at_once_makes_no_page():
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication, QWidget

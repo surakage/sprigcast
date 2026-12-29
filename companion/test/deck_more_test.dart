@@ -44,7 +44,7 @@ void main() {
     expect(deckJobs.map((j) => j.id).toSet().length, deckJobs.length);
     for (final lang in ['es', 'fr']) {
       final words = (jsonDecode(File('lang/$lang.json').readAsStringSync()) as Map).keys.toSet();
-      for (final w in [...deckJobs.map((j) => j.label), jobRecording, jobCounters, jobGames, jobPlugins]) {
+      for (final w in [...deckJobs.map((j) => j.label), jobRecording, jobCounters, jobChat, jobGames, jobPlugins]) {
         expect(words, contains(w), reason: '$lang: $w');
       }
     }

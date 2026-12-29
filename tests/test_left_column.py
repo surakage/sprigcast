@@ -153,20 +153,17 @@ def test_ticking_is_called_off_and_esc_stops_it(window):
     assert len(col.scene("b2").items) == 3
 
 
-def test_drag_restacks_sprigs_in_the_open_bloom(window):
-    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front."""
-    col, w, app = window
-    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+def test_a_new_order_restacks_the_open_bloom(window):
+    """(Petal) a sprig dragged down the open bloom goes further back; the order reads top = front. (The drag itself:
+    test_row_icons.)"""
+    from sprigcast.app.library import ROLE_ID
 
-    bloom = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == "b2")
-    rows = [bloom.child(k) for k in range(bloom.childCount())]
-    assert [r.data(0, ROLE_ID) for r in rows if r.data(0, ROLE_ROW) == "item"] == ["s_cam", "s_frame", "bd"]
-    first = bloom.takeChild(0)  # Facecam, the front one, dropped under Backdrop
-    bloom.insertChild(2, first)
-    w._scenes_dropped()
+    col, w, app = window
+    w.scene_tree.restacked.emit("b2", "", ["s_frame", "bd", "s_cam"])
     app.processEvents()
     scene = next(s for s in col.scenes if s.id == "b2")
     assert [i.source for i in scene.items] == ["s_cam", "bd", "s_frame"]  # back to front
+    assert [k.data(0, ROLE_ID) for k in _kids(w)[1]][:3] == ["s_frame", "bd", "s_cam"]
 
 
 def test_one_plain_list_no_bloom_folders_and_show_on_live(window):
@@ -210,3 +207,104 @@ def test_a_sprig_renames_and_removes_from_the_list(window, monkeypatch):
     w._delete_key()
     app.processEvents()
     assert [i.source for i in col.scene("b2").items] == ["s_frame", "s_cam"]
+
+
+def test_a_double_click_on_a_sprig_renames_it(window, monkeypatch):
+    """(Dew, build 7) a double-click on a sprig in the list didn't start a rename (right-click Rename did)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.library import ROLE_GROUP, ROLE_NAME, ROLE_ROW
+
+    col, w, app = window
+    w.show()  # (the rename starts once the press is over, if the list is still on screen)
+    app.processEvents()
+    renamed = []
+    monkeypatch.setattr(w, "_rename_tree_thing", lambda row: renamed.append(row.data(0, ROLE_NAME)))
+    _bloom, kids = _kids(w)
+    row = next(k for k in kids if k.data(0, ROLE_ROW) == "item" and not k.data(0, ROLE_GROUP))
+    name = row.data(0, ROLE_NAME)
+    tree = w.scene_tree
+    spot = tree.visualItemRect(row).center()
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    for _ in range(5):
+        app.processEvents()  # (a real double-click: the first click's pick runs in between)
+    QTest.mouseDClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+    for _ in range(5):
+        app.processEvents()
+    assert renamed == [name]
+
+
+def test_group_with_no_open_bloom_does_nothing(window):
+    """(Dew, build 7) Group with no bloom open raised StopIteration (collection.scene finds nothing)."""
+    col, w, app = window
+    w._open_bloom_id = lambda: None
+    w._group_button()  # no error
+
+
+def test_a_blooms_menu_leads_with_add_a_sprig(window, monkeypatch):
+    """(Dew, build 7) right-click on a bloom had only New > Sprig; it leads with Add a Sprig… for that bloom."""
+    from sprigcast.app import main_window as mwm
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    col, w, app = window
+    opened, shown = [], []
+    monkeypatch.setattr(w, "open_add_leaf", lambda *a, **k: opened.append(w.selected_scene_id))
+    monkeypatch.setattr(mwm.V1Menu, "exec", lambda self, *a: shown.append(self))
+    w._pick_bloom("b1")
+    app.processEvents()
+    row = next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == "b1")
+    w._scene_context_menu(w.scene_tree.visualItemRect(row).center())
+    first = next(a for a in shown[-1].actions() if a.text())
+    assert first.text() == "Add a Sprig…"
+    first.trigger()
+    for _ in range(5):
+        app.processEvents()
+    assert opened == ["b1"]
+
+
+def test_the_rows_own_add_a_sprig_opens_add_a_sprig(window, monkeypatch):
+    """(Dew, build 7) a click on "+ Add a Sprig" under a bloom opened nothing: the bloom's Scene went where its id
+    belongs (StopIteration). A real click on the row's words opens Add a Sprig for that bloom."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStyleOptionViewItem
+
+    from sprigcast.app.library import ROLE_ROW
+
+    col, w, app = window
+    opened = []
+    monkeypatch.setattr(w, "open_add_leaf", lambda *a, **k: opened.append(w.selected_scene_id))
+    bloom, kids = _kids(w)
+    add = kids[-1]
+    assert add.data(0, ROLE_ROW) == "add"
+    tree = w.scene_tree
+    tree.scrollToItem(add)
+    app.processEvents()
+    index = tree.indexFromItem(add)
+    option = QStyleOptionViewItem()
+    option.rect = tree.visualRect(index)
+    hit = tree.itemDelegate().geometry(option, index)["sprig_hit"].center()
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(int(hit.x()), int(hit.y())))
+    for _ in range(5):
+        app.processEvents()
+    assert opened == ["b2"]
+
+
+def test_the_open_blooms_old_rows_are_let_go(window):
+    """Each change to the open bloom makes its rows again. The old ones stayed for good (takeChildren keeps them alive
+    in PySide): a 24/7 show kept every row it ever made, about 2 KB each."""
+    import gc
+
+    from PySide6.QtWidgets import QTreeWidgetItem
+
+    def rows():
+        gc.collect()
+        return sum(type(o) is QTreeWidgetItem for o in gc.get_objects())
+
+    _col, w, _app = window
+    before = rows()
+    for _ in range(5):
+        w._refresh_kids()
+    assert before > 0 and rows() == before

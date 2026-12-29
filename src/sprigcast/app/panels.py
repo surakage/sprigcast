@@ -206,6 +206,8 @@ class PanelCard(QFrame):
             button.setMinimumWidth(button.sizeHint().width())  # a tab's name is never cut ("Cha", ":tivi")
             self.stack.addWidget(panel.widget)
             panel.widget.show()
+        # (Petal, user OK 2026-12-29) beside Chat the + is Add a Page Tab in Chat's own menu; Panels lists the rest
+        self.add.setVisible("chat" not in self.buttons)
         self.current = None
         self.setVisible(bool(panels))
         if panels:

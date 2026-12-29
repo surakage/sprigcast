@@ -344,8 +344,9 @@ jobs:
       # A public release isn't posted to Discord from here: the Discord office posts it by hand in the right
       # channel (user, 2026-12-03). Test builds still post their card to #tester-news below.
       # A test-* tag (for example test-2026-11-21) publishes a pre-release for testers: a download link that
-      # lasts, with docs/tester-guide.md as its text. The in-app updater skips pre-releases, so nobody is offered
-      # a test build as an update. The build names itself a test build (sprigcast.build_label).
+      # lasts, with what changed since the last one and docs/tester-guide.md as its text (tester_notes.py). Copies on
+      # the test channel are offered it, and their update pop-up shows the first part; stable copies skip
+      # pre-releases. The build names itself a test build (sprigcast.build_label).
       # Run by hand with tester_tag set, the same pre-release is published and the run makes the tag itself at the
       # commit it built, so nobody has to push a tag (a tag made with the run's own token starts no second build).
       - name: Publish the test pre-release
@@ -367,7 +368,9 @@ jobs:
           $setup = Get-ChildItem packaging\out\SprigCast-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw "No installer was built" }
           $soak = @(Get-ChildItem packaging\out\soak-windows.json -ErrorAction SilentlyContinue | ForEach-Object FullName)
-          gh release create $tag $setup.FullName packaging\out\SHA256.txt @soak --title "SprigCast $label" --notes-file docs\tester-guide.md @target --prerelease
+          & packaging\build\python\python.exe packaging\tester_notes.py $tag notes.md
+          if ($LASTEXITCODE -ne 0) { throw "The test build's notes couldn't be written" }
+          gh release create $tag $setup.FullName packaging\out\SHA256.txt @soak --title "SprigCast $label" --notes-file notes.md @target --prerelease
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "label=$label" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "setup=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

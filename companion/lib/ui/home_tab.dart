@@ -966,7 +966,7 @@ class _NewBloomSheetState extends State<_NewBloomSheet> {
     listenable: name,
     builder: (context, _) => KitSheet(
       title: t('New Bloom'),
-      sub: t('It starts empty. Add leaves to it on your PC.'),
+      sub: t('It starts empty. Add sprigs to it on your PC.'),
       bottom: BigButton(
         key: const Key('newBloomAdd'),
         icon: Icons.add_rounded,

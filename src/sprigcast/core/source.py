@@ -58,6 +58,13 @@ class Source(ABC):
         reacts to no Twitch, YouTube or Kick event, so there's no button."""
         return []
 
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Any:
+        """A made-up event as it moves and sounds, for its form's Preview: an object with `seconds`, picture(t) (as
+        sample() answers, painted on the window's thread) and sound() (48 kHz stereo float32 or None, made on a
+        worker). None: the Preview shows sample(simulation=...) still and silent."""
+        return None
+
     def simulate(self, simulation: str) -> bool:
         """Show a made-up event (simulations()) on this leaf now, as it would look: nothing is sent to a platform or
         chat, and no count, board or reward changes. False when it has no such simulation."""

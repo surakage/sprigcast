@@ -111,7 +111,7 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "video": ("Video", "show", {"item": ("text", "", 120), "in": ("text", "", 120), **_for(10, 0, LONGEST_S)}),
     "text": ("Text", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "words": ("text", "", 300),
                               **_for(5, 0, LONGEST_S)}),
-    "leaf": ("Show / Hide Leaf", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
+    "leaf": ("Show / Hide Sprig", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
                                           **_for(0, 0, LONGEST_S)}),
     "sound": ("Play Sound", "sound", {"sound": ("text", "", 120)}),
     "mute": ("Mute", "sound", {"sound": ("text", "", 120), "muted": ("flag", True), **_for(10, 0, LONGEST_S)}),
@@ -516,10 +516,44 @@ def _leaf_key(step: dict[str, Any]) -> tuple[str, ...]:
             sprigs = {s.id for s in api.col.scenes if s.kind == "part"} | {
                 s.name for s in api.col.scenes if s.kind == "part"}
             data["sprig" if step["in"] in sprigs else "bloom"] = step["in"]
+        else:  # The Bloom on Air (the default): there, or in a sprig it shows (Alder, build 7: "bloom is missing")
+            data.update(_on_air_holder(api.col, step["item"]))
         holder, _found = api._items(data)
         return ("leaf", step["item"], "sprig" if holder.kind == "part" else "bloom", holder.id)
 
     return _on_window(job)
+
+
+def _on_air_holder(col, item: str) -> dict[str, str]:
+    """Where a picked item is in the bloom on air: {"bloom": id} when the bloom itself (or its own sprig) holds it,
+    else {"sprig": id} of the first sprig shown in it that does. Raises ActionError when it isn't there."""
+    from sprigcast.chat_actions import ActionError
+
+    on_air = next((col.active_scenes.get(c.id) for c in col.canvases if col.active_scenes.get(c.id)), None)
+    bloom = next((s for s in col.scenes if s.id == on_air), None)
+    if bloom is None:
+        raise ActionError("no bloom is on air")
+    names = {s.id: s.name for s in col.sources}
+
+    def holds(scene) -> bool:
+        return any(i.source == item or names.get(i.source) == item for i in scene.items)
+
+    own = col.bloom_sprig(bloom)
+    if holds(bloom) or (own is not None and holds(col.shape_for(own, bloom.canvas))):
+        return {"bloom": bloom.id}
+    seen, todo = {bloom.id}, [bloom]
+    while todo:
+        for placed in todo.pop(0).items:
+            config = next((c for c in col.sources if c.id == placed.source), None)
+            part = col.part_of(config) if config is not None else None
+            if part is None or part.id in seen:
+                continue
+            seen.add(part.id)
+            layout = col.shape_for(part, bloom.canvas)
+            if holds(layout):
+                return {"sprig": part.id}
+            todo.append(layout)
+    raise ActionError("it isn't in the bloom on air")
 
 
 def _leaf(run: Run, step: dict[str, Any]) -> None:
@@ -1201,7 +1235,9 @@ def _links() -> None:
     for key in [k for k in _LINKS if k not in wanted]:
         _LINKS.pop(key).forget()
     for sid, platform, reward in sorted(wanted):
-        if (sid, platform, reward) not in _LINKS:
+        if (sid, platform, reward) in _LINKS:
+            _LINKS[(sid, platform, reward)].catch_up()  # (Twitch's list read since: the pick can take now)
+        else:
             link = RewardLink(f"{sid}:{reward}", platform)
             if link.pick(reward):
                 link.forget()  # not one of SprigCast's: the picker says why
@@ -1213,6 +1249,7 @@ def _show_rewards() -> None:
     """A Sprout's reward shows while the Sprout is on (one that two share: while either is)."""
     on = {(w["platform"], w["reward"]) for s in _items() if s["on"] for w in s["when"] if w["kind"] == "reward"}
     for (_sid, platform, reward), link in _LINKS.items():
+        link.catch_up()
         link.set_on((platform, reward) in on)
 
 

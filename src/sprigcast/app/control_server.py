@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal, Slot
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PySide6.QtWebSockets import QWebSocket, QWebSocketProtocol, QWebSocketServer
+from shiboken6 import delete, isValid
 
 from sprigcast.control import web
 from sprigcast.control.api import ControlApi
@@ -734,6 +735,19 @@ def _is_sprigcast(pid: int) -> bool:
     return "sprigcast" in name or "python" in name
 
 
+def _let_go(socket: QObject) -> None:
+    """Free a connection that has closed, once the signal that said so is done (as deleteLater would).
+
+    Not deleteLater: Qt then lets the socket go, but PySide keeps its Python side for good, because the server that
+    made it is its parent. Two objects and about 2 KB stayed for every connection an app ever made."""
+    def free() -> None:
+        if isValid(socket):
+            socket.setParent(None)
+            delete(socket)
+
+    QTimer.singleShot(0, free)
+
+
 class ControlServer(QObject):
     """Owns the listening socket and one session per connected app.
 
@@ -800,9 +814,9 @@ class ControlServer(QObject):
         self.ready = True
         self._held: list[tuple[QWebSocket, str]] = []
 
-    def _stored_devices(self) -> tuple[str, list | None]:
+    def _stored_devices(self, raw: str | None = None) -> tuple[str, list | None]:
         """The saved value as it is now, and its devices (None if it can't be read here)."""
-        raw = str(_own_settings().value(DEVICES, "") or "")
+        raw = str(_own_settings().value(DEVICES, "") or "") if raw is None else raw
         if not raw:
             return raw, []
         text = secret_store.unprotect(raw)
@@ -817,9 +831,12 @@ class ControlServer(QObject):
         or two copies at once) wrote its own list over the first one's: a device paired in one was lost, or came
         back with the other's key (PC test 2026-11-16: StreamBridge paired but gone after the update, the harness
         listed but its key refused). Now the saved list is read first and merged."""
-        raw, stored = self._stored_devices()
+        # The saved value first: unchanged, nothing to unlock. Unlocking it on every sign-in held the window 513 ms
+        # on the first app's connection (Dew, build 7, PC), for a list that hadn't changed.
+        raw = str(_own_settings().value(DEVICES, "") or "")
         if raw == self._devices_raw and not save:
             return
+        raw, stored = self._stored_devices(raw)
         if stored is None:  # can't be decrypted here: only a change made here writes over it (kept aside at start)
             if not save:
                 return
@@ -1035,7 +1052,7 @@ class ControlServer(QObject):
                 # Bound slots, not lambdas: a lambda makes PySide watch the socket's destroyed signal, and Qt's
                 # WebSocket code then warns "wildcard call disconnects from destroyed signal" when it lets it go.
                 sock.readyRead.connect(self._ready_read)
-                sock.disconnected.connect(sock.deleteLater)
+                sock.disconnected.connect(self._tcp_closed)
                 self._note_arrival(sock.peerPort(), "tcp")
                 QTimer.singleShot(WEB_TIMEOUT_MS, lambda s=sock: self._too_slow(s))
 
@@ -1047,6 +1064,12 @@ class ControlServer(QObject):
                 arrivals.clear()
             arrivals[port] = {}
         arrivals.setdefault(port, {})[step] = time.perf_counter()
+
+    @Slot()
+    def _tcp_closed(self) -> None:
+        sock = self.sender()
+        if isinstance(sock, QTcpSocket):
+            _let_go(sock)
 
     @Slot()
     def _ready_read(self) -> None:
@@ -1123,7 +1146,7 @@ class ControlServer(QObject):
             if not native and not self.obs_door:
                 socket.close(QWebSocketProtocol.CloseCode(4000),
                              f"Connect to {NATIVE_PATH} (apps made for OBS are switched off in SprigCast)")
-                socket.deleteLater()
+                _let_go(socket)
                 continue
             if native:
                 session: Session | NativeSession = NativeSession(api=self.native, password=self.password,
@@ -1202,7 +1225,7 @@ class ControlServer(QObject):
                 log.info("control: %s disconnected after %.0f s (close code %d)%s", label, time.monotonic() - since,
                          code, _CONNECT_LOG.skipped("gone"))
         try:
-            socket.deleteLater()
+            _let_go(socket)
             if not self.sessions and not self.local_listeners:
                 self.watch.stop()
         except RuntimeError:  # Qt already freed it (the app is closing): nothing left to tidy

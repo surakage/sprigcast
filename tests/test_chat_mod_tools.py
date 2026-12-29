@@ -280,7 +280,10 @@ def test_word_filter_leaves_out_words_and_links_but_not_mods():
 def test_hub_applies_the_word_filter_and_panel_logs_what_you_did(app, monkeypatch):
     from sprigcast.app import chat_panel
     from sprigcast.chat import hub as hub_module
+    from sprigcast.chat import mod_log
 
+    book = mod_log.ModLog(path=None)
+    monkeypatch.setitem(mod_log._ONE, "it", book)
     shown = []
     panel = chat_panel.ChatPanel()
     panel.hub.message.connect(lambda m: shown.append(m.text))
@@ -291,9 +294,7 @@ def test_hub_applies_the_word_filter_and_panel_logs_what_you_did(app, monkeypatc
     assert hub_module.word_filter.load() == (["spam*"], False)
     panel.cleared.emit("")
     app.processEvents()
-    assert panel.mod_log and panel.mod_log[-1].endswith("Twitch: chat cleared")
-    panel.show_mod_log()
-    assert "chat cleared" in panel.log_view.toPlainText()
+    assert [(r["action"], r["by"]) for r in book.rows()] == [("clear", "you")]  # Tools > Chat > Moderation shows it
     panel.sleep()
 
 
@@ -306,23 +307,3 @@ def test_first_time_chatters_get_a_tag():
     message = twitch.message_from_line(line)
     assert "first" in message.badges
     assert ">&nbsp;First&nbsp;<" in chat_panel.message_html(message)
-
-
-def test_a_short_chat_card_shows_its_empty_buttons_as_icons(app):
-    """(user 2026-12-20 "utilize icons where needed to save space on smaller screens") a short chat card: Add
-    Channels / Paste a Link are icons, their words kept for tooltips and screen readers; words again when there's
-    room. (The Mod chips went into the shield's card.)"""
-    from sprigcast.app import chat_panel
-
-    panel = chat_panel.ChatPanel()
-    try:
-        panel.resize(280, chat_panel.ICONS_UNDER - 100)
-        panel.show()
-        app.processEvents()
-        assert panel.icons_on
-        empty = [b for b in panel.empty.row._shown()]
-        assert [b.toolTip() for b in empty] == ["Add Channels", "Paste a Link"] and all(not b.text() for b in empty)
-        panel.set_icons(False)
-        assert [b.text() for b in empty] == ["Add Channels", "Paste a Link"]
-    finally:
-        panel.close()

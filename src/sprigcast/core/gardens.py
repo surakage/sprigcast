@@ -383,7 +383,7 @@ class Shelf:
     def load_garden(self, entry: Entry) -> SceneCollection:
         path = self.garden_file(entry)
         collection = SceneCollection.load(path)
-        collection.wrap_blooms()
+        collection.wrap_old_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         retired = collection.retire_leaves()  # a plugin that became a tool: its leaves go, its settings are kept
         if retired:
@@ -413,6 +413,15 @@ class Shelf:
                     shutil.copyfile(path, backup)
             except OSError as exc:
                 log.warning("garden %s: no copy kept from before its blooms became one list (%s)", entry.name, exc)
+        joined = collection.join_same_named()  # same-named sprigs that look the same are one (user 2026-12-29)
+        if joined:
+            log.info("garden %s: %d same-named sprig%s joined into one", entry.name, joined, "" if joined == 1 else "s")
+            try:
+                backup = path.with_suffix(".before-one-sprig.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its same-named sprigs joined (%s)", entry.name, exc)
         twins = collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 build 4)
         if twins:  # said in the log, with the garden as it was kept beside it (Dew, build 5: neither happened here)
             log.info("garden %s: on a vertical canvas, swapped for a vertical twin: %s", entry.name, ", ".join(twins))

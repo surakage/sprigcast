@@ -1602,3 +1602,18 @@ def test_the_preview_plays_in_the_language_picked(plugin):
         wb.set_language("en")
     pictures = [plugin.WordBloomSource.sample({"language": code}, 0.5) for code in wb.LANGUAGES]
     assert pictures[0] != pictures[1] != pictures[2] != pictures[0]
+
+
+def test_a_practice_rounds_results_name_no_level_and_say_nothing_was_saved(plugin, monkeypatch):
+    """Dew on build 7: one short practice round said "Reached level 4" (practice borrows a level)."""
+    said = []
+    monkeypatch.setattr(plugin, "card_words", lambda code, text, /, **k: said.append(text) or text)
+    result = {"number": 4, "stars": 0, "found": 3, "rows": 6, "root": "FLOWER", "next": 1, "wait": None, "top": [],
+              "over": True}
+    for practice in (True, False):
+        said.clear()
+        plugin.paint({**plugin.sample_view(), "state": "between", "result": {**result, "practice": practice}},
+                     dict(plugin.WordBloomSource.defaults), 0.5)
+        assert ("Reached level {number}" in said) is not practice
+        assert ("Practice round: nothing was saved" in said) is practice
+        assert ("A new game starts when the streamer says" in said) is not practice

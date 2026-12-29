@@ -36,7 +36,7 @@ from sprigcast.core.filters import MOVE_EASINGS, Field, ease, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, output_since, place_on_air,
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
-PLUGIN = {"id": "move", "name": "Move", "version": 72, "adds": "Effect",
+PLUGIN = {"id": "move", "name": "Glide", "version": 72, "adds": "Effect",
           "works_with": "Any Sprig",
           "needs": ("Camera move: a webcam with its own pan, tilt and zoom (on a Mac, a USB webcam)",),
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
@@ -116,7 +116,7 @@ if systems.has("camera_controls"):  # a camera's own pan, tilt and zoom: Windows
     ])(None)
 
 KINDS = ("move", "move_value", "move_camera")  # the ones that play (a sound move reacts by itself)
-_NAMES = {"move": "Move", "move_value": "Move Value", "move_camera": "Camera Move"}
+_NAMES = {"move": "Glide", "move_value": "Slide", "move_camera": "Pan & Zoom"}
 _ENDS: dict[str, float] = {}  # a source's name -> when its last move ended
 _PLAYING: dict[tuple[str, str], int] = {}  # (place id, kind) -> its newest play, so an old timer does nothing
 
@@ -205,7 +205,7 @@ def _travel(api, place: Place, target: tuple, s: dict, extra: dict | None = None
     own = find_filter(place, "move")
     run = int((own.settings if own else {}).get("run", 0) or 0) + 1
     update = {**(extra if extra is not None else s), "from": offset, "run": run}
-    filter_on(api, place, "move", "Move", update, float(s["seconds"]) + 0.2, commit=commit)
+    filter_on(api, place, "move", "Glide", update, float(s["seconds"]) + 0.2, commit=commit)
     return before
 
 
@@ -253,7 +253,7 @@ def _flip(api, place: Place, s: dict, on: bool) -> None:
 
     for target in _flip_targets(api, place, str(s.get("flip_leaf", ""))):
         if on:
-            filter_on(api, target, "hang", "Hang", {"how": "sideways", "until": 0})  # until moved back
+            filter_on(api, target, "hang", "Flip", {"how": "sideways", "until": 0})  # until moved back
         else:
             filter_off(api, target, "hang")
 
@@ -401,7 +401,7 @@ def play_value(api, place: Place, back: bool = False) -> str:
     s = _settings(place, "move_value")
     key = str(s["setting"]).strip()
     if not key:
-        raise ApiError("bad_request", "Give the Move Value filter a setting to slide.")
+        raise ApiError("bad_request", "Give the Slide filter a setting to slide.")
     source, flt = _value_home(api, place, s)
     if flt is None:
         values = source.settings
@@ -522,7 +522,7 @@ def play_camera(api, place: Place, back: bool = False) -> str:
     if back:
         wants = None  # where it was
     elif not wants:
-        raise ApiError("bad_request", "Switch on Pan, Tilt or Zoom in the Camera move filter.")
+        raise ApiError("bad_request", "Switch on Pan, Tilt or Zoom in the Pan & Zoom filter.")
     name, path, index = _camera_device(place.source)
     seconds, easing = float(s["seconds"]), MOVE_EASINGS.index(s["easing"]) if s["easing"] in MOVE_EASINGS else 0
     hold = float(s["hold"]) if s["then"] == "back" and not back else None
@@ -834,14 +834,14 @@ def toggle(api, places: list[Place]) -> dict:
 
 _ARGS = {"source": "?name or id", "sprig": "?a sprig's name or id (instead of source)",
          "in": "?a bloom or sprig: only the one in there", "back": "?true: back to where it was before it moved"}
-register_action("move.play", "Move something in a bloom the way its Move filter says (or back where it was).",
+register_action("move.play", "Move something in a bloom the way its Glide filter says (or back where it was).",
                 _ARGS, _play_action("move"))
 register_action("move.toggle", "Move something there if it's home, or back home if it's there (one key for both). "
                 "Answers at: moved or home.", {k: v for k, v in _ARGS.items() if k != "back"},
                 lambda api, data: toggle(api, _named_places(api, data)))
-register_action("move.value", "Slide a setting the way the thing's Move Value filter says (or back).",
+register_action("move.value", "Slide a setting the way the thing's Slide filter says (or back).",
                 _ARGS, _play_action("move_value"))
-register_action("move.camera", "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+register_action("move.camera", "Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).",
                 _ARGS, _play_action("move_camera"))
 
 
@@ -868,7 +868,7 @@ def _hotkeys(collection):
                 out.append((f"{_KEY_NAMES[kind]}:{place.id}", f"{name} {place.name}"))
                 out.append((f"{_KEY_NAMES[kind]}-back:{place.id}", f"{name} back {place.name}"))
                 if kind == "move":
-                    out.append((f"move-toggle:{place.id}", f"Move there or back {place.name}"))
+                    out.append((f"move-toggle:{place.id}", f"Glide there or back {place.name}"))
     return out
 
 

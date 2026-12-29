@@ -31,9 +31,9 @@ def level_word() -> str:
     try:
         s = mp.automod().get()
     except Exception:  # noqa: BLE001
-        return tt("Off")
+        return tt("Off||state")
     if not s.get("on"):
-        return tt("Off")
+        return tt("Off||state")
     return tt(dict(mp.LEVELS).get(str(s.get("level") or ""), "Custom"))
 
 
@@ -60,11 +60,24 @@ class ShieldButton(QPushButton):
         self.toggled.connect(lambda _on: self.show_state())
         self.show_state()
 
+    _short = False
+
+    def set_short(self, short: bool) -> None:
+        """Just the shield, without its word: a narrow chat panel with many logos."""
+        if short != self._short:
+            self._short = short
+            self.show_state()
+
+    def full_width(self) -> int:
+        """How wide it is with its word."""
+        count = self.count.sizeHint().width() + 6 if not self.count.isHidden() else 0
+        return 10 + 16 + 6 + self.word.sizeHint().width() + count + (6 if count else 12)
+
     def show_state(self, waiting: int | None = None) -> None:
         if waiting is None:
             waiting = mp.needs_count()
         word = level_word()
-        off = word == tt("Off")
+        off = word == tt("Off||state")
         picked = self.isChecked()
         # (Petal) the normal raised pill while closed, the picked fill only while its card is open; Off is muted
         ink = theme.PICK_TEXT if picked else (theme.MUTED if off else theme.TEXT)
@@ -80,7 +93,8 @@ class ShieldButton(QPushButton):
                                 " font-weight: 800; background: transparent;")
         self.count.setText(str(waiting))
         self.count.setVisible(bool(waiting))
-        self.layout().setContentsMargins(10, 0, 6 if waiting else 12, 0)
+        self.word.setVisible(not self._short)
+        self.layout().setContentsMargins(10, 0, 6 if waiting else 10 if self._short else 12, 0)
         self.setAccessibleDescription(tr("{count} waiting", count=waiting) if waiting else "")
         self.setMinimumWidth(self.layout().sizeHint().width())
 
@@ -268,7 +282,8 @@ class ShieldCard(mp.HomePage):
             top.addWidget(mp.logo(item["platform"], 20))
         who = mp.words(item["user"], 14, 800, theme.TEXT_BRIGHT)
         top.addWidget(who, 1)
-        top.addWidget(mp.words(tt(what), 13, 600, theme.MUTED))
+        if what:
+            top.addWidget(mp.words(tt(what), 13, 600, theme.MUTED))
         box.addLayout(top)
         said = mp.words(item["text"], 13, 600, theme.TEXT)
         said.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

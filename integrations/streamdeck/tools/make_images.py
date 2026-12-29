@@ -178,6 +178,8 @@ VARIANTS = {
     "points": (("points", MINT), None),
     "battles": (("battles", MINT), None),
     "acorns": (("acorns", MINT), None),
+    "poll": (("poll", MINT), None),
+    "prediction": (("prediction", MINT), None),
     "light": (("light", DIM), ("light", MINT)),  # Tools > Lights: lit while the light is on
 }
 KEYS.update({"countdown": (("countdown", DIM), ("countdown", MINT)), "app": (("optimize", MINT), None)})
@@ -212,7 +214,7 @@ APP = {
     "nametag": (("nametag", "green"),),
     "emotes": (("face", "violet"),),
     "goal": (("goal", "amber"),),
-    "chat": (("tts", "blue"),), "reward": (("reward", "violet"),), "points": (("points", "amber"),), "battles": (("battles", "orange"),), "acorns": (("acorns", "green"),),
+    "chat": (("tts", "blue"),), "reward": (("reward", "violet"),), "points": (("points", "amber"),), "battles": (("battles", "orange"),), "acorns": (("acorns", "green"),), "poll": (("poll", "blue"),), "prediction": (("prediction", "violet"),),
     "light": (("bulb", None), ("bulb", "amber")),
 }
 
@@ -229,7 +231,7 @@ def pack_lines(name: str) -> str:
 # The new keys' glyphs in the older styles come from the V1 icons too.
 GLYPHS.update({"countdown": pack_lines("countdown"), "optimize": pack_lines("health"), "updates": pack_lines("refresh"),
                "monitor": pack_lines("monitor"), "ducking": pack_lines("duck"), "move": pack_lines("move"),
-               "vodsafe": pack_lines("vodsafe"), "hang": pack_lines("hang"), "hide": pack_lines("pixel"), "break": pack_lines("break"), "end": pack_lines("end"), "alerts": pack_lines("alerts"), "tts": pack_lines("tts"), "hydrate": pack_lines("hydrate"), "clipnext": pack_lines("clipnext"), "nametag": pack_lines("nametag"), "emotes": pack_lines("face"), "goal": pack_lines("goal"), "chat": pack_lines("tts"), "reward": pack_lines("reward"), "points": pack_lines("points"), "battles": pack_lines("battles"), "acorns": pack_lines("acorns"), "light": pack_lines("bulb")})
+               "vodsafe": pack_lines("vodsafe"), "hang": pack_lines("hang"), "hide": pack_lines("pixel"), "break": pack_lines("break"), "end": pack_lines("end"), "alerts": pack_lines("alerts"), "tts": pack_lines("tts"), "hydrate": pack_lines("hydrate"), "clipnext": pack_lines("clipnext"), "nametag": pack_lines("nametag"), "emotes": pack_lines("face"), "goal": pack_lines("goal"), "chat": pack_lines("tts"), "reward": pack_lines("reward"), "points": pack_lines("points"), "battles": pack_lines("battles"), "acorns": pack_lines("acorns"), "poll": pack_lines("poll"), "prediction": pack_lines("prediction"), "light": pack_lines("bulb")})
 
 # Groups for the Colour style (each kind of key its own colour; pink stays for live and recording).
 GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", "transition": "scene", "sprig-state": "scene",
@@ -240,16 +242,68 @@ GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", 
          "timer": "fx", "timer-reset": "fx", "timer-add": "fx", "replay": "capture", "freeze": "fx",
          "record-pause": "capture", "chapter": "capture", "teleprompter": "sound", "countdown": "fx", "app": "fx",
          "monitor": "sound", "ducking": "sound", "updates": "fx", "move": "scene",
-         "vodsafe": "sound", "hang": "fx", "hide": "fx", "break": "scene", "end": "scene", "alerts": "fx", "tts": "sound", "hydrate": "fx", "clipnext": "capture", "nametag": "fx", "emotes": "fx", "goal": "fx", "chat": "sound", "reward": "fx", "points": "fx", "battles": "fx", "acorns": "fx", "light": "fx"}
+         "vodsafe": "sound", "hang": "fx", "hide": "fx", "break": "scene", "end": "scene", "alerts": "fx", "tts": "sound", "hydrate": "fx", "clipnext": "capture", "nametag": "fx", "emotes": "fx", "goal": "fx", "chat": "sound", "reward": "fx", "points": "fx", "battles": "fx", "acorns": "fx", "poll": "fx", "prediction": "fx", "light": "fx"}
 GROUP_TILE = {"scene": ("#1f7a4d", "#0b3322"), "sound": ("#1f6f86", "#0a2b38"), "capture": ("#8a6a1e", "#3a2a08"),
               "fx": ("#5b4a9a", "#221a45"), "live": ("#b4305f", "#4a0f26")}
 
 # Pictures the SprigCast key wears (its own and its Press jobs'): each needs a key1 too
 APP_KEY_PICTURES = ("app", "updates", "break", "end", "alerts", "tts", "hydrate", "clipnext", "nametag", "emotes", "goal",
-                    "chat", "reward", "light", "points", "battles", "acorns")
+                    "chat", "reward", "light", "points", "battles", "acorns", "poll", "prediction")
 
-# Key styles the user can pick in the key settings (Key style). The first is the one in the manifest.
-STYLES = ("app", "canopy", "colour", "graphite")
+# Key styles the user can pick in the key settings (Key style). The first is the one in the manifest:
+# "app" is the 3D look (tools/key3d.py's renders, 2026-12-29), "flat" the V1 icons on coloured tiles it replaced.
+STYLES = ("app", "flat", "canopy", "colour", "graphite")
+
+# The 3D picture each key state wears (tools/key3d/<name>.png). A key whose two states share a picture shows it
+# dimmed while off (APP's colour None); two different pictures (Mute: sound / muted) both show in full.
+THREE_D = {
+    "bloom": ("bloom", "bloom"), "mute": ("sound", "muted"), "item": ("eye", "eye-off"), "live": ("live", "live"),
+    "record": ("record", "record"), "place": ("place", "place"), "clip": ("clip",), "volume": ("volume",),
+    "clips": ("clips", "clips"), "camera": ("camera", "camera"), "media": ("media", "media-on"),
+    "filter": ("filter", "filter"), "transition": ("transition", "transition"), "garden": ("garden", "garden"),
+    "path": ("path", "path"), "screenshot": ("screenshot",), "sprig-state": ("sprig",), "deaths": ("deaths",),
+    "timer": ("timer", "timer-on"), "timer-reset": ("timer-reset",), "timer-add": ("timer-add",), "replay": ("replay",),
+    "freeze": ("freeze",), "record-pause": ("record-pause", "record-pause"), "chapter": ("chapter",),
+    "pngtuber": ("pngtuber",), "run": ("run",), "teleprompter": ("teleprompter",), "countdown": ("countdown", "countdown"),
+    "app": ("app",), "monitor": ("monitor", "monitor"), "ducking": ("ducking", "ducking"), "updates": ("updates",),
+    "move": ("move", "move"), "vodsafe": ("vodsafe", "vodsafe"), "hang": ("hang",), "hide": ("hide",), "break": ("break",),
+    "end": ("end",), "alerts": ("alerts",), "tts": ("tts",), "hydrate": ("hydrate",), "clipnext": ("clipnext",),
+    "nametag": ("nametag",), "emotes": ("emotes",), "goal": ("goal",), "chat": ("chat",), "reward": ("reward",),
+    "points": ("points",), "battles": ("battles",), "acorns": ("acorns",), "poll": ("poll",), "prediction": ("prediction",),
+    "light": ("light", "light"),
+}
+RENDERS = HERE / "tools" / "key3d"
+
+
+def three_d_key(action: str, n: int, size: int):
+    """The 3D style: the render, a little raised, on one dark key (lit from the top, a fine rim); dimmed while off."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+
+    pictures = THREE_D[action]
+    name = pictures[min(n, len(pictures) - 1)]
+    off = APP[action][min(n, len(APP[action]) - 1)][1] is None and len(set(pictures)) == 1
+    art = Image.open(RENDERS / f"{name}.png").convert("RGBA")
+    art = art.crop(art.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
+    scale = size * 0.7 / max(art.size)
+    art = art.resize((max(1, round(art.width * scale)), max(1, round(art.height * scale))), Image.LANCZOS)
+    if off:
+        art = ImageEnhance.Brightness(ImageEnhance.Color(art).enhance(0.15)).enhance(0.55)
+    out = Image.fromarray(np.clip(gradient(size, "#34363c", "#1a1b1f"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    shadow = Image.new("RGBA", art.size, (0, 0, 0, 0))
+    shadow.putalpha(art.getchannel("A").point(lambda v: int(v * 0.55)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(size / 36))
+    at = ((size - art.width) // 2, (size - art.height) // 2)
+    out.alpha_composite(shadow, (at[0], at[1] + size // 30))
+    out.alpha_composite(art, at)
+    radius, w = size * 26 / 144, max(1, round(size * 1.5 / 144))
+    rim = Image.new("RGBA", (size, size))
+    ImageDraw.Draw(rim).rounded_rectangle([0, 0, size - 1, size - 1], radius, outline=(255, 255, 255, 30), width=w)
+    out.alpha_composite(rim)
+    shape = Image.new("L", (size * 4, size * 4))
+    ImageDraw.Draw(shape).rounded_rectangle([0, 0, size * 4 - 1, size * 4 - 1], radius * 4, fill=255)
+    keyimg = Image.new("RGBA", (size, size), (0, 0, 0, 255))
+    keyimg.paste(out, (0, 0), shape.resize((size, size), Image.LANCZOS))
+    return keyimg.convert("RGB")
 
 
 def rgb(colour: str) -> tuple[int, int, int]:
@@ -441,6 +495,8 @@ def offline_image(glyph: str, size: int):
 
 def key_image(style: str, action: str, glyph: str, colour: str, size: int, n: int = 0):
     if style == "app":
+        return three_d_key(action, n, size)
+    if style == "flat":
         name, tile = APP[action][n]
         return app_key(name, tile, size)
     return DRAW[style](glyph, colour != DIM, colour == PINK, GROUP[action], size)
@@ -509,7 +565,7 @@ def main() -> None:
         for style in STYLES:
             folder = key_folder(style, job)
             for small in ("", "@2x"):
-                if not (folder / f"key1{small}.png").exists():
+                if len(APP.get(job, ())) < 2 or not (folder / f"key1{small}.png").exists():  # one picture: both states
                     shutil.copyfile(folder / f"key0{small}.png", folder / f"key1{small}.png")
     tile = (BRAND / "sprigcast-app-icon.svg").read_text(encoding="utf-8")
     both(tile, 256, IMGS / "plugin" / "marketplace")

@@ -364,6 +364,8 @@ class ElideCombo(QComboBox):
         room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
                                            QStyle.SubControl.SC_ComboBoxEditField, self)
         icon = option.iconSize.width() + 4 if not option.currentIcon.isNull() else 0
+        if self.currentIndex() < 0:
+            option.currentText = self.placeholderText()  # (nothing picked yet)
         option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
                                                            max(0, room.width() - icon - 4))
         p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
@@ -1013,8 +1015,12 @@ class ChoiceDialog(CardDialog):
     """Pick one from a list: a heading, a label, one drop-down, Cancel and OK. choice() is the picked index."""
 
     def __init__(self, title: str, label: str, items: list, current: int = 0, parent: QWidget | None = None,
-                 primary: str = "OK", width: int = 460):
+                 primary: str = "OK", width: int = 460, note: str = ""):
         super().__init__(title, parent, width)
+        if note:
+            words = QLabel(note)
+            words.setWordWrap(True)
+            self.body.addWidget(words)
         self.body.addWidget(field_label(tr(label)))
         self.box = combo()
         room = width - 40 - 48 - 76  # the card, its margins, the box's padding and chevron
@@ -1065,11 +1071,11 @@ class TextDialog(CardDialog):
 
 
 def ask_choice(parent: QWidget | None, title: str, label: str, items: list, current: int = 0,
-               primary: str = "OK") -> int | None:
-    """The picked index, or None on Cancel. current -1: nothing picked until you pick."""
+               primary: str = "OK", note: str = "") -> int | None:
+    """The picked index, or None on Cancel. current -1: nothing picked until you pick. note: a sentence over it."""
     from sprigcast.app.modal import modal
 
-    dialog = ChoiceDialog(title, label, items, current, parent, primary)
+    dialog = ChoiceDialog(title, label, items, current, parent, primary, note=note)
     return dialog.choice() if modal(dialog) else None
 
 

@@ -542,6 +542,30 @@ def test_place_set_switches_twitch_test_mode():
     assert "place.bandwidth_test" in FEATURES
 
 
+def test_place_set_switches_twitch_enhanced(monkeypatch):
+    """place.set enhanced + limits (Dew, build 6: only Settings could do it)."""
+    from sprigcast.control.native import FEATURES
+    from sprigcast.core import systems
+
+    api, host = _native()
+    out, other = host.collection.outputs[0], host.collection.outputs[1]
+    out.service, other.service = "twitch", "youtube"
+    monkeypatch.setattr(systems, "has", lambda what: True)
+    _ok(api, "place.set", place=out.id, enhanced=True, enhancedMaxKbps=8000, enhancedMaxTracks=3)
+    assert (out.enhanced, out.enhanced_max_kbps, out.enhanced_max_tracks) == (True, 8000, 3)
+    place = next(p for p in _ok(api, "places.list")["places"] if p["id"] == out.id)
+    assert (place["enhanced"], place["enhancedMaxKbps"], place["enhancedMaxTracks"]) == (True, 8000, 3)
+    _ok(api, "place.set", place=out.id, enhancedMaxKbps=0)  # back to Twitch deciding, Enhanced stays on
+    assert out.enhanced and out.enhanced_max_kbps == 0
+    assert _fails(api, "place.set", place=other.id, enhanced=True) == "bad_request"  # Twitch's only
+    assert _fails(api, "place.set", place=out.id, enhancedMaxTracks=9) == "bad_request"
+    assert _fails(api, "place.set", place=out.id, enhancedMaxKbps=-1) == "bad_request"
+    monkeypatch.setattr(systems, "has", lambda what: False)
+    assert _fails(api, "place.set", place=out.id, enhanced=True) == "not_allowed"
+    _ok(api, "place.set", place=out.id, enhanced=False)  # switching it off always works
+    assert out.enhanced is False and "place.enhanced" in FEATURES
+
+
 def test_places_list_says_which_places_are_ready():
     """A place added from + Add stays off until it has its key (#795): an app sees why (`problem`), not just off."""
     from sprigcast.control.native import NativeApi
@@ -596,9 +620,6 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
         def closeCode(self):
             return QWebSocketProtocol.CloseCode(1001)  # the real socket answers with an enum int() refuses
 
-        def deleteLater(self):
-            pass
-
     socket = Socket()
     session = SimpleNamespace(key="k1", welcomed=True)
     server = SimpleNamespace(
@@ -609,6 +630,7 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
     server._mark_seen = lambda s, leaving=False: None
     server._who = lambda sock: cs.ControlServer._who(server, sock)
     monkeypatch.setattr(cs, "_CONNECT_LOG", SimpleNamespace(allow=lambda what: True, skipped=lambda what: ""))
+    monkeypatch.setattr(cs, "_let_go", lambda s: None)
     with caplog.at_level(logging.INFO, logger=cs.log.name):
         cs.ControlServer._gone(server, socket)
     line = next(r.getMessage() for r in caplog.records if "disconnected after" in r.getMessage())

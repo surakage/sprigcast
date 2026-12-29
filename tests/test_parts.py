@@ -747,6 +747,11 @@ def test_delete_key_asks_before_removing_a_bloom_sprig_or_leaf(app, tmp_path, mo
     asked = []
     answer = [QMessageBox.StandardButton.No]
     monkeypatch.setattr(msgbox, "question", lambda *a, **k: (asked.append(a[1:]), answer[0])[1])
+    from sprigcast.app import card
+
+    # (0.7 build 8) one that's on both canvases asks which: Both is offered first
+    monkeypatch.setattr(card, "ask_choice", lambda *a, **k: (
+        asked.append(a[1:]), 0 if answer[0] == QMessageBox.StandardButton.Yes else None)[1])
     col = load_collection(tmp_path / "scenes.json")
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
@@ -883,3 +888,22 @@ def test_parts_inside_lists_a_sprig_once_without_comparing_whole_sprigs(monkeypa
 
     monkeypatch.setattr(Scene, "__eq__", no_compare)
     assert [p.id for p in col.parts_inside(col.scene("show"))] == ["web", "other"]
+
+
+def test_a_garden_no_one_uses_is_let_go():
+    """Each edit sends the engine a copy of the garden. The look-ups by id kept up to 17 of them for good."""
+    import gc
+    import weakref
+
+    from sprigcast.core import scene as core
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=640, height=360)],
+                          scenes=[Scene(id="a", name="A", canvas="horizontal")])
+    copy = col.snapshot()
+    assert copy._by_id()[1]["a"] is copy.scenes[0] and col._by_id()[1]["a"] is col.scenes[0]
+    key, scene = id(copy), weakref.ref(copy.scenes[0])
+    del copy
+    gc.collect()
+    assert scene() is None and key not in core._BY_ID
+    assert col._by_id()[1]["a"] is col.scenes[0]  # the garden in use keeps its answers
