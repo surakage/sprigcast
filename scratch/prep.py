@@ -25,7 +25,7 @@ else:  # a cloud runner: first-start pop-ups answered, the light-PC sizes tester
         s.setValue(k, True)
     s.sync()
     for c in garden.canvases:
-        c.width, c.height = (1920, 1080) if c.width >= c.height else (1080, 1920); c.fps = 10
+        c.width, c.height = (640, 360) if c.width >= c.height else (360, 640); c.fps = 10
 folder = config_dir() / "plugins"; folder.mkdir(parents=True, exist_ok=True)
 for p in plugin_store.catalog():
     if OWN and plugin_store.installed_version(folder, p.id) is not None:

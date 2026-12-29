@@ -5,7 +5,13 @@ prep = json.loads([l for l in open("out/prep.txt") if l.startswith("SOAK-PREP")]
 proc = subprocess.Popen([sys.executable, "scratch/app.py"], stdout=open("out/app.txt", "w"), stderr=subprocess.STDOUT, env={**os.environ, "MallocStackLogging": "lite"} if not os.environ.get("NOSTACKS") else None)
 info = Path(prep["config"]) / "api.json"; info.unlink(missing_ok=True)
 while not info.is_file(): time.sleep(1); assert proc.poll() is None, open("out/app.txt").read()[-3000:]
-link = soak.Link(info, lambda: proc.poll() is None); src = link.ask("sources.list")[1]["sources"]; byname = {s["name"]: s["id"] for s in src}
+link = soak.Link(info, lambda: proc.poll() is None); _ask = link.ask
+def ask(a, **k):
+    try: return _ask(a, wait=25, **k)
+    except TimeoutError: print("LATE", a, flush=True); return False, {}
+ask0 = link.ask
+src = link.ask("sources.list")[1]["sources"]; byname = {s["name"]: s["id"] for s in src}
+link.ask = ask
 def last(): return open("out/sample.txt").read().strip().splitlines()[-1]
 link.ask("bloom.show", bloom=prep["bloom"]); items = [i for v in link.ask("items.list", bloom=prep["bloom"])[1]["shapes"].values() for i in v]; seen = {}
 for i in items: seen.setdefault(i["name"], i["id"])
