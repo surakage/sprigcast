@@ -1613,3 +1613,27 @@ def test_enhanced_broadcasting_keeps_its_column(app):
         app.processEvents()
         app.processEvents()
         assert columns() == [0, 1, 1]
+
+
+def test_destinations_made_again_on_screen_are_never_cut(app):
+    """2927's size check, 1366x768 (12-29): the card kept its old height until the next tick, its last line cut."""
+    from PySide6.QtCore import QPoint
+
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs = [Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw", enabled=True)]
+    w = _window(col, tab="Going Live")
+    w.resize(1366, 728)
+    w.show()
+    for _ in range(20):
+        app.processEvents()
+    w.stream_page.outputs += [Output(id=f"k{n}", type="stream", service="kick", canvas="horizontal", key_ref=f"k/{n}")
+                              for n in range(3)]
+    grid = w.place_grid
+    grid.show_places(w.stream_page, 160)
+    body = grid.rows_box.parentWidget()
+    assert len(grid.rows) == 5
+    for row in grid.rows:  # at once, no events in between
+        assert row.height() >= 45 and row.mapTo(body, QPoint(0, row.height())).y() <= body.height()
+    w.close()
