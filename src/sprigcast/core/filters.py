@@ -690,6 +690,8 @@ def switch(flt: Filter, on: bool) -> None:
             seconds = float(settings.get("seconds", 5.0) or 0)
             settings["until"] = time.time() + seconds if seconds > 0 else 0
         flt.settings = settings
+    if on and not flt.enabled and flt.kind == "hang" and "until" in flt.settings:  # (its own Flip Back After, not the
+        flt.settings = {k: v for k, v in flt.settings.items() if k != "until"}  # last trigger's time, long up)
     flt.enabled = on
 
 

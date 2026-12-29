@@ -76,7 +76,7 @@ PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 79, "a
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, chat commands and the Twitch extension",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Every effect plays on a whole sprig too. A Freeze or Spin filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -399,16 +399,16 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
 
 
 HIDES = ("blackout", "pixelate")  # kept in TRACK.lit too: saved black when SprigCast closes, they'd stay black
-PLAYED = {"freeze": "freeze.start", "barrel_roll": "roll.spin"}  # filters with a time of their own: played for the
+PLAYED = {"freeze": "freeze.start", "barrel_roll": "roll.spin", "hang": "hang.start"}  # filters with a time of their own: played for the
 # punishment's seconds instead (that time's setting stays as it is)
 MOVES = ("move", "move_value", "move_camera")  # these do nothing by being switched on
 
 
 def _filter_on(row: dict) -> bool:
-    """On and doing something: a Freeze whose time ran out counts as off, and so does a Spin (it spins once)."""
+    """On and doing something: a Freeze or Flip whose time ran out counts as off, and so does a Spin (it spins once)."""
     if row.get("kind") == "barrel_roll":
         return False
-    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") == "freeze" else 0
+    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") in ("freeze", "hang") else 0
     return bool(row.get("on")) and (not until or time.time() < until)
 
 

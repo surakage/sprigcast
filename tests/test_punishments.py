@@ -609,3 +609,27 @@ def test_limits_and_bits_are_switches(pu):
     values = dialog.values()
     assert (values["most_exercises"], values["ext_effect_bits"], values["ext_exercise_bits"]) == (5, 0, 250)
     dialog.close()
+
+
+def test_a_flip_filter_lasts_the_punishments_seconds(pu, monkeypatch):
+    """(user 2026-12-29 "If a filter already have a turn off option how would it work?") the punishment's time wins,
+    and by hand the filter's own time counts again."""
+    asked = []
+    row = {"id": "f1", "kind": "hang", "on": False, "settings": {"seconds": 5}}
+    monkeypatch.setattr(pu.time, "time", lambda: 1000.0)
+    api = Api()
+    api.run = lambda name, data: asked.append((name, data)) or {"filters": [row]}
+    effect = pu.parse_effects("Over | filter | cam | 10 | 300 | none | off | chat | f1 | hang")[0]
+    assert pu._run_effect(api, effect) == ""
+    assert asked[-1] == ("hang.start", {"source": "cam", "seconds": 10}) and pu.TRACK.lit is None
+    row.update(on=True, settings={"seconds": 5, "until": 900.0})  # closed in the middle: still on, its time is up
+    assert pu._run_effect(api, effect) == ""
+    row["settings"] = {"seconds": 5}  # by hand
+    assert pu._run_effect(api, effect) == "it's on already"
+
+    from sprigcast.core import filters
+    from sprigcast.core.scene import Filter
+
+    flip = Filter(id="f1", kind="hang", name="Flip", enabled=False, settings={"seconds": 5, "until": 900.0})
+    filters.switch(flip, True)
+    assert flip.enabled and "until" not in flip.settings
