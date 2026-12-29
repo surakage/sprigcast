@@ -13,7 +13,7 @@ class FunVoice {
   FunVoice(this.id, this.name, this.group, this.blurb, this.recipe, {this.icon = ''});
   final String id, name, group, blurb;
 
-  /// Its drawn picture: assets/fun/voices/(icon).webp (the PC's Voices art).
+  /// The PC's picture name for it (the phone draws a plain icon instead).
   final String icon;
 
   /// What goes to the phone: {pitch, formant, mix, level, blocks}.

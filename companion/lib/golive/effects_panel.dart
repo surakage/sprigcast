@@ -346,31 +346,13 @@ class _EffectsPanelState extends State<EffectsPanel> {
 
   Widget _icon(IconData i, Color c) => LayoutBuilder(
     builder: (context, box) {
-      final s = (box.biggest.shortestSide * 0.58).clamp(26.0, 36.0);
-      return Container(
-        width: s,
-        height: s,
-        decoration: RaisedLook(Job.of(c), radius: s * 0.3),
-        child: Icon(i, size: s * 0.6, color: Colors.white),
-      );
+      // simple line art (user 12-29): an outline icon in the panel's ink, no coloured tile
+      final s = (box.biggest.shortestSide * 0.5).clamp(24.0, 34.0);
+      return Icon(i, size: s, color: Canopy.bright);
     },
   );
 
   // Voice ----------------------------------------------------------------------------------------------------------
-
-  /// The voice's drawn picture (the PC's Voices art), else a plain icon.
-  Widget _voiceArt(FunVoice v) => LayoutBuilder(
-    builder: (context, box) {
-      final s = (box.biggest.shortestSide * 0.78).clamp(28.0, 60.0);
-      return Image.asset(
-        'assets/fun/voices/${v.icon}.webp',
-        width: s,
-        height: s,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => _icon(voiceIcon(v), voiceColor(v)),
-      );
-    },
-  );
 
   Widget _voices() {
     final cols = widget.sideways || MediaQuery.sizeOf(context).width < 360 ? 4 : 5;
@@ -390,7 +372,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
               _Item(
                 key: Key('voice-${v.id}'),
                 label: t(v.name),
-                art: _voiceArt(v),
+                art: _icon(voiceIcon(v), voiceColor(v)),
                 picked: fun.voiceId == v.id,
                 onTap: () => fun.setVoice(v.id),
               ),
@@ -406,20 +388,6 @@ class _EffectsPanelState extends State<EffectsPanel> {
       ],
     );
   }
-
-  /// The sound's drawn picture (tools/sound_icons, the voice art's finish), else a plain icon.
-  Widget _soundArt(FunSound s) => LayoutBuilder(
-    builder: (context, box) {
-      final px = (box.biggest.shortestSide * 0.8).clamp(28.0, 60.0);
-      return Image.asset(
-        'assets/fun/sound-art/${s.id}.webp',
-        width: px,
-        height: px,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => _icon(soundIcon(s), moodColor(s.mood)),
-      );
-    },
-  );
 
   // Sounds ---------------------------------------------------------------------------------------------------------
 
@@ -441,7 +409,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
               _Item(
                 key: Key('sound-${s.id}'),
                 label: t(s.name),
-                art: _soundArt(s),
+                art: _icon(soundIcon(s), moodColor(s.mood)),
                 picked: fun.playing.contains(s.id),
                 progress: fun.playing.contains(s.id) ? progress(s.id) : -1,
                 onTap: () => fun.playing.contains(s.id) ? fun.stop(s.id) : fun.play(s),
@@ -586,71 +554,71 @@ class EffectsButton extends StatelessWidget {
 // Pictures for voices and sounds (plain icons on a raised tile in a colour of their group) ------------------------
 
 const _voiceIcons = <String, IconData>{
-  'deep': Icons.arrow_downward_rounded,
-  'high': Icons.arrow_upward_rounded,
-  'kid': Icons.child_care_rounded,
-  'giant': Icons.landscape_rounded,
-  'tiny': Icons.bug_report_rounded,
-  'female': Icons.face_3_rounded,
-  'male': Icons.face_6_rounded,
-  'sleepy_sloth': Icons.bedtime_rounded,
-  'squirrel_rush': Icons.bolt_rounded,
-  'wise_owl': Icons.visibility_rounded,
-  'frog_croak': Icons.water_drop_rounded,
-  'busy_bee': Icons.hive_rounded,
-  'bear_rumble': Icons.forest_rounded,
-  'mouse_squeak': Icons.cruelty_free_rounded,
-  'raccoon_rascal': Icons.masks_rounded,
-  'parrot': Icons.flutter_dash_rounded,
-  'pixie': Icons.auto_awesome_rounded,
-  'dragon': Icons.local_fire_department_rounded,
-  'troll': Icons.terrain_rounded,
-  'wizard': Icons.auto_fix_high_rounded,
-  'mermaid': Icons.waves_rounded,
-  'forest_spirit': Icons.park_rounded,
-  'demon': Icons.whatshot_rounded,
-  'zombie': Icons.back_hand_rounded,
-  'haunted_doll': Icons.toys_rounded,
-  'witch': Icons.science_rounded,
-  'possessed': Icons.blur_on_rounded,
-  'banshee': Icons.campaign_rounded,
-  'shadow_monster': Icons.dark_mode_rounded,
-  'cursed_radio': Icons.radio_rounded,
-  'nightmare': Icons.nights_stay_rounded,
-  'retro_robot': Icons.smart_toy_rounded,
-  'alien': Icons.rocket_launch_rounded,
-  'space_helmet': Icons.public_rounded,
-  'hologram': Icons.blur_circular_rounded,
-  'intergalactic': Icons.travel_explore_rounded,
-  'radio': Icons.radio_rounded,
-  'old_phone': Icons.phone_in_talk_rounded,
-  'walkie_talkie': Icons.settings_input_antenna_rounded,
-  'megaphone': Icons.campaign_rounded,
-  'cave': Icons.landscape_rounded,
-  'cathedral': Icons.church_rounded,
-  'in_a_jar': Icons.local_drink_rounded,
-  'underwater': Icons.scuba_diving_rounded,
-  'old_record': Icons.album_rounded,
-  'arcade': Icons.sports_esports_rounded,
-  'stadium': Icons.stadium_rounded,
-  'helium': Icons.celebration_rounded,
-  'slow_mo': Icons.slow_motion_video_rounded,
-  'wobbly': Icons.waves_rounded,
-  'choir': Icons.groups_rounded,
-  'echo_echo': Icons.graphic_eq_rounded,
-  'holiday_elf': Icons.redeem_rounded,
-  'snowman': Icons.ac_unit_rounded,
-  'jack_o_lantern': Icons.light_mode_rounded,
-  'vampire': Icons.nightlife_rounded,
-  'werewolf': Icons.pets_rounded,
-  'skeleton': Icons.accessibility_new_rounded,
-  'movie_trailer': Icons.movie_rounded,
-  'superhero': Icons.shield_rounded,
-  'villain': Icons.sentiment_very_dissatisfied_rounded,
-  'knight': Icons.security_rounded,
+  'deep': Icons.arrow_downward_outlined,
+  'high': Icons.arrow_upward_outlined,
+  'kid': Icons.child_care_outlined,
+  'giant': Icons.landscape_outlined,
+  'tiny': Icons.bug_report_outlined,
+  'female': Icons.face_3_outlined,
+  'male': Icons.face_6_outlined,
+  'sleepy_sloth': Icons.bedtime_outlined,
+  'squirrel_rush': Icons.bolt_outlined,
+  'wise_owl': Icons.visibility_outlined,
+  'frog_croak': Icons.water_drop_outlined,
+  'busy_bee': Icons.hive_outlined,
+  'bear_rumble': Icons.forest_outlined,
+  'mouse_squeak': Icons.cruelty_free_outlined,
+  'raccoon_rascal': Icons.masks_outlined,
+  'parrot': Icons.flutter_dash_outlined,
+  'pixie': Icons.auto_awesome_outlined,
+  'dragon': Icons.local_fire_department_outlined,
+  'troll': Icons.terrain_outlined,
+  'wizard': Icons.auto_fix_high_outlined,
+  'mermaid': Icons.waves_outlined,
+  'forest_spirit': Icons.park_outlined,
+  'demon': Icons.whatshot_outlined,
+  'zombie': Icons.back_hand_outlined,
+  'haunted_doll': Icons.toys_outlined,
+  'witch': Icons.science_outlined,
+  'possessed': Icons.blur_on_outlined,
+  'banshee': Icons.campaign_outlined,
+  'shadow_monster': Icons.dark_mode_outlined,
+  'cursed_radio': Icons.radio_outlined,
+  'nightmare': Icons.nights_stay_outlined,
+  'retro_robot': Icons.smart_toy_outlined,
+  'alien': Icons.rocket_launch_outlined,
+  'space_helmet': Icons.public_outlined,
+  'hologram': Icons.blur_circular_outlined,
+  'intergalactic': Icons.travel_explore_outlined,
+  'radio': Icons.radio_outlined,
+  'old_phone': Icons.phone_in_talk_outlined,
+  'walkie_talkie': Icons.settings_input_antenna_outlined,
+  'megaphone': Icons.campaign_outlined,
+  'cave': Icons.landscape_outlined,
+  'cathedral': Icons.church_outlined,
+  'in_a_jar': Icons.local_drink_outlined,
+  'underwater': Icons.scuba_diving_outlined,
+  'old_record': Icons.album_outlined,
+  'arcade': Icons.sports_esports_outlined,
+  'stadium': Icons.stadium_outlined,
+  'helium': Icons.celebration_outlined,
+  'slow_mo': Icons.slow_motion_video_outlined,
+  'wobbly': Icons.waves_outlined,
+  'choir': Icons.groups_outlined,
+  'echo_echo': Icons.graphic_eq_outlined,
+  'holiday_elf': Icons.redeem_outlined,
+  'snowman': Icons.ac_unit_outlined,
+  'jack_o_lantern': Icons.light_mode_outlined,
+  'vampire': Icons.nightlife_outlined,
+  'werewolf': Icons.pets_outlined,
+  'skeleton': Icons.accessibility_new_outlined,
+  'movie_trailer': Icons.movie_outlined,
+  'superhero': Icons.shield_outlined,
+  'villain': Icons.sentiment_very_dissatisfied_outlined,
+  'knight': Icons.security_outlined,
 };
 
-IconData voiceIcon(FunVoice v) => _voiceIcons[v.id] ?? Icons.record_voice_over_rounded;
+IconData voiceIcon(FunVoice v) => _voiceIcons[v.id] ?? Icons.record_voice_over_outlined;
 
 /// The PC's voice colours (core/voices.py), as tile colours.
 Color voiceColor(FunVoice v) => switch (v.group) {
@@ -666,36 +634,36 @@ Color voiceColor(FunVoice v) => switch (v.group) {
 };
 
 const _soundIcons = <String, IconData>{
-  'air-horn': Icons.campaign_rounded,
-  'sad-trombone': Icons.music_note_rounded,
-  'ba-dum-tss': Icons.album_rounded,
-  'boing': Icons.sentiment_very_satisfied_rounded,
-  'slide-whistle': Icons.trending_up_rounded,
-  'crickets': Icons.pest_control_rounded,
-  'bass-boom': Icons.speaker_rounded,
-  'pipe-clang': Icons.plumbing_rounded,
-  'drumroll-ta-da': Icons.celebration_rounded,
-  'sparkle': Icons.auto_awesome_rounded,
-  'critter-squeak': Icons.pets_rounded,
-  'sloth-yawn': Icons.bedtime_rounded,
-  'leaf-rustle': Icons.eco_rounded,
-  'acorn-bonk': Icons.sports_mma_rounded,
-  'jump-scare': Icons.bolt_rounded,
-  'scream': Icons.record_voice_over_rounded,
-  'monster-roar': Icons.whatshot_rounded,
-  'whisper': Icons.hearing_rounded,
-  'ghost-wail': Icons.nights_stay_rounded,
-  'creaky-door': Icons.door_front_door_rounded,
-  'thunder': Icons.thunderstorm_rounded,
-  'heartbeat': Icons.favorite_rounded,
-  'knock-left': Icons.west_rounded,
-  'knock-right': Icons.east_rounded,
-  'knock-around': Icons.threesixty_rounded,
-  'footsteps': Icons.directions_walk_rounded,
-  'fly-buzz': Icons.bug_report_rounded,
+  'air-horn': Icons.campaign_outlined,
+  'sad-trombone': Icons.music_note_outlined,
+  'ba-dum-tss': Icons.album_outlined,
+  'boing': Icons.sentiment_very_satisfied_outlined,
+  'slide-whistle': Icons.trending_up_outlined,
+  'crickets': Icons.pest_control_outlined,
+  'bass-boom': Icons.speaker_outlined,
+  'pipe-clang': Icons.plumbing_outlined,
+  'drumroll-ta-da': Icons.celebration_outlined,
+  'sparkle': Icons.auto_awesome_outlined,
+  'critter-squeak': Icons.pets_outlined,
+  'sloth-yawn': Icons.bedtime_outlined,
+  'leaf-rustle': Icons.eco_outlined,
+  'acorn-bonk': Icons.sports_mma_outlined,
+  'jump-scare': Icons.bolt_outlined,
+  'scream': Icons.record_voice_over_outlined,
+  'monster-roar': Icons.whatshot_outlined,
+  'whisper': Icons.hearing_outlined,
+  'ghost-wail': Icons.nights_stay_outlined,
+  'creaky-door': Icons.door_front_door_outlined,
+  'thunder': Icons.thunderstorm_outlined,
+  'heartbeat': Icons.favorite_outlined,
+  'knock-left': Icons.west_outlined,
+  'knock-right': Icons.east_outlined,
+  'knock-around': Icons.threesixty_outlined,
+  'footsteps': Icons.directions_walk_outlined,
+  'fly-buzz': Icons.bug_report_outlined,
 };
 
-IconData soundIcon(FunSound s) => _soundIcons[s.id] ?? Icons.music_note_rounded;
+IconData soundIcon(FunSound s) => _soundIcons[s.id] ?? Icons.music_note_outlined;
 
 Color moodColor(String mood) => switch (mood) {
   'Funny' => const Color(0xFFE8702E),

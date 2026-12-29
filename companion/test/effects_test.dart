@@ -56,7 +56,6 @@ void main() {
     final s = jsonDecode(File('assets/fun/sounds.json').readAsStringSync()) as Map<String, dynamic>;
     for (final x in s['sounds'] as List) {
       expect(File('assets/fun/sounds/${(x as Map)['id']}.m4a').existsSync(), isTrue, reason: '${x['id']}');
-      expect(File('assets/fun/sound-art/${x['id']}.webp').existsSync(), isTrue, reason: 'art for ${x['id']}');
     }
     final r = Process.runSync('python3', ['tool/fun_pack.py', 'check']);
     expect(r.exitCode, 0, reason: '${r.stdout}');
