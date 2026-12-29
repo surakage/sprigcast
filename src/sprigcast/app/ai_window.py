@@ -860,7 +860,6 @@ class AIWindow(CardDialog):
 
     def _show_auto(self) -> None:
         """The newest summary made by itself, unless one you asked for is shown."""
-        import time
 
         last = _ai().AUTO
         if not last or self.summary.text():
