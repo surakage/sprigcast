@@ -51,13 +51,15 @@ MODULES = [
     # What the pop-ups load the first time they open. On the PC's pop-up sweep (2026-11-18, live, Heavy test)
     # loading them was most of the first open: the Audio page 256 ms, the plugin store 138 ms, Report a problem
     # 84 ms. None makes a Qt object as it loads, so a worker can load them.
-    "sprigcast.app.audio_page", "sprigcast.app.hotkeys_dialog", "sprigcast.plugin_store", "sprigcast.plugins",
+    "sprigcast.app.audio_page", "sprigcast.app.effect_keys", "sprigcast.app.hotkeys_dialog",
+    "sprigcast.plugin_store", "sprigcast.plugins",
     "sprigcast.app.plugin_store_page", "sprigcast.app.problem_report", "sprigcast.app.tester_report",
     "sprigcast.app.health_page", "sprigcast.app.about", "sprigcast.app.support", "sprigcast.app.busy_pc",
     "sprigcast.app.lowend", "sprigcast.app.optimize", "sprigcast.app.connections_page",
     "sprigcast.app.getting_started", "sprigcast.app.media_dialog", "sprigcast.app.game_dialog",
     "sprigcast.app.camera_popup", "sprigcast.app.web_page_dialog",
-    "sprigcast.app.source_record_box", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
+    "sprigcast.app.settings_cards", "sprigcast.app.going_live_cards", "sprigcast.app.recording_cards",
+    "sprigcast.app.sound_cards", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
     "sprigcast.app.projector", "sprigcast.app.stream_details_dialog",
     # A place's pop-up (Mike SC-QEEB52, live on an E2-7110): its first open held the window 8.5 s, inside the SVG
     # library's first load for the platform logos (platform_logos.tile) and the pop-up's own modules.
@@ -166,6 +168,7 @@ def warm_encoders(recording=None, stream=None) -> None:
         from sprigcast.core import engine_level
 
         engine_level.say(picked)
+        engine_level.say_test()
     except Exception as exc:  # noqa: BLE001 (checked again when used)
         log.info("warm-up: encoder check failed: %s", exc)
 

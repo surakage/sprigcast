@@ -260,6 +260,7 @@ struct Core {
     double write_seconds = 0, longest_write = 0;
     uint64_t work_began = 0, work_encoder = 0, work_packets = 0, work_sound = 0, work_upload = 0;  // (say_cost)
     double ms_began = 0;
+    double hand_s = 0, take_s = 0, encode_longest_s = 0;  // of it, waits included (writer thread only, say_cost)
     double encode_seconds = 0;  // time handing pictures to the encoder and taking its packets, writing them not counted
     bool yuv420 = false;  // the encoder took no NV12: pictures are repacked as I420 (writer thread only)
     std::deque<int64_t> faults;  // SPRIGCAST_WRITER_FAULT (tests): pictures whose encoding fails ("10" or "10,20")
@@ -384,12 +385,16 @@ struct Core {
         const double ms = thread_ms() - ms_began;
         const auto share = [&](uint64_t part) { return 100.0 * static_cast<double>(part) / static_cast<double>(all); };
         const uint64_t encoder = work_encoder > work_packets ? work_encoder - work_packets : 0;
-        char text[300];
+        const double n = static_cast<double>(frames_written);
+        char text[420];
         std::snprintf(text, sizeof text, "writer: a picture took %.2f ms of processor time (%s): the encoder %.0f%%, the "
-                      "sound %.0f%%, copying to the card %.0f%%, handing the video on %.0f%%, the rest %.0f%%",
-                      ms / static_cast<double>(frames_written), venc && venc->codec ? venc->codec->name : "encoder closed",
+                      "sound %.0f%%, copying to the card %.0f%%, handing the video on %.0f%%, the rest %.0f%%; "
+                      "with its waits, handing a picture to the encoder took %.2f ms and taking its video %.2f ms, the "
+                      "longest picture %.0f ms",
+                      ms / n, venc && venc->codec ? venc->codec->name : "encoder closed",
                       share(encoder), share(work_sound), share(work_upload), share(work_packets),
-                      std::max(0.0, 100.0 - share(encoder + work_sound + work_upload + work_packets)));
+                      std::max(0.0, 100.0 - share(encoder + work_sound + work_upload + work_packets)),
+                      1000.0 * hand_s / n, 1000.0 * take_s / n, 1000.0 * encode_longest_s);
         sc::log_line(SC_LOG_INFO, text);
     }
 
@@ -579,7 +584,9 @@ void Core::upload(FramePtr &picture) {
 void Core::write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use, uint64_t *work) {
     AVPacket *p = use ? use : pkt;  // the helper finishing an old encoder brings its own
     for (;;) {
+        const double asked = work ? now_s() : 0;
         const int r = ff.avcodec_receive_packet(enc, p);
+        if (work) take_s += now_s() - asked;  // the picture's encoder, on the writer's own thread
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return;
         must(r, "encoding");
         struct Counted {  // what is done with this packet, apart from the encoder's own work
@@ -638,6 +645,7 @@ void Core::encode_video(AVFrame *frame, bool key) {
             const double spent = now_s() - began - (c.write_seconds - written);
             std::lock_guard<std::mutex> hold(c.lock);
             c.encode_seconds += spent > 0 ? spent : 0;
+            c.encode_longest_s = std::max(c.encode_longest_s, spent);
         }
     } timed{*this, began, written};
     if (slow_ms > 0 && frame && recoveries > 0) {  // tests: an encoder that only just keeps up
@@ -716,7 +724,9 @@ void Core::encode_video(AVFrame *frame, bool key) {
     const bool hinted = frame && hint(frame);
     regions_now = nullptr;
     const uint64_t before = thread_work();
+    const double handed = now_s();
     const int sent = ff.avcodec_send_frame(venc, frame);
+    hand_s += now_s() - handed;
     if (captioned) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_A53_CC);  // the frame goes back to its pool
     if (hinted) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_REGIONS_OF_INTEREST);
     must(sent, "encoding a picture");

@@ -62,3 +62,14 @@ def test_the_parts_ask_here_and_not_for_themselves():
     asking = {p.relative_to(root).as_posix() for p in root.rglob("*.py")
               if re.search(r"lowend\.weak_now\(\)", p.read_text(encoding="utf-8"))}
     assert asking == {"core/engine_level.py", "app/main_window.py", "store/chat_walkers.py"}
+
+
+def test_the_short_test_is_quick_and_only_said(monkeypatch, caplog):
+    monkeypatch.delenv("SPRIGCAST_NO_SHORT_TEST", raising=False)
+    sort_ms, copy = engine_level.short_test()
+    assert 0 < sort_ms < 5000 and copy > 0
+    with caplog.at_level("INFO"):
+        engine_level.say_test()
+        monkeypatch.setenv("SPRIGCAST_NO_SHORT_TEST", "1")
+        engine_level.say_test()
+    assert [r.message.split(":")[1] for r in caplog.records] == [" short test"]

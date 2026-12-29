@@ -84,7 +84,8 @@ def duck_role(source: SourceConfig) -> str:
 
 
 def has_sound(source: SourceConfig) -> bool:
-    """Sounds that reach the mixer: mics, desktop sounds, videos and sound files, browser pages sending sound."""
+    """Sounds that reach the mixer: mics, desktop sounds, videos and sound files, browser pages sending
+    sound, plugins with a sound of their own."""
     if source.kind in AUDIO_DEVICE_KINDS or source.kind in ("app_audio", "media"):
         return True
     if source.kind == "browser":
@@ -95,7 +96,10 @@ def has_sound(source: SourceConfig) -> bool:
         from sprigcast.sources.android_screen import sound_on
 
         return sound_on(source.settings)
-    return False
+    # (Dew, build 11: All Sounds had 8, Ducking 18) a plugin with a sound of its own, as the Sound card lists it
+    from sprigcast.audio.split import has_sound as listed
+
+    return listed(None, source)
 
 
 _CENTRE = Qt.AlignmentFlag.AlignCenter  # looked up once: each look-up of a Qt enum is Python work
@@ -272,6 +276,16 @@ def room_for_default(combo: QComboBox) -> None:
     combo.setToolTip(combo.currentText())
     combo.currentTextChanged.connect(combo.setToolTip)
 
+def set_device(source: SourceConfig, device: str) -> None:
+    """A mic or desktop sound on another device; the name we gave it follows, a name you chose stays (#805)."""
+    old = str(source.settings.get("device", "default") or "default")
+    source.settings = {**source.settings, "device": device}
+    if sound_name_is_ours(source.name, source.kind, old):
+        base = "Desktop audio" if source.kind == "audio_output" else "Mic"
+        source.name = base if device == "default" else f"{base} ({device})"
+        log.info("sound %s: renamed %s for its new device", source.id, source.name)
+
+
 class KeyBox(QLineEdit):
     """One key, set without a button (user 2026-12-03): click the box, press the key, then Enter.
 
@@ -295,7 +309,7 @@ class KeyBox(QLineEdit):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._kept = QKeySequence(sequence) if sequence is not None else QKeySequence()
         self._waiting: object | None = None
-        self.setPlaceholderText(tt("Click to set"))
+        self.setPlaceholderText(tt("Press keys"))
         if theme.mode_in_use == "light":  # never faded on the cream (user 2026-12-02)
             from PySide6.QtGui import QPalette
 
@@ -330,7 +344,7 @@ class KeyBox(QLineEdit):
         if self.hasFocus():
             self.setPlaceholderText(tr("Press a key"))
         else:
-            self.setPlaceholderText(tt("Click to set"))
+            self.setPlaceholderText(tt("Press keys"))
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt
         super().focusInEvent(event)
@@ -2253,13 +2267,7 @@ class AudioPage(QWidget):
             combo = self.device_combos.get(source.id)
             if (combo is not None and combo.currentData() != NO_DEVICE
                     and combo.currentData() != source.settings.get("device", "default")):
-                device = combo.currentData()
-                old = str(source.settings.get("device", "default") or "default")
-                source.settings = {**source.settings, "device": device}
-                if sound_name_is_ours(source.name, source.kind, old):  # a name you chose stays (#805)
-                    base = "Desktop audio" if source.kind == "audio_output" else "Mic"
-                    source.name = base if device == "default" else f"{base} ({device})"
-                    log.info("sound %s: renamed %s for its new device", source.id, source.name)
+                set_device(source, combo.currentData())
                 label = getattr(self, "name_labels", {}).get(source.id)
                 if label is not None:  # the Sounds row says the new name now, not after the page is made again
                     label.setText(source.name)

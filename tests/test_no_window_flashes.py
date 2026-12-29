@@ -119,8 +119,5 @@ def test_a_question_card_shows_no_window_while_made(window):
 
 
 def test_settings_stream_with_twitch_enhanced_shows_no_flash(window, monkeypatch):
-    """(Dew, build 16: Settings > Stream flashed 320x95) the Enhanced Broadcasting line, shown before placed."""
-    from sprigcast.app import output_page
-
-    monkeypatch.setattr(output_page, "enhanced_in_use", lambda collection: True)
+    """(Dew, build 16: Settings > Stream flashed 320x95) a line that comes and goes, shown before placed."""
     assert _windows_shown(window, monkeypatch, lambda: window._open_settings("Stream"), settle=3.0) == []

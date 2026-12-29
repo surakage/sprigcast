@@ -25,6 +25,7 @@ import json
 import logging
 import re
 from collections import OrderedDict, deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QPointF, QSettings, QSize, Qt, QTimer, QUrl, Signal
@@ -43,8 +44,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, theme
-from sprigcast.app.chat_connect import ConnectPage, FixBar, SourceChip
+from sprigcast.app import chat_lines, icons, theme
+from sprigcast.app.chat_connect import ConnectPage, FixBar, LogosFold, SourceChip
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.chat import PLATFORMS, ChatMessage, name_for, readable_colour
 from sprigcast.chat.extra_emotes import EXTRA
@@ -76,7 +77,7 @@ MARK_SIZE = 16  # the platform logo that starts each line when several chats are
 URL_RE = re.compile(r"(https?://[^\s<]+)")
 LOOK = "chat/look"  # how the panel draws lines: "classic" | "bubbles" | "compact" | "big"
 LOOKS = (("classic", "Classic"), ("bubbles", "Bubbles"), ("compact", "Compact"), ("big", "Big text"))
-SHOWS = (("times", "chat/show_times", "Times", False), ("logos", "chat/show_logos", "Platform logos", True),
+SHOWS = (("times", "chat/show_times", "Times", True), ("logos", "chat/show_logos", "Platform logos", True),
          ("badges", "chat/show_badges", "Badges", True), ("colors", "chat/name_colors", "Name colors", True),
          ("moving", "chat/animate_emotes", "Animated emotes", True),
          ("extra", EXTRA_SETTING, "7TV, BTTV and FFZ emotes", True))
@@ -90,7 +91,7 @@ class Look:
     """How the Chat panel draws its lines (menu → Look). Only the panel: the on-stream chat has its own Style tab."""
 
     style: str = "classic"
-    times: bool = False  # the time each line came in
+    times: bool = True  # the time each line came in
     logos: bool = True  # the platform logo, when several chats are mixed
     badges: bool = True  # the dots for you, mods and VIPs, and the First tag
     colors: bool = True  # each chatter's own name colour (off: every name in one colour)
@@ -235,23 +236,21 @@ def _words(text: str) -> str:
     )
 
 
+FOLD_UNDER = 332  # a panel narrower than this has its logos in one, with a count
 QUICK_TIMEOUT = 600  # the hover bar's timeout: 10 minutes
-QUICK_SURE_MS = 3000  # Ban asks "Sure?" once; a second press within this bans
 QUICK_STYLE = (
-    f"QFrame#chatQuick {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 10px; }}"
+    f"QFrame#chatQuick {{ background: {theme.RAISED}; border: none; border-radius: 8px; }}"
     "QFrame#chatQuick QPushButton { background: transparent; border: none; border-radius: 7px;"
-    " min-width: 28px; max-width: 28px; min-height: 24px; max-height: 24px; padding: 0px; }"
+    " min-width: 26px; max-width: 26px; min-height: 22px; max-height: 22px; padding: 0px; }"
     f"QFrame#chatQuick QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-    f"QFrame#chatQuick QPushButton#chatQuickSure {{ background: {theme.BAD}; color: #ffffff; font-weight: 700;"
-    " font-size: 11px; min-width: 44px; max-width: 44px; }"
 )
 
 
 class QuickBar(QFrame):
-    """Delete, Timeout 10 minutes and Ban, at the right of the chat line under the mouse. Only what the
-    platform and your sign-in allow shows; Ban asks "Sure?" once (a second press bans)."""
+    """Reply, Pin, Time Out and the line's menu, on the name's line of the message under the mouse. Only what the
+    platform and your sign-in allow shows; Delete, Ban and the rest are in the menu."""
 
-    acted = Signal(object, str, int)  # a ChatMessage, "delete" / "timeout" / "ban", seconds
+    acted = Signal(object, str, int)  # a ChatMessage, "reply" / "pin" / "timeout" / "menu", seconds
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -259,85 +258,41 @@ class QuickBar(QFrame):
         self.setStyleSheet(QUICK_STYLE)
         self.message: ChatMessage | None = None
         row = QHBoxLayout(self)
-        row.setContentsMargins(4, 3, 4, 3)
-        row.setSpacing(2)
-        from sprigcast.app import icons
-
+        row.setContentsMargins(2, 0, 2, 0)
+        row.setSpacing(0)
         self.buttons: dict[str, QPushButton] = {}
-        for action, icon, colour, tip in (("delete", "trash", theme.TEXT, "Delete message"),
-                                          ("timeout", "clock", theme.TEXT, "Timeout 10 minutes"),
-                                          ("ban", "ban", theme.BAD, "Ban")):
+        for action, icon, tip in (("reply", "reply", "Reply"), ("pin", "pin", "Pin"),
+                                  ("timeout", "clock", "Timeout 10 minutes"), ("menu", "dots", "More")):
             button = QPushButton(self)
-            button.setIcon(icons.icon(icon, colour, 16))
+            button.setIcon(icons.icon(f"outline:{icon}", theme.TEXT, 15))
+            button.setIconSize(QSize(15, 15))
             button.setToolTip(tr(tip))
             button.setAccessibleName(tr(tip))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, a=action: self._press(a))
             row.addWidget(button)
             self.buttons[action] = button
-        self._sure = QTimer(self)
-        self._sure.setSingleShot(True)
-        self._sure.setInterval(QUICK_SURE_MS)
-        self._sure.timeout.connect(self._unsure)
         self.hide()
 
-    def show_for(self, message: ChatMessage, powers) -> bool:
-        """Fit the buttons to this line's sender; False (and hidden) when there's nothing to offer."""
-        if message is not self.message:
-            self._unsure()
+    def show_for(self, message: ChatMessage, powers, reply: bool = False) -> None:
+        """Fit the buttons to this line's sender."""
         self.message = message
-        shown = {"delete": "delete" in powers and bool(message.id), "timeout": "timeout" in powers,
-                 "ban": "ban" in powers}
+        shown = {"reply": reply, "pin": message.platform == "twitch" and "delete" in powers and bool(message.id),
+                 "timeout": "timeout" in powers, "menu": True}
         for action, button in self.buttons.items():
             button.setVisible(shown[action])
-        if not any(shown.values()):
-            self.hide()
-            return False
         self.adjustSize()
-        return True
 
     def _press(self, action: str) -> None:
-        message = self.message
-        if message is None:
-            return
-        if action == "ban" and not self._sure.isActive():
-            ban = self.buttons["ban"]
-            ban.setIcon(QIcon())
-            ban.setText(tr("Sure?"))
-            ban.setObjectName("chatQuickSure")
-            ban.setStyle(ban.style())  # take the new name's look
-            self._resize_keeping_right()
-            self._sure.start()
-            return
-        self._unsure()
-        self.hide()
-        self.acted.emit(message, action, QUICK_TIMEOUT if action == "timeout" else 0)
-
-    def _unsure(self) -> None:
-        self._sure.stop()
-        ban = self.buttons.get("ban")
-        if ban is None or ban.objectName() != "chatQuickSure":
-            return
-        from sprigcast.app import icons
-
-        ban.setText("")
-        ban.setIcon(icons.icon("ban", theme.BAD, 16))
-        ban.setObjectName("")
-        ban.setStyle(ban.style())
-        self._resize_keeping_right()
-
-    def _resize_keeping_right(self) -> None:
-        """Grow or shrink to the buttons, its right edge where it was (by the line's end, not off the view)."""
-        right = self.x() + self.width()
-        self.adjustSize()
-        if self.isVisible():
-            self.move(right - self.width(), self.y())
+        if self.message is not None:
+            self.acted.emit(self.message, action, QUICK_TIMEOUT if action == "timeout" else 0)
 
 
 class ChatView(QTextBrowser):
     reply_asked = Signal(object)  # a ChatMessage: start a reply to its sender
     hide_asked = Signal(str)  # a chatter's name: never show them again
     moderate_asked = Signal(object, str, int)  # a ChatMessage, "timeout" / "ban" / "delete" / "block", seconds
+    pin_asked = Signal(object)  # a ChatMessage: pin it in its chat
     user_asked = Signal(object)  # a ChatMessage whose sender's name was clicked: show their card
 
     """The native chat list. Keeps the last KEEP lines; emote pictures load once each.
@@ -349,7 +304,7 @@ class ChatView(QTextBrowser):
         self.setOpenExternalLinks(True)
         self.setFrameShape(QTextBrowser.Shape.NoFrame)
         self.setStyleSheet(f"QTextBrowser {{ background: transparent; color: {theme.TEXT}; border: none; }}")
-        self.document().setDocumentMargin(2)
+        self.document().setDocumentMargin(0)
         self.document().setMaximumBlockCount(KEEP)  # the oldest line leaves as a new one comes
         self.messages: deque[ChatMessage] = deque(maxlen=KEEP)
         self.can_reply = lambda message: False  # the panel says which lines can be answered from here
@@ -392,7 +347,14 @@ class ChatView(QTextBrowser):
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
         # Hover a line: Delete, Timeout and Ban at its right (where your sign-in may), no right-click needed.
         self.quick = QuickBar(self.viewport())
-        self.quick.acted.connect(self.moderate_asked)
+        self.quick.acted.connect(self._quick_pressed)
+        self.hovered = -1  # the block under the pointer (Classic paints a soft fill behind it)
+        self._opened: set[int] = set()  # bots' long lines whose More was pressed
+        self._cut_at = 0  # the width bots' lines were last cut for
+        self._recut = QTimer(self)
+        self._recut.setSingleShot(True)
+        self._recut.setInterval(200)
+        self._recut.timeout.connect(self._cut_again)
         self.viewport().setMouseTracking(True)
         self._hover_pos = None
 
@@ -403,6 +365,7 @@ class ChatView(QTextBrowser):
         (a busy chat keeps its batches): while lines wait, the bar stays as it is."""
         self._hover_pos = pos
         if pos is None:
+            self._hover_block(-1)
             self.quick.hide()
             return
         if self._pending or self.document().blockCount() != len(self.messages):
@@ -411,18 +374,46 @@ class ChatView(QTextBrowser):
         rect = self.document().documentLayout().blockBoundingRect(block)
         top = rect.top() - self.verticalScrollBar().value()
         message = self.messages[block.blockNumber()] if 0 <= block.blockNumber() < len(self.messages) else None
-        if (message is None or not (top <= pos.y() <= top + rect.height()) or message.notice or not message.user
-                or "broadcaster" in message.badges or not self.quick.show_for(message, self.powers(message))):
+        if message is None or not (top <= pos.y() <= top + rect.height()) or message.notice or not message.user:
+            self._hover_block(-1)
             self.quick.hide()
             return
+        self._hover_block(block.blockNumber())
+        powers = () if "broadcaster" in message.badges else self.powers(message)  # never on the channel's owner
+        self.quick.show_for(message, powers, self.can_reply(message))
         x = self.viewport().width() - self.quick.width() - 6
-        y = round(top + (rect.height() - self.quick.height()) / 2)
+        middle = chat_lines.name_line(self, block) if self.look.style == "classic" else top + rect.height() / 2
+        y = round(middle - self.quick.height() / 2)
         self.quick.move(x, max(0, min(y, self.viewport().height() - self.quick.height())))
         self.quick.show()
         self.quick.raise_()
 
+    def _hover_block(self, number: int) -> None:
+        if number != self.hovered:
+            self.hovered = number
+            if self.look.style == "classic":
+                self.viewport().update()
+
+    def _quick_pressed(self, message: ChatMessage, action: str, seconds: int) -> None:
+        if action == "menu":
+            spot = self.quick.buttons["menu"].mapToGlobal(self.quick.buttons["menu"].rect().bottomLeft())
+            self._show_line_menu(message, spot)
+            return
+        self.quick.hide()
+        if action == "reply":
+            self.reply_asked.emit(message)
+        elif action == "pin":
+            self.pin_asked.emit(message)
+        else:
+            self.moderate_asked.emit(message, action, seconds)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         pos = event.position().toPoint()
+        if event.button() == Qt.MouseButton.LeftButton and self.anchorAt(pos).startswith(chat_lines.MORE_LINK):
+            self._opened.add(int(self.anchorAt(pos).removeprefix(chat_lines.MORE_LINK)))
+            self._redraw_in_place()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self.anchorAt(pos).startswith(USER_LINK):
             message = self.message_at(pos)
             if message is not None and message.user and not message.notice:
@@ -432,7 +423,7 @@ class ChatView(QTextBrowser):
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        if self.anchorAt(event.position().toPoint()).startswith(USER_LINK):
+        if self.anchorAt(event.position().toPoint()).startswith((USER_LINK, chat_lines.MORE_LINK)):
             event.accept()  # never followed as a link: that would empty the chat
             return
         super().mouseReleaseEvent(event)
@@ -546,10 +537,13 @@ class ChatView(QTextBrowser):
         message = self.message_at(event.pos())
         if message is None:
             return
+        self._show_line_menu(message, event.globalPos())
+
+    def _show_line_menu(self, message: ChatMessage, spot) -> None:
         menu = self.line_menu(message)
         theme.rounded_menus(menu)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.popup(event.globalPos())  # popup(), not exec(): no second event loop inside the click
+        menu.popup(spot)  # popup(), not exec(): no second event loop inside the click
 
     def at_bottom(self) -> bool:
         bar = self.verticalScrollBar()
@@ -570,6 +564,29 @@ class ChatView(QTextBrowser):
         if not self._flush.isActive():
             self._flush.start()
 
+    def _html(self, message: ChatMessage, before: ChatMessage | None) -> str:
+        if self.look.style != "classic":
+            return message_html(message, self.mixed, self.names, self.look)
+        self._cut_at = self.viewport().width()
+        room = max(160, self._cut_at - chat_lines.LEFT - chat_lines.RIGHT - (chat_lines.INDENT if self.mixed else 0))
+        return chat_lines.line_html(message, before, self._indents(), self.names, self.look, room,
+                                    id(message) in self._opened)
+
+    def _indents(self) -> bool:
+        """Classic: do lines start with a logo, their words in under the name?"""
+        return self.mixed and self.look.logos
+
+    def _redraw_in_place(self) -> None:
+        """Every kept line again, with the page where it was."""
+        stay, at = self.at_bottom(), self.verticalScrollBar().value()
+        self.redraw()
+        if not stay:
+            self.verticalScrollBar().setValue(at)
+
+    def _cut_again(self) -> None:
+        if abs(self.viewport().width() - self._cut_at) > 12 and any(chat_lines.is_bot(m) for m in self.messages):
+            self._redraw_in_place()
+
     def flush(self) -> None:
         """Draw the waiting lines in one go."""
         from PySide6.QtGui import QTextCursor
@@ -587,11 +604,14 @@ class ChatView(QTextBrowser):
             cursor = QTextCursor(document)
             cursor.beginEditBlock()  # one change for the whole batch: laid out once
             cursor.movePosition(QTextCursor.MoveOperation.End)
+            at = len(self.messages) - len(pending) - 1
+            before = self.messages[at] if at >= 0 else None
             for message in pending:
                 if not document.isEmpty():
                     cursor.insertBlock(cursor.blockFormat(), cursor.charFormat())
-                cursor.insertHtml(message_html(message, self.mixed, self.names, self.look))
-                self._wash_with(cursor, self._washed(message))
+                cursor.insertHtml(self._html(message, before))
+                self._wash_with(cursor, message, before)
+                before = message
             cursor.endEditBlock()
         if stay:
             self.to_bottom()
@@ -599,7 +619,21 @@ class ChatView(QTextBrowser):
             self.jump.show()
             self._place_jump()
 
+    def _sit_low(self) -> None:
+        """Classic: a few lines sit at the bottom, by the box you type in, and new ones push them up."""
+        frame = self.document().rootFrame()
+        fmt = frame.frameFormat()
+        now = fmt.topMargin()
+        want = 6.0
+        if self.look.style == "classic" and self.messages:
+            want = max(want, self.viewport().height() - (self.document().size().height() - now) - 1)
+        if abs(want - now) >= 1:
+            fmt.setTopMargin(want)
+            fmt.setBottomMargin(6 if self.look.style == "classic" else 0)
+            frame.setFrameFormat(fmt)
+
     def to_bottom(self) -> None:
+        self._sit_low()
         self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
         self.jump.hide()
 
@@ -614,7 +648,14 @@ class ChatView(QTextBrowser):
         self.jump.raise_()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        following = self.at_bottom()
         super().resizeEvent(event)
+        if self.look.style == "classic" and self._cut_at and abs(self.viewport().width() - self._cut_at) > 12:
+            self._recut.start()  # (a bot's two lines are cut for the width)
+        if not self.verticalScrollBar().maximum() or self.document().rootFrame().frameFormat().topMargin() > 6:
+            self._sit_low()
+        if following:  # a smaller window keeps the newest line in sight
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
         if self.jump.isVisible():
             self._place_jump()
 
@@ -647,7 +688,10 @@ class ChatView(QTextBrowser):
             return
         self.quick.hide()  # its line may be the one leaving
         document = self.document()
-        if document.blockCount() != len(self.messages) or len(gone) == len(self.messages):
+        old, left = list(self.messages), set(gone)
+        nameless = self.look.style == "classic" and any(
+            i + 1 < len(old) and i + 1 not in left and chat_lines.together(old[i], old[i + 1], self.names) for i in gone)
+        if document.blockCount() != len(self.messages) or len(gone) == len(self.messages) or nameless:
             self.messages = deque((m for m in self.messages if not goes(m)), maxlen=KEEP)
             self.redraw()
             return
@@ -686,10 +730,14 @@ class ChatView(QTextBrowser):
         self.quick.hide()
         self._pending.clear()  # every kept line is drawn below
         self._flush.stop()
-        self.setHtml("".join(message_html(m, self.mixed, self.names, self.look) for m in self.messages))
+        self.hovered = -1
+        self._opened &= {id(m) for m in self.messages}
+        lines = list(self.messages)
+        self.setHtml("".join(self._html(m, lines[i - 1] if i else None) for i, m in enumerate(lines)))
+        self.document().setDocumentMargin(0)
         block = self.document().firstBlock()
-        for message in self.messages:
-            self._wash(block, self._washed(message))
+        for i, message in enumerate(lines):
+            self._wash(block, message, lines[i - 1] if i else None)
             block = block.next()
         self.to_bottom()
 
@@ -742,19 +790,25 @@ class ChatView(QTextBrowser):
                     painter.drawRoundedRect(bubble, BUBBLE_RADIUS, BUBBLE_RADIUS)
                 block, number = block.next(), number + 1
             painter.end()
+        elif self.look.style == "classic" and self.messages:
+            chat_lines.paint(self, event)
         super().paintEvent(event)
 
-    def _wash(self, block, on: bool) -> None:
+    def _wash(self, block, message: ChatMessage, before: ChatMessage | None) -> None:
         """Lines that mention you get a soft green background across the whole width (a new line
         copies the one before it, so every line sets it either way)."""
         from PySide6.QtGui import QTextCursor
 
-        self._wash_with(QTextCursor(block), on)
+        self._wash_with(QTextCursor(block), message, before)
 
-    def _wash_with(self, cursor, on: bool) -> None:
+    def _wash_with(self, cursor, message: ChatMessage, before: ChatMessage | None) -> None:
         """The line's wash, and its spacing for the Look (set on the block: a new line copies the one before,
         so the HTML margin alone doesn't hold)."""
-        fmt = cursor.blockFormat()
+        fmt, on = cursor.blockFormat(), self._washed(message)
+        if self.look.style == "classic":
+            chat_lines.shape(fmt, message, before, self._indents(), self.names)
+            cursor.setBlockFormat(fmt)
+            return
         vertical, side = self.look.spacing
         changed = (fmt.topMargin(), fmt.bottomMargin(), fmt.leftMargin(), fmt.rightMargin()) != \
             (vertical, vertical, side, side)
@@ -780,6 +834,8 @@ class ChatView(QTextBrowser):
         self.jump.hide()
 
     def loadResource(self, kind, url: QUrl):  # noqa: N802 (Qt override)
+        if url.scheme() in ("chatlogo", "chaticon", "chatevent", "chattag"):
+            return chat_lines.picture(url.scheme(), url.path(), max(2.0, self.devicePixelRatioF()))
         if url.scheme() == "platform" and kind == QTextDocument.ResourceType.ImageResource:
             from sprigcast.app import platform_logos
 
@@ -1004,6 +1060,28 @@ def _scrolls(page: QWidget, buttons) -> QWidget:
     box.addStretch(2)
     return holder
 
+class _SayLine(QLineEdit):
+    """The Message field inside the rounded box: bare itself, the box's edge goes green while you type."""
+
+    def __init__(self, box: QFrame):
+        super().__init__()
+        self._box = box
+        self.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; padding: 0 4px; color: {theme.TEXT_BRIGHT};"
+                           f" font-weight: 600; placeholder-text-color: {theme.LABEL}; }}")
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        self._typing(True)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self._typing(False)
+
+    def _typing(self, on: bool) -> None:
+        self._box.setProperty("typing", on)
+        self._box.setStyle(self._box.style())
+
+
 class ChatPanel(QWidget):
     """The Chat panel's body. Nothing connects or loads until the panel is first shown (activate)."""
 
@@ -1035,25 +1113,30 @@ class ChatPanel(QWidget):
         self.where = QLabel("")
         self.where.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         top.addWidget(self.where)
+        top.addStretch(1)
+        # The logos, the shield and the menu: at the right of the card's own head beside the tabs (panels.PanelCard
+        # places them), or here in a window of its own.
+        self.head_tools = QWidget()
+        self.head_tools.setStyleSheet("background: transparent;")
+        tools = self._tools = QHBoxLayout(self.head_tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(2)
+        self.on_pop: Callable[[], None] | None = None  # the card's Pop Out and Close, in the menu while it's there
+        self.on_close: Callable[[], None] | None = None
         self.chips: dict[str, SourceChip] = {}
         self.logos = QHBoxLayout()
-        self.logos.setSpacing(6)
-        top.addLayout(self.logos)
-        self.plus = QPushButton("+")  # (Petal) another channel
-        self.plus.setAccessibleName(tr("Add a Channel"))
-        self.plus.setToolTip(tr("Add a Channel"))
-        self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.plus.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.ACCENT};"
-                                " font-size: 22px; font-weight: 900; padding: 0px 0px 3px 0px; }"
-                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
-        self.plus.setFixedSize(28, 30)
-        self.plus.clicked.connect(lambda _=False: self.open_channels())
-        self.plus.hide()
-        top.addWidget(self.plus)
-        top.addStretch(1)
-        self.more = QPushButton("⋯")
+        self.logos.setSpacing(3)
+        tools.addLayout(self.logos)
+        self.fold = LogosFold()
+        self.fold.clicked.connect(self._open_fold)
+        self.fold.hide()
+        tools.addWidget(self.fold)
+        self.more = QPushButton()
+        self.more.setIcon(icons.icon("outline:dots", theme.TEXT, 18))
+        self.more.setIconSize(QSize(18, 18))
+        self.more.setAccessibleName(tr("Chat menu"))
         self.more.setToolTip(tr("Channels, look and what's hidden"))
-        self.more.setStyleSheet(theme.line_button_style(28) + "QPushButton { font-size: 18px; font-weight: 800; }")
+        self.more.setStyleSheet(theme.line_button_style(28))
         self.more.setFixedSize(28, 28)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
@@ -1069,8 +1152,10 @@ class ChatPanel(QWidget):
         self._shield_tick = QTimer(self, interval=5000)  # the count while the pill shows (reads, no web calls)
         self._shield_tick.timeout.connect(lambda: self.mod_toggle.show_state())
         self.cleared.connect(self._chat_cleared)
-        top.addWidget(self.mod_toggle)
-        top.addWidget(self.more)
+        self.mod_toggle.set_short(True)  # (Petal) the shield alone; how many wait still shows beside it
+        tools.addWidget(self.mod_toggle)
+        tools.addWidget(self.more)
+        top.addWidget(self.head_tools)
         root.addWidget(strip)
         self.fix_bar = FixBar()
         self.fix_bar.pressed.connect(self.sign_in)
@@ -1079,7 +1164,7 @@ class ChatPanel(QWidget):
         self.pages = QStackedWidget()
         self.pages.setObjectName("chatWell")
         self.pages.setStyleSheet(WELL_STYLE)
-        self.pages.setContentsMargins(8, 6, 6, 6)
+        self.pages.setContentsMargins(4, 0, 4, 0)
         root.addWidget(self.pages, 1)
         self.empty = self._empty_page()
         self.link_page = self._link_page()
@@ -1107,6 +1192,8 @@ class ChatPanel(QWidget):
         self.view.hide_asked.connect(self.hub.hide)
         self.view.reply_asked.connect(self.reply_to)
         self.view.user_asked.connect(self.show_user)
+        self.view.pin_asked.connect(self.pin)
+        self.pinned.connect(self._pinned)
         self.view.can_reply = lambda message: self.say_row.isVisibleTo(self) and bool(self._mine(message.platform)) \
             and any(platform == message.platform for platform, _ in self._say_targets())
         self.view.powers = self.powers
@@ -1227,26 +1314,45 @@ class ChatPanel(QWidget):
         row.setObjectName("chatSay")
         row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         row.setStyleSheet(f"#chatSay {{ background: transparent; border-top: 1px solid {theme.PANE_LINE}; }}")
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 10, 0, 0)
-        layout.setSpacing(8)
+        around = QHBoxLayout(row)
+        around.setContentsMargins(8, 9, 8, 9)
+        box = QFrame()  # one rounded box: where to send, the words, emoji, Send
+        box.setObjectName("chatBox")
+        box.setFixedHeight(40)
+        box.setStyleSheet(f"#chatBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 20px; }}"
+                          f"#chatBox[typing=\"true\"] {{ border-color: {theme.ACCENT}; }}")
+        self.say_box = box
+        around.addWidget(box)
+        layout = QHBoxLayout(box)
+        layout.setContentsMargins(6, 0, 5, 0)
+        layout.setSpacing(2)
         self._say_on = ""  # the platform a message goes to, when there's more than one to choose from
-        self.say_where = QPushButton("")  # shown only with a choice: click to change where you're chatting
-        self.say_where.setStyleSheet(CHIP_STYLE.replace("padding: 7px 16px", "padding: 7px 12px"))
+        self.say_where = QPushButton("")  # its chat's logo: click to change where you're chatting
+        self.say_where.setStyleSheet(
+            f"QPushButton {{ background: {theme.RAISED}; border: none; border-radius: 14px; padding: 0;"
+            " min-width: 46px; max-width: 46px; min-height: 28px; max-height: 28px; }"
+            f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}")
         self.say_where.setCursor(Qt.CursorShape.PointingHandCursor)
         self.say_where.setToolTip(tr("Choose which chat you're writing in"))
-        self.say_where.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # its ⌄ after the words
-        self.say_where.setIcon(icons.icon("chevron-down", theme.MUTED, 12))
-        self.say_where.setIconSize(QSize(12, 12))
+        self.say_where.setIconSize(QSize(38, 20))
         # (user 2026-12-04) a small menu of your chats, All first, rather than stepping through them per click
         self.say_where.clicked.connect(self._open_say_menu)
         self.say_where.hide()
         layout.addWidget(self.say_where)
-        self.say = QLineEdit()
-        self.say.setStyleSheet(FIELD_STYLE)
+        self.say = _SayLine(box)
         self.say.setMaxLength(500)
         self.say.returnPressed.connect(self.send)
         layout.addWidget(self.say, 1)
+        self.emoji = QPushButton()
+        self.emoji.setIcon(icons.icon("outline:smile", theme.LABEL, 18))
+        self.emoji.setIconSize(QSize(18, 18))
+        self.emoji.setStyleSheet(theme.line_button_style(28))
+        self.emoji.setFixedSize(28, 28)
+        self.emoji.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.emoji.setAccessibleName(tr("Emoji"))
+        self.emoji.setToolTip(tr("Emoji"))
+        self.emoji.clicked.connect(self._open_emoji)
+        layout.addWidget(self.emoji)
         self.say_button = QPushButton(tt("Send"))
         self.say_button.setStyleSheet(GO_STYLE + theme.SAVE_COLORS)  # (Petal) the main button: light green in both themes
         self.say_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1382,30 +1488,85 @@ class ChatPanel(QWidget):
     _say_words = ("", "")
 
     def _fit_say(self) -> None:
-        """All Chats, or just All in a narrow panel, so the box you type in keeps its room."""
-        long, short = self._say_words
-        self.say_where.setText(long if self.width() >= 330 else short)
+        """The logo of the chat you write in (All Chats: the bubble) and its chevron; the name is its tooltip's."""
+        target = self._say_target()
+        if target is None:
+            return
+        every = self._say_on == "all" and len(self._say_targets()) > 1
+        logo = self._all_chats_icon(20) if every else self._brand_icon(target[0], 20)
+        out = QIcon()
+        for ratio in (1.0, 2.0, 3.0):
+            pix = QPixmap(round(38 * ratio), round(20 * ratio))
+            pix.setDevicePixelRatio(ratio)
+            pix.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix)
+            p.drawPixmap(QPointF(0, 0), logo.pixmap(QSize(20, 20), ratio))
+            p.drawPixmap(QPointF(25, 4), icons.pixmap("chevron-down", theme.MUTED, 12, ratio))
+            p.end()
+            out.addPixmap(pix)
+        self.say_where.setIcon(out)
+        self.say_where.setAccessibleName(self._say_words[0])
+        self.say_where.setToolTip(self._say_words[0] + "\n" + tr("Choose which chat you're writing in"))
+
+    def _open_emoji(self) -> None:
+        sheet = chat_lines.emoji_menu(self, self._type_emoji)
+        spot = self.emoji.mapToGlobal(self.emoji.rect().topRight())
+        sheet.move(spot.x() - sheet.width() + 4, spot.y() - sheet.height() - 10)
+        sheet.show()
+
+    def _type_emoji(self, sign: str) -> None:
+        self.say.insert(sign)
+        self.say.setFocus()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._fit_say()
         self._fit_strip()
 
+    # The head's tools ------------------------------------------------------------------------
+
+    def give_tools(self, on_pop: Callable[[], None], on_close: Callable[[], None]) -> QWidget:
+        """The card takes the logos, the shield and the menu into its own head, beside the tabs."""
+        self.on_pop, self.on_close = on_pop, on_close
+        self._show_strip()
+        return self.head_tools
+
+    def take_tools(self) -> None:
+        """Off the card (a window of its own, or put away): they come back to the strip over the chat."""
+        self.on_pop = self.on_close = None
+        self.source_strip.layout().addWidget(self.head_tools)
+        self.head_tools.show()
+        self._show_strip()
+
+    def _show_strip(self) -> None:
+        """The strip over the chat: in the card only when it has words of its own (a pasted link); in a window of
+        its own while there's a chat to read. (Petal) With nothing to read, the page's Sign In cards are all there is."""
+        chat = self.pages.currentWidget() is not self.empty
+        self.source_strip.setVisible(chat and (self.on_pop is None or bool(self.where.text())))
+
     def _fit_strip(self) -> None:
-        """A narrow panel (Live at 1024): smaller logos, closer; still too wide: the shield without its word."""
+        """A narrow panel: the logos fold into one with a count."""
         if not hasattr(self, "mod_toggle"):
             return
-        tight = self.width() < 300
-        edge = 2 if tight else 12
-        top = self.source_strip.layout()
-        top.setContentsMargins(edge, 5, min(edge, 6), 5)
-        top.setSpacing(3 if tight else 6)
-        self.logos.setSpacing(2 if tight else 6)
+        folded = len(self.chips) > 1 and self.width() < FOLD_UNDER
         for chip in self.chips.values():
-            chip.setFixedWidth(30 if tight else SourceChip.SIZE.width())
-        needs = sum(c.width() for c in self.chips.values()) + self.logos.spacing() * max(0, len(self.chips) - 1) \
-            + self.plus.width() + self.more.width() + 2 * edge + 4 * top.spacing()
-        self.mod_toggle.set_short(needs + self.mod_toggle.full_width() > self.width())
+            chip.setVisible(not folded)
+        self.fold.setVisible(folded)
+        self.fold.show_state(list(self.chips.values()))
+        self.emoji.setVisible(self.width() >= 240)
+
+    def _open_fold(self) -> None:
+        """The folded logos as a list: a tick on each whose lines show; a click does what its logo does."""
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for platform, chip in self.chips.items():
+            action = menu.addAction(self._brand_icon(platform, 18), chip.name)
+            action.setCheckable(True)
+            action.setChecked(chip.shown)
+            action.setToolTip(chip.toolTip())
+            action.triggered.connect(lambda _=False, p=platform: self._chip_pressed(p))
+        menu.setToolTipsVisible(True)
+        menu.popup(self.fold.mapToGlobal(self.fold.rect().bottomLeft()))
 
     def send(self) -> None:
         from sprigcast.chat import moderation, slash
@@ -1535,6 +1696,32 @@ class ChatPanel(QWidget):
                 self.acted.emit(message, action, seconds, str(exc) or "That didn't work")
 
         workers.run(work, name="chat-moderate")
+
+    pinned = Signal(str, str)  # (whose line was pinned, "" or why not), from the worker
+
+    def pin(self, message: ChatMessage) -> None:
+        """Pin a Twitch line at the top of chat until the stream ends."""
+        from sprigcast.chat import moderation, pins
+        from sprigcast.core import workers
+
+        channel = self.hub.names().get(message.platform)
+        if message.platform != "twitch" or not channel or not message.id:
+            return
+
+        def work():
+            try:
+                pins.pin(message.id, channel=channel)
+                self.pinned.emit(message.user, "")
+            except moderation.NeedsAllow as exc:
+                self.pinned.emit(message.user, str(exc))
+                self.needs_allow.emit(exc.platform, str(exc))
+            except Exception as exc:  # worded for you, or a surprise
+                self.pinned.emit(message.user, str(exc) or tr("That didn't work"))
+
+        workers.run(work, name="chat-pin")
+
+    def _pinned(self, user: str, problem: str) -> None:
+        self._say_so(problem or tr("Pinned {user}'s message", user=user), bad=bool(problem))
 
     def _acted(self, message: ChatMessage, action: str, seconds: int, problem: str) -> None:
         from sprigcast.chat import mod_log, moderation
@@ -1704,7 +1891,6 @@ class ChatPanel(QWidget):
     def ask_link(self) -> None:
         self.link_field.setText(str(QSettings().value(LINK, "") or ""))
         self.pages.setCurrentWidget(self.link_page)
-        self.source_strip.show()
         self._where(tr("Pick a chat"))
         self.link_field.setFocus()
         self.link_field.selectAll()
@@ -1857,8 +2043,7 @@ class ChatPanel(QWidget):
         self._show_fix()
         if kind != "chat":
             self._show_mod_bar()
-        # (Petal) nothing to read: the page's own Sign In cards are all there is
-        self.source_strip.setVisible(self.pages.currentWidget() is not self.empty)
+        self._show_strip()
 
     def _read(self, names: dict[str, str]) -> None:
         mixed = len(names) > 1
@@ -1944,8 +2129,8 @@ class ChatPanel(QWidget):
             title, name = PLATFORMS[platform][0], reader.channel.removeprefix("v:")
             tip = f"{title} ({name}): {words}" + ("" if shown else "\n" + tr("Its lines are put away. Click to show them."))
             self.chips[platform].show_state("needs" if lost else "live" if state == "live" else "", tip, shown)
-        self.plus.show()
         self._fit_strip()
+        self._show_strip()
 
     def _chip_pressed(self, platform: str) -> None:
         """Its lines away or back; one that needs you: what fixes it."""
@@ -1969,9 +2154,10 @@ class ChatPanel(QWidget):
     def _where(self, text: str) -> None:
         """The source strip says something other than which chats are read: no logos then."""
         self._clear_chips()
-        self.plus.hide()
+        self._fit_strip()
         self.where.setText(text)
         self.where.show()
+        self._show_strip()
 
     def _show_link(self, url: str) -> None:
         from sprigcast.app.custom_docks import WebDockBody
@@ -2005,7 +2191,8 @@ class ChatPanel(QWidget):
 
         kind, _ = self.source()
         key = (bool(self.reading()), kind, bool(QSettings().value(LINK, "")), bool(self._account()),
-               self.web is not None, len(self.hub.hidden) + len(self.hub.blocked_words), self.view.look)
+               self.web is not None, len(self.hub.hidden) + len(self.hub.blocked_words), self.view.look,
+               self.on_pop is not None)
         menu = getattr(self, "_menu", None)
         if menu is not None and shiboken6.isValid(menu) and self._menu_key == key:
             return
@@ -2019,7 +2206,7 @@ class ChatPanel(QWidget):
         self._menu.create()
 
     def build_menu(self) -> QMenu:
-        """(Petal) six entries: Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Chat Settings. A pasted
+        """(Petal) Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Pop Out, Close Chat, Chat Settings. A pasted
         link has Your Channels, Change Link and Reload in place of Channels, Look and Clear Chat."""
         from sprigcast.app import menu_look
 
@@ -2049,6 +2236,10 @@ class ChatPanel(QWidget):
         if kind == "chat":
             entry("trash", "Clear Chat", self.view.clear_chat)
         menu.addSeparator()
+        if self.on_pop is not None:  # in its card on Live or Build: the card's own two
+            entry("out", "Pop Out", lambda: self.on_pop and self.on_pop())
+            entry("close", "Close Chat", lambda: self.on_close and self.on_close())
+            menu.addSeparator()
         entry("gear", "Chat Settings", lambda: self._main("open_chat_bot"))
         return menu
 

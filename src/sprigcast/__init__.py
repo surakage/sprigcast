@@ -1,5 +1,7 @@
 """SprigCast: a lightweight streaming app with horizontal and vertical canvases."""
 
+from sprigcast import codepack  # noqa: F401 - first: everything after is imported from one file (code.pack)
+
 __version__ = "0.7.0"
 
 

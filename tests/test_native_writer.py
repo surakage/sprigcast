@@ -980,3 +980,6 @@ def test_a_writer_says_at_its_end_what_a_picture_cost_and_where(player_lib, tmp_
     assert len(said) == 1, [r.getMessage() for r in caplog.records]
     shares = [int(s) for s in re.findall(r"(\d+)%", said[0])]
     assert "(libx264)" in said[0] and len(shares) == 5 and 97 <= sum(shares) <= 103 and shares[0] > 0, said[0]
+    waits = re.search(r"handing a picture to the encoder took ([\d.]+) ms and taking its video ([\d.]+) ms, the "
+                      r"longest picture (\d+) ms", said[0])
+    assert waits and float(waits[1]) + float(waits[2]) > 0, said[0]

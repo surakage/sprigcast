@@ -328,7 +328,11 @@ class GardenControl:
         name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
         text = incoming.to_text()  # written out once: read back, saved and kept for undo from this one text
         w._restore_state(text, saved=False, another_garden=True)  # hands it to the renderer, redraws
-        w.collection.save(w.scenes_path, text)
+        from sprigcast.core.scene import save_text_later
+
+        # The garden just opened, written back on a worker: copying its backups held the window 1.1 s (Dew, 0.7
+        # build 11, switching Test Garden -> Main). The one being left (above) is written before the switch.
+        save_text_later(w.scenes_path, text)
         self._forget_undo(text)
         w._drop_old_thumbs()
         w.live_panel.show_scenes(w.collection)

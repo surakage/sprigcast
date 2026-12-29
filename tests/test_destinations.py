@@ -838,7 +838,8 @@ def test_destination_rows_restyle_only_what_changed(app, monkeypatch):
     note = side.place_rows["tw"][2]
     side.show_destinations([Destination(id="tw", name="Twitch", on=True, note="5800 kbps"), places[1]],
                            {"tw": "warning"})
-    assert "5800 kbps" in note.text() and styled == []  # a new number is new text, not a new style
+    assert note.text() == "Slow" and "5800 kbps" in note.full_text()  # (user 12-29: a word; the number on hover)
+    assert styled == []  # a new state is new text, not a new style
     side.show_destinations([Destination(id="tw", name="Twitch", on=False, note="Off"), places[1]], {})
     assert styled == [side.place_rows["tw"][1]]  # switched off: only its name changes colour
     side.close()

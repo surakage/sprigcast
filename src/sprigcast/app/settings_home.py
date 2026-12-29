@@ -385,9 +385,7 @@ class SetupPage(QWidget):
             return
         page = self.host.stream_page
         page.set_enabled(output_id, on)
-        grid = self._made("place_grid")
-        if grid is not None:
-            grid.show_places(page)
+        self.host.show_places()
         self._places_shown = None  # (made again only the next time the page shows: this row already says it)
         self._say_stream()
         self._say()
@@ -476,7 +474,7 @@ class SetupPage(QWidget):
     # Recording -----------------------------------------------------------------------
 
     def _recording_rows(self) -> None:
-        from sprigcast.app.output_page import CLIP_CUSTOM
+        from sprigcast.app.output_page import CLIP_SECONDS
         from sprigcast.app.recording_dialog import CONTAINER_LABELS, CONTAINER_SHORT
         from sprigcast.core.systems import is_mac
 
@@ -491,7 +489,7 @@ class SetupPage(QWidget):
         snug_combo(self.file_type, 84)
         self.file_type.activated.connect(lambda _i: self._type_picked())
         self.clip = QSpinBox()
-        self.clip.setRange(*CLIP_CUSTOM)
+        self.clip.setRange(*CLIP_SECONDS)
         self.clip.setKeyboardTracking(False)  # (a typed 120 isn't 12 on its way)
         self.clip.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clip.setObjectName("cardNumber")  # (its arrows are hidden by the style: NoButtons hides the number too)
@@ -529,28 +527,17 @@ class SetupPage(QWidget):
     def _clip_picked(self, seconds: int) -> None:
         if self._loading or self.host is None:
             return
-        from sprigcast.app.output_page import CLIP_LENGTHS
-
-        tabs = self.host.recording_tabs
-        tabs.finish()
-        own = seconds not in CLIP_LENGTHS
-        tabs.clip_length.button(0 if own else seconds).setChecked(True)
-        tabs.clip_seconds.setVisible(own)
-        if own:
-            tabs.clip_seconds.setValue(seconds)
+        self.host.recording_cards.clip_seconds.setValue(seconds)
 
     def _show_recording(self) -> None:
         rec = self.collection.recording
-        page, tabs = self._made("recording_page"), self._made("recording_tabs")
+        page, cards = self._made("recording_page"), self._made("recording_cards")
         kind = page.container.currentData() if page is not None else rec.container
         self.file_type.setCurrentIndex(max(0, self.file_type.findData(kind)))
         busy, sound_only = self._locked("recording"), rec.sound_only != "off"
         self.file_type.setEnabled(not busy and not sound_only)
         self.file_type.setToolTip(tr("Stop recording to change this.") if busy else tr("Sound Only") if sound_only else "")
-        seconds = rec.replay_seconds
-        if tabs is not None and "clip_length" in tabs.__dict__:
-            picked = tabs.clip_length.checkedId()
-            seconds = tabs.clip_seconds.value() if picked == 0 else picked
+        seconds = cards.clip_seconds.value() if cards is not None else rec.replay_seconds
         if not self.clip.hasFocus():
             self.clip.setValue(seconds)
         self.folder_row.label.setText(crumb(self._folder_now()))

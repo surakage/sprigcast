@@ -200,16 +200,26 @@ def _alive(fn) -> bool:
     return fn_globals is None or fn_globals is vars(loaded)
 
 
-def hotkey_actions(collection) -> list[tuple[str, str]]:
+def hotkey_actions(collection, owners: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """Every plugin's hotkeys: (action id, label). owners: filled in with whose each one is ({action id: plugin id})."""
     out = []
     for list_fn, _ in _HOTKEYS:
         if not _alive(list_fn):
             continue
         try:
-            out += [(PREFIX + hid, label) for hid, label in list_fn(collection)]
+            mine = [(PREFIX + hid, label) for hid, label in list_fn(collection)]
+            out += mine
+            if owners is not None:
+                owners.update(dict.fromkeys((action for action, _ in mine), _list_owner(list_fn)))
         except Exception:
             log.exception("a plugin's hotkey list failed")
     return out
+
+
+def _list_owner(list_fn) -> str:
+    """The plugin a hotkey list belongs to: said by the list (list_fn.plugin), else its file's name."""
+    module = getattr(list_fn, "__module__", "") or ""
+    return getattr(list_fn, "plugin", "") or module.removeprefix("sprigcast_plugin_").rpartition(".")[2]
 
 
 def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bool:

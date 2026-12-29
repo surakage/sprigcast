@@ -162,3 +162,14 @@ def test_ducking_lights_the_value_it_has(app):
     pick = w._parts["ducking"].duck_picks["duck_amount_db"]
     assert pick.value() == -14.0  # a new garden's own, not one of the usual four
     w.accept()
+
+
+def test_all_sounds_lists_a_plugins_own_sound(monkeypatch):
+    """(Dew, build 11) All Sounds said 8 while Ducking offered 18: plugins with a sound of their own were left out."""
+    from sprigcast.app import audio_page
+    from sprigcast.audio import split
+    from sprigcast.core.scene import SourceConfig
+
+    monkeypatch.setattr(split, "plugin_sound", lambda kind: kind == "acorn_toss")
+    assert audio_page.has_sound(SourceConfig(id="a", kind="acorn_toss", name="Acorn Toss"))
+    assert not audio_page.has_sound(SourceConfig(id="t", kind="text", name="Title"))

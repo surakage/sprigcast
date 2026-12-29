@@ -72,12 +72,19 @@ def test_engine_draws_a_copy_without_the_left_out_sources_for_its_taps():
 
 
 def test_settings_and_the_picker():
-    from sprigcast.app.source_record_box import pickable
+    """Which sources a file of its own can be made of."""
+    from PySide6.QtWidgets import QApplication
 
+    from sprigcast.app.recording_cards import SprigsAlone
+
+    QApplication.instance() or QApplication([])
     col = _collection()
     col.sources.append(SourceConfig(id="mic", kind="audio_input", name="Mic"))
     col.sources.append(SourceConfig(id="unused", kind="color", name="Unused"))
-    assert [s.id for s in pickable(col)] == ["game", "cam", "alerts", "mic"]
+    col.sources.append(SourceConfig(id="webcam", kind="camera", name="Webcam"))
+    alone = SprigsAlone(col)
+    assert [s.id for s in alone.choices] == ["webcam"]
+    assert alone.button.isEnabled() and alone.names.text() == "None"
 
 
 def test_the_old_copy_without_is_read_once_and_dropped():
@@ -228,7 +235,7 @@ def test_leaf_record_is_set_on_the_leaf_and_its_sounds():
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app import leaf_record
-    from sprigcast.app.source_record_box import SourceRecordBox
+    from sprigcast.app.recording_cards import SprigsAlone
 
     QApplication.instance() or QApplication([])
     col = _collection()
@@ -237,14 +244,21 @@ def test_leaf_record_is_set_on_the_leaf_and_its_sounds():
                                  settings={"capture_of": "card"}),
                     SourceConfig(id="web", kind="camera", name="Webcam"),
                     SourceConfig(id="mic", kind="audio_input", name="Mic")]
-    assert SourceRecordBox(col).rows == []
+    assert SprigsAlone(col).picked == set()
     for leaf in ("card", "web"):
         leaf_record.set_on(col.source(leaf), True)
     assert not leaf_record.can_record(col.source("mic"))
     col.source("mic").settings["leaf_records"] = ["web"]
     assert [s.id for s in leaf_record.sounds_in(col, "card")] == ["card-sound"]  # nothing sent: its own sound
     assert [s.id for s in leaf_record.sounds_in(col, "web")] == ["mic"]
-    assert SourceRecordBox(col).rows == [("Cam Link", "Cam Link sound"), ("Webcam", "Mic")]
+    assert leaf_record.summary(col) == [("Cam Link", "Cam Link sound"), ("Webcam", "Mic")]
+    alone = SprigsAlone(col)
+    assert alone.picked == {"card", "web"} and alone.names.text() == "2 picked"
+    alone.pick("web", False)
+    assert alone.names.text() == "Cam Link" and len(leaf_record.recorded(col)) == 2  # waits for Save
+    alone.apply_to(col)
+    assert [s.id for s in leaf_record.recorded(col)] == ["card"]
+    leaf_record.set_on(col.source("web"), True)
     col.sources.append(SourceConfig(id="desk", kind="display_capture", name="Screen", settings={"leaf_record": True}))
     assert len(leaf_record.recorded(col)) == 3 and not leaf_record.room_for_one_more(col)  # 3 at most, 1 on the CPU
 

@@ -1078,6 +1078,10 @@ REMOVE_PILL = (
     "QPushButton:pressed { background: #b02a31; }"
     "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
     " border-color: rgba(156, 34, 41, 0.45); }")
+REMOVE_COLORS = raise_up(  # the same red on any pill's own shape (Settings' Clear)
+    "QPushButton { background: " + pearl_fill("#d6424a") + "; color: #ffffff; border: 1px solid #9c2229; }"
+    "QPushButton:hover { background: " + pearl_fill("#e0525a") + "; }"
+    "QPushButton:pressed { background: #b02a31; }")
 REMOVE_PILL = raise_up(REMOVE_PILL)  # (user 2026-12-24) a darker foot edge: its shadow
 
 # (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")

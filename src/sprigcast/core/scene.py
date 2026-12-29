@@ -3638,8 +3638,15 @@ class SceneCollection(BaseModel):
         A newer save of the same file, now or later, wins over this one."""
         from sprigcast.core import workers
 
-        text, ticket = self.to_text(), next_save(path)
-        workers.run(write_garden, path, text, ticket, name="garden-save")
+        save_text_later(path, self.to_text())
+
+
+def save_text_later(path: Path, text: str):
+    """Write a garden's text on a worker (it's taken as it is now); a newer save of the same file wins over it.
+    Returns the worker's Future (True when it wrote)."""
+    from sprigcast.core import workers
+
+    return workers.run(write_garden, path, text, next_save(path), name="garden-save")
 
 
 # Saves of a garden file: one at a time, newest wins. A save queued on a worker (save_later) that a newer one

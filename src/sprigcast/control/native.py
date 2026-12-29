@@ -4198,7 +4198,13 @@ class NativeApi:
             problem = self.host.set_clips(on)
             if problem:
                 raise ApiError("not_allowed", problem)
-        return self.clips_status({})
+        out = self.clips_status({})
+        if on is not None:
+            # The window turns clips on or off a moment later, so clips_ready() still says the old state here: the
+            # answer is what was asked, as camera.set's is (Dew, build 11: off was answered on: true). clips.changed
+            # follows.
+            out["on"] = on
+        return out
 
     @action("camera.status", "Whether SprigCast Camera (the virtual camera) is on.")
     def camera_status(self, data):

@@ -281,6 +281,8 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
     right edge of every card. The page now fits in what the scroll bar leaves."""
     from PySide6.QtWidgets import QApplication, QScrollArea
 
+    from sprigcast.app.inspector_fields import BAR_ROOM, CARD_PAD
+
     col, w = _window(tmp_path, monkeypatch)
     try:
         w.resize(1886, 979)
@@ -289,11 +291,10 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
         w.source_list.setCurrentRow(0)
         w._refresh_properties()
         QApplication.processEvents()
-        area = w.prop_name
-        while area is not None and not isinstance(area, QScrollArea):
-            area = area.parentWidget()
-        bar = area.verticalScrollBar().sizeHint().width()
-        assert area.widget().minimumSizeHint().width() <= area.width() - bar
+        area = w.prop_scroll  # (user 2026-12-29) one card: the name stays, its rows scroll under it
+        room = 0 if area.scrolls else BAR_ROOM - CARD_PAD  # the bar lies over the rows' own free right side
+        assert isinstance(area, QScrollArea) and not area.isAncestorOf(w.prop_name)
+        assert area.widget().minimumSizeHint().width() <= area.width() - room
     finally:
         w.close()
 

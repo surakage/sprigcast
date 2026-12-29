@@ -2132,6 +2132,9 @@ class _Cell(QPushButton):
         return hint
 
     def show_value(self, text: str, on: bool) -> None:
+        if (text, on) == getattr(self, "_said", None):  # asked on every change in the pop-up: only a new one is drawn
+            return
+        self._said = (text, on)
         self.value.setText(text.split(" ")[0] if on else text)  # (Petal's drawing) the number; its words in the tip
         self.setToolTip(f"{self.name.text()}: {text}" if text else self.name.text())
         colour = theme.TEXT_BRIGHT if on else theme.MUTED
@@ -2285,8 +2288,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     picks.idClicked.connect(pick)
     fit_across(_Wide.WIDTH + 40)
     cells[leads[0]].setChecked(True)
-    QTimer.singleShot(0, holder, refresh)
     refresh()
+    holder.refresh = refresh  # again each time rows show or hide (`_show_rows`): a hidden price isn't the thing's own
     holder.grid_cells = cells
     holder.grid_editors = editors
     dialog.thing_grids = [*getattr(dialog, "thing_grids", []), holder]
