@@ -909,7 +909,10 @@ def _stops() -> list[Stop]:
         # (0.8) Sprouts, PRs 2220-2223/2308; its new page, PR 2888
         Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. When there's a reward, a !command, "
              "a gift or a hotkey, its steps run from top to bottom: sounds, pictures, sprigs that move and grow, even "
-             "If / Else. Test tries it, and Ready-Made has some to start with."), _menu(tr("Tools")),
+             "If / Else. Test tries it, and Ready-Made has some to start with.") + " " + tr(
+             # (PR 2888) the new Sprouts page: My Values and History beside Sprouts
+             "My Values keeps text, numbers and lists for your stream or each viewer, and History says what ran and "
+             "why something didn't."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
