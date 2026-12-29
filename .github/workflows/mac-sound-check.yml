@@ -1,0 +1,17 @@
+name: mac-sound-check
+on:
+  push:
+    branches: ["claude/mac-sound-check-*"]
+jobs:
+  read:
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-15, macos-14]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          clang++ -std=c++20 -fblocks -O1 scratch/aq.cpp -o aq -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework CoreFoundation
+          system_profiler SPAudioDataType | head -30
+          for k in 0 1 2 3 4; do for m in 0 1; do (./aq $k $m > r$k$m.txt 2>&1 &) ; done; done; sleep 80; for m in 0 1; do echo "main loop $m"; cat r?$m.txt; done
