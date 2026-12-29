@@ -23,6 +23,7 @@ from Python; SPRIGCAST_NO_NATIVE_VISUALIZER=1 draws audio visualizers in Python.
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import sys
@@ -194,6 +195,12 @@ PAGE_CUSHION = BLOCK * 5
 CATCH_UP = 4  # blocks pushed at most in one go after the feeder was held up (more would only add delay)
 AHEAD_MOST = 24  # ... and of a sound kept well ahead (ahead_of), which hands on everything it has
 WAIT_MS = 200
+# A sound whose device the engine reads itself, with settings that stayed as they were, is looked at in full on every
+# LOOK_EVERY-th block only (about 6 times a second): a tester's weak PC spent 17 to 19% of a core here at rest and
+# live, with 7 such sounds (build 5, 2026-12-27). A change of its settings (volume, mute, device...) is still seen
+# on the very next block; one the settings don't show (a filter's slider) within LOOK_EVERY blocks.
+# SPRIGCAST_SOUND_LOOK_ALWAYS=1 looks in full on every block, as before.
+LOOK_EVERY = 8
 
 
 def wanted() -> bool:
@@ -616,12 +623,14 @@ class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "refused", "settings", "was_gone")
+                 "filters", "id", "media", "obj", "refused", "seen", "seen_chain", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
         self.id = native_id
         self.settings: tuple | None = None
+        self.seen: dict | None = None  # its source's settings at the last full look (_as_it_was)
+        self.seen_chain = None
         self.media = None  # the engine player it reads straight from, if any
         self.asleep: bool | None = None  # what the player was last told
         self.capture = None  # the engine's capture of its device, if any (sprigcore.SoundCapture)
@@ -637,6 +646,11 @@ class _Sound:
         self.was_gone = False  # its device went away since the last gap was said (a gap after that isn't a pause)
 
 
+def _kept(settings: dict) -> dict:
+    """A copy that a change to a list or dict inside the settings doesn't change with it."""
+    return {k: copy.deepcopy(v) if isinstance(v, (list, dict, set)) else v for k, v in settings.items()}
+
+
 class NativeMixer:
     """Same calls as audio/mixer.py's Mixer."""
 
@@ -645,6 +659,9 @@ class NativeMixer:
     def __init__(self, report: Callable[[dict[str, tuple[float, float]]], None], clocked: bool = True):
         self.report = report
         self.ducking = Ducking()
+        self._look_always = os.environ.get("SPRIGCAST_SOUND_LOOK_ALWAYS") == "1"
+        self._looks = 0  # blocks looked at (LOOK_EVERY)
+        self._mix_seen: tuple = ()  # what else a full look depends on, at the last block
         self.clean_out: frozenset[str] = frozenset()
         self.bloom_out: frozenset[str] = frozenset()
         self.followed: frozenset[str] = frozenset()
@@ -875,10 +892,18 @@ class NativeMixer:
         """Every sound known to the engine with its settings now; gone ones let go of."""
         out = []
         alive = set()
-        for source in sources:
+        self._looks += 1
+        mix = (self.clean_out, self.bloom_out, self.__dict__.get("_monitor_owner"))
+        look = (self._look_always or not self._clocked or len(mix) != len(self._mix_seen)
+                or any(a is not b for a, b in zip(mix, self._mix_seen)))
+        self._mix_seen = mix
+        for n, source in enumerate(sources):
             key = id(source)
             alive.add(key)
             sound = self._known.get(key)
+            if not look and sound is not None and (self._looks + n) % LOOK_EVERY and self._as_it_was(source, sound):
+                out.append((source, sound))
+                continue
             settings = self._settings(source)
             if sound is not None and sound.direct is not None:
                 settings["monitor"] = False  # heard with low delay on its own: not twice through the monitor mix
@@ -893,6 +918,8 @@ class NativeMixer:
             self._capture(source, sound, heard)
             self._low_delay(source, sound)
             self._cushion(source, sound)
+            if sound.capture is not None:
+                sound.seen, sound.seen_chain = _kept(source.settings), getattr(source, "audio_chain", None)
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
             sound = self._known.pop(key)
@@ -903,6 +930,12 @@ class NativeMixer:
             self._engine.remove_source(sound.id)
             SOUND_LEVELS.pop(getattr(sound.obj, "id", None), None)
         return out
+
+    @staticmethod
+    def _as_it_was(source, sound: _Sound) -> bool:
+        """The engine reads this sound's device and nothing its settings say has changed since the last full look."""
+        return (sound.capture is not None and sound.settings is not None and sound.seen is not None
+                and source.settings == sound.seen and getattr(source, "audio_chain", None) is sound.seen_chain)
 
     def _settings(self, source) -> dict:
         settings = getattr(source, "settings", {}) or {}

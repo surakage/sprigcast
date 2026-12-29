@@ -15494,9 +15494,9 @@ class MainWindow(QMainWindow):
         elif out_of_sight:
             wanted, why = self.POLL_HIDDEN_MS, "out of sight"
         elif self._may_ease:
-            from sprigcast.app import lowend
+            from sprigcast.core import engine_level
 
-            if lowend.weak_now():
+            if engine_level.light():
                 wanted, why = self.POLL_WEAK_MS, "shown, previews off"
         if timer.interval() != wanted:
             timer.setInterval(wanted)
