@@ -340,7 +340,10 @@ class SampleGrab:
         return self.film.seconds if self.film is not None else SIMULATE_S
 
     def _end_film(self) -> None:
+        stop = getattr(self.film, "stop", None)  # (a film with a video of its own playing)
         self.film = None
+        if stop is not None:
+            stop()
         if self._sound is not None:
             self._sound.stop()
             self._sound = None
@@ -352,7 +355,9 @@ class SampleGrab:
 
             self._key = None  # the plain sample is painted afresh afterwards
             try:
-                self._frame = _with_air(_as_array(self.film.picture(now - self._film_at), self.cls))
+                # (Alerts) a film that says steady keeps one box, so a card coming in moves rather than zooms
+                self._frame = _with_air(_as_array(self.film.picture(now - self._film_at), self.cls),
+                                        crop=not getattr(self.film, "steady", False))
             except Exception:
                 log.exception("pop-up preview: %s's preview stopped", getattr(self.cls, "kind", "?"))
                 self._end_film()
@@ -394,7 +399,7 @@ class SampleGrab:
 AIR = 0.06  # see-through room round a sample, of its longer side: the card never touches the Preview box's edges
 
 
-def _with_air(rgba):
+def _with_air(rgba, crop: bool = True):
     """(Dew, V1 build 10: Punishments' card touched the box edges) the sample with a clear margin all round."""
     if rgba is None:
         return None
@@ -403,7 +408,8 @@ def _with_air(rgba):
     # (Dew, 0.6 build 1: a card's small words were tiny in the Preview, fine on air) a plugin that draws at the
     # canvas's size leaves most of its picture clear: the Preview shows the part with something on it, so the
     # card fills the box instead of a whole canvas shrunk to it
-    rgba = _drawn_part(rgba)
+    if crop:
+        rgba = _drawn_part(rgba)
 
     h, w = rgba.shape[:2]
     pad = max(4, int(min(max(h, w) * AIR, min(h, w) * 0.15)))  # a wide card: room by its height, not its width

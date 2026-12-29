@@ -476,7 +476,7 @@ class EventList:
         held = QWidget()
         held.setStyleSheet("background: transparent;")
         wrap = QVBoxLayout(held)
-        wrap.setContentsMargins(0, 0, 0, 0)  # (the event panel's own foot is the gap)
+        wrap.setContentsMargins(0, plugin_steps.LINKED_GAP, 0, 0)  # (user 2026-12-29 "too close") clear of the event's own panel
         panel, box, head = plugin_steps._step_card(None, "More")
         fold = _arrow("chevron-up", tr("Fold More"))  # (Petal) the folded row becomes this bar: it folds it again
         fold.clicked.connect(lambda _=False: bar.setChecked(False))

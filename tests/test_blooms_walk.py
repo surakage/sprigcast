@@ -110,3 +110,30 @@ def test_a_double_click_on_a_group_opens_it(shown):  # noqa: F811
         press(w.scene_tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
     QTest.qWait(100)
     assert (w.in_place is not None, _sprig(w, "s_frame").isExpanded()) == (True, True), was
+
+
+def test_a_folded_blooms_arrow_opens_it_with_one_press(shown):  # noqa: F811
+    """(user 2026-12-29, build 8: "i have to press it twice each time") a bloom folded earlier came back folded, its
+    arrow pointing down over no sprigs: the first press only picked it."""
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    _col, w, app, _message = shown
+
+    def bloom(scene_id):
+        return next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == scene_id)
+
+    def press(scene_id, part="arrow"):
+        _press(w, app, lambda: bloom(scene_id), part)
+        app.processEvents()
+
+    assert w._open_bloom_id() == "b2" and bloom("b2").isExpanded()
+    press("b2")
+    assert not bloom("b2").isExpanded()
+    press("b1")
+    assert bloom("b1").isExpanded() and w._open_bloom_id() == "b1"
+    press("b2")
+    assert w._open_bloom_id() == "b2" and bloom("b2").isExpanded()
+    press("b2")
+    press("b1")
+    press("b2", "name")  # its name opens it with its sprigs showing, too
+    assert bloom("b2").isExpanded()

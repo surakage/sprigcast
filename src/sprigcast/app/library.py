@@ -629,7 +629,11 @@ class LibraryDelegate(QStyledItemDelegate):
         if row in ("item", "inner") and not shown:
             ink = muted
         if "arrow" in g:
-            if row == "bloom" and not index.data(ROLE_OPEN) or (row != "bloom" and not index.data(ROLE_UNFOLDED)):
+            # (user 2026-12-29) a folded open bloom's arrow points right too: it pointed down over no sprigs
+            view = self._view()
+            shown_open = index.data(ROLE_OPEN) and (view is None or view.isExpanded(index)) if row == "bloom" \
+                else index.data(ROLE_UNFOLDED)
+            if not shown_open:
                 self._paint_closed(p, g["arrow"], theme.PICK_TEXT if lit else None)
             else:
                 icons.paint_icon(p, g["arrow"], "chevron-down", theme.PICK_TEXT if lit else theme.MUTED, 1.8)
