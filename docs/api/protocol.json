@@ -6080,14 +6080,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6116,14 +6116,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6158,14 +6158,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         }
@@ -6188,14 +6188,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -8182,7 +8182,7 @@
     {
       "name": "move.camera",
       "group": "move",
-      "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+      "about": "Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -8218,7 +8218,7 @@
     {
       "name": "move.play",
       "group": "move",
-      "about": "Move something in a bloom the way its Move filter says (or back where it was).",
+      "about": "Move something in a bloom the way its Glide filter says (or back where it was).",
       "fields": [
         {
           "name": "source",
@@ -8284,7 +8284,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
+      "about": "Slide a setting the way the thing's Slide filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -10029,7 +10029,7 @@
     {
       "name": "roll.spin",
       "group": "roll",
-      "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+      "about": "Spin a sprig (every place it's shown) or one thing in a bloom.",
       "fields": [
         {
           "name": "sprig",

@@ -30,7 +30,7 @@ plainer names, so it helps to know both.
 | Canvas | `Canvas` | The horizontal (16:9) or vertical (9:16) picture | Canvas / Vertical plugin |
 | Repot | `output/naming.py` remux | Turn an MKV recording into MP4 | Remux |
 | Seeds | `scripting/` | Small scripts that tend the stream | Scripts |
-| Hang | `store/hang.py` | Flip or hang a picture upside down | Flip filter |
+| Flip | `effects/hang.py` | Flip or hang a picture upside down | Flip filter |
 
 `src/sprigcast/app/terms.py` is where the words "bloom", "sprig", "garden" and "path" are set for the screens.
 Saved files keep "show" and "part" so old gardens always open.

@@ -126,6 +126,20 @@ def hair_only(picture, alpha):
 bare = np.asarray(Image.open(os.path.join(SRC, "bare.png")).convert("RGB")).astype(np.float32)
 bare_mesh = np.array(points["bare"], np.float32)
 plain = flat(bare, bare_mesh)
+def wings_only(colour, alpha):
+    """1 on the two painted wings, 0 on what else changed: the made-up person's skin and nostrils came along between
+    them, a tan patch on light skin and a pale one on dark. Skin is yellower than it is blue; the wings never are."""
+    rgb = cv2.GaussianBlur(colour.astype(np.float32), (0, 0), 1.0)
+    skin = np.clip((rgb[..., 1] - rgb[..., 2] - 2) / 8, 0, 1) * np.clip((rgb.max(2) - 45) / 30, 0, 1)
+    paint = alpha * (1 - skin)
+    # thin leftovers go (an opening), then only the two biggest pieces stay
+    solid = cv2.morphologyEx((paint > 0.35).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    count, pieces, stats, _ = cv2.connectedComponentsWithStats(solid)
+    big = sorted(range(1, count), key=lambda i: -stats[i, cv2.CC_STAT_AREA])[:2]
+    near = cv2.dilate(np.isin(pieces, big).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+    return cv2.GaussianBlur(near, (0, 0), 1.0) * (1 - skin)
+
+
 info = json.load(open(os.path.join(OUT, "faces.json")))
 FURRY = ("sloth", "bear", "fox", "cat", "lion")
 for name in (*WHOLE, *PART, *HAIR):
@@ -150,6 +164,7 @@ for name in (*WHOLE, *PART, *HAIR):
         alpha *= np.clip((cv2.GaussianBlur(changed, (0, 0), 2.5) - 22) / 26, 0, 1)
         # ...and only round the eyes, where the wings are: lower down, skin that merely changed its shade isn't paint
         alpha *= np.clip(shape(LE, 5.4, 9.0, soft=8) + shape(RE, 5.4, 9.0, soft=8), 0, 1)
+        alpha *= wings_only(worn, alpha)
     if name in HAIR:
         picture = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
         mesh = np.array(points.get(f"f-{name}") or points["bare"], np.float32)

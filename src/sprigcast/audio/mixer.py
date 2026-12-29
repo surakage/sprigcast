@@ -47,10 +47,16 @@ SAY_AGAIN_S = 60.0  # the same problem with one sound (or one output) is logged 
 
 def source_gain(source) -> float:
     """A sound's level for the mix. A plugin's sound with no `gain` of its own (Alerts, Text to Speech: they set their
-    level inside read_block) plays as it comes, unless muted. V1 build 8: Alerts had no `gain`, the mixer logged an
+    own level inside read_block) plays at its fader (volume_db), unless muted. V1 build 8: Alerts had no `gain`, the mixer logged an
     error each minute and played it at nothing."""
-    if not hasattr(source, "gain"):
-        return 0.0 if (getattr(source, "settings", None) or {}).get("muted") else 1.0
+    if not hasattr(source, "gain"):  # its fader (volume_db) still counts (Alder 12-29: TTS at -20 dB played at 1.0)
+        settings = getattr(source, "settings", None) or {}
+        if settings.get("muted"):
+            return 0.0
+        try:
+            return float(10 ** (float(settings.get("volume_db", 0.0) or 0.0) / 20))
+        except (TypeError, ValueError):
+            return 1.0
     return float(source.gain)
 
 

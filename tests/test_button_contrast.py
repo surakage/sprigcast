@@ -75,7 +75,7 @@ def test_sign_in_error_cancel_stands_out(app):
     dialog = SignInDialog("youtube", begin=refused, open_url=lambda u: True)
     dialog.show()
     app.processEvents()
-    assert dialog.message.text() == "Sign-in was refused."
+    assert dialog.why.text() == "Sign-in was refused."
     assert _edge_contrast(dialog, dialog.cancel_button) >= MIN_EDGE
     dialog.reject()
 

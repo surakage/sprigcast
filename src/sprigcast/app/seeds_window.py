@@ -7,7 +7,6 @@ saved as they change. Notes shows what the Seeds did lately.
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +28,7 @@ from sprigcast.app.card import PRIMARY_PILL, CardDialog, combo, field_label
 from sprigcast.app.empty import sloth_art
 from sprigcast.app.live_stage import Switch
 from sprigcast.scripting.host import Entry, ScriptHost, title_from
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 EXAMPLES = Path(__file__).parent.parent / "scripting" / "examples"
@@ -57,7 +57,7 @@ def free_name(folder: Path, stem: str) -> Path:
 
 
 def note_line(note: tuple[float, str, str]) -> str:
-    at = time.strftime("%I:%M %p", time.localtime(note[0])).lstrip("0")
+    at = lang.clock(note[0])
     return f"{at}  {note[1]}  {note[2]}"
 
 

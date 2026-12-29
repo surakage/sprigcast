@@ -72,10 +72,13 @@ def data_file(name: str) -> Path | None:
 
 
 def load_json(path: Path | None) -> dict:
-    if path is None or not path.exists():
+    if path is None:
+        return {}
+    waiting = _WAITING.get(path)  # (save_soon) saved a moment ago and not on the disk yet
+    if waiting is None and not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text("utf-8"))
+        data = json.loads(path.read_text("utf-8") if waiting is None else waiting)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         log.info("community plugin: a saved file couldn't be read; starting fresh")
@@ -147,11 +150,21 @@ def save_json(path: Path | None, data: dict) -> None:
     so it tries again a few times."""
     if path is None:
         return
+    older = _WAITING.get(path)
+    text = json.dumps(data)
+    with _SAVING:
+        with _SOON:
+            if older is not None and _WAITING.get(path) is older:
+                del _WAITING[path]  # (an older version still waiting is never written over this one)
+        _write(path, text)
+
+
+def _write(path: Path, text: str) -> None:
     with _SAVING:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(data), "utf-8")
+            tmp.write_text(text, "utf-8")
             for attempt in range(SAVE_TRIES):
                 try:
                     tmp.replace(path)
@@ -165,6 +178,54 @@ def save_json(path: Path | None, data: dict) -> None:
 
 
 SAVE_TRIES = 6  # about 0.75 s in all
+
+# Files that change with the chat (a viewer's Baskets, their Field Journal, a critter's health) are saved many times a
+# minute from the window's thread. A busy disk held one of those writes for 0.8 and 0.9 s on the 24/7 Mac (Maple, 0.7
+# test build 8), and the window with it: save_soon keeps the newest version of each file here for a helper thread.
+_WAITING: dict[Path, str] = {}  # what isn't on the disk yet; load_json reads it from here
+_SOON = threading.Lock()  # held only to look at or change _WAITING, never while writing
+_WRITER = [False]  # the helper is running
+
+
+def save_soon(path: Path | None, data: dict) -> None:
+    """save_json without the wait: `data` as it is now, written at once by a helper thread. Saved again before that,
+    only the newest version is written. The helper isn't a daemon, so Python lets it finish when SprigCast closes."""
+    if path is None:
+        return
+    text = json.dumps(data)
+    with _SOON:
+        _WAITING[path] = text
+        if _WRITER[0]:
+            return
+        _WRITER[0] = True
+    try:
+        threading.Thread(target=_write_waiting, args=(True,), name="community-save").start()
+    except RuntimeError:  # (no new thread to be had, or Python is closing) written here, then
+        with _SOON:
+            _WRITER[0] = False
+        finish_saves()
+
+
+def _write_waiting(helper: bool = False) -> None:
+    while True:
+        with _SAVING:
+            with _SOON:
+                path, text = next(iter(_WAITING.items()), (None, ""))
+                if path is None:
+                    if helper:
+                        _WRITER[0] = False
+                    return
+            _write(path, text)
+            with _SOON:
+                if _WAITING.get(path) is text:
+                    del _WAITING[path]
+
+
+def finish_saves() -> None:
+    """Everything save_soon still holds is on the disk when this returns (before a file is copied, swapped or
+    removed, and as SprigCast closes)."""
+    if _WAITING:
+        _write_waiting()
 
 
 # Twitch ------------------------------------------------------------------------------------------------------
@@ -241,6 +302,7 @@ class OwnReward:
         self._old: str | None = None  # the id of the reward this plugin made before, once read
         self._old_for = ""  # the Twitch account _old was read for
         self.manages_on = False  # its plugin turns it on and off itself (First Five, Critter Catch's jars)
+        self.wanted = ""  # the pick last given to ensure(), also while the account's reward list isn't read yet
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
@@ -254,6 +316,7 @@ class OwnReward:
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        self.wanted = picked
         picked = _this_accounts(self.key, picked)
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
@@ -302,6 +365,7 @@ class OwnReward:
                 self.id = ""
 
 
+_REDEEMED: set[tuple[str, str]] = set()  # (account, reward id) redeemed there this run: it's that account's for sure
 _READING: set[str] = set()  # Twitch accounts whose reward list is being read now
 _UNREADABLE: set[str] = set()  # accounts whose list couldn't be read this run: their picks are used as before
 _ASKED_AT: dict[str, float] = {}  # account -> when its list was last read again for a reward it didn't have
@@ -316,6 +380,8 @@ def on_this_account(reward_id: str) -> bool:
     account = _account()
     if not reward_id or not account:
         return False
+    if (account, reward_id) in _REDEEMED:
+        return True
     if account in _UNREADABLE:
         return True  # no list to go by (a missing permission, Twitch unreachable): Twitch says if it's not there
     listed = rewards.LAST_FOR.get("twitch") == account
@@ -443,6 +509,7 @@ def backups(name: str) -> list[Path]:
 
 def back_up(name: str, now: float | None = None) -> Path | None:
     """A copy of the board as saved now (None: nothing saved yet, or signed out). The 10 newest are kept."""
+    finish_saves()
     path, folder = account_file(name), _backup_dir(name)
     if path is None or folder is None or not path.exists():
         return None
@@ -1065,6 +1132,12 @@ def _heard_redeem(event) -> None:
         return
     _keep_redeem(event)
     rid = str(getattr(event, "reward_id", "") or "")
+    if rid and event.platform == "twitch" and not is_gone(rid):  # just opened, the account's reward list not read
+        for reward in list(_REWARDS):  # yet: a redeem of the picked reward is proof enough (plugins hear it after this)
+            if not reward.id and getattr(reward, "wanted", "") == rid:
+                _REDEEMED.add((_account(), rid))
+                reward.id = rid
+                log.info("community: a redeem came before the reward list was read; its plugin takes it")
     own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
     # Said in the log (Dew 2026-12-08: no redemption showed there, so overlaps couldn't be checked); no viewer name
     log.info("redemption: %s (%s)", own.title if own else str(getattr(event, "reward_title", "") or "a reward"),

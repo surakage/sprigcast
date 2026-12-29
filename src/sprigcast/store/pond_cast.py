@@ -61,12 +61,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 115, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 116, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
+          "new": "The day's free Worms no longer make SprigCast pause when a viewer first chats. "
+                 "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -195,9 +196,7 @@ def daily_bait(key: str, name: str, settings: dict[str, Any], now: float) -> int
     mine = acorn_extras.pouch(key)
     if mine.get(BAIT_DAY) == today:
         return 0
-    for _ in range(mine.get(BAIT_DAY, 0)):
-        acorn_extras.pouch_take(key, BAIT_DAY)
-    acorn_extras.pouch_add(key, BAIT_DAY, today, name)
+    acorn_extras.pouch_set(key, BAIT_DAY, today, name)  # (one save, not one for each day of the old number)
     given = bag_add(key, name, pg.REGULAR_BAIT, count)
     if given:
         if not _DAILY["names"]:

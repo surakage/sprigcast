@@ -27,13 +27,13 @@ from sprigcast.core.lang import tr
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
-PLUGIN = {"id": "hang", "name": "Hang", "version": 70, "adds": "Effect",
+PLUGIN = {"id": "hang", "name": "Flip", "version": 70, "adds": "Effect",
           "works_with": "Any Sprig",
           "about": "Flip a game sideways or hang it upside down for a viewer redeem, then it flips back by itself.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
 USUAL = 30.0
-HOW = (("sideways", "Flip Sideways"), ("upside_down", "Hang Upside Down"), ("both", "Both"))
+HOW = (("sideways", "Flip Sideways"), ("upside_down", "Flip Upside Down"), ("both", "Both"))
 NAMES = dict(HOW)
 
 register_filter("hang", "Flip", "video", [
@@ -64,7 +64,7 @@ def hang(api, sources, how: str | None = None, seconds: float | None = None) -> 
         chosen = how or usual_how
         secs = usual_secs if seconds is None else max(0.0, float(seconds))
         until = time.time() + secs if secs > 0 else 0  # so one saved hanging doesn't hang on after a restart
-        filter_on(api, source, "hang", "Hang", {"how": chosen, "until": until}, seconds=secs, commit=False)
+        filter_on(api, source, "hang", "Flip", {"how": chosen, "until": until}, seconds=secs, commit=False)
         done.append(source.name)
     api.host.commit("filters")  # once for them all: a sprig's sources flip together
     return {"hanging": done, "how": chosen, "seconds": secs or None}
@@ -161,7 +161,7 @@ def _hotkeys(collection):
     for part in collection.parts():
         if _placed_in(collection, part):
             out += [(f"hang:sprig:{part.id}:sideways", tr("Flip {name} sideways", name=part.name)),
-                    (f"hang:sprig:{part.id}:upside_down", tr("Hang {name} upside down", name=part.name))]
+                    (f"hang:sprig:{part.id}:upside_down", tr("Flip {name} upside down", name=part.name))]
     kinds = {s.id: s for s in collection.sources}
     for scene in collection.scenes:
         for item in scene.items:
@@ -170,7 +170,7 @@ def _hotkeys(collection):
                 continue
             place = Place(scene, item, source)
             out += [(f"hang:item:{place.id}:sideways", tr("Flip {name} sideways", name=place.name)),
-                    (f"hang:item:{place.id}:upside_down", tr("Hang {name} upside down", name=place.name))]
+                    (f"hang:item:{place.id}:upside_down", tr("Flip {name} upside down", name=place.name))]
     return out
 
 
@@ -209,7 +209,7 @@ def _menu(api, place, add):
         add("Flip Back", lambda: let_go(api, [place]))
         return
     add("Flip Sideways", lambda: hang(api, [place], "sideways"))
-    add("Hang Upside Down", lambda: hang(api, [place], "upside_down"))
+    add("Flip Upside Down", lambda: hang(api, [place], "upside_down"))
 
 
 register_place_menu(_menu)

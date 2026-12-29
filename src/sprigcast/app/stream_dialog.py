@@ -1399,7 +1399,7 @@ class StreamPage(QWidget):
         if not again and stream_details.account(output.service or "") and output.service in service_signin.GIVES_KEY:
             self._key_from_account(output, vertical)
             return
-        extra = {"begin": lambda s: service_signin.begin(s, vertical=True)} if vertical else {}
+        extra = {"begin": lambda s: service_signin.begin(s, vertical=True), "gives": ("Streaming",)} if vertical else {}
         dialog = SignInDialog(output.service or "", self, **extra)
         try:
             ok = bool(dialog.exec())

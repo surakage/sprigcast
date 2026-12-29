@@ -28,6 +28,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidgetAction
 from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import NOTE, V1Menu, line_icon
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 VIDEO_TYPES = (".mkv", ".mp4", ".mov", ".flv", ".ts")
@@ -77,7 +78,7 @@ def when_text(stamp: float, now: float | None = None) -> str:
     """Today 2:21 PM, Yesterday 9:05 AM, or Dec 18 2:21 PM."""
     then = datetime.fromtimestamp(stamp)
     today = datetime.fromtimestamp(now if now is not None else time.time()).date()
-    clock = then.strftime("%I:%M %p").lstrip("0")
+    clock = lang.clock(then)
     days = (today - then.date()).days
     if days == 0:
         return tt("Today {time}", time=clock)

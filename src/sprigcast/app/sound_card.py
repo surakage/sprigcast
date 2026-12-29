@@ -361,6 +361,7 @@ class SoundCard(QWidget):
         lines.setSpacing(10)
         self.list_box.hide()
         col.addWidget(self.list_box, 1)
+        col.addStretch(0)  # spare height goes below: with no sounds the title sat 10 px low at 1024 (Petal 12-29)
         first = QHBoxLayout()
         first.setSpacing(10)
         label = QLabel(tt("Ducking"))
