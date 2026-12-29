@@ -515,6 +515,75 @@ def test_clips_keep_their_seconds_in_twitchs_own_quality_while_live(native, tmp_
     assert engine.frame_taps == [] and engine.mixer.taps == []
 
 
+@pytest.mark.parametrize("who", ["clips", "youtube"])
+def test_a_quality_taken_later_has_its_sound_in_time(native, tmp_path, monkeypatch, who):
+    """One of Twitch's qualities encodes no sound until clips or another place take it. Its first sound went to the
+    picture's start, so a clip had it early by all the time since going live (PC, 0.7 trial, 2026-12-29)."""
+    import time
+
+    import numpy as np
+    from test_enhanced import ANSWER
+
+    from sprigcast.core.scene import Canvas
+    from sprigcast.output import enhanced as e
+    from sprigcast.output.enhanced_stream import EnhancedStreamer
+    from sprigcast.output.shared import EncoderPool, SharedReplay
+    from sprigcast.render.engine import Frame
+
+    h = Canvas(id="horizontal", width=640, height=360, fps=30)
+    v = Canvas(id="vertical", width=360, height=640, fps=30)
+    twitch = stream_mod.StreamTarget("Twitch", h, "rtmp://x/app", "live_user", 6000, output_id="tw")
+    twitch.enhanced, twitch.canvases = e.parse_config(ANSWER, "live_user", "libx264"), [h, v]
+    path = tmp_path / "yt.flv"
+    monkeypatch.setattr("sprigcast.output.shared_stream.StreamLink._default_open",
+                        lambda self, url: av.open(str(path), "w", format="flv"))
+    engine = stream_tests._Engine()
+    real_init = EnhancedStreamer.__init__
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        self._url = str(tmp_path / "tw.flv")
+    monkeypatch.setattr(EnhancedStreamer, "__init__", init)
+    session = stream_mod.StreamSession.start(engine, [twitch], "libx264")
+    began, fed, replay = time.perf_counter(), [0], None
+
+    def feed(frames, on):
+        """White with a tone, or black and silent."""
+        for i in range(fed[0], fed[0] + frames):
+            when = began + 0.01 + i / 30
+            while time.perf_counter() < when:
+                time.sleep(0.002)
+            for c in (h, v):
+                data = np.full((c.height, c.width, 4), 235 if on else 16, np.uint8).tobytes()
+                for canvas_id, callback in list(engine.frame_taps):
+                    if canvas_id == c.id:
+                        callback(Frame(c.id, c.width, c.height, data, when))
+            for tap in list(engine.mixer.taps):
+                tap(np.full((1600, 2), 0.5 if on else 0.0, np.float32))
+        fed[0] += frames
+
+    try:
+        feed(60, False)  # two seconds live before anything needs this quality's sound
+        if who == "clips":
+            replay = SharedReplay.start(EncoderPool(engine), [h], tmp_path, 20, 800, "mkv", "libx264",
+                                        stream_encoders=session.clip_encoders())
+        else:
+            session.add(stream_mod.StreamTarget("YouTube", h, "rtmp://y/app", "yt", 8000, output_id="yt"), "libx264")
+        feed(60, False)
+        feed(45, True)
+        if replay is not None:
+            (path,) = replay.save()
+    finally:
+        if replay is not None:
+            replay.stop(wait=True)
+        session.stop()
+    with av.open(str(path)) as f:
+        bright = next(fr.time for fr in f.decode(video=0) if fr.to_ndarray(format="gray").mean() > 128)
+    with av.open(str(path)) as f:
+        loud = next(fr.time for fr in f.decode(audio=0) if np.abs(fr.to_ndarray()).max() > 0.2)
+    assert abs(bright - loud) < 0.2, (bright, loud)
+
+
 def _flv_tags(path):
     """(kind, time in ms, body) of each tag of an FLV file."""
     with open(path, "rb") as f:

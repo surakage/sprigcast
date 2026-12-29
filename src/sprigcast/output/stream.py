@@ -1116,6 +1116,7 @@ class StreamSession:
             borrowed = self.__dict__.setdefault("borrowed", [])
             if all(quality is not b for b in borrowed):
                 borrowed.append(quality)  # its links need sound: it encodes the stream's mix too
+                quality.sound_begins_now()
                 self.engine.mixer.add_tap(quality.push_audio, ("stream",))
             log.info("%s sends Twitch's %dx%d quality (%d kbps): no encoder of its own", target.name,
                      picture[1][0], picture[1][1], quality.bitrate_kbps)
@@ -1357,6 +1358,7 @@ class StreamSession:
         for enc in best.values():
             if all(enc is not b for b in borrowed):
                 borrowed.append(enc)
+                enc.sound_begins_now()
                 self.engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
         return {**found, **best}
 

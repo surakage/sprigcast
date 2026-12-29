@@ -896,6 +896,11 @@ SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int 
 SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
+/* The sound handed over from now on begins `samples` (48 kHz) into the picture, not at its start: an encoder that ran
+ * without sound until something needed it (clips or another place taking one of Enhanced Broadcasting's qualities).
+ * Before its first sound; a track that has had some keeps its own count. Added after interface 59; look it up before
+ * calling (sprigcore.Writer.sound_from). */
+SC_API int sc_writer_sound_from(sc_writer *writer, int64_t samples);
 /* Closed captions (CEA-608, field 1) for the pictures from the next one on: `pairs` byte pairs, odd parity already
  * set, sent one pair per picture (every other picture above 30 fps), as A/53 caption data the encoder puts in the
  * video (x264, NVENC, Quick Sync; others leave it out). At most 600 pairs wait; more are refused (SC_ERR_ARGUMENT). */

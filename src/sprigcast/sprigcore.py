@@ -2536,6 +2536,17 @@ class Writer:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
 
+    def sound_from(self, samples: int) -> bool:
+        """Sound handed over from now on begins `samples` into the picture (sc_writer_sound_from). False when this
+        engine is too old to be told."""
+        fn = getattr(self._lib, "sc_writer_sound_from", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_int64], True
+        _check(self._call(fn, int(samples)))
+        return True
+
     def switch_encoder(self, codec: str, options: dict[str, str] | None = None) -> bool:
         """Swap the video encoder mid-stream (N16): the new one opens beside the old, takes over at its first
         keyframe and nothing drops; if it won't open, the old one carries on. False when this engine is too old to

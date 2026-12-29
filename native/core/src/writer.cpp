@@ -311,6 +311,7 @@ struct Core {
     std::deque<std::pair<uint8_t, uint8_t>> cc;  // sc_writer_captions: CEA-608 pairs, one per picture sent
     int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
+    int64_t sound_from = 0;  // sc_writer_sound_from: where a track's first sound goes, in samples (under `lock`)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
     std::vector<sc::RegionBox> regions_next;  // writer_regions: for the next picture queued (under `lock`)
     std::atomic<bool> regions_ok{false};      // this encoder takes them (regions_taken_by)
@@ -361,7 +362,7 @@ struct Core {
         const double picture_s = static_cast<double>(last_pts + 1) * fps_den / fps_num;
         const double sound_s = static_cast<double>(audio[0].next_pts) / RATE;
         char text[300];
-        if (audio[0].next_pts <= 0) {
+        if (audio[0].next_pts <= sound_from) {
             // (build 21) An Enhanced Broadcasting quality's encoder: its sound goes to Twitch apart from it, and its
             // own track only takes some when another place borrows this quality. Handed none: nothing came up short.
             std::snprintf(text, sizeof text, "writer: the picture ran %.1f s; this encoder was handed no sound",
@@ -2168,6 +2169,7 @@ void Core::run() {
             Picture picture;
             std::vector<std::vector<float>> sound(static_cast<size_t>(tracks));
             bool last, moving = false;
+            int64_t begins = 0;
             {
                 std::unique_lock<std::mutex> hold(lock);
                 wake.wait(hold, [&] {
@@ -2179,6 +2181,7 @@ void Core::run() {
                     for (auto &block : sounds[i]) sound[i].insert(sound[i].end(), block.begin(), block.end());
                     sounds[i].clear();
                 }
+                begins = sound_from;
                 if (!pictures.empty()) {
                     picture = std::move(pictures.front());
                     pictures.pop_front();
@@ -2200,6 +2203,7 @@ void Core::run() {
                 switching = false;
             }
             for (size_t i = 0; i < audio.size(); ++i) {
+                if (begins > 0 && audio[i].next_pts == 0 && audio[i].waiting.empty()) audio[i].next_pts = begins;
                 audio[i].waiting.insert(audio[i].waiting.end(), sound[i].begin(), sound[i].end());
                 const uint64_t before = thread_work();
                 encode_sound(audio[i], false);
@@ -2761,6 +2765,15 @@ SC_API int sc_writer_keyframe(sc_writer *w) {
         if (!w) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_keyframe: no writer");
         std::lock_guard<std::mutex> hold(w->core->lock);
         w->core->key_next = true;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_writer_sound_from(sc_writer *w, int64_t samples) {
+    return sc::guarded("sc_writer_sound_from", [&]() -> int {
+        if (!w || samples < 0) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_sound_from: no writer, or before its start");
+        std::lock_guard<std::mutex> hold(w->core->lock);
+        w->core->sound_from = samples;
         return SC_OK;
     });
 }
