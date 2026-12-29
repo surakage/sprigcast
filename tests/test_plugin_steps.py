@@ -176,6 +176,34 @@ def test_many_of_the_same_thing_are_one_grid_with_one_editor():
     d.close()
 
 
+def test_the_grids_prices_are_right_from_the_start(monkeypatch):
+    """(Dew, 0.7 build 11) over a window on screen the pop-up is built in pieces, and Acorn Toss's pranks, paid with
+    Bits only, all said 1000 (their hidden Leaves price) until one was pressed."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from sprigcast.app import breathe
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    monkeypatch.setattr(breathe, "EVERY", 0)  # a pause between every piece, as on a slower PC
+    cls = _plugin("acorn_toss").AcornTossSource
+    window = QWidget()
+    window.show()
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), dict(cls.defaults), window, cls=cls)
+    d.show()
+    QApplication.processEvents()
+    said = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
+    assert said["on_sp_peck"] == str(cls.defaults["bits_sp_peck"])
+    d.fields["pay_sp_peck"].setCurrentIndex(d.fields["pay_sp_peck"].findData("leaves"))  # and follow Paid With
+    QApplication.processEvents()
+    now = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
+    assert now["on_sp_peck"] == str(cls.defaults["cost_sp_peck"])
+    for grid in d.thing_grids:
+        next(iter(grid.grid_cells.values())).click()
+    assert {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()} == now  # a press changes nothing
+    d.close()
+    window.close()
+
+
 def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
     """(Petal 12-27) a step too tall for the screen is never split into "Part 2" steps: the middle scrolls, so the
     Steps list is the same at every size (two columns on a wide screen); every setting still saves."""
