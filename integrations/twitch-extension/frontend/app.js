@@ -196,6 +196,7 @@ function openTab(tab, board) {
   if (tab !== "throw") state.throwOpen = "";  // (a thing's own page closes with Acorn Toss)
   state.shopOpen = "";
   state.bagOpen = "";
+  state.faceOpen = "";
   if (tab === "spend") tab = "play";  // (the old Shop group is inside Play now)
   if (tab === "boards") tab = "rank";  // (the boards are the Ranks tab itself)
   if (NAVS.some(([id]) => id === tab)) {
@@ -2031,6 +2032,104 @@ function drawBloom(view) {
   drawBoosts(view, "word_bloom", b.boosts);
 }
 
+// Face & Voice (user 2026-12-27, approved 12-29): viewers put a filter on the streamer's webcam (Critter Faces), one
+// at a time. Simple ones are free; detailed ones use Bits (a boost: one that can't go on now is saved in their Bag).
+// Names, groups and pictures come in the zip (faces.json, faces/<id>.webp); the snapshot only carries each filter's
+// Bits (0: free), the one on now, when the next free pick can go on, and whether the camera is on stream.
+const FACE_CHIPS = [["all", "All"], ["free", "Free"], ["Critters", "Critters"], ["wear", "Wear"], ["fruit", "Fruit"], ["more", "More"]];
+const FACE_GROUP = { Critters: "Critters", Wear: "wear", Holidays: "wear", Fruit: "fruit", Characters: "fruit" };
+
+function loadFaces() {
+  if (state.faceNames || state.faceAsked) return;
+  state.faceAsked = true;
+  fetch("faces.json").then((r) => r.json()).then((names) => { state.faceNames = names || {}; draw(); })
+    .catch(() => { state.faceNames = {}; draw(); });
+}
+
+function faceName(id) {
+  const known = (state.faceNames || {})[id];
+  return known ? known[0] : `${String(id)[0].toUpperCase()}${String(id).slice(1)}`;
+}
+
+function facePicture(id, cls = "") {
+  const image = el("img", { src: `faces/${id}.webp`, alt: "", class: cls });
+  image.addEventListener("error", () => image.replaceWith(glyph("faces", cls ? "glyph face-glyph big" : "glyph face-glyph")));
+  return image;
+}
+
+// Every filter a viewer can pick now: {id, name, chip, bits (Twitch's product), free, saved}
+function faceRows() {
+  const faces = state.snapshot.faces || {};
+  const names = state.faceNames || {};
+  return (faces.b || []).map(([id, bits]) => {
+    const saved = pouchOf(`boost:critter_faces:${id}`);
+    const sku = bits ? bitsFor(`boost-${bits}`) : 0;
+    if (bits && !sku && !saved) return null;  // a Bits filter with no product set up (or no Bits on this channel)
+    const group = (names[id] || [])[1] || "";
+    return { id, name: faceName(id), chip: FACE_GROUP[group] || "more", bits, sku, free: !bits, saved };
+  }).filter(Boolean);
+}
+
+function faceMark(row) {
+  if (row.saved) return bagMark(row.saved);
+  return row.free ? el("b", { class: "price-mark free" }, "Free") : el("b", { class: "price-mark gem" }, num(row.sku));
+}
+
+function faceBand(faces) {
+  if (!faces.on) return "";
+  const [id, by, ends] = faces.on;
+  return el("div", { class: "now-band" }, facePicture(id), el("span", {}, el("b", {}, `${faceName(id)} is on`),
+    el("small", {}, `Picked by ${by} · `, ticking("", ends, " left"))));
+}
+
+function drawFaces(view) {
+  loadFaces();
+  const faces = state.snapshot.faces || {};
+  if (faces.shown === false) view.append(el("p", { class: "away" }, "The streamer's camera isn't on stream right now, so filters wait until it is."));
+  const rows = faceRows();
+  const open = rows.find((row) => row.id === state.faceOpen);
+  if (open) return drawFace(view, faces, open);
+  state.faceOpen = "";
+  view.append(el("p", { class: "say" }, "Put a filter on the streamer's face"));
+  const band = faceBand(faces);
+  if (band) view.append(band);
+  const chips = FACE_CHIPS.filter(([chip]) => chip === "all" || rows.some((row) => (chip === "free" ? row.free : row.chip === chip)));
+  if (!chips.some(([chip]) => chip === state.faceChip)) state.faceChip = "all";
+  if (chips.length > 2) {
+    view.append(el("nav", { class: "chips tight", role: "tablist", "aria-label": "Kinds" }, chips.map(([chip, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": chip === state.faceChip ? "true" : "false",
+                     onclick: () => { state.faceChip = chip; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  const shown = rows.filter((row) => state.faceChip === "all" || (state.faceChip === "free" ? row.free : row.chip === state.faceChip));
+  view.append(el("div", { class: "shop-cards" }, shown.map((row) =>
+    el("button", { type: "button", class: faces.on && faces.on[0] === row.id ? "shop-card on-now" : "shop-card",
+                   onclick: () => { state.faceOpen = row.id; $("view").scrollTop = 0; draw(); } },
+      faces.on && faces.on[0] === row.id ? el("i", { class: "live-pill" }, "On") : "",
+      el("b", {}, row.name), facePicture(row.id), faceMark(row)))));
+}
+
+function drawFace(view, faces, row) {
+  view.append(el("div", { class: "item-hero" }, facePicture(row.id, "item-big"), el("b", {}, row.name),
+    el("small", {}, row.saved ? `You have ${row.saved} saved` : row.free ? "Free" : "Uses Bits")));
+  const band = faceBand(faces);
+  if (band) view.append(band);
+  const now = Date.now() / 1000;
+  const body = { kind: "boost", part: "critter_faces", id: row.id };
+  if (row.saved) {
+    view.append(el("button", { type: "button", class: "primary wide go", onclick: () => act({ ...body, saved: true }, "Putting it on…") }, "Put It On From Your Bag"),
+      el("p", { class: "quiet small center" }, "Nothing is charged."));
+  } else if (row.free) {
+    view.append(faces.ready > now
+      ? el("button", { type: "button", class: "primary wide go", disabled: "" }, ticking("Put It On in ", faces.ready))
+      : el("button", { type: "button", class: "primary wide go", onclick: () => act({ kind: "face", id: row.id }, "Putting it on…") }, "Put It On · Free"),
+      el("p", { class: "quiet small center" }, "Free filters take turns, one at a time."));
+  } else {
+    view.append(el("button", { type: "button", class: "bits-button go", "aria-label": `Put ${row.name} on: use ${row.sku} Bits`, onclick: () => buy(`boost-${row.bits}`, body) },
+      el("span", {}, "Put It On"), el("b", { class: "bits" }, num(row.sku))),
+      el("p", { class: "quiet small center" }, faces.on ? "Another filter is on. If yours can't go on yet, it's saved in your Bag." : "Shows on stream right away."));
+  }
+}
+
 // A game's boosts (user 2026-12-24, Bits in applicable places): a named thing that happens now, for Bits. Twitch's
 // rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
 // "boost:<game>:<id>") and used from here with no more Bits.
@@ -2450,6 +2549,7 @@ function drawQuotes(view) {
 const NAVS = [["me", "Me"], ["play", "Play"], ["rank", "Ranks"]];
 
 const GLYPHS = {
+  faces: '<circle cx="12" cy="12" r="8.500"/><path d="M9 10h.01M15 10h.01M8.800 14.500c1.800 1.800 4.600 1.800 6.400 0"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   play: '<rect x="3" y="7" width="18" height="11" rx="4"/><path d="M8 10.500v4M6 12.500h4M16 11.500h.01M18 13.500h.01"/>',
   shop: '<path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/>',
@@ -2483,7 +2583,7 @@ const GLYPHS = {
   next: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
 };
 // each row's own tile colour (flat, the app's on-brand tiles)
-const HUES = { home: "#4fd88f", play: "#f0477f", shop: "#f2c14e", me: "#6fb7e8",
+const HUES = { faces: "#f39ad8", home: "#4fd88f", play: "#f0477f", shop: "#f2c14e", me: "#6fb7e8",
                fight: "#c48cf0", catch: "#6fb7e8", bloom: "#f2c14e", bingo: "#4fd88f", draw: "#d8a985", wheel: "#6fb7e8",
                quiz: "#c48cf0", throw: "#d8a985", bag: "#6fb7e8", punish: "#f0477f", requests: "#6fb7e8", memes: "#f2c14e",
                walker: "#4fd88f", dex: "#6fb7e8", fish: "#9fd2f5", pond: "#9fd2f5", pouch: "#f2c14e", stream: "#f0477f", commands: "#c9d3ce",
@@ -2512,6 +2612,10 @@ function rowsOf(nav) {
     for (const [id] of playParts()) {
       if (id === "catch" && !snap.catch) continue;  // between critters the Basket shop is under Me › Shop
       rows.push([id, ...names[id]]);
+    }
+    const faces = snap.faces;
+    if (faces && (faces.b || []).length) {
+      rows.push(["faces", "Face & Voice", faces.on ? `${faceName(faces.on[0])} is on now` : "Put a filter on the streamer's face", !!faces.on]);
     }
     const throws = (state.throws || []).length;
     for (const [id] of spendParts()) {
@@ -2630,11 +2734,12 @@ function drawNavList(view) {
 
 function drawPage(view) {
   const page = state.page;
-  if (["fight", "catch", "bloom", "bingo", "draw", "wheel", "quiz"].includes(page)) {
+  if (["fight", "catch", "bloom", "bingo", "draw", "wheel", "quiz", "faces"].includes(page)) {
     awayLine(view);
     if (!state.linked) view.append(shareButton("Share your Twitch ID to play along."));
     state.play = page;
-    ({ fight: drawFight, catch: drawCatch, bloom: drawBloom, bingo: drawBingo, draw: drawDoodle, wheel: drawWheel, quiz: drawQuiz })[page](view);
+    ({ fight: drawFight, catch: drawCatch, bloom: drawBloom, bingo: drawBingo, draw: drawDoodle, wheel: drawWheel, quiz: drawQuiz,
+       faces: drawFaces })[page](view);
   } else if (["throw", "requests", "memes", "bag", "pond"].includes(page)) {
     awayLine(view);
     if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
@@ -2648,6 +2753,7 @@ function drawPage(view) {
 function pageTitle() {
   if (state.page === "throw" && state.throwOpen) return nameOf(state.throwOpen);
   if (state.page === "bag" && state.shopOpen) return (itemRow(state.shopOpen) || {}).name || "Shop";
+  if (state.page === "faces" && state.faceOpen) return faceName(state.faceOpen);
   if (state.page === "pouch" && state.bagOpen) return (bagRows().find(([id]) => id === state.bagOpen) || [])[2] || "My Bag";
   if (!state.page) return state.nav === "play" ? "SprigCast" : new Map(NAVS).get(state.nav);
   for (const [nav] of NAVS) {
@@ -2687,6 +2793,7 @@ function draw() {
     backTo ? el("button", { type: "button", class: "back", "aria-label": "Back", html: '<svg viewBox="0 0 24 24"><path d="M14.500 5.500L8 12l6.500 6.500"/></svg>', onclick: () => {
       if (state.page === "throw" && state.throwOpen) { state.throwOpen = ""; $("view").scrollTop = 0; return draw(); }
       if (state.page === "bag" && state.shopOpen) { state.shopOpen = ""; $("view").scrollTop = 0; return draw(); }
+      if (state.page === "faces" && state.faceOpen) { state.faceOpen = ""; $("view").scrollTop = 0; return draw(); }
       if (state.page === "pouch" && state.bagOpen) { state.bagOpen = ""; $("view").scrollTop = 0; return draw(); }
       openTab(state.nav);
     } })
