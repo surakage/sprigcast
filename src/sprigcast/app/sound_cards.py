@@ -13,7 +13,7 @@ from typing import Any
 
 from PySide6.QtCore import QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.live_stage import Elided, Switch
@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 METER_MS, STALE_S = 80, 0.5  # as the Sound window's Devices
 READ_MS = 1000  # loudness: read once a second, only while it's on screen
-DEVICE_W = 220
+DEVICE_LEAST, NAMES_MOST = 190, 150  # a device list is never narrower; its name wraps past this
 WORDS_W = 130  # a line's words (an app's name) end in "…" past this
 
 
@@ -74,6 +74,14 @@ def _words(text: str = "") -> Elided:
     words.setProperty("snug", True)  # (it ends in "…": never widened to its words)
     words.setFixedWidth(WORDS_W)
     return words
+
+
+def _wide(box: QComboBox) -> QComboBox:
+    """A device's list: as wide as the line has room for."""
+    box.setProperty("snug", True)
+    box.setMinimumWidth(DEVICE_LEAST)
+    box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    return box
 
 
 def _dot(colour: str) -> QLabel:
@@ -123,10 +131,10 @@ class LoudCard(SetCard):
         from sprigcast.app.loudness_window import target
         from sprigcast.audio.loudness import TARGET_NAMES, TARGETS, LoudnessMeter
 
-        self.start_over, self.keep = _pill("Start Over", theme.RESET_COLORS), _pill("Keep Open", theme.INFO_COLORS)
+        self.start_over, self.keep = _pill("Start Over"), _pill("Keep Open", theme.APPLY_COLORS)
         self.start_over.setToolTip(tr("Clear the reading since the meter opened, and measure from now"))
         self.keep.setToolTip(tr("Leaves the meter open in a small window beside SprigCast while you talk"))
-        super().__init__("speaker", "Loudness", "", held(self.start_over, self.keep))
+        super().__init__("bars", "Loudness", "", held(self.start_over, self.keep))
         self.mixer, self.meter = mixer, LoudnessMeter()
         self.big = QLabel("–")
         self.big.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 30px; font-weight: 900; background: transparent;")
@@ -255,9 +263,7 @@ class SoundPage(PageCards):
         from sprigcast.app.card import ElideCombo
 
         card = self.devices = SetCard("mic", "Devices")
-        self.listen = ElideCombo()
-        self.listen.setProperty("snug", True)
-        self.listen.setFixedWidth(DEVICE_W)
+        self.listen = _wide(ElideCombo())
         self.same = Switch()
         self.all_sounds = _pill("Open")
         self.all_sounds.clicked.connect(lambda: self.wanted.emit("sounds"))
@@ -265,7 +271,8 @@ class SoundPage(PageCards):
         self._device_lines: list = []
         self.same_line = line("Same in Every Bloom", self.same, tip="Off: they stay closed and leave the Sound list; "
                                                                     "add your own in Build → + Add")
-        card.add(line("Listen Through", self.listen, tip="Sounds with Monitor On or Only play here"), self.same_line,
+        self.listen_line = line("Listen Through", self.listen, tip="Sounds with Monitor On or Only play here")
+        card.add(self.listen_line, self.same_line,
                  line("All Sounds", self.all_sounds, tip="Volume, balance and delay of every sound"))
         self.same.toggled.connect(self._say_devices)
         self._audio("global_devices", self.same.isChecked, self.same.setChecked)
@@ -292,9 +299,7 @@ class SoundPage(PageCards):
         sources = self._sources()
         self._ids = [s.id for s in sources]
         for at, source in enumerate(sources):
-            box = self.boxes[source.id] = ElideCombo()
-            box.setProperty("snug", True)
-            box.setFixedWidth(DEVICE_W)
+            box = self.boxes[source.id] = _wide(ElideCombo())
             meter = self.meters[source.id] = LevelDots()
             row = Under("Desktop Sound" if source.kind == "audio_output" else "Mic", box, meter)
             self._device_lines.append(row)
@@ -306,7 +311,17 @@ class SoundPage(PageCards):
                 lambda v, b=box, k=source.kind: self._fill_box(b, k, v), lambda v, s=source: self._set_device(s, v))
             pick.was = now
         self.same_line.setVisible(bool(sources))
+        self._even_lists()
         self._later()
+
+    def _even_lists(self) -> None:
+        """The device lists take the room beside the longest of their names, so they start on one line."""
+        rows = [self.listen_line, *self._device_lines]
+        for row in rows:
+            row.label.ensurePolished()
+        words = max(row.label.fontMetrics().horizontalAdvance(row.label.text()) for row in rows) + 4
+        for row in rows:
+            row.label.setFixedWidth(min(words, NAMES_MOST))
 
     def _fill_box(self, box: QComboBox, kind: str, now: str) -> None:
         from sprigcast.app.audio_page import NO_DEVICE, nice_device_name
@@ -389,6 +404,7 @@ class SoundPage(PageCards):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._even_lists()  # (its names have the page's font now)
         self.load()
         if self.found is None:
             self._find_devices()
@@ -448,7 +464,7 @@ class SoundPage(PageCards):
     def _ducking(self) -> SetCard:
         self.duck_on = Switch()
         self.duck_on.setAccessibleName(tr("Lower other sounds while I talk"))
-        card = self.duck = SetCard("chat", "Ducking", tr("Other sounds drop while you talk"), self.duck_on)
+        card = self.duck = SetCard("sound", "Ducking", tr("Other sounds drop while you talk"), self.duck_on)
         self.duck_by = number(14, 1, 60, "Lower by")
         self.duck_pick_up = Segmented([(-50.0, "High"), (-38.0, "Normal"), (-28.0, "Low")])
         self.duck_wait = number(400, 0, 5000, "Wait before")
@@ -555,7 +571,7 @@ class SoundPage(PageCards):
     def _tracks(self) -> SetCard:
         from sprigcast.app.audio_page import TRACK_TIPS
 
-        card = self.tracks = SetCard("layers", "Tracks", tr("In your recordings"))
+        card = self.tracks = SetCard("mixer", "Tracks", tr("In your recordings"))
         card.leads_on("Name the tracks, and pick what's on each")
         card.opened.connect(lambda: self.wanted.emit("tracks"))
         self.track_on: list[Switch] = []

@@ -31,7 +31,7 @@ from sprigcast.app.hotkeys import (
 )
 from sprigcast.app.live_stage import Elided
 from sprigcast.app.segmented import Segmented
-from sprigcast.app.settings_cards import GAP, LEVEL, PageCards, SetCard, hidden
+from sprigcast.app.settings_cards import GAP, PageCards, SetCard
 from sprigcast.app.settings_parts import CardRow
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
@@ -211,16 +211,26 @@ class HotkeysPage(QWidget):
         self.nothing.setObjectName("cardRowSay")
         self.nothing.hide()
         col.addWidget(self.nothing)
-        self.top, self.more = PageCards([], [], [], most=LINE), PageCards([], [], [], most=LINE)
-        self.wide = QWidget()  # the sounds' table over two columns, the blooms in the third
+        # the sounds' table under the first two columns' cards; the third column (side) runs on past it
+        self.top, self.more, self.side = (PageCards([], [], [], most=LINE) for _ in range(3))
+        self.wide = QWidget()
         self.across = QHBoxLayout(self.wide)
         self.across.setContentsMargins(0, 0, 0, 0)
-        self.across.setSpacing(GAP)
+        both, left = QHBoxLayout(), QVBoxLayout()
+        both.setSpacing(GAP)
+        left.setSpacing(GAP)
         for part in (self.top, self.wide, self.more):
             part.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-            col.addWidget(part)
+            left.addWidget(part)
+        left.addStretch(1)
+        both.addLayout(left, 1)
+        self.side.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.side.hide()
+        both.addWidget(self.side, 0, Qt.AlignmentFlag.AlignTop)
+        col.addLayout(both)
         col.addStretch(1)
         self._three: bool | None = None
+        self._beside = False  # the third column stands beside the sounds' table
 
         found = self._sections(collection)
         self._waiting = [(section, items[i:i + self.ROWS_PER_STEP]) for section, items in found
@@ -305,50 +315,49 @@ class HotkeysPage(QWidget):
     # Laying out ------------------------------------------------------------------------
 
     def _place(self) -> None:
-        """Three columns with the sounds' table over two of them; on a smaller window the table takes the width and
-        the blooms join the other cards."""
-        got = self.cards.get
+        """Three columns with the sounds' table under the first two; on a smaller window the table takes the width and
+        the blooms join the other cards. The rest go where there's room."""
         three = self._three is not False
-        sound, blooms = got("Sound"), got("Show a bloom")
+        sound = self.cards.get("Sound")
 
         def cards(*names: str) -> list[SetCard]:
             return [self.cards[n] for n in names if n in self.cards]
 
-        while self.across.count():
-            self.across.takeAt(0)
-        beside = three and sound is not None and blooms is not None
+        def tall(of: list[SetCard]) -> float:
+            return sum(c.lines() + 2 for c in of)  # (a head and the gap are about two lines)
+
+        if sound is not None and self.across.count() == 0:
+            self.across.addWidget(sound, 1)
+        rest = [card for section, card in self.cards.items() if section not in list(CARDS)[:6]]
+        beside = three and sound is not None
+        self._beside = beside
         if beside:
-            self.top.arrange(cards("Going live"), cards("Clips and screenshots"), cards("SprigCast", "Plugins"))
-        elif three:
-            self.top.arrange(cards("Going live"), cards("Clips and screenshots", "Show a bloom"),
-                             cards("SprigCast", "Plugins"))
+            top, side = [cards("Going live"), cards("Clips and screenshots")], cards("SprigCast", "Plugins", "Show a bloom")
+            under: list[list[SetCard]] = [[], []]
+            over = max(tall(c) for c in top) + tall([sound])
+            for card in rest:
+                least = min(under, key=tall)
+                (side if tall(side) <= over + tall(least) else least).append(card)
         else:
-            self.top.arrange(cards("Going live", "Show a bloom"), cards("Clips and screenshots", "SprigCast", "Plugins"))
-        if sound is not None:
-            self.across.addWidget(sound, 2)
-        if beside:
-            self.across.addWidget(blooms, 1)
-        rest: list[list[SetCard]] = [[] for _ in range(3 if three else 2)]
-        for section, card in self.cards.items():
-            if section not in list(CARDS)[:6]:
-                min(rest, key=lambda column: sum(c.lines() + 2 for c in column)).append(card)
-        self.more.arrange(*rest)
-        self.more.setVisible(any(rest))
+            top = ([cards("Going live"), cards("Clips and screenshots", "Show a bloom"), cards("SprigCast", "Plugins")]
+                   if three else [cards("Going live", "Show a bloom"), cards("Clips and screenshots", "SprigCast", "Plugins")])
+            side, under = [], [[] for _ in range(3 if three else 2)]
+            for card in rest:
+                min(under, key=tall).append(card)
+        self.top.arrange(*top)
+        self.side.arrange(side)
+        self.more.arrange(*under)
+        self.side.setVisible(bool(side))
+        self.more.setVisible(any(under))
         self.wide.setVisible(sound is not None)
         self._level()
 
     def _level(self) -> None:
-        """The table and the blooms beside it end on one line when they nearly do anyway."""
-        cards = [self.across.itemAt(i).widget() for i in range(self.across.count())]
-        shown = [c for c in cards if c is not None and not hidden(c)]
-        for card in shown:
-            card.set_line(LINE)
-        lines = [c.lines() for c in shown]
-        near = len(shown) < 2 or (max(lines) - min(lines)) * LINE <= LEVEL * max(1.0, min(lines))
-        for card in shown:
-            self.across.setAlignment(card, Qt.AlignmentFlag(0) if near else Qt.AlignmentFlag.AlignTop)
-        if len(cards) == 2:
-            cards[1].setFixedWidth(max(1, (self.width() - 2 * GAP) // 3))
+        sound = self.cards.get("Sound")
+        if sound is not None:
+            sound.set_line(LINE)
+        if self._beside:
+            self.side.setFixedWidth(max(1, (self.width() - 2 * GAP) // 3))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -357,10 +366,6 @@ class HotkeysPage(QWidget):
         three = event.size().width() >= 3 * PageCards.LEAST + 2 * GAP
         if three != self._three:
             self._three = three
-            blooms = self.cards.get("Show a bloom")
-            if blooms is not None and not three:
-                blooms.setMinimumWidth(0)
-                blooms.setMaximumWidth(16777215)
             self._place()
         else:
             self._level()

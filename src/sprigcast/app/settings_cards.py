@@ -328,7 +328,7 @@ class PageCards(QWidget):
         self.across = QHBoxLayout(self.band)
         self.across.setContentsMargins(0, 0, 0, 0)
         self.across.setSpacing(GAP)
-        page.addWidget(self.band)
+        page.addWidget(self.band, 0, Qt.AlignmentFlag.AlignTop)  # (at the top even while its new height settles)
         page.addStretch(1)
         self._port: QWidget | None = None
         self._take_in()
@@ -431,6 +431,19 @@ class PageCards(QWidget):
                 self.across.addLayout(box, 1)
         empty = sum(1 for column in columns if not column)  # its room stays open: the others are no wider for it
         self.across.setContentsMargins(0, 0, empty * round((width + GAP) / len(columns)) if empty else 0, 0)
+        QTimer.singleShot(0, self, self._settle)
+
+    def _settle(self) -> None:
+        """The page as tall as its cards are now: lines made shorter while it was being shown left the old height (the
+        page began lower, and scrolled a little)."""
+        page = self.parentWidget()
+        cards = self.cards()
+        for widget in (*(card.rows_box.parentWidget() for card in cards), *cards, self.band, self, page):
+            layout = widget.layout() if widget is not None else None
+            if layout is not None:
+                layout.invalidate()
+                layout.activate()
+                widget.updateGeometry()
 
     @staticmethod
     def _height(card: SetCard, height: int) -> float:

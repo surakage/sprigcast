@@ -305,7 +305,7 @@ class KeyBox(QLineEdit):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._kept = QKeySequence(sequence) if sequence is not None else QKeySequence()
         self._waiting: object | None = None
-        self.setPlaceholderText(tt("Click to set"))
+        self.setPlaceholderText(tt("Press keys"))
         if theme.mode_in_use == "light":  # never faded on the cream (user 2026-12-02)
             from PySide6.QtGui import QPalette
 
@@ -340,7 +340,7 @@ class KeyBox(QLineEdit):
         if self.hasFocus():
             self.setPlaceholderText(tr("Press a key"))
         else:
-            self.setPlaceholderText(tt("Click to set"))
+            self.setPlaceholderText(tt("Press keys"))
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt
         super().focusInEvent(event)

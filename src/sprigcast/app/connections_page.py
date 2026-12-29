@@ -9,8 +9,8 @@ host 127.0.0.1, this port and this password.
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QGuiApplication, QPainter, QPalette
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
 from sprigcast.app.control_server import (
@@ -42,6 +42,26 @@ def _pill(text: str, colors: str = "") -> QPushButton:
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     return button
+
+
+class HiddenLine(QLineEdit):
+    """A password: while hidden it shows eight dots, however long it is (none cut at the box's edge)."""
+
+    DOTS = 8
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self.echoMode() != QLineEdit.EchoMode.Password or self.hasFocus() or not self.text():
+            super().paintEvent(event)
+            return
+        option = QStyleOptionFrame()
+        self.initStyleOption(option)
+        p = QPainter(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, option, p, self)
+        inside = self.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, self).adjusted(2, 0, -2, 0)
+        p.setPen(option.palette.color(QPalette.ColorRole.Text))
+        dot = chr(self.style().styleHint(QStyle.StyleHint.SH_LineEdit_PasswordCharacter, option, self))
+        p.drawText(inside, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, dot * self.DOTS)
+        p.end()
 
 
 OBS_STYLE = "OBS-style connection"
@@ -299,7 +319,7 @@ class ConnectionsPage(PageCards):
         self.copy.clicked.connect(self._copy)
         self.use_password = Switch()
         self.use_password.setChecked(s["use_password"])
-        self.password = QLineEdit(s["password"])
+        self.password = HiddenLine(s["password"])
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setCursorPosition(0)  # a long one starts at its start, not scrolled to its end
         self.password.setMinimumWidth(110)
