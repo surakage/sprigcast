@@ -29,8 +29,8 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QPointF, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QTextDocument
+from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
