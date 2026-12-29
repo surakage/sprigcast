@@ -456,3 +456,28 @@ def test_an_alert_shows_the_viewers_own_partner_or_no_critter(al, tmp_path, monk
     for name in ("Fern", "Nobody"):  # both draw, with or without a picture
         image = al.paint_alert(ev("follow", user=name), {}, 1.0)
         assert image is not None and not image.isNull()
+
+
+def test_a_card_takes_its_alerts_own_words_look():
+    """(Petal 2026-12-29) Text Style, Font, Text Size and Text Color change the card, not only a picture's words."""
+    from sprigcast.events import StreamEvent
+    from sprigcast.store import alerts as al
+
+    event = StreamEvent(kind="follow", platform="twitch", user="Fern")
+    base = al.AlertsSource.defaults
+
+    def look(**own):
+        return al.card_look(al.event_settings({**base, **own}, event))
+
+    usual = al.cards.look_of(base)
+    assert look() == usual  # left alone: the look every alert has
+    got = look(follow_text_font="Pacifico", follow_text_size=120, follow_text_fill_color="#ff8800")
+    assert (got.font, got.scale, got.text[:7], got.label[:7]) == ("Pacifico", usual.scale * 1.2, "#ff8800", "#ff8800")
+    assert got.accent == usual.accent and got.scene == usual.scene
+    got = look(follow_text_style="Pixel")
+    assert got.font == "Press Start 2P" and got.text[:7] == "#ffd866"
+    assert look(follow_own_look=True, follow_accent_color="#ff0000").accent[:7] == "#ff0000"  # over a season's own too
+    neon = al.style.LOOKS["Neon"] if "Neon" in al.style.LOOKS else next(v for v in al.style.LOOKS.values() if v["custom_look"])
+    assert look(**neon, follow_own_look=True, follow_card_color="#112233").card[:7] == "#112233"
+    scene = al.event_settings({**base, "follow_text_font": "Pacifico", "follow_scene": al.alert_stage.SCENE_NAMES[1][0]}, event)
+    assert not scene.get("own_font")  # a scene draws its own words

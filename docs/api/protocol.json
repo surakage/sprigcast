@@ -2214,10 +2214,47 @@
       "plugin": "Ad Break Countdown"
     },
     {
+      "name": "alerts.get",
+      "group": "alert",
+      "about": "My Alerts: each one's name and whether it's on, and whether the queue is paused.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "alerts.pause",
       "group": "alert",
       "about": "Hold the alerts waiting (the one showing finishes).",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.play",
+      "group": "alert",
+      "about": "Play one of My Alerts, by its name.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the alert's name",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who started it, shown on the alert",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "their message",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Alerts"
@@ -2243,7 +2280,7 @@
     {
       "name": "alerts.test",
       "group": "alert",
-      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).",
       "fields": [
         {
           "name": "kind",
