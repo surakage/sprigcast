@@ -6,7 +6,7 @@
   python3 tool/fun_pack.py sounds DIR    makes assets/fun/sounds/ from the sound board's own sounds in DIR
 
 voices.json: {"from": a mark of voices.py, "voices": [the PC's built-in voices the phone can run, as to_json() plus
-"id"]}. The phone runs every block but robot, whisper, shift, clean and de_ess (VoiceChain.kt RUNS); a voice with
+"id"]}. The phone runs every block but robot, whisper, clean and de_ess (VoiceChain.kt RUNS); a voice with
 one of those is left out until the phone can run it.
 Sounds: our own (made from waves by the sound board's make_sounds.py, no recordings), 96 kbps AAC, levelled as made
 (-16 LUFS); sounds.json lists id, name and mood in the order they show."""
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT.parent / 'src'
 OUT = ROOT / 'assets/fun'
 RUNS = {'low_cut', 'high_cut', 'band', 'tone', 'echo', 'chorus', 'flanger', 'phaser', 'vibrato', 'tremolo', 'drive',
-        'crunch', 'buzz', 'compress', 'limit', 'level'}
+        'crunch', 'buzz', 'shift', 'compress', 'limit', 'level'}
 
 # The sound board's moods (sound-board README, user 2026-12-24 "funny, scary etc"), in the order they show.
 SOUNDS = [

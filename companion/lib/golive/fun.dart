@@ -43,10 +43,20 @@ class GoFun extends ChangeNotifier {
   List<FunSound> sounds = const [];
   String? voiceId;
   final Set<String> playing = {};
+
+  /// A playing sound's start and length, for its pad's progress bar.
+  final Map<String, (DateTime, int)> lengths = {};
+
+  /// The panel's tab, kept for next time ('face', 'voice', 'sounds'), and the sound board's level (0-1).
+  String tab = 'face';
+  double volume = 0.8;
   bool _loaded = false;
 
   /// Moods in the order they show (the sound board's, user 2026-12-24 "funny, scary etc").
   List<String> get moods => {for (final s in sounds) s.mood}.toList();
+
+  /// What's on, for the chip at the top ("Deep"); empty when nothing is.
+  String get onWords => voice == null ? '' : t(voice!.name);
 
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
   bool get any => (can['voice'] ?? false) || (can['sounds'] ?? false);
@@ -99,14 +109,16 @@ class GoFun extends ChangeNotifier {
     if (path == null) return;
     playing.add(s.id);
     notifyListeners();
-    await _ch.invokeMethod('soundPlay', {'id': s.id, 'path': path, 'volume': 1.0}).catchError((_) => null);
+    await _ch.invokeMethod('soundPlay', {'id': s.id, 'path': path, 'volume': volume}).catchError((_) => null);
   }
 
   Future<void> stop([String? id]) async {
     if (id == null) {
       playing.clear();
+      lengths.clear();
     } else {
       playing.remove(id);
+      lengths.remove(id);
     }
     notifyListeners();
     await _ch.invokeMethod('soundStop', {'id': id}).catchError((_) => null);
@@ -116,13 +128,21 @@ class GoFun extends ChangeNotifier {
   void onSound(Map<String, dynamic> e) {
     final id = '${e['id']}';
     final on = e['playing'] == true;
-    if (on ? playing.add(id) : playing.remove(id)) notifyListeners();
+    if (on) {
+      playing.add(id);
+      lengths[id] = (DateTime.now(), (e['ms'] as num?)?.toInt() ?? 0);
+    } else {
+      playing.remove(id);
+      lengths.remove(id);
+    }
+    notifyListeners();
   }
 
   /// After a stream: the voice stays picked for the next one, nothing keeps playing.
   void ended() {
     if (playing.isEmpty) return;
     playing.clear();
+    lengths.clear();
     notifyListeners();
   }
 

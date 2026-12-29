@@ -32,7 +32,7 @@ class VoiceChain private constructor(
         const val RATE = 48000
         val RUNS = setOf(
             "low_cut", "high_cut", "band", "tone", "echo", "chorus", "flanger", "phaser", "vibrato", "tremolo",
-            "drive", "crunch", "buzz", "compress", "limit", "level",
+            "drive", "crunch", "buzz", "shift", "compress", "limit", "level",
         )
 
         /** The recipe from Dart ({pitch, formant, mix, level, blocks}), or null for none or nothing to do. */
@@ -84,6 +84,7 @@ class VoiceChain private constructor(
                     "crunch" -> Crunch(num(m, "bits", 8.0, 1.0, 24.0), num(m, "samples", 1.0, 1.0, 250.0),
                         num(m, "mix", 0.5, 0.0, 1.0), m["soft"] != false)
                     "buzz" -> Buzz(num(m, "hz", 160.0, 1.0, 2000.0), num(m, "depth", 0.45, 0.0, 1.0))
+                    "shift" -> Shift(num(m, "hz", 100.0, -1000.0, 1000.0))
                     "compress" -> Compress(num(m, "threshold", 0.1, 0.001, 1.0), num(m, "ratio", 3.0, 1.0, 20.0),
                         num(m, "attack", 10.0, 0.01, 2000.0), num(m, "release", 150.0, 0.01, 9000.0),
                         num(m, "makeup", 2.0, 1.0, 64.0))
@@ -330,6 +331,46 @@ class VoiceChain private constructor(
             for (i in 0 until n) {
                 x[i] = (x[i] * ((1 - depth) + depth * sin(2 * PI * hz * t / RATE))).toFloat()
                 t++
+            }
+        }
+    }
+
+    /**
+     * FFmpeg afreqshift: every part of the voice moved up (or down) by the same [hz], which makes it sound strange
+     * rather than higher. Two chains of all-pass steps give the voice and a copy 90 degrees apart (Niemitalo's
+     * coefficients), then they're turned against a wave at [hz].
+     */
+    class Shift(private val hz: Double) : Block() {
+        private val a = doubleArrayOf(0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737).map { it * it }
+        private val b = doubleArrayOf(0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278).map { it * it }
+        private val ax1 = DoubleArray(4); private val ax2 = DoubleArray(4)
+        private val ay1 = DoubleArray(4); private val ay2 = DoubleArray(4)
+        private val bx1 = DoubleArray(4); private val bx2 = DoubleArray(4)
+        private val by1 = DoubleArray(4); private val by2 = DoubleArray(4)
+        private var late = 0.0
+        private var phase = 0.0
+
+        private fun chain(v0: Double, k: List<Double>, x1: DoubleArray, x2: DoubleArray, y1: DoubleArray,
+                          y2: DoubleArray): Double {
+            var v = v0
+            for (i in 0 until 4) {
+                val y = k[i] * (v + y2[i]) - x2[i]
+                x2[i] = x1[i]; x1[i] = v; y2[i] = y1[i]; y1[i] = y
+                v = y
+            }
+            return v
+        }
+
+        override fun run(x: FloatArray, n: Int) {
+            val step = 2 * PI * hz / RATE
+            for (i in 0 until n) {
+                val v = x[i].toDouble()
+                val re = chain(v, a, ax1, ax2, ay1, ay2)
+                val im = late
+                late = chain(v, b, bx1, bx2, by1, by2) // one sample behind, as the coefficients expect
+                x[i] = (re * cos(phase) - im * sin(phase)).toFloat()
+                phase += step
+                if (phase > 2 * PI) phase -= 2 * PI else if (phase < -2 * PI) phase += 2 * PI
             }
         }
     }

@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
  * and the phone's sound, never ducked and never out of the phone's speaker (so the mic can't pick them up again).
  * Files are read once into memory as 48 kHz stereo (a few recent ones kept), then mixed in block by block.
  */
-class SoundPads(private val onChange: (id: String, playing: Boolean) -> Unit) {
+class SoundPads(private val onChange: (id: String, playing: Boolean, ms: Int) -> Unit) {
     companion object {
         private const val TAG = "SprigCastPads"
         private const val RATE = 48_000
@@ -34,15 +34,15 @@ class SoundPads(private val onChange: (id: String, playing: Boolean) -> Unit) {
         reader.execute {
             val clip = synchronized(lock) { clips[path] } ?: read(path)?.also { synchronized(lock) { clips[path] = it } }
             if (clip == null) {
-                onChange(id, false)
+                onChange(id, false, 0)
                 return@execute
             }
             synchronized(lock) {
                 playing.removeAll { it.id == id } // tapped again: from the start
-                while (playing.size >= AT_ONCE) onChange(playing.removeAt(0).id, false)
+                while (playing.size >= AT_ONCE) onChange(playing.removeAt(0).id, false, 0)
                 playing.add(Playing(id, clip, volume.coerceIn(0.0, 1.0).toFloat()))
             }
-            onChange(id, true)
+            onChange(id, true, clip.left.size / 48)
         }
     }
 
@@ -53,7 +53,7 @@ class SoundPads(private val onChange: (id: String, playing: Boolean) -> Unit) {
             playing.removeAll(g.toSet())
             g
         }
-        for (p in gone) onChange(p.id, false)
+        for (p in gone) onChange(p.id, false, 0)
     }
 
     fun busy(): Boolean = synchronized(lock) { playing.isNotEmpty() }
@@ -81,7 +81,7 @@ class SoundPads(private val onChange: (id: String, playing: Boolean) -> Unit) {
                 if (p.at >= left.size) { it.remove(); ended.add(p.id) }
             }
         }
-        for (id in ended) onChange(id, false)
+        for (id in ended) onChange(id, false, 0)
     }
 
     fun close() {

@@ -365,7 +365,9 @@ object PhoneLive {
 
     @Volatile private var voice: VoiceChain? = null
     @Volatile private var voiceRecipe: Map<*, *>? = null
-    private val pads = SoundPads { id, playing -> main.post { onEvent?.invoke("sound", mapOf("id" to id, "playing" to playing)) } }
+    private val pads = SoundPads { id, playing, ms ->
+        main.post { onEvent?.invoke("sound", mapOf("id" to id, "playing" to playing, "ms" to ms)) }
+    }
 
     fun fx(state: Map<*, *>) {
         val recipe = state["voice"] as? Map<*, *>
