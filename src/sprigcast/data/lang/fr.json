@@ -10329,7 +10329,7 @@
  "Getting its pictures: {done} of {total} MB": "Téléchargement de ses images : {done} sur {total} Mo",
  "Its pictures need internet. SprigCast will try again.": "Ses images nécessitent internet. SprigCast réessaiera.",
  "Couldn't get its pictures. SprigCast will try again.": "Impossible de télécharger ses images. SprigCast réessaiera.",
- "This PC is too full for its pictures.": "Ce PC n'a plus assez de place pour ses images.",
+ "This PC is too full for its pictures.": "Cet ordinateur est trop plein pour ses images.",
  "Gets its pictures once you stop.": "Téléchargera ses images quand vous aurez terminé.",
- "Its pictures are next.": "Ses images sont les prochaines."
+ "Its pictures are next.": "Ses images arrivent ensuite."
 }

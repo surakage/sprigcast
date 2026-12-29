@@ -10344,8 +10344,8 @@
  "You already have {name}. Use the same one here? Its settings are shared, and its place and size here stay.": "Ya tienes {name}. ¿Usar el mismo aquí? Sus ajustes se comparten, y su lugar y tamaño aquí se mantienen.",
  "Getting its pictures: {done} of {total} MB": "Descargando sus imágenes: {done} de {total} MB",
  "Its pictures need internet. SprigCast will try again.": "Sus imágenes necesitan internet. SprigCast lo volverá a intentar.",
- "Couldn't get its pictures. SprigCast will try again.": "No se pudieron descargar sus imágenes. SprigCast lo volverá a intentar.",
- "This PC is too full for its pictures.": "Este PC no tiene espacio para sus imágenes.",
+ "Couldn't get its pictures. SprigCast will try again.": "No se pudieron bajar sus imágenes. SprigCast lo reintentará.",
+ "This PC is too full for its pictures.": "Este equipo no tiene espacio para sus imágenes.",
  "Gets its pictures once you stop.": "Descargará sus imágenes cuando termines.",
- "Its pictures are next.": "Sus imágenes son las siguientes."
+ "Its pictures are next.": "Sus imágenes van a continuación."
 }
