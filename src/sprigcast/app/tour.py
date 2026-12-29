@@ -773,7 +773,7 @@ def _stops() -> list[Stop]:
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Sprigs and groups"), tr("The bloom you're editing lists its sprigs right under it, front "
-             "at the top: your camera, your screen, a plugin. A group opens with its arrow to the things in it. The eye "
+             "at the top: your camera, your screen, a plugin. A group's arrow shows the things in it. The eye "
              "hides one, and the lock keeps it in place.") + " " + tr(
              # (user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")
              "Group, beside + Add a Sprig under them, puts tick boxes on the sprigs: tick two or more, name the group and "
@@ -783,8 +783,8 @@ def _stops() -> list[Stop]:
              # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
              "The Search at the top of this column finds a bloom or sprig by name."),
              _open_bloom_rows, mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open a group"), tr("Try it: open a group under your bloom with its arrow, then click "
-             "something inside it. The canvas lets you edit just that group. Next lights up once it's open."),
+        Stop(tr("Build"), tr("Open a group"), tr("Try it: pick a group under your bloom, then press Inside on its "
+             "card, or double-click the group. The canvas lets you edit just that group. Next lights up once it's open."),
              _open_bloom_rows, mode="build", done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add a Sprig under your bloom. Pick Camera "
              "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
@@ -816,9 +816,12 @@ def _stops() -> list[Stop]:
              "Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click."),
              _attr("center"), mode="build"),
         # (Petal inspector2, user 12-27) the leaf's own card first, then Place and Crop
-        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows its own card first: its device "
-             "or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its "
-             "size and turn, and its crop."),
+        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows one card, its name on top: its "
+             "device or file, its Filters (like a background remover or color fixes) and its settings, then Place and "
+             "Crop for where it sits, its size and turn, and its crop.") + " " + tr(
+             # (BUILD3-SPEC) with nothing picked, the open bloom's own card
+             "With nothing picked, it shows the open bloom's card: Show on Live, Overlay, Link With, Transitions and "
+             "Projector."),
              # (Lichen, 0.7 build 4: an empty side lit up) the first leaf is picked if none is
              _named("inspectorCard"), mode="build", prepare=_pick_a_leaf),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("The Sprigs card keeps the sprigs and groups you share, in folders. "
@@ -908,7 +911,10 @@ def _stops() -> list[Stop]:
         # (0.8) Sprouts, PRs 2220-2223/2308; its new page, PR 2888
         Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. When there's a reward, a !command, "
              "a gift or a hotkey, its steps run from top to bottom: sounds, pictures, sprigs that move and grow, even "
-             "If / Else. Test tries it, and Ready-Made has some to start with."), _menu(tr("Tools")),
+             "If / Else. Test tries it, and Ready-Made has some to start with.") + " " + tr(
+             # (PR 2888) the new Sprouts page: My Values and History beside Sprouts
+             "My Values keeps text, numbers and lists for your stream or each viewer, and History says what ran and "
+             "why something didn't."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
