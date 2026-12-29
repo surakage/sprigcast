@@ -131,7 +131,7 @@ PREVIEW_FPS = {"smooth": 30, "light": 15, "off": 0}
 
 # Settings search: what you might type, and where it lives ("Tab/Sub"). expert: shown only with Expert on.
 SEARCH: list[tuple[str, str, bool]] = [
-    ("My setup", "My Setup", False),
+    ("Stream Setup", "Going Live/Destinations", False), ("My setup", "My Setup", False),
     ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
     ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
     ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
@@ -903,6 +903,7 @@ SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWind
 class SettingsWindow(SimplePages, QDialog):
     LEAST = (960, 560)  # (user 12-27 size limits) Going Live › Quality's preset tiles keep their words whole
     applied = Signal()
+    stream_setup_requested = Signal()  # Destinations → Stream Setup (opened once Settings has saved and closed)
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
     back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
@@ -1808,6 +1809,11 @@ class SettingsWindow(SimplePages, QDialog):
         self.optimize_requested.emit()
         self.reject()
 
+    def _stream_setup(self) -> None:
+        if self.apply():  # it works on what's saved
+            self.stream_setup_requested.emit()
+            self.accept()
+
     def _stream_page(self) -> QWidget:
         """Destinations (settings_places.py), Picture and Delay (going_live_cards.py), Ask Me First and Also Start. A
         destination's line opens its own form over the cards (StreamPage, made the first time one is opened)."""
@@ -1825,6 +1831,7 @@ class SettingsWindow(SimplePages, QDialog):
         grid = self.place_grid = PlacesCard()
         grid.place_opened.connect(self.open_place)
         grid.add_wanted.connect(self.add_place)
+        grid.setup_wanted.connect(self._stream_setup)
         grid.switched.connect(self._place_switched)
         grid.moved.connect(self._place_moved)
         q = self.stream_quality = StreamPicture(self.collection, streaming=self.streaming, parent=self)

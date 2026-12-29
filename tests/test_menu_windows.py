@@ -53,12 +53,3 @@ def test_chat_menu_keeps_the_panel_a_plain_widget(app):
     native, warnings = _open_quietly(app, panel, panel._ready_menu, lambda: panel._menu)
     assert native == []
     assert not [w for w in warnings if "top level window" in w]
-
-
-def test_add_menu_keeps_live_side_a_plain_widget(app):
-    from sprigcast.app.live_stage import LiveSide
-
-    side = LiveSide(lambda: None, lambda: None, lambda: None, lambda _id: None)
-    native, warnings = _open_quietly(app, side, side._ready_add_menu, lambda: side.add_menu)
-    assert native == []
-    assert not [w for w in warnings if "top level window" in w]

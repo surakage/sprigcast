@@ -12,7 +12,7 @@ const sprigcast = new SprigCast();
 const visible = new Set(); // action contexts on screen
 const all = [];
 
-// Key style in the key settings: app (SprigCast's 3D pictures, the manifest's), flat (the V1 icons), canopy, colour or graphite
+// Key style in the key settings: app (one dark raised key with the app's line icons, the manifest's), flat (the V1 icons), canopy, colour or graphite
 let keyStyle = "app";
 const STYLES = new Set(["app", "flat", "canopy", "colour", "graphite"]);
 let settingsLoaded = false; // connect only once the password is known (else SprigCast refuses the first tries)

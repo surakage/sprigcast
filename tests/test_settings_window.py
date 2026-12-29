@@ -5,7 +5,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
 from sprigcast.app.settings_window import TABS, SettingsWindow  # noqa: E402
@@ -295,6 +295,17 @@ def test_add_place_asks_which_one_then_opens_it_filled_in(app):
     assert [o.service for o in w.stream_page.outputs] == ["kick"] and w.places_stack.currentIndex() == 1
     assert w.stream_page.hero.text() == "Kick"
     w.close()
+
+
+def test_stream_setup_opens_once_settings_has_saved_and_closed(app):
+    w = _window(_collection(), tab="Stream/Destinations")
+    w.show()
+    app.processEvents()
+    told = []
+    w.applied.connect(lambda: told.append("saved"))
+    w.stream_setup_requested.connect(lambda: told.append("setup"))
+    w.place_grid.setup_button.click()
+    assert told == ["saved", "setup"] and not w.isVisible()
 
 
 def test_startup_options_are_saved(app):

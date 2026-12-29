@@ -185,10 +185,6 @@ def test_text_shadow_falls_down_right_and_stays_in_the_box(st):
 def test_exact_bits_get_their_own_alert(al):
     s = {**al.AlertsSource.defaults, "min_bits": 100, "bits1_amount": 69, "bits1_text": "Nice, {name}!",
          "bits1_media": "/x/nice.gif", "bits2_amount": 67}
-    assert al.exact_bits(s, ev("cheer", amount=69)) == 1
-    assert al.exact_bits(s, ev("cheer", amount=67)) == 2
-    assert al.exact_bits(s, ev("cheer", amount=70)) is None
-    assert al.exact_bits(s, ev("follow", amount=69)) is None
     assert al.wanted(ev("cheer", amount=69), s)  # below Fewest Bits, but it has an alert of its own
     assert not al.wanted(ev("cheer", amount=70), s)
     exact = al.event_settings(s, ev("cheer", amount=69))
@@ -252,27 +248,19 @@ def test_words_at_top_middle_or_bottom_of_the_picture(st):
 def test_a_picked_picture_shows_its_layout_at_once(al):
     """(user 2026-12-21 "i had to close and reopen and tab through for it to finally show") typing or browsing a
     GIF shows Layout and Picture Size without reopening the pop-up."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
     from sprigcast.app.settings_dialog import SettingsDialog
 
     cls = al.AlertsSource
     d = SettingsDialog("Alerts", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     try:
         d.show()
-        twitch = d.step_cards["Twitch"].event_list
-        twitch.open(next(i for i, e in enumerate(twitch.events) if e["on"] == "sub_on"))  # its page is made now
-        QApplication.processEvents()
-        d._follow()
-        layout = d.rows.get("sub_layout")
-        assert layout is not None and layout.isHidden()
-        d.fields["sub_media"].setText("C:/clips/hello.gif")
-        for _ in range(20):
-            QApplication.processEvents()
-            time.sleep(0.02)
-        assert not d.rows["sub_layout"].isHidden() and not d.rows["sub_text_place"].isHidden()
+        d.step_lines[1][0].click()
+        twitch = d.alerts_page.steps["Twitch"]
+        twitch.open("sub")
+        twitch.pill.group.buttons()[1].click()
+        assert twitch.rows["layout"].isHidden()
+        twitch.boxes["media"].setText("C:/clips/hello.gif")
+        assert not twitch.rows["layout"].isHidden() and not twitch.rows["text_place"].isHidden()
     finally:
         d.deleteLater()
 

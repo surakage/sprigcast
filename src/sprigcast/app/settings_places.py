@@ -132,6 +132,7 @@ class PlacesCard(SetCard):
     place_opened = Signal(str)
     switched = Signal(str, bool)
     add_wanted = Signal()
+    setup_wanted = Signal()
     moved = Signal(str, int)  # a place, and its new spot
 
     def __init__(self):
@@ -164,7 +165,14 @@ class PlacesCard(SetCard):
             row.dropped.connect(self._dropped, Qt.ConnectionType.QueuedConnection)  # once the drag is over: the
             row.stepped.connect(self._stepped, Qt.ConnectionType.QueuedConnection)  # lines are made again
             self.cards.append(row)
-        self.add(*(self.cards or [line("No destinations yet")]))
+        # (its title, picture and checks in one window: Stream Setup)
+        self.setup_button = QPushButton(tt("Open"))
+        self.setup_button.setAccessibleName(tt("Stream Setup"))
+        self.setup_button.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.setup_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setup_button.setAutoDefault(False)
+        self.setup_button.clicked.connect(lambda: self.setup_wanted.emit())
+        self.add(*(self.cards or [line("No destinations yet")]), line("Stream Setup", self.setup_button))
         words, much = upload_words(page.outputs, audio_kbps)
         self.set_say(words)
         self.say.setStyleSheet(f"color: {theme.WARN};" if much else "")

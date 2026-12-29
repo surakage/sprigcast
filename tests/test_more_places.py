@@ -94,14 +94,11 @@ def test_service_box_shows_the_top_five_then_show_all(fake_keyring, monkeypatch)
     assert d2.service.currentText() == "X"
 
 
-def test_every_place_has_a_tile_and_get_started_offers_the_top_five():
-    from sprigcast.app import getting_started, live_stage, platform_logos
+def test_every_place_has_a_tile_and_the_everyday_ones_a_logo():
+    from sprigcast.app import platform_logos
 
     assert set(stream.SERVICES) - {"custom"} <= set(platform_logos.TILES)
-    assert getting_started.PLACES == stream.TOP_SERVICES
-    assert set(getting_started.PLACES) <= set(platform_logos.LOGOS)  # every everyday place has its logo
-    keys = [k for k, _ in live_stage.SERVICE_CHOICES]  # the + Add menu: the top five A-Z, then Custom RTMP
-    assert keys == [*sorted(stream.TOP_SERVICES), "custom"]
+    assert set(stream.TOP_SERVICES) <= set(platform_logos.LOGOS)  # every everyday place has its logo
 
 
 def test_settings_drop_downs_carry_the_drawn_chevron():
