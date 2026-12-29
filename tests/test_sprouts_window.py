@@ -344,7 +344,7 @@ def test_nothing_is_wider_than_the_page(size):
         w.page.opened = step
         w.page.draw()
         _pump(1)
-        assert w.page.scroll.widget().width() <= w.page.scroll.viewport().width(), step["kind"]
+        assert w.page.scroller.widget().width() <= w.page.scroller.viewport().width(), step["kind"]
     w.close()
 
 

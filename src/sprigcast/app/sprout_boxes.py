@@ -61,6 +61,13 @@ WITH_WHAT = ("money", "gift", "sap", "sub", "program")
 PICK_LEAST, PICK_MOST, PICK_SIDES = 70, 290, 58
 
 
+class _Pick(ElideCombo):
+    """Asks for the width fit_pick gave it."""
+
+    def sizeHint(self) -> QSize:
+        return QSize(min(self.maximumWidth(), 9999), super().sizeHint().height())
+
+
 def fit_pick(box: QComboBox) -> None:
     """As wide as its longest choice (user 12-29), so nothing is cut and nothing is empty; very long names end in "…"."""
     font = QFont(box.font())
@@ -73,16 +80,13 @@ def fit_pick(box: QComboBox) -> None:
 
 def may_shrink(box: QComboBox) -> None:
     """In a sentence of several lists: still its own size, but it gives way (with "…") before the card gets too wide."""
-    wide = box.maximumWidth()
     box.setMinimumWidth(PICK_LEAST)
-    box.setMaximumWidth(wide)
-    box.sizeHint = lambda: QSize(wide, ElideCombo.sizeHint(box).height())
     box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
 
 def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None], ask: str = "") -> QComboBox:
     """A list. ask: what to say when nothing (or something gone) is picked, never another one in its place."""
-    box = ElideCombo()
+    box = _Pick()
     for data, label in rows:
         box.addItem(label, data)
     at = next((n for n, (data, _l) in enumerate(rows) if data == value), -1)

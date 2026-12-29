@@ -71,8 +71,8 @@ class HistoryPage(QWidget):
         self.top.addWidget(self.clear_button)
         outer.addWidget(bar)
         outer.addWidget(line())
-        self.scroll = scroll_area(theme.BG)
-        outer.addWidget(self.scroll, 1)
+        self.scroller = scroll_area(theme.BG)
+        outer.addWidget(self.scroller, 1)
         well = QWidget()
         well.setObjectName("sproutWell")
         well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -81,7 +81,7 @@ class HistoryPage(QWidget):
         self.table = look.Panel()
         col.addWidget(self.table)
         col.addStretch(1)
-        self.scroll.setWidget(well)
+        self.scroller.setWidget(well)
 
     def fill(self) -> None:
         rows = sprout_history.rows()
@@ -107,7 +107,7 @@ class HistoryPage(QWidget):
             none.line.addStretch(1)
             self.table.box.addWidget(none)
         self.setUpdatesEnabled(True)
-        self.scroll.widget().adjustSize()
+        self.scroller.widget().adjustSize()
 
     def _row(self, row: dict[str, Any], first: bool) -> QWidget:
         shown = look.Row(47, first, 14, 12)

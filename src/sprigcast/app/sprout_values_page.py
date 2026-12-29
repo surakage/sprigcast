@@ -220,8 +220,8 @@ class ValuesPage(QWidget):
         top.addWidget(self.add_button)
         outer.addWidget(bar)
         outer.addWidget(line())
-        self.scroll = scroll_area(theme.BG)
-        outer.addWidget(self.scroll, 1)
+        self.scroller = scroll_area(theme.BG)
+        outer.addWidget(self.scroller, 1)
         well = QWidget()
         well.setObjectName("sproutWell")
         well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -230,7 +230,7 @@ class ValuesPage(QWidget):
         self.table = look.Panel()
         col.addWidget(self.table)
         col.addStretch(1)
-        self.scroll.setWidget(well)
+        self.scroller.setWidget(well)
         self.back_up, self.restore_button, self.clear_button = look.pill("Back Up", high=34), look.pill("Restore", high=34), \
             look.pill("Clear", high=34)
         self.back_up.clicked.connect(self._back_up)
@@ -242,7 +242,7 @@ class ValuesPage(QWidget):
         return [self.back_up, self.restore_button, self.clear_button]
 
     def fill(self) -> None:
-        at = self.scroll.verticalScrollBar().value()
+        at = self.scroller.verticalScrollBar().value()
         self.setUpdatesEnabled(False)
         look.empty_box(self.table.box)
         asked = self.search.text().lower().split()
@@ -268,8 +268,8 @@ class ValuesPage(QWidget):
             self.table.box.addWidget(none)
         self.clear_button.setEnabled(bool(sprout_values.rows()))
         self.setUpdatesEnabled(True)
-        self.scroll.widget().adjustSize()
-        self.scroll.verticalScrollBar().setValue(at)
+        self.scroller.widget().adjustSize()
+        self.scroller.verticalScrollBar().setValue(at)
 
     def _row(self, row: dict[str, Any]) -> None:
         name, kind, opened = row["name"], row["kind"], self.opened == row["name"]

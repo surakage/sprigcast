@@ -165,7 +165,7 @@ class Picker(CardWindow):
         if len(groups) > 1:
             middle.addWidget(side)
             middle.addWidget(line(up=True))
-        self.scroll = scroll_area(theme.BG)
+        self.scroller = scroll_area(theme.BG)
         well = QWidget()
         well.setObjectName("sproutWell")
         well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -174,8 +174,8 @@ class Picker(CardWindow):
         self.grid.setSpacing(10)
         for col in range(ACROSS):
             self.grid.setColumnStretch(col, 1)
-        self.scroll.setWidget(well)
-        middle.addWidget(self.scroll, 1)
+        self.scroller.setWidget(well)
+        middle.addWidget(self.scroller, 1)
         root.addLayout(middle, 1)
         root.addWidget(line())
         foot = QHBoxLayout()
@@ -223,7 +223,7 @@ class Picker(CardWindow):
             none.setObjectName("rowWords")
             self.grid.addWidget(none, 0, 0, 1, ACROSS)
         self.grid.setRowStretch(max(1, (len(tiles) + ACROSS - 1) // ACROSS), 1)
-        self.scroll.verticalScrollBar().setValue(0)
+        self.scroller.verticalScrollBar().setValue(0)
 
     def _press(self, tile: Tile) -> None:
         if tile.why:

@@ -199,15 +199,15 @@ class Page(QWidget):
         self._drawing = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        self.scroll = scroll_area(theme.BG)
-        outer.addWidget(self.scroll)
+        self.scroller = scroll_area(theme.BG)
+        outer.addWidget(self.scroller)
         well = QWidget()
         well.setObjectName("sproutWell")
         well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.col = QVBoxLayout(well)
         self.col.setContentsMargins(14, 14, 14, 14)
         self.col.setSpacing(12)
-        self.scroll.setWidget(well)
+        self.scroller.setWidget(well)
         self.when_box, self.only_box, self.do_box = look.Panel("When"), look.Panel("Only If"), look.Panel("Do")
         for panel in (self.when_box, self.only_box, self.do_box):
             self.col.addWidget(panel)
@@ -264,10 +264,10 @@ class Page(QWidget):
     def show_sprout(self, sprout: dict[str, Any], opened: Any = None) -> None:
         self.sprout, self.opened, self.testing, self.marks = sprout, opened, None, {}
         self.draw()
-        self.scroll.verticalScrollBar().setValue(0)
+        self.scroller.verticalScrollBar().setValue(0)
 
     def draw(self) -> None:
-        at = self.scroll.verticalScrollBar().value()
+        at = self.scroller.verticalScrollBar().value()
         self._drawing = True
         self.setUpdatesEnabled(False)
         try:
@@ -289,8 +289,8 @@ class Page(QWidget):
             self._drawing = False
             self.setUpdatesEnabled(True)
         self.col.activate()
-        self.scroll.widget().adjustSize()
-        self.scroll.verticalScrollBar().setValue(at)
+        self.scroller.widget().adjustSize()
+        self.scroller.verticalScrollBar().setValue(at)
 
     def toggle(self, what: Any) -> None:
         self.opened = None if self.opened is what else what
@@ -644,10 +644,10 @@ class Page(QWidget):
 
     def drag_to(self, at: QPoint) -> None:
         """Show where it would land: the innermost list under the pointer that may hold it."""
-        well = self.scroll.widget()
-        view = self.scroll.viewport()
+        well = self.scroller.widget()
+        view = self.scroller.viewport()
         y_in_view = view.mapFromGlobal(at).y()
-        bar = self.scroll.verticalScrollBar()
+        bar = self.scroller.verticalScrollBar()
         if y_in_view < 28:
             bar.setValue(bar.value() - 14)
         elif y_in_view > view.height() - 28:
