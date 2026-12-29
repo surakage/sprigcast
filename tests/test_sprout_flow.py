@@ -565,7 +565,7 @@ def test_a_hotkey_and_an_app_start_one(heard):
 
 
 def test_the_ones_the_window_cant_show_yet_are_known():
-    assert set(sprouts.WHENS_NOT_IN_WINDOW) <= set(sprouts.WHENS) and set(sprouts.STEPS) == set(sprouts.RUNNERS)
+    assert set(sprouts.STEPS) == set(sprouts.RUNNERS)
 
 
 # Values with a type ------------------------------------------------------------------------------------------------
