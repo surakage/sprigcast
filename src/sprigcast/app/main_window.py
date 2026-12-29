@@ -3640,15 +3640,6 @@ class MainWindow(QMainWindow):
         vcam_box.addLayout(vcam_row)
         self.prop_vcam.hide()
         top.addWidget(self.prop_vcam)
-        self.prop_open_sprig = QPushButton(tt("Open {PART}", PART=PART))
-        self.prop_open_sprig.setIcon(icons.icon("sprig", theme.ACCENT_TEXT, 16))
-        self.prop_open_sprig.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 16px; padding: 0px 16px;"
-                                           " min-height: 32px; max-height: 32px; }")
-        self.prop_open_sprig.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.prop_open_sprig.setToolTip(tr("Edit what's inside this {PART} (or double-click it)", PART=PART))
-        self.prop_open_sprig.clicked.connect(self._open_part_item)
-        self.prop_open_sprig.hide()
-        top.addWidget(self.prop_open_sprig)
         from sprigcast.app.inspector_fields import UsedIn
 
         self.prop_used_in = UsedIn(self._jump_to_bloom, word=SHOW)
@@ -8029,7 +8020,9 @@ class MainWindow(QMainWindow):
             self.prop_name.setCursorPosition(0)  # a long name shows its start, not its end (Dew's V1 check)
             self.prop_name.setToolTip(config.name)
             self._show_spin_values(item)
-            self.prop_uncrop.setVisible(any(item.crop) and not self.collection.hugging(item))
+            hugging = self.collection.hugging(item)  # (a group's box round its things, not a crop anyone made)
+            self.crop_card.setVisible(not hugging)
+            self.prop_uncrop.setVisible(any(item.crop) and not hugging)
             self._fill_leaf_card(config)
             self._show_also(item)
             self._show_link(config)
@@ -8047,11 +8040,7 @@ class MainWindow(QMainWindow):
                 self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
             self.prop_vcam.setVisible(self._vcam_tip_due(config))
             part = self.collection.part_of(config) if config.kind == PART_KIND else None
-            # (Petal, user 12-27) only a group opens: a one-thing sprig is the thing itself
-            group = part is not None and self._only_thing(config) is None
-            self.leaf_card.show_row(self.prop_sprig, False)
-            self.prop_open_sprig.setVisible(group)
-            self.prop_open_sprig.setText(tt("Open Group"))
+            self.leaf_card.show_row(self.prop_sprig, False)  # (a group opens by its Inside row)
             if part is not None:
                 here = self._scene()
                 # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party
@@ -8067,7 +8056,6 @@ class MainWindow(QMainWindow):
                 self.leaf_card.show_row(self.prop_sprig, bool(others))
         else:
             self.prop_sprig.hide()
-            self.prop_open_sprig.hide()
             self.prop_problem.hide()
             self.prop_note.hide()
             self.prop_vcam.hide()
@@ -8078,8 +8066,7 @@ class MainWindow(QMainWindow):
             self.prop_status.setText("")
             self.prop_locked.setChecked(False)
             self._fill_bloom_card()
-        self._prop_extras.setVisible(any(not w.isHidden() for w in (self.prop_problem, self.prop_note, self.prop_vcam,
-                                                                    self.prop_open_sprig)))
+        self._prop_extras.setVisible(any(not w.isHidden() for w in (self.prop_problem, self.prop_note, self.prop_vcam)))
         self._updating = False
         self._refresh_previews()
 

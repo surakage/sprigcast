@@ -61,7 +61,9 @@ MARGIN_OF_1080 = 48  # Keep Away From Edges: 48 px on a 1080 canvas, the same sh
 
 def edge_margin(width: float, height: float) -> float:
     return round(min(width, height) * MARGIN_OF_1080 / 1080)
-ACCENT = QColor(theme.ACCENT)
+# (Petal, user 2026-12-29) the frame, its pin and the guides lie on the canvas picture, which is dark in both themes: the
+# dark theme's bright green always (a light theme's deep green nearly vanished on it)
+ACCENT = QColor(theme.palette("slothbloom", theme.colors_in_use)["ACCENT"])
 NUDGE_PILL_S = 1.2  # the X/Y pill stays this long after an arrow-key nudge
 
 
@@ -865,7 +867,7 @@ class Preview(QWidget):
             box = shape.boundingRect()
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+            p.setPen(QPen(ACCENT, 1.5))
             p.setBrush(QColor(theme.STAGE_EMPTY))
             p.drawPolygon(shape)
             side = min(box.width(), box.height())
@@ -979,7 +981,7 @@ class Preview(QWidget):
             if box.width() < 6 or box.height() < 6:
                 p.restore()
                 return
-        p.setPen(QPen(QColor(theme.ACCENT), 1.2, Qt.PenStyle.DashLine))
+        p.setPen(QPen(ACCENT, 1.2, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)
         if box.width() >= 64 and box.height() >= 26:
@@ -1258,7 +1260,7 @@ class Preview(QWidget):
         if not guides:
             return
         bw, bh = self._bounds()
-        p.setPen(QPen(QColor(theme.ACCENT), 1, Qt.PenStyle.DashLine))
+        p.setPen(QPen(ACCENT, 1, Qt.PenStyle.DashLine))
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
@@ -1301,7 +1303,7 @@ class Preview(QWidget):
         top = min(foot.y(), self.height()) - height - 10
         pill = QRectF((self.width() - width) / 2, max(4.0, top), width, height)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.ACCENT), 1))
+        p.setPen(QPen(ACCENT, 1))
         p.setBrush(QColor(theme.PANEL))
         p.drawRoundedRect(pill, height / 2, height / 2)
         p.setPen(QColor(theme.TEXT))
@@ -1315,7 +1317,7 @@ class Preview(QWidget):
         if not marks:
             return
         p.save()
-        p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+        p.setPen(QPen(ACCENT, 1.5))
         for axis, start, end, across in marks:
             a, b = ((start, across), (end, across)) if axis == 0 else ((across, start), (across, end))
             wa, wb = self.to_widget(*a), self.to_widget(*b)
@@ -1393,8 +1395,8 @@ class Preview(QWidget):
         if not item.locked:  # a locked leaf has nothing to grab: the outline only
             turn = math.degrees(math.atan2(top_right.y() - top_left.y(), top_right.x() - top_left.x()))
             cropping = self.cropping()
-            fill = ACCENT if cropping else QColor(theme.TEXT_BRIGHT)  # Crop on: the handles turn green
-            edge = QColor(theme.BG) if cropping else ACCENT
+            fill = ACCENT if cropping else QColor("#eef4f0")  # Crop on: the handles turn green
+            edge = QColor("#0b120f") if cropping else ACCENT
 
             ratio = self.devicePixelRatioF() or 1.0
 

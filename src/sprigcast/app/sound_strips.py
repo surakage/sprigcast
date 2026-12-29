@@ -1505,11 +1505,10 @@ class SoundStrips(QFrame):
 
     def _lay(self) -> None:
         """The strips upright in one line, lying in a grid (Rows), or lying one under another (beside a tall canvas)."""
-        grid = self.look == "rows" and not self.side
-        down = grid or self.side
+        # (Petal, user 2026-12-29 "keep the way the sounds look") beside a tall canvas: the same rows, in one column
+        grid = down = self.look == "rows" or self.side
         self.row.grid = grid
-        self.row.setDirection(QBoxLayout.Direction.TopToBottom if self.side else QBoxLayout.Direction.LeftToRight)
-        self.row.setSpacing(6 if self.side else ROW_GAP if grid else SLIM_GAP)
+        self.row.setSpacing(ROW_GAP if grid else SLIM_GAP)
         self.row.setContentsMargins(0, 0, 0, 0)
         off, needed = Qt.ScrollBarPolicy.ScrollBarAlwaysOff, Qt.ScrollBarPolicy.ScrollBarAsNeeded
         self.scroller.setHorizontalScrollBarPolicy(off if down else needed)
