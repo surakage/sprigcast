@@ -316,22 +316,38 @@ def slide_whistle():  # a metal slide whistle: anodised tube, black mouthpiece w
     render("slide-whistle")
 
 
-def crickets():  # a field cricket side on: glossy black body, folded brown wings, big jumping legs, long antennae
-    reset(2.6)
-    shell = mat("#1d1a17", rough=.32, coat=.6, bump=.2, grain=200); wing = mat("#5a3e24", rough=.4, coat=.5, bump=.3, grain=300)
-    leg = mat("#2a221c", rough=.4, coat=.4)
-    ball((.18, 0, -.2), (.55, .26, .22), shell, rot=rad(0, -6, 0))
-    ball((.2, -.02, -.1), (.52, .24, .14), wing, rot=rad(0, -8, 0))
-    ball((-.42, 0, -.12), (.2, .22, .2), shell)
-    ball((-.6, 0, -.1), (.17, .19, .19), shell); ball((-.68, -.15, -.04), .05, mat("#0a0a0a", rough=.2, coat=1))
-    for y in (-.06, .06):
-        tube([(-.72, y, -.02), (-.95, y * 2, .3), (-1.1, y * 3, .65), (-1.15, y * 4, .95)], .007, leg)
-    for sy in (-.12, .12):
-        ball((.48, sy, -.0), (.38, .07, .1), shell, rot=rad(0, 32, 0))
-        tube([(.78, sy, .18), (.62, sy, -.18), (.42, sy, -.46)], .018, leg)
-        tube([(-.35, sy, -.25), (-.45, sy, -.4), (-.38, sy, -.5)], .016, leg)
-        tube([(-.05, sy, -.28), (-.08, sy, -.42), (.02, sy, -.5)], .016, leg)
-    for y in (-.05, .05): tube([(.7, y, -.25), (.95, y, -.3)], .008, leg)
+def _xlathe(profile, m, at=(0, 0, 0), squash=(1, 1), tilt=0):
+    """A body turned round the x axis: (radius, x) points, squashed in y and z, tilted (degrees) nose up."""
+    o = lathe([(r, x) for r, x in profile], m, at=(0, 0, 0), rot=rad(0, 90 + tilt, 0))
+    o.scale = (squash[1], squash[0], 1); o.location = at
+    return o
+
+
+def crickets():  # a black field cricket side on: one smooth body, wings folded over it, big hind legs, long antennae
+    reset(2.0)
+    shell = mat("#15120e", rough=.3, coat=.8, bump=.12, grain=240); wing = mat("#3e2c1a", rough=.36, coat=.8, bump=.35, grain=420)
+    leg = mat("#1d1610", rough=.38, coat=.6); eye = mat("#050505", rough=.1, coat=1)
+    # head, thorax and abdomen as one body, nose to tail
+    _xlathe([(0, -.78), (.12, -.74), (.17, -.62), (.17, -.5), (.15, -.45), (.19, -.38), (.2, -.2), (.18, -.12), (.21, .0),
+             (.22, .25), (.19, .5), (.12, .66), (0, .72)], shell, at=(0, 0, -.1), squash=(1, .9))
+    ball((-.68, -.13, -.04), (.045, .03, .055), eye)
+    # forewings lying flat on the back, a little longer than the body, with veins
+    ball((.08, 0, .05), (.62, .2, .06), wing, rot=rad(0, -3, 0))
+    for y in (-.1, 0, .1): tube([(-.4, y - .11 * (y == 0), .1), (.2, y, .09), (.66, y * .8, .06)], .004, mat("#5a4430", rough=.4))
+    # antennae from the face, sweeping back
+    for y in (-.04, .04):
+        tube([(-.74, y, -.02), (-.88, y * 2, .2), (-.75, y * 3, .52), (-.3, y * 4, .7), (.4, y * 5, .7)], .006, leg, taper=.35)
+    for y in (-.05, .05): tube([(.7, y, -.08), (.95, y * 2.4, -.02)], .008, leg, taper=.4)
+    for sy in (-1, 1):
+        y = sy * .14
+        # front and middle legs under the thorax
+        tube([(-.52, y, -.2), (-.6, y * 1.5, -.34), (-.68, y * 1.6, -.5)], .017, leg)
+        tube([(-.3, y, -.22), (-.3, y * 1.5, -.36), (-.24, y * 1.6, -.5)], .017, leg)
+        # hind leg: a thick femur from the hip angled up and back, the spiny tibia folded down beneath it
+        tube([(-.05, sy * .2, -.2), (.25, sy * .22, -.06), (.52, sy * .22, .06)], .065, shell, taper=.35)
+        tube([(.52, sy * .22, .06), (.42, sy * .23, -.2), (.28, sy * .23, -.5)], .02, leg)
+        for k in range(4): cone((.5 - k * .055, sy * .24, .02 - k * .14), .009, .07, leg, rot=rad(0, -55, 0))
+        tube([(.28, sy * .23, -.5), (.42, sy * .23, -.52)], .014, leg)
     render("crickets")
 
 
@@ -379,15 +395,33 @@ def drumroll_ta_da():  # a natural-wood snare from above, two sticks crossed on 
     render("drumroll-ta-da")
 
 
-def sparkle():  # a cut diamond catching the light, with two glints
-    reset(2.5)
-    glass = mat("#eef6ff", rough=.0, spec=.5, trans=1.0)
+def sparkle():  # a round brilliant-cut diamond: table, crown and pavilion facets, light bouncing through it
+    reset(2.3)
+    import bmesh
+    glass = mat("#f6faff", rough=.0, spec=.5, trans=1.0)
     glass.node_tree.nodes["Principled BSDF"].inputs["IOR"].default_value = 2.42
-    o = lathe([(.0, -.62), (.58, .05), (.62, .1), (.4, .32), (.0, .32)], glass, seg=12); flat(o)
-    for m_ in list(o.modifiers): o.modifiers.remove(m_)
-    o.rotation_euler = rad(18, 0, 0)
-    for (x, z, R) in ((.62, .55, .14), (-.6, -.35, .1)):
-        star((x, -.4, z), R, mat("#ffffff", glow=3.0), depth=.01, points=4, inner=.18)
+    bm = bmesh.new(); n = 8
+    T = [bm.verts.new((math.cos(i / n * math.tau) * .34, math.sin(i / n * math.tau) * .34, .3)) for i in range(n)]
+    G = [bm.verts.new((math.cos((i + .5) / (2 * n) * math.tau) * .62, math.sin((i + .5) / (2 * n) * math.tau) * .62, .04)) for i in range(2 * n)]
+    B = [bm.verts.new((v.co.x, v.co.y, -.02)) for v in G]
+    C = bm.verts.new((0, 0, -.62))
+    bm.faces.new(T)
+    for i in range(n):
+        t0, t1 = T[i], T[(i + 1) % n]; g0, g1, g2 = G[(2 * i - 1) % (2 * n)], G[2 * i], G[(2 * i + 1) % (2 * n)]
+        bm.faces.new([t0, g1, t1][::-1]); bm.faces.new([t0, g0, g1][::-1]); bm.faces.new([t1, g1, g2][::-1])
+    for j in range(2 * n):
+        bm.faces.new([G[j], B[j], B[(j + 1) % (2 * n)], G[(j + 1) % (2 * n)]])
+        bm.faces.new([B[j], C, B[(j + 1) % (2 * n)]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new("gem"); bm.to_mesh(me); o = bpy.data.objects.new("gem", me); bpy.context.scene.collection.objects.link(o)
+    o.data.materials.append(glass); o.rotation_euler = rad(24, 0, 12)
+    # bright cards the stone mirrors (hidden from the camera), as a jeweller lights one
+    for at, sz in (((0, -4, 3), 3), ((-3, -2, 1), 2), ((3, -1, 2), 2)):
+        bpy.ops.mesh.primitive_plane_add(size=sz, location=at); c = bpy.context.object
+        c.rotation_euler = (-Vector(at)).to_track_quat("Z", "Y").to_euler(); c.data.materials.append(mat("#ffffff", glow=3.0))
+        c.visible_camera = False
+    for (x, z, R) in ((.5, .48, .12), (-.52, -.3, .08)):
+        star((x, -.4, z), R, mat("#ffffff", glow=3.0), depth=.01, points=4, inner=.16)
     render("sparkle")
 
 
@@ -473,17 +507,30 @@ def scream():  # a pale screaming face: long skull, dark hollow eyes, the mouth 
     render("scream")
 
 
-def monster_roar():
-    reset(2.7)
-    skin = mat("#5fae4a", rough=.6, bump=.6, grain=80, sss=.2); mouth = mat("#4a1820", rough=.5); tooth = mat("#f4f0e8", rough=.2, coat=.85)
-    horn = mat("#f0e2c0", rough=.25, coat=.85)
-    ball((0, 0, 0), (.85, .7, .8), skin)
-    ball((0, -.52, -.25), (.5, .2, .34), mouth)
-    for i, x in enumerate((-.3, -.1, .1, .3)):
-        cone((x, -.66, .02), .07, .18, tooth, rot=rad(180, 0, 0)); cone((x * .9, -.66, -.52), .06, .15, tooth)
-    for sx in (-1, 1):
-        cone((sx * .55, 0, .78), .15, .45, horn, rot=rad(0, sx * 30, 0))
-        ball((sx * .3, -.56, .35), (.13, .05, .13), mat("#f6d23a", rough=.2, glow=.8)); ball((sx * .3, -.6, .35), (.04, .03, .1), INK())
+def monster_roar():  # a T. rex roaring, side on: long skull with its brow ridge, jaw wide open, rows of teeth
+    reset(2.2)
+    skin = scales("#5d6b3c", "#2e3620", rough=.5); belly = mat("#b9a77c", rough=.5, bump=.4, grain=140)
+    mouth = mat("#6a1e26", rough=.5, sss=.4); tooth = mat("#eee6cf", rough=.32, coat=.85); eyeg = mat("#e0a020", rough=.2, coat=.9)
+    # upper skull: wide at the back, tapering to the snout (pointing left), tilted up with the roar
+    up = _xlathe([(0, -1.0), (.12, -.95), (.2, -.75), (.25, -.45), (.32, -.1), (.42, .2), (.46, .45), (.4, .65), (0, .75)],
+                 skin, at=(.15, 0, .2), squash=(.85, .75), tilt=14)
+    # lower jaw hinged at the back, dropped open
+    lo = _xlathe([(0, -.9), (.1, -.85), (.15, -.6), (.17, -.2), (.2, .2), (.18, .45), (0, .55)], skin, at=(.2, 0, -.25), squash=(.8, .5), tilt=-22)
+    bpy.context.view_layer.update()
+    from mathutils import Vector as V
+    def rim(o, prof, u, side):  # a point on the jaw's edge facing the other jaw, at axial place u
+        pts = sorted((x, r) for r, x in prof); r = next(r0 + (r1 - r0) * (u - x0) / (x1 - x0) for (x0, r0), (x1, r1) in zip(pts, pts[1:]) if x0 <= u <= x1)
+        return o.matrix_world @ V((side * r * .92, -r * .35, u))
+    UP = [(0, -1.0), (.12, -.95), (.2, -.75), (.25, -.45), (.32, -.1), (.42, .2), (.46, .45), (.4, .65), (0, .75)]
+    LO = [(0, -.9), (.1, -.85), (.15, -.6), (.17, -.2), (.2, .2), (.18, .45), (0, .55)]
+    for i in range(8):
+        u = -.86 + i * .13; p_ = rim(up, UP, u, 1); cone(tuple(p_ - V((0, 0, .05))), .022 + i * .003, .12, tooth, rot=rad(180, 0, 0))
+        u2 = -.78 + i * .12; q = rim(lo, LO, u2, -1); cone(tuple(q + V((0, 0, .04))), .02 + i * .003, .1, tooth)
+    m1, m2 = rim(up, UP, .2, 1), rim(lo, LO, .2, -1)
+    ball(tuple((m1 + m2) / 2 + V((0, .08, 0))), (.32, .2, .16), mouth)
+    ball((.32, -.3, .42), (.12, .06, .05), skin, rot=rad(0, 14, 0))
+    ball((.32, -.33, .36), (.05, .03, .05), eyeg); ball((.31, -.36, .36), (.012, .01, .04), INK())
+    ball((-.62, -.2, .24), (.03, .02, .02), INK())
     render("monster-roar")
 
 
@@ -586,19 +633,24 @@ def footsteps():  # Poly Haven's scanned rubber boots (CC0)
     render("footsteps")
 
 
-def fly_buzz():  # a housefly from above: grey striped thorax, red compound eyes, veined clear wings, thin legs
-    reset(2.5)
-    thorax = mat("#4a4a48", rough=.45, bump=.4, grain=260); belly = mat("#2c2a26", rough=.38, coat=.5, bump=.2, grain=200)
-    eye = scales("#9a2a1e", "#5a140e", rough=.38); leg = mat("#141414", rough=.45)
-    wing = mat("#e6eef5", rough=.05, spec=.5, alpha=.45, trans=.8)
-    ball((0, 0, .1), (.26, .24, .28), thorax); ball((0, 0, -.32), (.24, .22, .32), belly)
-    for x in (-.08, .08): ball((x, -.2, .12), (.03, .05, .2), mat("#1a1a1a", rough=.5))
-    ball((0, 0, .45), (.2, .18, .14), belly)
+def fly_buzz():  # a housefly seen from above and a little in front, close: red eyes, striped thorax, veined wings
+    reset(1.9)
+    hair = mat("#5c5a52", rough=.5, bump=.6, grain=420); stripe = mat("#1e1d1a", rough=.45, bump=.4, grain=420)
+    belly = mat("#3a332a", rough=.36, coat=.6, bump=.3, grain=260); eye = scales("#a3291c", "#5a120c", rough=.35)
+    leg = mat("#121212", rough=.45, bump=.3, grain=300)
+    vein = mat("#3a3a3a", rough=.4); wing = mat("#c9d2da", rough=.08, spec=.5, alpha=.6, trans=.6)
+    ball((0, 0, .08), (.26, .26, .3), hair)
+    for x in (-.11, 0, .11): ball((x, -.02, .1), (.03, .25, .26), stripe)
+    for i in range(3):
+        ball((0, 0, -.25 - i * .12), (.24 - i * .04, .22 - i * .04, .1), belly)
+    ball((0, -.02, .43), (.2, .17, .14), stripe)
     for sx in (-1, 1):
-        ball((sx * .13, -.03, .52), (.11, .12, .12), eye)
-        w = ball((sx * .38, .08, -.05), (.4, .01, .15), wing, rot=rad(0, sx * -32, 0))
-        for k, z in enumerate((.2, .05, -.15)):
-            tube([(sx * .18, 0, z), (sx * .38, -.05, z + .05), (sx * .55, -.02, z - .12 - k * .05)], .012, leg)
+        ball((sx * .14, -.04, .5), (.13, .13, .13), eye)
+        ball((sx * .4, .1, -.12), (.42, .008, .15), wing, rot=rad(0, sx * -35, 0))
+        for k, dz in enumerate((.05, -.05, -.12)):
+            tube([(sx * .1, .02, .1), (sx * (.3 + k * .05), .05, -.05 + dz * 2), (sx * (.66 - k * .03), .06, -.3 + dz * 3)], .004, vein)
+        for k, z in enumerate((.24, .08, -.08)):
+            tube([(sx * .2, .05, z), (sx * .4, .02, z + .12 - k * .1), (sx * .5, -.02, z - .12 - k * .12), (sx * .56, -.04, z - .2 - k * .12)], .011, leg)
     render("fly-buzz")
 
 
