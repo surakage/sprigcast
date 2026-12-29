@@ -129,6 +129,14 @@ class Cancelled(SignInError):
     pass
 
 
+class NotSaved(SignInError):
+    """The service said yes but the sign-in couldn't be kept (the password store refused). detail: technical words."""
+
+    def __init__(self, message: str, detail: str = ""):
+        super().__init__(message)
+        self.detail = detail
+
+
 def pkce_pair() -> tuple[str, str]:
     """(verifier, S256 challenge)."""
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(48)).rstrip(b"=").decode()
