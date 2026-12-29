@@ -18,14 +18,14 @@ import re
 import sys
 import threading
 
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.app.card import PILL_SHAPE, CardDialog
+from sprigcast.app.card import CardDialog
 from sprigcast.core.lang import tr, tt
-from sprigcast.output import service_signin, twitch_auth
+from sprigcast.output import oauth_loopback, service_signin, twitch_auth
 from sprigcast.output.oauth_loopback import Cancelled, SignInError
 from sprigcast.output.stream import SERVICES
 
@@ -34,6 +34,11 @@ log = logging.getLogger(__name__)
 # What one sign-in really turns on: only these get a tick.
 GIVES = {"twitch": ("Streaming", "Chat", "Alerts"), "youtube": ("Streaming", "Chat", "Alerts"),
          "kick": ("Streaming", "Chat", "Alerts")}
+
+
+WIDE = 430
+# up to four buttons in the foot of a small pop-up: a little smaller than a big window's
+FOOT_SHAPE = "QPushButton { border-radius: 17px; padding: 7px 18px; font-size: 14px; font-weight: 800; min-height: 18px; }"
 
 
 class Job:
@@ -77,18 +82,14 @@ def _begin(service: str, by_code: bool = False):
     """The flow for a platform. On the UI thread."""
     if service != "twitch":
         return service_signin.begin(service)
-    ready = getattr(twitch_auth, "browser_ready", None)
-    if by_code or ready is None or not ready():
+    if by_code or not twitch_auth.browser_ready():
         return TwitchCode()
     return service_signin.begin("twitch")
 
 
 def _store_refused(exc: BaseException) -> bool:
     """The password store said no (Windows' CredWrite, a locked keyring), not the platform."""
-    from sprigcast.output import oauth_loopback
-
-    not_saved = getattr(oauth_loopback, "NotSaved", None)
-    if not_saved is not None and isinstance(exc, not_saved):
+    if isinstance(exc, (oauth_loopback.NotSaved, twitch_auth.NotSaved)):
         return True
     if isinstance(exc, (SignInError, twitch_auth.TwitchAuthError)):
         return False
@@ -151,6 +152,21 @@ class Ring(QWidget):
         p.drawArc(box, (90 - self._turn) * 16, -90 * 16)
 
 
+def tick(size: int = 14, colour: str = "", ratio: float = 2.0) -> QPixmap:
+    """The drawings' ✓."""
+    pix = QPixmap(round(size * ratio), round(size * ratio))
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.scale(size / 24, size / 24)
+    p.setPen(QPen(QColor(colour or theme.ACCENT), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.drawPolyline([QPointF(5, 12.5), QPointF(9.5, 17), QPointF(19, 7.5)])
+    p.end()
+    return pix
+
+
 def _words(text: str, size: int, colour: str, weight: int = 800) -> QLabel:
     label = QLabel(text)
     label.setStyleSheet(f"color: {colour}; font-size: {size}px; font-weight: {weight}; background: transparent;")
@@ -166,7 +182,7 @@ class SignInDialog(CardDialog):
     def __init__(self, service: str, parent: QWidget | None = None, begin=None, open_url=None, label: str = "",
                  gives: tuple[str, ...] | None = None):
         label = label or SERVICES[service].label
-        super().__init__(tr("Sign In to {label}", label=label), parent, width=470)
+        super().__init__(tr("Sign In to {label}", label=label), parent, width=WIDE + 40)
         self.service, self.label = service, label
         self.fetched: service_signin.Fetched | None = None
         self._begin, self._open_url = begin, open_url or open_in_browser
@@ -218,10 +234,10 @@ class SignInDialog(CardDialog):
             for n, word in enumerate(gives):
                 if n:
                     ticks.addSpacing(12)
-                tick = QLabel()
-                tick.setPixmap(icons.icon("check", theme.ACCENT, 14).pixmap(14, 14))
-                tick.setStyleSheet("background: transparent;")
-                ticks.addWidget(tick)
+                mark = QLabel()
+                mark.setPixmap(tick(14))
+                mark.setStyleSheet("background: transparent;")
+                ticks.addWidget(mark)
                 ticks.addWidget(_words(tt(word), 13, theme.TEXT_BRIGHT))
             ticks.addStretch(1)
             box.addLayout(ticks)
@@ -280,6 +296,8 @@ class SignInDialog(CardDialog):
         self.again_button.clicked.disconnect()
         self.again_button.clicked.connect(self._try_again)
         self.cancel_button = self.button_row.itemAt(1).widget()
+        for button in (self.again_button, self.cancel_button):
+            button.setStyleSheet(button.styleSheet() + FOOT_SHAPE)
         self.report_button = self._plain("Send Report", self._send_report)
         self.use_code_button = self._plain("Use a Code", self._use_code)
         self.copy_button = self._plain("Copy Code", lambda: QGuiApplication.clipboard().setText(self.code.text()))
@@ -289,7 +307,7 @@ class SignInDialog(CardDialog):
 
     def _plain(self, words: str, run) -> QPushButton:
         button = QPushButton(tt(words))
-        button.setStyleSheet(theme.button_style(20, "9px 20px") + PILL_SHAPE)
+        button.setStyleSheet(theme.button_style(17, "7px 18px") + FOOT_SHAPE)
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _=False: run())
@@ -297,6 +315,17 @@ class SignInDialog(CardDialog):
 
     def _show(self, page: str) -> None:
         self.pages.setCurrentIndex(("waiting", "code", "failed").index(page))
+        failed = page == "failed"
+        self.again_button.setVisible(failed)
+        self.report_button.setVisible(failed and self._reporter() is not None)
+        self.copy_button.setVisible(page == "code")
+        self.copy_button.setEnabled(bool(self.code.text()))
+        # (also after a browser sign-in that failed, such as a busy port; not when this computer wouldn't store it)
+        self.use_code_button.setVisible(self.service == "twitch" and self._begin is None and not self._by_code
+                                        and (page == "waiting" or failed and not self._job.not_saved))
+        self.open_button.setVisible(page == "waiting")
+        self.open_button.setEnabled(bool(self._url))
+        self._card.setFixedWidth(max(WIDE, self.button_row.sizeHint().width() + 48))  # longer words (French): wider
         for n in range(self.pages.count()):  # the card is only as tall as the page that shows
             widget = self.pages.widget(n)
             policy = widget.sizePolicy()
@@ -306,14 +335,6 @@ class SignInDialog(CardDialog):
         wide = self._card.width() - 24 - 20 - 2
         tall = shown.heightForWidth(wide) if shown.hasHeightForWidth() else shown.sizeHint().height()
         self.pages.setFixedHeight(max(tall, 64))
-        failed = page == "failed"
-        self.again_button.setVisible(failed)
-        self.report_button.setVisible(failed and self._reporter() is not None)
-        self.copy_button.setVisible(page == "code")
-        self.copy_button.setEnabled(bool(self.code.text()))
-        self.use_code_button.setVisible(page == "waiting" and self.service == "twitch")
-        self.open_button.setVisible(page == "waiting")
-        self.open_button.setEnabled(bool(self._url))
 
     # The sign-in --------------------------------------------------------------------------------------------
 
@@ -381,6 +402,9 @@ class SignInDialog(CardDialog):
             self.open_button.setEnabled(True)
 
     def _restart(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._start()
+            return
         self._again = True
         self._cancel.set()  # the worker lets go of the port within a moment; _check starts over then
         self.open_button.setEnabled(False)
