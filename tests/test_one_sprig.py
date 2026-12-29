@@ -84,3 +84,18 @@ def test_the_control_api_links_unlinks_and_joins():
     assert col.scene("sv").shape_of is None
     assert _ok(api, "sprig.join", sprig="s2", into="s1")["into"] == "Camera"
     assert "s2" not in {s.id for s in col.scenes}
+
+
+def test_groups_join_and_link_too():
+    """(user 2026-12-29 "can it work for groups?") Same kinds of things in the same order."""
+    col = _garden()
+    col.scene("s3").name = "Camera 3"
+    for sid, part in (("t1", "s1"), ("t2", "s2"), ("tv", "sv")):
+        col.sources.append(SourceConfig(id=sid, kind="text", name="Name", settings={"text": "Sura"}))
+        col.scene(part).items.append(SceneItem(source=sid, y=500))
+    assert col.join_same_named() == 1 and "t2" not in {s.id for s in col.sources}
+    vertical = col.scene("sv")
+    col.link_sprig(vertical, col.scene("s1"))
+    assert [i.source for i in vertical.items] == ["c1", "t1"] and vertical.items[1].y == 500
+    col.unlink_sprig(vertical)
+    assert len({i.source for i in vertical.items}) == 2 and not {"c1", "t1"} & {i.source for i in vertical.items}
