@@ -5790,6 +5790,7 @@ Change the streamer's voice for a while. One at a time: one asked for while anot
 | `voice` | yes | string | a voice's id or name, or Surprise |
 | `seconds` | no | number, 3.0 to 600.0, default `30` | 3 to 600 (30) |
 | `source` | no | string | a sound's name or id (without it: the mics) |
+| `by` | no | string | who asked for it (a viewer's name) |
 
 ```json
 {"id": "1", "do": "voice.set", "voice": "Name"}
