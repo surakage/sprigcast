@@ -65,12 +65,12 @@ def load_collection(path: Path) -> SceneCollection:
             logging.warning("could not read %s (%s); moved it to %s", path, exc, backup)
             collection = _from_backup(path)
             if collection is not None:
-                collection.wrap_blooms()
+                collection.wrap_old_blooms()
                 collection.sound_files_off_leaves()
                 return collection
             logging.warning("no backup of %s could be read: starting fresh", path.name)
         else:
-            if collection.wrap_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
+            if collection.wrap_old_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
                 backup = path.with_suffix(".before-sprigs.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())

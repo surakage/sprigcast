@@ -383,7 +383,7 @@ class Shelf:
     def load_garden(self, entry: Entry) -> SceneCollection:
         path = self.garden_file(entry)
         collection = SceneCollection.load(path)
-        collection.wrap_blooms()
+        collection.wrap_old_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         retired = collection.retire_leaves()  # a plugin that became a tool: its leaves go, its settings are kept
         if retired:
