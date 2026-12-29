@@ -1,18 +1,18 @@
 """Pick the sound tracks a recording or a clip keeps (user 2026-12-14: "just need the selector in recordings and
-clips"): a row of pills, each a track as Tools → Sound → Tracks names it, any number lit. One always stays lit,
+clips"): a chip for each, by its number (its name, from Tools → Sound → Tracks, is its tip), any number lit. One always stays lit,
 since a file always has sound. Clips have one more, first: the Clips mix, what they kept before."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from sprigcast.app.segmented import room_for_bold, segmented_style
+from sprigcast.app.recording_dialog import pick_pill
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import AUDIO_TRACKS, TRACK_NAMES, SceneCollection
 
 
-class TrackPicker(QFrame):
+class TrackPicker(QWidget):
     """changed(list of picked numbers) after a click. Numbers: 1-5 the tracks, 0 the Clips mix (with_mix)."""
 
     changed = Signal(list)
@@ -21,24 +21,24 @@ class TrackPicker(QFrame):
                  always: tuple[int, ...] = (), parent: QWidget | None = None):
         """always: tracks kept whatever is picked (a recording's track 1: players play the first track)."""
         super().__init__(parent)
-        self.setObjectName("segmented")
-        self.setStyleSheet(segmented_style())
         row = QHBoxLayout(self)
-        row.setContentsMargins(3, 3, 3, 3)
-        row.setSpacing(2)
-        self.buttons: dict[int, QPushButton] = {}
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.buttons: dict = {}
         choices = [(0, tt("Clips mix"), tr("Everything clips hear, mixed into one track (Tools → Sound)"))] if with_mix else []
         choices += [(n, track_label(collection, n), tr("Track {n} as its own track in the file", n=n))
                     for n in range(1, len(AUDIO_TRACKS) + 1)]
         for number, label, tip in choices:
-            button = QPushButton(label)
-            button.setCheckable(True)
+            button = pick_pill(str(number) if number else label)
             button.setAutoDefault(False)
-            button.setToolTip(tip)
+            button.setToolTip(f"{label}\n{tip}")
             button.setAccessibleName(label)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            if number:  # (a round chip)
+                button.setMinimumWidth(0)
+                button.setFixedWidth(34)
+                button.setProperty("snug", True)
+                button.setStyleSheet(button.styleSheet() + " QPushButton { padding-left: 0px; padding-right: 0px; }")
             button.clicked.connect(lambda on, n=number: self._clicked(n, on))
-            room_for_bold(button)
             row.addWidget(button)
             self.buttons[number] = button
         self.always = tuple(n for n in always if n in self.buttons)

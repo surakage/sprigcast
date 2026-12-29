@@ -273,8 +273,8 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.extension_card import ExtensionCard
-    from sprigcast.app.settings_apps import AppCards
+    from sprigcast.app.extension_card import ExtensionLink
+    from sprigcast.app.connections_page import ConnectionsPage
 
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
@@ -284,21 +284,21 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     forgot = []
     monkeypatch.setattr(link, "forget", lambda: (forgot.append(1), setattr(link, "status", "not connected")))
     link.status = "not connected: get a code from the extension's setup page"
-    page = AppCards()  # (Settings 0.8) Connections › Apps, For Your Viewers
+    page = ConnectionsPage()
     card = page.extension_card
-    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not Connected"
+    assert isinstance(card, ExtensionLink) and card.say.text() == "Points and leaderboards on your channel"
     assert card.code_row.isVisibleTo(card) and not card.disconnect_button.isVisibleTo(card)
-    assert not card.line.isVisibleTo(card)
+    assert not card.code_row.sub.text()
     card.code.setText("k7m 2qx")
     card.connect_button.click()
-    assert paired == ["k7m 2qx"] and "Connecting" in card.line.text()
+    assert paired == ["k7m 2qx"] and "Connecting" in card.code_row.sub.text()
     link.status = "connected"
     card._waited()
-    assert card.badge.text() == "Connected" and card.code.text() == ""
+    assert card.say.text() == "Connected" and card.code.text() == ""
     assert not card.code_row.isVisibleTo(card) and card.disconnect_button.isVisibleTo(card)
     link.status = "connected, but the helper couldn't be reached"
     card.refresh()
-    assert card.line.isVisibleTo(card) and "couldn't be reached" in card.line.text()
+    assert "couldn't be reached" in card.paired_row.sub.text()
     card.disconnect_button.click()
     assert forgot == [1] and card.code_row.isVisibleTo(card)
 

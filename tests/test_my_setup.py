@@ -258,13 +258,10 @@ def test_the_last_check_says_its_day_in_words(app):
     assert sh.checked_words({"when": time.time()}) == "Checked today" and sh.checked_words(None) == "Not checked yet"
 
 
-def test_the_quality_table_leaves_no_old_rows_drawn(app, tmp_path):
-    from PySide6.QtWidgets import QLabel
-
+def test_the_picture_card_lights_one_look_for_every_destination(app, tmp_path):
     col = _col("youtube", "kick")
-    w = SettingsWindow(col, default_recordings_folder=str(tmp_path), encoder="NVENC", tab="Going Live/Quality")
+    w = SettingsWindow(col, default_recordings_folder=str(tmp_path), encoder="NVENC", tab="Going Live")
     quality = w.stream_quality
-    quality.show_places(col.outputs, col.canvases)
-    quality.show_places(col.outputs, col.canvases)
-    cells = [c for c in quality.places_grid_holder.findChildren(QLabel, "placeCell") if not c.isHidden()]
-    assert len(cells) == 2 * 5
+    quality.looks["balanced"].click()
+    assert [key for key, ring in quality.looks.items() if ring.isChecked()] == ["balanced"]
+    assert len({(o.fps, o.bitrate_kbps) for o in col.outputs}) == 1

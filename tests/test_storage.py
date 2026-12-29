@@ -73,24 +73,24 @@ def test_clips_go_in_a_folder_per_day(tmp_path):
 def test_space_box_reads_and_saves_the_limits(tmp_path):
     from PySide6.QtWidgets import QApplication, QLineEdit
 
-    from sprigcast.app.output_page import SpaceBox
+    from sprigcast.app.recording_cards import SavedTo
     from sprigcast.core.scene import Canvas, SceneCollection
 
     QApplication.instance() or QApplication([])
     (tmp_path / "r.mkv").write_bytes(b"1" * 2048)
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
     col.recording.keep_screenshots = 50
-    box = SpaceBox(col, QLineEdit(str(tmp_path)))
+    box = SavedTo(col, QLineEdit(str(tmp_path)), lambda: 6000)
     box.show()  # the folder is counted once the box is seen
-    assert box.keep_screenshots.value() == 50 and box.keep_clips.text() == "Keep All"
+    assert box.keep_screenshots.currentData() == 50 and box.keep_clips.currentText() == "Keep All"
     deadline = time.time() + 5
-    while "Counting" in box.usage.text() and time.time() < deadline:
+    while box._used is None and time.time() < deadline:
         QApplication.processEvents()
         time.sleep(0.02)
-    assert box.usage.text().startswith("2 KB Here") and box.usage.toolTip().startswith("2 KB in this folder")
-    box.keep_clips.setValue(20)
+    assert box.drive_row.toolTip() == "2 KB in this folder" and "Free" in box.free.text()
+    box.keep_clips.setCurrentIndex(box.keep_clips.findData(25))
     box.apply_to(col)
-    assert col.recording.keep_clips == 20 and col.recording.keep_screenshots == 50
+    assert col.recording.keep_clips == 25 and col.recording.keep_screenshots == 50
 
 
 def test_time_left_goes_by_what_the_recording_really_writes():

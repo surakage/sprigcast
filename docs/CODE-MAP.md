@@ -196,7 +196,6 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/sound_type_dialog.py`](../src/sprigcast/app/sound_type_dialog.py) [557] | Types (V1, Petal's sound-types v1 / add v2 / rename v1, user OK 2026-12-02): one pop-up for every sound type. |
 | [`app/preview_menu.py`](../src/sprigcast/app/preview_menu.py) [48] | Right-click > Preview: a plugin's own moments, played on the canvas. |
 | [`app/source_preview.py`](../src/sprigcast/app/source_preview.py) [512] | A live picture inside a leaf's pop-up, drawn from the pop-up's unsaved choices (user 2026-11-28: "the pop up should have preview so you can see what it happening before saving and applying it"). |
-| [`app/source_record_box.py`](../src/sprigcast/app/source_record_box.py) [74] | Settings → Recording: Source record, a second file without the sources you pick. |
 | [`app/starter.py`](../src/sprigcast/app/starter.py) [665] | Starter kit: a ready set of blooms from a few choices, so a first stream needs no building. |
 | [`app/starter_templates.py`](../src/sprigcast/app/starter_templates.py) [351] | Show templates: the blooms Get started makes come laid out for the show, so nobody builds from scratch. |
 | [`app/starting.py`](../src/sprigcast/app/starting.py) [113] | A small "Starting" card shown the moment the app exists, until the main window is up, and the notice a second launch shows (SprigCast already open, or still starting). |

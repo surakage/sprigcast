@@ -1,20 +1,20 @@
-"""Settings › Going Live › Destinations → Destinations: the places you stream to as cards, each with its switch (or what it still needs).
-A card opens that place's own page; its All Places button comes back here."""
+"""Settings › Going Live › Destinations: the places you stream to, a line each with what it gets and its switch (or what
+it still needs). A line opens that place's own page; its All Places button comes back here."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QMimeData, QSize, Qt, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.live_stage import Switch
-from sprigcast.app.settings_parts import ROW_GAP
+from sprigcast.app.settings_cards import SetCard, line
+from sprigcast.app.settings_parts import CardRow
 from sprigcast.core.lang import tr, tt
 
-GAP = 12
 PLACE_MIME = "application/x-sprigcast-place"
-LEAST = 300  # a card narrower than this: one a row
+LOGO = 32
 
 
 def place_state(output, collection, unpicked: bool = False, typed_keys: dict | None = None) -> tuple[bool, str, str]:
@@ -43,59 +43,48 @@ def place_state(output, collection, unpicked: bool = False, typed_keys: dict | N
     return False, tr(why), ""  # its canvas is off: the switch still says what happens next time
 
 
-class PlaceCard(QFrame):
+class PlaceRow(CardRow):
     opened = Signal(str)
     switched = Signal(str, bool)
     dropped = Signal(str, str)  # another place's id, dropped on this one's
     stepped = Signal(str, int)  # Alt and an arrow: a spot back (-1) or on (1)
 
-    def __init__(self, output, name: str, state: tuple[bool, str, str], live: bool = False, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.output_id = output.id
-        self._pressed = None
-        self.setAcceptDrops(True)
-        self.setToolTip(tr("Drag to reorder, or Alt and the arrow keys"))
+    def __init__(self, output, name: str, state: tuple[bool, str, str], gets: str = "", live: bool = False):
         ready, words, needs = state
-        self.setObjectName("placeCard")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setAccessibleName(f"{name}, {tt(words)}")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14, 11, 14, 11)
-        row.setSpacing(12)
         logo = QLabel()
-        logo.setPixmap(platform_logos.tile(output.service, 38))
-        logo.setFixedSize(38, 38)
-        row.addWidget(logo)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        title, note = QLabel(name), QLabel(tt("Live now") if live else tt(words))
-        title.setObjectName("tileName")
-        title.setTextFormat(Qt.TextFormat.PlainText)
-        note.setObjectName("tileNote")
-        note.setProperty("good", "true" if ready or live else "false")
-        for label in (title, note):
-            label.setWordWrap(True)
-            col.addWidget(label)
-        self.title, self.note = title, note
-        row.addLayout(col, 1)
+        logo.setPixmap(platform_logos.tile(output.service, LOGO, "RT"))
+        logo.setFixedSize(LOGO, LOGO)
         self.switch = self.button = None
         if needs:
-            self.button = QPushButton(tt(needs))
-            self.button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
-            self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.button.setAutoDefault(False)
-            self.button.clicked.connect(lambda: self.opened.emit(self.output_id))
-            row.addWidget(self.button)
+            control = self.button = QPushButton(tt(needs))
+            control.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+            control.setCursor(Qt.CursorShape.PointingHandCursor)
+            control.setAutoDefault(False)
         else:
-            self.switch = Switch()
-            self.switch.setChecked(output.enabled)
-            self.switch.setEnabled(not live)
-            self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.switch.setAccessibleName(tr("Go live on {place}", place=name))
-            self.switch.setToolTip(tr("On: this destination goes live with Go Live"))
-            self.switch.toggled.connect(lambda on: self.switched.emit(self.output_id, on))
-            row.addWidget(self.switch)
+            control = self.switch = Switch()
+            control.setChecked(output.enabled)
+            control.setEnabled(not live)
+            control.setCursor(Qt.CursorShape.PointingHandCursor)
+            control.setAccessibleName(tr("Go live on {place}", place=name))
+            control.setToolTip(tr("On: this destination goes live with Go Live"))
+        super().__init__(name, control, lead=logo)
+        self.units = 1.12
+        self.output_id = output.id
+        self._pressed = None
+        if needs:
+            control.clicked.connect(lambda: self.opened.emit(self.output_id))
+        else:
+            control.toggled.connect(lambda on: self.switched.emit(self.output_id, on))
+        said = tt("Live now") if live else words
+        self.set_sub((f"{said} · {gets}" if live else gets) if ready or live else words)
+        arrow = QLabel()
+        arrow.setPixmap(icons.icon("chevron-right", theme.MUTED, 17).pixmap(QSize(17, 17)))
+        self.layout().addWidget(arrow)
+        self.setAcceptDrops(True)
+        self.setToolTip(f"{said}\n" + tr("Drag to reorder, or Alt and the arrow keys"))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAccessibleName(f"{name}, {tt(said)}")
 
     # Drag a place to a new spot (the order Live's Destinations shows them in too); Alt and an arrow do the same
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -137,68 +126,62 @@ class PlaceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class PlaceGrid(QWidget):
-    """The cards, two a row (one when it's narrow), and Add Place after the last."""
+class PlacesCard(SetCard):
+    """The Destinations card: a line for each place, Add in its head."""
 
-    opened = Signal(str)
+    place_opened = Signal(str)
     switched = Signal(str, bool)
     add_wanted = Signal()
     setup_wanted = Signal()
     moved = Signal(str, int)  # a place, and its new spot
 
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        col = QVBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(ROW_GAP)
-        self.grid = QGridLayout()
-        self.grid.setSpacing(GAP)
-        for column in (0, 1):
-            self.grid.setColumnStretch(column, 1)
-        col.addLayout(self.grid)
-        from sprigcast.app.moderation_pages import button
-
-        self.setup_button = button("Stream Setup")
-        self.setup_button.setAutoDefault(False)
-        self.setup_button.clicked.connect(lambda _=False: self.setup_wanted.emit())
-        col.addSpacing(12)
-        col.addWidget(self.setup_button, 0, Qt.AlignmentFlag.AlignLeft)
-        col.addStretch(1)
-        self.cards: list[PlaceCard] = []
-        self.columns = 2
-        self.add_button = QPushButton(tt("Add Destination"))
-        self.add_button.setObjectName("addPlaceCard")
-        self.add_button.setIcon(icons.icon("plus", theme.LABEL, 18))
-        self.add_button.setIconSize(QSize(18, 18))
+    def __init__(self):
+        self.add_button = QPushButton(tt("Add"))
+        self.add_button.setAccessibleName(tt("Add Destination"))
+        self.add_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+        self.add_button.setIcon(icons.icon("plus", theme.PICK_TEXT if theme.mode_in_use == "light" else "#0c2b1a", 14))
+        self.add_button.setIconSize(QSize(14, 14))
         self.add_button.setAutoDefault(False)
         self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_button.setStyleSheet(
-            f"QPushButton#addPlaceCard {{ background: transparent; color: {theme.LABEL}; border: 2px dashed"
-            f" {theme.FIELD_EDGE}; border-radius: 14px; font-weight: 800; min-height: 58px; }}"
-            f"QPushButton#addPlaceCard:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL}; }}")
-        self.add_button.clicked.connect(self.add_wanted)
+        self.add_button.clicked.connect(lambda: self.add_wanted.emit())
+        super().__init__("dest", "Destinations", action=self.add_button)
+        self.cards: list[PlaceRow] = []
 
-    def show_places(self, page) -> None:
+    def show_places(self, page, audio_kbps: int = 0) -> None:
         """page: the StreamPage whose places (its unsaved changes too) these are."""
+        from sprigcast.app.going_live_cards import gets, upload_words
         from sprigcast.output.stream import SERVICES
 
-        for card in self.cards:
-            self.grid.removeWidget(card)
-            card.hide()
-            card.deleteLater()
+        self.clear()
         self.cards = []
         for output in page.outputs:
             unpicked = output.id in page._unpicked
             name = tr("New Destination") if unpicked or not output.service else \
                 tr(SERVICES.get(output.service, SERVICES["custom"]).label)
-            card = PlaceCard(output, name, place_state(output, page.collection, unpicked, page.keys),
-                             output.id in page.live_ids, self)
-            card.opened.connect(self.opened)
-            card.switched.connect(self.switched)
-            card.dropped.connect(self._dropped, Qt.ConnectionType.QueuedConnection)  # once the drag is over: the
-            card.stepped.connect(self._stepped, Qt.ConnectionType.QueuedConnection)  # cards are made again
-            self.cards.append(card)
-        self._lay_out()
+            row = PlaceRow(output, name, place_state(output, page.collection, unpicked, page.keys),
+                           gets(output, page.collection.canvases), output.id in page.live_ids)
+            row.opened.connect(self.place_opened)
+            row.switched.connect(self.switched)
+            row.dropped.connect(self._dropped, Qt.ConnectionType.QueuedConnection)  # once the drag is over: the
+            row.stepped.connect(self._stepped, Qt.ConnectionType.QueuedConnection)  # lines are made again
+            self.cards.append(row)
+        # (its title, picture and checks in one window: Stream Setup)
+        self.setup_button = QPushButton(tt("Open"))
+        self.setup_button.setAccessibleName(tt("Stream Setup"))
+        self.setup_button.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.setup_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setup_button.setAutoDefault(False)
+        self.setup_button.clicked.connect(lambda: self.setup_wanted.emit())
+        self.add(*(self.cards or [line("No destinations yet")]), line("Stream Setup", self.setup_button))
+        if self.isVisible():  # (made again while it's on screen: shown now, not a blank card until the next tick)
+            for row in self.rows:
+                row.show()
+            self.layout().activate()
+        words, much = upload_words(page.outputs, audio_kbps)
+        self.set_say(words)
+        self.say.setStyleSheet(f"color: {theme.WARN};" if much else "")
+        if self.changed is not None:
+            self.changed()
 
     def _spot(self, output_id: str) -> int:
         return next((i for i, card in enumerate(self.cards) if card.output_id == output_id), -1)
@@ -211,17 +194,3 @@ class PlaceGrid(QWidget):
         to = self._spot(output_id) + step
         if 0 <= to < len(self.cards):
             self.moved.emit(output_id, to)
-
-    def _lay_out(self) -> None:
-        for i, widget in enumerate([*self.cards, self.add_button]):
-            self.grid.removeWidget(widget)
-            self.grid.addWidget(widget, i // self.columns, i % self.columns)
-            widget.show()
-        self.grid.setColumnStretch(1, 1 if self.columns == 2 else 0)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        columns = 2 if event.size().width() >= 2 * LEAST + GAP else 1
-        if columns != self.columns:
-            self.columns = columns
-            self._lay_out()
