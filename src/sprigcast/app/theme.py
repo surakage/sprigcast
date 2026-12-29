@@ -515,12 +515,22 @@ TOOL_TILES = {"clip": "magenta", "screenshot": "cocoa", "camera": "teal", "edit"
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
 BARE_ICON_STYLE = (
-    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 0;"
     " min-height: 0; min-width: 0; }"
-    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    "QPushButton:hover { background: rgba(128, 128, 128, 46); }"  # (seen on dark and light panes alike)
+    "QPushButton:pressed { background: rgba(128, 128, 128, 90); }"
     f"QPushButton:focus {{ border-color: {ACCENT}; }}"
     "QPushButton:disabled { background: transparent; }"
 )
+
+
+def line_button_style(size: int = 28, selector: str = "QPushButton") -> str:
+    """(user 2026-12-29 "smaller icons like this turn them into the line art style and remove the buttons") a small
+    button that is its line icon alone, in the words' ink: a soft round fill under the mouse, a step darker pressed."""
+    return (f"{selector} {{ background: transparent; border: none; border-radius: {size // 2}px; padding: 0;"
+            f" color: {TEXT}; min-width: {size}px; max-width: {size}px; min-height: {size}px; max-height: {size}px; }}"
+            f"{selector}:hover {{ background: rgba(128, 128, 128, 46); }}"
+            f"{selector}:pressed {{ background: rgba(128, 128, 128, 90); }}")
 
 
 def bare_icon_style(tile: int) -> str:
@@ -676,6 +686,8 @@ PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, P
 # can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
 # One colour, one job (user 2026-12-04, colour sheet): Find = indigo, Menus = violet, Settings = orange.
 HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
+if colors_in_use == "default":  # (Petal's 3D buttons, 2026-12-29)
+    HEADER_HUES = {"search": "#5b69ff", "menu": "#9751e4", "settings": "#ff6e25"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
 
@@ -771,6 +783,8 @@ _RIM_AT = re.compile(r"(border: 1px solid (#[0-9a-fA-F]{6});)")
 def raise_up(style: str) -> str:
     """(user 2026-12-24) the button's shadow: its foot edge a deeper shade of its rim, the same 1 px width, so the
     button sits up off the surface without a stripe and without changing size."""
+    if colors_in_use != "contrast":
+        style = _three_d(style)
     # (user 12-25 "the buttons should feel like its elevated off the screen", Petal's lift) an even rim; the shadow
     # is a fading one under the button, painted by app/lift.py for a style marked here
     style = style + ("" if "/*lift*/" in style else "/*lift*/")
@@ -780,6 +794,32 @@ def raise_up(style: str) -> str:
         style = _OFF_DARK_INK.sub(r"\g<1>0.82)", style)
     return style
 
+
+_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_EDGE_COLOUR = re.compile(r"(border(?:-bottom)?(?:-color)?:\s*(?:1px solid )?)(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))(?=\s*;)")
+
+
+def _three_d(style: str) -> str:
+    """(user 2026-12-29 "whole button 3d but the icon line art style") a raised button's colours for the 3D finish
+    (app/bevel.py draws the light and the dark foot on the edge): no drawn rim, so the shape itself is the edge, and
+    one quiet grey while off. The rim keeps its 1 px of room, so no button changes size."""
+    if MARK_3D in style:  # done already
+        return style
+
+    def rule(found: re.Match) -> str:
+        where, what = found.group(1), found.group(2)
+        if ":focus" in where or ":checked" in where or "::" in where:
+            return found.group(0)
+        if ":disabled" in where:
+            return f"{where}{{{what.rstrip()} background: {OFF_FILL}; color: {OFF_INK}; border-color: transparent; }}"
+        return f"{where}{{{_EDGE_COLOUR.sub(lambda m: m.group(1) + 'transparent', what)}}}"
+
+    return _RULE.sub(rule, style) + MARK_3D
+
+
+MARK_3D = "/*3d*/"
+OFF_FILL = mix(PANE_FILL, "#ffffff" if mode_in_use != "light" else "#6b5a2c", 0.10 if mode_in_use != "light" else 0.16)
+OFF_INK = reach(MUTED, OFF_FILL, 3.2)
 
 _OFF_INK = re.compile(r"(:disabled \{[^}]*?color: )rgba\([^)]*\)")
 _OFF_DARK_INK = re.compile(r"(:disabled \{[^}]*?color: rgba\(\s*\d+,\s*\d+,\s*\d+,\s*)0\.6\)")
@@ -795,14 +835,18 @@ def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
     return _lit(c, toward, depth, 0.16, 0.78, start=0.08)
 
 
+# how much lighter a button's top is and how much darker its foot (the 3D finish shades the edge itself)
+LIT, SHADED = (0.14, 0.16) if colors_in_use == "contrast" else (0.05, 0.06)
+
+
 def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, start: float = 0.0) -> str:
     """(user 2026-12-24 "The shadow at the bottom makes it look weird": no hard band) the light line at the top,
     then a smooth shade from a touch lighter down to a touch darker at the foot; the shadow is the darker foot edge
     (raise_up), not a stripe inside the button."""
     # (user 12-25, Petal's lift) no light line along the top, on buttons and discs alike: the two-stop fill alone, a
     # touch lighter at the top to a touch darker at the foot; the lift is the shadow under it (app/lift.py)
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', 0.14)},"
-            f" stop:0.55 {c}, stop:1 {mix(c, toward, 0.16 * depth)})")
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', LIT)},"
+            f" stop:0.55 {c}, stop:1 {mix(c, toward, SHADED * depth)})")
 
 
 def pearl_rim(c: str) -> str:
@@ -961,6 +1005,9 @@ _FILL = tint("#dbe4df", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BU
 _FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_HOVER, 7)
 _FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_PRESSED, 8)
 _RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
+if colors_in_use != "contrast":  # (Petal's 3D buttons, 2026-12-29) a plain button's own gray-green, lighter than its pane
+    _FILL, _FILL_HOVER, _FILL_PRESSED = (tint(c, THEME_LOOKS[theme_in_use]) for c in (
+        ("#eef3e3", "#f7faee", "#d3d9c6") if _LIGHT_BUTTON else ("#48564e", "#52625a", "#3a4740")))
 BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
 if colors_in_use == "contrast":  # (Petal, High contrast) a firmer rim: 1 px, 4.5:1 on the pane (its inner line: _lit)
     _RIM = BUTTON_RIM = reach(_RIM, PANE_FILL, 4.5)
@@ -1004,18 +1051,21 @@ def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     key = (colour or TEXT, size, width)
     if key not in _CROSS_ICONS:
         ratio = 3.0
-        pixmap = QPixmap(round(size * ratio), round(size * ratio))
-        pixmap.setDevicePixelRatio(ratio)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pixmap)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(key[0]), width)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
-        p.drawLine(QPointF(size - 1.5, 1.5), QPointF(1.5, size - 1.5))
-        p.end()
-        _CROSS_ICONS[key] = QIcon(pixmap)
+        made = QIcon()
+        for mode, ink in ((QIcon.Mode.Normal, key[0]), (QIcon.Mode.Disabled, OFF_INK)):
+            pixmap = QPixmap(round(size * ratio), round(size * ratio))
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pixmap)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(QColor(ink), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
+            p.drawLine(QPointF(size - 1.5, 1.5), QPointF(1.5, size - 1.5))
+            p.end()
+            made.addPixmap(pixmap, mode)
+        _CROSS_ICONS[key] = made
     return _CROSS_ICONS[key]
 
 
@@ -1145,6 +1195,18 @@ if colors_in_use == "colorblind":
         f"QPushButton:pressed {{ background: {shade(_bottom, -0.04)}; }}"
         "QPushButton:disabled { background: rgba(200, 85, 0, 0.35); color: rgba(255, 255, 255, 0.7);"
         " border-color: rgba(143, 60, 0, 0.45); }")
+
+
+if colors_in_use == "default":  # (Petal's 3D buttons, 2026-12-29) the faces she picked, a little deeper than before
+    def _faced(style: str, face: str) -> str:
+        """`style` with its three fills (ready, hover, pressed) from one face colour."""
+        fills = iter((lit_fill(face), lit_fill(mix(face, "#ffffff", 0.08)), mix(face, "#000000", 0.08)))
+        return re.sub(r"background: (?!rgba)[^;{}]+;", lambda m: f"background: {next(fills, m.group(0)[12:-1])};",
+                      style, count=3)
+
+    SAVE_COLORS, APPLY_COLORS, CANCEL_COLORS, REMOVE_PILL = (
+        _faced(style, face) for style, face in ((SAVE_COLORS, "#35c87b"), (APPLY_COLORS, "#5badef"),
+                                                (CANCEL_COLORS, "#8d9fb2"), (REMOVE_PILL, "#dc4038")))
 
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
@@ -2071,6 +2133,10 @@ NATURE_PICTURES = {
     "chevron_white": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
                               '<path d="M8.5,10.5 L12,14 L15.5,10.5" fill="none" stroke="#ffffff" stroke-width="2"'
                               ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
+    # the same in the words' ink, on a plain button
+    "chevron_ink": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                            f'<path d="M8.5,10.5 L12,14 L15.5,10.5" fill="none" stroke="{TEXT}" stroke-width="2"'
+                            ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
 }
 
 
