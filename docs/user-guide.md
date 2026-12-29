@@ -74,7 +74,8 @@ Thank you! A few things make your reports most useful:
 ## 7. Updates and uninstalling
 
 SprigCast checks for updates when it opens and whenever you ask (Tools → Check for updates; Settings → Updates). It shows
-what changed, and you pick **Update now** or **Ignore**. It never updates while you're live or recording. Uninstalling removes your saved stream keys and sign-ins. Tick **Also delete
+what changed, and you pick **Update now**, **Later** or **Skip this version**. It never updates while
+you're live or recording. Uninstalling removes your saved stream keys and sign-ins. Tick **Also delete
 my SprigCast data** to remove your settings and blooms too.
 
 ## 8. Licenses

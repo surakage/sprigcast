@@ -7,9 +7,8 @@
   The channel (stable, test builds, or both) is kept in updates/channel; the choice shows in Settings from
   Version 1 on, until then a test build uses both and a release copy stable.
 - Tools → Check for updates… and the Check now button in Settings ask right away.
-- A rounded pop-up shows the new version and what's new, with Update now or Ignore (user 2026-12-28). Update now
+- A rounded pop-up shows the new version and what's new, with Update now, Later or Skip this version. Update now
   downloads and checks the installer, closes SprigCast and lets Setup put the new version in and start it again.
-  Ignore isn't asked again for that version; the × leaves it for the next time SprigCast opens.
 - Nothing is updated while live or recording (user 2026-12-28: "do not ever let it update when the streamer is
   live"): Update now is off until you stop, and going live stops a download that's under way.
 - Never pops up by itself except right after opening (user 2026-12-28: "it should only pop up automatically when
@@ -274,33 +273,36 @@ class UpdatePrompt(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
+        self.skip_button = QPushButton(tt("Skip this version"))
+        self.skip_button.setStyleSheet(pop_look.PLAIN_PILL)
+        buttons.addWidget(self.skip_button)
         buttons.addStretch(1)
-        self.ignore_button = QPushButton(tt("Ignore"))
-        self.ignore_button.setStyleSheet(pop_look.CLOSE_PILL)  # (user 2026-12-03) the way out is slate
-        buttons.addWidget(self.ignore_button)
+        self.later_button = QPushButton(tt("Later"))
+        self.later_button.setStyleSheet(pop_look.CLOSE_PILL)  # (user 2026-12-03) the way out is slate
+        buttons.addWidget(self.later_button)
         self.go_button = QPushButton()
         self.go_button.setObjectName("updateGo")
         self.go_button.setStyleSheet(pop_look.GO_PILL)
         self.go_button.setDefault(True)
         buttons.addWidget(self.go_button)
-        for button in (self.ignore_button, self.go_button):
+        for button in (self.skip_button, self.later_button, self.go_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
         self.is_working = False
-        self._go_text, self._ignore_text = tr("Update now"), tt("Ignore")
+        self._go_text = tr("Update now")
         self._on_air_said = False  # the line under the notes says you're live
         self.set_mode(busy, installed)
-        tall = max(self.ignore_button.sizeHint().height(), self.go_button.sizeHint().height())
-        for button in (self.ignore_button, self.go_button):  # side by side, one height
+        tall = max(self.later_button.sizeHint().height(), self.go_button.sizeHint().height())
+        for button in (self.later_button, self.go_button):  # side by side, one height
             button.setFixedHeight(tall)
         layout.addLayout(buttons)
         self.setMinimumWidth(self.WIDTH)
         self.setMinimumHeight(layout.totalMinimumSize().height())
 
     def going_back(self) -> None:
-        """Go Back to Stable: the same pop-up, with nothing to ignore."""
-        self._go_text, self._ignore_text = tt("Go back"), tt("Not now")
-        self.ignore_button.setText(self._ignore_text)
+        """Go Back to Stable: the same pop-up, with nothing to skip."""
+        self._go_text = tt("Go Back")
+        self.skip_button.hide()
 
     def set_mode(self, busy: bool, installed: bool) -> None:
         """Live or recording: Update now is off, and the line under the notes says why."""
@@ -347,8 +349,8 @@ class UpdatePrompt(QWidget):
 
     def working(self, on: bool) -> None:
         self.is_working = on
-        self.go_button.setEnabled(not on)
-        self.ignore_button.setText(tt("Cancel") if on else self._ignore_text)
+        for button in (self.skip_button, self.go_button):
+            button.setEnabled(not on)
         # the main button says what's happening (it's greyed out meanwhile)
         self.go_button.setText(tr("Downloading…") if on else self._go_text)
 
@@ -493,7 +495,7 @@ class Updater(QObject):
             return
         log.info("update check: %s is out (you have %s)", release.label, this_build())
         if not manual and QSettings().value(SKIPPED, "", type=str) == release.skip_id:
-            log.info("update check: %s was ignored here before, so it isn't offered again", release.label)
+            log.info("update check: %s was skipped here before, so it isn't offered again", release.label)
             return
         if not manual and self.busy():
             # never on air, and not later either: only right after opening (user 2026-12-28, on the 24/7 Mac)
@@ -610,7 +612,7 @@ class Updater(QObject):
             self._prompt.set_mode(self.busy(), self.installed)
 
     def show_prompt(self, release: update.Release, back: bool = False, by_itself: bool = False) -> None:
-        """back: Go Back to Stable, the same pop-up for an older stable version ("Go Back" or "Not Now").
+        """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button).
         by_itself: shown by the opening check, not asked for (on_air closes it)."""
         log.info("update pop-up: shown (%s, %s)", release.label, "by itself on opening" if by_itself else "asked for")
         dialog = self._popup("Update")
@@ -623,14 +625,8 @@ class Updater(QObject):
             prompt.show_status(update_unix_hint(self.why_not))
         dialog.add_tab("update", tr("Update"), prompt)
         fit_to(dialog, prompt)
-
-        def ignore() -> None:
-            if not back and not prompt.is_working:  # while it downloads, this button is Cancel
-                QSettings().setValue(SKIPPED, release.skip_id)
-                log.info("update pop-up: %s ignored", release.label)
-            dialog.reject()
-
-        prompt.ignore_button.clicked.connect(ignore)
+        prompt.later_button.clicked.connect(dialog.reject)
+        prompt.skip_button.clicked.connect(lambda: (QSettings().setValue(SKIPPED, release.skip_id), dialog.reject()))
         prompt.go_button.clicked.connect(lambda: self._go(release, pinned=back))
         dialog.finished.connect(lambda _code: self._cancel.set() if prompt.is_working and self.pending is None else None)
         dialog.finished.connect(lambda code: log.info("update pop-up: closed (%s)", "accepted" if code else "not now"))

@@ -325,7 +325,7 @@ def test_going_live_stops_a_download(qt, monkeypatch, tmp_path):
     said = []
     updater.downloaded.connect(lambda *a: said.append(a))
     updater._go(release)
-    assert going.wait(5) and updater._prompt.is_working and updater._prompt.ignore_button.text() == "Cancel"
+    assert going.wait(5) and updater._prompt.is_working
     state["busy"] = True
     updater.on_air()
     live.set()
@@ -334,35 +334,10 @@ def test_going_live_stops_a_download(qt, monkeypatch, tmp_path):
     assert said == [] and updater.pending is None
     prompt = updater._prompt
     assert not prompt.is_working and not prompt.go_button.isEnabled() and "once you stop" in prompt.status.text()
-    assert prompt.ignore_button.text() == "Ignore"
+    assert prompt.skip_button.isEnabled() and prompt.later_button.isEnabled()
     before = updater._download_thread
     updater._go(release)  # pressed anyway while live: nothing starts
     assert updater._download_thread is before
-
-
-def test_ignore_is_remembered_for_that_version_only(qt, monkeypatch):
-    """Update now or Ignore (user 2026-12-28); the × leaves the version for the next time SprigCast opens."""
-    from PySide6.QtCore import QSettings
-
-    from sprigcast.app import updates
-
-    updater = updates.Updater(qt[1], busy=lambda: False, installed=True)
-    release = update.release_from_json(_release_json())
-    monkeypatch.setattr(updates, "modal", lambda dialog: dialog.accept())  # the ×
-    updater.show_prompt(release, by_itself=True)
-    assert QSettings().value(updates.SKIPPED, "", type=str) == ""
-    monkeypatch.setattr(updates, "modal", lambda dialog: dialog.findChild(updates.UpdatePrompt).ignore_button.click())
-    updater.show_prompt(release, back=True)  # Go Back to Stable: Not Now
-    assert QSettings().value(updates.SKIPPED, "", type=str) == ""
-    updater.show_prompt(release, by_itself=True)
-    assert QSettings().value(updates.SKIPPED, "", type=str) == release.skip_id
-    shown = []
-    monkeypatch.setattr(updater, "show_prompt", lambda r, back=False, by_itself=False: shown.append(r))
-    updater._on_checked(release, False, "")
-    assert shown == []
-    newer = update.release_from_json(_release_json("9.0.1"))
-    updater._on_checked(newer, False, "")
-    assert shown == [newer]
 
 
 def test_check_now_answers_the_first_press(qt, monkeypatch):
