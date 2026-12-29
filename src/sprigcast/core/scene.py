@@ -838,6 +838,9 @@ class SceneCollection(BaseModel):
     sources: list[SourceConfig] = Field(default_factory=list)
     scenes: list[Scene] = Field(default_factory=list)
     folders: list[SceneFolder] = Field(default_factory=list)
+    # Blooms were wrapped into one sprig each (wrap_blooms) once: from then on a bloom may hold loose things, as
+    # Ungroup leaves them (user 2026-12-28: "sprigcast keep creating new groups I ungroup").
+    blooms_wrapped: bool = False
     active_scenes: dict[str, str] = Field(default_factory=dict)  # canvas id -> scene id
     outputs: list[Output] = Field(default_factory=list)
     recording: RecordingSettings = Field(default_factory=RecordingSettings)
@@ -2312,6 +2315,15 @@ class SceneCollection(BaseModel):
                 made.append(twin.name)
         return made
 
+    def wrap_old_blooms(self) -> list[Scene]:
+        """wrap_blooms once for a garden, the first time a build with this opens it (it then wraps what is loose,
+        as every start did before). From then on a garden opened again keeps what's in its blooms: things a group
+        was taken apart into (Ungroup, 2026-12-27) stay loose, where every start had put them back in a new group
+        named after the bloom ("Video Request 2")."""
+        if self.blooms_wrapped:
+            return []
+        return self.wrap_blooms()
+
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
@@ -2342,6 +2354,7 @@ class SceneCollection(BaseModel):
             part.folder = folder.id
             by_bloom[show.id] = part
             made.append(part)
+        self.blooms_wrapped = True
         return made
 
     def plugins_folder(self, canvas_id: str | None = None) -> SceneFolder:
