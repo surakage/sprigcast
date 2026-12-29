@@ -191,6 +191,36 @@ def fish() -> tuple[bytes, bytes, list[tuple[str, bytes]]]:
     return dump(rows), dump(facts), files
 
 
+def faces() -> tuple[bytes, list[tuple[str, bytes]]]:
+    """Critter Faces for the Face & Voice page: faces.json ({id: [name, group]} in the gallery's order) and each
+    filter's picture at 96 px (faces/<id>.webp): its prop, its fruit, or its critter or paint stand-in. The prices
+    and the one on now come live."""
+    from PySide6.QtCore import QBuffer, QIODevice, Qt
+    from PySide6.QtGui import QImage
+
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from sprigcast.store import critter_faces
+
+    art = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_faces"
+    names, files = {}, []
+    for group, pairs in critter_faces.GALLERY:
+        for key, label in pairs:
+            names[key] = [label, group]
+            for name in (f"prop-{key}.webp", f"fruit-{key}+00+00.webp", f"stand-in-{key}.webp", f"stand-in-on-{key}.webp",
+                         f"paint-{key}.webp"):
+                image = QImage(str(art / name))
+                if image.isNull():
+                    continue
+                image = image.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                buffer = QBuffer()
+                buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+                image.save(buffer, "WEBP", 82)
+                files.append((f"{key}.webp", bytes(buffer.data())))
+                break  # none: the page shows a plain face icon
+    return json.dumps(names, separators=(",", ":"), ensure_ascii=False).encode(), files
+
+
 def journal(rows: list) -> bytes:
     """The Field Journal's pages for the Dex (journal.json, read the first time a critter is opened): each critter's
     entry, types, what it is strong against and weak to, facts, base stats and the moves it learns, with the types
@@ -242,6 +272,10 @@ def pack(out: Path) -> Path:
         z.writestr("fish-facts.json", fish_facts)
         for name, data in fish_pictures:
             z.writestr(f"fish/{name}", data)
+        face_names, face_pictures = faces()
+        z.writestr("faces.json", face_names)
+        for name, data in face_pictures:
+            z.writestr(f"faces/{name}", data)
         import pond_tiles  # (beside this file) the Pond Cast page's pictures: the cast, each bait, each pond change
 
         for name, data in pond_tiles.tiles(ROOT):
