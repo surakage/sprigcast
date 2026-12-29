@@ -136,6 +136,11 @@ def name_left(tree, item) -> int:
     return int(x + TILE + 8)
 
 
+def lock_ink() -> str:
+    """A locked sprig's amber lock: the deeper one the sound levels have on a light theme."""
+    return theme.WARN if theme.mode_of(theme.theme_in_use) == "light" else "#d9a420"
+
+
 def _row_font(font: QFont) -> QFont:
     font = theme.colour_emoji(QFont(font))
     font.setWeight(QFont.Weight.Bold)
@@ -504,8 +509,9 @@ class LibraryDelegate(QStyledItemDelegate):
         if row == "bloom":
             out["band"] = QRectF(x0, top, full.right() - x0, h)
             out["arrow"] = QRectF(x0 + 2, mid - 7, 14, 14)
-            out["icon"] = QRectF(x0 + 24, mid - 8, 16, 16)
-            right = full.right() - 8
+            # (Petal, 1024) a narrow column: tighter gaps, so a picked (bolder) name still reads whole beside LIVE
+            name_at, right = (x0 + 42, full.right() - 6) if narrow else (x0 + 48, full.right() - 8)
+            out["icon"] = QRectF(x0 + (20 if narrow else 24), mid - 8, 16, 16)
             hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
             if index.data(ROLE_OPEN) and (not narrow or hovered):  # (Petal, 1024) its name first: menu on hover
                 out["menu"] = QRectF(right - 20, mid - 10, 20, 20)
@@ -515,13 +521,13 @@ class LibraryDelegate(QStyledItemDelegate):
                 f.setPixelSize(10)
                 f.setWeight(QFont.Weight.Black)
                 pill = max(38, QFontMetrics(f).horizontalAdvance(tr("LIVE")) + 14)  # (fr "EN DIRECT": its words whole)
-                if right - x0 - 48 - pill - 6 >= NAME_ROOM:
+                if right - name_at - pill - 6 >= NAME_ROOM:
                     out["live"] = QRectF(right - pill, mid - 8, pill, 16)
-                    right -= pill + 6
+                    right -= pill + (4 if narrow else 6)
                 else:  # (a narrow column) the name first: on air is a dot
                     out["dot"] = QRectF(right - 10, mid - 4, 8, 8)
                     right -= 16
-            out["name"] = QRectF(x0 + 48, top, right - x0 - 48, h)
+            out["name"] = QRectF(name_at, top, right - name_at, h)
             return out
         guide = x0 + 8 + (level - 1) * LEVEL_STEP  # each level's guide line under its arrow
         out["guide"] = QRectF(guide, top, 2, full.height())
@@ -677,7 +683,7 @@ class LibraryDelegate(QStyledItemDelegate):
                 p, g["icon"].toRect())
             if "lock" in g:
                 locked = bool(index.data(ROLE_LOCK))
-                lock = icons.pixmap("lock" if locked else "unlock", theme.PICK_TEXT if lit else "#d9a420" if locked else theme.MUTED, 15)
+                lock = icons.pixmap("lock" if locked else "unlock", theme.PICK_TEXT if lit else lock_ink() if locked else theme.MUTED, 15)
                 p.drawPixmap(QRectF(g["lock"].center().x() - 7.5, g["lock"].center().y() - 7.5, 15, 15).toRect(), lock)
             if "trash" in g:
                 bin_ = icons.pixmap("trash", theme.PICK_TEXT if lit else theme.BAD, 15)  # (on the bright row: its ink)
