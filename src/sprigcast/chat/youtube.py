@@ -212,7 +212,10 @@ def quota_paused() -> float:
 def _quota_out() -> None:
     global _paused_until
     _paused_until = next_youtube_day()
-    log.info("youtube chat: YouTube's daily limit is used up: paused until its next day")
+    from sprigcast.output import stream_details
+
+    log.info("youtube chat: YouTube's daily limit is used up: paused until its next day (this SprigCast used about "
+             "%d units since it opened: %s)", stream_details.youtube_spent_total(), stream_details.youtube_spent_words())
 
 
 def _is_quota(text: str) -> bool:
@@ -471,6 +474,9 @@ class YouTubeChat(QObject):
 
         request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
                                                        "Accept": "application/json", **HEADERS})
+        from sprigcast.output import stream_details
+
+        stream_details.youtube_spent(5, "chat")  # (liveChatMessages.streamList, Google's quota table)
         try:
             return urllib.request.urlopen(request, timeout=STREAM_TIMEOUT_S)
         except urllib.error.HTTPError as exc:

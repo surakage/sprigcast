@@ -583,7 +583,44 @@ def _twitch_search(text: str) -> list[tuple[str, str]]:
 # YouTube -----------------------------------------------------------------------------------------------
 
 
+# What this SprigCast took from YouTube's shared daily limit since it opened (Dew 12-29: the limit ran out 24 minutes
+# before a stream ended and the log couldn't say how much that PC had used). Costs from Google's quota table: a read
+# 1, a write 50, a search 100, a chat stream 5. Said in the log at every 500 and when the limit runs out.
+YOUTUBE_LOG_EVERY = 500
+_youtube_lock = threading.Lock()
+_youtube_spent: dict[str, int] = {}
+
+
+def youtube_cost(method: str, path: str) -> int:
+    if path.startswith("search"):
+        return 100
+    return 1 if method == "GET" else 50
+
+
+def youtube_spent(units: int, what: str) -> None:
+    """Count units of the shared YouTube limit (any thread)."""
+    with _youtube_lock:
+        before = sum(_youtube_spent.values())
+        _youtube_spent[what] = _youtube_spent.get(what, 0) + units
+        after = before + units
+    if after // YOUTUBE_LOG_EVERY > before // YOUTUBE_LOG_EVERY:
+        log.info("youtube: about %d units of the daily limit used since SprigCast opened (%s)", after,
+                 youtube_spent_words())
+
+
+def youtube_spent_words() -> str:
+    with _youtube_lock:
+        parts = sorted(_youtube_spent.items(), key=lambda kv: -kv[1])
+    return ", ".join(f"{what} {units}" for what, units in parts) or "none"
+
+
+def youtube_spent_total() -> int:
+    with _youtube_lock:
+        return sum(_youtube_spent.values())
+
+
 def _yt(token: str, method: str, path: str, body: dict | None = None) -> dict:
+    youtube_spent(youtube_cost(method, path), path.split("?", 1)[0])
     return _call(method, f"{YOUTUBE_API}/{path}", token, body, who="YouTube")
 
 

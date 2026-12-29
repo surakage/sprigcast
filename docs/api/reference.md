@@ -3191,7 +3191,7 @@ Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig`
 
 #### `sprig.link`
 
-Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs holding the same kind of thing can be linked.
+Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs or groups holding the same kinds of things, in the same order, can be linked.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

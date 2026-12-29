@@ -1467,9 +1467,10 @@ class SceneCollection(BaseModel):
         return None if any(c is None for c in found) else found
 
     def _same_things(self, a: Scene, b: Scene) -> bool:
-        """Two sprigs holding the same kinds of things in the same order (one thing each, for now)."""
+        """Two sprigs or groups holding the same kinds of things in the same order (user 2026-12-29 "can it work
+        for groups?"). Groups with sprigs nested inside are left out for now."""
         ta, tb = self._things(a), self._things(b)
-        return (ta is not None and tb is not None and len(ta) == len(tb) == 1
+        return (bool(ta) and ta is not None and tb is not None and len(ta) == len(tb)
                 and all(x.kind == y.kind and x.kind != PART_KIND for x, y in zip(ta, tb)))
 
     def _placements_of(self, part: Scene) -> list[SourceConfig]:
@@ -1583,9 +1584,13 @@ class SceneCollection(BaseModel):
         if main is None:
             return part
         by_id = self._by_id()[0]
+        made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
             thing = by_id.get(item.source)
             if thing is None:
+                continue
+            if thing.id in made:
+                item.source = made[thing.id]
                 continue
             own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind),
                                                       "name": f"{thing.name} (Vertical)"
@@ -1593,7 +1598,7 @@ class SceneCollection(BaseModel):
                                                       "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
             own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, part.canvas)]
             self.sources.append(own)
-            item.source = own.id
+            made[thing.id] = item.source = own.id
         part.shape_of = None
         placement = SourceConfig(id=self.new_source_id(PART_KIND), kind=PART_KIND, name=part.name,
                                  settings={"scene": part.id})

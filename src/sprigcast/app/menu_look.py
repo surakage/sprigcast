@@ -11,7 +11,10 @@ the rest of the time.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
+import logging
+import time
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QProxyStyle, QStyle, QWidget
 
@@ -175,6 +178,41 @@ def caps_of(action: QAction) -> list[str]:
     return [k for k in text.replace("++", "+Plus").split("+") if k]
 
 
+# How long a menu took to come up, said when that's slow: on the owner's PC (build 8) a sprig's right-click menu held the
+# window 400-580 ms, and the log could only say "in exec", which is all of Qt's work (Dew 2026-12-29).
+SLOW_MENU_MS = 150.0
+log = logging.getLogger(__name__)
+_opening: list["_Opening"] = []  # the menu coming up right now, until it's on screen
+
+
+class _Opening:
+    """One menu coming up: when each step ended (perf_counter), and the window's own timer run in the middle of it."""
+
+    def __init__(self, began: float, built: float):
+        self.began, self.built = began, built
+        self.ready = self.shown = self.painted = None
+        self.poll_ms = 0.0
+
+    def line(self, now: float, rows: int) -> str | None:
+        total = 1000 * (now - self.began)
+        if total < SLOW_MENU_MS:
+            return None
+        parts, last = [], self.began
+        for words, at in (("filled", self.built), ("made ready", self.ready), ("shown", self.shown),
+                          ("painted", self.painted), ("put on screen", now)):
+            if at is not None:
+                parts.append(f"{words} {1000 * (at - last):.0f}")
+                last = at
+        poll = f"; the preview timer took {self.poll_ms:.0f} of it" if self.poll_ms >= 1 else ""
+        return f"a menu of {rows} rows took {total:.0f} ms to come up: {', '.join(parts)}{poll}"
+
+
+def note_poll(began: float) -> None:
+    """The window's preview timer ran since `began` (perf_counter), maybe while a menu was coming up."""
+    if _opening:
+        _opening[0].poll_ms += 1000 * (time.perf_counter() - began)
+
+
 class V1Menu(QMenu):
     """A menu that draws group headings, key caps and the submenu ›, as the V1 mockup."""
 
@@ -189,7 +227,7 @@ class V1Menu(QMenu):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint
                             | Qt.WindowType.NoDropShadowWindowHint)
-        self.aboutToShow.connect(self._ready)
+        self.aboutToShow.connect(self._coming_up)
 
     def addMenu(self, *args):  # noqa: N802 (Qt naming)
         """A submenu made by name is a V1Menu too, so its picked choices get the ✓ (Dew's sweep 15: Chat's
@@ -242,6 +280,29 @@ class V1Menu(QMenu):
             return QFontMetrics(self._keys_font()).horizontalAdvance("+".join(caps)) + 4
         metrics = QFontMetrics(self._cap_font())
         return sum(metrics.horizontalAdvance(c) + 2 * CAP_PAD + 2 for c in caps) + CAP_GAP * (len(caps) - 1)
+
+    filling_since = None  # perf_counter when its rows began to be made, set by whoever opens it with exec
+
+    def _coming_up(self) -> None:
+        now = time.perf_counter()
+        began, self.filling_since = self.filling_since or now, None
+        _opening[:] = [_Opening(began, now)]
+        self._time_up = _opening[0]
+        self._ready()
+        self._time_up.ready = time.perf_counter()
+
+    def _on_screen(self) -> None:
+        """Back in the event loop after the first paint: the menu can be seen."""
+        up, self._time_up = self._time_up, None
+        if up is None:
+            return
+        if up in _opening:
+            _opening.remove(up)
+        line = up.line(time.perf_counter(), len(self.actions()))
+        if line is not None:
+            log.info("%s", line)
+
+    _time_up: _Opening | None = None
 
     def _ready(self) -> None:
         """Before it opens: Qt's own shortcut words give way to the key caps, and the menu is wide enough for
@@ -312,8 +373,6 @@ class V1Menu(QMenu):
             elif action.property(DIM):
                 run = action.data()
         if callable(run):
-            from PySide6.QtCore import QTimer
-
             for menu in QApplication.topLevelWidgets():  # every open menu: the ≡ list Tools opened from isn't its parent
                 if isinstance(menu, QMenu) and menu.isVisible():
                     menu.hide()
@@ -387,6 +446,16 @@ class V1Menu(QMenu):
             self.move(box.x(), max(room.top(), min(box.y(), room.bottom() - box.height() + 1)))
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        up = self._time_up
+        if up is not None and up.painted is None:
+            up.shown = time.perf_counter()
+            self._paint_menu(event)
+            up.painted = time.perf_counter()
+            QTimer.singleShot(0, self, self._on_screen)
+            return
+        self._paint_menu(event)
+
+    def _paint_menu(self, event) -> None:
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words
         under.setRenderHint(QPainter.RenderHint.Antialiasing)
         under.setPen(QPen(QColor(theme.EDGE_STRONG), 1))

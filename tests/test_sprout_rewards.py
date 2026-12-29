@@ -123,3 +123,21 @@ def test_a_kick_link_settles_on_kick_and_is_looked_for(clean, monkeypatch):
     finally:
         link.forget()
     assert "K1" not in community.kick_reward_ids()
+
+
+def test_a_reward_picked_before_twitchs_list_was_read_still_plays(clean, monkeypatch):
+    """24/7, build 8 (2026-12-28 23:49 CT): at opening the pick came before the account's rewards were read, gave way
+    to none, and four redeems played nothing."""
+    monkeypatch.setattr(rewards, "LAST", {})
+    monkeypatch.setattr(rewards, "LAST_FOR", {})
+    monkeypatch.setattr(community, "_READING", {"alpha"})  # (the read is under way)
+    link = clean.link()
+    assert link.pick("OURS") == "" and link.id == ""  # nothing of this account's known yet
+    rewards.LAST["twitch"], rewards.LAST_FOR["twitch"] = list(LIST), "alpha"  # the list comes in
+    assert link.catch_up() and link.id == "OURS"
+    late = clean.link("s2")
+    monkeypatch.setattr(rewards, "LAST", {})
+    monkeypatch.setattr(rewards, "LAST_FOR", {})
+    late.pick("OURS")
+    assert late.id == "" and late.matches(redeem("r1")) and late.id == "OURS"  # its first redeem says it's ours
+    assert not late.matches(redeem("r2", reward_id="THEIRS"))
