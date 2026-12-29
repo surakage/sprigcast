@@ -10448,5 +10448,13 @@
  "{n} Things Left: {parts}": "Reste {n} choses : {parts}",
  "{n} devices paired": "{n} appareils associés",
  "The line on top says Ready to Stream, or what's still left, with Optimize Now beside it to check this {computer}.": "La ligne du haut indique Prêt pour le live, ou ce qui reste, avec Optimiser maintenant à côté pour vérifier ce {computer}.",
- "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change them right here, or press a card's title to open its whole page.": "Six cartes regroupent vos réglages principaux : live, canevas, enregistrement, son, apparence et connexions. Modifiez-les ici, ou cliquez sur le titre d'une carte pour ouvrir sa page complète."
+ "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change them right here, or press a card's title to open its whole page.": "Six cartes regroupent vos réglages principaux : live, canevas, enregistrement, son, apparence et connexions. Modifiez-les ici, ou cliquez sur le titre d'une carte pour ouvrir sa page complète.",
+ "From your Twitch extension's Face & Voice page.": "Depuis la page Face & Voice de votre extension Twitch.",
+ "Stays For": "Dure",
+ "Viewers Change Your Voice": "Le public change votre voix",
+ "Viewer Voices": "Voix du public",
+ "{voice} Bits": "Bits pour {voice}",
+ "One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses.": "Une seule liste de filtres : ceux du sprig, puis ceux tout prêts que SprigCast ajoute pour vous, avec les noms de la fenêtre Filtres.",
+ "Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back.": "Chaque effet s'applique aussi à un sprig entier. Un filtre Figer, Tourner ou Retourner dure les secondes du gage. Un effet se termine même si SprigCast se ferme en plein milieu, et un effet en attente rend les points.",
+ "The day's free Worms no longer make SprigCast pause when a viewer first chats.": "Les Worms gratuits du jour ne font plus marquer de pause à SprigCast quand un spectateur écrit pour la première fois."
 }
