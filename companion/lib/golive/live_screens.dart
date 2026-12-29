@@ -16,6 +16,7 @@ import '../ui/kit.dart';
 import '../ui/home.dart' show Shape;
 import '../ui/home_tab.dart' show PhoneHome;
 import '../ui/me_tab.dart';
+import 'effects_panel.dart';
 import 'go_sheet.dart';
 import '../ui/panes.dart';
 import '../ui/tab_bar.dart';
@@ -321,6 +322,19 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   StreamSubscription<void>? _endSub;
   bool chatOn = true, _placed = false;
 
+  /// The Effects panel is open (Face, Voice, Sounds).
+  bool _fx = false;
+
+  /// This stream can have effects (an iPhone sharing its screen can't).
+  bool get _fxAny => live.fun.any;
+  void _openFx(bool on) {
+    if (on == _fx) return;
+    setState(() => _fx = on);
+  }
+
+  Widget _fxPanel(bool sideways) =>
+      EffectsPanel(fun: live.fun, camera: live.source != 'screen', sideways: sideways, onClose: () => _openFx(false));
+
   bool get _chatShown => _viewSwitch ? _chatPicked : chatOn;
 
   /// Upright strips: the Chat button swaps the picture for Chat (its own view), not a glance over the picture.
@@ -483,7 +497,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       child: Scaffold(
         backgroundColor: Colors.black,
         body: ListenableBuilder(
-          listenable: live,
+          listenable: Listenable.merge([live, live.fun]),
           builder: (context, _) {
             // user 2026-12-15: each form factor gets its own layout. A tablet or an open foldable: Chat in its own
             // column beside the picture. A foldable half open on a table: the picture above the fold, the buttons,
@@ -510,7 +524,9 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     final wide = media.size.width > media.size.height;
     final showChat = chatOn && _hasChat;
     final roomBeside = wide && media.size.width >= 840;
-    final side = showChat && roomBeside;
+    // Effects on a tablet (Petal): the panel takes the Chat column's place, or sits under the picture
+    final fx = _fx && _fxAny;
+    final side = (showChat || fx) && roomBeside;
     // upright, Chat is its own view in the picture's place (the Chat button switches back), never stacked under it
     _viewSwitch = !roomBeside;
     final chatView = _hasChat && _viewSwitch && _chatPicked;
@@ -545,23 +561,31 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           children: [
             _top(),
             const SizedBox(height: 10),
-            Expanded(
-              child: chatView
-                  ? Container(
-                      key: const Key('liveChatView'),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xff101412),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
-                    )
-                  : picture,
-            ),
+            if (fx && !roomBeside) ...[
+              Expanded(child: picture),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 300,
+                child: ClipRRect(borderRadius: BorderRadius.circular(18), child: _fxPanel(false)),
+              ),
+            ] else
+              Expanded(
+                child: chatView
+                    ? Container(
+                        key: const Key('liveChatView'),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xff101412),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
+                      )
+                    : picture,
+              ),
             const SizedBox(height: 10),
             if (note != null) ...[Center(child: note), const SizedBox(height: 10)],
             if (!side && pop != null) ...[Center(child: pop), const SizedBox(height: 10)],
-            Center(child: _buttons(false)),
+            Center(child: _buttons(false, effects: true)),
             const SizedBox(height: 10),
             Center(
               child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _holdToEnd()),
@@ -571,6 +595,15 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       ),
     );
     if (!side) return main;
+    if (fx) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: main),
+          SizedBox(width: media.size.width >= 1200 ? 400 : 340, child: _fxPanel(true)),
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -618,7 +651,12 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   /// The picture with everything over it (the phone layout; a tablet keeps it beside its Chat column).
   Widget _stage(bool sideways, {required bool chatOverlay}) {
     final chat = chatOn && _hasChat && chatOverlay;
-    return Stack(
+    final size = MediaQuery.sizeOf(context);
+    final fx = _fx && _fxAny;
+    // Effects open (Petal): the phone's own view shrinks whole beside or above the panel, so the face stays in view
+    final fxW = size.width < 600 ? 272.0 : 336.0;
+    final fxH = min(320.0, max(255.0, size.height * 0.36));
+    final picture = Stack(
       fit: StackFit.expand,
       children: [
         // the words of a screen share stay between the chips and Chat
@@ -630,6 +668,56 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           ),
         ),
         _tapNote(),
+      ],
+    );
+    if (fx) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            right: sideways ? fxW : 0,
+            bottom: sideways ? 0 : fxH,
+            child: GestureDetector(
+              key: const Key('effectsPicture'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _openFx(false), // a tap on the picture closes it
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _picture(room: const EdgeInsets.fromLTRB(16, 60, 16, 16)),
+                  SafeArea(
+                    right: false,
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Stack(
+                        children: [
+                          Positioned(left: 0, top: 0, right: 0, child: _top()),
+                          // the two newest chat lines stay in view above the panel
+                          if (chatOn && _hasChat)
+                            Positioned(left: 0, right: 40, bottom: 0, child: _chat(sideways, most: 64)),
+                          if (live.locked) Positioned.fill(child: Center(child: _lockBanner(sideways))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (sideways)
+            Positioned(right: 0, top: 0, bottom: 0, width: fxW, child: _fxPanel(true))
+          else
+            Positioned(left: 0, right: 0, bottom: 0, height: fxH, child: _fxPanel(false)),
+        ],
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        picture,
         SafeArea(
           child: Padding(
             padding: EdgeInsets.all(sideways ? 8 : 10),
@@ -647,8 +735,23 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Positioned(right: 0, top: 0, bottom: 0, child: _buttons(sideways))
                 else
                   Positioned(left: 0, right: 0, bottom: 66, child: _buttons(sideways)),
+                // Effects (Petal): upright in the Chat button's column, just above it; sideways it tops the column
+                if (!sideways && _fxAny)
+                  Positioned(
+                    right: 0,
+                    bottom: 156,
+                    child: SizedBox(
+                      width: 76,
+                      child: EffectsButton(on: live.fun.onWords.isNotEmpty, onTap: () => _openFx(true)),
+                    ),
+                  ),
                 if (chat)
-                  Positioned(left: 0, right: sideways ? 380 : 0, bottom: sideways ? 8 : 170, child: _chat(sideways)),
+                  Positioned(
+                    left: 0,
+                    right: sideways ? 380 : (_fxAny ? 76 : 0),
+                    bottom: sideways ? 8 : 170,
+                    child: _chat(sideways),
+                  ),
                 Positioned(
                   left: 0,
                   right: sideways ? 90 : 70,
@@ -777,8 +880,10 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buttons(false),
-                  if (chatOn && _hasChat)
+                  _buttons(false, effects: true),
+                  if (_fx && _fxAny)
+                    Expanded(child: _fxPanel(false))
+                  else if (chatOn && _hasChat)
                     Expanded(
                       child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
                     )
@@ -965,7 +1070,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   Widget _top() {
     final dead = live.deadZone || live.health == 'dead';
     final weak = dead || live.health == 'weak';
-    final tight = snug(context);
+    // the Effects panel takes part of the screen: the short words fit beside it
+    final tight = snug(context) || (_fx && _fxAny);
     // the phone's own stream counts its own places (user 2026-12-15); a PC stream shows the PC's count
     final viewers = ownChat.on ? ownChat.viewerTotal : widget.model?.viewers;
     final anyFailed = live.places.values.where((p) => p.state == 'failed' || p.state == 'retrying').toList();
@@ -1039,6 +1145,25 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 ),
               ),
             ),
+            // what Effects has on ("Deep"): a tap opens the panel
+            if (live.fun.onWords.isNotEmpty && !_fx)
+              GestureDetector(
+                key: const Key('effectsChip'),
+                onTap: () => _openFx(true),
+                child: _chip(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.auto_awesome_rounded, size: 15, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text(
+                        live.fun.onWords,
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             // Battery Saver or heat lowers the quality: say so for as long as it lasts (S26 log 2026-12-11)
             if (live.lighter.isNotEmpty)
               _chip(
@@ -1129,9 +1254,11 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buttons(bool sideways) {
+  Widget _buttons(bool sideways, {bool effects = false}) {
     final camera = live.source != 'screen';
     final items = <Widget>[
+      if ((sideways || effects) && _fxAny)
+        EffectsButton(on: live.fun.onWords.isNotEmpty, onTap: () => _openFx(!_fx), small: sideways),
       _LiveButton(
         key: const Key('liveMic'),
         label: live.muted ? t('Muted') : t('Mic'),
