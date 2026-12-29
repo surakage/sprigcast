@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -37,7 +36,6 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
@@ -233,7 +231,7 @@ _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT
 # (0.8 flat layout, user OK 12-23 9:08 PM CT: "Record and Go Live were round icon bubbles, now buttons with words")
 # Record is a plain raised pill with its word; its ⌄ (the recording menu) sits beside it. The dot stays plain ink until
 # it records (user 2026-12-04: a red dot looked like it was recording), then blinks red.
-HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 34px 0px 12px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
+HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 44px 0px 14px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
 RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same pill: the blinking red dot and "Recording" say it
 # Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
@@ -252,19 +250,23 @@ HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=
 # bubble as Record: dark waves while waiting, blinking On Air pink while live
 # (0.8 flat layout, user OK 12-23) the one loud button: Go Live in Go's green with its word; live, it turns On Air pink
 # and says End Stream, its waves blinking white and pale pink.
-HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b;"
+# (Petal's 3D buttons, 2026-12-29) Go Live's own green in Dark and Light alike, in each theme's accent hue
+GO_FACE = theme.ACCENT if theme.colors_in_use != "default" else theme.tint(
+    "#33c87c", theme.THEME_LOOKS[theme.theme_in_use])
+GO_FACE_HOVER = theme.ACCENT_HOVER if theme.colors_in_use != "default" else theme.mix(GO_FACE, "#ffffff", 0.08)
+GO_INK = theme.ACCENT_TEXT if theme.colors_in_use != "default" else "#07130d"
+HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 16px 0px 16px", extra=_PIN + " font-weight: 800;") + theme.raise_up(
+    f"QPushButton {{ background: {theme.lit_fill(GO_FACE)}; color: {GO_INK}; border-color: #2fae6b;"
     f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
-    f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; border-color: #2fae6b;"
+    f"QPushButton:hover {{ background: {theme.lit_fill(GO_FACE_HOVER)}; border-color: #2fae6b;"
     f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
-    f"QPushButton:pressed {{ background: #3cc27c; }}")
-HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
+    f"QPushButton:pressed {{ background: {theme.mix(GO_FACE, '#000000', 0.08)}; }}")
+HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 16px 0px 16px", extra=_PIN + " font-weight: 800;") + theme.raise_up(
     f"QPushButton {{ background: {theme.lit_fill(theme.LIVE)}; color: #ffffff; border-color: {theme.LIVE_EDGE};"
     f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}"
     f"QPushButton:hover {{ background: {theme.lit_fill(theme.LIVE_HOVER)}; border-color: {theme.LIVE_EDGE};"
     f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}")
 LIVE_BLINK = "#ffd6e4"  # the waves' second step on the pink button
-GO_INK = theme.ACCENT_TEXT
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
     ("both", "Both", "dual", "Show both canvases"),
@@ -315,6 +317,8 @@ TOOL_DISC = BAR_HEIGHT
 CLIP_HUE = "#c2369b"
 SHOT_HUE = "#8f5e3c"
 CAPTURE_HUE = "#2aa596"  # Virtual Cam (icon_pack TILE "teal")
+if theme.colors_in_use == "default":  # (Petal's 3D buttons, 2026-12-29)
+    CLIP_HUE, SHOT_HUE, CAPTURE_HUE = "#d736a5", "#98623d", "#23a997"
 CHAT_HUE = "#8cbf26"  # the colour sheet's Chat job (icon_pack TILE "lime")
 
 
@@ -434,7 +438,6 @@ class BarGroup(QFrame):
 
 
 _POLISHED = Qt.WidgetAttribute.WA_WState_Polished
-ADD_MENU_READY_MS = 4000  # after the Live screen is made: the + Add menu made ready (Destinations._ready_add_menu)
 
 
 class Elided(QLabel):
@@ -740,10 +743,6 @@ def _sentence(note: str) -> str:
 
 SWITCH_TIP = "On: Go live sends here. Off: skipped."
 SWITCH_TIP_LIVE = "Off: end the stream to this place only. On: start it again."
-# + Add: the five everyday places and Custom RTMP; every other place is behind "Show all…" (app/place_picker.py).
-# A-Z, as every list is (Dew's sweep 50); Custom RTMP last, as it isn't a place of its own
-SERVICE_CHOICES = (("facebook", "Facebook"), ("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"),
-                   ("youtube", "YouTube"), ("custom", "Custom RTMP"))
 # V1 Edit: tools sit bare inside a dark rounded group; the picked shape is the selected colour.
 SEG_TOOL_STYLE = (
     "QPushButton { background: transparent; border: none; border-radius: 9px; padding: 0;"
@@ -1164,7 +1163,7 @@ class LiveSide(QWidget):
                  on_mic_first: Callable[[bool], None] | None = None,
                  on_camera: Callable[[], None] | None = None,
                  on_camera_settings: Callable[[], None] | None = None):
-        """on_destination(id): open Settings on a place (None: the first, "new:<service>": add one).
+        """on_destination(id): open a place's pop-up (None: the first; "setup": Stream Setup, to add one).
         on_place(id, action): Edit mode's quick changes: "remove", "shape", "test"; and the order: "up",
         "down", or "to:N" (dragged to position N)."""
         super().__init__()
@@ -1219,13 +1218,14 @@ class LiveSide(QWidget):
             f"QPushButton#recordMore:hover {{ background: {theme.RAISED}; }}")
         # (user 12-24) the ⌄ sits inside Record's pill, so it reads as Record's own menu
         self.record_more.setParent(self.record)
-        self.record_more.setFixedSize(26, HEADER_PILL_HEIGHT - 8)
+        self.record_more.setFixedSize(29, HEADER_PILL_HEIGHT - 8)
         self.record_more.setStyleSheet(
             f"QPushButton#recordMore {{ background: transparent; border: none; border-left: 1px solid {theme.EDGE};"
             f" border-radius: 0px; padding: 0px; min-height: 0px; }}"
-            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER}; }}")
+            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER};"
+            " border-top-right-radius: 13px; border-bottom-right-radius: 13px; }")
         inside = QHBoxLayout(self.record)  # (no event filter: a layout keeps it at the pill's right edge)
-        inside.setContentsMargins(0, 0, 6, 0)
+        inside.setContentsMargins(0, 0, 1, 0)  # its arrow in the middle of the part right of the line
         inside.addStretch(1)
         inside.addWidget(self.record_more, 0, Qt.AlignmentFlag.AlignVCenter)
         head.addWidget(self.record)
@@ -1294,7 +1294,7 @@ class LiveSide(QWidget):
         self.camera = tool_disc("camera", CAPTURE_HUE, "", "Virtual Cam", checkable=True)
         if on_camera is not None:
             self.camera.clicked.connect(on_camera)
-        self.camera_settings = tool_disc("gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
+        self.camera_settings = tool_disc("outline:gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
                                          "Virtual Cam Settings")
         if on_camera_settings is not None:
             self.camera_settings.clicked.connect(on_camera_settings)
@@ -1337,38 +1337,9 @@ class LiveSide(QWidget):
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
-        self.add_menu = V1Menu("", self)
-        # (V1 mockup 03, "+ Add": the logos as 24 px tiles, roomy rows, the names heavier)
-        from sprigcast.app.menu_look import _BigIcons
-
-        big = _BigIcons(24)
-        big.setParent(self.add_menu)
-        self.add_menu.setStyle(big)
-        self.add_menu.setStyleSheet("QMenu::item { padding: 8px 40px 8px 8px; font-weight: 600; }"
-                                    " QMenu::icon { padding-left: 8px; }")
-        for key, label in SERVICE_CHOICES:
-            # A turn later, once the menu has closed: Settings opened from inside the menu's click came up with
-            # nothing for screen readers to read (no controls listed at all; PC, 2026-11-20). Sound's menus: #784.
-            self.add_menu.addAction(platform_logos.icon(key, 24, "RT" if key == "custom" else label[:2]),
-                                    tr(label)).triggered.connect(
-                lambda _=False, k=key: QTimer.singleShot(0, self, lambda: on_destination(f"new:{k}")))
-        self.add_menu.addSeparator()
-
-        def show_all() -> None:  # after the menu has closed: a pop-up opened from inside a menu's click fights it
-            def ask() -> None:
-                from sprigcast.app.place_picker import pick_place
-
-                key = pick_place(self.window())
-                if key:
-                    on_destination(f"new:{key}")
-            QTimer.singleShot(0, self, ask)
-
-        from sprigcast.output.stream import SHOW_ALL
-
-        self.show_all_places = self.add_menu.addAction(tt(SHOW_ALL))
-        self.show_all_places.triggered.connect(lambda _=False: show_all())
-        self.add_place.clicked.connect(self._show_add_menu)
-        QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
+        # a turn later: a window opened inside the click had nothing for screen readers to read (PC, 2026-11-20)
+        self._add = lambda: QTimer.singleShot(0, self, lambda: on_destination("setup"))
+        self.add_place.clicked.connect(lambda _=False: self._add())  # Stream Setup: every platform is there
         # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
         # on blue; the word is its tooltip and its name for screen readers.
         self.details = QPushButton()
@@ -1656,27 +1627,6 @@ class LiveSide(QWidget):
 
     # Destinations ---------------------------------------------------------------------------
 
-    def _show_add_menu(self) -> None:
-        # popup, not exec: no second event loop inside the click. Made ready ahead (_ready_add_menu) too: its first
-        # open made, styled and measured it then and there, 67 ms on the PC while live (2026-11-18).
-        self._ready_add_menu()
-        # Its right edge under the button's (the + is last in the row, at the card's right edge).
-        corner = self.add_place.mapToGlobal(self.add_place.rect().bottomRight())
-        self.add_menu.popup(corner - QPoint(self.add_menu.sizeHint().width() - 1, 0))
-
-    def _ready_add_menu(self) -> None:
-        """The + Add menu styled, measured and given its window, once, before it's first wanted."""
-        import shiboken6
-
-        if getattr(self, "_add_menu_ready", False) or not shiboken6.isValid(self.add_menu):
-            return
-        self._add_menu_ready = True
-        self.add_menu.ensurePolished()
-        self.add_menu.adjustSize()
-        # create(), not winId(): winId() marks it native, which makes its parent and the parent's other
-        # children native too, and a native parent window warned "must be a top level window" (PC soak 2026-11-18).
-        self.add_menu.create()
-
     def set_editing(self, on: bool) -> None:
         """Edit mode (V1): each place on its own raised card with a drag handle, its shape (Horizontal | Vertical),
         its gear and Remove, without leaving Live. Order by dragging; Twitch's test mode is in its gear."""
@@ -1727,7 +1677,7 @@ class LiveSide(QWidget):
                 empty.setIcon(icons.icon("plus", "#0c2b1a", 14))  # the words' ink on the green
                 empty.setStyleSheet(theme.button_style(15, "5px 14px") + theme.SAVE_COLORS)
                 empty.setCursor(Qt.CursorShape.PointingHandCursor)
-                empty.clicked.connect(self._show_add_menu)
+                empty.clicked.connect(lambda _=False: self._add())
                 self.places.addWidget(empty, 0, Qt.AlignmentFlag.AlignLeft)
             for place in places:
                 row = self._place_row(place)

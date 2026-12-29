@@ -10933,7 +10933,7 @@
     {
       "name": "sprouts.run",
       "group": "sprout",
-      "about": "Start a Sprout, or put it in the line.",
+      "about": "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
       "fields": [
         {
           "name": "sprout",
@@ -10941,6 +10941,12 @@
           "about": "name or id",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "values",
+          "required": false,
+          "about": "an object, like {\"color\": \"red\"}",
+          "type": "object"
         }
       ],
       "looksOnly": false,
@@ -10955,6 +10961,62 @@
           "name": "waiting",
           "type": "array",
           "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.setValue",
+      "group": "sprout",
+      "about": "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the value's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": true,
+          "about": "what it is now",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "now",
+          "type": "string",
+          "about": "what it is now, as its kind holds it"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.signal",
+      "group": "sprout",
+      "about": "Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the signal's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": false,
+          "about": "what it says",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "started",
+          "type": "integer",
+          "about": "how many it started"
         }
       ]
     },
@@ -10984,6 +11046,21 @@
           "name": "stopped",
           "type": "integer",
           "about": "how many were running"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.values",
+      "group": "sprout",
+      "about": "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "values",
+          "type": "array",
+          "about": "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}"
         }
       ]
     },
@@ -11858,6 +11935,12 @@
           "about": "a sound's name or id (without it: the mics)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "by",
+          "required": false,
+          "about": "who asked for it (a viewer's name)",
+          "type": "string"
         }
       ],
       "looksOnly": false,

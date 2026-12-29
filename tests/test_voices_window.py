@@ -164,3 +164,21 @@ def test_the_voice_changer_is_linked_to_one_mic(app):
     finally:
         card.close()
         QSettings().remove("voices")
+
+
+def test_viewer_voices_keeps_the_switch_the_seconds_and_each_price(window):
+    """(user 2026-12-29, the extension's Face & Voice page) off to start; a price is kept only where it was set."""
+    from sprigcast import voice_viewers
+
+    window.open_page("viewers")
+    assert not window.viewers_on.isChecked() and window.viewers_seconds.value() == 30
+    assert "clear" not in window.viewer_bits and len(window.viewer_bits) == 66
+    assert window.viewer_bits["deep"].text() == "Free" and window.viewer_bits["robot"].text() == "50 Bits"
+    window.viewers_on.click()
+    window.viewers_seconds.setValue(45)
+    window.viewer_bits["robot"].setValue(200)
+    window.viewer_bits["deep"].setValue(10)
+    window.viewer_bits["ghost"].setValue(0)
+    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 200, "deep": 10, "ghost": 0}}
+    window.viewer_bits["robot"].setValue(50)  # back to the usual: not kept
+    assert voice_viewers.load()["bits"] == {"deep": 10, "ghost": 0}

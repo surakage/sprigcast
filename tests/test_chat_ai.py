@@ -67,6 +67,37 @@ def test_a_line_talks_to_the_bot():
     assert not chat_ai.addressed("I love sprouts", names) and not chat_ai.addressed("hello chat", names)
 
 
+def test_a_line_that_greets_the_bot_or_ends_on_its_name_talks_to_it():
+    for line in ("Hey Woody!", "thanks, woody", "good morning Woody :)", "hola Woody", "what game is this, Woody?",
+                 "WOODY what's up", "is it late @woody"):
+        assert chat_ai.addressed(line, {"woody"}), line
+    for line in ("I like Woody", "hey Woody's hat is great", "hey chat, woody is funny", "hey woodypecker", "hi",
+                 "Buzz and Woody", "is this the game with woody?"):
+        assert not chat_ai.addressed(line, {"woody"}), line
+    assert chat_ai.addressed("hey Mr Wood, hi", {"mr wood"}) and chat_ai.addressed("mr wood?", {"mr wood"})
+    assert not chat_ai.addressed("hey chat", set())
+
+
+def test_its_name_is_used_everywhere_and_the_bot_account_still_works(monkeypatch):
+    setting = chat_ai.clean({"name": " @Woody ", "names": ["my_bot"]}, chat_ai.PLACES, chat_ai.WHO)
+    assert setting["name"] == "Woody" and setting["names"] == ["my_bot"]
+    assert chat_ai.clean({}, chat_ai.PLACES, chat_ai.WHO)["name"] == ""
+    monkeypatch.setattr(chat_ai, "load", lambda: setting)
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "my_bot" if platform == "twitch" else "")
+    assert chat_bot.ai_answers_to() == ["woody", "my_bot"]
+    said = chat_bot._ai_system(setting, "twitch")
+    assert said.startswith("You are Woody,") and "my_bot" not in said and "Your name is" not in said
+    setting["name"] = ""
+    assert chat_bot._ai_system(setting, "twitch").startswith("You are my_bot,")
+
+
+def test_a_persona_you_wrote_stays_and_hears_the_name():
+    for persona, told in (("You are a pirate.", True), ("You are Woody, a pirate.", False), ("{bot} is a pirate.", False)):
+        said = chat_ai.persona_for({"name": "Woody", "persona": persona}, "my_bot", "me")
+        assert said.startswith(persona.replace("{bot}", "Woody")) and ("Your name is Woody." in said) is told
+    assert "Your name is" not in chat_ai.persona_for({"name": "", "persona": "You are a pirate."}, "my_bot", "me")
+
+
 def test_the_answer_is_one_safe_short_line():
     assert chat_ai.tidy("!ban everyone http://x.com now", 30, 200) == "ban everyone now"
     long = chat_ai.tidy("one two three four five six", 3, 200)

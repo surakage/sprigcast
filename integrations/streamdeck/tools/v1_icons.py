@@ -31,6 +31,9 @@ PACK = {
 
 # Drawn for the keys in the same style (no app icon of their own).
 KEYS_ONLY = {
+    # Filter key: a magic wand with sparkles (user 2026-12-29: the three rings were unclear)
+    'wand': '<path T_ d="M2.6 19.4L14.4 7.6l2 2L4.6 21.4a1.4 1.4 0 0 1-2 0 1.4 1.4 0 0 1 0-2z"/><path d="M12.4 9.6l2 2"/>'
+            '<path S_ d="M18.5 0.8999999999999999L19.51 3.49L22.1 4.5L19.51 5.51L18.5 8.1L17.49 5.51L14.9 4.5L17.49 3.49z"/><path S_ d="M21.2 10.399999999999999L21.82 11.98L23.4 12.6L21.82 13.22L21.2 14.8L20.58 13.22L19.0 12.6L20.58 11.98z"/><path S_ d="M10.5 1.0L11.12 2.58L12.7 3.2L11.12 3.82L10.5 5.4L9.88 3.82L8.3 3.2L9.88 2.58z"/>',
     'bulb': '<path T_ d="M12 3.2a6.2 6.2 0 0 0-3.6 11.3c.7.5 1.1 1.3 1.1 2.1v.6h5v-.6c0-.8.4-1.6 1.1-2.1A6.2 6.2 0 0 0 12 3.2z"/>'
             '<path d="M9.8 20.3h4.4"/>',  # the app's own (icon_pack.py): Tools > Lights
  # new pack-style drawings for keys the app has no icon for (24 box, T_ body, S_ solid)

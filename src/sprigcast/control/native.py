@@ -2695,14 +2695,42 @@ class NativeApi:
             raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
         return found["id"]
 
-    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    @action("sprouts.run", "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
+            sprout="name or id", values="?an object, like {\"color\": \"red\"}")
     def sprouts_run(self, data):
         from sprigcast import sprouts
 
-        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        values = _get(data, "values", dict, optional=True) or {}
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)), values=dict(list(values.items())[:50]))
         if why:
             raise ApiError("not_allowed", why)
         return sprouts.state()
+
+    @action("sprouts.signal", "Send a signal: every Sprout that waits for it starts (or goes on), with words as its "
+            "{message}.", name="the signal's name", words="?what it says")
+    def sprouts_signal(self, data):
+        from sprigcast import sprouts
+
+        name = _get(data, "name", str)
+        return {"started": sprouts.send_signal(name, (_get(data, "words", str, optional=True) or "")[:300])}
+
+    @action("sprouts.values", "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, "
+            "each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.")
+    def sprouts_values(self, data):
+        from sprigcast import sprout_values
+
+        return {"values": sprout_values.rows()}
+
+    @action("sprouts.setValue", "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+            name="the value's name", words="what it is now")
+    def sprouts_set_value(self, data):
+        from sprigcast import sprouts
+        from sprigcast.chat_actions import ActionError
+
+        try:
+            return {"now": sprouts.set_value(_get(data, "name", str), _get(data, "words", str))}
+        except ActionError as exc:
+            raise ApiError("not_allowed", str(exc)) from None
 
     @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
             sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
