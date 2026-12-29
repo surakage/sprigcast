@@ -45,13 +45,14 @@ def window(monkeypatch, tmp_path):
 def test_settings_are_kept_as_you_change_them(window):
     assert window.spec_note.isHidden() and window.spec_notes.text() == "Keep to a small model."
     window.ai_on.setChecked(True)
+    window.name.setText("Woody")
     window.names.setText("sprout, Sproutbot")
     window.cooldown.setValue(90)
     window.recap_on.setChecked(True)
     assert window._keep()
     kept = chat_ai.load()
     assert kept["enabled"] and kept["names"] == ["sprout", "sproutbot"] and kept["cooldown_s"] == 90
-    assert kept["recap"]["enabled"]
+    assert kept["recap"]["enabled"] and kept["name"] == "Woody" and "@woody" in window.state_words.text()
 
 
 def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
