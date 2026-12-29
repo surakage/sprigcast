@@ -319,10 +319,12 @@ class PageCards(QWidget):
 
     LEAST = 330  # a column is never narrower than this, or than its widest card needs
 
-    def __init__(self, *columns: list[SetCard], parent: QWidget | None = None, most: int = ROW_MOST):
-        """most: how tall a line may get (less on a page with a long list of them)."""
+    def __init__(self, *columns: list[SetCard], parent: QWidget | None = None, most: int = ROW_MOST,
+                 even: bool = False):
+        """most: how tall a line may get (less on a page with a long list of them). even: every line is that tall, and
+        the columns end where they end."""
         super().__init__(parent)
-        self.most = most
+        self.most, self.even = most, even
         self.columns = [[card for card in column if card is not None] for column in columns]
         self.count = 0
         self._waiting = False
@@ -431,7 +433,7 @@ class PageCards(QWidget):
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(GAP)
             lines = sum(card.lines() for card in column)
-            level = lines > 0 and max(tall) - its <= LEVEL * lines
+            level = not self.even and lines > 0 and max(tall) - its <= LEVEL * lines
             # its lines take the room themselves: a layout's stretch would share the whole height, not what's over
             tall_line = height + (max(tall) - its) / lines if level else height
             for card in column:
@@ -471,6 +473,8 @@ class PageCards(QWidget):
 
     def _line(self, columns: list[list[SetCard]]) -> int:
         """How tall every line on the page is: as tall as the fullest column has room for."""
+        if self.even:
+            return self.most
         room = self._port.height() if self._port is not None and self.isVisible() else 0
         heights = [self.most]
         for column in columns:

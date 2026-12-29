@@ -56,7 +56,7 @@ def test_only_effects_with_a_key_are_listed_and_keys_are_kept(effects):
     col = garden(**{SPIN: "Ctrl+1", "plugin:freeze:sprig:corner": "Ctrl+2"})
     made = page(col)
     assert lines(made) == [("Corner", "Freeze · Every Bloom"), ("Facecam", "Spin · Live Gameplay")]
-    assert made.cards["Effects"].say.text() == "2 keys" and made.count.text() == "2 Keys Set"
+    assert made.cards["Effects"].say.text() == "2 Keys" and made.count.text() == "2 Keys Set"
     assert made.result_hotkeys() == col.hotkeys and made.problem() is None
     made.show_kind("plugins")
     assert made.cards["Effects"].isHidden()

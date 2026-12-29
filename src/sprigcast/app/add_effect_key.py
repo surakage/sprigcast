@@ -49,19 +49,20 @@ class EffectTile(QAbstractButton):
         p.setPen(QPen(QColor(theme.TEXT_BRIGHT if picked or self.hasFocus() else theme.PANE_LINE), 2 if picked else 1))
         p.drawRoundedRect(self.rect().toRectF().adjusted(1, 1, -1, -1), 11, 11)
         font = self.font()
-        font.setPixelSize(13)
         font.setWeight(font.Weight.Bold)
-        room = self.width() - 12
-        fits = QFontMetrics(font).horizontalAdvance(self.text()) <= room
-        if not fits and max(QFontMetrics(font).horizontalAdvance(w) for w in self.text().split()) > room:
-            font.setPixelSize(11)  # (a long word in another language)
-        words = 17 if fits else 32  # (a long name takes two lines)
-        top = (self.height() - self.MARK - 6 - words) // 2
+        room, flags = self.width() - 10, int(Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap)
+        for size in (13, 12, 11):  # (a long name in another language: two lines, then smaller, then three)
+            font.setPixelSize(size)
+            need = QFontMetrics(font).boundingRect(QRect(0, 0, room, 200), flags, self.text())
+            if need.width() <= room and need.height() <= 36:
+                break
+        words = min(need.height(), self.height() - self.MARK - 10)
+        gap = 6 if words < 40 else 2
+        top = (self.height() - self.MARK - gap - words) // 2
         p.drawPixmap((self.width() - self.MARK) // 2, top, self._mark.pixmap(QSize(self.MARK, self.MARK)))
         p.setFont(font)
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(QRect(6, top + self.MARK + 6, room, words),
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, self.text())
+        p.drawText(QRect(5, top + self.MARK + gap, room, words + 2), flags, self.text())
         p.end()
 
     def enterEvent(self, event) -> None:  # noqa: N802

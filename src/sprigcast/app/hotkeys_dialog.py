@@ -185,9 +185,6 @@ class EffectRow(CardRow):
         trash.setAutoDefault(False)
         trash.setToolTip(tr("Remove {name}", name=f"{effect.name}: {effect.line}"))
         trash.setAccessibleName(trash.toolTip())
-        kept = trash.sizePolicy()
-        kept.setRetainSizeWhenHidden(True)  # (one a search found has none: its key box stays in line)
-        trash.setSizePolicy(kept)
         trash.setVisible(self.kept)
         self.layout().addWidget(trash)
 
@@ -273,8 +270,8 @@ class HotkeysPage(QWidget):
         self.nothing.hide()
         col.addWidget(self.nothing)
         # the sounds' table under the first two columns' cards; the third column (side) runs on past it
-        self.top, self.more, self.side = (PageCards([], [], [], most=LINE) for _ in range(3))
-        self.below = PageCards([], [], [], most=LINE)  # the plugins; all of the Blooms and Plugins tabs, and a search
+        self.top, self.more, self.side = (PageCards([], [], [], most=LINE, even=True) for _ in range(3))
+        self.below = PageCards([], [], [], most=LINE, even=True)  # the plugins; all of the Blooms and Plugins tabs, and a search
         self.wide = QWidget()
         self.across = QHBoxLayout(self.wide)
         self.across.setContentsMargins(0, 0, 0, 0)
@@ -407,6 +404,16 @@ class HotkeysPage(QWidget):
         self.cards["Effects"].add(row)
         return row
 
+    def _line_up(self) -> None:
+        """A line without a trash keeps its room while another shows one, so the keys stay in one column."""
+        shown = [r for r in self.cards["Effects"].rows if not r.isHidden()]
+        some = any(r.kept for r in shown)
+        for row in shown:
+            policy = row.trash.sizePolicy()
+            if policy.retainSizeWhenHidden() != some:
+                policy.setRetainSizeWhenHidden(some)
+                row.trash.setSizePolicy(policy)
+
     def _effect_row(self, action: str) -> EffectRow | None:
         return next((r for r in self.cards["Effects"].rows if r.action == action), None)
 
@@ -424,7 +431,8 @@ class HotkeysPage(QWidget):
     def _say_effects(self) -> None:
         self.cards["Effects"].head_only(not any(r.kept for r in self.cards["Effects"].rows) and not self.search.text())
         n = sum(1 for r in self.cards["Effects"].rows if not r.edits[r.action].keySequence().isEmpty())
-        self.cards["Effects"].set_say(tt("No Keys Yet") if n == 0 else tr("1 key") if n == 1 else tr("{n} keys", n=n))
+        self.cards["Effects"].set_say(tt("No Keys Yet") if n == 0 else tt("1 key") if n == 1 else tt("{n} keys", n=n))
+        self._line_up()
 
     def add_effect(self) -> None:
         """Add in the Effects card's head: a pop-up picks the sprig, where, the effect and its key."""
