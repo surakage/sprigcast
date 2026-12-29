@@ -2106,6 +2106,7 @@ class MainWindow(QMainWindow):
     def _tree_item_menu(self, under: QTreeWidgetItem, pos) -> None:
         """Right-click on the open bloom's sprigs: their usual menu, with Group for several picked and Ungroup on a
         group (user 12-27)."""
+        began = time.perf_counter()
         kind = under.data(0, ROLE_ROW)
         where = self.scene_tree.viewport().mapToGlobal(pos)
         key = self._tree_row_key(under)
@@ -2133,6 +2134,7 @@ class MainWindow(QMainWindow):
             if first is not None and not first.property(menu_look.GROUP):  # (a headed group brings its own line)
                 menu.insertSeparator(first)
         theme.ui_burst()
+        menu.filling_since = began
         menu.exec(where)
         menu.deleteLater()
 
@@ -2144,7 +2146,9 @@ class MainWindow(QMainWindow):
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
 
     def _on_preview_menu(self, canvas_id: str, index: int, where) -> None:
+        began = time.perf_counter()
         menu = self._preview_menu(canvas_id, index)
+        menu.filling_since = began
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(where)
         menu.deleteLater()
@@ -5601,6 +5605,15 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
 
     def _poll_engine(self) -> None:
+        from sprigcast.app.menu_look import note_poll
+
+        began = time.perf_counter()
+        try:
+            self._poll_engine_now()
+        finally:
+            note_poll(began)  # (a menu coming up runs this in its own loop)
+
+    def _poll_engine_now(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
