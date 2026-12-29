@@ -1546,12 +1546,14 @@ class Preview(QWidget):
         return pill
 
     def _paint_size_chip(self, p: QPainter, rect: QRectF) -> None:
-        """Build: the canvas's size in its corner, and how to leave a sprig that's open in place."""
+        """Build: how to leave a sprig that's open in place, in the canvas's corner (its size is said over the canvas)."""
         self._size_chip = QRectF()
         self._canvas_rect = QRectF(rect)
         if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
             return
-        words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        words = tr(self.subtitle) if self.inner is not None and self.subtitle else ""
+        if not words:
+            return
         spot = QRectF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8,
                       p.fontMetrics().horizontalAdvance(words) + 24, 26)
         if any(spot.intersects(b) for b in getattr(self, "_sample_boxes", ())):  # (Petal) a sample shows there

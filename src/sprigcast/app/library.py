@@ -88,7 +88,8 @@ TILE = 20  # a sprig's kind tile
 PLUS = 26  # the round + on a heading
 INDENT = 14
 CARDS = False  # (user 2026-12-28) the blooms are a plain list on the column, no card behind them
-CARD_BAR = 34  # (Petal) the Blooms card's bar, as the inspector's cards
+CARD_BAR = 34  # (Petal) a folder card's bar
+HEAD_BAR = 42  # the Blooms card's own head, as every card on Build and Live
 
 
 def heading_item(title: str, note: str, folder_key: str) -> QTreeWidgetItem:
@@ -1135,6 +1136,14 @@ class Library(QFrame):
     under it (a group opens to its things), so there's no second list. While you search, sprigs no bloom shows
     are found too."""
 
+    SIDES = (8, 0, 8, 8)  # round its bar and rows, inside the card's thin edge
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        """(Petal BUILD3-SPEC) one rounded card on the well: its bar, then the plain list."""
+        from sprigcast.app.live_stage import CARD_ROUND, paint_card
+
+        paint_card(self, CARD_ROUND, HEAD_BAR)
+
     tab_picked = Signal(str)  # kept for the tour's old stops: "" Blooms, PART_ROOT every sprig (search / tests)
 
     def rows_need(self) -> int:
@@ -1152,7 +1161,7 @@ class Library(QFrame):
             if item.isExpanded():
                 todo.extend(item.child(i) for i in range(item.childCount()))
         m = self.layout().contentsMargins()
-        return m.top() + m.bottom() + self.search.sizeHint().height() + 14 + CARD_BAR + rows
+        return m.top() + m.bottom() + self.search.sizeHint().height() + 21 + HEAD_BAR + rows
 
     def __init__(self, tree: LibraryTree):
         super().__init__()
@@ -1161,10 +1170,9 @@ class Library(QFrame):
         self.tab_buttons: dict[str, QPushButton] = {}
         self.small = None
         self.setObjectName("libraryCard")
-        self.setStyleSheet(f"#libraryCard {{ background: {theme.BG}; border: none; }}")  # the well, as the inspector
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("#libraryCard { background: transparent; border: none; }")  # (paintEvent: a rounded card)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(*self.SIDES)
         layout.setSpacing(10)
         self.head = layout
         self.search = QLineEdit()
@@ -1190,13 +1198,13 @@ class Library(QFrame):
         inside.setSpacing(0)
         bar = self.tabs_pill = QFrame()  # (the tour's old name for what heads the list)
         bar.setObjectName("bloomsBar")
-        bar.setFixedHeight(CARD_BAR)
+        bar.setFixedHeight(HEAD_BAR)
         self._bar_style(open_=True)
         line = QHBoxLayout(bar)
-        line.setContentsMargins(4, 0, 0, 0)
+        line.setContentsMargins(6, 0, 0, 0)
         line.setSpacing(8)
         self.title = QLabel(tr("Blooms"))
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 900;")
         line.addWidget(self.title, 1)
         self.add = QPushButton()
         self.add.setObjectName("bloomsAdd")
@@ -1227,7 +1235,7 @@ class Library(QFrame):
         room.setObjectName("bloomsSearch")
         room.setStyleSheet("#bloomsSearch { background: transparent; border: none; }")
         room_lay = QHBoxLayout(room)
-        room_lay.setContentsMargins(0, 2, 0, 6)
+        room_lay.setContentsMargins(0, 9, 0, 6)
         room_lay.addWidget(self.search)
         inside.addWidget(room)
         tree.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._fit_bar_room))
@@ -1286,8 +1294,8 @@ class Library(QFrame):
         if small == self.small:
             return
         self.small = small
-        side = 6 if small else 10
-        self.layout().setContentsMargins(side, 10, side, 10)
+        side = 6 if small else self.SIDES[0]
+        self.layout().setContentsMargins(side, 0, side, self.SIDES[3])
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().resizeEvent(event)
