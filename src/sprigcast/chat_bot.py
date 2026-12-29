@@ -2881,9 +2881,11 @@ def _ai_recap(message, now: float) -> str:
 
 
 def ai_answers_to() -> list[str]:
-    """The names a chat line can use to get an AI reply: your bot accounts', then Also Answers To. With neither,
+    """The names a chat line can use to get an AI reply: its Name, your bot accounts', then Also Answers To. With none,
     "@bot", so it never sits there turned on with nobody able to ask it anything."""
-    return list(dict.fromkeys([*sorted(bot_names()), *(chat_ai.load().get("names") or ())])) or ["bot"]
+    setting = chat_ai.load()
+    own = [setting["name"].lower()] if setting.get("name") else []
+    return list(dict.fromkeys([*own, *sorted(bot_names()), *(setting.get("names") or ())])) or ["bot"]
 
 
 def _ai_auto() -> None:
