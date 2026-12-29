@@ -210,7 +210,7 @@ def _save() -> None:
         rows: dict[str, Any] = {k: [round(v[0], 3), int(v[1])] for k, v in _HURT.items()}
         if _EFFECTS:
             rows[_EFFECTS_KEY] = dict(_EFFECTS)
-        community.save_json(_path(), rows)
+        community.save_soon(_path(), rows)
     except Exception:  # noqa: BLE001 (not saved: it only heals a little sooner after a restart)
         log.info("critter items: health not saved", exc_info=True)
 
