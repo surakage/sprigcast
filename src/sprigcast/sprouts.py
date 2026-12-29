@@ -155,13 +155,13 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
                                 **_for(0, 0, LONGEST_S)}),
     "text": ("Text", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "words": ("text", "", 300),
                               **_for(5, 0, LONGEST_S)}),
-    "leaf": ("Show or Hide Sprig", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
+    "leaf": ("Show or Hide Sprig", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True), "flip": ("flag", False),
                                           "how": ("pick", "own", ("own", "fade", "slide", "swipe")),
                                           "side": ("pick", "left", ("left", "right", "up", "down")),
                                           **_for(0, 0, LONGEST_S)}),
     "sound": ("Play Sound", "sound", {"sound": ("text", "", 120), "file": ("text", "", 400), "volume": ("num", 100, 0, 100),
                                       "wait": ("flag", False)}),
-    "mute": ("Mute", "sound", {"sound": ("text", "", 120), "muted": ("flag", True), **_for(10, 0, LONGEST_S)}),
+    "mute": ("Mute", "sound", {"sound": ("text", "", 120), "muted": ("flag", True), "flip": ("flag", False), **_for(10, 0, LONGEST_S)}),
     "read": ("Read Aloud", "sound", {"words": ("text", "", 300)}),
     "volume": ("Volume", "sound", {"sound": ("text", "", 120), "db": ("num", -10, -100, 26),
                                    **_for(10, 0, LONGEST_S)}),
@@ -818,6 +818,8 @@ def _leaf(run: Run, step: dict[str, Any]) -> None:
         # Its own words come back a moment after it hides, so they never flash up
         _change(run, ("words", step["item"]), run.fill(step["words"]), step["for_s"] and step["for_s"] + 1.0)
     how, on = step.get("how", "own"), step.get("show", True)
+    if step.get("flip"):  # The Other Way: shown if it's hidden, hidden if it's shown
+        on = not _on_window(lambda: _read(_api(), key))
     write = None
     if how != "own":
         from sprigcast import glides
@@ -849,7 +851,8 @@ def _mute(run: Run, step: dict[str, Any]) -> None:
 
     if not step["sound"]:
         raise ActionError("it has no sound picked")
-    _change(run, ("mute", step["sound"]), step["muted"], step["for_s"])
+    key = ("mute", step["sound"])
+    _change(run, key, not _on_window(lambda: _read(_api(), key)) if step["flip"] else step["muted"], step["for_s"])
 
 
 def _volume(run: Run, step: dict[str, Any]) -> None:

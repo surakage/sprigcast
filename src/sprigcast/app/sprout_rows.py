@@ -16,7 +16,7 @@ from sprigcast.app import sprout_boxes as boxes
 from sprigcast.app import sprout_look as look
 from sprigcast.app import sprout_words as words
 from sprigcast.app import theme
-from sprigcast.app.sprout_picker import pick_step, pick_when, scroll_area
+from sprigcast.app.sprout_picker import line, pick_step, pick_when, scroll_area
 from sprigcast.core.lang import tr, tt
 
 SAVE_MS = 350
@@ -112,6 +112,12 @@ class StepRow(look.Row):
             widget.setVisible(not went)
         self.refresh()
         self.marked.setVisible(went in ("run", "done"))
+        dim = "true" if went == "left" or self.step.get("off") else "false"
+        for label in (self.name, self.said):
+            if label.property("off") != dim:
+                label.setProperty("off", dim)
+                label.style().unpolish(label)
+                label.style().polish(label)
         if went == "run":
             self.marked.setText(tt("{n} s Left", n=max(1, round(left))) if left > 0.3 else "")
             self._style(self.marked, "rowName")
@@ -456,6 +462,8 @@ class Page(QWidget):
         if kind in ("if", "try", "switch"):
             name = {"if": "Else", "try": "If It Fails", "switch": "Anything Else"}[kind]
             if step["else"] or opened or kind != "if":
+                if opened and kind == "switch":
+                    body.addWidget(line())
                 self._part(name, body, lambda: self.add_step(step["else"], inside))
                 self._nest(step["else"], body, inside, f"{where}.else.")
         if kind == "switch" and opened and len(step["cases"]) < sprouts.MOST_CASES:
@@ -499,13 +507,15 @@ class Page(QWidget):
         if opened:
             body.addWidget(self._look_at(step, inside[:-1]))
         for n, case in enumerate(step["cases"]):
+            if opened:
+                body.addWidget(line())
             head = QHBoxLayout()
             head.setContentsMargins(6 if not opened else 0, 2, 0, 0)
             head.setSpacing(8)
             if opened:
                 head.addWidget(boxes.pick_box([(o, tt(words.OP_WORDS[o])) for o in sprouts._OPS], case["op"],
                                               lambda v, c=case: self._put(c, "op", v), wide=126))
-                head.addWidget(boxes.InsertLine(self, case["is"], lambda v, c=case: self._put(c, "is", v), 110, inside=inside[:-1]))
+                head.addWidget(boxes.InsertLine(self, case["is"], lambda v, c=case: self._put(c, "is", v), 140, inside=inside[:-1]))
                 head.addStretch(1)
             else:
                 head.addWidget(look.Words(f"{tt(words.OP_WORDS[case['op']])} {words.shown(case['is']) or '?'}", "fieldName", stretch=True), 1)

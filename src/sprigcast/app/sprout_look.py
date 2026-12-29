@@ -38,6 +38,10 @@ _DRAWN = {
     "hash": '<path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h15.500M4 15h15.500"/>',
     "deci": '<path d="M4 7.500h3.500V17M13 17h.01"/><rect x="15.500" y="7.500" width="5" height="9.500" rx="2.500"/>',
     "yes": '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2"/>',
+    "stop": '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
+    "next": '<path d="M5 5.500l7 6.500-7 6.500zM12 5.500l7 6.500-7 6.500z"/>',
+    "previous": '<path d="M19 5.500L12 12l7 6.500zM12 5.500L5 12l7 6.500z"/>',
+    "balance": '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
     "skip": '<path d="M5 5l8 7-8 7zM18 5v14"/>',
     "signal": '<path d="M12 12h.01" stroke-width="4"/><path d="M8 16a5.600 5.600 0 0 1 0-8M16 8a5.600 5.600 0 0 1 0 8M5 19'
               'a9.900 9.900 0 0 1 0-14M19 5a9.900 9.900 0 0 1 0 14"/>',

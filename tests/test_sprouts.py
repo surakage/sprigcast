@@ -83,6 +83,15 @@ def test_mute_goes_back_when_its_time_is_up(api):
     assert not _muted(api) and not sprouts.HELD
 
 
+def test_the_other_way_mutes_or_unmutes_and_goes_back(api):
+    for before in (False, True):
+        api._sound({"sound": "Mic"}).settings["muted"] = before
+        sprouts.offer(sprouts.Run(_sprout([{"kind": "mute", "sound": "Mic", "flip": True, "for_s": 0.3}]), "follow"))
+        _until(lambda before=before: _muted(api) != before)
+        _idle()
+        assert _muted(api) == before
+
+
 def test_stop_puts_everything_back_at_once(api):
     s = _sprout([{"kind": "mute", "sound": "Mic", "for_s": 600}, {"kind": "wait", "seconds": 600}, SAY])
     sprouts.offer(sprouts.Run(s, "follow"))

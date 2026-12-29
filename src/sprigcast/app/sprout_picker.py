@@ -54,7 +54,7 @@ def when_tiles(ctx) -> dict[str, list[Tile]]:
 
 
 # A step of its own does these already; Any SprigCast Action still finds them
-_SAID = {"filter.set", "item.place", "item.place:by", "source.rotate"}
+_SAID = {"filter.set", "item.toggle", "sound.toggle", "item.place", "item.place:by", "source.rotate"}
 
 
 def step_tiles(ctx, inside: tuple[str, ...]) -> dict[str, list[Tile]]:
@@ -84,7 +84,7 @@ def step_tiles(ctx, inside: tuple[str, ...]) -> dict[str, list[Tile]]:
             elif entry in sprouts.BLOCKS and len(inside) >= sprouts.DEEPEST:
                 tile.why = tr("Two levels deep at most")
             out[group].append(tile)
-        out[group] += [Tile(tt(r.label), words.GROUP_ICONS[group], {"kind": "api", "do": r.key}, group) for r in ready.values()
+        out[group] += [Tile(tt(r.label), words.API_ICONS.get(r.key, words.GROUP_ICONS[group]), {"kind": "api", "do": r.key}, group) for r in ready.values()
                        if r.group == group and r.key not in _SAID]
     return {group: tiles for group, tiles in out.items() if tiles}
 
@@ -162,8 +162,9 @@ class Picker(CardWindow):
             rows.addWidget(row)
             self.side[group] = row
         rows.addStretch(1)
-        middle.addWidget(side)
-        middle.addWidget(line(up=True))
+        if len(groups) > 1:
+            middle.addWidget(side)
+            middle.addWidget(line(up=True))
         self.scroll = scroll_area(theme.BG)
         well = QWidget()
         well.setObjectName("sproutWell")

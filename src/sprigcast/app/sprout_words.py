@@ -29,6 +29,25 @@ STEP_ICONS = {"glide": "move", "brightness": "bulb", "blur": "drops", "pixelate"
 GROUP_ICONS = {"Most Used": "star", "Chat": "chat", "Supporters": "heart", "Stream": "live", "Screen": "film",
                "Plugins": "plug", "This PC": "monitor", "Flow": "split", "Values": "equal", "Sound": "sound",
                "Viewers": "people", "Advanced": "wrench"}
+API_ICONS = {"item.toggle": "eye", "item.place": "move", "item.place:by": "move", "item.order": "layers", "item.swap": "loop",
+             "source.rotate": "redo", "source.set:text": "type", "source.set:url": "globe", "source.set:path": "picture",
+             "source.refresh": "refresh", "source.standBy": "hourglass", "sprig.state": "sprig", "filter.set": "filters",
+             "filter.set:value": "mixer", "bloom.quickLayout": "thirds", "transition.set": "fade", "screenshot.take": "shot",
+             "sound.volume:by": "mixer", "sound.toggle": "mute", "sound.balance": "balance", "sound.monitor": "ear",
+             "sound.vodSafe": "film", "sound.micFirst": "mic", "media.play": "play", "media.pause": "pause",
+             "media.toggle": "clipplay", "media.stop": "stop", "media.restart": "undo", "media.next": "next",
+             "media.previous": "previous", "media.seek": "stopwatch", "media.seek:by": "skip", "media.loop": "loop",
+             "media.shuffle": "random", "audioSplit.set": "split", "audioSplit.setChannel": "appsound",
+             "details.set:title": "pencil", "details.set:tags": "nametag", "stream.marker": "flag",
+             "record.toggle_pause": "pause", "record.chapter": "ribbon", "clips.set": "clip", "camera.set": "vcam",
+             "place.start": "dest", "place.stop": "power", "path.switch": "share", "garden.switch": "garden",
+             "hotkey.run": "hotkey", "chat.announce": "bell", "chat.clear": "trash", "chat.unpin": "pinmsg",
+             "poll.start": "checklist", "poll.end": "check", "prediction.start": "target", "prediction.settle:lock": "lock",
+             "prediction.settle:cancel": "undo", "prediction.settle": "trophy", "chatbot.run": "chat", "chatbot.timers": "clock",
+             "points.give": "gem", "chat.timeout": "hourglass", "chat.ban": "ban", "moderation.warn": "info",
+             "reward.pause": "pause", "reward.resume": "play", "points.games": "gamepad", "giveaway.open": "gift",
+             "giveaway.close": "lock", "giveaway.draw": "crown", "giveaway.end": "stop", "bet.open": "dice", "bet.lock": "lock",
+             "bet.settle": "trophy", "bet.cancel": "undo"}
 SPROUT_ICONS = ("leaf", "star", "bulb", "sound", "chat", "live", "bloom", "palette", "people", "clock", "target",
                 "film", "picture", "mute", "skull", "gamepad", "gift", "heart", "smile", "shield")
 
@@ -64,7 +83,7 @@ LOOPS = ("while", "repeat", "each")
 
 FIELD_WORDS = {"platform": "Platform", "reward": "Reward", "word": "Command", "more": "Other Words", "places": "Platforms",
                "who": "Who", "cost": "Points", "least": "At Least", "most": "At Most", "gift": "Gift", "bloom": "Bloom",
-               "state": "When It", "minutes": "Every", "what": "Which", "on": "Sprig", "in": "In", "for_s": "For",
+               "state": "When It", "minutes": "Every", "what": "Which", "on": "Sprig", "in": "Bloom", "for_s": "For",
                "soft": "Softer", "size": "Size", "speed": "Speed", "how": "How", "strength": "Strength", "color": "Color",
                "item": "Sprig", "words": "Words", "show": "Show", "where": "Goes To", "x": "Right By", "y": "Down By",
                "turn": "Turn", "easing": "Easing", "wait": "Next Step Waits", "side": "From", "sound": "Sound",
@@ -184,7 +203,7 @@ def step_icon(step: dict[str, Any]) -> str:
         from sprigcast import sprout_actions
 
         found = sprout_actions.find(step["do"])
-        return GROUP_ICONS.get(found.group, "wrench") if found else "wrench"
+        return API_ICONS.get(step["do"]) or GROUP_ICONS.get(found.group, "wrench") if found else "wrench"
     return STEP_ICONS.get(step["kind"], "leaf")
 
 
@@ -271,8 +290,9 @@ def reward_words(platform: str, reward_id: str) -> str:
     """The picked reward's name, as Tools › Rewards read them last (nothing is asked of Twitch here)."""
     from sprigcast import sprout_rewards
 
-    found = next((r for r in sprout_rewards.picker(platform) if r["id"] == reward_id), None)
-    return found["title"] if found else tt("A Reward")
+    rows = sprout_rewards.picker(platform)
+    found = next((r for r in rows if r["id"] == reward_id), None)
+    return found["title"] if found else "" if rows else tt("A Reward")  # (no list yet: it can't be told)
 
 
 def file_name(path: str) -> str:
@@ -311,7 +331,7 @@ def _went_words(row: dict[str, Any]) -> list[str]:
 def _when_parts(row: dict[str, Any], garden: Garden) -> list[str]:
     kind = row["kind"]
     if kind == "reward":
-        return [reward_words(row["platform"], row["reward"]) if row["reward"] else _pick("Reward")]
+        return [row["reward"] and reward_words(row["platform"], row["reward"]) or _pick("Reward")]
     if kind == "command":
         words = sprouts.words_of(row)
         return [", ".join("!" + w for w in words) if words else _pick("Command"), choice(row["who"]),
@@ -371,6 +391,16 @@ def question(row: dict[str, Any], garden: Garden) -> str:
     return f"{left} {op} {right}"
 
 
+def not_so(row: dict[str, Any], garden: Garden) -> str:
+    """Why a question left a run out: Not on Gameplay, Not Live."""
+    if row["test"] in ("live", "recording"):
+        return question({**row, "op": "is" if row["op"] == "not" else "not"}, garden)
+    name = garden.name(row["right"]) if row["test"] == "bloom" else ""
+    if name:
+        return tt("On {bloom}", bloom=name) if row["op"] == "not" else tt("Not on {bloom}", bloom=name)
+    return f"{tt('Only If')} {question(row, garden)}"
+
+
 def questions(rows: list[dict[str, Any]], any_of: bool, garden: Garden) -> str:
     return (f" {tr('or')} " if any_of else " · ").join(question(q, garden) for q in rows)
 
@@ -426,9 +456,9 @@ def _step_parts(row: dict[str, Any], garden: Garden) -> list[str]:
     if kind == "text":
         return [_named(garden, row["item"], "Text"), shown(row["words"]), _stays(row)]
     if kind == "leaf":
-        return [_named(garden, row["item"], "Sprig"), tt("Show") if row["show"] else tt("Hide"), _stays(row)]
+        return [_named(garden, row["item"], "Sprig"), tt("The Other Way") if row["flip"] else tt("Show") if row["show"] else tt("Hide"), _stays(row)]
     if kind == "mute":
-        return [_named(garden, row["sound"], "Sound"), "" if row["muted"] else tt("Unmute"), _stays(row)]
+        return [_named(garden, row["sound"], "Sound"), tt("The Other Way") if row["flip"] else "" if row["muted"] else tt("Unmute"), _stays(row)]
     if kind == "volume":
         return [_named(garden, row["sound"], "Sound"), f"{number(row['db'])} dB", _stays(row)]
     if kind == "bloom":

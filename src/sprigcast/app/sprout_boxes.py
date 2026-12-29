@@ -453,6 +453,7 @@ class InsertLine(QWidget):
         line.setSpacing(4)
         self.box = WordsBox(text, 1, hint=hint)
         self.box.setFixedWidth(wide)
+        self.box.setViewportMargins(0, 0, 20, 0)
         self.box.said.connect(on)
         button = self.button = look.arrow_button("chevron-down", "Insert")
 
@@ -462,7 +463,8 @@ class InsertLine(QWidget):
             menu.deleteLater()
         button.clicked.connect(open_menu)
         line.addWidget(self.box)
-        line.addWidget(button)
+        button.setParent(self.box)  # at the end, inside it
+        button.move(wide - button.width() - 3, (self.box.height() - button.height()) // 2)
 
 
 # Two columns of them ---------------------------------------------------------------------------------------------
@@ -495,6 +497,7 @@ class Boxes(QFrame):
         if unit:
             after = QLabel(tr(unit))
             after.setObjectName("rowWords")
+            after.setMinimumWidth(16)  # (boxes over each other end at one edge)
             line.addWidget(after)
         if wide:
             self.end_row()
@@ -562,12 +565,12 @@ class Editor:
         elif name in ("item", "sound", "bloom", "in"):
             rows = self.ctx.garden.items_for(self.row["kind"], name)
             if name == "in":
-                rows = [("", tt("Everywhere") if "on" in self.row else tt("The One on Air")), *rows]
+                rows = [("", tt("Every Bloom") if "on" in self.row else tt("The One on Air")), *rows]
                 if len(rows) == 1:
                     return
             elif name == "bloom" and not self.step:
                 rows = [("", tt("Any Bloom")), *rows]
-            self.boxes.add(label, pick_box(rows, value, on, tt("Pick a {what}", what=tt(label))), key=name)
+            self.boxes.add(label, pick_box(rows, value, on, tt("Pick a {what}", what=tt(label)), 160 if name == "in" else BOX_W), key=name)
         elif name == "for_s" and rest[0] == 0:
             self._go_back()
         elif kind == "text":
@@ -619,7 +622,7 @@ class Editor:
         line.addWidget(insert)
         line.addStretch(1)
         if places:
-            where = look.Words(tt("Where They Are"))  # none picked: the chat of whoever started it
+            where = look.Words(tt("Viewer's Chat") if self._has_viewer() else tt("All Chats"))  # none picked
             where.setVisible(not self.row["places"])
 
             def put(new: list[str]) -> None:
@@ -764,7 +767,8 @@ class Editor:
         self.field("seconds", "Takes")
         self.field("easing")
         self._go_back()
-        self.field("wait")
+        if self.inside[-1:] != ("together",):  # (they all start at once there)
+            self.field("wait")
         self.field("in")
 
     def _step_tint(self) -> None:
@@ -800,9 +804,21 @@ class Editor:
         self._words("words", self.row["words"], 300, lambda v: self.put("words", v))
         self._go_back()
 
+    def _has_viewer(self) -> bool:
+        kinds = {w["kind"] for w in self.ctx.sprout["when"]}
+        return not kinds or bool(kinds & set(VIEWER_WHENS))
+
+    def _either(self, name: str, yes: str, no: str) -> None:
+        """Do: one way, the other, or whichever it isn't now."""
+        def on(way: str) -> None:
+            self.row["flip"] = way == "flip"
+            self.put(name, way != "no")
+        now = "flip" if self.row["flip"] else "yes" if self.row[name] else "no"
+        self.boxes.add("Do", pick_box([("yes", yes), ("no", no), ("flip", tt("The Other Way"))], now, on), key=name)
+
     def _step_leaf(self) -> None:
         self.field("item")
-        self.boxes.add("Do", pick_box([(True, tt("Show")), (False, tt("Hide"))], self.row["show"], lambda v: self.put("show", v)), key="show")
+        self._either("show", tt("Show"), tt("Hide"))
         self.field("how", redraw=True)
         if self.row["how"] in ("slide", "swipe"):
             self.field("side")
@@ -811,7 +827,7 @@ class Editor:
 
     def _step_mute(self) -> None:
         self.field("sound")
-        self.boxes.add("Do", pick_box([(True, tt("Mute")), (False, tt("Unmute"))], self.row["muted"], lambda v: self.put("muted", v)), key="muted")
+        self._either("muted", tt("Mute"), tt("Unmute"))
         self._go_back()
 
     def _step_say(self) -> None:
@@ -1293,6 +1309,7 @@ def question_rows(ctx, asked: list[dict[str, Any]], any_of: bool, lead: str, ins
             line.addWidget(box)
             after = QLabel(tr(unit))
             after.setObjectName("rowWords")
+            after.setMinimumWidth(16)  # (boxes over each other end at one edge)
             line.addWidget(after)
         line.addStretch(1)
         col.addLayout(line)

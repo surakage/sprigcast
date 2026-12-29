@@ -6,14 +6,21 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast import sprout_values, sprouts
 from sprigcast.app import sprout_boxes as boxes
 from sprigcast.app import sprout_look as look
 from sprigcast.app import sprout_words as words
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, plus_button
+from sprigcast.app.card import CardDialog
 from sprigcast.app.sprout_picker import line, scroll_area
 from sprigcast.chat_actions import ActionError
 from sprigcast.core.lang import tr, tt
@@ -45,7 +52,9 @@ class _Form(CardDialog):
     def __init__(self, title: str, parent: QWidget | None):
         super().__init__(title, parent, width=500)
         self.flat_shell()
-        self.setStyleSheet(look.sheet("#popCard"))
+        self._card.setStyleSheet(self._card.styleSheet() + look.sheet("#popCard"))
+        for scroll in self._card.findChildren(QScrollArea):  # its "background: transparent" reached every field inside it
+            scroll.viewport().setStyleSheet("#qt_scrollarea_viewport { background: transparent; }")
         self.body.setContentsMargins(16, 6, 16, 6)
         self.body.setSpacing(0)
         self.why = QLabel()
@@ -207,8 +216,7 @@ class ValuesPage(QWidget):
         self.search.textChanged.connect(lambda _t: self.fill())
         top.addWidget(self.search)
         top.addStretch(1)
-        self.add_button = plus_button("Add a Value")
-        self.add_button.clicked.connect(self.add)
+        self.add_button = look.plus("Add", "Add a Value", self.add)
         top.addWidget(self.add_button)
         outer.addWidget(bar)
         outer.addWidget(line())
@@ -240,14 +248,16 @@ class ValuesPage(QWidget):
         asked = self.search.text().lower().split()
         rows = [r for r in sprout_values.rows() if all(w in r["name"] for w in asked)]
         if rows:
-            head = look.Row(34, True, 48, 12)
+            head = look.Row(34, True, 45, 12)
             head.line.setSpacing(14)
             for name, wide in (("Name", NAME_W), ("Type", TYPE_W), ("Now", 0), ("Keep", KEEP_W)):
                 label = look.Words(tt(name), stretch=not wide)
                 if wide:
                     label.wide(wide)
                 head.line.addWidget(label, 0 if wide else 1)
-            head.line.addSpacing(24 + 24 + 14)
+            ends = QWidget()  # (over the cross and the arrow)
+            ends.setFixedWidth(look.cross().width() + 14 + look.arrow_button("chevron-down", "Settings").width())
+            head.line.addWidget(ends)
             self.table.box.addWidget(head)
             for row in rows:
                 self._row(row)
@@ -297,7 +307,7 @@ class ValuesPage(QWidget):
             button.clicked.connect(lambda: self._viewers(row))
             return button
         if row["lasts"] == "run":  # it's gone when its Sprout ends
-            return look.Words(row["start"])
+            return self._start(row, 250)
         if kind == "list":
             many = sprout_values.items(row["now"])
             button = look.pill("Items", high=28)
@@ -323,18 +333,23 @@ class ValuesPage(QWidget):
         form.add("Name", called)
         form.add("Type", boxes.pick_box(_kinds(), kind, lambda v: self._retype(row, v), wide=180))
         if kind != "list":
-            start = now_box(kind, row["start"], lambda v: None, 180)
-            if kind == "yesno":
-                start.toggled.connect(lambda on: make(start="yes" if on else "no"))
-            elif kind == "text":
-                start.editingFinished.connect(lambda: make(start=start.text()))
-            else:
-                start.valueChanged.connect(lambda v: make(start=words.number(v)))
-            form.add("Starts As", start)
+            form.add("Starts As", self._start(row, 180))
         form.add("Keep", boxes.pick_box(_lasts(), row["lasts"], lambda v: make(lasts=v), wide=180))
         if row["lasts"] != "run":
             form.add("Each Viewer", boxes.switch_box(row["each"], lambda on: self._each(row, on)))
         return form
+
+    def _start(self, row: dict[str, Any], wide: int) -> QWidget:
+        """The box for how it starts."""
+        kind = row["kind"]
+        start = now_box(kind, row["start"], lambda _v: None, wide)
+        if kind == "yesno":
+            start.toggled.connect(lambda on: self._make({**row, "start": "yes" if on else "no"}))
+        elif kind in ("text", "list"):
+            start.editingFinished.connect(lambda: start.text() != row["start"] and self._make({**row, "start": start.text()}))
+        else:
+            start.valueChanged.connect(lambda v: self._make({**row, "start": words.number(v)}))
+        return start
 
     def _make(self, row: dict[str, Any]) -> None:
         try:

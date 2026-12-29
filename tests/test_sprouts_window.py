@@ -346,3 +346,27 @@ def test_nothing_is_wider_than_the_page(size):
         _pump(1)
         assert w.page.scroll.widget().width() <= w.page.scroll.viewport().width(), step["kind"]
     w.close()
+
+
+def test_every_icon_is_really_drawn():
+    from sprigcast.app import sprout_look as look
+
+    QApplication.instance() or QApplication([])
+    named = {*words.WHEN_ICONS.values(), *words.STEP_ICONS.values(), *words.API_ICONS.values(), *words.GROUP_ICONS.values(), *words.SPROUT_ICONS}
+    for name in sorted(named):
+        image = look.icon(name, 24).pixmap(24, 24).toImage()
+        inked = sum(image.pixelColor(x, y).alpha() > 60 for x in range(image.width()) for y in range(image.height()))
+        assert inked > image.width() * image.height() * 0.06, f"{name} is hardly there"
+
+
+def test_the_other_way_is_a_choice_of_show_and_mute():
+    w = _window({"kind": "leaf", "item": "cam"}, {"kind": "mute", "sound": "mic"})
+    for step, name in zip(w.current["do"], ("show", "muted"), strict=True):
+        w.page.toggle(step)
+        _pump()
+        box = next(b for b in w.page.findChildren(QComboBox) if b.findData("flip") >= 0)
+        box.activated.emit(box.findData("flip"))
+        assert step["flip"] and "The Other Way" in words.summary(step, w.garden)[0]
+        box.activated.emit(box.findData("no"))
+        assert not step["flip"] and not step[name]
+    w.close()

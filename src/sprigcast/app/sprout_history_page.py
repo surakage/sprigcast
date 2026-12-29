@@ -38,8 +38,8 @@ def went_words(row: dict[str, Any], garden: words.Garden) -> tuple[str, str]:
         return tt("Stopped"), "rowWords"
     if went == "left":
         asked = row.get("asked")
-        said = words.question(asked, garden) if isinstance(asked, dict) and asked.get("test") in words.TEST_WORDS | {"words": ""} else ""
-        return f"{tt('Left Out')}: {tt('Only If')} {said}" if said else f"{tt('Left Out')}: {words.reason(why)}" if why else tt("Left Out"), "rowWarn"
+        said = words.not_so(asked, garden) if isinstance(asked, dict) and asked.get("test") in words.TEST_WORDS | {"words": ""} else ""
+        return f"{tt('Left Out')}: {said}" if said else f"{tt('Left Out')}: {words.reason(why)}" if why else tt("Left Out"), "rowWarn"
     step = row.get("step")
     label = tt(sprouts.STEPS[step][0]) + ": " if step in sprouts.STEPS else ""
     return label + words.reason(why), "rowBad"
