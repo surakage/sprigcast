@@ -3519,7 +3519,7 @@ class MainWindow(QMainWindow):
         self.prop_link.setStyleSheet(self.prop_also.styleSheet())
         self.prop_link.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prop_link_menu = V1Menu("", self)
-        self.prop_link_menu.aboutToShow.connect(self._fill_link_menu)
+        self.prop_link_menu.aboutToShow.connect(self._fill_sprig_link_menu)
         self.prop_link.setMenu(self.prop_link_menu)
         self.prop_link.hide()
         from sprigcast.app.card import NameRow
@@ -3764,9 +3764,6 @@ class MainWindow(QMainWindow):
         self.prop_extra_row.label.setMaximumWidth(16777215)
         self.prop_extra_row.line.setStretch(0, 1)
         self.prop_extra_row.line.setStretch(1, 0)
-        self._filters_stretch = QWidget()  # (Petal inspector2) Only Here fills the line when there's no Open Sprig
-        self._filters_stretch.setFixedWidth(0)
-        actions.addWidget(self._filters_stretch, 0)
 
         col.addStretch(1)
         scroll = QScrollArea()
@@ -7599,7 +7596,7 @@ class MainWindow(QMainWindow):
             tr("Same settings as {name}. Its place and size here are its own.", name=linked.name)
             if linked is not None else tr("Use a horizontal sprig's settings here. Its place and size stay."))
 
-    def _fill_link_menu(self) -> None:
+    def _fill_sprig_link_menu(self) -> None:
         menu = self.prop_link_menu
         menu.clear()
         item = self._item()
@@ -7864,7 +7861,6 @@ class MainWindow(QMainWindow):
             self.prop_sprig.setVisible(part is not None)
             self.prop_open_sprig.setVisible(group)
             self.prop_open_sprig.setText(tt("Open Group"))
-            self._filters_stretch.setVisible(not group)
             if part is not None:
                 here = self._scene()
                 # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party
@@ -7881,7 +7877,6 @@ class MainWindow(QMainWindow):
         else:
             self.prop_sprig.hide()
             self.prop_open_sprig.hide()
-            self._filters_stretch.show()  # after a sprig, Filters alone filled the whole row (tester row 78)
             self.prop_problem.hide()
             self.prop_note.hide()
             self.prop_vcam.hide()

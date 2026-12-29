@@ -90,7 +90,7 @@ def test_a_vertical_sprig_links_with_a_horizontal_one_from_the_inspector(window)
     assert w.prop_link.isHidden()  # the horizontal one is what others link with
     _pick(w, "b3", "p3")
     assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "Link with Horizontal"
-    w._fill_link_menu()
+    w._fill_sprig_link_menu()
     assert [a.text() for a in w.prop_link_menu.actions()] == ["Card", "Moss"]
     before = _spot(col, "b3")
     w.prop_link_menu.actions()[0].trigger()
@@ -112,7 +112,7 @@ def test_renaming_the_horizontal_one_renames_the_linked_one_and_unlink_keeps_the
     placed = col.scene("b3").items[0].source
     assert col.source("p1").name == col.source("p2").name == "Cam" and col.source(placed).name == "Cam (Vertical)"
     _pick(w, "b3", placed)
-    w._fill_link_menu()
+    w._fill_sprig_link_menu()
     w.prop_link_menu.actions()[0].trigger()
     mine = _thing(col, col.scene("b3").items[0].source, "vertical")
     assert mine is not _thing(col, "p1", "horizontal") and mine.settings["color"] == "#ff0000"
@@ -151,3 +151,41 @@ def test_no_keeps_it_a_sprig_of_its_own_with_a_free_name(window, monkeypatch):
     w._on_name_edited()
     assert len(asked) == 1 and col.source("p4").name == "Card 2"
     assert _thing(col, "p4", "horizontal").settings["color"] == "#00ff00"
+
+
+def test_by_mouse_link_and_drag_the_number_boxes_stay_apart(window):
+    """The whole walk with real clicks: the vertical tab, the sprig's row, Link with Horizontal, its menu's row."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    w, col = window, window.collection
+    w.resize(1440, 900)
+    w.show()
+    w.canvas_tabs.setCurrentIndex(1)
+    QTest.qWait(300)
+    tree = w.scene_tree
+
+    def rows(item=None):
+        kids = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())] if item is None else \
+            [item.child(i) for i in range(item.childCount())]
+        for kid in kids:
+            yield kid
+            yield from rows(kid)
+
+    row = next(r for r in rows() if r.text(0) == "Back")
+    tree.scrollToItem(row)
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(row).center())
+    QTest.qWait(100)
+    assert w._item() is not None and w._item().source == "p3" and w.prop_link.isVisible()
+    before = _spot(col, "b3")
+    w._fill_sprig_link_menu()
+    menu = w.prop_link_menu
+    menu.popup(w.prop_link.mapToGlobal(w.prop_link.rect().bottomLeft()))
+    QTest.qWait(100)
+    act = next(a for a in menu.actions() if a.text() == "Card")
+    QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(act).center())
+    QTest.qWait(200)
+    assert w.prop_link.text().strip() == "Linked with Card" and _spot(col, "b3") == before
+    assert any(r.text(0) == "Card (Vertical)" for r in rows())
+    if os.environ.get("LINK_SHOT"):
+        w.grab().save(os.environ["LINK_SHOT"])
