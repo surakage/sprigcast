@@ -19,7 +19,7 @@ _mat0 = mat
 
 def mat(col, rough=.5, spec=.4, sss=0.0, coat=0.0, metal=0.0, bump=0.0, grain=40, glow=0.0, alpha=1.0, trans=0.0, fur=False):
     # softer shine everywhere (user 12-29): no mirror-sharp surfaces, thinner clear coats
-    rough = max(rough, .3 if metal else .38); coat *= .45; spec = min(spec, .4)
+    rough = rough if trans else max(rough, .3 if metal else .38); coat *= .45; spec = spec if trans else min(spec, .4)
     m = _mat0(col, rough, spec, sss, coat, metal, bump, grain, glow, alpha, trans)
     b0 = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b0.inputs["Coat Roughness"].default_value = .25
     m["fur"] = fur
@@ -92,7 +92,7 @@ def scan(asset, at=(0, 0, 0), size=1.9, rot=(0, 0, 0), pick=None, hue=0.0, brigh
     new = [o for o in bpy.context.scene.objects if o not in before]
     if pick:
         for o in new:
-            if o.type == "MESH" and pick not in o.name: bpy.data.objects.remove(o)
+            if o.type == "MESH" and not (pick(o.name) if callable(pick) else pick in o.name): bpy.data.objects.remove(o)
         new = [o for o in bpy.context.scene.objects if o not in before]
     meshes = [o for o in new if o.type == "MESH"]
     for m in {m for o in meshes for m in o.data.materials if m and m.use_nodes}:  # scans shine softer too
@@ -194,6 +194,28 @@ def render(name):
     _render0(name)
 
 
+def tube(points, r, m, taper=1.0, radii=None):
+    """A smooth tube through points (wires, antennae, legs, tubing)."""
+    cu = bpy.data.curves.new("t", "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = r; cu.bevel_resolution = 6
+    cu.use_fill_caps = True; sp = cu.splines.new("NURBS"); sp.points.add(len(points) - 1)
+    for p_, c in zip(sp.points, points): p_.co = (*c, 1)
+    sp.use_endpoint_u = True; sp.order_u = min(4, len(points))
+    if taper != 1.0:
+        for i, p_ in enumerate(sp.points): p_.radius = 1 + (taper - 1) * i / max(1, len(points) - 1)
+    if radii:
+        for p_, k in zip(sp.points, radii): p_.radius = k
+    o = bpy.data.objects.new("t", cu); bpy.context.scene.collection.objects.link(o); o.data.materials.append(m)
+    return o
+
+
+def helix(at, R, r, turns, height, m, R2=None, n=24):
+    pts = []
+    for i in range(int(turns * n) + 1):
+        t = i / n; a = t * math.tau; k = i / (turns * n); rr = R + ((R2 if R2 is not None else R) - R) * k
+        pts.append((at[0] + math.cos(a) * rr, at[1] + math.sin(a) * rr, at[2] + k * height))
+    return tube(pts, r, m)
+
+
 def _hbar(at, length, r, m, bevel=.02): return cyl(at, r, length, m, rot=rad(0, 90, 0), bevel=bevel)
 
 
@@ -210,13 +232,18 @@ def _waves(at, m, side=1, n=2, R=.3):
 
 
 def _headphones(lit):
-    band = mat("#2c3340", rough=.4, coat=.4); pad = mat("#3b4352", rough=.85, bump=.4, grain=200)
-    glow = mat("#3ec9b0", rough=.3, glow=1.2); cupm = mat("#e9edf2", rough=.3, coat=.5)
-    arc((0, .05, -.15), .78, .08, 10, 170, band)
+    """Real over-ear headphones: padded band, metal sliders and yokes, cups with leather cushions."""
+    shell = mat("#24272d", rough=.4, coat=.6); leather = mat("#2d2f34", rough=.55, bump=.25, grain=260)
+    metal_ = mat("#b8bec5", rough=.3, metal=1); glow = mat("#3ec9b0", glow=1.4)
+    arc((0, .05, -.05), .72, .06, 12, 168, shell, n=48, seg=20)
+    arc((0, .05, -.05), .66, .045, 30, 150, leather, n=40, seg=16)
     for sx in (-1, 1):
         on = lit == "both" or (lit == "left" and sx < 0) or (lit == "right" and sx > 0)
-        ball((sx * .78, 0, -.38), (.24, .3, .38), cupm)
-        ball((sx * .78, -.2, -.38), (.17, .12, .28), glow if on else pad)
+        tube([(sx * .7, .05, .1), (sx * .76, .05, -.15)], .02, metal_)
+        arc((sx * .76, .05, -.42), .28, .02, 70 if sx > 0 else 110, 120 if sx > 0 else 60, metal_)
+        cyl((sx * .76, 0, -.45), .26, .2, shell, rot=rad(0, 90, 0), bevel=.04)
+        torus((sx * .64, 0, -.45), .2, .07, leather, rot=rad(0, 90, 0))
+        if on: torus((sx * .87, 0, -.45), .2, .012, glow, rot=rad(0, 90, 0))
     return glow
 
 
@@ -233,17 +260,22 @@ def air_horn():  # a real air horn: aluminium can with a printed sleeve, black v
     render("air-horn")
 
 
-def sad_trombone():
-    reset(2.8)
-    brass = mat("#d9a441", rough=.22, metal=1, bump=.2, grain=60); dark = mat("#5a3d14", rough=.5)
-    lathe([(.06, 0), (.08, .25), (.16, .5), (.34, .72), (.5, .8)], brass, at=(.35, 0, .2), rot=rad(0, 90, 0))
-    for z in (.2, -.22):
-        _hbar((-.25, 0, z), 1.2, .045, brass)
-    arc((-.85, 0, -.01), .21, .045, 90, 270, brass)
-    cyl((.2, 0, -.01), .05, .44, brass)
-    ball((1.14, -.02, .2), (.04, .3, .3), dark)
-    for i in range(3):
-        ball((-.45 + i * .34, -.25, -.68 - i * .06), (.07, .05, .1), mat("#7aa7e0", rough=.2, coat=.6, sss=.3))
+def sad_trombone():  # a real tenor trombone side on: flared bell, tuning bend, the long U slide and mouthpiece
+    reset(2.9)
+    brass = mat("#d8a84e", rough=.3, metal=1, bump=.05, grain=200); nickel = mat("#cfd3d6", rough=.3, metal=1)
+    r = .035
+    lathe([(.035, 0), (.04, .25), (.07, .45), (.14, .58), (.26, .66), (.36, .7)], brass, at=(.55, 0, .25), rot=rad(0, 90, 0))
+    tube([(.56, 0, .25), (-.2, 0, .25), (-.72, 0, .25)], r, brass)
+    arc((-.72, 0, .05), .2, r, 90, 270, brass, n=32, seg=20)
+    tube([(-.72, 0, -.15), (-.2, 0, -.15), (.1, 0, -.15)], r, brass)
+    tube([(-.35, 0, -.15), (.4, 0, -.15), (1.02, 0, -.15)], r * 1.15, nickel)
+    tube([(-.35, 0, -.45), (.4, 0, -.45), (1.02, 0, -.45)], r * 1.15, nickel)
+    arc((1.02, 0, -.3), .15, r * 1.15, -90, 90, brass, n=32, seg=20)
+    tube([(-.35, 0, -.45), (-.62, 0, -.45)], r * .9, brass)
+    lathe([(.02, 0), (.03, .08), (.06, .14), (.065, .16)], brass, at=(-.62, 0, -.45), rot=rad(0, -90, 0))
+    for x in (-.25, .95):
+        tube([(x, -.01, -.15), (x, -.01, -.45)], .018, brass)
+    tube([(-.1, -.01, .25), (-.1, -.01, -.15)], .018, brass)
     render("sad-trombone")
 
 
@@ -262,51 +294,50 @@ def ba_dum_tss():  # a snare with chrome hoops and lugs, a brass cymbal on its s
     render("ba-dum-tss")
 
 
-def boing():
+def boing():  # a door-stop spring: steel coil on a brass screw plate with a white rubber tip, mid-wobble
     reset(2.6)
-    steel = mat("#cfd6de", rough=.2, metal=1); red = mat("#e8452f", rough=.25, coat=.7); base = mat("#3b4352", rough=.6)
-    for i in range(7):
-        torus((0, 0, -.7 + i * .17), .34, .045, steel)
-    cyl((0, 0, -.86), .48, .12, base, bevel=.04)
-    ball((0, 0, .72), .36, red); ball((-.12, -.27, .86), (.07, .04, .07), WHITE())
+    steel = mat("#c9ced3", rough=.3, metal=1); brass = mat("#c9a04a", rough=.32, metal=1); rubber = mat("#f1eee6", rough=.7)
+    cyl((0, 0, -.9), .3, .06, brass, bevel=.02); cyl((0, 0, -.82), .12, .12, brass, bevel=.02)
+    o = helix((0, 0, -.78), .14, .028, 11, 1.3, steel, R2=.1); o.rotation_euler = rad(0, 8, 0)
+    lathe([(.0, -.02), (.13, 0), (.15, .1), (.12, .22), (.0, .26)], rubber, at=(.09, 0, .55))
     render("boing")
 
 
-def slide_whistle():
+def slide_whistle():  # a metal slide whistle: anodised tube, black mouthpiece with its window, chrome plunger and ring
     reset(2.7)
-    tube = mat("#3b8de0", rough=.25, coat=.6); steel = mat("#d5dae0", rough=.2, metal=1); tip = mat("#f6c23a", rough=.3, coat=.5)
+    tube_m = mat("#2f6fc4", rough=.32, metal=1); steel = mat("#d5dae0", rough=.3, metal=1); black = mat("#1b1d22", rough=.45)
     tilt = rad(0, -60, 0)
-    cyl((-.1, 0, .2), .2, 1.2, tube, rot=tilt, bevel=.04)
-    box((-.69, 0, .54), (.34, .3, .26), tip, bevel=.07, rot=rad(0, 30, 0))
-    cyl((.72, 0, -.275), .045, .7, steel, rot=tilt)
-    torus((1.05, 0, -.465), .13, .04, steel, rot=rad(90, 0, 0))
-    _waves((-.85, -.2, .85), mat("#f3efe6", rough=.4), side=-1, n=2, R=.12)
+    cyl((-.1, 0, .2), .13, 1.2, tube_m, rot=tilt, bevel=.01)
+    cyl((-.66, 0, .52), .14, .3, black, rot=tilt, bevel=.02)
+    box((-.6, -.12, .49), (.1, .04, .07), mat("#050506", rough=.9), bevel=.005, rot=rad(0, 30, 0))
+    cyl((-.84, 0, .62), .09, .14, black, rot=tilt, r2=.07, bevel=.02)
+    cyl((.72, 0, -.275), .025, .75, steel, rot=tilt)
+    torus((1.02, 0, -.45), .12, .028, steel, rot=rad(90, 0, 0))
     render("slide-whistle")
 
 
-def crickets():
+def crickets():  # a field cricket side on: glossy black body, folded brown wings, big jumping legs, long antennae
     reset(2.6)
-    body = mat("#5fae4a", rough=.45, sss=.3, coat=.3); dark = mat("#2f5a26", rough=.5); moon = mat("#f3e6a8", rough=.6, glow=.6)
-    ball((.55, .4, .55), .3, moon)
-    ball((-.1, 0, -.35), (.62, .28, .26), body, rot=rad(0, -8, 0)); ball((-.75, -.02, -.25), (.22, .22, .22), body)
-    ball((-.84, -.18, -.18), .06, INK())
-    for sx in (-1, 1):
-        cyl((-.95, sx * .08, .2), .015, .9, dark, rot=rad(sx * 10, -30, 0))
-    for x in (-.4, 0, .3):
-        cyl((x, -.18, -.66), .03, .42, dark, rot=rad(0, 30, 0))
-    ball((.15, -.16, -.12), (.45, .05, .14), dark, rot=rad(0, -10, 0))
+    shell = mat("#1d1a17", rough=.32, coat=.6, bump=.2, grain=200); wing = mat("#5a3e24", rough=.4, coat=.5, bump=.3, grain=300)
+    leg = mat("#2a221c", rough=.4, coat=.4)
+    ball((.18, 0, -.2), (.55, .26, .22), shell, rot=rad(0, -6, 0))
+    ball((.2, -.02, -.1), (.52, .24, .14), wing, rot=rad(0, -8, 0))
+    ball((-.42, 0, -.12), (.2, .22, .2), shell)
+    ball((-.6, 0, -.1), (.17, .19, .19), shell); ball((-.68, -.15, -.04), .05, mat("#0a0a0a", rough=.2, coat=1))
+    for y in (-.06, .06):
+        tube([(-.72, y, -.02), (-.95, y * 2, .3), (-1.1, y * 3, .65), (-1.15, y * 4, .95)], .007, leg)
+    for sy in (-.12, .12):
+        ball((.48, sy, -.0), (.38, .07, .1), shell, rot=rad(0, 32, 0))
+        tube([(.78, sy, .18), (.62, sy, -.18), (.42, sy, -.46)], .018, leg)
+        tube([(-.35, sy, -.25), (-.45, sy, -.4), (-.38, sy, -.5)], .016, leg)
+        tube([(-.05, sy, -.28), (-.08, sy, -.42), (.02, sy, -.5)], .016, leg)
+    for y in (-.05, .05): tube([(.7, y, -.25), (.95, y, -.3)], .008, leg)
     render("crickets")
 
 
-def bass_boom():
-    reset(2.8)
-    shell = mat("#6c3fc4", rough=.3, coat=.6); head = mat("#f4f0e8", rough=.7, bump=.3, grain=200); rim = mat("#d5dae0", rough=.2, metal=1)
-    glow = mat("#b78cff", rough=.3, glow=1.0)
-    cyl((0, 0, 0), .7, .55, shell, rot=rad(90, 0, 0), bevel=.03)
-    cyl((0, -.28, 0), .66, .02, head, rot=rad(90, 0, 0)); torus((0, -.28, 0), .68, .05, rim, rot=rad(90, 0, 0))
-    ball((0, -.32, 0), (.24, .02, .24), mat("#2b2f38", rough=.5))
-    for i, R in enumerate((.9, 1.1)):
-        torus((0, -.1, 0), R, .03 - i * .008, glow, rot=rad(90, 0, 0))
+def bass_boom():  # Poly Haven's scanned boombox (CC0)
+    reset(2.6)
+    scan("boombox", at=(0, 0, 0), size=2.0, rot=rad(0, 0, -18))
     render("bass-boom")
 
 
@@ -331,21 +362,32 @@ def pipe_clang():  # a real cast-iron pipe elbow with flanges and bolts, ringing
 
 # Hype, Magic, Cute, Chill ------------------------------------------------------------------------------------------
 
-def drumroll_ta_da():
+def drumroll_ta_da():  # a natural-wood snare from above, two sticks crossed on the head, paper confetti
     reset(2.7)
-    gold = mat("#f2b632", rough=.25, coat=.6, metal=.3); wood = mat("#d7a56b", rough=.5, bump=.3, grain=60)
-    star((0, -.1, .1), .78, gold, depth=.16)
+    shell = wood("#c98e55", "#9a6334", rough=.4, scale=9, coat=.8); head = mat("#ece6d8", rough=.7, bump=.15, grain=300)
+    chrome = mat("#e2e6ea", rough=.3, metal=1); stick = wood("#e2b47a", "#c48c52", rough=.45, scale=14)
+    cyl((0, 0, -.45), .7, .45, shell, bevel=.01); cyl((0, 0, -.21), .725, .05, chrome); cyl((0, 0, -.69), .725, .05, chrome)
+    cyl((0, 0, -.2), .7, .02, head)
+    for i in range(8):
+        a = i / 8 * math.tau; x, y = math.cos(a) * .71, math.sin(a) * .71
+        if y < .25: box((x, y, -.45), (.07, .07, .18), chrome, bevel=.02)
     for sx in (-1, 1):
-        cyl((sx * .3, -.35, -.35), .04, 1.2, wood, rot=rad(0, sx * 40, 0)); ball((sx * -.08, -.35, .1), .065, wood)
-    for x, z, c in ((-.85, .7, "#e8452f"), (.85, .65, "#3b8de0"), (.7, -.8, "#3fc97a"), (-.75, -.7, "#e85aa0")):
-        box((x, -.3, z), (.12, .04, .2), mat(c, rough=.4, coat=.4), bevel=.02, rot=rad(0, x * 40, 0))
+        tube([(sx * -.55, -.35, .55), (sx * .45, .05, -.15)], .028, stick, taper=.75)
+    import random; rnd = random.Random(3)
+    for c in ("#e8452f", "#3b8de0", "#3fc97a", "#f6c23a", "#e85aa0", "#f3efe6"):
+        box((rnd.uniform(-.9, .9), -.3, rnd.uniform(.35, .9)), (.1, .005, .16), mat(c, rough=.6), bevel=0, rot=rad(rnd.uniform(0, 90), rnd.uniform(0, 180), rnd.uniform(0, 90)))
     render("drumroll-ta-da")
 
 
-def sparkle():
-    reset(2.6)
-    for (x, z, R, c) in ((-.15, -.1, .72, "#b78cff"), (.62, .6, .32, "#f6c23a"), (.6, -.6, .22, "#7fd8f0")):
-        star((x, 0, z), R, mat(c, rough=.15, coat=.8, glow=.3), depth=.12 * R / .5, points=4, inner=.3)
+def sparkle():  # a cut diamond catching the light, with two glints
+    reset(2.5)
+    glass = mat("#eef6ff", rough=.0, spec=.5, trans=1.0)
+    glass.node_tree.nodes["Principled BSDF"].inputs["IOR"].default_value = 2.42
+    o = lathe([(.0, -.62), (.58, .05), (.62, .1), (.4, .32), (.0, .32)], glass, seg=12); flat(o)
+    for m_ in list(o.modifiers): o.modifiers.remove(m_)
+    o.rotation_euler = rad(18, 0, 0)
+    for (x, z, R) in ((.62, .55, .14), (-.6, -.35, .1)):
+        star((x, -.4, z), R, mat("#ffffff", glow=3.0), depth=.01, points=4, inner=.18)
     render("sparkle")
 
 
@@ -401,28 +443,33 @@ def acorn_bonk():  # a real acorn: polished nut with its little point, a scaly c
 
 # Scary -------------------------------------------------------------------------------------------------------------
 
-def jump_scare():  # a jack-in-the-box
-    reset(2.8)
-    boxm = mat("#7b3fc4", rough=.35, coat=.5); trim = mat("#f6c23a", rough=.3, coat=.5); steel = mat("#cfd6de", rough=.2, metal=1)
-    face = mat("#f4f0e8", rough=.4, sss=.3); nose = mat("#e8452f", rough=.25, coat=.6)
-    box((0, 0, -.65), (1.0, .9, .7), boxm, bevel=.05); box((0, 0, -.28), (1.06, .96, .06), trim, bevel=.02)
-    for i in range(4): torus((0, 0, -.18 + i * .14), .2, .04, steel)
-    ball((0, 0, .55), .38, face); ball((0, -.36, .55), .09, nose)
+def jump_scare():  # a tin jack-in-the-box: lid flung open, crank on the side, a clown on its spring
+    reset(2.9)
+    tin = mat("#7b3fc4", rough=.35, coat=.9, metal=.3); trim = mat("#d9b34a", rough=.32, metal=1); steel = mat("#cfd6de", rough=.3, metal=1)
+    face = mat("#f6f1e6", rough=.38, coat=.8); nose = mat("#d9242a", rough=.38, coat=.9); hat = mat("#2a9d5c", rough=.5)
+    box((0, 0, -.62), (.9, .9, .7), tin, bevel=.02); box((0, 0, -.27), (.94, .94, .05), trim, bevel=.01)
+    box((0, .5, -.05), (.9, .05, .9), tin, bevel=.02, rot=rad(-15, 0, 0))
+    tube([(.47, 0, -.6), (.6, 0, -.6)], .025, steel); tube([(.6, 0, -.6), (.6, -.05, -.85)], .02, steel)
+    cyl((.6, -.06, -.88), .035, .12, mat("#b83a2a", rough=.5), rot=rad(90, 0, 0))
+    helix((0, 0, -.27), .14, .022, 5, .55, steel)
+    ball((0, 0, .5), (.3, .28, .32), face); ball((0, -.29, .48), .07, nose)
     for sx in (-1, 1):
-        ball((sx * .15, -.32, .68), (.06, .03, .08), INK())
-        cone((sx * .35, 0, .9), .14, .4, mat("#3fc97a" if sx < 0 else "#3b8de0", rough=.4), rot=rad(0, sx * 40, 0))
-    ball((0, -.33, .4), (.14, .03, .06), INK())
+        ball((sx * .11, -.25, .6), (.045, .02, .06), INK()); ball((sx * .2, -.2, .43), (.07, .02, .05), mat("#e86a7a", rough=.5))
+    ball((0, -.25, .34), (.12, .03, .04), mat("#9a1c26", rough=.45))
+    cone((0, 0, .92), .22, .45, hat, rot=rad(0, -10, 0)); ball((-.04, 0, 1.15), .06, mat("#f6c23a", rough=.5))
+    torus((0, 0, .2), .26, .07, mat("#f3efe6", rough=.7))
     render("jump-scare")
 
 
-def scream():
+def scream():  # a pale screaming face: long skull, dark hollow eyes, the mouth stretched open
     reset(2.6)
-    skin = mat("#e9e2c8", rough=.5, sss=.4); dark = mat("#1b1418", rough=.4); hand = mat("#e2d8bc", rough=.5, sss=.4)
-    ball((0, 0, 0), (.62, .6, .86), skin)
+    skin = mat("#e6dcc4", rough=.5, sss=.4, bump=.1, grain=120); dark = mat("#140f12", rough=.6)
+    lathe([(0, -.95), (.3, -.85), (.45, -.5), (.52, -.05), (.55, .35), (.48, .7), (.3, .9), (0, .97)], skin, at=(0, 0, 0))
     for sx in (-1, 1):
-        ball((sx * .22, -.53, .25), (.11, .05, .16), dark)
-        ball((sx * .72, -.2, -.1), (.2, .2, .42), hand, rot=rad(0, sx * -10, 0))
-    ball((0, -.55, -.35), (.17, .05, .3), dark)
+        ball((sx * .2, -.43, .28), (.11, .08, .17), dark, rot=rad(0, sx * -12, 0))
+        ball((sx * .2, -.47, .45), (.12, .03, .03), mat("#b8a98e", rough=.5), rot=rad(0, sx * 20, 0))
+    ball((0, -.44, -.42), (.15, .1, .3), dark)
+    ball((0, -.49, -.03), (.05, .03, .05), mat("#cbbca0", rough=.5))
     render("scream")
 
 
@@ -440,18 +487,36 @@ def monster_roar():
     render("monster-roar")
 
 
-def whisper():  # soft lips and a quiet wave
-    reset(2.5)
-    lip = mat("#d9536f", rough=.3, coat=.5, sss=.3); soft = mat("#c9b8f2", rough=.4, sss=.3)
-    ball((-.2, 0, .1), (.5, .2, .16), lip, rot=rad(0, -6, 0)); ball((-.2, 0, -.16), (.46, .2, .17), lip)
-    ball((-.2, -.17, -.03), (.4, .02, .025), mat("#7a2436", rough=.4))
-    _waves((.35, -.1, 0), soft, n=3, R=.22)
+def whisper():  # lips just parted, as in a whisper: a full lower lip, the upper with its cupid's bow
+    reset(1.6)
+    lip = mat("#c4546a", rough=.4, coat=.6, sss=.5, bump=.15, grain=180); inside = mat("#3a0d16", rough=.6)
+    up = [(-.62, 0, 0), (-.4, 0, .1), (-.16, 0, .17), (0, 0, .12), (.16, 0, .17), (.4, 0, .1), (.62, 0, 0)]
+    lo = [(-.62, 0, -.01), (-.42, 0, -.12), (-.2, 0, -.2), (0, 0, -.22), (.2, 0, -.2), (.42, 0, -.12), (.62, 0, -.01)]
+    tube(up, .1, lip, radii=[.15, .6, .95, .8, .95, .6, .15])
+    tube(lo, .12, lip, radii=[.15, .6, .95, 1.0, .95, .6, .15])
+    ball((0, .06, -.04), (.42, .05, .05), inside)
     render("whisper")
 
 
-def ghost_wail():
-    ghost()
-    os.replace(f"{OUT}/ghost.png", f"{OUT}/ghost-wail.png")
+def ghost_wail():  # a bedsheet ghost: real cotton folds, cut-out eyes and a wailing mouth
+    reset(2.75)
+    sheet = mat("#f4f2ee", rough=.85, sss=.15, bump=.3, grain=60); hole = mat("#0a0a0c", rough=1.0)
+    prof = [(0.0, 1.0), (.3, .97), (.55, .82), (.72, .55), (.8, .1), (.86, -.4), (.95, -.8)]
+    vs, fs, seg = [], [], 96
+    for i, (r, z) in enumerate(prof):
+        for k in range(seg):
+            a = k / seg * math.tau; f = i / (len(prof) - 1)
+            rr = r * (1 + f * f * .09 * math.sin(a * 7)); wave = f ** 3 * .12 * math.sin(a * 7 + .5)
+            vs.append((math.cos(a) * rr, math.sin(a) * rr, z + wave))
+    for i in range(len(prof) - 1):
+        for k in range(seg):
+            fs.append([i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k])
+    me = bpy.data.meshes.new("g"); me.from_pydata(vs, [], fs); me.update()
+    o = bpy.data.objects.new("g", me); bpy.context.scene.collection.objects.link(o)
+    sol = o.modifiers.new("t", "SOLIDIFY"); sol.thickness = .03; done(o, sheet, 2)
+    for sx in (-1, 1): ball((sx * .26, -.7, .34), (.1, .05, .14), hole)
+    ball((0, -.78, -.02), (.13, .05, .19), hole)
+    render("ghost-wail")
 
 
 def creaky_door():  # an old plank door, iron straps, a brass knob, ajar onto a dark room
@@ -471,33 +536,31 @@ def creaky_door():  # an old plank door, iron straps, a brass knob, ajar onto a 
     render("creaky-door")
 
 
-def thunder():
+def thunder():  # a real storm cloud (a volume, not a shell) with a bolt of lightning under it
     reset(2.7)
-    cloud = mat("#7b8494", rough=.8, sss=.3, bump=.3, grain=40); bolt = mat("#ffd35a", rough=.3, glow=1.5)
-    for (x, z, r) in ((-.45, .35, .38), (0, .5, .48), (.45, .35, .38), (0, .25, .4)):
-        ball((x, 0, z), r, cloud)
-    vs = [(-.1, .5), (.25, .5), (.05, .05), (.3, .05), (-.15, -.85), (0, -.25), (-.25, -.25)]
-    import bmesh
-    me = bpy.data.meshes.new("b"); bm = bmesh.new()
-    top = [bm.verts.new((x, -.35, z)) for x, z in vs]; bot = [bm.verts.new((x, -.2, z)) for x, z in vs]
-    bm.faces.new(top); bm.faces.new(list(reversed(bot)))
-    for i in range(len(vs)):
-        j = (i + 1) % len(vs); bm.faces.new([top[i], top[j], bot[j], bot[i]])
-    bm.to_mesh(me); o = bpy.data.objects.new("b", me); bpy.context.scene.collection.objects.link(o)
-    o.location = (0, 0, -.1); done(o, bolt, 0, bevel=.02)
+    cloud = bpy.data.materials.new("cloud"); cloud.use_nodes = True; nt = cloud.node_tree
+    nt.nodes.remove(nt.nodes["Principled BSDF"]); v = nt.nodes.new("ShaderNodeVolumePrincipled")
+    v.inputs["Color"].default_value = (.62, .64, .68, 1); v.inputs["Density"].default_value = 10
+    v.inputs["Anisotropy"].default_value = .3
+    nt.links.new(v.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+    import random; rnd = random.Random(7)
+    for (x, z, r) in ((-.5, .3, .36), (-.1, .5, .48), (.38, .42, .42), (.7, .25, .3), (.1, .2, .4), (-.3, .15, .32)):
+        ball((x + rnd.uniform(-.03, .03), rnd.uniform(-.05, .05), z), r, cloud)
+    bolt = mat("#ffe27a", glow=4.0)
+    pts = [(.05, -.1, .1), (-.12, -.1, -.25), (.06, -.1, -.3), (-.16, -.1, -.85)]
+    for a, b in zip(pts, pts[1:]): tube([a, b], .05, bolt)
     render("thunder")
 
 
-def heartbeat():
-    reset(2.5)
-    red = mat("#e2334a", rough=.4, coat=.3, sss=.3); line = mat("#ffe3e8", rough=.3, glow=1.2)
+def heartbeat():  # a stethoscope: chrome chest piece, black tubing, ear tubes with soft tips
+    reset(2.7)
+    chrome = mat("#d9dde1", rough=.3, metal=1); rubber = mat("#16171a", rough=.5); tip = mat("#2c2e33", rough=.6)
+    lathe([(0, -.04), (.26, -.04), (.28, 0), (.26, .05), (.12, .09), (.06, .16), (0, .16)], chrome, at=(.45, -.1, -.6), rot=rad(55, 0, 25))
+    cyl((.47, -.15, -.68), .25, .015, mat("#c9ccd0", rough=.45, trans=.3), rot=rad(55, 0, 25))
+    tube([(.45, .05, -.5), (.4, .05, -.1), (.05, .0, .05), (-.25, .0, -.2), (-.35, 0, -.55), (-.05, 0, -.75), (.1, 0, -.45), (0, 0, .2)], .04, rubber)
     for sx in (-1, 1):
-        ball((sx * .25, 0, .02), (.36, .34, .6), red, rot=rad(0, sx * 40, 0))
-    ball((-.42, -.3, .42), (.09, .04, .06), WHITE())
-    pts = [(-.95, 0), (-.35, 0), (-.22, .28), (-.05, -.32), (.12, .18), (.25, 0), (.95, 0)]
-    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
-        L = math.hypot(x1 - x0, z1 - z0); a = math.degrees(math.atan2(z1 - z0, x1 - x0))
-        cyl(((x0 + x1) / 2, -.45, (z0 + z1) / 2 + .02), .03, L + .03, line, rot=rad(0, 90 - a, 0), bevel=.0)
+        tube([(0, 0, .2), (sx * .12, 0, .35), (sx * .3, 0, .7), (sx * .36, 0, .92), (sx * .3, 0, 1.0)], .022, chrome)
+        ball((sx * .28, 0, 1.03), (.06, .06, .05), tip)
     render("heartbeat")
 
 
@@ -517,26 +580,25 @@ def knock_around():
     render("knock-around")
 
 
-def footsteps():  # two sneakers mid-step
-    reset(2.7)
-    sole = mat("#e9edf2", rough=.5, coat=.3); top = mat("#3ec9b0", rough=.4, coat=.4); lace = mat("#f3efe6", rough=.6)
-    for (x, z, a) in ((-.38, -.45, 0), (.38, .3, -14)):
-        box((x, 0, z - .16), (.9, .38, .14), sole, bevel=.06, rot=rad(0, a, 0))
-        ball((x - .12, 0, z + .06), (.34, .2, .26), top, rot=rad(0, a, 0)); ball((x + .22, 0, z - .06), (.24, .19, .14), top, rot=rad(0, a, 0))
-        for i in range(3): cyl((x - .02 + i * .09, -.18, z + .1 - i * .05), .018, .14, lace, rot=rad(90, 0, 0))
+def footsteps():  # Poly Haven's scanned rubber boots (CC0)
+    reset(2.6)
+    scan("rubber_boots", at=(0, 0, -.05), size=1.9, rot=rad(0, 0, -20), pick=lambda n: "dirt" not in n)
     render("footsteps")
 
 
-def fly_buzz():
-    reset(2.6)
-    body = mat("#2b2f38", rough=.35, coat=.5, bump=.3, grain=120); eye = mat("#c2332f", rough=.2, coat=.7)
-    wing = mat("#dfe9f2", rough=.1, alpha=.35, trans=.6)
-    ball((0, 0, -.2), (.3, .3, .46), body); ball((0, -.05, .32), .26, body)
+def fly_buzz():  # a housefly from above: grey striped thorax, red compound eyes, veined clear wings, thin legs
+    reset(2.5)
+    thorax = mat("#4a4a48", rough=.45, bump=.4, grain=260); belly = mat("#2c2a26", rough=.38, coat=.5, bump=.2, grain=200)
+    eye = scales("#9a2a1e", "#5a140e", rough=.38); leg = mat("#141414", rough=.45)
+    wing = mat("#e6eef5", rough=.05, spec=.5, alpha=.45, trans=.8)
+    ball((0, 0, .1), (.26, .24, .28), thorax); ball((0, 0, -.32), (.24, .22, .32), belly)
+    for x in (-.08, .08): ball((x, -.2, .12), (.03, .05, .2), mat("#1a1a1a", rough=.5))
+    ball((0, 0, .45), (.2, .18, .14), belly)
     for sx in (-1, 1):
-        ball((sx * .17, -.18, .4), (.13, .1, .15), eye)
-        ball((sx * .52, .1, .1), (.42, .03, .2), wing, rot=rad(0, sx * -25, 0))
-        for z in (-.1, -.35): cyl((sx * .4, -.05, z), .02, .4, body, rot=rad(0, sx * 70, 0))
-    _waves((.8, -.2, .6), mat("#f3efe6", rough=.4), n=2, R=.12)
+        ball((sx * .13, -.03, .52), (.11, .12, .12), eye)
+        w = ball((sx * .38, .08, -.05), (.4, .01, .15), wing, rot=rad(0, sx * -32, 0))
+        for k, z in enumerate((.2, .05, -.15)):
+            tube([(sx * .18, 0, z), (sx * .38, -.05, z + .05), (sx * .55, -.02, z - .12 - k * .05)], .012, leg)
     render("fly-buzz")
 
 
