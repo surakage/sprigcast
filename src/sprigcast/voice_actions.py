@@ -171,8 +171,9 @@ def _finish(api, run: int) -> None:
         _put_on(api, _line[0])
 
 
-def set_voice(api, voice: voices.Voice, seconds: float, targets: list) -> float:
-    """Play a voice for seconds on these sounds, or line it up. Returns the seconds until it starts."""
+def set_voice(api, voice: voices.Voice, seconds: float, targets: list, by: str = "") -> float:
+    """Play a voice for seconds on these sounds, or line it up (by: the viewer who asked, for the extension's
+    page). Returns the seconds until it starts."""
     from sprigcast.control.native import ApiError
 
     if len(_line) > VOICES_WAITING:
@@ -182,7 +183,7 @@ def set_voice(api, voice: voices.Voice, seconds: float, targets: list) -> float:
     if _line:
         starts = max(now, _line[0]["starts"] + _line[0]["seconds"] + sum(e["seconds"] for e in _line[1:]))
     entry = {"run": next(_runs), "voice": voice, "seconds": seconds, "targets": [t.id for t in targets],
-             "starts": starts}
+             "starts": starts, "by": str(by or "")[:40]}
     _line.append(entry)
     if len(_line) == 1:
         _put_on(api, entry)
@@ -214,7 +215,13 @@ def playing() -> dict | None:
         return None
     entry = _line[0]
     return {"voice": entry["voice"].name, "seconds": entry["seconds"],
-            "left": max(0.0, entry["starts"] + entry["seconds"] - _clock())}
+            "left": max(0.0, entry["starts"] + entry["seconds"] - _clock()), "id": entry["voice"].id,
+            "by": entry.get("by", ""), "waiting": len(_line) - 1}
+
+
+def waiting_for(by: str) -> bool:
+    """True while a voice this viewer asked for plays or waits."""
+    return bool(by) and any(e.get("by") == by for e in _line)
 
 
 # The Control API ------------------------------------------------------------------------------------------------
@@ -244,7 +251,8 @@ def _set_action(api, data):
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not SECONDS[0] <= seconds <= SECONDS[1]:
         raise ApiError("bad_request", f"seconds must be {SECONDS[0]:g} to {SECONDS[1]:g}.")
     targets = _targets(api, data)
-    starts_in = set_voice(api, voice, float(seconds), targets)
+    by = data.get("by", "")
+    starts_in = set_voice(api, voice, float(seconds), targets, by if isinstance(by, str) else "")
     return {"voice": voice.name, "id": voice.id, "on": [t.name for t in targets], "seconds": float(seconds),
             "startsIn": round(starts_in, 2)}
 
@@ -274,7 +282,8 @@ def register_actions() -> None:
     register_action("voice.set", "Change the streamer's voice for a while. One at a time: one asked for while "
                     "another plays waits its turn (startsIn).",
                     {"voice": "a voice's id or name, or Surprise", "seconds": "?3 to 600 (30)",
-                     "source": "?a sound's name or id (without it: the mics)"}, _set_action)
+                     "source": "?a sound's name or id (without it: the mics)",
+                     "by": "?who asked for it (a viewer's name)"}, _set_action)
     register_action("voice.stop", "Back to the normal voice now, and none waiting.",
                     {"source": "?a sound's name or id (without it: every one)"}, _stop_action)
     register_action("voice.list", "The voices voice.set knows.", {}, _list_action)

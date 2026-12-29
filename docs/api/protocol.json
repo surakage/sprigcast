@@ -11821,6 +11821,12 @@
           "about": "a sound's name or id (without it: the mics)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "by",
+          "required": false,
+          "about": "who asked for it (a viewer's name)",
+          "type": "string"
         }
       ],
       "looksOnly": false,
