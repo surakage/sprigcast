@@ -44,14 +44,16 @@ Skin (user 2026-12-23: "got to be considerate about skin color"): opaque paint o
 shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light skin and cream on deep skin, picked
 from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
 
+    Cameras              the cameras it's worn on: any, or the ones picked (the horizontal and the vertical one, say)
     Filter               the one on now (None: off)
     Beauty               None, Soft Skin, Fresh, Glam, Rosy, Bold Lip, Smoky Eye, Sunkissed, Groomed or Stubble, with its
                          Strength (70%)
     Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
     Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
     Each Pick Costs      Leaves a pick costs (200)
-    Reward               a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
+    Reward to Type a Filter  a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
                          filter's name, or anything else for a surprise
+    Filter Rewards       a filter with a reward of its own, one a row: redeemed, that filter goes on
     A Pick Lasts         how long a viewer's pick stays before yours comes back (30 s)
     Wait Between Picks   (10 s)
     Size                 (100%)
@@ -87,7 +89,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 77, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 78, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -140,15 +142,19 @@ MOST_FACES = 2
 # Following a face: how much each look is steadied (One Euro: slowest cut-off in Hz, how much faster it lets go as
 # the face speeds up, the speed's own cut-off), and how far the face is led on by its speed: this share of the time
 # since the camera saw it, at most LEAD_MOST seconds
-STEADY = (3.0, 0.08, 2.5)
-LEAD, LEAD_MOST = 0.8, 0.06
+STEADY = (3.0, 0.08, 5.0)
+LEAD, LEAD_MOST = 1.0, 0.1
 # (the user's first real camera test, 2026-12-27: on a fast move the mask "jumps off my face then blows up on the
 # screen") leading is for a steady move between two looks, never a guess at where a lost face went: the whole face is
 # led as one piece (each point by its own speed swelled it), by no more than LEAD_FAR of its width, and not at all once
 # the finder has stopped sending looks (GONE_S). A look that lands SNAP face widths away is a new place to start from,
 # not a move to glide through; one whose head is suddenly ODD times bigger or smaller is the finder's slip on a blurred
 # picture, and is passed over once.
-LEAD_FAR, GONE_S, SNAP, ODD = 0.1, 0.1, 0.6, 1.35
+# (2026-12-28, measured on the user's webcam frames slid about at 15 and 30 looks a second: the filter sits about 40%
+# closer to a moving head than with 0.8, 0.06, a 2.5 Hz speed cut-off and 0.1, 0.1 here. At 15 looks a second a look is
+# often older than 0.1 s before the next one, so the lead was dropped and taken up again: the filter jumped back and
+# forth.) A face moving slower than LEAD_FROM of its width a second is led less, so holding still stays still.
+LEAD_FAR, GONE_S, LEAD_FROM, SNAP, ODD = 0.3, 0.2, 0.3, 0.6, 1.35
 OLD_S = 0.2  # a face whose picture is older than this starts no filter
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.0  # a fruit's next turn or nod is there at once: even a short fade showed as a second fruit (2026-12-27)
@@ -239,6 +245,7 @@ def sprite(name: str):
         QColor,
         QFont,
         QImage,
+        QLinearGradient,
         QPainter,
         QPainterPath,
         QPen,
@@ -302,6 +309,19 @@ def sprite(name: str):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(g)
             p.drawEllipse(QRectF(2, 2, 92, 92))
+        elif kind == "rainbow":  # a row of Rainbow Mouth's stream: its colours side by side, soft at the edges
+            for y in range(24, 72):
+                line = QLinearGradient(QPointF(4, 0), QPointF(92, 0))
+                most = 235 * math.sin(math.pi * (y - 23.5) / 48)
+                for i, one in enumerate(RAINBOW):
+                    c = QColor(one)
+                    c.setAlpha(round(most))
+                    line.setColorAt(0.08 + i * 0.168, c)
+                for end, one in ((0.0, RAINBOW[0]), (1.0, RAINBOW[-1])):
+                    c = QColor(one)
+                    c.setAlpha(0)
+                    line.setColorAt(end, c)
+                p.fillRect(QRectF(0, y, s, 1), line)
         elif kind == "glint":
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(255, 255, 255, 235))
@@ -357,6 +377,7 @@ HEAD_TOP = (0.0, -8.26, 5.5)
 LEVEL, TALL_IN_GAPS, WIDE_IN_GAPS = 9.0, 2.4, 2.14  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
 LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
+BROWS, CORNERS = (105, 105, 66, 334, 334, 296), (133, 33, 133, 362, 263, 362)  # how high the brows are, point to point
 LIPS = (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
 
 
@@ -406,6 +427,14 @@ class Look:
         self.skipped: dict | None = None  # ...and which it was
         self.plain: tuple = (1.0, np.zeros(2))  # without a mesh: the head's width and how far back its middle is
         self.blink_at = float("-inf")
+        self.lids: float | None = None  # how open the eyes usually are on this face, and whether they're shut now
+        self.shut = False
+        self.brows: float | None = None  # how high the brows usually rest on this face
+        self.brow_up = 0.0  # how far they're raised now, 0 to 1
+        self.pour = 0.0  # how far a wide open mouth has set its reaction going, 0 to 1
+        self.wide_open = False
+        self.moved_at = float("-inf")  # when expressions() last ran
+        self.live: dict = {}  # the face for what's drawn with the camera's own picture: where it is now (see follow)
         self.roll_speed = 0.0
         self.ear_lag = 0.0
         self.face: dict = {}
@@ -449,17 +478,24 @@ class Look:
             self.when = float(stamp) if timed and 0 <= now - stamp < 0.5 else now
             if raw is not None:
                 self.mesh_f(raw, self.when)
+                self._lids(raw, now, fresh)
         face = self.face
         mesh = face.get("mesh")
         meshed = bool(mesh) and len(mesh) == 468
         since = now - self.when
         lead = 0.0 if since > GONE_S else max(0.0, min(LEAD_MOST, since)) * LEAD
         if meshed:
-            step = np.median(self.mesh_f.dx, axis=0) * lead  # the whole face as one piece
+            speed = np.median(self.mesh_f.dx, axis=0)
+            step = speed * lead * min(1.0, float(np.linalg.norm(speed[:2])) / (LEAD_FROM * max(1.0, self.wide)))
+            # (the whole face is led as one piece)
             far = float(np.linalg.norm(step[:2]))
             most = LEAD_FAR * max(1.0, self.wide)
             m = self.mesh_f.x + (step * (most / far) if far > most else step)
             self.mesh = m
+            # The engine takes a reshaped or touched-up face from the camera's newest picture. "local" says where in that
+            # picture the face is: where it is now, as `m`, not where the finder saw it a look ago, or a moving head
+            # took everything round the face along with it (the user, 2026-12-28: "face shapes are buggy")
+            self.live = {**face, "local": {**(face.get("local") or {}), "mesh": self._in_picture(face, m, w, h)}}
             eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
             top, chin = m[TOP, :2], m[CHIN, :2]
             width = float(np.linalg.norm(m[RIGHT_SIDE, :2] - m[LEFT_SIDE, :2]))
@@ -534,18 +570,70 @@ class Look:
             self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.looked)
         if new:
             self.looked = now
+        known = meshed or face.get("detail") is not False  # (without its mesh the finder's eyes and mouth read 0: shut)
         eo = face.get("eye_open") or (1.0, 1.0)
-        if min(eo) < 0.3 and now - self.blink_at > 0.6:
+        if not meshed and known and min(eo) < 0.3 and now - self.blink_at > 0.6:
             self.blink_at = now
         old_open = self.v.get("open", 0.0)
+        mouth_open = float(face.get("mouth_open", 0.0)) if known else old_open
         self.v = {"top": top, "chin": chin, "up": up, "right": right, "tall": tall, "wide": width, "eyes": eyes,
                   "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
-                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * (0.7 if new else 0.0),
+                  "open": old_open + (mouth_open - old_open) * (0.7 if new else 0.0),
                   "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
                   "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.3 if new else 0.0)}
+        self._expressions(now)
         if new:  # (2026-12-27) seen when the finder last looked, not when this was last drawn: the same face handed over
             self.seen = now  # again and again after the finder lost it kept the mask up where the face had been
+
+    @staticmethod
+    def _in_picture(face: dict, m: np.ndarray, w: int, h: int) -> np.ndarray:
+        """The mesh `m` (in the drawing's pixels) as parts of the camera leaf's own picture, through the leaf's corners."""
+        spots = m / np.array([w, h, w], np.float32)
+        leaf = face.get("leaf")
+        if leaf is not None and len(leaf) == 4:
+            a, b, c = (np.array(leaf[i], np.float64) for i in range(3))
+            sides = np.column_stack([b - a, c - a])
+            if abs(np.linalg.det(sides)) > 1e-9:
+                spots[:, :2] = (spots[:, :2] - a) @ np.linalg.inv(sides).T
+        return spots
+
+    def _lids(self, raw: np.ndarray, now: float, fresh: bool) -> None:
+        """A blink, from the lids as this look saw them (not steadied: a blink is one or two looks long), against how
+        open the eyes usually are on this face. The finder's own eye_open is steadied and capped, and stayed at 0.95
+        through a real blink (the user's webcam, 2026-12-28)."""
+        span = float(np.linalg.norm(raw[263] - raw[33]))
+        high = float(np.linalg.norm(raw[159] - raw[145]) + np.linalg.norm(raw[386] - raw[374])) / max(1.0, 2 * span)
+        if self.lids is None or fresh:
+            self.lids, self.shut = high, False
+            return
+        part = high / self.lids if self.lids > 0.02 else 1.0
+        if self.shut:
+            self.shut = part < 0.94
+        elif part < 0.87 and abs(self.yaw) < 40:
+            self.shut = True
+            if now - self.blink_at > 0.3:
+                self.blink_at = now
+        self.lids += (high - self.lids) * (0.02 if part < 0.92 else 0.1)
+
+    def _expressions(self, now: float) -> None:
+        """How far the brows are up and the mouth has set its reaction going. Called every frame, counted by the clock."""
+        dt = min(0.1, max(0.0, now - self.moved_at)) if self.moved_at > float("-inf") else 0.0
+        self.moved_at = now
+        opened = self.v["open"]
+        self.wide_open = opened > (0.2 if self.wide_open else 0.28)  # (talking reaches 0.23, the user's webcam)
+        self.pour = min(1.0, self.pour + dt / 0.12) if self.wide_open else max(0.0, self.pour - dt / 0.35)
+        up = 0.0
+        if (m := self.mesh) is not None:
+            # to the eyes' corners, never the lids: a blink pulls those down from the brow and set the sparks off. In
+            # all three directions, so a nod doesn't read as a raise
+            span = max(1.0, float(np.linalg.norm(m[263] - m[33])))
+            high = float(np.linalg.norm(m[list(BROWS)] - m[list(CORNERS)], axis=1).mean()) / span
+            rest = high if self.brows is None else self.brows
+            self.brows = rest = rest + (high - rest) * (1 - math.exp(-dt / (8.0 if high > rest else 0.6)))
+            up = max(0.0, min(1.0, (high / max(rest, 0.01) - 1.06) / 0.06))
+        ease = 1 - math.exp(-dt / (0.05 if up > self.brow_up else 0.18))
+        self.brow_up += (up - self.brow_up) * ease
 
     @staticmethod
     def _measure(face: dict, raw, w: int, h: int) -> tuple[np.ndarray, float]:
@@ -633,7 +721,7 @@ def _paint(d, name: str, look: Look, opacity: float = 1.0, moved=None) -> None:
     face's points where a face shape has put them, so makeup stays on the reshaped face."""
     file = ARTWORK.info()["paint"].get(f"{name}@deep" if name in DEEP and look.v["skin"] < DEEP_BELOW else name)
     if look.mesh is not None and file and engine_can():
-        d.face_paint(f"cf:{file}", ARTWORK.image(file), look.face, look.mesh if moved is None else moved, opacity)
+        d.face_paint(f"cf:{file}", ARTWORK.image(file), look.live, look.mesh if moved is None else moved, opacity)
 
 
 def warp_can() -> bool:
@@ -680,9 +768,9 @@ def touch_up(d, beauty: str, look: Look, amount: float, shape: str = "") -> None
     on = beauty in TOUCH and amount > 0
     if on and beauty_can():
         more = {} if moved is None else {"moved": moved}
-        d.face_beauty(look.face, look.mesh, **{k: v * amount for k, v in TOUCH[beauty].items()}, **more)
+        d.face_beauty(look.live, look.mesh, **{k: v * amount for k, v in TOUCH[beauty].items()}, **more)
     elif moved is not None:
-        d.face_warp(look.face, look.mesh, moved)
+        d.face_warp(look.live, look.mesh, moved)
     if on and beauty in MAKEUP:
         _paint(d, beauty, look, amount, moved)
 
@@ -721,7 +809,7 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
         d.translate(float(v["mid"][0]), float(v["mid"][1]))
         d.rotate(math.degrees(v["roll"]))
         d.scale(v["gap"] * size, v["gap"] * size)  # from here: units of the eye gap, x across, y down the face
-        react(d, name, look, t, now, preview)
+        react(d, name, look, t, now, preview, size)
         d.restore()
     d.restore()
     return True
@@ -900,7 +988,7 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
     fruit = info["fruit"].get(name)
     if not fruit or (not preview and (look.mesh is None or not engine_can())):
         return
-    v, face = look.v, look.face
+    v, face = look.v, look.live or look.face
     bw, bh = fruit["box"]
     k = fruit["tall"] * v["tall"] * size / bh
     middle = (v["mid"] + v["mouth"]) / 2
@@ -997,38 +1085,35 @@ LEAVES = ("#e8742c", "#d84a2a", "#f0b03a")
 
 
 RAINBOW = ("#ff3b3b", "#ff9a2e", "#ffe23a", "#4fd85a", "#3aa8ff", "#9a5cf0")
+POUR = 22  # rows in Rainbow Mouth's stream
 
 
-def brows_up(look: Look) -> float:
-    """How far the brows are raised, 0 to 1: their height over the eyes against where they usually rest on this face
-    (learnt slowly as it goes, so it suits every face). 0 without the mesh."""
-    m = look.mesh
-    if m is None:
-        return 0.0
-    gap = max(1.0, look.v["gap"])
-    high = float(np.linalg.norm(m[105, :2] - m[159, :2]) + np.linalg.norm(m[334, :2] - m[386, :2])) / (2 * gap)
-    rest = getattr(look, "brow_rest", None)
-    look.brow_rest = rest = high if rest is None else rest + (high - rest) * (0.004 if high > rest else 0.05)
-    return max(0.0, min(1.0, (high / max(rest, 0.01) - 1.07) / 0.1))
-
-
-def react(d, name: str, look: Look, t: float, now: float, show: bool = False) -> None:
+def react(d, name: str, look: Look, t: float, now: float, show: bool = False, size: float = 1.0) -> None:
     """The filter's moving extras (user 2026-12-23), in eye-gap units about the eyes' middle. show: the Preview, where
     nobody moves: what a face would set off is shown going."""
     op = look.v.get("open", 0.0)
     talk = min(1.0, max(0.0, (op - 0.08) / 0.12))
-    if name == "rainbow":  # an open mouth pours one out
-        wide = 1.0 if show else min(1.0, max(0.0, (op - 0.16) / 0.12))
-        if wide > 0:
-            for i, colour in enumerate(RAINBOW):
-                for k in range(16):
-                    u = (t * 1.1 + k / 16) % 1
-                    _put(d, f"glow:{colour}", (i - 2.5) * 0.15 * (1 + u * 1.8) + 0.05 * math.sin(u * 9 + i),
-                         1.1 + u * 3.4, 0.6 + 0.5 * u, 0, wide * (1 - u * 0.7))
+    if name == "rainbow":  # an open mouth pours one out, from the mouth itself, wherever the head turns
+        wide = 1.0 if show else look.pour
+        if wide > 0.01:
+            v = look.v
+            x, y = (float((v["mouth"] - v["mid"]) @ v[axis]) / max(1.0, v["gap"] * size) for axis in ("right", "up"))
+            for k in range(POUR):  # soft rows of the six colours, each over the end of the one above: one stream
+                u = (k + (t * 7) % 1) / POUR
+                if u > wide:  # it runs out of the mouth, and the mouth shuts behind its end
+                    break
+                fade = min(1.0, u * 9) * min(1.0, (1 - u) * 3.5) * min(1.0, wide * 2)
+                _put(d, "rainbow", x + 0.07 * u * math.sin(u * 7 - t * 5), -y + 0.1 + u * 2.7,
+                     (0.62 + 0.75 * u) / size, 0, fade)
+            for k in range(10):  # sparkles riding it down
+                u = (t * 0.9 + k / 10) % 1
+                if 0.08 < u < wide:
+                    _put(d, "glow:#ffffff", x + (0.5 + 0.6 * u) * math.sin(k * 2.4) * 0.5 / size, -y + 0.1 + u * 2.7,
+                         (0.16 + 0.1 * (k % 3)) / size, 0, min(1.0, (1 - u) * 3) * 0.9)
         return
     if name == "sparks":  # raised brows throw sparks
-        up = 1.0 if show else brows_up(look)
-        if up > 0:
+        up = 1.0 if show else look.brow_up
+        if up > 0.02:
             for side in (-1, 1):
                 for k in range(7):
                     u = (t * 1.6 + k / 7) % 1
@@ -1042,8 +1127,8 @@ def react(d, name: str, look: Look, t: float, now: float, show: bool = False) ->
             u = burst / 1.1
             for side in (-0.5, 0.5):
                 for k in range(3):
-                    _put(d, "heart", side + (k - 1) * 0.3 * u + 0.08 * math.sin(u * 8 + k), -0.25 - u * (1.3 + 0.35 * k),
-                         0.2 + 0.22 * u, (k - 1) * 12, 1 - u * u)
+                    _put(d, "heart", side + (k - 1) * (0.14 + 0.3 * u) + 0.08 * math.sin(u * 8 + k), -0.25 - u * (1.3 + 0.35 * k),
+                         0.26 + 0.28 * u, (k - 1) * 12, 1 - u * u)
         return
     if name == "sloth" and talk:
         for i in range(3):
@@ -1145,6 +1230,35 @@ _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
 REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
                              ask_text=True)
+FILTER_REWARDS: dict[str, community.OwnReward] = {}  # (user 2026-12-28) a reward of its own for a filter: one a row
+
+
+def reward_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Filter Rewards as (filter, the reward's id): one a line, "sloth | <id>". A row with no reward isn't one."""
+    out = []
+    for line in str(settings.get("filter_rewards") or "").splitlines():
+        name, _bar, reward = (part.strip() for part in line.partition("|"))
+        if name in NAMES and reward:
+            out.append((name, reward))
+    return out
+
+
+def hold_rewards(settings: dict[str, Any]) -> None:
+    """The picked rewards, held (once a second): the one a viewer types a filter with, and each filter's own."""
+    REWARD.ensure(picked=settings.get("reward_id"))
+    wanted: dict[str, tuple[str, str]] = {}
+    for name, picked in reward_rows(settings):
+        nth = sum(1 for held, _picked in wanted.values() if held == name)
+        wanted[name if not nth else f"{name}:{nth + 1}"] = (name, picked)  # a filter can have more than one
+    for key in [key for key in FILTER_REWARDS if key not in wanted]:
+        gone = FILTER_REWARDS.pop(key)
+        gone.ensure(picked="")
+        if gone in community._REWARDS:
+            community._REWARDS.remove(gone)
+    for key, (name, picked) in wanted.items():
+        if key not in FILTER_REWARDS:
+            FILTER_REWARDS[key] = community.OwnReward(NAMES[name], 300, "", key=f"{KIND}:{key}")
+        FILTER_REWARDS[key].ensure(picked=picked)
 
 
 def filter_named(text: str) -> str | None:
@@ -1232,7 +1346,7 @@ def read_chat(api, now: float) -> None:
     _SETTINGS.clear()
     _SETTINGS.update(s)
     put_on(cameras_of(getattr(api, "col", None)) if api is not None else None)
-    REWARD.ensure(picked=s.get("reward_id"))
+    hold_rewards(s)
     version = FEED.version
     if version == _CHAT["version"]:
         return
@@ -1254,15 +1368,19 @@ def read_chat(api, now: float) -> None:
 
 
 def heard(event) -> str | None:
-    """A redemption of the picked reward: its text picks the filter (or a surprise)."""
+    """A redemption of a picked reward: a filter's own puts that one on (one of them, when a reward has several), and
+    the other one's text picks the filter (or a surprise)."""
     settings = dict(_SETTINGS)
-    if not settings or event.kind != "redeem" or event.platform != "twitch" or not REWARD.id \
-            or event.reward_id != REWARD.id:
+    if not settings or event.kind != "redeem" or event.platform != "twitch" or not event.reward_id:
         return None
-    if why := community.gated(event, KIND, REWARD):
+    own = [(key.partition(":")[0], held) for key, held in list(FILTER_REWARDS.items()) if held.id == event.reward_id]
+    if not own and event.reward_id != REWARD.id:
+        return None
+    name, reward = random.choice(own) if own else ("", REWARD)
+    if why := community.gated(event, KIND, reward):
         return why
-    name = filter_named(event.text) or random.choice([k for k, _ in FILTERS])
-    REWARD.settle(event.ref, True)
+    name = name or filter_named(event.text) or random.choice([k for k, _ in FILTERS])
+    reward.settle(event.ref, True)
     wear(name, event.user)
     _say(f"{event.user} gave the streamer {NAMES[name]}!")
     return name
@@ -1349,24 +1467,24 @@ class CritterFaces:
 
     kind = KIND
     label = "Critter Faces"
-    defaults = {"camera": "", "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30,
+    defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "filter_rewards": "", "pick_s": 30,
                 "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
     choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
                "guest": (("", "Same As Mine"),) + tuple(pair for pair in FILTERS if pair[0] not in FRUIT),
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
-    labels = {"camera": "Camera", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
-              "cost": "Each Pick Costs", "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
+    labels = {"cameras": "Cameras", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
+              "cost": "Each Pick Costs", "reward_id": "Reward to Type a Filter", "filter_rewards": "Filter Rewards", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter"}
-    cards = (("Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
-    steps = (("Your Filter", ("camera", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
+    cards = (("Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
+    steps = (("Your Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
-    camera_keys = {"camera"}
-    camera_blank = "Any Camera"
+    camera_keys = {"cameras"}  # none picked: any camera (app/cameras_pick.py)
+    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", "")))}
     page_buttons = (("Filter Gallery", "open_gallery"),)
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
 
@@ -1450,6 +1568,8 @@ def settings() -> dict[str, Any]:
                 values = read if isinstance(read, dict) else {}
             except (OSError, ValueError):
                 log.warning("critter faces: its settings couldn't be read, so it starts from the usual ones")
+        if "cameras" not in values and "camera" in values:  # one camera or any, before several could be picked (to v77)
+            values["cameras"] = [str(values["camera"])] if values["camera"] else []
         _SAVED.update(at=at, values=values)
     return {**CritterFaces.defaults, **_SAVED["values"]}
 
@@ -1606,7 +1726,7 @@ def cameras_of(collection) -> list[str]:
 
 
 def put_on(cameras: list[str] | None = None) -> list[str]:
-    """The filter on the camera picked in the settings (every camera of the garden for "Any Camera"), and off the
+    """The filter on the cameras picked in the settings (every camera of the garden for "Any Camera"), and off the
     rest. cameras: the garden's camera leaves, when they're known anew. -> the cameras it's on."""
     try:
         from sprigcast.core import worn
@@ -1614,8 +1734,8 @@ def put_on(cameras: list[str] | None = None) -> list[str]:
         return []
     if cameras is not None:
         _CAMERAS[:] = cameras
-    picked = str(settings().get("camera") or "")
-    wanted = [c for c in _CAMERAS if not picked or c == picked]
+    picked = settings().get("cameras") or []
+    wanted = [c for c in _CAMERAS if not picked or c in picked]
     for camera in [c for c in WEARERS if c not in wanted]:
         worn.take_off(_owner(camera))
         del WEARERS[camera]

@@ -1770,6 +1770,7 @@
     "places.ready",
     "app_audio.pids",
     "sprig.remove",
+    "sprig.link",
     "app.protocol",
     "events.by_name",
     "errors.field",
@@ -10730,6 +10731,50 @@
       "oneStep": false
     },
     {
+      "name": "sprig.join",
+      "group": "sprig",
+      "about": "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (goes)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "into",
+          "required": true,
+          "about": "name or id (stays)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.link",
+      "group": "sprig",
+      "about": "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". Only sprigs or groups holding the same kinds of things, in the same order, can be linked.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (vertical)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "horizontal",
+          "required": true,
+          "about": "name or id",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprig.remove",
       "group": "sprig",
       "about": "Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay.",
@@ -10787,6 +10832,22 @@
             "string",
             "null"
           ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.unlink",
+      "group": "sprig",
+      "about": "A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place).",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id of the vertical one",
+          "type": "string",
+          "accepts": "name or id"
         }
       ],
       "looksOnly": false,

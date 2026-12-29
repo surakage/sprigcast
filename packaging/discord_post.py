@@ -94,8 +94,9 @@ def changelog_summary(notes: str, tag: str) -> str:
     return _fit(lines, f"…and more in the [full notes]({SITE}/changelog).")
 
 
-def merged_since_last_test(tag: str) -> str:
-    """Titles of the pull requests merged since the previous test-* tag (or the last 15 if there is none)."""
+def changes_since_last_test(tag: str) -> tuple[str, list[tuple[str, str]]]:
+    """The previous test-* tag ("" if there is none) and the pull requests merged since it (or the last 15): their
+    titles' first sentence and number."""
     def git(*args: str) -> str:
         # UTF-8 always: commit titles hold curly quotes and dashes, which Windows' default code page (cp1252) can't
         # read; that left stdout None and no Tester Garden post for 0.6 test build 7.
@@ -118,10 +119,17 @@ def merged_since_last_test(tag: str) -> str:
         if title.startswith("Merge pull request"):
             body = git("log", "-1", "--format=%b", commit)
             title = (body.strip().splitlines() or [f"Pull request #{pr}"])[0]
-        lines.append(f"• {_first_sentence(title)} (#{pr})")
+        lines.append((_first_sentence(title), pr))
+    return tags[0] if tags else "", lines
+
+
+def merged_since_last_test(tag: str) -> str:
+    """The Discord card's list of what changed since the previous test build."""
+    before, changes = changes_since_last_test(tag)
+    lines = [f"• {title} (#{pr})" for title, pr in changes]
     if not lines:
         return "Fixes and small changes since the last test build."
-    since = f"Since {tags[0]}:" if tags else "Latest changes:"
+    since = f"Since {before}:" if before else "Latest changes:"
     return _fit([since, *lines], f"…and more on the [tester page]({TEST_PAGE}).")
 
 

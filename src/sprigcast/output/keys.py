@@ -205,6 +205,8 @@ def _windows_save(backend, key_ref: str, key: str) -> None:
     an old value back. Here the entry is written under its own "<key_ref>@SprigCast", which keyring reads when the bare
     entry belongs to another name, and the bare entry is written too only when it holds this same name (keyring
     reads that one first). Readable by keyring, and by older builds, as before."""
+    if len(key) > 1280:  # Credential Manager's 2560 bytes, as UTF-16: say so, not "The stub received bad data"
+        raise RuntimeError(f"{key_ref} is too long for Windows Credential Manager ({len(key)} of 1280 characters)")
     compound = backend._compound_name(key_ref, KEYRING_SERVICE)
     backend._set_password(compound, key_ref, key)
     bare = backend._read_credential(KEYRING_SERVICE)

@@ -136,6 +136,18 @@ class Release:
         return self.tag if self.test else self.version  # published: "0.5.0", as earlier copies saved it
 
 
+# A test build's release text: what changed first, then the tester guide (packaging/tester_notes.py). Test builds up
+# to 0.7 test build 9 had the guide alone, and the pop-up showed that as what's new (user 2026-12-28).
+_GUIDE = re.compile(r"^# SprigCast tester guide\b.*", re.M | re.S)
+_WHATS_NEW = re.compile(r"\A\s*## What's new[^\n]*\n")
+
+
+def changes_only(notes: str) -> str:
+    """A test build's release text without its tester guide and its own "What's new" heading ("" when it had
+    nothing but the guide)."""
+    return _WHATS_NEW.sub("", _GUIDE.sub("", notes)).strip()
+
+
 def _setup_asset(assets: dict, version: str) -> dict | None:
     if version and installer_name(version) in assets:
         return assets[installer_name(version)]
@@ -178,7 +190,7 @@ def release_from_json(data: dict, tests: bool = False) -> Release | None:
     name = str(setup.get("name", ""))
     return Release(
         version=version,
-        notes=str(data.get("body") or "").strip(),
+        notes=changes_only(str(data.get("body") or "")) if test else str(data.get("body") or "").strip(),
         page_url=SITE_URL,
         installer_url=str(setup.get("browser_download_url", "")),
         installer_size=int(setup.get("size") or 0),

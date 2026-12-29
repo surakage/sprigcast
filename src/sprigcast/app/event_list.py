@@ -250,22 +250,16 @@ def _with_play(dialog, key: str, widget: QWidget, event: dict) -> QWidget:
         path = sound_path(dialog._cls, value())
         if not path:
             return
-        from PySide6.QtCore import QUrl
-        from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+        from sprigcast.app.needs_you_alert import play_file_to_me
 
-        player = getattr(dialog, "_event_player", None)
-        if player is None:  # made the first time Play is pressed, kept with the pop-up
-            player = QMediaPlayer(dialog)
-            player.setAudioOutput(QAudioOutput(player))
-            dialog._event_player = player
         loud = dialog.values().get(event.get("volume") or "", 100)
         try:
-            player.audioOutput().setVolume(max(0.0, min(1.0, float(loud) / 100)))
+            volume = max(0.0, min(1.0, float(loud) / 100))
         except (TypeError, ValueError):
-            player.audioOutput().setVolume(1.0)
-        player.stop()
-        player.setSource(QUrl.fromLocalFile(path))
-        player.play()
+            volume = 1.0
+        # Through SprigCast's own sound (PyAV and the headphone monitor), not Qt Multimedia, which the
+        # Windows build leaves out: Play stopped with "No module named 'PySide6.QtMultimedia'" (build 8 log).
+        play_file_to_me(path, volume, None)
     play.clicked.connect(hear)
     combo = _inner(widget, QComboBox)
     edit = _inner(widget, QLineEdit)
