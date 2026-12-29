@@ -134,6 +134,9 @@ def clear_all(recordings: Path | None = None) -> list[Path]:
     counts = forget_secrets_and_settings()
     log.info("clear data: %d credentials, %d secrets, %d key files gone; %d folders go when SprigCast closes",
              counts["credentials"], counts["secrets"], counts["files"], len(folders))
+    from sprigcast import community
+
+    community.finish_saves()  # nothing written a moment later makes a folder again
     remove_after_exit(folders)
     return folders
 

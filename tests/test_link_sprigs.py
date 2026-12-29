@@ -189,3 +189,52 @@ def test_by_mouse_link_and_drag_the_number_boxes_stay_apart(window):
     assert any(r.text(0) == "Card (Vertical)" for r in rows())
     if os.environ.get("LINK_SHOT"):
         w.grab().save(os.environ["LINK_SHOT"])
+
+
+def _grouped(col):
+    """The horizontal Card (in two blooms) and the vertical Back each become a group of two, and Moss too."""
+    for n, (part, colour) in enumerate((("h", "#111111"), ("v", "#222222"), ("o", "#333333"))):
+        col.sources.append(SourceConfig(id=f"x{n}", kind="color", name=f"Extra {n}", settings={"color": colour}))
+        col.scene(part).items.append(SceneItem(source=f"x{n}", x=5 * n, y=9))
+
+
+def test_a_vertical_group_links_with_a_horizontal_one(window):
+    w, col = window, window.collection
+    _grouped(col)
+    w._refresh_all()
+    _pick(w, "b3", "p3")
+    assert not w.prop_link.isHidden() and w.prop_link.text().strip() == "Link with Horizontal"
+    before, inside = _spot(col, "b3"), [(i.x, i.y) for i in col.scene("v").items]
+    w._fill_sprig_link_menu()
+    next(a for a in w.prop_link_menu.actions() if a.text() == "Card").trigger()
+    placed = col.scene("b3").items[0].source
+    layout = col.shape_for(col.part_of(col.source(placed)), "vertical")
+    assert [i.source for i in layout.items] == [i.source for i in col.scene("h").items]
+    assert _spot(col, "b3") == before and [(i.x, i.y) for i in layout.items] == inside
+    assert col.source(placed).name == "Card (Vertical)" and w.prop_link.text().strip() == "Linked with Card"
+
+
+def test_a_group_of_other_things_has_nothing_to_link_with(window):
+    w, col = window, window.collection
+    _grouped(col)
+    col.source("x1").kind = "text"
+    w._refresh_all()
+    _pick(w, "b3", "p3")
+    assert w.prop_link.isHidden()
+
+
+def test_a_group_is_renamed_in_every_bloom_and_another_groups_name_asks(window, monkeypatch):
+    w, col = window, window.collection
+    _grouped(col)
+    w._refresh_all()
+    _pick(w, "b1", "p1")
+    w.prop_name.setText("Desk")
+    w._on_name_edited()
+    assert col.source("p1").name == col.source("p2").name == "Desk"
+    asked = _answer(monkeypatch, True)
+    _pick(w, "b2", "p4")
+    before = _spot(col, "b2", 1)
+    w.prop_name.setText("Desk")
+    w._on_name_edited()
+    placed = col.scene("b2").items[1].source
+    assert len(asked) == 1 and col.part_of(col.source(placed)).id == "h" and _spot(col, "b2", 1) == before

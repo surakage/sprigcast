@@ -109,7 +109,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 106, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 107, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -118,7 +118,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 106, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
+          "new": "The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
+                 "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
                  "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
                  "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
                  "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
@@ -266,9 +267,9 @@ def daily_baskets(settings: dict[str, Any], key: str, name: str, now: float) -> 
     if mine.get(BAG_DAY) == today:
         return False
     bag(key, name)  # (their starter Baskets first, if they never had them)
-    for _ in range(mine.get(BAG_DAY, 0)):
-        acorn_extras.pouch_take(key, BAG_DAY)
-    acorn_extras.pouch_add(key, BAG_DAY, today, name)
+    # (Maple, 0.7 test build 8) set in one go: taking the old day away one by one wrote the whole file up to 365
+    # times on the window's thread, 0.8 to 0.9 s for a viewer coming back late in the year
+    acorn_extras.pouch_set(key, BAG_DAY, today, name)
     acorn_extras.pouch_add(key, BAG_ITEM.format(jar="jar"), DAILY_BASKETS, name)
     if not _DAILY["names"]:
         _DAILY["since"], _DAILY["place"] = now, key.partition(":")[0] or "twitch"
@@ -819,7 +820,7 @@ class Journal:
             log.info("critter catch: every Field Journal starts as new this season (a copy of the old file is kept)")
 
     def save(self) -> None:
-        community.save_json(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
+        community.save_soon(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
                                         "hall": self.hall[-12:], "season": community.SEASON})
 
     def turn_month(self, now: float) -> None:
