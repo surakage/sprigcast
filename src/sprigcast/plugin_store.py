@@ -23,7 +23,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sprigcast import codepack
+from sprigcast import art_packs, codepack
 from sprigcast.core import systems as _systems
 from sprigcast.plugins import PluginReport, load_plugin_file
 
@@ -363,6 +363,8 @@ def install(plugins_dir: Path, plugin: StorePlugin, report: PluginReport | None 
                 report.loaded.append(target.name)
         else:
             report.failed[target.name] = error
+    if error is None:
+        art_packs.added(plugin.id)
     return error
 
 

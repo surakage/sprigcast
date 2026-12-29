@@ -213,10 +213,12 @@ def older_reasons(facts: PcFacts) -> list[str]:
     return reasons
 
 
-def pc_facts() -> PcFacts:
-    import os
+def pc_facts(codec: str = "") -> PcFacts:
+    """This PC. `codec`: the encoder it uses, when that is known already (else it is looked up)."""
+    if not codec:
+        from sprigcast.output.recorder import pick_codec
 
-    from sprigcast.output.recorder import pick_codec
+        codec = pick_codec()
 
     try:
         import psutil
@@ -236,7 +238,7 @@ def pc_facts() -> PcFacts:
         renderer = ""
     from sprigcast.core import systems
 
-    return PcFacts(systems.usable_threads(), memory_gb, pick_codec(), cpu_name(), gpus, renderer)
+    return PcFacts(systems.usable_threads(), memory_gb, codec, cpu_name(), gpus, renderer)
 
 
 def weak_reasons(facts: PcFacts) -> list[str]:
@@ -561,7 +563,13 @@ _WEAK: dict[str, list[str]] = {}
 
 
 def weak_now() -> list[str]:
-    """weak_reasons for this PC, ignoring the encoder (said apart): looked up once a run. Quick: no encoder tried."""
+    """weak_reasons for this PC, ignoring the encoder (said apart): looked up once a run. Quick: no encoder tried.
+    A level asked for with SPRIGCAST_LEVEL counts instead (core/engine_level.py; the parts ask there)."""
+    from sprigcast.core import engine_level
+
+    asked = engine_level.asked()
+    if asked:
+        return ["SPRIGCAST_LEVEL"] if asked == "light" else []
     if "it" not in _WEAK:
         try:
             import psutil

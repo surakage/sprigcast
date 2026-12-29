@@ -105,3 +105,16 @@ def test_a_window_left_open_for_long_is_put_aside(monkeypatch):
     assert pacing._may_put_aside(100.0 + pacing.HOLD_MOST_S)
     monkeypatch.setattr(pacing, "_window_open", [lambda: False])
     assert pacing._may_put_aside(800.0) and pacing._held_since == [0.0]
+
+
+def test_what_a_window_gave_back_leaves_out_pages_windows_only_set_aside(monkeypatch):
+    from types import SimpleNamespace
+
+    import psutil
+
+    mb = 1024 * 1024
+    monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(
+        memory_info=lambda: SimpleNamespace(rss=40 * mb, private=300 * mb)))  # Windows, just trimmed
+    assert pacing._own_mb() == 300
+    monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=280 * mb)))
+    assert pacing._own_mb() == 280  # Linux and Mac

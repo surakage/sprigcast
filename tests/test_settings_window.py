@@ -214,7 +214,7 @@ def test_quality_steps_match_make_it_lighter():
 
 
 def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
-    """(0.7) A leaf is read from what's set up now; one that isn't says Set Up and opens the page that does it."""
+    """(0.7) A part is read from what's set up now; one that isn't says Set Up and opens the page that does it."""
     import time
 
     from sprigcast.core.scene import Output
@@ -228,7 +228,8 @@ def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
         time.sleep(0.01)
     ready = {p.key: p.ready for p in w.setup_page.parts}
     assert ready["recording"] and ready["sound"] and ready["picture"] and ready["look"]
-    assert not ready["stream"] and not ready["connections"]
+    assert not ready["stream"]
+    assert ready["connections"]  # (12-29) no app or device is needed to stream: that card never asks for Set Up
     col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw", enabled=True))
     w.setup_page.refresh()
     assert not next(p.ready for p in w.setup_page.parts if p.key == "stream")  # on, but no key yet

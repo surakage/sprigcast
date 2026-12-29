@@ -174,6 +174,13 @@ Remove-Item -Recurse -Force (Join-Path $py "include") -ErrorAction SilentlyConti
 # Unused Qt modules, plugins and tools, WebEngine's debug resources and other languages, Tk, pip and
 # OpenCV's FFmpeg (prune.py says why each is safe). The build checks the app still starts afterwards.
 uv run --no-project --with pefile python (Join-Path $PSScriptRoot "prune.py") $py
+# The games' big pictures (87 MB) aren't in the download: a game fetches them when it's added (art_packs.py). The
+# workflow puts these packs on the art-packs release before a build is published.
+$packs = Join-Path $build "art-packs"
+& $python (Join-Path $PSScriptRoot "art_packs.py") make $packs
+if ($LASTEXITCODE -ne 0) { throw "The games' pictures couldn't be packed" }
+& $python (Join-Path $PSScriptRoot "art_packs.py") take-out (Join-Path $py "Lib\site-packages\sprigcast\store\assets") (Join-Path $packs "packs.json")
+if ($LASTEXITCODE -ne 0) { throw "The games' pictures couldn't be taken out" }
 # SprigCast's license and every bundled part's license (notices.py): LICENSE.txt and THIRD-PARTY-NOTICES.txt in
 # the installed folder.
 & $python (Join-Path $PSScriptRoot "notices.py") $py $root

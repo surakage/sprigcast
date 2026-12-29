@@ -191,6 +191,10 @@ fi
 if [ "$system" = linux ]; then
   "$python" -I "$here/prune_linux.py" "$build/python"
 fi
+# The games' big pictures (87 MB) aren't in the download: a game fetches them when it's added (art_packs.py). The
+# same packs as the Windows build makes, which its workflow puts on the art-packs release.
+"$python" "$here/art_packs.py" make "$build/art-packs"
+"$python" "$here/art_packs.py" take-out "$build/python/lib/python3.12/site-packages/sprigcast/store/assets" "$build/art-packs/packs.json"
 
 # SprigCast's license and every bundled part's license.
 # Compiled ahead, as the Windows installer's files are: without it every start compiled each file again (start-up

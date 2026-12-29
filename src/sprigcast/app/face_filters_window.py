@@ -499,7 +499,7 @@ class FaceFiltersWindow(CardDialog):
         key = tuple(s.get(k) for k in ("filter", "beauty", "size", "background"))
         if key == self._example:
             return
-        self._example = key
+        self._example = key if self.cf.ARTWORK.info() else None  # (its pictures still coming: drawn again)
         try:
             image = self.cf.CritterFaces.sample(s, 0.5)
             k = image.width() / self.cf.W
