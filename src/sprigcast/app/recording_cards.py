@@ -26,7 +26,7 @@ from sprigcast.core.scene import SceneCollection
 
 # Split Files: (label, minutes, GB)
 SPLITS = (("Never", 0, 0.0), ("Every 30 min", 30, 0.0), ("Every hour", 60, 0.0), ("Every 2 hours", 120, 0.0),
-          ("Every 4 hours", 240, 0.0), ("At 4 GB (FAT32 drives)", 0, 3.9))
+          ("Every 4 hours", 240, 0.0), ("At 4 GB", 0, 3.9))
 KEEPS = (0, 10, 25, 50, 100, 250, 500, 1000)  # Keep Screenshots and Keep Clips: 0 keeps them all
 PAUSES = ((5, "After 5 minutes"), (15, "After 15 minutes"), (30, "After 30 minutes"), (0, "Never"))
 
@@ -298,7 +298,7 @@ class RecordingCards(PageCards):
         # Files
         self.split = QComboBox()
         for label, minutes, gb in SPLITS:
-            self.split.addItem(tr(label), (minutes, gb))
+            self.split.addItem(tr("At {split_gb} GB", split_gb="4") if gb else tr(label), (minutes, gb))
         here = next((i for i, (_l, m, g) in enumerate(SPLITS) if (m, g) == (rec.split_minutes, rec.split_gb)), None)
         if here is None:  # set some other way (a file edited by hand): shown as it is
             self.split.addItem(tr("Every {split_minutes} min", split_minutes=rec.split_minutes) if rec.split_minutes

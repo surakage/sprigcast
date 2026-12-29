@@ -480,7 +480,7 @@ def test_an_app_connecting_after_settings_closed_doesnt_touch_the_closed_page():
     server = Server()
     page = ConnectionsPage(server)
     server.on_clients_changed(1)  # open: it updates
-    assert page.status.text().startswith("On")
+    assert page.status().startswith("On")
     page.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     del page
@@ -539,11 +539,10 @@ def test_connections_names_the_apps_connected_now_and_marks_paired_ones():
 
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName("ConnectionsPageTest")
-    from sprigcast.app.connections_page import ConnectionsPage, connected_apps, initials, paired_on
+    from sprigcast.app.connections_page import ConnectionsPage, connected_apps, paired_on
     from sprigcast.control.pairing import Device, Pairing
     from sprigcast.control.protocol import Session
 
-    assert [initials(n) for n in ("Stream Deck", "StreamBridge", "phone", "x", "")] == ["SD", "SB", "PH", "X", "?"]
     assert paired_on("2026-11-18") == "Paired Nov 18" and paired_on("last week") == "Paired last week"
 
     class Server:
@@ -560,26 +559,28 @@ def test_connections_names_the_apps_connected_now_and_marks_paired_ones():
     assert connected_apps(None) == [] and connected_apps(server) == []
     page = ConnectionsPage(server)
 
-    def texts(rows):
-        return [label.text() for i in range(rows.count()) if rows.itemAt(i).widget() is not None
-                for label in rows.itemAt(i).widget().findChildren(QLabel)] + [
-            rows.itemAt(i).widget().text() for i in range(rows.count()) if isinstance(rows.itemAt(i).widget(), QLabel)]
+    def names():
+        return [row.label.text() for row in page.connected_card.rows if not row.isHidden()]
 
-    assert texts(page.connected_rows) == ["No Apps Yet"] and page.status.text() == "On · no apps connected"
-    assert "●  Connected" not in texts(page.device_rows)
+    def connected():
+        return [row.label.text() for row in page.device_rows if row.state.text() == "Connected"]
+
+    assert names() == ["No Apps Yet"] and page.status() == "On · no apps connected"
+    assert connected() == []
     server.sessions = {1: Session(handler=None), 2: SimpleNamespace(key="k2"), 3: SimpleNamespace(key="")}
     server.on_clients_changed(3)
     assert connected_apps(server) == [("<b>Deck</b>", "Paired device"), ("App made for OBS", "OBS-style connection"),
                                       ("SprigCast app", "On this PC")]
-    shown = texts(page.connected_rows)
-    assert "<b>Deck</b>" in shown and "OBS-style connection" in shown and page.status.text() == "On · 3 apps connected"
-    assert texts(page.device_rows).count("●  Connected") == 1  # the Deck's row, not StreamBridge's
-    assert "Paired Nov 18" in texts(page.device_rows)
+    assert names() == ["<b>Deck</b>", "App made for OBS", "SprigCast app"]
+    said = [label.text() for row in page.connected_card.rows for label in row.findChildren(QLabel)]
+    assert "OBS-style connection" in said and page.status() == "On · 3 apps connected"
+    assert connected() == ["<b>Deck</b>"]  # the Deck's row, not StreamBridge's
+    assert [row.toolTip() for row in page.device_rows] == ["Paired Nov 12", "Paired Nov 18"]
     server.sessions = {}
     server.on_clients_changed(0)
-    assert texts(page.connected_rows) == ["No Apps Yet"] and "●  Connected" not in texts(page.device_rows)
+    assert names() == ["No Apps Yet"] and connected() == []
     page.enabled.setChecked(False)
-    assert page.status.text() == "Off" and not page.block.isEnabled()
+    assert page.status() == "Off" and not page.password_row.isEnabled()
     QSettings().clear()
 
 
@@ -614,16 +615,17 @@ def test_paired_devices_say_when_they_were_last_seen_and_only_tick_on_screen():
 
     server = Server()
     page = ConnectionsPage(server)
-    assert page._seen_labels["a"].text() == "Last seen Jan 5, 2020" and page._seen_labels["b"].text() == ""
-    assert not page._seen_timer.isActive()
+    old, bridge = page.device_rows  # by name
+    assert bridge.state.text() == "Last seen Jan 5, 2020" and old.state.text() == "Not connected"
+    assert not page._timer.isActive()
     page.show()
     QApplication.processEvents()
-    assert page._seen_timer.isActive()
+    assert page._timer.isActive()
     server.pairing.devices[1].last_seen = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    page._seen_tick()
-    assert page._seen_labels["b"].text() == "Last seen just now"
+    page._look()
+    assert old.state.text() == "Last seen just now"
     page.hide()
-    assert not page._seen_timer.isActive()
+    assert not page._timer.isActive()
     page.close()
     QSettings().clear()
 

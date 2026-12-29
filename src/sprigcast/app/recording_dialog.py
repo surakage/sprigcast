@@ -60,7 +60,11 @@ def pick_pill(text: str):
     pill.setCursor(Qt.CursorShape.PointingHandCursor)
     # (Dew's settings review 12-23) picked and not picked differed by a thin edge only: the same filled silver pick
     # as Sound Tracks and every other "where you are" choice
-    pill.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
+    # and (12-29) not picked is a dark chip with a thin edge, never a raised button
+    pill.setStyleSheet(f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid"
+                       f" {theme.FIELD_EDGE}; border-radius: 15px; padding: 5px 13px; min-height: 18px;"
+                       f" font-size: 13px; font-weight: 700; }} QPushButton:hover {{ background: {theme.RAISED}; }}"
+                       f" QPushButton:disabled {{ color: {theme.MUTED}; }}" + theme.pick_checked("QPushButton"))
     from sprigcast.app.segmented import room_for_bold
 
     room_for_bold(pill)

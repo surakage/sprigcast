@@ -71,7 +71,7 @@ TABS = ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Build
 TAB_ALIASES = {"Output": "Going Live/Picture and Encoder", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
                "Advanced": "App", "Camera": "Canvas/Virtual Camera", "Plugins": "App",
                "Accounts": "Going Live/Destinations",  # sign-in is on each place now (user, 2026-11-19)
-               "About": "App/Updates", "Stream": "Going Live", "Video": "Canvas", "General": "App", "Updates": "App/Updates",
+               "Audio": "Sound", "About": "App/Updates", "Stream": "Going Live", "Video": "Canvas", "General": "App", "Updates": "App/Updates",
                # (0.8) every tab that moved, by its old address
                "Stream/Quality": "Going Live/Picture and Encoder", "Stream/Destinations": "Going Live/Destinations",
                "Video/Canvases": "Canvas/Canvases", "Video/Virtual Camera": "Canvas/Virtual Camera",
@@ -1411,7 +1411,7 @@ class SettingsWindow(SimplePages, QDialog):
 
     _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "place_grid": "Going Live",
                 "recording_cards": "Recording", "recording_page": "Recording",
-                "video_tabs": "Canvas", "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
+                "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
                 **dict.fromkeys(("tier", "priority", "priority_row", "optimize_button", "sleep_sources", "preview_live",
                                  "preview_live_on", "plugin_motion", "graphics_card", "hide_from_capture"),
                                 "Performance"),

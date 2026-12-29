@@ -397,8 +397,13 @@ class PageCards(QWidget):
             tall[to] += HEAD + FOOT + GAP + card.lines() * ROW_LEAST + card.block()
         return out
 
+    def _room(self) -> int:
+        """Its width, less what its columns push it past the window's edge (they hold it as wide as they are)."""
+        page = self._port.parentWidget().widget() if self._port is not None else None
+        return self.width() - (max(0, page.width() - self._port.width()) if page is not None else 0)
+
     def _lay(self) -> None:
-        width = self.width() if self.isVisible() else 1200
+        width = self._room() if self.isVisible() else 1200
         columns = self._shared(self._fits(width))
         while self.across.count():  # last time's columns: their cards come out, they go
             inner = self.across.takeAt(0).layout()
