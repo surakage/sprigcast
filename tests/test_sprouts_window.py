@@ -391,3 +391,21 @@ def test_every_list_fits_its_longest_choice_and_boxes_sit_by_their_names():
             assert longest + 40 >= room or box.width() == boxes.PICK_LEAST, f"{kind}: {box.accessibleName()} is mostly empty"
     w.current["do"] = []
     w.close()
+
+
+def test_the_cards_never_grow_wider_than_the_page():
+    from PySide6.QtWidgets import QScrollArea
+
+    w = _window({"kind": "wait"}, size=(1280, 800))
+    for width in (1280, 1160, 1024):
+        w.resize(width, 700)
+        for kind in sprouts.STEPS:
+            w.current["do"] = []
+            both = w.page.insert_step(w.current["do"], {"kind": "together"})
+            w.page.show_sprout(w.current, w.page.insert_step(both["do"], {"kind": kind}))
+            _pump(3)
+            for area in w.page.findChildren(QScrollArea):
+                if area.isVisible() and area.widget():
+                    assert area.widget().width() <= area.viewport().width(), f"{kind} at {width}"
+    w.current["do"] = []
+    w.close()

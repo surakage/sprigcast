@@ -71,6 +71,15 @@ def fit_pick(box: QComboBox) -> None:
     box.setFixedWidth(max(PICK_LEAST, min(PICK_MOST, longest + PICK_SIDES)))
 
 
+def may_shrink(box: QComboBox) -> None:
+    """In a sentence of several lists: still its own size, but it gives way (with "…") before the card gets too wide."""
+    wide = box.maximumWidth()
+    box.setMinimumWidth(PICK_LEAST)
+    box.setMaximumWidth(wide)
+    box.sizeHint = lambda: QSize(wide, ElideCombo.sizeHint(box).height())
+    box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+
 def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None], ask: str = "") -> QComboBox:
     """A list. ask: what to say when nothing (or something gone) is picked, never another one in its place."""
     box = ElideCombo()
@@ -486,7 +495,7 @@ class InsertLine(QWidget):
 class Boxes(QFrame):
     """Names with their boxes right beside them, as many across as fit (user 12-29, "too much empty space")."""
 
-    MOST_ACROSS, GAP = 3, 36
+    MOST_ACROSS, GAP = 3, 26
 
     def __init__(self, left: int = 50, right: int = 14):
         super().__init__()
@@ -579,6 +588,12 @@ class Boxes(QFrame):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit()
+
+    def minimumSizeHint(self) -> QSize:
+        """Only what one across needs: a wide row must never hold the card wider than the page."""
+        sides = self.grid.contentsMargins()
+        need = max([(self._name_w(label) if label else 0) + cell.minimumSizeHint().width() for _k, label, cell in self.parts], default=0)
+        return QSize(need + sides.left() + sides.right(), super().minimumSizeHint().height())
 
     def _fit(self) -> None:
         across = next((n for n in range(self.MOST_ACROSS, 1, -1) if self._fits(n)), 1)
@@ -1250,6 +1265,7 @@ class QuestionRow(QWidget):
         self.kinds: dict[str, str] = {}
         self.what = pick_box(self._whats(), q["test"] if q["test"] != "words" else "words " + q["left"], self._picked, words.shown(q["left"])
                              or tt("Pick One"))
+        may_shrink(self.what)
         self.line.addWidget(self.what)
         ops = self._ops()
         if q["op"] not in ops:
@@ -1258,6 +1274,7 @@ class QuestionRow(QWidget):
         if q["test"] != "chance":
             self.op = pick_box([(o, tt(labels[n] if labels else words.OP_WORDS[o])) for n, o in enumerate(ops)], q["op"],
                                lambda v: self._put("op", v))
+            may_shrink(self.op)
             self.line.addWidget(self.op)
         self._value()
         self.line.addStretch(1)
@@ -1324,7 +1341,10 @@ class QuestionRow(QWidget):
         else:
             slim = test == "amount" or self._kind() in ("whole", "decimal")
             box = InsertLine(self.ctx, right, on, NUMBER_W if slim else 130, inside=self.inside)
-        box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        if isinstance(box, QComboBox):
+            may_shrink(box)
+        else:
+            box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.line.addWidget(box)
         if test == "chance":
             unit = QLabel("%")
