@@ -7582,15 +7582,15 @@ class MainWindow(QMainWindow):
     # One sprig on both canvases (user 2026-12-29) -------------------------------------------
 
     def _link_layout(self, config: SourceConfig | None) -> Scene | None:
-        """The picked sprig's own layout for the tall canvas showing, when it holds one thing: what can be linked
-        with a horizontal sprig. None on a wide canvas, for a group, and for a sprig with no layout of its own here."""
+        """The picked sprig's own layout for the tall canvas showing: what can be linked with a horizontal sprig,
+        a group too (user 2026-12-29). None on a wide canvas, and for a sprig with no layout of its own here."""
         part = self.collection.part_of(config) if config is not None and config.kind == PART_KIND else None
         scene = self._scene()
         if part is None or scene is None or scene.kind != "show":
             return None
         canvas = self.collection.canvas(scene.canvas)
         layout = self.collection.shape_for(part, scene.canvas)
-        if canvas.height <= canvas.width or layout.canvas != scene.canvas or self._only_thing(config) is None:
+        if canvas.height <= canvas.width or layout.canvas != scene.canvas:
             return None
         return layout
 
@@ -7651,19 +7651,15 @@ class MainWindow(QMainWindow):
         self._refresh_previews()
 
     def _same_sprig(self, config: SourceConfig, name: str) -> bool:
-        """(user 2026-12-29 "treat it as one in multiple places") A sprig given the name of another of its kind:
-        asks if it's that sprig, and makes it so. False when it isn't one, or the answer is no."""
+        """(user 2026-12-29 "treat it as one in multiple places") A sprig or group given the name of another
+        holding the same kinds of things: asks if it's that sprig, and makes it so. False when it isn't one, or the answer is no."""
         part = self.collection.part_of(config) if config.kind == PART_KIND else None
-        mine = self._only_thing(config)
-        if part is None or mine is None or getattr(self, "_asking_same", False):
+        if part is None or getattr(self, "_asking_same", False):
             return False
         wanted = name.strip().casefold()
         for other in self.collection.parts():
             if other is part or other.canvas != part.canvas or other.name.casefold() != wanted \
-                    or len(other.items) != 1:
-                continue
-            thing = self.collection.source(other.items[0].source)
-            if thing is None or thing.kind != mine.kind:
+                    or not self.collection.same_things(part, other):
                 continue
             self._asking_same = True  # (the question takes the name box's focus, which says "edited" again)
             try:
@@ -7683,9 +7679,9 @@ class MainWindow(QMainWindow):
         return False
 
     def _name_one_sprig(self, config: SourceConfig, name: str) -> bool:
-        """A sprig of one thing is one sprig wherever it shows (user 2026-12-29): its new name goes to every place."""
+        """A sprig or group is one wherever it shows (user 2026-12-29): its new name goes to every place."""
         part = self.collection.part_of(config) if config.kind == PART_KIND else None
-        if part is None or self._only_thing(config) is None:
+        if part is None:
             return False
         scene = self._scene()
         layout = self.collection.shape_for(part, scene.canvas) if scene is not None else part
