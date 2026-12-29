@@ -564,10 +564,11 @@ test("the SprigCast key has a second picture for every job (lit while a light is
 	}
 });
 
-test("every key's 3D picture is rendered (tools/key3d.py)", () => {
+test("every key state has a line icon for the base key style", () => {
 	const maker = readFileSync(new URL("../tools/make_images.py", import.meta.url), "utf8");
-	const block = maker.slice(maker.indexOf("THREE_D = {"), maker.indexOf("RENDERS ="));
-	const names = new Set([...block.matchAll(/\(([^()]*)\)/g)].flatMap((m) => [...m[1].matchAll(/"([\w-]+)"/g)].map((n) => n[1])));
-	assert.ok(names.size > 50);
-	for (const name of names) assert.ok(existsSync(new URL(`../tools/key3d/${name}.png`, import.meta.url)), name);
+	const icons = readFileSync(new URL("../tools/v1_icons.py", import.meta.url), "utf8");
+	const block = maker.slice(maker.indexOf("APP = {"), maker.indexOf("def pack_lines"));
+	const names = new Set([...block.matchAll(/\("([\w-]+)", (?:"\w+"|None)\)/g)].map((m) => m[1]));
+	assert.ok(names.size > 40);
+	for (const name of names) assert.ok(icons.includes(`'${name}':`), name);
 });
