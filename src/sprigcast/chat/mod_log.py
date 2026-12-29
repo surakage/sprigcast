@@ -90,7 +90,7 @@ class ModLog:
                     if row["at"] - old["at"] > SAME_S:
                         break
                     if (old["place"], old["action"], old["user"].lower()) == (
-                            row["place"], row["action"], row["user"].lower()) and row["user"]:
+                            row["place"], row["action"], row["user"].lower()) and (row["user"] or row["action"] == "clear"):
                         return False
                 rows.append(row)
                 trimmed = len(rows) > MOST
