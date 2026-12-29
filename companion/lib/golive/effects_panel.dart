@@ -3,7 +3,7 @@
 // a panel beside the picture; the picture shrinks whole so the face is never covered (the stream never changes).
 
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -157,17 +157,17 @@ class _EffectsPanelState extends State<EffectsPanel> {
                     color: t0 == tab ? (Canopy.dark ? Canopy.pearl : const Color(0xFF36443D)) : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      name(t0),
-                      maxLines: 1,
-                      style: TextStyle(
+                  // the name changes colour with the pill, so the two never disagree part way through the slide
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 150),
+                    style: DefaultTextStyle.of(context).style.merge(
+                      TextStyle(
                         color: t0 == tab ? (Canopy.dark ? Canopy.pearlText : const Color(0xFFFFFFFB)) : Canopy.bright,
                         fontWeight: FontWeight.w800,
                         fontSize: 14.5,
                       ),
                     ),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(name(t0), maxLines: 1)),
                   ),
                 ),
               ),
@@ -192,55 +192,93 @@ class _EffectsPanelState extends State<EffectsPanel> {
     ),
   );
 
+  static const _nameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 12, height: 1.2);
+
   /// Tiles as many to a row as fit at phone size ([cols] on a phone), and sized so the list always ends part way
-  /// down a tile's picture, never through a name (Petal): what's below is plainly more to slide to.
-  Widget _grid(int cols, List<Widget> tiles, {double ratio = 0.86, double least = 0}) => LayoutBuilder(
+  /// down a tile's picture, never through a name (Petal): what's below is plainly more to slide to. A row keeps room
+  /// for a second name line only when one of its names needs it, so the gap from name to next tile is the same
+  /// everywhere (Petal).
+  Widget _grid(int cols, List<_Item> items, {double ratio = 0.86, double least = 0}) => LayoutBuilder(
     builder: (context, box) {
       const gap = 8.0;
       const most = 84.0; // a tile's widest (tablets get more columns, not bigger tiles)
+      const one = 16.0, two = 31.0, under = 3.0; // name heights, and the space between picture and name
       var n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
       // a narrow panel (568 sideways) gets fewer columns, never tiles too thin for a word
       while (n > 2 && (box.maxWidth - gap * (n - 1)) / n < 68) {
         n--;
       }
       final w = (box.maxWidth - gap * (n - 1)) / n;
-      var h = max(w / ratio, least);
-      final rows = (tiles.length / n).ceil();
-      if (rows * (h + gap) - gap > box.maxHeight) {
-        // more than fits: whole rows, then about a third of the next row (its picture, not its name) showing; of
-        // the row counts that do that, the one that changes the tiles least
-        final rough = (box.maxHeight / (h + gap)).floor();
-        var best = h;
+      final scaler = MediaQuery.textScalerOf(context);
+      final dir = Directionality.of(context);
+      // measured in the font the name is drawn in
+      final base = DefaultTextStyle.of(context).style.merge(_nameStyle);
+      bool twoLines(String label) {
+        final tp = TextPainter(
+          text: TextSpan(text: label, style: base),
+          maxLines: 2,
+          textDirection: dir,
+          textScaler: scaler,
+        )..layout(maxWidth: w);
+        final lines = tp.computeLineMetrics().length;
+        tp.dispose();
+        return lines > 1;
+      }
+
+      final rows = <List<_Item>>[for (var i = 0; i < items.length; i += n) items.sublist(i, min(i + n, items.length))];
+      final names = [for (final r in rows) r.any((it) => twoLines(it.label)) ? two : one];
+      final leastPic = max(least - under - two, 20.0);
+      var pic = max(w / ratio - under - two, leastPic);
+      double tall(int k) {
+        var sum = 0.0;
+        for (var i = 0; i < k; i++) {
+          sum += pic + under + names[i] + gap;
+        }
+        return sum - gap;
+      }
+
+      if (tall(rows.length) > box.maxHeight) {
+        // more than fits: whole rows, then about a third of the next row's picture showing; of the row counts that
+        // do that, the one that changes the pictures least
+        var best = pic;
         var change = double.infinity;
-        for (var k = rough - 1; k <= rough + 1; k++) {
-          if (k < 1 || k >= rows) continue;
-          final fitted = box.maxHeight / (k + 0.33) - gap;
-          if (fitted < least) continue;
-          if ((fitted - h).abs() < change) {
-            change = (fitted - h).abs();
+        for (var k = 1; k < rows.length; k++) {
+          var fixed = 0.0;
+          for (var i = 0; i < k; i++) {
+            fixed += under + names[i] + gap;
+          }
+          final fitted = (box.maxHeight - fixed) / (k + 0.33);
+          if (fitted < leastPic) continue;
+          if ((fitted - pic).abs() < change) {
+            change = (fitted - pic).abs();
             best = fitted;
           }
         }
-        h = best;
+        pic = best;
       }
       return SingleChildScrollView(
-        child: Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [for (final t0 in tiles) SizedBox(width: w, height: h, child: t0)],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var r = 0; r < rows.length; r++) ...[
+              if (r > 0) const SizedBox(height: gap),
+              Row(
+                children: [
+                  for (var i = 0; i < rows[r].length; i++) ...[
+                    if (i > 0) const SizedBox(width: gap),
+                    SizedBox(width: w, height: pic + under + names[r], child: _tile(rows[r][i], names[r])),
+                  ],
+                ],
+              ),
+            ],
+          ],
         ),
       );
     },
   );
 
-  Widget _tile({
-    required Key key,
-    required String label,
-    required Widget art,
-    required bool picked,
-    required VoidCallback onTap,
-    double progress = -1,
-  }) {
+  Widget _tile(_Item it, double nameHeight) {
+    final _Item(:key, :label, :art, :picked, :onTap, :progress) = it;
     return Semantics(
       button: true,
       selected: picked,
@@ -291,13 +329,13 @@ class _EffectsPanelState extends State<EffectsPanel> {
             const SizedBox(height: 3),
             // two lines at the normal small size for long names (es, fr), never shrunk to fit (Petal)
             SizedBox(
-              height: 31,
+              height: nameHeight,
               child: Text(
                 label,
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 12, height: 1.2),
+                style: _nameStyle.copyWith(color: Canopy.bright),
               ),
             ),
           ],
@@ -341,7 +379,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
       children: [
         Expanded(
           child: _grid(cols, least: 40 + 34, [
-            _tile(
+            _Item(
               key: const Key('voice-off'),
               label: t('Off'),
               art: Icon(Icons.block_rounded, size: 28, color: Canopy.muted),
@@ -349,7 +387,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
               onTap: () => fun.setVoice(null),
             ),
             for (final v in fun.voices)
-              _tile(
+              _Item(
                 key: Key('voice-${v.id}'),
                 label: t(v.name),
                 art: _voiceArt(v),
@@ -369,6 +407,20 @@ class _EffectsPanelState extends State<EffectsPanel> {
     );
   }
 
+  /// The sound's drawn picture (tools/sound_icons, the voice art's finish), else a plain icon.
+  Widget _soundArt(FunSound s) => LayoutBuilder(
+    builder: (context, box) {
+      final px = (box.biggest.shortestSide * 0.8).clamp(28.0, 60.0);
+      return Image.asset(
+        'assets/fun/sound-art/${s.id}.webp',
+        width: px,
+        height: px,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => _icon(soundIcon(s), moodColor(s.mood)),
+      );
+    },
+  );
+
   // Sounds ---------------------------------------------------------------------------------------------------------
 
   Widget _sounds() {
@@ -386,10 +438,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
         Expanded(
           child: _grid(cols, ratio: 0.95, least: 36 + 34, [
             for (final s in fun.sounds)
-              _tile(
+              _Item(
                 key: Key('sound-${s.id}'),
                 label: t(s.name),
-                art: _icon(soundIcon(s), moodColor(s.mood)),
+                art: _soundArt(s),
                 picked: fun.playing.contains(s.id),
                 progress: fun.playing.contains(s.id) ? progress(s.id) : -1,
                 onTap: () => fun.playing.contains(s.id) ? fun.stop(s.id) : fun.play(s),
@@ -654,3 +706,21 @@ Color moodColor(String mood) => switch (mood) {
   'Scary' => const Color(0xFF8A55D6),
   _ => const Color(0xFF5560E8),
 };
+
+/// One tile of a grid: its name decides how tall its row's names are.
+class _Item {
+  const _Item({
+    required this.key,
+    required this.label,
+    required this.art,
+    required this.picked,
+    required this.onTap,
+    this.progress = -1,
+  });
+  final Key key;
+  final String label;
+  final Widget art;
+  final bool picked;
+  final VoidCallback onTap;
+  final double progress;
+}

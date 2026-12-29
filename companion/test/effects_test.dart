@@ -56,6 +56,7 @@ void main() {
     final s = jsonDecode(File('assets/fun/sounds.json').readAsStringSync()) as Map<String, dynamic>;
     for (final x in s['sounds'] as List) {
       expect(File('assets/fun/sounds/${(x as Map)['id']}.m4a').existsSync(), isTrue, reason: '${x['id']}');
+      expect(File('assets/fun/sound-art/${x['id']}.webp').existsSync(), isTrue, reason: 'art for ${x['id']}');
     }
     final r = Process.runSync('python3', ['tool/fun_pack.py', 'check']);
     expect(r.exitCode, 0, reason: '${r.stdout}');
@@ -154,7 +155,28 @@ void main() {
         await tester.pump();
         await shot('fx-voice');
         await tester.tap(find.byKey(const Key('effectsTab-sounds')));
-        await tester.pump(const Duration(milliseconds: 300)); // the tab's slide finishes
+        await tester.pump(); // the slide starts on this frame
+        await tester.pump(const Duration(milliseconds: 300)); // and has ended by this one
+        await tester.runAsync(() async {
+          for (final e in find.byType(Image).evaluate()) {
+            await precacheImage((e.widget as Image).image, e);
+          }
+        });
+        await tester.pump();
+        // the picked pill sits on Sounds, not Voice, once the slide ends
+        Color pill(String t0) =>
+            ((tester
+                        .widget<AnimatedContainer>(
+                          find.descendant(
+                            of: find.byKey(Key('effectsTab-$t0')),
+                            matching: find.byType(AnimatedContainer),
+                          ),
+                        )
+                        .decoration
+                    as BoxDecoration?)!
+                .color!);
+        expect(pill('voice'), Colors.transparent);
+        expect(pill('sounds'), isNot(Colors.transparent));
         await shot('fx-sounds-idle');
         live.onEvent({'type': 'sound', 'id': 'air-horn', 'playing': true, 'ms': 2000});
         await tester.pump(const Duration(milliseconds: 600));
