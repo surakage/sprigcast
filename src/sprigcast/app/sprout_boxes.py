@@ -423,7 +423,8 @@ def insert_menu(ctx, parent: QWidget, on: Callable[[str], None], inside: tuple[s
                 row(sub, tt("Last"), many[-1] if many else "", f"value:{name} last")
                 row(sub, tt("Random"), tt("Any One"), f"value:{name} random")
             else:
-                row(menu, words.value_label(name), now, "value:" + name)
+                note = tt("Each Viewer") if one["each"] else tt(now.title()) if one["kind"] == "yesno" else now
+                row(menu, words.value_label(name), note, "value:" + name)
     if not menu.actions():
         menu.addAction(tt("Nothing to Insert Yet")).setEnabled(False)
     return menu

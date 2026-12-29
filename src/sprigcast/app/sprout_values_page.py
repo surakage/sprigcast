@@ -144,7 +144,7 @@ class Many(_Form):
         self.given = [list(g) for g in given]  # [key, value]; a list's items have no key
         self.items = kind == "list"
         top = QHBoxLayout()
-        top.setContentsMargins(0, 8, 0, 8)
+        top.setContentsMargins(0, 8, 6, 8)  # (the rows' own right edge, beside the scroll bar)
         self.search = search_field("Search")
         self.search.textChanged.connect(lambda _t: self.fill())
         top.addWidget(self.search, 1)
