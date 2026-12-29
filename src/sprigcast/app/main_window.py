@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
+from sprigcast.app.lift import RAISED_PICK
 from sprigcast.app.menu_look import ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
@@ -4134,8 +4135,11 @@ class MainWindow(QMainWindow):
             else:
                 word = button.fontMetrics().horizontalAdvance(button.text()) + MODE_WORD_GAP
                 left = max(0, (button.minimumWidth() - 16 - MODE_GAP - word) // 2 - 3)
-            button.setStyleSheet(f"QToolButton {{ padding-left: {left}px; padding-right: 0px;"
-                                 " text-align: left; }")
+            own = f"QToolButton {{ border-radius: 14px; padding-left: {left}px; padding-right: 0px; text-align: left; }}"
+            if theme.colors_in_use != "contrast":  # (Petal) the picked side raised like the buttons beside it
+                own = theme.raise_up(own + f"QToolButton:checked {{ background: {theme.lit_fill(theme.PICK_FILL)};"
+                                     f" color: {theme.PICK_TEXT}; border: 1px solid transparent; }}")
+            button.setStyleSheet(own)
 
     def _paint_mode_icons(self) -> None:
         for mode, action in self.mode_actions.items():
@@ -4398,6 +4402,8 @@ class MainWindow(QMainWindow):
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
+            button.setProperty(RAISED_PICK, True)
+            button.toggled.connect(lambda _on: pills.update())  # its shadow is drawn by the pill
             self.mode_actions[mode] = action
             self.mode_buttons = getattr(self, "mode_buttons", {})
             self.mode_buttons[mode] = button

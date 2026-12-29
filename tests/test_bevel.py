@@ -104,3 +104,24 @@ def test_a_small_line_button_sits_in_its_middle(app, name):
     assert abs(at.x() + side / 2 + dx - 13) < 0.3 and abs(at.y() + side / 2 + dy - 13) < 0.3
 
 
+
+
+def test_only_the_picked_side_of_live_and_build_is_raised(app):
+    from PySide6.QtWidgets import QToolButton
+
+    from sprigcast.app import lift
+
+    host = QWidget()
+    host.resize(300, 80)
+    sides = []
+    for i in range(2):
+        side = QToolButton(host)
+        side.setCheckable(True)
+        side.setProperty(lift.RAISED_PICK, True)
+        side.setStyleSheet(theme.raise_up("QToolButton { border-radius: 14px; }"))
+        side.setGeometry(10 + i * 100, 10, 90, 30)
+        sides.append(side)
+    sides[0].setChecked(True)
+    host.show()
+    app.processEvents()
+    assert lift._lifted(sides[0]) and not lift._lifted(sides[1])

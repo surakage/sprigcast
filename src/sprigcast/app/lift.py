@@ -22,6 +22,7 @@ from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 
 MARK = "/*lift*/"  # theme.raise_up puts it in a raised style sheet
+RAISED_PICK = "raisedPick"  # (Petal) Live | Build: the picked side is raised, the other is bare
 _RADIUS = re.compile(r"border-radius:\s*(\d+)px")
 _WATCH = {QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.EnabledChange,
           QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease}
@@ -65,7 +66,8 @@ def _bands(w: int, h: int, radius: float, count: int) -> tuple[QPainterPath, ...
 
 def _lifted(button) -> bool:
     return (button.isVisible() and button.isEnabled() and not button.isDown()
-            and not button.isCheckable() and button.property("liftRadius") is not None)  # a pick stays flat
+            and button.property("liftRadius") is not None
+            and (button.isChecked() if button.property(RAISED_PICK) else not button.isCheckable()))  # a pick stays flat
 
 
 class _Lifter(QObject):
@@ -182,7 +184,10 @@ class _Lifter(QObject):
         radius = button.property("liftRadius")
         if radius is None or bevel.flat():
             return False
-        if button.isCheckable() and button.isChecked() and button.width() != button.height():
+        if button.property(RAISED_PICK):
+            if not button.isChecked():
+                return False
+        elif button.isCheckable() and button.isChecked() and button.width() != button.height():
             return False  # a pick stays flat
         if not button.isEnabled():
             from sprigcast.app import icons

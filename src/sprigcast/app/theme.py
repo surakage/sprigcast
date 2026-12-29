@@ -1051,18 +1051,21 @@ def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     key = (colour or TEXT, size, width)
     if key not in _CROSS_ICONS:
         ratio = 3.0
-        pixmap = QPixmap(round(size * ratio), round(size * ratio))
-        pixmap.setDevicePixelRatio(ratio)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pixmap)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(key[0]), width)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
-        p.drawLine(QPointF(size - 1.5, 1.5), QPointF(1.5, size - 1.5))
-        p.end()
-        _CROSS_ICONS[key] = QIcon(pixmap)
+        made = QIcon()
+        for mode, ink in ((QIcon.Mode.Normal, key[0]), (QIcon.Mode.Disabled, OFF_INK)):
+            pixmap = QPixmap(round(size * ratio), round(size * ratio))
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pixmap)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(QColor(ink), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
+            p.drawLine(QPointF(size - 1.5, 1.5), QPointF(1.5, size - 1.5))
+            p.end()
+            made.addPixmap(pixmap, mode)
+        _CROSS_ICONS[key] = made
     return _CROSS_ICONS[key]
 
 
