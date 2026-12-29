@@ -1,18 +1,19 @@
 """Check for updates: the window side of sprigcast/update.py.
 
-- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → Updates
+- Two checks only (user 2026-12-02): one when SprigCast opens (a few seconds in, if Settings → Updates
   allows it), and one whenever you ask. Nothing is looked for on a timer while SprigCast stays open: an update
   that comes out meanwhile is found when you ask, or the next time SprigCast opens.
 - A test build also hears about newer test builds ("Beta 0.5 test build 3 is ready"), so testers update in place.
   The channel (stable, test builds, or both) is kept in updates/channel; the choice shows in Settings from
   Version 1 on, until then a test build uses both and a release copy stable.
 - Tools → Check for updates… and the Check now button in Settings ask right away.
-- A rounded pop-up shows the new version and what's new. Update now downloads and checks the installer,
-  closes SprigCast and lets Setup put the new version in and start it again.
+- A rounded pop-up shows the new version and what's new, with Update now, Later or Skip this version. Update now
+  downloads and checks the installer, closes SprigCast and lets Setup put the new version in and start it again.
+- Nothing is updated while live or recording (user 2026-12-28: "do not ever let it update when the streamer is
+  live"): Update now is off until you stop, and going live stops a download that's under way.
 - Never pops up by itself except right after opening (user 2026-12-28: "it should only pop up automatically when
   the app first open after that it will need to be manually updated"). Found while live or recording, it isn't
-  shown later either: Settings > App says it's there, and Check now shows it. In a pop-up opened while live,
-  Update now becomes "When I close", which installs as SprigCast quits.
+  shown later either: Settings > App says it's there, and Check now shows it.
 """
 
 from __future__ import annotations
@@ -51,7 +52,10 @@ AUTO_CHECK = "updates/auto_check"
 SKIPPED = "updates/skipped"
 LAST_CHECK = "updates/last_check"
 CHANNEL = "updates/channel"
-FIRST_CHECK_MS = 20_000  # after start, once the window and sources have settled
+# After start, once the window is up. The look itself is on a helper thread. It was 20 s, long enough to open Settings
+# and press Check now first (user's PC, 2026-12-28: opened 23:20:01, Settings at 23:20:16).
+FIRST_CHECK_MS = 4_000
+AIR_WATCH_MS = 1_000  # how often an open pop-up looks whether you went live or stopped
 
 
 _found: str | None = None  # what this run's last good check found: "" up to date, a version's name, None not checked
@@ -235,7 +239,7 @@ class UpdatePrompt(QWidget):
         self.notes.document().setDefaultStyleSheet(NOTES_CSS)
         self.notes.document().setDocumentMargin(14)
         self.notes.document().setIndentWidth(18)  # lists sit close to their heading
-        self.notes.setHtml(notes_html(release.notes or "See the release page for what's new."))
+        self.notes.setHtml(notes_html(release.notes or tr("This version came without a list of changes.")))
         self.notes.setStyleSheet(f"QTextBrowser {{ background: {theme.SECTION}; color: {theme.TEXT_BRIGHT};"
                                  f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; padding: 4px; }}")
         self.notes.setFixedHeight(self.NOTES_HEIGHT)
@@ -284,6 +288,9 @@ class UpdatePrompt(QWidget):
         for button in (self.skip_button, self.later_button, self.go_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
+        self.is_working = False
+        self._go_text = tr("Update now")
+        self._on_air_said = False  # the line under the notes says you're live
         self.set_mode(busy, installed)
         tall = max(self.later_button.sizeHint().height(), self.go_button.sizeHint().height())
         for button in (self.later_button, self.go_button):  # side by side, one height
@@ -292,15 +299,25 @@ class UpdatePrompt(QWidget):
         self.setMinimumWidth(self.WIDTH)
         self.setMinimumHeight(layout.totalMinimumSize().height())
 
+    def going_back(self) -> None:
+        """Go Back to Stable: the same pop-up, with nothing to skip."""
+        self._go_text = tt("Go Back")
+        self.skip_button.hide()
+
     def set_mode(self, busy: bool, installed: bool) -> None:
-        if not installed:
-            self.go_button.setText(tr("Open download page"))
-        elif busy:
-            self.go_button.setText(tr("When I close"))
-            self.go_button.setToolTip(tr("You're live or recording: it installs once you close SprigCast."))
-        else:
-            self.go_button.setText(tr("Update now"))
-            self.go_button.setToolTip("")
+        """Live or recording: Update now is off, and the line under the notes says why."""
+        if self.is_working:
+            return
+        self.go_button.setText(self._go_text if installed else tr("Open download page"))
+        self.go_button.setEnabled(not (busy and installed))
+        if busy and installed:
+            if not self._on_air_said:
+                self._on_air_said = True
+                self.show_status(tr("You're live or recording. You can update once you stop."))
+        elif self._on_air_said:
+            self._on_air_said = False
+            self.status.setText(" ")
+            self.status.hide()
 
     def show_status(self, text: str, progress: tuple[int, int] | None = None) -> None:
         self.status.setText(tr(text))
@@ -331,13 +348,11 @@ class UpdatePrompt(QWidget):
             window.resize(window.width(), window.height() + short)
 
     def working(self, on: bool) -> None:
+        self.is_working = on
         for button in (self.skip_button, self.go_button):
             button.setEnabled(not on)
-        if on:  # the main button says what's happening (it's greyed out meanwhile)
-            self._go_text = self.go_button.text()
-            self.go_button.setText(tr("Downloading…"))
-        elif getattr(self, "_go_text", None):
-            self.go_button.setText(tr(self._go_text))
+        # the main button says what's happening (it's greyed out meanwhile)
+        self.go_button.setText(tr("Downloading…") if on else self._go_text)
 
 
 def fit_to(dialog: QWidget, page: QWidget) -> None:
@@ -358,6 +373,8 @@ class Updater(QObject):
     """Checks, downloads and hands over to Setup. One per main window."""
 
     checked = Signal(object, bool, str)  # Release or None, manual, error text ("" when it worked)
+    looking = Signal()  # a check started: Settings says so at once
+    answered = Signal(str)  # it ended, before any pop-up about it: error text ("" when it worked)
     progressed = Signal(int, int)
     downloaded = Signal(str, str)  # installer path, problem ("" when it's safe to run)
     stable_found = Signal(object, str)  # back to stable: the newest stable release or None, error text
@@ -376,7 +393,8 @@ class Updater(QObject):
         self.pending: Path | None = None  # a checked installer that runs when SprigCast closes
         self.restart = False
         self._checking = False
-        self._cancel = False
+        self._asked = False  # Check now was pressed while the opening check ran: its answer is shown like yours
+        self._cancel = threading.Event()  # this download's own: set when it's called off
         self._dialog = None
         self._prompt: UpdatePrompt | None = None
         self._by_itself = False  # the pop-up open now was shown by the opening check
@@ -416,9 +434,13 @@ class Updater(QObject):
     def check(self, manual: bool = True) -> None:
         """manual=False is the check when SprigCast opens: made once a run, and only if Settings allows it. There is
         no other automatic check (user 2026-12-02: "when first open it runs a check, and if you manually request it")."""
-        if self._checking or self._dialog is not None:
-            if manual and self._dialog is not None:
+        if self._dialog is not None:
+            if manual:
                 self._dialog.raise_()
+            return
+        if self._checking:
+            # A press while a check ran did nothing at all, so Check now took a few taps (user 2026-12-28).
+            self._asked = self._asked or manual
             return
         if update.private_copy():
             # A private build (the Version 1 look, from its own branch) is never offered an update: a numbered test
@@ -440,6 +462,7 @@ class Updater(QObject):
                 return
             self._opened = True
         self._checking = True
+        self.looking.emit()
         settings.setValue(LAST_CHECK, time.time())
         if manual and hasattr(self.window, "statusBar"):
             self.window.statusBar().showMessage(tr("Checking for updates…"), 4000)
@@ -456,9 +479,11 @@ class Updater(QObject):
 
     def _on_checked(self, release: update.Release | None, manual: bool, error: str) -> None:
         global _found
-        self._checking = False
+        manual = manual or self._asked
+        self._checking = self._asked = False
         if not error:
             _found = release.label if update.newer_than_this(release) else ""
+        self.answered.emit(error)
         if error:
             if manual:
                 self._message("Couldn't check for updates", error)
@@ -500,7 +525,8 @@ class Updater(QObject):
         threading.Thread(target=look, name="update-stable", daemon=True).start()
 
     def _on_stable_found(self, release: update.Release | None, error: str) -> None:
-        self._checking = False
+        self._checking = self._asked = False
+        self.answered.emit("")
         if error or release is None:
             self._message("Couldn't go back to stable", error or "No stable version was found.")
             return
@@ -558,10 +584,32 @@ class Updater(QObject):
     def on_air(self) -> None:
         """A stream or recording started. The pop-up the opening check showed by itself closes (the 24/7 Mac went
         live 58 s after it opened, and it stayed up on air: user 2026-12-28); Settings and Check now still have it.
-        One you asked for, or one already downloading, stays."""
-        if self._dialog is not None and self._by_itself and not self._downloading():
+        One you asked for stays, with Update now off. A download under way stops: it would take the stream's
+        bandwidth, and nothing updates while you're live (user 2026-12-28)."""
+        self._call_off("you went live or started recording")
+        if self._dialog is not None and self._by_itself:
             log.info("update pop-up: closed because you went live or started recording")
             self._dialog.reject()
+
+    def _watch_air(self) -> None:
+        if self._prompt is None:
+            return
+        if self._prompt.is_working and self.busy():  # a way of going live that didn't say so (on_air)
+            self._call_off("you're live or recording")
+        else:
+            self._prompt.set_mode(self.busy(), self.installed)
+
+    def _call_off(self, why: str) -> None:
+        """Stop an update that's downloading, or downloaded and not yet installed."""
+        if self._downloading() or self.pending is not None:
+            log.info("update: stopped, %s", why)
+        self._cancel.set()
+        self.pending, self.restart = None, False
+        if self._prompt is not None:
+            if self._prompt.is_working:
+                self._prompt.working(False)
+                self._prompt.bar.hide()
+            self._prompt.set_mode(self.busy(), self.installed)
 
     def show_prompt(self, release: update.Release, back: bool = False, by_itself: bool = False) -> None:
         """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button).
@@ -571,9 +619,8 @@ class Updater(QObject):
         prompt = UpdatePrompt(release, self.busy(), self.installed)
         if back:
             prompt.title.setText(tr("Go back to SprigCast {label}", label=release.label))
-            prompt.skip_button.hide()
-            if self.installed and not self.busy():
-                prompt.go_button.setText(tt("Go Back"))
+            prompt.going_back()
+            prompt.set_mode(self.busy(), self.installed)
         if not self.installed and update_unix_hint(self.why_not):
             prompt.show_status(update_unix_hint(self.why_not))
         dialog.add_tab("update", tr("Update"), prompt)
@@ -581,9 +628,12 @@ class Updater(QObject):
         prompt.later_button.clicked.connect(dialog.reject)
         prompt.skip_button.clicked.connect(lambda: (QSettings().setValue(SKIPPED, release.skip_id), dialog.reject()))
         prompt.go_button.clicked.connect(lambda: self._go(release, pinned=back))
-        dialog.finished.connect(lambda _code: setattr(self, "_cancel", self._downloading()))
+        dialog.finished.connect(lambda _code: self._cancel.set() if prompt.is_working and self.pending is None else None)
         dialog.finished.connect(lambda code: log.info("update pop-up: closed (%s)", "accepted" if code else "not now"))
         self._dialog, self._prompt, self._by_itself = dialog, prompt, by_itself
+        watch = QTimer(prompt)  # going live or stopping while it's open turns Update now off or on
+        watch.timeout.connect(self._watch_air)
+        watch.start(AIR_WATCH_MS)
         from sprigcast.core import pacing
 
         try:
@@ -596,6 +646,11 @@ class Updater(QObject):
         return getattr(self, "_download_thread", None) is not None and self._download_thread.is_alive()
 
     def _go(self, release: update.Release, pinned: bool = False) -> None:
+        if self.installed and self.busy():  # went live since the button was last looked at
+            log.info("update: not started, you're live or recording")
+            if self._prompt is not None:
+                self._prompt.set_mode(True, True)
+            return
         self._pinned = pinned
         if pinned:  # updates follow Stable from now on: a test build isn't offered back at the next start
             QSettings().setValue(CHANNEL, update.STABLE)
@@ -604,8 +659,8 @@ class Updater(QObject):
             if self._dialog is not None:
                 self._dialog.accept()
             return
-        self.restart = not self.busy()
-        self._cancel = False
+        self.restart = True
+        self._cancel = threading.Event()
         if self._prompt is not None:
             self._prompt.working(True)
             self._prompt.show_status(tr("Downloading…"), (0, release.installer_size))
@@ -614,7 +669,7 @@ class Updater(QObject):
         self._download_thread.start()
 
     def _download_worker(self, release: update.Release) -> None:
-        folder = downloads_dir()
+        folder, cancel = downloads_dir(), self._cancel
         # The offer may be hours old (the pop-up waits for you): get whatever is newest now, so one update lands on
         # the newest build. (PC 2026-12-02: build 33 was offered at 04:00 and taken at 17:35, after 34 came out; it
         # installed 33, started, and at once offered 34.) No answer: the one that was offered.
@@ -632,7 +687,7 @@ class Updater(QObject):
             actual = update.download(release.installer_url, target,
                                      progress=lambda done, total: self.progressed.emit(done, total or
                                                                                          release.installer_size),
-                                     cancelled=lambda: self._cancel)
+                                     cancelled=cancel.is_set)
             problem = update.verify(target, actual, expected) or ""
             if not problem and not update.windows():  # the Mac's or Linux's app: unpacked and checked now
                 from sprigcast import update_unix
@@ -651,7 +706,8 @@ class Updater(QObject):
                 shutil.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
-        self.downloaded.emit(str(target), problem)
+        if not cancel.is_set():  # called off while it was being checked: nothing to install or say
+            self.downloaded.emit(str(target), problem)
 
     def _on_progress(self, done: int, total: int) -> None:
         # At most PROGRESS_EVERY_S apart: each one laid the pop-up out again, and a stream of them held the
@@ -660,11 +716,13 @@ class Updater(QObject):
         if (total and done < total) and now - getattr(self, "_progress_at", float("-inf")) < PROGRESS_EVERY_S:
             return
         self._progress_at = now
-        if self._prompt is not None:
+        if self._prompt is not None and self._prompt.is_working:
             text = f"Downloading… {_mb(done)} of {_mb(total)}" if total else f"Downloading… {_mb(done)}"
             self._prompt.show_status(tr(text), (done, total))
 
     def _on_downloaded(self, path: str, problem: str) -> None:
+        if self._cancel.is_set():  # called off after its last bytes came in
+            return
         if problem:
             log.warning("update not installed: %s", problem)
             if self._prompt is not None:
@@ -673,27 +731,19 @@ class Updater(QObject):
             return
         self.pending = Path(path)
         log.info("update: %s downloaded and checked", self.pending.name)
-        if self.restart and not self.busy():
-            if self._prompt is not None:
-                self._prompt.show_status(tr("Restarting to update…"))
-                self._prompt.go_button.setText(tr("Restarting…"))
-            QTimer.singleShot(600, self._restart_now)
+        if self.busy():
+            self._call_off("you're live or recording")
             return
-        self.restart = False  # went live while it downloaded: install on quit instead
         if self._prompt is not None:
-            self._prompt.show_status(tr("Ready. It installs when you close SprigCast."))
-            self._prompt.go_button.setText(tr("OK"))
-            self._prompt.go_button.setEnabled(True)
-            self._prompt.go_button.clicked.disconnect()
-            self._prompt.go_button.clicked.connect(self._dialog.accept)
-        elif hasattr(self.window, "statusBar"):
-            self.window.statusBar().showMessage(tr("Update ready: it installs when you close SprigCast."), 15000)
+            self._prompt.show_status(tr("Restarting to update…"))
+            self._prompt.go_button.setText(tr("Restarting…"))
+        QTimer.singleShot(600, self._restart_now)
 
     def _restart_now(self) -> None:
+        if self.pending is None:  # called off meanwhile
+            return
         if self.busy():  # went live in the last moment: never cut a stream short
-            self.restart = False
-            if self._prompt is not None:
-                self._prompt.show_status(tr("Ready. It installs when you close SprigCast."))
+            self._call_off("you're live or recording")
             return
         if self._dialog is not None:
             self._dialog.accept()
