@@ -10443,5 +10443,7 @@
  "Sent at {size}": "Envoyé en {size}",
  "Stop recording to change this.": "Arrêtez l'enregistrement pour modifier ceci.",
  "{n} Things Left: {parts}": "Reste {n} choses : {parts}",
- "{n} devices paired": "{n} appareils associés"
+ "{n} devices paired": "{n} appareils associés",
+ "The line on top says Ready to Stream, or what's still left, with Optimize Now beside it to check this {computer}.": "La ligne du haut indique Prêt pour le live, ou ce qui reste, avec Optimiser maintenant à côté pour vérifier ce {computer}.",
+ "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change them right here, or press a card's title to open its whole page.": "Six cartes regroupent vos réglages principaux : live, canevas, enregistrement, son, apparence et connexions. Modifiez-les ici, ou cliquez sur le titre d'une carte pour ouvrir sa page complète."
 }

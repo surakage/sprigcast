@@ -10459,5 +10459,7 @@
  "Sent at {size}": "Enviado a {size}",
  "Stop recording to change this.": "Detén la grabación para cambiar esto.",
  "{n} Things Left: {parts}": "Faltan {n} cosas: {parts}",
- "{n} devices paired": "{n} dispositivos emparejados"
+ "{n} devices paired": "{n} dispositivos emparejados",
+ "The line on top says Ready to Stream, or what's still left, with Optimize Now beside it to check this {computer}.": "La línea de arriba dice Listo para el directo, o lo que aún falta, con Optimizar ahora al lado para revisar este {computer}.",
+ "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change them right here, or press a card's title to open its whole page.": "Seis tarjetas tienen tus ajustes principales: directo, lienzo, grabación, sonido, aspecto y conexiones. Cámbialos aquí mismo o pulsa el título de una tarjeta para abrir su página completa."
 }
