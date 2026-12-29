@@ -192,7 +192,7 @@ APP = {
     "record": (("record", None), ("record", "rose")), "place": (("dest", None), ("dest", "rose")),
     "clip": (("clip", "violet"),), "volume": (("mixer", "orange"),), "clips": (("clips", None), ("clips", "violet")),
     "camera": (("vcam", None), ("vcam", "teal")), "media": (("play", "orange"), ("pause", "orange")),
-    "filter": (("filters", None), ("filters", "violet")), "transition": (("fade", None), ("fade", "blue")),
+    "filter": (("wand", None), ("wand", "violet")), "transition": (("fade", None), ("fade", "blue")),
     "garden": (("garden", None), ("garden", "green")), "path": (("path", None), ("path", "green")),
     "screenshot": (("shot", "blue"),), "sprig-state": (("sprig", "green"),), "deaths": (("deaths", "slate"),),
     "timer": (("clock", None), ("clock", "amber")), "timer-reset": (("timer-reset", "amber"),),
