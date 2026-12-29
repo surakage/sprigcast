@@ -245,6 +245,11 @@ def _taken_words(but: str = "") -> set[str]:
     return {w["word"] for s in _items() if s["id"] != but for w in s["when"] if w["kind"] == "command" and w["word"]}
 
 
+def taken(sprout: dict[str, Any], when: dict[str, Any]) -> bool:
+    """Is this When's command word another Sprout's or the Chat Bot's?"""
+    return when.get("kind") == "command" and bool(when.get("word")) and bool(why_not({**sprout, "when": [when]}))
+
+
 def why_not(sprout: dict[str, Any]) -> str:
     """What's wrong with it, in plain words for the window ("" when nothing): asked before save()."""
     from sprigcast import chat_bot
@@ -288,6 +293,7 @@ def delete(sprout_id: str) -> None:
         items[:] = [s for s in items if s["id"] != sprout_id]
         _keep()
     stop(sprout_id, waiting=True)
+    RESULTS.pop(sprout_id, None)
     _changed()
 
 
@@ -376,6 +382,8 @@ def _read(api, key: tuple[str, ...]) -> Any:
         return bool(api._sound({"sound": who[0]}).settings.get("muted", False))
     if kind == "volume":
         return float(api._sound({"sound": who[0]}).settings.get("volume_db", 0.0))
+    if kind == "words":
+        return str(api.run("source.get", {"source": who[0]})["settings"].get("text", ""))
     if kind == "leaf":
         return bool(api.run("item.status", {"item": who[0], who[1]: who[2]})["visible"])
     scene = api.col.active_scene(who[0])  # bloom: one shape's
@@ -388,6 +396,8 @@ def _write(api, key: tuple[str, ...], value: Any) -> None:
         api.run("sound.mute", {"sound": who[0], "muted": bool(value)})
     elif kind == "volume":
         api.run("sound.volume", {"sound": who[0], "db": float(value)})
+    elif kind == "words":
+        api.run("source.set", {"source": who[0], "settings": {"text": str(value)}})
     elif kind == "leaf":
         api.run("item.show" if value else "item.hide", {"item": who[0], who[1]: who[2]})
     elif value:
@@ -557,25 +567,41 @@ def _on_air_holder(col, item: str) -> dict[str, str]:
 
 
 def _leaf(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.chat_actions import ActionError
+
+    if not step["item"]:
+        raise ActionError("it has no sprig picked")
     key = _leaf_key(step)
     if step["kind"] == "text" and step["words"]:
-        words = run.fill(step["words"])
-        _do("source.set", {"source": step["item"], "settings": {"text": words}})
+        # Its own words come back a moment after it hides, so they never flash up
+        _change(run, ("words", step["item"]), run.fill(step["words"]), step["for_s"] and step["for_s"] + 1.0)
     _change(run, key, step.get("show", True), step["for_s"])
     if step["kind"] == "video":
-        _do("media.play", {"media": step["item"]})
+        _do("media.restart", {"media": step["item"]})
 
 
 def _sound(run: Run, step: dict[str, Any]) -> None:
-    _do("media.play", {"media": step["sound"]})
+    from sprigcast.chat_actions import ActionError
+
+    if not step["sound"]:
+        raise ActionError("it has no sound picked")
+    _do("media.restart", {"media": step["sound"]})  # (still playing from the last one: from the start again)
     run.stops.append(lambda: _do("media.stop", {"media": step["sound"]}))
 
 
 def _mute(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.chat_actions import ActionError
+
+    if not step["sound"]:
+        raise ActionError("it has no sound picked")
     _change(run, ("mute", step["sound"]), step["muted"], step["for_s"])
 
 
 def _volume(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.chat_actions import ActionError
+
+    if not step["sound"]:
+        raise ActionError("it has no sound picked")
     _change(run, ("volume", step["sound"]), float(step["db"]), step["for_s"])
 
 
@@ -737,6 +763,7 @@ class Run:
     step: int = -1
     skipped: list[int] = field(default_factory=list)
     problem: str = ""
+    failed: int = -1  # the step the problem was in
     ends: list[tuple[float, Callable[[], Any], bool]] = field(default_factory=list)  # (when, how, also at its time?)
     stops: list[Callable[[], Any]] = field(default_factory=list)  # only when stopped
     stopped: threading.Event = field(default_factory=threading.Event)
@@ -816,6 +843,7 @@ class Run:
                     log.info("sprouts: a %s step was skipped (%s)", step["kind"], exc)
                 except Exception as exc:  # noqa: BLE001 (worded by the step)
                     self.problem = str(exc) or "it didn't work"
+                    self.failed = n
                     log.info("sprouts: a %s step didn't work (%s)", step["kind"], self.problem)
                     if self.kind not in STREAM:
                         break
@@ -838,6 +866,9 @@ class Run:
             self.ends.clear()
             self.settle(False)  # (only when it broke off before it was settled)
             with _LOCK:
+                RESULTS[self.sprout["id"]] = {"trying": self.trying, "stopped": self.stopped.is_set(),
+                                              "step": self.failed, "problem": self.problem,
+                                              "skipped": list(self.skipped)}
                 if self in RUNNING:
                     RUNNING.remove(self)
             log.info("sprouts: a run %s (%s)", "was stopped" if self.stopped.is_set() else "ended", self.kind)
@@ -868,6 +899,8 @@ WAITING: deque[Run] = deque()
 version = 0  # moves when a run starts, moves on, waits or ends: the window reads state() again
 _LAST: dict[tuple[str, str], float] = {}  # (Sprout, viewer) -> when it last went for them
 _CAUSED: dict[str, tuple[frozenset, float]] = {}
+RESULTS: dict[str, dict[str, Any]] = {}  # Sprout id -> how its last run went: {"trying", "stopped", "step", "problem",
+# "skipped"}, for the window to say it (Try It that did nothing said nothing, user 2026-12-29 "its buggy")
 _SAID: deque[tuple[float, str]] = deque(maxlen=20)  # what Say In Chat said: never heard as a command
 
 
@@ -1146,7 +1179,7 @@ def clip_made() -> None:
 
 _AD = [0.0]  # when the ad break playing ends
 _SEEN: dict[str, Any] = {"live": None, "places": set(), "blooms": None, "record": None, "rewards": -1e9, "told": 0}
-_EVERY: dict[str, float] = {}
+_EVERY: dict[str, tuple[int, float]] = {}  # Sprout id -> (its minutes, when it goes next)
 _TIMER: list = [None]
 
 
@@ -1189,10 +1222,15 @@ def tick(now: float | None = None) -> None:
     else:
         _SEEN["blooms"] = None
     if _SEEN["live"] is not None:
-        for sprout, when in _matching("every", lambda _w: True):
-            due = _EVERY.setdefault(sprout["id"], now + when["minutes"] * 60)
-            if now >= due:
-                _EVERY[sprout["id"]] = now + when["minutes"] * 60
+        timed = _matching("every", lambda _w: True)
+        for gone in set(_EVERY) - {sprout["id"] for sprout, _when in timed}:
+            del _EVERY[gone]  # turned off: on again, it waits its whole time first
+        for sprout, when in timed:
+            minutes, due = _EVERY.get(sprout["id"], (0, 0.0))
+            if minutes != when["minutes"]:  # new, or its time was changed: counted from now
+                _EVERY[sprout["id"]] = (when["minutes"], now + when["minutes"] * 60)
+            elif now >= due:
+                _EVERY[sprout["id"]] = (minutes, now + minutes * 60)
                 offer(Run(sprout, "every"))
     if now - _SEEN["rewards"] >= REWARDS_EVERY_S:
         _SEEN["rewards"] = now
@@ -1298,7 +1336,7 @@ def reset() -> None:
     stop()
     for link in _LINKS.values():
         link.forget()
-    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID):
+    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID, RESULTS):
         kept.clear()
     _AD[0] = 0.0
     _SEEN.update(live=None, places=set(), blooms=None, record=None, rewards=-1e9, told=0)

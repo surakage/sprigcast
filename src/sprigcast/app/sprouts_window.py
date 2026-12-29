@@ -145,6 +145,8 @@ class Garden:
         self.texts = [(s.id, s.name) for s in sources if s.kind.startswith("text")]
         self.sprigs = [(s.id, s.name) for s in scenes if s.kind == "part" and not s.shape_of]
         self.blooms = [(s.id, s.name) for s in scenes if s.kind == "show"]
+        self.screens = [s.id for k in ("game_capture", "display_capture", "window_capture", "camera")
+                        for s in sources if s.kind == k]  # what a look is usually for, best first
         self.mics = [s.id for s in sources if s.kind == "audio_input"]
         self._names = {i: n for group in (self.leaves, self.sounds, self.sprigs, self.blooms) for i, n in group}
 
@@ -159,7 +161,8 @@ class Garden:
         if field == "in":
             return self.blooms + self.sprigs
         if field == "item":
-            return {"picture": self.pictures, "video": self.media, "text": self.texts}.get(kind) or self.leaves
+            # (none yet: "Nothing to pick", never a camera offered as a picture or a text)
+            return {"picture": self.pictures, "video": self.media, "text": self.texts}.get(kind, self.leaves)
         return []
 
 
@@ -245,7 +248,9 @@ def summary(row: dict[str, Any], garden: Garden, step: bool = True) -> tuple[str
         elif ftype == "text":
             if value:
                 parts.append(str(value))
-            elif name in ("words", "who", "name"):
+            elif name == "who":  # Shoutout: left empty it's for the viewer
+                parts.append(tr("Who Set It Off"))
+            elif name in ("words", "name"):
                 missing = True
                 parts.append(tr("Add the Words") if name == "words" else tr("Pick a Name"))
     if kind == "chat_mode":
@@ -281,6 +286,24 @@ def _lights_summary(row: dict[str, Any]) -> str:
     seconds = float(row.get("for_s") or 0)
     parts.append(tr("Stays") if seconds == 0 else _seconds_words(seconds))
     return " · ".join(parts)
+
+
+def result_words(sprout: dict[str, Any], result: dict[str, Any]) -> str:
+    """What came of Try It, in plain words ("" when it was stopped by hand)."""
+    names = [tr(sprouts.STEPS[s["kind"]][0]) for s in sprout["do"]]
+    if result["stopped"]:
+        return ""
+    at = result["step"]
+    if 0 <= at < len(names):
+        return tr("Step {n}, {step}, didn't work: {why}", n=at + 1, step=names[at], why=tr(result["problem"]))
+    left = [n for n in result["skipped"] if n < len(names)]
+    quiet = list(dict.fromkeys(names[n] for n in left if sprout["do"][n]["kind"] in sprouts.NOT_TRIED))
+    cant = list(dict.fromkeys(names[n] for n in left if sprout["do"][n]["kind"] not in sprouts.NOT_TRIED))
+    if cant:
+        return tr("Can't run here yet: {steps}", steps=", ".join(cant))
+    if quiet:
+        return tr("Tried. Left out, as viewers would see it: {steps}", steps=", ".join(quiet))
+    return ""
 
 
 # The two pickers: Add a When, Add a Step ------------------------------------------------------------------------
@@ -412,6 +435,7 @@ class EditCard(CardDialog):
         self.body.setSpacing(0)
         self.row, self.garden, self.step, self.removed = copy.deepcopy(row), garden, step, False
         self.reads: dict[str, Any] = {}  # field -> a function that reads its box
+        self.check = None  # the window's own look at the When or step: "" or what's wrong, asked before Save
         lined = _LinedForm()
         form = self.form = QFormLayout(lined)
         form.setContentsMargins(20, 10, 20, 10)
@@ -433,6 +457,12 @@ class EditCard(CardDialog):
             hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent; border: none;"
                                f" border-top: 1px solid {theme.PANE_LINE}; padding: 10px 20px 12px 20px;")
             self.body.addWidget(hint)
+        self.wrong = QLabel()
+        self.wrong.setWordWrap(True)
+        self.wrong.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent; border: none;"
+                                 f" border-top: 1px solid {theme.PANE_LINE}; padding: 10px 20px 12px 20px;")
+        self.wrong.hide()
+        self.body.addWidget(self.wrong)
         self._amount_row()
         self.save_button = self.add_buttons("Add" if new else "Save")
         if not new:  # Remove at the foot bar's left, Cancel and Save at its right
@@ -454,7 +484,9 @@ class EditCard(CardDialog):
 
     def _note(self) -> str:
         kind = self.row["kind"]
-        if self.step and kind in ("say", "read", "text"):
+        if self.step and kind == "say":
+            return tr(FILL_INS) + "\n" + tr("No place picked: where it was set off, or everywhere you're live.")
+        if self.step and kind in ("read", "text"):
             return tr(FILL_INS)
         if self.step and kind == "live":
             return tr("Only when you, a mod or a Stream When starts this Sprout.")
@@ -477,10 +509,14 @@ class EditCard(CardDialog):
                 box.addItem(item_name, ("source", item_id))
             for item_id, item_name in self.garden.sprigs:
                 box.addItem(tr("Sprig: {name}", name=item_name), ("sprig", item_id))
-            at = box.findData((self.row.get("on_kind", "source"), value))
-            box.setCurrentIndex(max(0, at))
+            # (findData can't compare tuples)
+            at = next((i for i in range(box.count()) if tuple(box.itemData(i)) == (
+                self.row.get("on_kind", "source"), value)), -1)
             if box.count() == 0:
                 box.addItem(tr("No sprigs in this garden yet"), ("source", ""))
+            elif at < 0 and box.count() > 1:  # none picked, or it's gone from the garden: never another one instead
+                box.insertItem(0, tr("Pick a {what}", what=tr("Sprig")), ("source", ""))
+            box.setCurrentIndex(max(0, at))
 
             def read_on() -> None:
                 kind_and_id = box.currentData() or ("source", "")
@@ -497,9 +533,12 @@ class EditCard(CardDialog):
                 box.addItem(tr("Any Bloom"), "")
             for item_id, item_name in self.garden.items_for(kind, name):
                 box.addItem(item_name, item_id)
+            at = box.findData(value)
             if box.count() == 0:
                 box.addItem(tr("Nothing to pick in this garden yet"), "")
-            box.setCurrentIndex(max(0, box.findData(value)))
+            elif at < 0 and (value or box.count() > 1):  # none picked, or it's gone: never another one instead
+                box.insertItem(0, tr("Pick a {what}", what=self._label(name)), "")
+            box.setCurrentIndex(max(0, at))
             self.reads[name] = lambda b=box, n=name: self.row.__setitem__(n, b.currentData() or "")
             self.form.addRow(self._label(name), box)
             return
@@ -511,6 +550,10 @@ class EditCard(CardDialog):
             box.setMaxLength(rest[0])
             if name == "word":
                 box.setPlaceholderText("flash")
+            elif name == "who":
+                box.setPlaceholderText(tr("Who Set It Off"))
+            elif name == "gift":
+                box.setPlaceholderText(tr("Any"))
             self.reads[name] = lambda b=box, n=name: self.row.__setitem__(n, b.text())
             self.form.addRow(self._label(name), box)
         elif ftype == "num":
@@ -553,16 +596,21 @@ class EditCard(CardDialog):
             self.form.addRow(self._label(name), box)
             if name == "mode":
                 self._mode = box
+            elif name == "platform" and kind == "reward":  # the other place's own rewards
+                box.currentIndexChanged.connect(lambda _i, b=box: self._fill_rewards(b.currentData()))
         elif ftype == "flag":
             box = Switch()
             box.setChecked(bool(value))
             self.reads[name] = lambda b=box, n=name: self.row.__setitem__(n, b.isChecked())
             self.form.addRow(self._label(name), box)
         elif ftype == "color":
-            box = QLineEdit(str(value or default))
-            box.setInputMask("\\#HHHHHH")
+            box = QPushButton()
+            box.setCursor(Qt.CursorShape.PointingHandCursor)
+            box.setAutoDefault(False)
             box.setMaximumWidth(140)
-            self.reads[name] = lambda b=box, n=name: self.row.__setitem__(n, b.text().lower())
+            self.row[name] = str(value or default)
+            self._show_colour(box, self.row[name])
+            box.clicked.connect(lambda _c=False, b=box, n=name: self._pick_colour(b, n))
             self.form.addRow(self._label(name), box)
         elif ftype == "places":
             self._places_box(name, list(value or []), rest[0])
@@ -590,10 +638,20 @@ class EditCard(CardDialog):
         self.form.addRow(self._label(name), row)
 
     def _reward_box(self, value: str) -> None:
+        self._rewards = QComboBox()
+        self._fill_rewards(self.row.get("platform", "twitch"), value)
+        self.reads["reward"] = lambda: self.row.__setitem__("reward", self._rewards.currentData() or "")
+        self.form.addRow(self._label("reward"), self._rewards)
+
+    def _fill_rewards(self, platform: str, value: str = "") -> None:
         from sprigcast import sprout_rewards
 
-        box = QComboBox()
-        rows = sprout_rewards.picker(self.row.get("platform", "twitch"))
+        box = self._rewards
+        box.clear()
+        rows = sprout_rewards.picker(platform)
+        if not any(r["id"] == value for r in rows):
+            box.addItem(tr("Pick a Reward") if rows else tr("No rewards read yet: sign in, or open Tools › Rewards"),
+                        value)  # (its list isn't read yet: the one picked before is kept)
         for reward in rows:
             words = f"{reward['title']} · {tr('{n} Points', n=reward['cost'])}"
             if reward["tag"]:
@@ -603,11 +661,32 @@ class EditCard(CardDialog):
                 model_row = box.model().item(box.count() - 1)
                 model_row.setEnabled(False)
                 model_row.setToolTip(tr(reward["why"]))
-        if not rows:
-            box.addItem(tr("No rewards read yet: sign in, or open Tools › Rewards"), "")
         box.setCurrentIndex(max(0, box.findData(value)))
-        self.reads["reward"] = lambda: self.row.__setitem__("reward", box.currentData() or "")
-        self.form.addRow(self._label("reward"), box)
+
+    def _show_colour(self, box: QPushButton, colour: str) -> None:
+        dark = QColor(colour).lightness() < 140
+        box.setText(colour.upper())
+        box.setStyleSheet(f"QPushButton {{ background: {colour}; color: {'#ffffff' if dark else '#101010'};"
+                          f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 8px 14px;"
+                          " font-weight: 700; }")
+
+    def _pick_colour(self, box: QPushButton, name: str) -> None:
+        from sprigcast.app.color_picker import pick_color
+
+        picked = pick_color(self.row[name], self, alpha=False)
+        if picked.isValid():
+            self.row[name] = picked.name()
+            self._show_colour(box, self.row[name])
+
+    def accept(self) -> None:
+        """Save: a When or step with something wrong stays open and says so, with what was typed still there."""
+        if not self.removed and self.check is not None:
+            wrong = self.check(self.values())
+            self.wrong.setText(wrong)
+            self.wrong.setVisible(bool(wrong))
+            if wrong:
+                return
+        super().accept()
 
     def _amount_row(self) -> None:
         """Chat Mode: the amount is seconds for Slow Mode and minutes for Followers Only, and nothing for the rest."""
@@ -1277,6 +1356,8 @@ class SproutsWindow(QDialog):
             for step in steps:
                 if step["kind"] == "mute" and self.garden.mics:
                     step["sound"] = self.garden.mics[0]
+                elif step["kind"] in ("brightness", "flip") and self.garden.screens:  # the game or screen
+                    step["on_kind"], step["on"] = "source", self.garden.screens[0]
             raw = {"name": tr(name), "icon": icon, "when": copy.deepcopy(whens), "do": steps}
         try:
             saved = sprouts.save(sprouts.clean(raw))
@@ -1322,6 +1403,8 @@ class SproutsWindow(QDialog):
             words = tr("Add a When, so something can set it off.")
         elif sprout is not None and not sprout["do"]:
             words = tr("Add a step, so it does something.")
+        elif sprout is not None and any(summary(s, self.garden)[1] for s in sprout["do"]):
+            words = tr("A step still needs something picked.")
         else:
             needs = [n for n in (sprouts.when_needs(w) for w in (sprout or {}).get("when", [])) if n]
             words = tr("{what} for one of its Whens.", what=tr(needs[0])) if needs else ""
@@ -1335,6 +1418,12 @@ class SproutsWindow(QDialog):
             return False
         problem = sprouts.why_not(sprout)
         if problem:
+            # Everything else is still kept: a rename or a step isn't lost to a command word. An unfinished When
+            # starts nothing; one with a word that's taken is saved only if it was already (the Chat Bot's came later)
+            before = (sprouts.get(sprout["id"]) or {}).get("when", [])
+            whens = [w for w in sprout["when"] if w in before or not sprouts.taken(sprout, w)]
+            sprouts.save({**sprout, "when": whens})
+            self.items = sprouts.all_sprouts()
             self._show_note(tr(problem))
             return False
         saved = sprouts.save(sprout)
@@ -1350,22 +1439,22 @@ class SproutsWindow(QDialog):
         if name == self.current["name"]:
             return
         self.current["name"] = name
-        if self.commit():
-            button = self.pick_buttons.get(self.current["id"])
-            if button is not None:
-                button.setText("" if self._compact else name)
-                button.setToolTip(name if self._compact else "")
+        self.commit()
+        button = self.pick_buttons.get(self.current["id"])
+        if button is not None:
+            button.setText("" if self._compact else name)
+            button.setToolTip(name if self._compact else "")
 
     def _switched(self, on: bool) -> None:
         if self.current is None:
             return
         self.current["on"] = on
-        if self.commit():
-            button = self.pick_buttons.get(self.current["id"])
-            if button is not None:
-                button.setProperty("off", "false" if on else "true")
-                button.style().unpolish(button)
-                button.style().polish(button)
+        self.commit()
+        button = self.pick_buttons.get(self.current["id"])
+        if button is not None:
+            button.setProperty("off", "false" if on else "true")
+            button.style().unpolish(button)
+            button.style().polish(button)
 
     def _pace_changed(self) -> None:
         if self.current is None:
@@ -1386,11 +1475,11 @@ class SproutsWindow(QDialog):
         if self.current is None:
             return
         self.current["icon"] = name
-        if self.commit():
-            self.icon_button.setIcon(self._sprout_icon(self.current))
-            button = self.pick_buttons.get(self.current["id"])
-            if button is not None:
-                button.setIcon(self._sprout_icon(self.current))
+        self.commit()
+        self.icon_button.setIcon(self._sprout_icon(self.current))
+        button = self.pick_buttons.get(self.current["id"])
+        if button is not None:
+            button.setIcon(self._sprout_icon(self.current))
 
     def _head_menu(self) -> None:
         if self.current is None:
@@ -1476,6 +1565,8 @@ class SproutsWindow(QDialog):
         when = sprouts.clean_when({"kind": kind})
         if when is None or self.current is None:
             return
+        if kind == "command" and any(s["kind"] in sprouts.BIG for s in self.current["do"]):
+            when["who"] = "moderators"  # it switches blooms or goes live: Mods, until you pick others
         if len(self.current["when"]) >= sprouts.MOST_WHENS:
             self._show_note(tr("That's {n} Whens, the most one Sprout can have.", n=sprouts.MOST_WHENS))
             return
@@ -1625,6 +1716,8 @@ class SproutsWindow(QDialog):
         from sprigcast.app.modal import modal
 
         card = EditCard(row, self.garden, step, new=new, parent=self)
+        if not step:
+            card.check = lambda when: tr(sprouts.why_not({**self.current, "when": [when]}))
         if not modal(card):
             return None if new else False
         return card.values()
@@ -1633,6 +1726,8 @@ class SproutsWindow(QDialog):
 
     def _try(self) -> None:
         if self.current is not None:
+            sprouts.RESULTS.pop(self.current["id"], None)
+            self._tried = self.current["id"]
             sprouts.try_it(self.current)
             self._look(force=True)
 
@@ -1648,6 +1743,7 @@ class SproutsWindow(QDialog):
         state = sprouts.state()
         running = {r["sprout"] for r in state.get("running", [])}
         self.stop_button.setVisible(self.current is not None and self.current["id"] in running)
+        self._show_result(running)
         for widget in getattr(self, "wait_rows", []):
             self.side_list.removeWidget(widget)
             widget.hide()
@@ -1658,6 +1754,16 @@ class SproutsWindow(QDialog):
             self.wait_tile.deleteLater()
         self._fill_waiting(state.get("waiting", []))
         self._show_waiting()
+
+    def _show_result(self, running: set) -> None:
+        """How Try It went, in the header, until the Sprout is changed or another is opened."""
+        sid = self.current["id"] if self.current is not None else ""
+        if not sid or getattr(self, "_tried", "") != sid or sid in running or sid not in sprouts.RESULTS:
+            return
+        self._tried = ""
+        words = result_words(self.current, sprouts.RESULTS[sid])
+        if words:
+            self._show_note(words)
 
     def _show_waiting(self) -> None:
         for widget in self.wait_rows:
