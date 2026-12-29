@@ -27,7 +27,13 @@ SETTINGS = "voices/viewers"  # QSettings: {"on", "seconds", "bits": {voice id: B
 FREE = ("deep", "high", "kid", "giant", "tiny", "whisper", "echo_echo")  # plain ones (user 2026-12-29)
 LEFT_OUT = ("clear",)  # Clear Voice tidies the mic: not something to put on someone
 BITS = 50  # the rest, unless the streamer says otherwise
-MOST_BITS = 10000
+PRICES = (0, 25, 50, 100, 250, 500)  # Twitch only sells a price that has a product: the extension's boost-25 to 500
+MOST_BITS = PRICES[-1]
+
+
+def nearest(bits: int) -> int:
+    """The price Twitch can sell that is closest (a tie goes to the lower one)."""
+    return min(PRICES, key=lambda p: (abs(p - bits), p))
 DEFAULTS: dict[str, Any] = {"on": False, "seconds": 30, "bits": {}}
 
 
@@ -45,7 +51,7 @@ def load() -> dict[str, Any]:
     low, high, _usual = voice_actions.SECONDS
     bits = found.get("bits") if isinstance(found.get("bits"), dict) else {}
     return {"on": found.get("on") is True, "seconds": int(min(high, max(low, seconds))),
-            "bits": {k: int(min(MOST_BITS, max(0, v))) for k, v in bits.items()
+            "bits": {k: nearest(v) for k, v in bits.items()
                      if k in voices.BY_ID and isinstance(v, int) and not isinstance(v, bool)}}
 
 
