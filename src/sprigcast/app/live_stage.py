@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -37,7 +36,6 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
@@ -434,7 +432,6 @@ class BarGroup(QFrame):
 
 
 _POLISHED = Qt.WidgetAttribute.WA_WState_Polished
-ADD_MENU_READY_MS = 4000  # after the Live screen is made: the + Add menu made ready (Destinations._ready_add_menu)
 
 
 class Elided(QLabel):
@@ -740,10 +737,6 @@ def _sentence(note: str) -> str:
 
 SWITCH_TIP = "On: Go live sends here. Off: skipped."
 SWITCH_TIP_LIVE = "Off: end the stream to this place only. On: start it again."
-# + Add: the five everyday places and Custom RTMP; every other place is behind "Show all…" (app/place_picker.py).
-# A-Z, as every list is (Dew's sweep 50); Custom RTMP last, as it isn't a place of its own
-SERVICE_CHOICES = (("facebook", "Facebook"), ("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"),
-                   ("youtube", "YouTube"), ("custom", "Custom RTMP"))
 # V1 Edit: tools sit bare inside a dark rounded group; the picked shape is the selected colour.
 SEG_TOOL_STYLE = (
     "QPushButton { background: transparent; border: none; border-radius: 9px; padding: 0;"
@@ -1164,7 +1157,7 @@ class LiveSide(QWidget):
                  on_mic_first: Callable[[bool], None] | None = None,
                  on_camera: Callable[[], None] | None = None,
                  on_camera_settings: Callable[[], None] | None = None):
-        """on_destination(id): open Settings on a place (None: the first, "new:<service>": add one).
+        """on_destination(id): open a place's pop-up (None: the first; "setup": Stream Setup, to add one).
         on_place(id, action): Edit mode's quick changes: "remove", "shape", "test"; and the order: "up",
         "down", or "to:N" (dragged to position N)."""
         super().__init__()
@@ -1337,38 +1330,9 @@ class LiveSide(QWidget):
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
-        self.add_menu = V1Menu("", self)
-        # (V1 mockup 03, "+ Add": the logos as 24 px tiles, roomy rows, the names heavier)
-        from sprigcast.app.menu_look import _BigIcons
-
-        big = _BigIcons(24)
-        big.setParent(self.add_menu)
-        self.add_menu.setStyle(big)
-        self.add_menu.setStyleSheet("QMenu::item { padding: 8px 40px 8px 8px; font-weight: 600; }"
-                                    " QMenu::icon { padding-left: 8px; }")
-        for key, label in SERVICE_CHOICES:
-            # A turn later, once the menu has closed: Settings opened from inside the menu's click came up with
-            # nothing for screen readers to read (no controls listed at all; PC, 2026-11-20). Sound's menus: #784.
-            self.add_menu.addAction(platform_logos.icon(key, 24, "RT" if key == "custom" else label[:2]),
-                                    tr(label)).triggered.connect(
-                lambda _=False, k=key: QTimer.singleShot(0, self, lambda: on_destination(f"new:{k}")))
-        self.add_menu.addSeparator()
-
-        def show_all() -> None:  # after the menu has closed: a pop-up opened from inside a menu's click fights it
-            def ask() -> None:
-                from sprigcast.app.place_picker import pick_place
-
-                key = pick_place(self.window())
-                if key:
-                    on_destination(f"new:{key}")
-            QTimer.singleShot(0, self, ask)
-
-        from sprigcast.output.stream import SHOW_ALL
-
-        self.show_all_places = self.add_menu.addAction(tt(SHOW_ALL))
-        self.show_all_places.triggered.connect(lambda _=False: show_all())
-        self.add_place.clicked.connect(self._show_add_menu)
-        QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
+        # a turn later: a window opened inside the click had nothing for screen readers to read (PC, 2026-11-20)
+        self._add = lambda: QTimer.singleShot(0, self, lambda: on_destination("setup"))
+        self.add_place.clicked.connect(lambda _=False: self._add())  # Stream Setup: every platform is there
         # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
         # on blue; the word is its tooltip and its name for screen readers.
         self.details = QPushButton()
@@ -1656,27 +1620,6 @@ class LiveSide(QWidget):
 
     # Destinations ---------------------------------------------------------------------------
 
-    def _show_add_menu(self) -> None:
-        # popup, not exec: no second event loop inside the click. Made ready ahead (_ready_add_menu) too: its first
-        # open made, styled and measured it then and there, 67 ms on the PC while live (2026-11-18).
-        self._ready_add_menu()
-        # Its right edge under the button's (the + is last in the row, at the card's right edge).
-        corner = self.add_place.mapToGlobal(self.add_place.rect().bottomRight())
-        self.add_menu.popup(corner - QPoint(self.add_menu.sizeHint().width() - 1, 0))
-
-    def _ready_add_menu(self) -> None:
-        """The + Add menu styled, measured and given its window, once, before it's first wanted."""
-        import shiboken6
-
-        if getattr(self, "_add_menu_ready", False) or not shiboken6.isValid(self.add_menu):
-            return
-        self._add_menu_ready = True
-        self.add_menu.ensurePolished()
-        self.add_menu.adjustSize()
-        # create(), not winId(): winId() marks it native, which makes its parent and the parent's other
-        # children native too, and a native parent window warned "must be a top level window" (PC soak 2026-11-18).
-        self.add_menu.create()
-
     def set_editing(self, on: bool) -> None:
         """Edit mode (V1): each place on its own raised card with a drag handle, its shape (Horizontal | Vertical),
         its gear and Remove, without leaving Live. Order by dragging; Twitch's test mode is in its gear."""
@@ -1727,7 +1670,7 @@ class LiveSide(QWidget):
                 empty.setIcon(icons.icon("plus", "#0c2b1a", 14))  # the words' ink on the green
                 empty.setStyleSheet(theme.button_style(15, "5px 14px") + theme.SAVE_COLORS)
                 empty.setCursor(Qt.CursorShape.PointingHandCursor)
-                empty.clicked.connect(self._show_add_menu)
+                empty.clicked.connect(lambda _=False: self._add())
                 self.places.addWidget(empty, 0, Qt.AlignmentFlag.AlignLeft)
             for place in places:
                 row = self._place_row(place)
