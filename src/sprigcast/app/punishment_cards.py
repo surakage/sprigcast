@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPushButton,
     QStyledItemDelegate,
@@ -53,7 +52,7 @@ NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", 
 EXTENSION = (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits"))
 READY_PICK = "ready:"  # a Filter pick's data for a ready-made filter ("ready:blackout"), which SprigCast adds itself
 MORE = "more:"  # the pick that opens the sprig's Filters window
-PICK_W = 200
+PICK_W = 260
 
 
 class _Lines(QStyledItemDelegate):
@@ -185,18 +184,15 @@ class PunishmentCards:
             pick.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             pick.setFixedWidth(PICK_W)
         self.filter.view().setItemDelegate(_Lines(self.filter))
-        self.none_here = QWidget()  # a leaf with no filters: says so, with the one way to fix it
+        self.none_here = QWidget()  # a sound with no filters: the one way to give it one
         line = QHBoxLayout(self.none_here)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(10)
-        words = QLabel(tt("No Filters on This Sprig"))
-        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         self.add_filter = QPushButton(tt("Add a Filter"))
         self.add_filter.setStyleSheet(theme.button_style(14, "6px 14px"))
         self.add_filter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_filter.setAutoDefault(False)
         self.add_filter.clicked.connect(self._open_filters)
-        line.addWidget(words)
         line.addWidget(self.add_filter)
         either = QWidget()
         side = QHBoxLayout(either)
@@ -207,6 +203,9 @@ class PunishmentCards:
         self.seconds, seconds = _number(1, 600, "s")
         self.reps, reps = _number(1, 10_000, "reps")
         self.points, points = _number(1, 1_000_000, "points")
+        self.filter.setPlaceholderText(tt("Pick a Filter"))
+        for pick in (self.leaf, self.filter):  # a long name whole, on hover
+            pick.currentTextChanged.connect(pick.setToolTip)
         for key, label in community.reward_choices("twitch"):
             self.reward.addItem(tt(label) if not key else str(label), key or "none")
         self.reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
@@ -302,24 +301,20 @@ class PunishmentCards:
         ready = [(READY_PICK + e, name) for e, name in filter_list.ready_for(row[3], own)] if row else []
         if not row and effect != "filter":  # its sprig is gone: still named
             ready = [(wanted, tt(filter_list.ready_name(effect)))]
-        if not wanted and (own or ready):
-            self.filter.addItem(tt("Pick a Filter"), "")
         for key, name, _kind in own:
             self.filter.addItem(name, key)
         if own and ready:
             self.filter.insertSeparator(self.filter.count())
         for key, name in ready:
             self.filter.addItem(name, key)
-        if wanted and self.filter.findData(wanted) < 0:  # taken off the sprig since
-            self.filter.insertItem(0, tt("Pick a Filter"), "")
-            wanted = ""
         opens = callable(getattr(self.dialog.parent(), "_open_filters", None))
         if ready and opens:
             self.filter.insertSeparator(self.filter.count())
             self.filter.addItem(tt("More Filters"), MORE)
-        self.filter.setCurrentIndex(max(0, self.filter.findData(wanted)))
+        self.filter.setCurrentIndex(self.filter.findData(wanted) if wanted else -1)  # (-1: says Pick a Filter)
         self.filter.setVisible(self.filter.count() > 0 or not leaf)
         self.filter.setEnabled(self.filter.count() > 0)
+        self._picked = self.filter.currentText()
         self.none_here.setVisible(bool(leaf) and self.filter.count() == 0)  # (a sound with none)
         self.add_filter.setVisible(opens)
 
@@ -330,8 +325,13 @@ class PunishmentCards:
         self.opened.put("leaf", self.leaf.currentData() or "")
         self.opened.put("filter", "")
         self.opened.put("kind", "")
+        was = self._picked
         self._list_filters(self.opened)
         self._filling = False
+        if was and not self._picked and self.opened.get("name") == was:
+            self.name.setText(NEW[FILTER][0])  # its name went with the filter
+        if self.leaf.currentData() and not self._picked:
+            self.opened.put("effect", "filter")  # (a sound can't have a ready-made one)
         self._write()
         self._refit()
 
@@ -346,6 +346,7 @@ class PunishmentCards:
             self._open_filters()
             return
         name = self.filter.currentText()
+        was, self._picked = self._picked, name
         if ready := key.startswith(READY_PICK):
             self.opened.put("effect", key[len(READY_PICK):])
             key = ""
@@ -355,8 +356,8 @@ class PunishmentCards:
                    None)
         self.opened.put("filter", key)
         self.opened.put("kind", row[2] if row else "")
-        if (row or ready) and self.opened.get("name") in ("", NEW[FILTER][0]):
-            self.name.setText(name)  # a new one takes its filter's name till you give it yours
+        if (row or ready) and self.opened.get("name") in ("", NEW[FILTER][0], was):
+            self.name.setText(name)  # it goes by its filter's name till you give it yours
         self._write()
 
     def _open_filters(self) -> None:

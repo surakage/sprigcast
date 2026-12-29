@@ -261,7 +261,7 @@ def test_a_filter_card_lists_its_leafs_filters(pu, qapp_lists, monkeypatch):
     cards.kinds["filter"].clicked.emit()
     assert [cards.leaf.itemText(i) for i in range(cards.leaf.count())] == ["Pick a Sprig", "Facecam", "A Phone"]
     cards.leaf.setCurrentIndex(2)
-    assert not cards.none_here.isVisible() and cards.filter.findText("Curtain") > 0  # none of its own: ready-made ones
+    assert not cards.none_here.isVisible() and cards.filter.findText("Curtain") == 0  # none of its own: ready-made ones
     cards.leaf.setCurrentIndex(1)
     assert not cards.none_here.isVisible() and pu.parse_effects(dialog.values()["effects"]) == []  # none picked yet
     cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))
@@ -638,13 +638,25 @@ def test_one_list_of_filters_the_sprigs_own_then_ready_made(pu, qapp_lists, monk
 
 
 def test_a_new_punishment_takes_a_ready_made_ones_name(pu, qapp_lists, monkeypatch):
-    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, "")
+    from sprigcast.core.scene import SourceConfig
+
+    dialog, cards, garden = _cards(pu, qapp_lists, monkeypatch, "")
+    garden.sources.append(SourceConfig(id="mic", kind="audio_input", name="Mic"))
     cards.cards[-1].clicked.emit()
     cards.kinds["filter"].clicked.emit()
     cards.leaf.setCurrentIndex(cards.leaf.findText("A Phone"))  # none of its own: the ready-made ones are there
-    assert cards.filter.itemText(0) == "Pick a Filter" and not cards.none_here.isVisible()
+    assert cards.filter.itemText(0) == "Curtain" and cards.filter.currentIndex() == -1 and not cards.none_here.isVisible()
     cards.filter.setCurrentIndex(cards.filter.findText("Mosaic"))
     assert cards.name.text() == "Mosaic"
+    cards.filter.setCurrentIndex(cards.filter.findText("Spin"))
+    assert cards.name.text() == "Spin"  # it follows the pick till you type a name
+    cards.leaf.setCurrentIndex(cards.leaf.findText("Mic"))
+    assert cards.name.text() == "New Filter" and pu.parse_effects(dialog.values()["effects"]) == []  # a sound has none
+    cards.leaf.setCurrentIndex(cards.leaf.findText("A Phone"))
+    cards.filter.setCurrentIndex(0)
+    cards.name.setText("Round We Go")
+    cards.filter.setCurrentIndex(cards.filter.findText("Mosaic"))
+    assert cards.name.text() == "Round We Go"
     assert pu.parse_effects(dialog.values()["effects"])[0].effect == "pixelate"
     dialog.close()
 

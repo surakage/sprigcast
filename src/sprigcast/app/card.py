@@ -364,6 +364,8 @@ class ElideCombo(QComboBox):
         room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
                                            QStyle.SubControl.SC_ComboBoxEditField, self)
         icon = option.iconSize.width() + 4 if not option.currentIcon.isNull() else 0
+        if self.currentIndex() < 0:
+            option.currentText = self.placeholderText()  # (nothing picked yet)
         option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
                                                            max(0, room.width() - icon - 4))
         p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
