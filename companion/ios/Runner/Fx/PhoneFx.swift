@@ -9,10 +9,10 @@ final class PhoneVoice {
   private var on = false
 
   /// The PC's effect blocks (voices.py). Dart shows only voices whose blocks are all in [blocks].
-  static let blocks = [
+  static let blocks: [String] = ([
     "low_cut", "high_cut", "band", "tone", "echo", "chorus", "flanger", "phaser", "vibrato", "tremolo", "drive",
     "crunch", "buzz", "compress", "limit", "level",
-  ].filter { sc_voice_knows($0) == 1 }
+  ] as [String]).filter { sc_voice_knows($0) == 1 }
 
   deinit { sc_voice_free(voice) }
 
