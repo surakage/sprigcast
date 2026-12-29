@@ -99,3 +99,58 @@ def test_groups_join_and_link_too():
     assert [i.source for i in vertical.items] == ["c1", "t1"] and vertical.items[1].y == 500
     col.unlink_sprig(vertical)
     assert len({i.source for i in vertical.items}) == 2 and not {"c1", "t1"} & {i.source for i in vertical.items}
+
+
+def _nested():
+    """Two groups, "Camera" wide and its tall twin, each holding a sprig of its own (a picture) beside the camera."""
+    col = _garden()
+    canvas = {"s1": col.scene("s1").canvas, "sv": col.scene("sv").canvas}
+    for n, (outer, colour) in enumerate((("s1", "#111111"), ("sv", "#222222"))):
+        col.sources += [SourceConfig(id=f"in{n}", kind="color", name="Card", settings={"color": colour}),
+                        SourceConfig(id=f"np{n}", kind=PART_KIND, name=f"Inner {n}", settings={"scene": f"n{n}"})]
+        col.scenes.append(Scene(id=f"n{n}", name=f"Inner {n}", canvas=canvas[outer], kind="part",
+                                items=[SceneItem(source=f"in{n}", x=7 + n)]))
+        col.scene(outer).items.append(SceneItem(source=f"np{n}", x=60 + n, scale=0.5))
+    return col
+
+
+def test_a_group_with_a_sprig_inside_links_and_keeps_both_layouts():
+    """(user 2026-12-29 "Allow it to link")"""
+    col = _nested()
+    vertical, main = col.scene("sv"), col.scene("s1")
+    assert any(p is main for p in col.link_choices(vertical))
+    col.link_sprig(vertical, main)
+    assert [i.source for i in vertical.items] == ["c1", "np0"] and (vertical.items[1].x, vertical.items[1].scale) == (61, 0.5)
+    inner = col.shape_for(col.scene("n0"), vertical.canvas)
+    assert inner.id == "n1" and inner.shape_of == "n0" and inner.name == "Inner 0 (Vertical)"
+    assert (inner.items[0].source, inner.items[0].x) == ("in0", 8), "its settings are the wide one's, its place its own"
+    assert not {"in1", "np1", "cv"} & {s.id for s in col.sources}
+
+
+def test_unlinking_a_group_with_a_sprig_inside_shares_nothing_any_more():
+    col = _nested()
+    vertical = col.scene("sv")
+    col.link_sprig(vertical, col.scene("s1"))
+    col.unlink_sprig(vertical)
+    inner = col.part_of(col.source(vertical.items[1].source))
+    assert inner is not None and inner.id not in ("n0", "n1") and inner.canvas == vertical.canvas
+    thing = col.source(inner.items[0].source)
+    assert inner.items[0].x == 8 and thing.id != "in0" and thing.settings["color"] == "#111111"
+    thing.settings["color"] = "#abcdef"
+    assert col.source("in0").settings["color"] == "#111111"
+
+
+def test_a_sprig_inside_holding_something_else_cant_link():
+    col = _nested()
+    col.source("in1").kind = "text"
+    assert not any(p.id == "s1" for p in col.link_choices(col.scene("sv")))
+
+
+def test_what_a_bloom_hides_in_it_stays_hidden_and_its_other_blooms_take_the_name():
+    col = _nested()
+    vertical = col.scene("sv")
+    placed = [c for c in col.sources if c.kind == PART_KIND and c.settings.get("scene") == "sv"]
+    placed[0].settings["hide"] = ["np1"]
+    placed[0].name = vertical.name
+    col.link_sprig(vertical, col.scene("s1"))
+    assert placed[0].settings["hide"] == ["np0"] and placed[0].name == "Camera (Vertical)"

@@ -1466,12 +1466,21 @@ class SceneCollection(BaseModel):
         found = [by_id.get(i.source) for i in part.items]
         return None if any(c is None for c in found) else found
 
-    def same_things(self, a: Scene, b: Scene) -> bool:
+    def same_things(self, a: Scene, b: Scene, depth: int = 0) -> bool:
         """Two sprigs or groups holding the same kinds of things in the same order (user 2026-12-29 "can it work
-        for groups?"). Groups with sprigs nested inside are left out for now."""
+        for groups?"). A sprig nested inside counts as the same when it is the same one, or holds the same things."""
         ta, tb = self._things(a), self._things(b)
-        return (bool(ta) and ta is not None and tb is not None and len(ta) == len(tb)
-                and all(x.kind == y.kind and x.kind != PART_KIND for x, y in zip(ta, tb)))
+        if not ta or not tb or len(ta) != len(tb) or depth > 16:
+            return False
+        for x, y in zip(ta, tb):
+            if x.kind != y.kind:
+                return False
+            if x.kind == PART_KIND:
+                px, py = self.part_of(x), self.part_of(y)
+                if px is None or py is None or (px is not py and not self.same_things(
+                        self.shape_for(px, a.canvas), self.shape_for(py, b.canvas), depth + 1)):
+                    return False
+        return True
 
     def _placements_of(self, part: Scene) -> list[SourceConfig]:
         return [c for c in self.sources if c.kind == PART_KIND and c.settings.get("scene") == part.id]
@@ -1563,13 +1572,25 @@ class SceneCollection(BaseModel):
     def link_sprig(self, part: Scene, to: Scene) -> None:
         """(user 2026-12-29) A vertical sprig becomes `to`'s layout for its canvas: it takes `to`'s settings (its
         things are `to`'s things now), keeps where and how big each thing is, and is called "<to> (Vertical)".
-        Every placement of it shows `to` there instead, where it was. What only it held goes."""
+        Every placement of it shows `to` there instead, where it was. What only it held goes. A sprig nested inside
+        is linked with the one in its place in `to` first, so it keeps its own layout here; one whose partner has a
+        layout for this canvas already shows that."""
         if not any(c is to for c in self.link_choices(part)):
             raise ValueError(f"{part.name!r} can't be linked with {to.name!r}")
         held = [i.source for i in part.items]
-        things = self._things(to) or []
-        for item, thing in zip(part.items, things):
-            item.source = thing.id
+        now = {}  # what it held -> what it holds, for the things a bloom hides in it
+        for item, thing in zip(part.items, self._things(to) or []):
+            nested = self.part_of(self.source(item.source)) if thing.kind == PART_KIND else None
+            if nested is not None and nested.canvas == part.canvas:
+                partner = self.part_of(thing)
+                if any(c is partner for c in self.link_choices(nested)):
+                    self.link_sprig(nested, partner)
+            now[item.source] = item.source = thing.id
+        for config in self._placements_of(part):
+            if config.settings.get("hide"):
+                config.settings = {**config.settings, "hide": [now.get(i, i) for i in config.settings["hide"]]}
+            if config.name == part.name:  # its other blooms call it by the new name too
+                config.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         self._retarget(part, to)
         self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
         part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
@@ -1577,9 +1598,40 @@ class SceneCollection(BaseModel):
         for source_id in dict.fromkeys(held):
             self.remove_source_if_unused(source_id)
 
+    def _own_copy(self, thing: SourceConfig, canvas: str, depth: int = 0) -> SourceConfig:
+        """A copy of a thing as it shows on a canvas, sharing nothing with it: a nested sprig's things are copied too."""
+        def tall(name: str) -> str:
+            return name if name.lower().endswith("(vertical)") else f"{name} (Vertical)"
+
+        own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind), "name": tall(thing.name),
+                                                  "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
+        own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, canvas)]
+        self.sources.append(own)
+        nested = self.part_of(thing)
+        if nested is None or depth > 16:
+            return own
+        copy = self.shape_for(nested, canvas).model_copy(
+            deep=True, update={"id": self.new_id("part"), "name": tall(nested.name), "shape_of": None, "folder": None,
+                               "states": [s.model_copy(deep=True) for s in nested.states], "state": nested.state})
+        self.scenes.append(copy)
+        now: dict[str, str] = {}
+        for item in copy.items:
+            inner = self._by_id()[0].get(item.source)
+            if inner is not None:
+                if inner.id not in now:
+                    now[inner.id] = self._own_copy(inner, canvas, depth + 1).id
+                item.source = now[inner.id]
+        for state in copy.states:
+            state.hide = [now.get(i, i) for i in state.hide]
+        own.settings = {**own.settings, "scene": copy.id}
+        if own.settings.get("hide"):
+            own.settings["hide"] = [now.get(i, i) for i in own.settings["hide"]]
+        return own
+
     def unlink_sprig(self, part: Scene) -> Scene:
         """A linked vertical sprig goes back to being its own: a copy of each thing with the same settings, in the
-        same place, and the blooms on its canvas place it as before. Returns it."""
+        same place, and the blooms on its canvas place it as before. A sprig nested inside is copied whole, so nothing
+        in it is shared any more. Returns it."""
         main = self.linked_sprig(part)
         if main is None:
             return part
@@ -1592,12 +1644,7 @@ class SceneCollection(BaseModel):
             if thing.id in made:
                 item.source = made[thing.id]
                 continue
-            own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind),
-                                                      "name": f"{thing.name} (Vertical)"
-                                                      if not thing.name.lower().endswith("(vertical)") else thing.name,
-                                                      "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
-            own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, part.canvas)]
-            self.sources.append(own)
+            own = self._own_copy(thing, part.canvas)
             made[thing.id] = item.source = own.id
         part.shape_of = None
         placement = SourceConfig(id=self.new_source_id(PART_KIND), kind=PART_KIND, name=part.name,
