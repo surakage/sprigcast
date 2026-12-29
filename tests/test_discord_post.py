@@ -95,3 +95,24 @@ def test_merged_since_last_test_reads_titles_as_utf8(monkeypatch):
     text = discord_post.merged_since_last_test("test-0.6-7")
     assert "\u201cScreen\u201d" in text and "(#1586)" in text
     assert seen and all(kw.get("encoding") == "utf-8" for kw in seen)
+
+
+def test_a_test_builds_release_text_starts_with_its_changes(monkeypatch, tmp_path):
+    """packaging/tester_notes.py: the update pop-up shows this part (user 2026-12-28)."""
+    from sprigcast import update
+
+    spec = importlib.util.spec_from_file_location("tester_notes", ROOT / "packaging" / "tester_notes.py")
+    tester_notes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tester_notes)
+    changes = [("Twitch sign-in fits again", "2878"), ("Changelog: 0.7 test build 8", "2874"),
+               ("es/fr: Remove From pop-up", "2873"), ("test_folder_foot follows the list", "2834")]
+    monkeypatch.setattr(tester_notes, "changes_since_last_test", lambda tag: ("test-0.7-8", changes))
+    out = tmp_path / "notes.md"
+    assert tester_notes.main(["tester_notes.py", "test-0.7-9", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("## What's new\n\n- Twitch sign-in fits again\n\n# SprigCast tester guide")
+    assert update.changes_only(text) == "- Twitch sign-in fits again"
+    monkeypatch.setattr(tester_notes, "changes_since_last_test", lambda tag: ("", []))
+    assert tester_notes.whats_new("test-0.7-9") == tester_notes.NOTHING
+    workflow = (ROOT / ".github" / "workflows" / "windows-installer.yml").read_text(encoding="utf-8")
+    assert "packaging\\tester_notes.py $tag notes.md" in workflow

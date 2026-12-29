@@ -1771,7 +1771,6 @@
  "Ready": "Listo",
  "Ready at start": "Listo al iniciar",
  "Ready to go live": "Listo para salir en directo",
- "Ready. It installs when you close SprigCast.": "Listo. Se instala cuando cierres SprigCast.",
  "Recent": "Recientes",
  "Recent messages": "Mensajes recientes",
  "Reconnect tries": "Intentos de reconexión",
@@ -2512,7 +2511,6 @@
  "Untick to hide it in this {SHOW} only. Other {SHOWS} using the {PART} still show it.": "Desmarca para ocultarlo solo en este {SHOW}. Los demás {SHOWS} que usan el {PART} lo siguen mostrando.",
  "Update": "Actualizar",
  "Update now": "Actualizar ahora",
- "Update ready: it installs when you close SprigCast.": "Actualización lista: se instala cuando cierres SprigCast.",
  "Update the camera": "Actualizar la cámara",
  "Updates": "Actualizaciones",
  "Updates never install while you're live or recording": "Las actualizaciones nunca se instalan en directo o grabando",
@@ -2615,7 +2613,6 @@
  "What were you doing?": "¿Qué estabas haciendo?",
  "What's on it": "Qué contiene",
  "What's sent": "Lo que se envía",
- "When I close": "Al cerrar",
  "When Windows starts it, SprigCast always opens minimized to the taskbar": "Cuando Windows lo inicia, SprigCast siempre se abre minimizado en la barra de tareas",
  "When a Twitch ad break is coming and how long it has left, in a small card on stream.": "Cuándo llega una pausa de anuncios de Twitch y cuánto le queda, en una pequeña tarjeta en el directo.",
  "When it ends": "Al terminar",
@@ -2686,7 +2683,6 @@
  "You reached your stream limit.": "Llegaste a tu límite de directo.",
  "You're all set!": "¡Todo listo!",
  "You're already on light settings.": "Ya usas ajustes ligeros.",
- "You're live or recording: it installs once you close SprigCast.": "Estás en directo o grabando: se instala cuando cierres SprigCast.",
  "You're live!": "¡Estás en directo!",
  "You're live. End the stream to change these.": "Estás en directo. Termina el directo para cambiar esto.",
  "You're live. Switch to {name} now?": "Estás en directo. ¿Cambiar a {name} ahora?",
@@ -10336,5 +10332,8 @@
  "Both {here} and {there}": "{here} y {there}",
  "Only {here}": "Solo {here}",
  "A Practice Round's results no longer name a level reached, and always say that nothing was saved.": "Los resultados de una ronda de práctica ya no indican un nivel alcanzado y siempre dicen que no se guardó nada.",
- "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off.": "Probar en sus ajustes reproduce una pesca completa, una pelea con un pez grande o un evento de Bits, con movimiento y sonidos. Ahora también oyes el estanque tú, no solo tu público; su ajuste Monitor en Sonido lo apaga."
+ "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off.": "Probar en sus ajustes reproduce una pesca completa, una pelea con un pez grande o un evento de Bits, con movimiento y sonidos. Ahora también oyes el estanque tú, no solo tu público; su ajuste Monitor en Sonido lo apaga.",
+ "Ignore": "Ignorar",
+ "You're live or recording. You can update once you stop.": "Estás en directo o grabando. Puedes actualizar cuando termines.",
+ "This version came without a list of changes.": "Esta versión no trae una lista de cambios."
 }

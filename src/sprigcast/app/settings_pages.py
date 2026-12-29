@@ -704,8 +704,11 @@ class SimplePages:
         box.addLayout(top)
         updater = getattr(self.parent(), "updater", None)
         if updater is not None:  # (it hears each answer before this page does: updates._on_checked keeps it)
-            updater.checked.connect(self._show_update_state)
+            updater.answered.connect(self._show_update_state)
+            updater.looking.connect(self._show_update_looking)
         self._show_update_state()
+        if updater is not None and updater._checking:  # the opening check is still on its way
+            self._show_update_looking()
         self.auto_updates = _switch(auto_check_enabled(), "When SprigCast opens. Updates never install while you're live "
                                                           "or recording")
         box.addWidget(SetRow("Check automatically", self.auto_updates))
@@ -748,7 +751,19 @@ class SimplePages:
         self._saves["App", "Updates"] = save
         return page
 
-    def _show_update_state(self, *_answer) -> None:
+    def _show_update_looking(self) -> None:
+        """A check is under way: said here from the first press, not only in the main window's bottom line, which
+        Settings covers (user 2026-12-28: "it took a few taps for it to finally give feedback")."""
+        import shiboken6
+
+        label = self.__dict__.get("update_state")
+        if label is None or not shiboken6.isValid(label):
+            return
+        self.check_updates_button.setEnabled(False)
+        label.setText(tr("Checking…"))
+        label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
+
+    def _show_update_state(self, error: str = "") -> None:
         """What the last check this run really found; not checked (or it failed) never reads as up to date."""
         import shiboken6
 
@@ -757,10 +772,11 @@ class SimplePages:
         label = self.__dict__.get("update_state")
         if label is None or not shiboken6.isValid(label):
             return
-        found = updates.found_this_run()
+        self.check_updates_button.setEnabled(self.check_updates is not None)
+        found = None if error else updates.found_this_run()
         good = found == ""
         label.setText(f"● {tt('Up to date')}" if good else tr("{version} is out", version=found) if found
-                      else tt("Not checked yet"))
+                      else tr("Couldn't check for updates") if error else tt("Not checked yet"))
         color = theme.ACCENT if good else theme.TEXT_BRIGHT if found else theme.LABEL
         label.setStyleSheet(f"color: {color}; font-weight: 800; background: transparent;")
 
