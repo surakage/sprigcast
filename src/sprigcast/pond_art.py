@@ -16,7 +16,13 @@ import random
 from pathlib import Path
 from typing import Any
 
-RENDERS = Path(__file__).resolve().parent / "store" / "assets" / "pond_cast" / "fish"
+from sprigcast import art_packs
+
+
+
+def renders() -> Path:
+    return art_packs.folder("pond_cast/fish")
+
 
 # Each form: body depth (of its length), where it's deepest, how blunt the snout is (lower = pointier), the back's
 # arch against the belly's, where the body ends and the tail starts, the peduncle's height, the tail (kind, height),
@@ -605,6 +611,15 @@ def _marks(p, spec: dict, f: dict, top, bottom, rng: random.Random) -> None:
 
 
 _KEPT: dict[tuple[str, int], Any] = {}
+
+
+def _here(pack: str) -> None:
+    """The fish pictures were downloaded: fish drawn without theirs are drawn again."""
+    if pack == "pond_cast":
+        _KEPT.clear()
+
+
+art_packs.on_ready(_here)
 _SPECS: dict[str, dict] = {}
 
 
@@ -620,7 +635,7 @@ def picture(row: dict, width: int):
             _KEPT.pop(next(iter(_KEPT)))
         image = QImage(width, int(width * 0.6), QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
-        render = RENDERS / f"{row.get('kind') or row['id']}.webp"
+        render = renders() / f"{row.get('kind') or row['id']}.webp"
         art = QImage(str(render)) if render.is_file() else QImage()
         p = QPainter(image)
         try:

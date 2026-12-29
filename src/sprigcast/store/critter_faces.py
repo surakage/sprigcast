@@ -81,7 +81,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community
+from sprigcast import art_packs, community
 from sprigcast.chat.feed import FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
@@ -89,7 +89,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 78, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 79, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -161,17 +161,10 @@ FRUIT_SWAP_S = 0.0  # a fruit's next turn or nod is there at once: even a short 
 SAY_S = 3.0  # the log hears a change (filter on, face found, face gone) at most this often
 MODS = {"moderator", "broadcaster", "owner"}
 
-ART = Path(__file__).parent / "assets" / "critter_faces"
 
 
 def _art_folder() -> Path:
-    if ART.exists():
-        return ART
-    from sprigcast import (
-        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
-    )
-
-    return plugin_store.STORE_DIR / "assets" / "critter_faces"
+    return art_packs.folder("critter_faces")
 
 
 def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
@@ -228,6 +221,16 @@ class _Art:
 
 
 ARTWORK = _Art()
+
+
+def _here(pack: str) -> None:
+    """The filters' pictures were downloaded: what was looked for before is looked for again."""
+    if pack == "critter_faces":
+        ARTWORK._info = None
+        ARTWORK._images.clear()
+
+
+art_packs.on_ready(_here)
 
 
 # Extras: small pictures painted once ---------------------------------------------------------------------------

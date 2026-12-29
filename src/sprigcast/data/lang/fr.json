@@ -10325,5 +10325,11 @@
  "Same Sprig?": "Le même sprig ?",
  "Same settings as {name}. Its place and size here are its own.": "Mêmes réglages que {name}. Sa place et sa taille ici lui sont propres.",
  "Use a horizontal sprig's settings here. Its place and size stay.": "Utiliser ici les réglages d'un sprig horizontal. Sa place et sa taille restent.",
- "You already have {name}. Use the same one here? Its settings are shared, and its place and size here stay.": "Vous avez déjà {name}. Utiliser le même ici ? Ses réglages sont partagés, et sa place et sa taille ici restent."
+ "You already have {name}. Use the same one here? Its settings are shared, and its place and size here stay.": "Vous avez déjà {name}. Utiliser le même ici ? Ses réglages sont partagés, et sa place et sa taille ici restent.",
+ "Getting its pictures: {done} of {total} MB": "Téléchargement de ses images : {done} sur {total} Mo",
+ "Its pictures need internet. SprigCast will try again.": "Ses images nécessitent internet. SprigCast réessaiera.",
+ "Couldn't get its pictures. SprigCast will try again.": "Impossible de télécharger ses images. SprigCast réessaiera.",
+ "This PC is too full for its pictures.": "Ce PC n'a plus assez de place pour ses images.",
+ "Gets its pictures once you stop.": "Téléchargera ses images quand vous aurez terminé.",
+ "Its pictures are next.": "Ses images sont les prochaines."
 }

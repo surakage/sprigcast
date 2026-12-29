@@ -7,7 +7,7 @@ didn't change is never downloaded twice, however often SprigCast updates.
 
 folder() finds a pack's pictures: in SprigCast itself (run from source, or a build that still has them), else where
 fetch() put them. A game without its pictures yet draws its plain stand-ins; when they land, the caches that
-remembered "none" are told through on_ready().
+remembered "none" are told through tell(). The window's side (what to fetch and when) is app/art_fetch.py.
 """
 from __future__ import annotations
 
@@ -32,8 +32,11 @@ PACKS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "critters": (("critters/models", "critters/stage"),
                  ("chat_walkers", "critter_battles", "critter_catch", "critter_memes", "acorn_toss")),
     "picture_peek": (("picture_peek/animals", "picture_peek/plants", "picture_peek/people"), ("picture_peek",)),
+    "critter_faces": (("critter_faces",), ("critter_faces",)),
+    "acorn_toss": (("acorn_toss",), ("acorn_toss",)),
 }
-_ready: list[Callable[[str], None]] = []
+_ready: dict[tuple[str, str], Callable[[str], None]] = {}
+asked: list[Callable[[str], None]] = []  # app/art_fetch.py: told each store plugin added, so its pictures come too
 _one_at_a_time = threading.Lock()
 
 
@@ -82,8 +85,24 @@ def size(pack: str) -> int:
 
 
 def on_ready(told: Callable[[str], None]) -> None:
-    """told(pack) runs, on the thread that fetched it, once a pack's pictures can be read."""
-    _ready.append(told)
+    """told(pack) runs on the window's thread once a pack's pictures can be read. A plugin loaded again (an update)
+    replaces its own."""
+    _ready[(getattr(told, "__module__", ""), getattr(told, "__qualname__", ""))] = told
+
+
+def tell(pack: str) -> None:
+    for told in list(_ready.values()):
+        try:
+            told(pack)
+        except Exception:  # noqa: BLE001 (one game's cache never keeps the others from hearing)
+            log.exception("game pictures: a game couldn't take in %s", pack)
+
+
+def added(plugin_id: str) -> None:
+    """A store plugin was added or updated: what it draws from is fetched if it isn't here."""
+    if needed_by(plugin_id):
+        for ask in list(asked):
+            ask(plugin_id)
 
 
 def fetch(pack: str, progress: Callable[[int, int], None] | None = None, cancel: threading.Event | None = None,
@@ -108,11 +127,6 @@ def fetch(pack: str, progress: Callable[[int, int], None] | None = None, cancel:
             shutil.rmtree(making, ignore_errors=True)
         log.info("game pictures: %s is here (%.1f MB)", pack, said["size"] / 1e6)
         _clear_old(pack, to)
-    for told in list(_ready):
-        try:
-            told(pack)
-        except Exception:  # noqa: BLE001 (one game's cache never keeps the others from hearing)
-            log.exception("game pictures: a game couldn't take in %s", pack)
 
 
 def _download(said: dict, part: Path, progress, cancel, opener) -> None:

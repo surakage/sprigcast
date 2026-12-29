@@ -33,7 +33,7 @@ def build(tmp_path, monkeypatch):
     maker.take_out(slim, tmp_path / "packs.json")
     monkeypatch.setattr(art_packs, "ASSETS", slim)
     monkeypatch.setattr(art_packs, "home", lambda: tmp_path / "home")
-    monkeypatch.setattr(art_packs, "_ready", [])
+    monkeypatch.setattr(art_packs, "_ready", {})
     return tmp_path, said
 
 
@@ -58,6 +58,7 @@ def test_a_pack_is_fetched_once_checked_and_told(build):
     assert art_packs.size("pond_cast") == said["pond_cast"]["size"]
     art_packs.fetch("pond_cast", opener=_site(tmp_path))
     assert (art_packs.folder("pond_cast/fish") / "one.webp").read_bytes() == b"pond_cast/fish"
+    art_packs.tell("pond_cast")
     assert told == ["pond_cast"] and art_packs.needed_by("pond_cast") == []
 
     def never(*_a, **_k):

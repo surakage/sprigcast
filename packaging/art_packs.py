@@ -32,7 +32,10 @@ def make_one(pack: str, out: Path, assets: Path = art_packs.ASSETS) -> dict:
         for file in files:
             entry = zipfile.ZipInfo(file.relative_to(assets).as_posix(), (2026, 1, 1, 0, 0, 0))
             entry.create_system, entry.external_attr = 3, 0o644 << 16
-            packed.writestr(entry, file.read_bytes())
+            data = file.read_bytes()
+            if file.suffix == ".json":  # git gives Windows its own line ends
+                data = data.replace(b"\r\n", b"\n")
+            packed.writestr(entry, data)
     sha = hashlib.sha256(making.read_bytes()).hexdigest()
     done = out / f"{pack}-{sha[:12]}.zip"
     making.replace(done)
