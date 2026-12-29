@@ -52,7 +52,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.join`](#sprigjoin), [`sprig.link`](#spriglink), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprig.unlink`](#sprigunlink), [`sprigs.list`](#sprigslist)
-  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
+  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.signal`](#sproutssignal), [`sprouts.stop`](#sproutsstop)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **twitch**: [`twitch.pin`](#twitchpin), [`twitch.unpin`](#twitchunpin)
@@ -3282,11 +3282,12 @@ Your Sprouts (when this happens, do these things): id, name and on; what's runni
 
 #### `sprouts.run`
 
-Start a Sprout, or put it in the line.
+Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `sprout` | yes | string | name or id |
+| `values` | no | object | an object, like {"color": "red"} |
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -3295,6 +3296,23 @@ Start a Sprout, or put it in the line.
 
 ```json
 {"id": "1", "do": "sprouts.run", "sprout": "Name"}
+```
+
+#### `sprouts.signal`
+
+Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the signal's name |
+| `words` | no | string | what it says |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `started` | integer | how many it started |
+
+```json
+{"id": "1", "do": "sprouts.signal", "name": "Name"}
 ```
 
 #### `sprouts.stop`

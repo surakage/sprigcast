@@ -63,7 +63,7 @@ def test_a_saved_sprout_has_safe_values():
     got = sprouts.clean({"name": " Hi ", "when": [COMMAND, {"kind": "nope"}, {"kind": "every", "minutes": 0}],
                          "do": [{"kind": "wait", "seconds": "x"}, {"kind": "tint", "color": "red", "for_s": 9999}, 5],
                          "viewer_wait_s": -4})
-    assert got["when"][0] == {"kind": "command", "word": "flash", "places": list(sprouts.PLACES), "who": "everyone",
+    assert got["when"][0] == {"kind": "command", "word": "flash", "more": "", "places": list(sprouts.PLACES), "who": "everyone",
                               "cost": 0}
     assert got["when"][1]["minutes"] == 1 and got["viewer_wait_s"] == 0 and got["on"]
     assert got["do"][0]["seconds"] == 5 and got["do"][1]["color"] == "#ff4040" and got["do"][1]["for_s"] == 600

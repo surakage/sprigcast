@@ -3714,6 +3714,7 @@ def tick(now: float | None = None) -> None:
             newest, taken = RUN.newest, None
             data_now = load()  # a plain line may be a Says phrase, or talk to the AI replies
             ai_on = chat_ai.on()
+            said = sprouts.wants("word")
             says = any(c.get("says") for c in data_now["commands"]) or ai_on
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
@@ -3736,7 +3737,7 @@ def tick(now: float | None = None) -> None:
                             chat_ai.handled(line.message)
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
-                if "!" in line.message.text and ignored in ("", "own"):
+                if ("!" in line.message.text or said) and ignored in ("", "own"):
                     try:
                         sprouts.heard_line(line.message)
                     except Exception:
@@ -4118,7 +4119,7 @@ def wanted(_collection=None) -> bool:
         return True  # Tools > AI reads chat to answer, sum up and learn
     from sprigcast import sprouts
 
-    if sprouts.wants("command") or sprouts.wants("first"):
+    if any(sprouts.wants(k) for k in ("command", "word", "first")):
         return True
     return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"] or data["walk_ons"]["enabled"]
                                 or any(c["enabled"] for c in data["commands"])

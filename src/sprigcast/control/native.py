@@ -2695,14 +2695,24 @@ class NativeApi:
             raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
         return found["id"]
 
-    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    @action("sprouts.run", "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
+            sprout="name or id", values="?an object, like {\"color\": \"red\"}")
     def sprouts_run(self, data):
         from sprigcast import sprouts
 
-        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        values = _get(data, "values", dict, optional=True) or {}
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)), values=dict(list(values.items())[:50]))
         if why:
             raise ApiError("not_allowed", why)
         return sprouts.state()
+
+    @action("sprouts.signal", "Send a signal: every Sprout that waits for it starts (or goes on), with words as its "
+            "{message}.", name="the signal's name", words="?what it says")
+    def sprouts_signal(self, data):
+        from sprigcast import sprouts
+
+        name = _get(data, "name", str)
+        return {"started": sprouts.send_signal(name, (_get(data, "words", str, optional=True) or "")[:300])}
 
     @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
             sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")

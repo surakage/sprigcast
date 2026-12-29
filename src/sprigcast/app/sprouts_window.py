@@ -456,7 +456,7 @@ class EditCard(CardDialog):
             self._lights_boxes()
         else:
             for name, spec in fields.items():
-                if name == "on_kind":
+                if name in ("on_kind", "more"):  # (a command's other words: the new page)
                     continue
                 self._box(name, spec)
         note = self._note()
@@ -1566,7 +1566,7 @@ class SproutsWindow(QDialog):
             self.chips.add(words)
 
     def _pick_when(self) -> None:
-        picker = Picker("Add a When", sprouts.WHENS, WHEN_ICONS, parent=self)
+        picker = Picker("Add a When", {k: v for k, v in sprouts.WHENS.items() if k not in sprouts.WHENS_NOT_IN_WINDOW}, WHEN_ICONS, parent=self)
         picker.picked.connect(self._new_when)
         picker.show_under(self.add_when)
 

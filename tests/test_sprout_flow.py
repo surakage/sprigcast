@@ -365,3 +365,204 @@ def test_plugin_actions_join_by_themselves(api):  # noqa: F811
         del native._PLUGIN_ACTIONS["acme.goBig"], native._PLUGIN_ACTIONS["acme.get"]
     assert sprouts.clean_step(step) == step, "kept while its plugin isn't added"
     assert _run([step], kind="command").problem == "its steps can't run here yet"
+
+
+# More triggers, and what other Sprouts, files and this PC do ------------------------------------------------------
+
+def _on(when, do, **more):
+    return sprouts.save({**_sprout(do, one_at_a_time=False), "when": [when], "on": True, **more})
+
+
+def test_a_word_in_chat_is_a_whole_word_and_has_a_wait_for_everyone(heard):
+    _on({"kind": "word", "words": "gg, good game"}, [_say("GG {user}")], viewer_wait_s=0, everyone_wait_s=60)
+    assert not sprouts.heard_line(_line("eggs"))
+    assert sprouts.heard_line(_line("what a Good  Game!", user="Ann"))
+    _idle()
+    sprouts.heard_line(_line("gg", user="Bo"))
+    _idle()
+    assert heard() == ["GG Ann"]
+
+
+@pytest.mark.parametrize("how, line, goes", [("starts", "hi all", True), ("starts", "oh hi", False),
+                                             ("exact", "HI", True), ("exact", "hi all", False)])
+def test_where_the_word_is(how, line, goes):
+    assert sprouts._says({"words": "hi", "how": how}, line) is goes
+
+
+def test_a_command_has_more_words(heard):
+    kept = _on({"kind": "command", "word": "!Boom", "more": "bang, !Pow boom"}, [_say("{user}")])
+    assert kept["when"][0]["more"] == "bang, pow"
+    assert set(sprouts.chat_words()) == {"boom", "bang", "pow"}
+    assert sprouts.heard_line(_line("!pow", user="Ann"))
+    _idle()
+    assert heard() == ["Ann"]
+    other = _sprout([], id="other") | {"when": [{"kind": "command", "word": "zap", "more": "bang"}]}
+    assert "!bang" in sprouts.why_not(other)
+
+
+def test_a_signal_starts_another_sprout_with_its_words_and_never_itself(heard):
+    _on({"kind": "signal", "name": "Party"}, [_say("{message} from {user}"), {"kind": "signal", "name": "party"}])
+    run = _run([{"kind": "signal", "name": "party", "words": "Confetti"}], sprouts.Who("twitch", "Ann"))
+    _until(lambda: heard())
+    _idle()
+    assert heard() == ["Confetti from Ann"] and not run.problem
+
+
+def test_waiting_for_a_signal(heard):
+    run = sprouts.Run(_sprout([{"kind": "wait_signal", "name": "go", "most_s": 5}, _say("{value:signal}")],
+                              one_at_a_time=False), "follow")
+    sprouts._go(run)
+    time.sleep(0.15)
+    sprouts.send_signal("Go", "now")
+    _idle()
+    assert heard() == ["now"]
+
+
+def test_a_signal_from_a_viewer_isnt_trusted(api):  # noqa: F811
+    seen = []
+    _on({"kind": "signal", "name": "x"}, [{"kind": "wait", "seconds": 0.1}])
+    real = sprouts.offer
+    sprouts.offer, was = lambda run: seen.append(run.trusted) or real(run), sprouts.offer
+    try:
+        _run([{"kind": "signal", "name": "x"}], sprouts.Who("twitch", "Ann"))
+        _run([{"kind": "signal", "name": "x"}], sprouts.Who("twitch", "Mod", mod=True))
+        _run([{"kind": "signal", "name": "x"}], kind="hotkey")
+    finally:
+        sprouts.offer = was
+    _idle()
+    assert seen == [False, True, True]
+
+
+@pytest.fixture
+def kept_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(sprouts, "_path", lambda name="sprouts.json": tmp_path / name)
+    return tmp_path
+
+
+def test_each_viewer_has_their_own_value(heard, kept_file):
+    add = {"kind": "value", "name": "hugs", "how": "add", "to": "1", "each": True}
+    for who in ("Ann", "Bo", "Ann"):
+        _run([add, _say("{user} {value:hugs}")], sprouts.Who("twitch", who))
+    assert heard() == ["Ann 1", "Bo 1", "Ann 2"]
+    sprouts._VALUES.clear()
+    sprouts._THEIRS.clear()
+    sprouts._VALUES_READ[0] = False
+    assert sprouts.viewer_values("hugs") == {"twitch:bo": "1", "twitch:ann": "2"}
+    sprouts.keep_viewer_value("hugs", "", None)
+    assert sprouts.viewer_values("hugs") == {}
+
+
+def test_a_value_that_reaches_a_number_sets_one_off_once(heard, kept_file):
+    _on({"kind": "value", "name": "cookies", "how": "reaches", "to": "3"}, [_say("Three!")])
+    for _ in range(5):
+        _run([{"kind": "value", "name": "Cookies", "how": "add", "to": "1", "keep": True}])
+    _idle()
+    assert heard() == ["Three!"]
+
+
+def test_skip_to_the_next_round(heard):
+    _run([{"kind": "each", "list": "a,b,c", "name": "x", "do": [
+        {"kind": "if", "test": "words", "left": "{value:x}", "op": "is", "right": "b", "do": [{"kind": "next"}]},
+        _say("{value:x}")]}])
+    assert heard() == ["a", "c"]
+
+
+def test_the_time_of_day(monkeypatch):
+    import datetime
+
+    fired = []
+    monkeypatch.setattr(sprouts, "fire", lambda kind, ok: fired.append(ok({"time": "00:00", "days": ["wed"],
+                                                                           "live_only": False})))
+
+    class Clock(datetime.datetime):
+        at = datetime.datetime.fromisoformat("2026-12-29T23:59:58")  # a Tuesday
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at
+
+    monkeypatch.setattr(datetime, "datetime", Clock)
+    sprouts._clock_look(False)
+    for second in (0, 1):
+        Clock.at = datetime.datetime.fromisoformat(f"2026-12-30T00:00:0{second}")
+        sprouts._clock_look(False)
+    Clock.at = datetime.datetime.fromisoformat("2026-12-30T05:00:00")  # the PC slept
+    sprouts._clock_look(False)
+    assert fired == [True, False]
+
+
+def test_a_bad_time_isnt_kept():
+    assert sprouts.clean_when({"kind": "clock", "time": "7:05"})["time"] == "07:05"
+    assert sprouts.clean_when({"kind": "clock", "time": "25:00"})["time"] == "20:00"
+
+
+def test_programs_that_open_and_close(monkeypatch):
+    from sprigcast import sprout_pc
+    from sprigcast.sources import app_audio
+
+    lists = [["a.exe"], ["a.exe", "Celeste.exe"], ["a.exe"]]
+    monkeypatch.setattr(app_audio, "running_processes", lambda: [(1, 0, n) for n in lists[0]])
+    looks, told = sprout_pc.Programs(), []
+    for n in range(8):
+        looks.look(n * 10.0, lambda what, name: told.append((what, name)))
+        _until(lambda: not looks.busy)
+        if n % 2 and len(lists) > 1:
+            lists.pop(0)
+    assert told == [("opens", "celeste"), ("closes", "celeste")]
+    assert sprout_pc.plain_name(r'"C:\Games\Celeste.exe"') == "celeste"
+
+
+def test_sprigcast_opening(monkeypatch):
+    fired = []
+    monkeypatch.setattr(sprouts, "fire", lambda kind, *_a: fired.append(kind))
+    sprouts._OPENED[0] = True
+    sprouts.tick(1.0)
+    sprouts.tick(2.0)
+    assert fired.count("opens") == 1
+
+
+def test_lines_of_a_file(heard, tmp_path):
+    file = tmp_path / "facts.txt"
+    file.write_text("one\n\ntwo", "utf-8")
+    _run([{"kind": "add_line", "file": str(file), "words": "from {user}"},
+          {"kind": "line", "file": str(file), "which": "last", "name": "fact"}, _say("{value:fact}")],
+         sprouts.Who("twitch", "Ann"))
+    assert heard() == ["from Ann"] and file.read_text("utf-8") == "one\n\ntwo\nfrom Ann\n"
+    run = _run([{"kind": "line", "file": str(tmp_path / "x.exe")}])
+    assert "text file" in run.problem
+
+
+def test_a_key_is_pressed_but_never_sprigcasts_own(api, monkeypatch):  # noqa: F811
+    from sprigcast import sprout_pc
+
+    api.col.hotkeys = {"x": "Ctrl+F5"}
+    assert "own hotkeys" in _run([{"kind": "key", "key": "ctrl + f5"}]).problem
+    pressed = []
+    monkeypatch.setattr(sprout_pc, "press", lambda key, used: pressed.append(key))
+    _run([{"kind": "key", "key": "F6"}])
+    assert pressed == ["F6"]
+
+
+def test_only_a_trusted_run_opens_a_program(monkeypatch):
+    from sprigcast import sprout_pc
+
+    opened = []
+    monkeypatch.setattr(sprout_pc, "open_program", opened.append)
+    step = {"kind": "program", "program": "/games/celeste"}
+    assert _run([step], sprouts.Who("twitch", "Ann")).problem
+    assert not _run([step], kind="hotkey").problem and opened == ["/games/celeste"]
+
+
+def test_a_hotkey_and_an_app_start_one(heard):
+    kept = _on({"kind": "hotkey"}, [_say("Hi {value:color}")], name="Wave")
+    assert sprouts.hotkeys() == [(f"sprout:{kept['id']}", "Wave")]
+    sprouts._hotkey(None, f"sprout:{kept['id']}")
+    _until(lambda: heard())
+    _idle()
+    assert sprouts.start_now("Wave", values={"Color": "red"}) == ""
+    _until(lambda: len(heard()) == 2)
+    assert heard()[1] == "Hi red"
+
+
+def test_the_ones_the_window_cant_show_yet_are_known():
+    assert set(sprouts.WHENS_NOT_IN_WINDOW) <= set(sprouts.WHENS) and set(sprouts.STEPS) == set(sprouts.RUNNERS)

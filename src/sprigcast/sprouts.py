@@ -39,7 +39,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -60,11 +60,12 @@ SAID_S = 15.0
 
 _ALL = list(PLACES)
 _WHO = ("everyone", "subscribers", "vips", "moderators")
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # kind: (label, group, {field: (type, default, ...)}). Types: text (longest), num (least, most), pick (choices),
 # flag, places (which there are)
 WHENS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "reward": ("Reward", "viewers", {"platform": ("pick", "twitch", ("twitch", "kick")), "reward": ("text", "", 80)}),
-    "command": ("Chat Command", "viewers", {"word": ("text", "", 30), "places": ("places", _ALL, PLACES),
+    "command": ("Chat Command", "viewers", {"word": ("text", "", 30), "more": ("text", "", 200), "places": ("places", _ALL, PLACES),
                                             "who": ("pick", "everyone", _WHO), "cost": ("num", 0, 0, 1_000_000)}),
     "money": ("Super Chat / Cheer", "viewers", {"platform": ("pick", "youtube", ("twitch", "youtube", "kick")),
                                                 "least": ("num", 0, 0, 1_000_000), "most": ("num", 0, 0, 1_000_000)}),
@@ -84,8 +85,23 @@ WHENS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "first": ("First-Time Chatter", "community", {"places": ("places", _ALL, PLACES)}),
     "hype": ("Hype Train", "community", {}),
     "clip": ("Clip Made", "community", {}),
+    "word": ("Word in Chat", "viewers", {"words": ("text", "", 300), "how": ("pick", "anywhere", ("anywhere", "starts", "exact")),
+                                         "places": ("places", _ALL, PLACES), "who": ("pick", "everyone", _WHO)}),
+    "hotkey": ("Hotkey", "more", {}),  # its key is the garden's, as every hotkey's (hotkeys())
+    "clock": ("Time of Day", "more", {"time": ("text", "20:00", 5), "days": ("places", list(_DAYS), _DAYS),
+                                      "live_only": ("flag", False)}),
+    "value": ("A Value Changes", "more", {"name": ("text", "", 40), "how": ("pick", "changes", ("changes", "reaches", "drops", "is")),
+                                          "to": ("text", "", 200)}),
+    "signal": ("Signal", "more", {"name": ("text", "", 40)}),
+    "opens": ("SprigCast Opens", "more", {}),
+    "program": ("Game or Program Opens / Closes", "more", {"program": ("text", "", 260),
+                                                           "state": ("pick", "opens", ("opens", "closes"))}),
 }
-STREAM = tuple(k for k, (_l, group, _f) in WHENS.items() if group == "stream")  # never wait in the line
+WHENS_NOT_IN_WINDOW = ("word", "hotkey", "clock", "value", "signal", "opens", "program")  # until the new page
+# These never wait in the line, and the streamer is behind them
+STREAM = (*(k for k, (_l, group, _f) in WHENS.items() if group == "stream"), "clock", "opens", "program")
+_YOURS = ("you", "hotkey")
+_INSIDE = ("signal", "value")  # another Sprout did it: no waits, and never behind the one that may be waiting for it
 _EVENT_WHENS = ("reward", "money", "gift", "ad", "follow", "sub", "raid", "hype")  # come from the shared stream events
 _WATCHED = ("bloom", "record")
 
@@ -118,8 +134,8 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
         "size": ("num", 100, 1, 1000), "turn": ("num", 0, -3600, 3600), "seconds": ("num", 1, 0.1, 60),
         "easing": ("pick", "smooth", _EASINGS), "for_s": ("num", 3, 0, LONGEST_S), "wait": ("flag", True)}),
     "brightness": ("Brightness", "look", {**_ON, **_for(3, 0.5, 10), "soft": ("flag", True)}),
-    "blur": ("Blur", "look", {**_ON, **_for(10), "size": ("num", 16, 1, 64)}),
-    "pixelate": ("Pixelate", "look", {**_ON, **_for(10), "size": ("num", 32, 2, 200)}),
+    "blur": ("Mist", "look", {**_ON, **_for(10), "size": ("num", 16, 1, 64)}),
+    "pixelate": ("Mosaic", "look", {**_ON, **_for(10), "size": ("num", 32, 2, 200)}),
     "freeze": ("Freeze", "look", {**_ON, **_for(5)}),
     "spin": ("Spin", "look", {**_ON, **_for(5), "speed": ("num", 0.5, 0.1, 3)}),
     "flip": ("Flip", "look", {**_ON, **_for(10), "how": ("pick", "upside_down", ("sideways", "upside_down", "both"))}),
@@ -156,13 +172,23 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "switch": ("Switch", "flow", {"left": ("text", "{message}", 200)}),  # "cases": [{"is", "do"}], and "else"
     "while": ("Do While", "flow", {**_QUESTION, "times": ("num", 20, 1, 1000)}),  # done once, then again while it's so
     "value": ("Set a Value", "flow", {"name": ("text", "", 40), "how": ("pick", "set", _MATH),
-                                      "to": ("text", "1", 200), "keep": ("flag", False)}),
+                                      "to": ("text", "1", 200), "keep": ("flag", False),
+                                      "each": ("flag", False)}),  # each: one of its own for each viewer
     "get": ("Get a Value", "flow", {"what": ("pick", "viewers", _LIVE_THINGS), "of": ("text", "", 120),
                                     "name": ("text", "", 40), "keep": ("flag", False)}),
     "until": ("Wait Until", "flow", {**_QUESTION, "most_s": ("num", 30, 0.5, LONGEST_S)}),
     "each": ("For Each", "flow", {"list": ("text", "", 400), "name": ("text", "item", 40)}),  # commas between them
     "try": ("Try", "flow", {}),  # "do", and "else" when one of those doesn't work ({value:problem} says why)
     "leave": ("Leave the Loop", "flow", {}),
+    "next": ("Skip to the Next Round", "flow", {}),
+    "signal": ("Send a Signal", "flow", {"name": ("text", "", 40), "words": ("text", "", 300)}),
+    "wait_signal": ("Wait for a Signal", "flow", {"name": ("text", "", 40), "most_s": ("num", 30, 0.5, LONGEST_S)}),
+    "line": ("Read a Line", "more", {"file": ("text", "", 400), "which": ("pick", "random", ("random", "first", "last", "number")),
+                                     "number": ("num", 1, 1, 1_000_000), "name": ("text", "line", 40)}),  # sprout_pc.py
+    "add_line": ("Add a Line", "more", {"file": ("text", "", 400), "words": ("text", "", 400)}),
+    "notify": ("Notify Me", "more", {"words": ("text", "", 200)}),
+    "key": ("Press a Key", "more", {"key": ("text", "", 40)}),
+    "program": ("Open a Program", "more", {"program": ("text", "", 400)}),
     "link": ("Send to a Link", "more", {"url": ("text", "", 500), "words": ("text", "", 1500)}),
     "random": ("One at Random", "flow", {}),
     "together": ("All at Once", "flow", {}),
@@ -176,13 +202,15 @@ MOST_CASES = 12
 MOST_VALUES = 200  # kept ones
 DEEPEST = 2  # a block in a block, no further
 # The steps the old window can't show yet: the new page has them (Petal's drawing, sprouts-*.png)
-NOT_IN_WINDOW = (*BLOCKS, "value", "get", "until", "leave", "link", "sprout", "sprout_on", "end", "api")
+NOT_IN_WINDOW = (*BLOCKS, "value", "get", "until", "leave", "next", "signal", "wait_signal", "line",
+                 "add_line", "notify", "key", "program", "link", "sprout", "sprout_on", "end", "api")
 _NAMED = {"sound": "sound", "mute": "sound", "volume": "sound", "bloom": "bloom", "picture": "item", "video": "item",
           "text": "item", "leaf": "item", "say": "words", "read": "words", "punishment": "name"}
 _LOOKS = ("brightness", "blur", "pixelate", "freeze", "spin", "flip", "shake", "tint")
 BIG = ("bloom", "chat_mode", "live", "record")  # a command with one of these starts as Mods only
 # Try It leaves these out: other people would see them, or they change the stream itself
-NOT_TRIED = ("say", "chat_mode", "live", "record", "shoutout", "clip", "punishment", "link")
+NOT_TRIED = ("say", "chat_mode", "live", "record", "shoutout", "clip", "punishment", "link",
+             "signal", "add_line", "key", "program")
 
 
 class Missing(Exception):
@@ -223,7 +251,20 @@ def clean_when(raw: dict[str, Any]) -> dict[str, Any] | None:
     out = {"kind": kind, **_clean_fields(raw, WHENS[kind][2])}
     if kind == "command":
         out["word"] = out["word"].lstrip("!").split(" ")[0].lower()
+        more = [w.strip().lstrip("!").lower() for w in out["more"].replace(" ", ",").split(",")]
+        out["more"] = ", ".join(dict.fromkeys(w for w in more if w and w != out["word"]))
+    elif kind == "clock":
+        at = re.fullmatch(r"(\d{1,2}):(\d{2})", out["time"])
+        ok = at is not None and int(at[1]) < 24 and int(at[2]) < 60
+        out["time"] = f"{int(at[1]):02}:{at[2]}" if ok else "20:00"
+    elif kind in ("value", "signal"):
+        out["name"] = _value_name(out["name"])
     return out
+
+
+def words_of(when: dict[str, Any]) -> list[str]:
+    """Every word a Chat Command answers to."""
+    return [w for w in (when["word"], *(when.get("more") or "").split(", ")) if w]
 
 
 def every_step(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -304,7 +345,8 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         if when:
             whens.append(when)
     rest = _clean_fields(raw, {"name": ("text", "New Sprout", 60), "icon": ("text", "", 40), "on": ("flag", True),
-                               "viewer_wait_s": ("num", 60, 0, 86_400), "one_at_a_time": ("flag", True)})
+                               "viewer_wait_s": ("num", 60, 0, 86_400), "everyone_wait_s": ("num", 0, 0, 86_400),
+                               "one_at_a_time": ("flag", True)})
     return {"id": str(raw.get("id") or uuid.uuid4().hex[:12]), **rest, "name": rest["name"] or "New Sprout",
             "when": whens[:MOST_WHENS], "do": steps}
 
@@ -343,7 +385,7 @@ def get(sprout_id: str) -> dict[str, Any] | None:
 
 
 def _taken_words(but: str = "") -> set[str]:
-    return {w["word"] for s in _items() if s["id"] != but for w in s["when"] if w["kind"] == "command" and w["word"]}
+    return {x for s in _items() if s["id"] != but for w in s["when"] if w["kind"] == "command" for x in words_of(w)}
 
 
 def taken(sprout: dict[str, Any], when: dict[str, Any]) -> bool:
@@ -361,12 +403,19 @@ def why_not(sprout: dict[str, Any]) -> str:
         if when["kind"] == "command":
             if not when["word"]:
                 return "Give the command a word."
-            if when["word"] in taken:
-                return f"Another Sprout already uses !{when['word']}."
-            if when["word"] in commands:
-                return f"The Chat Bot already has a !{when['word']} command."
+            for word in words_of(when):
+                if word in taken:
+                    return f"Another Sprout already uses !{word}."
+                if word in commands:
+                    return f"The Chat Bot already has a !{word} command."
         if when["kind"] == "reward" and not when["reward"]:
             return "Pick a reward."
+        if when["kind"] == "word" and not when["words"].strip(" ,"):
+            return "Give it a word to listen for."
+        if when["kind"] in ("value", "signal") and not when["name"]:
+            return "Give the value a name." if when["kind"] == "value" else "Give the signal a name."
+        if when["kind"] == "program" and not when["program"]:
+            return "Pick a program."
     return ""
 
 
@@ -417,7 +466,7 @@ def wants(kind: str) -> bool:
 
 def chat_words() -> dict[str, str]:
     """{word: "Sprouts"}: the commands Sprouts answer, so the Chat Bot leaves them alone and lists them."""
-    return {w["word"]: "Sprouts" for s in _items() if s["on"] for w in s["when"] if w["kind"] == "command" and w["word"]}
+    return {x: "Sprouts" for s in _items() if s["on"] for w in s["when"] if w["kind"] == "command" for x in words_of(w)}
 
 
 def needs(step: dict[str, Any]) -> str:
@@ -936,13 +985,20 @@ class _Leave(Exception):
     """Leave the Loop."""
 
 
+class _Next(_Leave):
+    """Skip to the Next Round."""
+
+
 def _loop(run: Run, step: dict[str, Any], rounds: Any, again: Callable[[], bool] = lambda: True) -> None:
     """A loop's steps, once for each of rounds, until Leave the Loop, Stop or again() says no."""
     run.loops += 1
     try:
         for _round in rounds:
-            if not run.steps(step["do"]):
-                return
+            try:
+                if not run.steps(step["do"]):
+                    return
+            except _Next:
+                pass
             run.sleep(0.05)  # never a flood of actions on the window
             if run.stopped.is_set() or not again():
                 return
@@ -970,6 +1026,100 @@ def _leave(run: Run, _step: dict[str, Any]) -> None:
     if not run.loops:
         raise Missing("It isn't in a loop.")
     raise _Leave
+
+
+def _next_round(run: Run, _step: dict[str, Any]) -> None:
+    if not run.loops:
+        raise Missing("It isn't in a loop.")
+    raise _Next
+
+
+_SIGNALS: dict[str, tuple[int, str]] = {}  # name -> (how many were sent, the last one's words)
+
+
+def send_signal(name: str, words: str = "", run: Run | None = None, values: dict[str, str] | None = None) -> int:
+    """Set off every Sprout that waits for this signal, and the ones waiting in the middle. How many it set off. The
+    window's thread."""
+    name = _value_name(name)
+    with _LOCK:
+        if name not in _SIGNALS and len(_SIGNALS) >= MOST_VALUES:
+            _SIGNALS.pop(next(iter(_SIGNALS)))
+        _SIGNALS[name] = (_SIGNALS.get(name, (0, ""))[0] + 1, words)
+    who = replace(run.who, text=words or run.who.text) if run else Who(text=words)
+    return _set_off("signal", lambda w: w["name"] == name, who, run, values)
+
+
+def _set_off(kind: str, ok: Callable[[dict[str, Any]], bool], who: Who, run: Run | None,
+             values: dict[str, str] | None = None) -> int:
+    """What a run did sets others off: never itself again, and as trusted as it was."""
+    found = _matching(kind, ok)
+    for sprout, _when in found:
+        offer(Run(sprout, kind, who, chain=run.chain | {run.sprout["id"]} if run else frozenset(),
+                  sure=run is None or run.trusted, values=dict(values or {})))
+    return len(found)
+
+
+def _signal(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.chat_actions import ActionError
+
+    if not step["name"]:
+        raise ActionError("the signal has no name")
+    words = run.fill(step["words"])
+    _on_window(lambda: send_signal(step["name"], words, run))
+
+
+def _wait_signal(run: Run, step: dict[str, Any]) -> None:
+    """Until it's sent once more; its words are {value:signal}. Too long: the steps go on."""
+    from sprigcast.chat_actions import ActionError
+
+    name = _value_name(step["name"])
+    before = _SIGNALS.get(name, (0, ""))[0]
+    end = time.monotonic() + (min(1.0, step["most_s"]) if run.trying else step["most_s"])
+    while not run.stopped.is_set():
+        count, words = _SIGNALS.get(name, (0, ""))
+        if count != before:
+            run.values["signal"] = words
+            return
+        if time.monotonic() >= end:
+            if run.tries:
+                raise ActionError("it waited too long")
+            return
+        run.sleep(0.1)
+
+
+def _line(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import sprout_pc
+
+    run.values[_value_name(step["name"]) or "line"] = sprout_pc.read_line(step["file"], step["which"], int(step["number"]))[:400]
+
+
+def _add_line(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import sprout_pc
+
+    sprout_pc.add_line(step["file"], run.fill(step["words"]))
+
+
+def _notify(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import sprout_pc
+
+    words = run.fill(step["words"]) or run.sprout["name"]
+    _on_window(lambda: sprout_pc.notify(words))
+
+
+def _key(_run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import sprout_pc
+
+    used = _on_window(lambda: {k for k in (getattr(_api().col, "hotkeys", None) or {}).values() if k})
+    sprout_pc.press(step["key"], used)
+
+
+def _program(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import sprout_pc
+    from sprigcast.chat_actions import ActionError
+
+    if not run.trusted:
+        raise ActionError("only you, a mod or your stream can open a program")
+    sprout_pc.open_program(step["program"])
 
 
 def _try(run: Run, step: dict[str, Any]) -> None:
@@ -1075,8 +1225,10 @@ def _get(run: Run, step: dict[str, Any]) -> None:
     if isinstance(got, float):
         got = int(got) if got == int(got) else round(got, 2)
     if step["keep"] and not run.trying:
+        old = values().get(name, "0")
         keep_value(name, str(got)[:400])
         run.values.pop(name, None)
+        _value_moved(run, name, old, str(got)[:400])
     else:
         run.values[name] = str(got)[:400]
 
@@ -1090,6 +1242,8 @@ def _numbers(counts: Any) -> list[int]:
 
 VALUES_FILE = "sprouts-values.json"
 _VALUES: dict[str, str] = {}
+_THEIRS: dict[str, dict[str, str]] = {}  # name -> {viewer: theirs}, the viewer who changed theirs last at the end
+MOST_VIEWERS = 5000  # for each name; past that the one longest unchanged goes
 _VALUES_READ = [False]
 
 
@@ -1107,7 +1261,40 @@ def values() -> dict[str, str]:
             saved = community.load_json(_path(VALUES_FILE)).get("values")
             if isinstance(saved, dict):
                 _VALUES.update({str(k): str(v) for k, v in saved.items()})
+            theirs = community.load_json(_path(VALUES_FILE)).get("viewers")
+            if isinstance(theirs, dict):
+                _THEIRS.update({str(n): {str(k): str(v) for k, v in rows.items()} for n, rows in theirs.items()
+                                if isinstance(rows, dict)})
         return dict(_VALUES)
+
+
+def viewer_values(name: str) -> dict[str, str]:
+    """A value kept for each viewer: {viewer key: theirs}."""
+    values()
+    with _LOCK:
+        return dict(_THEIRS.get(_value_name(name), {}))
+
+
+def keep_viewer_value(name: str, key: str, value: str | None) -> None:
+    """Keep one viewer's, forget theirs (None), or forget everyone's (key "" and None)."""
+    from sprigcast import community
+    from sprigcast.chat_actions import ActionError
+
+    values()
+    with _LOCK:
+        if value is None and not key:
+            _THEIRS.pop(name, None)
+        elif value is None:
+            _THEIRS.get(name, {}).pop(key, None)
+        else:
+            if name not in _THEIRS and len(_THEIRS) >= MOST_VALUES:
+                raise ActionError(f"{MOST_VALUES} values are kept already, the most there can be")
+            rows = _THEIRS.setdefault(name, {})
+            rows.pop(key, None)
+            rows[key] = value
+            while len(rows) > MOST_VIEWERS:
+                rows.pop(next(iter(rows)))
+        community.save_json(_path(VALUES_FILE), {"values": dict(_VALUES), "viewers": _THEIRS})
 
 
 def keep_value(name: str, value: str | None) -> None:
@@ -1123,7 +1310,7 @@ def keep_value(name: str, value: str | None) -> None:
             raise ActionError(f"{MOST_VALUES} values are kept already, the most there can be")
         else:
             _VALUES[name] = value
-        community.save_json(_path(VALUES_FILE), {"values": dict(_VALUES)})
+        community.save_json(_path(VALUES_FILE), {"values": dict(_VALUES), "viewers": _THEIRS})
 
 
 def _value(run: Run, step: dict[str, Any]) -> None:
@@ -1133,6 +1320,10 @@ def _value(run: Run, step: dict[str, Any]) -> None:
     if not name:
         raise ActionError("the value has no name")
     new = run.fill(step["to"])
+    if step["each"] and not run.who.key:
+        raise Missing("Nobody set it off.")
+    keep = (step["keep"] or step["each"]) and not run.trying
+    old = (viewer_values(name).get(run.who.key, "0") if step["each"] else values().get(name, "0"))
     with _LOCK:  # (two runs adding at once both count)
         if how == "random":  # "1-100", "1 to 100" or just "100"
             ends = [_as_number(x) for x in re.split(r"(?<=\d)\s*(?:-|to)\s*", new, maxsplit=1)]
@@ -1151,7 +1342,8 @@ def _value(run: Run, step: dict[str, Any]) -> None:
                 raise ActionError(f"{new or 'nothing'} isn't a number")
             new = str(math.floor(number + 0.5))
         elif how != "set":
-            was = values().get(name, "0") if step["keep"] else run.value_now(name)
+            old = viewer_values(name).get(run.who.key, "0") if step["each"] else values().get(name, "0")
+            was = old if step["keep"] or step["each"] else run.value_now(name)
             a, b = _as_number(was, 0.0), _as_number(new)
             if math.isnan(b):
                 raise ActionError(f"{new or 'nothing'} isn't a number")
@@ -1161,11 +1353,29 @@ def _value(run: Run, step: dict[str, Any]) -> None:
             if not math.isfinite(out) or abs(out) > 1e15:
                 raise ActionError("the value got too big")
             new = str(int(out)) if out == int(out) else f"{out:.4f}".rstrip("0")
-        if step["keep"] and not run.trying:
-            keep_value(name, new)
-            run.values.pop(name, None)
-        else:
+        if not keep:
             run.values[name] = new
+            return
+        if step["each"]:
+            keep_viewer_value(name, run.who.key, new)
+        else:
+            keep_value(name, new)
+        run.values.pop(name, None)
+    _value_moved(run, name, old, new)
+
+
+def _value_moved(run: Run, name: str, old: str, new: str) -> None:
+    """A kept value is another one now: the Sprouts that wait for that."""
+    if new == old or not wants("value"):
+        return
+    a, b = _as_number(old, 0.0), _as_number(new)
+
+    def ok(when: dict[str, Any]) -> bool:
+        to = _as_number(when["to"])
+        return when["name"] == name and {"changes": True, "is": _same(new, when["to"]), "reaches": a < to <= b,
+                                         "drops": a > to >= b}[when["how"]]
+
+    _on_window(lambda: _set_off("value", ok, run.who, run))
 
 
 def _random(run: Run, step: dict[str, Any]) -> None:
@@ -1199,7 +1409,7 @@ def _sprout(run: Run, step: dict[str, Any]) -> None:
     chain = run.chain | {run.sprout["id"]}
     if sprout["id"] in chain:
         raise ActionError("it would set itself off")
-    _on_window(lambda: _go(Run({**sprout, "one_at_a_time": False}, run.kind, run.who, chain=chain)))
+    _on_window(lambda: _go(Run({**sprout, "one_at_a_time": False}, run.kind, run.who, chain=chain, sure=run.trusted)))
 
 
 def _sprout_on(run: Run, step: dict[str, Any]) -> None:
@@ -1250,7 +1460,8 @@ RUNNERS: dict[str, Callable[[Any, dict[str, Any]], None]] = {
     "say": _say, "chat_mode": _chat_mode, "live": _live, "record": _record, "shoutout": _shoutout, "wait": _wait,
     "lights": _lights, "punishment": _punishment,
     "glide": _glide, "api": _api_step, "if": _if, "switch": _switch, "while": _while, "value": _value, "get": _get, "until": _until, "each": _each, "try": _try,
-    "leave": _leave, "link": _link, "random": _random, "together": _together, "repeat": _repeat,
+    "leave": _leave, "next": _next_round, "signal": _signal, "wait_signal": _wait_signal, "line": _line,
+    "add_line": _add_line, "notify": _notify, "key": _key, "program": _program, "link": _link, "random": _random, "together": _together, "repeat": _repeat,
     "sprout": _sprout, "sprout_on": _sprout_on, "end": _end}
 
 
@@ -1284,6 +1495,7 @@ class Run:
     paid: bool = False  # it can't be refunded, so it's never dropped
     chain: frozenset = frozenset()
     trying: bool = False
+    sure: bool = False  # set off by a run that was trusted
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     step: int = -1
     skipped: list[int] = field(default_factory=list)
@@ -1303,11 +1515,11 @@ class Run:
 
     @property
     def lined_up(self) -> bool:
-        return self.sprout["one_at_a_time"] and self.kind not in STREAM
+        return self.sprout["one_at_a_time"] and self.kind not in STREAM and self.kind not in _INSIDE
 
     @property
     def trusted(self) -> bool:
-        return self.who.mod or self.kind == "you" or self.kind in STREAM
+        return self.sure or self.who.mod or self.kind in _YOURS or self.kind in STREAM
 
     def causes(self, kind: str, for_s: float) -> None:
         """What this run does next may set Sprouts off: they join its chain."""
@@ -1350,7 +1562,12 @@ class Run:
             self.stopped.wait(max(0.01, min([until, *(e[0] for e in self.ends)]) - now))
 
     def value_now(self, name: str, usual: str = "0") -> str:
-        return self.values[name] if name in self.values else values().get(name, usual)
+        kept = values()
+        if name in self.values:
+            return self.values[name]
+        if name in _THEIRS:  # one for each viewer: theirs
+            return _THEIRS[name].get(self.who.key, usual)
+        return kept.get(name, usual)
 
     def hold(self, seconds: float) -> None:
         """Wait for a step's own time to pass; inside All at Once, the block waits for its longest instead."""
@@ -1385,8 +1602,9 @@ class Run:
             try:
                 RUNNERS[step["kind"]](self, step)
                 self.worked += step["kind"] not in ("wait", "if", "switch", "while", "random", "together", "repeat", "each", "try", "value",
-                                                    "get", "until")
-                self.empty_ok = self.empty_ok or step["kind"] in ("if", "switch", "end", "value", "get", "until", "each", "try")
+                                                    "get", "until", "line", "wait_signal")
+                self.empty_ok = self.empty_ok or step["kind"] in ("if", "switch", "end", "value", "get", "until", "each", "try",
+                                                                  "line", "wait_signal")
             except _Leave:
                 raise
             except Missing as exc:
@@ -1546,14 +1764,17 @@ def offer(run: Run) -> str:
         why = "it would set itself off"
     elif run.kind in STREAM and any(r.sprout["id"] == sid and r.kind in STREAM for r in RUNNING):
         why = "it's still running"
-    elif not run.paid and run.kind != "you":
+    elif not run.paid and run.kind not in _YOURS and run.kind not in _INSIDE:
         key, wait = (sid, run.who.key), run.sprout["viewer_wait_s"]
-        if run.who.key and wait and not run.who.mod and now - _LAST.get(key, -1e9) < wait:
+        rest = 0.0 if run.kind in STREAM or run.who.mod else run.sprout["everyone_wait_s"] - (now - _LAST.get((sid, ""), -1e9))
+        if rest > 0:
+            why = f"it can go again in {max(1, round(rest))} s"
+        elif run.who.key and wait and not run.who.mod and now - _LAST.get(key, -1e9) < wait:
             why = f"you can use it again in {max(1, round(wait - (now - _LAST[key])))} s"
         elif len(WAITING) >= MOST_WAITING:
             why = "too many are waiting"
     if why:
-        log.info("sprouts: one wasn't started (%s)", "the viewer's wait" if why.startswith("you can") else why)
+        log.info("sprouts: one wasn't started (%s)", "a wait" if why.endswith(" s") else why)
         if run.refund is not None:
             run.settle(False)
             _tell(run.who, f"{why[0].upper()}{why[1:]}. Your points are back.")
@@ -1563,7 +1784,8 @@ def offer(run: Run) -> str:
             for old in [k for k, at in _LAST.items() if now - at > 86_400]:
                 del _LAST[old]
         _LAST[(sid, run.who.key)] = now
-    if run.kind in STREAM:
+    _LAST[(sid, "")] = now
+    if run.kind in STREAM or (run.kind in _INSIDE and len(RUNNING) < MOST_RUNNING):
         _go(run)
     else:
         WAITING.append(run)
@@ -1573,12 +1795,22 @@ def offer(run: Run) -> str:
     return ""
 
 
-def start_now(sprout_id: str, kind: str = "you") -> str:
-    """Run it for real, from a hotkey or an app: "" or why not."""
+def start_now(sprout_id: str, kind: str = "you", values: dict[str, str] | None = None) -> str:
+    """Run it for real, from a hotkey or an app, with its {value:name}s if there are any: "" or why not."""
     sprout = get(sprout_id) or next((s for s in all_sprouts() if s["name"] == sprout_id), None)
     if sprout is None:
         return "There's no Sprout called that."
-    return offer(Run(sprout, kind))
+    return offer(Run(sprout, kind, values={_value_name(k): str(v)[:400] for k, v in (values or {}).items()}))
+
+
+def hotkeys(_collection=None) -> list[tuple[str, str]]:
+    """The Sprouts that wait for a hotkey, for Settings > Hotkeys, where each gets its key."""
+    return [(f"sprout:{s['id']}", s["name"]) for s in all_sprouts() if any(w["kind"] == "hotkey" for w in s["when"])]
+
+
+def _hotkey(_api_now, hid: str) -> str:
+    sprout = get(hid.partition(":")[2])
+    return "" if sprout is None or not sprout["on"] else start_now(sprout["id"], "hotkey")
 
 
 def try_it(sprout: dict[str, Any]) -> str:
@@ -1709,17 +1941,16 @@ def heard_line(message) -> bool:
     """A chat line: does it start a Sprout? (From the Chat Bot's look at new lines, the window's thread.)"""
     text = str(getattr(message, "text", "") or "").strip()
     if not text.startswith("!") or len(text) < 2:
-        return False
+        return _heard_word(message, text)
     word = text[1:].split()[0].lower() if text[1:].split() else ""
-    found = _matching("command", lambda w: w["word"] == word and message.platform in w["places"])
+    found = _matching("command", lambda w: word in words_of(w) and message.platform in w["places"])
     if not found:
         return False
     from sprigcast import chat_bot
 
     now = time.monotonic()
-    if any(now - at < SAID_S and " ".join(text.split()) == said for at, said in _SAID) \
-            or str(message.user).lower() in chat_bot.bot_names():
-        return False  # a Sprout's own line: it never sets one off
+    if _own_line(message, text):
+        return False
     badges = set(getattr(message, "badges", ()) or ())
     mod = bool(badges & chat_bot.MODS)
     key = chat_bot.viewer_key(message)
@@ -1727,7 +1958,8 @@ def heard_line(message) -> bool:
         if not chat_bot._rank_ok(when["who"], badges):
             continue
         wait = sprout["viewer_wait_s"]
-        if not mod and wait and now - _LAST.get((sprout["id"], key), -1e9) < wait:
+        if not mod and (now - _LAST.get((sprout["id"], key), -1e9) < wait
+                        or now - _LAST.get((sprout["id"], ""), -1e9) < sprout["everyone_wait_s"]):
             continue  # quiet, as the Chat Bot's own commands are
         cost = 0 if mod else int(when["cost"])
         place = chat_bot.reply_place(message)
@@ -1742,6 +1974,48 @@ def heard_line(message) -> bool:
                 continue
             run.refund = lambda ran, key=key, cost=cost, name=message.user: None if ran else _give_back(key, cost, name)
         offer(run)
+    return True
+
+
+def _own_line(message, text: str) -> bool:
+    """A Sprout's own line or a bot's: it never sets one off."""
+    from sprigcast import chat_bot
+
+    now, plain = time.monotonic(), " ".join(text.split())
+    return any(now - at < SAID_S and plain == said for at, said in _SAID) \
+        or str(message.user).lower() in chat_bot.bot_names()
+
+
+def _says(when: dict[str, Any], text: str) -> bool:
+    """Is one of a Word in Chat's words (or phrases) in this line? Whole words, in any case."""
+    line = " ".join(text.lower().split())
+    for words in (" ".join(w.lower().split()) for w in when["words"].split(",")):
+        if not words:
+            continue
+        if when["how"] == "exact":
+            if line == words:
+                return True
+        elif re.search(("^" if when["how"] == "starts" else r"(?<!\w)") + re.escape(words) + r"(?!\w)", line):
+            return True
+    return False
+
+
+def _heard_word(message, text: str) -> bool:
+    found = _matching("word", lambda w: message.platform in w["places"] and _says(w, text)) if text else []
+    if not found or _own_line(message, text):
+        return False
+    from sprigcast import chat_bot
+
+    now = time.monotonic()
+    badges = set(getattr(message, "badges", ()) or ())
+    who = Who(message.platform, message.user, str(getattr(message, "user_id", "") or ""), chat_bot.reply_place(message),
+              " ".join(text.split())[:300], mod=bool(badges & chat_bot.MODS),
+              roles=frozenset(r for r in _WHO[1:] if chat_bot._rank_ok(r, badges)))
+    for sprout, when in found:
+        if chat_bot._rank_ok(when["who"], badges) and (who.mod or (
+                now - _LAST.get((sprout["id"], who.key), -1e9) >= sprout["viewer_wait_s"]
+                and now - _LAST.get((sprout["id"], ""), -1e9) >= sprout["everyone_wait_s"])):
+            offer(Run(sprout, "word", who))
     return True
 
 
@@ -1770,6 +2044,33 @@ _AD = [0.0]  # when the ad break playing ends
 _SEEN: dict[str, Any] = {"live": None, "places": set(), "blooms": None, "record": None, "rewards": -1e9, "told": 0}
 _EVERY: dict[str, tuple[int, float]] = {}  # Sprout id -> (its minutes, when it goes next)
 _TIMER: list = [None]
+_OPENED = [False]  # SprigCast just opened: said at the first look
+_CLOCK: list = [None]  # when the time of day was looked at last
+_PROGRAMS: list = [None]  # sprout_pc.Programs, while a Sprout waits for one
+
+
+def _clock_look(live: bool) -> None:
+    """The times of day since the last look. After a long sleep of the PC, the ones it slept through are left out."""
+    import datetime
+
+    now, last = datetime.datetime.now(), _CLOCK[0]  # noqa: DTZ005 (the clock on the wall)
+    _CLOCK[0] = now
+    if last is None or not datetime.timedelta(0) < now - last < datetime.timedelta(minutes=10):
+        return
+
+    def due(when: dict[str, Any]) -> bool:
+        hour, minute = (int(x) for x in when["time"].split(":"))
+        return (live or not when["live_only"]) and any(
+            last < at <= now and _DAYS[at.weekday()] in when["days"]
+            for at in (day.replace(hour=hour, minute=minute, second=0, microsecond=0) for day in {last, now}))
+
+    fire("clock", due)
+
+
+def _program_moved(what: str, name: str) -> None:
+    from sprigcast.sprout_pc import plain_name
+
+    fire("program", lambda w: w["state"] == what and plain_name(w["program"]) == name, Who(what=name))
 
 
 def tick(now: float | None = None) -> None:
@@ -1778,6 +2079,9 @@ def tick(now: float | None = None) -> None:
     from sprigcast.plugin_hooks import live_for_viewers, output_since
 
     now = time.monotonic() if now is None else now
+    if _OPENED[0]:
+        _OPENED[0] = False
+        fire("opens")
     if _AD[0] and now >= _AD[0]:
         _AD[0] = 0.0
         fire("ad", lambda w: w["state"] == "ends")
@@ -1821,6 +2125,18 @@ def tick(now: float | None = None) -> None:
             elif now >= due:
                 _EVERY[sprout["id"]] = (minutes, now + minutes * 60)
                 offer(Run(sprout, "every"))
+    if wants("clock"):
+        _clock_look(since is not None)
+    else:
+        _CLOCK[0] = None
+    if wants("program"):
+        if _PROGRAMS[0] is None:
+            from sprigcast.sprout_pc import Programs
+
+            _PROGRAMS[0] = Programs()
+        _PROGRAMS[0].look(now, _program_moved)
+    else:
+        _PROGRAMS[0] = None
     if now - _SEEN["rewards"] >= REWARDS_EVERY_S:
         _SEEN["rewards"] = now
         _show_rewards()
@@ -1905,8 +2221,11 @@ def _changed() -> None:
 def start() -> None:
     """The main window, once its garden is loaded."""
     from sprigcast.events import EVENTS
+    from sprigcast.plugin_hooks import register_hotkeys
 
     EVENTS.listen(heard_event)
+    register_hotkeys(hotkeys, _hotkey)
+    _OPENED[0] = True
     if _TIMER[0] is None:
         from PySide6.QtCore import QCoreApplication, QTimer
 
@@ -1925,8 +2244,9 @@ def reset() -> None:
     stop()
     for link in _LINKS.values():
         link.forget()
-    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID, RESULTS, _VALUES):
+    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID, RESULTS, _VALUES, _THEIRS, _SIGNALS):
         kept.clear()
+    _OPENED[0], _CLOCK[0], _PROGRAMS[0] = False, None, None
     _VALUES_READ[0] = False
     _AD[0] = 0.0
     _SEEN.update(live=None, places=set(), blooms=None, record=None, rewards=-1e9, told=0)
