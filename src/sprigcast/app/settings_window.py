@@ -1,6 +1,6 @@
 """The Settings window: one place for every option, a page for each topic picked from the side.
 
-My Setup opens first: your setup as a plant, a leaf for each part, green once it's ready (settings_home.py). Then
+My Setup opens first: whether you're ready to stream, and a card for each part with its main settings (settings_home.py). Then
 General, Look, Stream, Sound, Video, Recording, Hotkeys, Connections and Updates, each a few short tabs
 (settings_parts.short_tabs) of cards of rows. The plain pages are in settings_pages.py.
 
@@ -1180,9 +1180,11 @@ class SettingsWindow(SimplePages, QDialog):
         """Tools → Sound over Settings; My Setup then says what it set."""
         if self.on_sound is None:
             return
+        setup = self.__dict__.get("setup_page")
+        before = setup.saved_sound() if setup is not None else {}
         self.on_sound(self, page)
-        if "setup_page" in self.__dict__:
-            self.setup_page.refresh()
+        if setup is not None:
+            setup.sound_changed(before)
 
     @staticmethod
     def _hits(text: str) -> list[tuple[str, str, bool]]:
@@ -2248,6 +2250,8 @@ class SettingsWindow(SimplePages, QDialog):
         """Write back every page that was made (one never opened still matches what's saved). Returns False
         (and shows why) if something can't be saved. Making every page here held Save up for seconds while live."""
         self._flush_slices()  # the parts of made pages still waiting for their tick
+        if "setup_page" in self.__dict__:
+            self.setup_page.keep_typed()
         built = self._built
         if "Hotkeys" in built:
             problem = self.hotkeys_page.problem()
