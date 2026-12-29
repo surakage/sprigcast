@@ -502,7 +502,7 @@ A Text source's settings (`source.get` shows them all, `source.set` changes the 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `sprig.remove` | Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. | `sprig`: name or id |
-| `sprig.link` | Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs holding the same kind of thing can be linked. | `sprig`, `horizontal` |
+| `sprig.link` | Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs or groups holding the same kinds of things, in the same order, can be linked. | `sprig`, `horizontal` |
 | `sprig.unlink` | A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place). | `sprig` |
 | `sprig.join` | Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes. | `sprig`, `into` |
 | `sprig.rename` | Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number. Answers `sprig` and `sprigId`. | `sprig`: name or id, `name`: new name |

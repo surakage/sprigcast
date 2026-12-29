@@ -1593,7 +1593,7 @@ class NativeApi:
 
     @action("sprig.link", "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal "
             "sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". "
-            "Only sprigs holding the same kind of thing can be linked.", sprig="name or id (vertical)",
+            "Only sprigs or groups holding the same kinds of things, in the same order, can be linked.", sprig="name or id (vertical)",
             horizontal="name or id")
     def sprig_link(self, data):
         part, to = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "horizontal", str)})
