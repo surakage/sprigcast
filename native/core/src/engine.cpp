@@ -1161,6 +1161,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         const int s = (r.next + k) % 3;
         if (!r.pending[s]) continue;
         if (!copy_done(dev, r.done[s].Get())) break;
+        at(e, "collecting an output's frame from the card");  // (Enhanced Broadcasting's go through memory)
         D3D11_MAPPED_SUBRESOURCE my, muv;
         HRESULT hr = dev.context->Map(r.ys[s].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &my);
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) break;
@@ -1202,7 +1203,9 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
             link = out.link;
         }
         // Outside `state`: the copy into the writer never holds up Python's calls.
+        at(e, "handing an output's frame to its encoder");
         const bool keep = !link || hand_over(*link, frame, w, h);
+        at(e, "making the outputs' frames");
         std::lock_guard<std::mutex> st(e.state);
         Output &out = e.outputs[index][slot];
         if (link && link->ended.load() && out.link == link) out.link.reset();
@@ -1253,8 +1256,10 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         ++e.outputs[index][slot].dropped;
         return;
     }
+    at(e, "drawing an output's frame");
     check(draw_nv12(dev, canvas->view.Get(), canvas->width, canvas->height, r.planes.y.target.Get(),
                     r.planes.uv.target.Get(), want.width, want.height, want.scale));
+    at(e, "copying an output's frame back");
     dev.context->CopyResource(r.ys[s].Get(), r.planes.y.texture.Get());
     dev.context->CopyResource(r.uvs[s].Get(), r.planes.uv.texture.Get());
     mark_copy(dev, r.done[s]);
