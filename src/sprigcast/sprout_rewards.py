@@ -81,6 +81,7 @@ class RewardLink:
         self.reward = kind("Sprout", 1, key=key)
         self.reward.manages_on = True  # the Sprout shows and hides it (Tools > Rewards > Show In leaves it alone)
         self._on: bool | None = None  # the state last sent; None: nothing sent yet
+        self.wanted = ""  # the reward the Sprout picked (self.id can be "" until Twitch's list is read)
 
     @property
     def id(self) -> str:
@@ -93,6 +94,7 @@ class RewardLink:
         listed = _reward(self.platform, reward_id)
         if reward_id and listed is not None and not listed.ours:
             return NOT_OURS_WHY
+        self.wanted = reward_id
         if reward_id != self.id:
             self._on = None  # a new reward: its state isn't known yet
         title = str(getattr(listed, "title", "") or self.reward.title)
@@ -106,10 +108,28 @@ class RewardLink:
         listed = _reward(self.platform, self.id)
         return bool(listed is not None and listed.skip_queue)
 
+    def catch_up(self) -> bool:
+        """Pick the wanted reward again when it wasn't taken: at opening SprigCast asks before Twitch's list of the
+        account's rewards has been read, the pick gives way, and redeems went unmatched (24/7, build 8, 2026-12-28:
+        four redeems played nothing). True when it is picked now."""
+        if not self.wanted or self.id == self.wanted:
+            return False
+        self.pick(self.wanted)
+        if self.id == self.wanted:
+            log.info("sprouts: a reward picked once %s's list was read", self.platform)
+            return True
+        return False
+
     def matches(self, event) -> bool:
         """A redemption of this Sprout's reward."""
-        return bool(self.id) and getattr(event, "kind", "") == "redeem" \
-            and getattr(event, "platform", "") == self.platform and str(getattr(event, "reward_id", "")) == self.id
+        if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") != self.platform:
+            return False
+        reward_id = str(getattr(event, "reward_id", "") or "")
+        if reward_id and reward_id == self.wanted and reward_id != self.id and not self.catch_up():
+            # Twitch's list still unread: a redeem of it on this account says it is this account's reward
+            self.reward.id = reward_id
+            log.info("sprouts: a reward taken from its first redeem on %s", self.platform)
+        return bool(self.id) and reward_id == self.id
 
     def admit(self, event, group: str) -> str:
         """The spam gate and Ignore List every SprigCast reward goes through: "" lets it through, else why not
