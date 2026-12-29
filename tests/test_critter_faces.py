@@ -986,3 +986,13 @@ def test_a_pick_made_with_bits_isnt_cut_short(cf, monkeypatch):
     assert cf.heard(event) == "bunny" and cf.on_now(cf._SETTINGS, 1029.0) == "santa"  # it waits its turn
     assert cf.on_now(cf._SETTINGS, 1031.0) == "bunny" and cf.PICK["by"] == "Fern"
     assert cf.on_now(cf._SETTINGS, 1062.0) == "sloth" and not cf.WAITING  # then the streamer's own
+
+
+def test_without_its_pictures_yet_it_draws_nothing_and_never_fails(monkeypatch, tmp_path):
+    """A build leaves them out (sprigcast/art_packs.py): from adding it until they're downloaded there are none."""
+    from sprigcast.store import critter_faces as faces
+
+    monkeypatch.setattr(faces, "_art_folder", lambda: tmp_path)
+    monkeypatch.setattr(faces, "ARTWORK", faces._Art())
+    for name in ("sloth", "banana", "glasses"):
+        assert faces.CritterFaces.sample({"filter": name, "beauty": "soft"}, 0.25) is not None

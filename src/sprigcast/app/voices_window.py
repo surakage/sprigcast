@@ -580,6 +580,7 @@ class VoicesWindow(RailWindow):
         """(user 2026-12-29, the Twitch extension's Face & Voice page) viewers put a voice on you for a while: the
         switch, how long one stays, and what each costs in Bits (0: free)."""
         from sprigcast import voice_actions, voice_viewers
+        from sprigcast.app.card import combo
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.view_run import number_box
 
@@ -627,14 +628,15 @@ class VoicesWindow(RailWindow):
             line.addWidget(tile(voice, 32))
             line.addWidget(_label(tr(voice.name), "voiceName"))
             line.addWidget(_label(tr(voice.group), "voiceGroup"), 1)
-            bits = number_box(voice_viewers.price(voice.id, self._viewers), 0, voice_viewers.MOST_BITS, 10)
-            bits.setSpecialValueText(tr("Free"))
-            bits.setSuffix(" " + tr("Bits"))
+            bits = combo(8)  # (Heather 12-29) only the prices Twitch can sell: any other left the voice off the page
+            for cost in voice_viewers.PRICES:
+                bits.addItem(tr("{bits} Bits", bits=cost) if cost else tr("Free"), cost)
+            bits.setCurrentIndex(max(0, bits.findData(voice_viewers.price(voice.id, self._viewers))))
             bits.setAccessibleName(tr("{voice} Bits", voice=tr(voice.name)))
-            bits.setFixedWidth(112)
+            bits.setFixedWidth(124)
             bits.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             bits.installEventFilter(self)  # (the wheel scrolls the list, never a price under the pointer)
-            bits.valueChanged.connect(self._keep_viewers)
+            bits.activated.connect(self._keep_viewers)
             self.viewer_bits[voice.id] = bits
             line.addWidget(bits)
             inner.insertWidget(inner.count() - 1, frame)  # above the stretch
@@ -666,8 +668,8 @@ class VoicesWindow(RailWindow):
         usual = {"on": True, "seconds": 0, "bits": {}}  # (each voice's price before the streamer set one)
         waiting = {i: n for i, n in self._viewers["bits"].items() if i not in self.viewer_bits}  # (rows not made yet)
         self._viewers = {"on": self.viewers_on.isChecked(), "seconds": self.viewers_seconds.value(),
-                         "bits": waiting | {i: box.value() for i, box in self.viewer_bits.items()
-                                            if box.value() != voice_viewers.price(i, usual)}}
+                         "bits": waiting | {i: int(box.currentData()) for i, box in self.viewer_bits.items()
+                                            if int(box.currentData()) != voice_viewers.price(i, usual)}}
         voice_viewers.save(self._viewers)
 
     def page_make(self) -> QWidget:

@@ -1733,7 +1733,7 @@ def test_every_pond_look_has_its_picture_and_a_missing_one_falls_back():
     for spot in pond_game.SPOTS:
         for season in ("spring", "summer", "fall", "winter"):
             for time in ("day", "night"):
-                assert (pc.PONDS / f"{spot}-{season}-{time}.webp").is_file(), (spot, season, time)
+                assert (pc.ponds_art() / f"{spot}-{season}-{time}.webp").is_file(), (spot, season, time)
     assert pc._real_pond(1.0, "garden", "summer", "day") is not None
     assert pc._real_pond(1.0, "nowhere", "summer", "day") is None
 
@@ -1950,17 +1950,17 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert pc.paint(shown, settings, 0.5) != pc.paint(shown, {**settings, "cast_views": False}, 0.5) or phase == "lost"
     for pose in [f"stand{i}" for i in range(6)] + [f"back{i}" for i in range(3)] + [f"throw{i}" for i in range(6)] + \
             [f"pull{i}" for i in range(8)]:
-        assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
+        assert (pc.angler_art() / f"moplet-{pose}.webp").is_file(), pose
     # the default angler has its own full fishing set, with a grip point for every picture (user 2026-12-24: each
     # critter gets its own fishing animation and grip, "so it does not look like its floating")
     poses = [f"{move}{i}" for move, n in (("stand", 6), ("back", 3), ("throw", 6), ("strike", 2), ("pull", 8), ("cheer", 3),
                                           ("droop", 2)) for i in range(n)]
-    critters = sorted(path.name[:-len("-fishing.json")] for path in pc.ANGLER.glob("*-fishing.json"))
+    critters = sorted(path.name[:-len("-fishing.json")] for path in pc.angler_art().glob("*-fishing.json"))
     assert pc.ANGLER_DEFAULT in critters and {"brickling", "chimnipede"} <= set(critters)
     for critter in critters:  # every critter with a fishing set has the whole of it
         layout = pc.fishing_set(critter)
         for pose in poses:
-            assert (pc.ANGLER / f"{critter}-{pose}.webp").is_file(), (critter, pose)
+            assert (pc.angler_art() / f"{critter}-{pose}.webp").is_file(), (critter, pose)
             assert len(layout["grip"][pose]) == 2 and pose in layout["over"], (critter, pose)
         # the rod rests on the pond's side of the body, whatever holds it (a rod held on top of the head, like
         # Cocoonrose's, swings back over the feet in a cast or a pull, so only the resting pictures are held to it)

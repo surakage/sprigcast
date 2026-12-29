@@ -441,7 +441,7 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
     found = {"fan_crown": {}, "critter_catch": {"jar_rewards": False}, "break_guard": {}, "punishments": {"effects": " "}}
     setup = ext.setup_of(found, {"fan_crown", "roll_call"}, bot, 3, True)
     assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes",
-                          "critter_faces"}
+                          "critter_faces", "voices"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
     assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Store."
@@ -819,3 +819,25 @@ def test_face_filters_go_in_the_snapshot_small_and_a_free_pick_reaches_critter_f
     assert "faces" not in ext.live_parts({})
     assert extension_acts._one({"kind": "face", "user": "U1", "name": "Moss", "id": "glasses"}, {}) == \
         "Face filters aren't on right now."
+
+
+def test_viewer_voices_go_in_the_snapshot_and_a_free_pick_and_a_boost_reach_voice_viewers(monkeypatch):
+    """Viewer Voices (Tools → Voices) is part of SprigCast: its part is read from voice_viewers, names stay in the zip."""
+    from sprigcast import extension_acts, voice_viewers
+
+    picked, boosted = [], []
+    monkeypatch.setattr(voice_viewers, "load", lambda: {"on": True, "seconds": 30, "bits": {}})
+    monkeypatch.setattr(voice_viewers, "extension_view", lambda now: {
+        "voices": [["deep", "Deep Voice", "Basics", "deep", "blue", 0], ["ghost", "Ghost", "Scary", "ghost", "slate", 50]],
+        "on": ["ghost", "Fern", 2_000_000_000], "waiting": 2, "seconds": 30})
+    monkeypatch.setattr(voice_viewers, "extension_pick", lambda key, name, voice: (picked.append(voice) or (True, "Deep Voice is on!")))
+    monkeypatch.setattr(voice_viewers, "extension_boost", lambda key, name, voice: (boosted.append(voice) or (True, "Ghost is on!")))
+    live = ext.live_parts({})
+    assert live["voices"] == {"b": [["deep", 0], ["ghost", 50]], "on": ["ghost", "Fern", 2_000_000_000], "waiting": 2}
+    assert '"voices"' in ext.snapshot(set(), {}, {}, live)
+    assert extension_acts._one({"kind": "voice", "user": "U1", "name": "Moss", "id": "deep"}, {}) == "Deep Voice is on!"
+    assert extension_acts._one({"kind": "boost", "user": "U1", "name": "Moss", "part": "voices", "id": "ghost", "bits": 50}, {}) == "Ghost is on!"
+    assert picked == ["deep"] and boosted == ["ghost"]
+    assert ext.setup_of({}, set(), {}, 0, True, 0, 0)["voices"] == [True, ""]
+    monkeypatch.setattr(voice_viewers, "load", lambda: {"on": False, "seconds": 30, "bits": {}})
+    assert ext.setup_of({}, set(), {}, 0, True, 0, 0)["voices"][0] is False

@@ -347,14 +347,9 @@ def _gilded(image):
 
 
 def _art(name: str):
-    from pathlib import Path
+    from sprigcast import art_packs
 
-    here = Path(__file__).resolve().parent / "store" / "assets" / "acorn_toss" / f"{name}.webp"
-    if here.exists():
-        return here
-    from sprigcast import plugin_store
-
-    return plugin_store.STORE_DIR / "assets" / "acorn_toss" / f"{name}.webp"
+    return art_packs.folder("acorn_toss") / f"{name}.webp"
 
 
 def _canvas(w: int, h: int):

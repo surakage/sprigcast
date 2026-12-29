@@ -30,7 +30,7 @@ BACK_MOST = 50  # percent
 TIER_KEEP_S = 600.0
 SCOPE = "channel:read:subscriptions"
 BOOST_PARTS = ("word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments",
-               "critter_faces")
+               "critter_faces", "voices")
 
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}
