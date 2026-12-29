@@ -85,7 +85,10 @@ class _TrackEncoder(SharedStreamEncoder):
     (the writer keys the first picture at or past each multiple).
 
     Other destinations wanting the same picture (YouTube, Kick... at this quality's canvas, size and frame rate)
-    send these same packets as links (StreamSession.start): no extra encoder for them."""
+    send these same packets as links (StreamSession.start): no extra encoder for them. Clips ("Same as stream")
+    keep their seconds here too while live (StreamSession.clip_encoders)."""
+
+    clips_move_at_once = True  # SharedReplay.follow: the clips' own encoder doesn't run beside these meanwhile
 
     def _python_wants_packets(self) -> bool:
         return True  # each packet goes to the Enhanced Broadcasting connection from here (_on_packet)

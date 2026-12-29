@@ -710,7 +710,12 @@ class SharedReplay:
                          "the stream's encoder (Same as stream)" if nxt[1] else "their own encoder")
             enc, enc_borrowed = nxt
             have = current.buffered_seconds if current.running else 0.0
-            if enc.running and enc.buffered_seconds + 0.5 < min(self.seconds, have):
+            enough = min(self.seconds, have)
+            if getattr(enc, "clips_move_at_once", False):
+                # Twitch's four qualities and an encoder for clips at once are more than the card's connection takes
+                # without late frames: a clip saved in the stream's first seconds is shorter instead.
+                enough = min(enough, 1.0)
+            if enc.running and enc.buffered_seconds + 0.5 < enough:
                 continue  # still filling up: clips keep coming from the old one
             self._next.pop(canvas_id, None)
             self.buffers[i] = enc
