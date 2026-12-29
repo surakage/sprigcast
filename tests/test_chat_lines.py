@@ -124,3 +124,20 @@ def test_a_place_says_good_or_slow_only_while_live_and_the_foot_adds_up_the_uplo
     side.set_live(False)
     assert not side.last_stream.upload
     side.close()
+
+
+def test_lives_two_pictures_are_as_tall_as_each_other(app):
+    from sprigcast.app.preview import Preview
+
+    wide, tall = Preview("h", "Horizontal", (16, 9)), Preview("v", "Vertical", (9, 16))
+    for picture, size in ((wide, (597, 380)), (tall, (203, 380))):
+        picture.live_look = True
+        picture.show_title = False
+        picture.resize(*size)
+        picture.show()
+    wide.beside, tall.beside = (tall,), (wide,)
+    a, b = wide.canvas_rect(), tall.canvas_rect()
+    assert abs(a.top() - b.top()) <= 1 and abs(a.height() - b.height()) <= 1
+    wide.hide()
+    assert tall.canvas_rect().height() > b.height()  # alone, it takes its room again
+    tall.close()

@@ -272,6 +272,7 @@ class Preview(QWidget):
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
         self.live_look = False  # Live's stage: no checkerboard frame, room for the on-air ring
+        self.beside: tuple = ()  # Live's pictures side by side: all as tall as the least of them
         self.align = "center"  # Live's stage: "right"/"left" so two canvases sit together, evenly spaced
         self.ring: str | None = None
         self.zoom = 1.0  # 1 = the whole canvas fits; the wheel zooms at the mouse (Build only), Ctrl+0 fits again
@@ -449,7 +450,14 @@ class Preview(QWidget):
         return QRectF(round(x * dpr) / dpr, round(y * dpr) / dpr, w, h)
 
     def _fit_scale(self) -> float:
-        """Screen pixels per canvas pixel when the whole canvas fits."""
+        """Screen pixels per canvas pixel when the whole canvas fits, no taller than the one beside it on Live."""
+        scale = self._own_scale()
+        for other in self.beside if self.live_look else ():
+            if other.isVisible():
+                scale = min(scale, other._own_scale() * other.aspect[1] / self.aspect[1])
+        return scale
+
+    def _own_scale(self) -> float:
         top = 24.0 if self.show_title else 4.0
         pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad

@@ -4151,6 +4151,7 @@ class MainWindow(QMainWindow):
         if len(shown) < 2:
             for preview in self.previews.values():
                 preview.align = "center"  # one canvas: in the middle of the stage
+                preview.beside = ()
             self._center_stage_bar()
             return
         total = self.splitter.width()
@@ -4170,14 +4171,18 @@ class MainWindow(QMainWindow):
             sizes = [int(needed[c.id] + spare / 2) if c is visible[0] or c is visible[-1] else int(needed[c.id])
                      if c in shown else 0 for c in canvases]
         else:
-            weight = sum(ratios.values())
-            sizes = [int(total * ratios[c.id] / weight) if c in shown else 0 for c in canvases]
+            # one height for every picture: the room round each (its pad) comes off before the rest is shared
+            pads = {c.id: 2 * self.previews[c.id]._edge_pad() if self.previews.get(c.id) is not None else 0 for c in visible}
+            room = total - self.splitter.handleWidth() * (len(visible) - 1) - sum(pads.values())
+            tall = max(1, room) / sum(ratios.values())
+            sizes = [round(ratios[c.id] * tall + pads[c.id]) if c in shown else 0 for c in canvases]
         self.splitter.setSizes(sizes)
         for c in canvases:
             preview = self.previews.get(c.id)
             if preview is not None:
                 lean = "right" if c is visible[0] else "left" if c is visible[-1] else "center"
                 preview.align = lean if spare > 0 else "center"
+                preview.beside = tuple(p for o in visible if o is not c and (p := self.previews.get(o.id)) is not None)
                 preview.update()
         self._center_stage_bar()
 
