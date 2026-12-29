@@ -814,9 +814,12 @@ def _stops() -> list[Stop]:
              "Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click."),
              _attr("center"), mode="build"),
         # (Petal inspector2, user 12-27) the leaf's own card first, then Place and Crop
-        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows its own card first: its device "
-             "or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its "
-             "size and turn, and its crop."),
+        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows one card, its name on top: its "
+             "device or file, its Filters (like a background remover or color fixes) and its settings, then Place and "
+             "Crop for where it sits, its size and turn, and its crop.") + " " + tr(
+             # (BUILD3-SPEC) with nothing picked, the open bloom's own card
+             "With nothing picked, it shows the open bloom's card: Show on Live, Overlay, Link With, Transitions and "
+             "Projector."),
              # (Lichen, 0.7 build 4: an empty side lit up) the first leaf is picked if none is
              _named("inspectorCard"), mode="build", prepare=_pick_a_leaf),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("The Sprigs card keeps the sprigs and groups you share, in folders. "
