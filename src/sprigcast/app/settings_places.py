@@ -173,6 +173,10 @@ class PlacesCard(SetCard):
         self.setup_button.setAutoDefault(False)
         self.setup_button.clicked.connect(lambda: self.setup_wanted.emit())
         self.add(*(self.cards or [line("No destinations yet")]), line("Stream Setup", self.setup_button))
+        if self.isVisible():  # (made again while it's on screen: shown now, not a blank card until the next tick)
+            for row in self.rows:
+                row.show()
+            self.layout().activate()
         words, much = upload_words(page.outputs, audio_kbps)
         self.set_say(words)
         self.say.setStyleSheet(f"color: {theme.WARN};" if much else "")

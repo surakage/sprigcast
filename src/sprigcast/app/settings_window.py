@@ -1991,7 +1991,7 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        row.set_sub(tr("Try {fps} on this computer", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
+        row.set_sub(tr("Try {fps}", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
         row.sub.setToolTip(tr(why) if why else "")
 
     def _video_page(self) -> QWidget:

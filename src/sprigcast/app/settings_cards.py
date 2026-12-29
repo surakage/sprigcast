@@ -427,8 +427,9 @@ class PageCards(QWidget):
                 box.addWidget(card)
             if not level:
                 box.addStretch(1)
-            self.across.addLayout(box, 1)
-        empty = sum(1 for column in columns if not column)  # (Qt gives an empty column no room: the others keep theirs)
+            if column:
+                self.across.addLayout(box, 1)
+        empty = sum(1 for column in columns if not column)  # its room stays open: the others are no wider for it
         self.across.setContentsMargins(0, 0, empty * round((width + GAP) / len(columns)) if empty else 0, 0)
 
     @staticmethod
