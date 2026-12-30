@@ -1609,8 +1609,9 @@ def test_a_catch_command_always_gets_an_answer(cc, monkeypatch):
 
 def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     """(user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") A viewer's first !catch of
-    a visit sends their partner in to wear the critter down; their next one throws the Basket. Without a partner
-    that can fight, it throws as before."""
+    a visit sends their partner in to wear the critter down, and their Basket follows by itself (user 2026-12-30 "it
+    should throw basket right after, because twitch block the person from typing !catch back to back"). Without a
+    partner that can fight, it throws as before."""
     from sprigcast import partners
 
     s = cc._SETTINGS
@@ -1621,14 +1622,19 @@ def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     visit = cc.STATE.visit
     full = visit.health
     cc.STATE.moves.clear()
-    assert cc.command("!catch", "Fern", "youtube:1", False, s, 1.0) in ("helped", "worn")
-    assert visit.health < full and [m[0] for m in cc.STATE.moves] == ["help"]  # it struck: no Basket yet
-    assert visit.first[0] == "youtube:1"  # ...and theirs to throw at first
+    cc.calls.clear()
+    result = cc.command("!catch", "Fern", "youtube:1", False, s, 1.0)
+    assert result in ("caught", "missed", "fled")
+    helped, thrown = cc.STATE.moves
+    assert visit.health < full and (helped[0], thrown[0]) == ("help", "throw")  # it struck, then the Basket
+    assert thrown[1] == pytest.approx(helped[1] + cc._move_length("help", helped[3]))  # once the partner has left
+    assert cc.card_now(s, helped[1] + 0.5)[6]  # it stands there while it's struck, however the Basket ends
+    assert visit.first == ("youtube:1", "Fern", 1.0)  # nobody waits for them to type again
     assert "youtube:1" in visit.partner_health  # the wild one hit back: their partner lost health
-    assert any(" hit back with " in line[1] and "% health. Type !catch again to throw your Basket!" in line[1]
-               for line in cc.STATE.later)
-    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) in ("caught", "missed", "fled")  # now the Basket
-    assert [m[0] for m in cc.STATE.moves if m[0] == "throw"]
+    first = cc.STATE.later[0]
+    assert " hit back with " in first[1] and first[0] == pytest.approx(helped[1] + cc.HELP_HIT_S)  # as it strikes
+    assert all(row[0] >= first[0] for row in cc.STATE.later)  # the Basket's words never come before it
+    assert not any("again to throw" in row[1] or "Only Fern" in row[1] for row in cc.STATE.later)
     s["first_catch_only"] = False
     cc.STATE.visit = None
     cc.spawn(s, 100.0, cc.find("Moplet"), rng=Rolls())
@@ -1789,7 +1795,9 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert critter_items.effect(pup) == "" and critter_items.inventory("youtube:1").get("warmstone") == 1
     assert critter_items.take("youtube:1", "warmstone")
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
-    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 0.0)  # (this one misses and stays)
+    monkeypatch.setattr(cc, "FLEE", dict.fromkeys(cc.FLEE, 0))
+    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) == "missed"
     assert {k: v for k, v in cc.bag("youtube:1")[0].items() if v} == {"jar": 10, "honey": 1}  # the one thrown left the bag
     assert cc.command("!catch moon", "Fern", "youtube:1", False, s, 2.0) == "no baskets"
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) == "cooldown"  # not thrown: not used
@@ -2265,3 +2273,33 @@ def test_glimmers_and_guardians_have_their_own_switches(cc):
     assert {cc.pick({**only_guardians}, 0, rng).rarity for _ in range(40)} >= {"guardian"}
     assert {cc.pick({**only_guardians, "guardians": False}, 0, rng).rarity for _ in range(40)} == {"rare"}
     assert {cc.pick({**only_guardians, "guardians_per_month": 0}, 0, rng).rarity for _ in range(40)} == {"rare"}
+
+
+def test_hidden_the_game_is_played_in_chat_with_nothing_to_wait_for(cc, monkeypatch):
+    """(user 2026-12-30 "allow them not to use overlay option to hide or show it so for slower computers it can be for
+    chat only") Nothing is drawn or made to be heard, so an answer isn't held back for a Basket nobody sees fall."""
+    from sprigcast import partners
+    from sprigcast.core import showing
+
+    s = cc._SETTINGS
+    s.update(levels=True, tell_misses=True, on_screen=showing.CHAT)
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 0.0)
+    monkeypatch.setattr(cc, "FLEE", dict.fromkeys(cc.FLEE, 0))
+    monkeypatch.setattr(cc, "spawn_sound", lambda *args: pytest.fail("a call was made for nobody to hear"))
+    cc.STATE.live = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.calls.clear()
+    assert cc.command("!catch", "Fern", "twitch:1", False, {**s, "twitch_typed": True}, 1.0) == "missed"
+    assert cc.STATE.moves == [] and not cc.busy(1.0)
+    lines = said(cc, 1.0)  # at once: the attack, then the Basket
+    assert "'s Cinderpup used " in lines[0] and "broke out of Fern's Basket" in lines[1]
+    cc.calls.clear()
+    assert cc.command("!catch send", "Fern", "twitch:1", False, s, 40.0) in ("helped", "worn")
+    assert "'s Cinderpup used " in said(cc, 40.0)[0]  # nothing on stage shows it, so chat always says it
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 100.0)
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 60.0, paid=False) == "caught"
+    assert any("caught Moplet" in line for line in said(cc, 60.0)) and cc.card_now(s, 60.1) == ()
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", 61.0, paid=False) == "none"
+    assert said(cc, 61.0)[-1].startswith("Ivy, no critter is wandering about right now.")
+    assert "Watch the stream" not in said(cc, 61.0)[-1]
