@@ -403,7 +403,7 @@ def test_bingo_settings_are_short_steps_of_cards(monkeypatch, tmp_path):
     cls = bingo.CritterBingoSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "Squares", "The Game", "Sound and Chat", "Pick a Look"]
-    assert steps["Quick Start"] == ["size", "win", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Quick Start"] == ["size", "win", "command", "on_screen", "play_twitch", "play_youtube", "play_kick"]
     assert steps["Squares"] == ["deck", "squares", "folder", "viewer_squares", "blocked"]
     assert steps["Sound and Chat"] == ["sounds", "sound_level", "say_chat", "chat_cards"]
     placed = [k for keys in steps.values() for k in keys]

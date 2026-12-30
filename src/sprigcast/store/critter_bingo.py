@@ -64,20 +64,21 @@ import numpy as np
 from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import painted
+from sprigcast.core import painted, showing
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 76, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "Its settings come as short steps of cards: your own squares are tiles with an Add, and Add Pictures gives squares their pictures."}
+          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+                 "Before: Its settings come as short steps of cards: your own squares are tiles with an Add, and Add Pictures gives squares their pictures."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -90,6 +91,7 @@ WIN_WORDS = {"line": "a full line (across, down or corner to corner)", "corners"
 PLACES = ("twitch", "youtube", "kick")
 MODS = {"moderator", "broadcaster", "owner"}
 SHOWN_BEFORE = 6  # the calls before the last one, on the scoreboard
+CALLS_A_LINE = 4  # Overlay: Hide, Chat Only: this many calls are said in one chat line
 SLEEP_AFTER_S = 15.0  # the scoreboard not drawn this long (not in the bloom on screen): no calls, no new games
 LATE_S = 4.0  # a Bingo still counts from its call this long after the next call was due (the extension asks every 3 s)
 TIE_S = 6.0  # after the last winner, claims finished by the same call can still come in this long
@@ -523,6 +525,9 @@ def mark(words: str, now: float | None = None) -> str:
         return f"{GAME['squares'][found[0]]} is already ticked."
     if call({**CritterBingoSource.defaults, **_SETTINGS}, now, found[0]) is None:
         return "The game already has its winners."
+    if showing.chat_only(_SETTINGS):
+        _say(f"Critter Bingo: {GAME['squares'][found[0]]} is ticked! Type "
+             f"!{str(_SETTINGS.get('command') or 'bingo').strip().lstrip('!') or 'bingo'} to check your card or call Bingo.")
     log.info("critter bingo: a square of yours was ticked")
     return ""
 
@@ -550,11 +555,24 @@ def end(now: float, why: str = "") -> None:
     log.info("critter bingo: a game ended%s", f" ({why})" if why else "")
 
 
+def _calls_line(settings: dict[str, Any]) -> str:
+    """The newest calls, for chat when there's no board to see them on."""
+    named = {num: name for num, name, _art in community.village()}
+    said = [GAME["squares"].get(num) or named.get(num, "?") for num in GAME["called"][-CALLS_A_LINE:]]
+    word = str(settings.get("command") or "bingo").strip().lstrip("!") or "bingo"
+    return f"Critter Bingo called: {', '.join(said)}. Type !{word} to check your card or call Bingo."
+
+
 def tick(_api=None, now: float | None = None) -> None:
     """Every second on the UI thread: chat's !bingo, the next call when it's time, the end of a game that has its
     winners, Play Again's next game, and the card lines waiting to go out."""
-    settings = dict(_SETTINGS)
     now = time.monotonic() if now is None else now
+    leaf = community.settings_of(_api, KIND, CritterBingoSource.defaults) if _api is not None else None
+    if leaf is not None and showing.chat_only(leaf):  # no board to be drawn: it plays wherever the sprig is
+        _SETTINGS.update(leaf, viewer_squares=viewers_add(leaf), say_chat=True, chat_cards=True)
+        _SEEN[0] = now
+    settings = dict(_SETTINGS)
+    unseen = showing.chat_only(settings)
     if not settings or now - _SEEN[0] > SLEEP_AFTER_S:
         return
     read_chat(settings, now)
@@ -566,7 +584,10 @@ def tick(_api=None, now: float | None = None) -> None:
                 end(now, "every square called")
             else:  # every critter is out; your own squares wait to be ticked
                 GAME["next"], GAME["next_wall"] = float("inf"), 0
+        elif unseen and len(GAME["called"]) % CALLS_A_LINE == 0:
+            _say(_calls_line(settings))
     elif GAME["over"] and settings.get("again", False) and GAME["round"] \
+            and (not unseen or live_for_viewers() is not None) \
             and now - GAME["ended"] >= _n(settings, "again_s", 60, 15, 3600):
         start(settings, now)
     for _ in range(LINES_A_TICK):
@@ -976,20 +997,20 @@ class CritterBingoSource(Source):
     defaults = {"size": "4", "win": "line", "command": "bingo", "play_twitch": True, "play_youtube": True,
                 "play_kick": True, "deck": "critters", "squares": "", "folder": "", "viewer_squares": True,
                 "blocked": "", "pool": 30, "call_s": 15, "again": False, "again_s": 60, "winners": 3, "prize": 500,
-                "sounds": True, "sound_level": 80, "say_chat": True, "chat_cards": True,
+                "on_screen": showing.STAY, "sounds": True, "sound_level": 80, "say_chat": True, "chat_cards": True,
                 "card_color": "#151c19e8", "accent_color": "#f5c842"}
     ranges = {"pool": (12, 80, 1, ""), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, " points"),
               "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
-    choices = {"size": SIZES, "win": WINS, "deck": DECKS}
+    choices = {"size": SIZES, "win": WINS, "deck": DECKS, "on_screen": showing.OVERLAY}
     long_text = ("squares",)
     labels = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "command": "Chat Command",
               "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
               "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Can Add Squares", "blocked": "Blocked Words",
               "size": "Card Size", "win": "Way to Win", "pool": "Critters per Game", "call_s": "A Call Every",
               "prize": "First Prize", "winners": "Winners per Game", "again": "Restart on Its Own",
-              "again_s": "Break Between Games", "say_chat": "The Game", "sounds": "Sounds",
+              "again_s": "Break Between Games", "on_screen": showing.LABEL, "say_chat": "The Game", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
-    cards = (("Quick Start", ("size", "win", "command", "play_twitch", "play_youtube", "play_kick")),
+    cards = (("Quick Start", ("size", "win", "command", "on_screen", "play_twitch", "play_youtube", "play_kick")),
              ("Squares", ("deck", "squares", "folder", "viewer_squares", "blocked")),
              ("The Game", ("pool", "call_s", "again", "again_s", "winners", "prize")),
              ("Sound and Chat", ("sounds", "sound_level", "say_chat", "chat_cards")))
@@ -1058,7 +1079,7 @@ class CritterBingoSource(Source):
             self.settings["viewer_squares"] = viewers_add(self.settings)
         _SETTINGS.clear()
         _SETTINGS.update({**self.defaults, **self.settings})
-        if _SETTINGS.get("sounds", True):
+        if _SETTINGS.get("sounds", True) and not showing.chat_only(_SETTINGS):
             sounds()  # tiny: made here once, never on the mixer thread
 
     @property
@@ -1079,7 +1100,7 @@ class CritterBingoSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         """Its sounds (mixer thread): each new moment once. Silence is one block kept and handed back."""
         if CUES and CUES[-1][0] != self._heard:
-            made = _SOUNDS if self.settings.get("sounds", True) else {}
+            made = _SOUNDS if self.settings.get("sounds", True) and not showing.chat_only(self.settings) else {}
             level = _n(self.settings, "sound_level", 80, 0, 200) / 100
             for seq, name in CUES:
                 if seq > self._heard and name in made:
@@ -1099,6 +1120,8 @@ class CritterBingoSource(Source):
         return block
 
     def video_frame(self) -> np.ndarray | None:
+        if showing.chat_only(self.settings):  # (tick keeps the game going)
+            return showing.nothing(self, W, H)
         now = time.monotonic()
         _SEEN[0] = now
         view = board_view(now)
