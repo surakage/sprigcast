@@ -2659,7 +2659,7 @@ def _sign_in_row(dialog, cls: type) -> QWidget:
 
     names = [shown_places.NAMES[p] for p in shown_places.made_for(cls) if p != "tiktok"]
     button = QPushButton(tt("Sign In"))
-    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS)
+    button.setStyleSheet(theme.button_style(14, "6px 16px") + theme.SAVE_COLORS)  # (Petal) Save's own green, rounded
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     button.setToolTip(tr("Settings › Going Live › Destinations"))
