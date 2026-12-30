@@ -86,6 +86,19 @@ def test_picks_spread_over_categories_and_skip_played():
     assert not {p.answer for p in again} & {p.answer for p in picked}
 
 
+def test_the_bible_category_fits_the_board_and_keeps_the_king_james_wording():
+    """User 2026-12-30: "for lucky leaf add a bible category". People, places and books by their usual names;
+    phrases as the King James Version words them (public domain)."""
+    pack = wp.puzzles_from(PACK.read_text(encoding="utf-8"))
+    lines = [line for line in PACK.read_text(encoding="utf-8").splitlines() if line.startswith("Bible |")]
+    bible = [p.answer for p in pack if p.category == "Bible"]
+    assert len(bible) == len(lines) >= 100  # every one fits the board, none is a double of another puzzle
+    for answer in ("DAVID AND GOLIATH", "THE LORD IS MY SHEPHERD", "JONAH AND THE GREAT FISH",
+                   "DANIEL IN THE DEN OF LIONS", "SEEK AND YE SHALL FIND", "THE LORD'S PRAYER", "NEBUCHADNEZZAR"):
+        assert answer in bible
+    assert not [a for a in bible if "WHALE" in a or "THREE WISE" in a]  # the text's own words, not the retellings
+
+
 # Everyone Plays ---------------------------------------------------------------------------------------------------
 
 def test_chats_letter_is_played_and_its_callers_score():
