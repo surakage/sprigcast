@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 77, "adds": "Source",
-          "platforms": ("twitch",),
-          "works_with": "Twitch channel points",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 78, "adds": "Source",
+          "platforms": ("twitch", "kick"),
+          "works_with": "Twitch channel points and Kick rewards",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Quick Start: pick how many places and their rewards. The rest has its own steps."}
+          "new": "Places can be claimed with Kick rewards too: a place taken on one platform is taken on both. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Quick Start: pick how many places and their rewards. The rest has its own steps."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -145,11 +145,19 @@ class Board:
 
 BOARD = community.board("first_five.json", Board(community.account_file("first_five.json")), Board.__init__)
 REWARDS = [community.OwnReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!") for p in PLACES]
-for _reward in REWARDS:
+KICK_REWARDS = [community.KickReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!",
+                                     key=f"first_five:kick:{i}") for i, p in enumerate(PLACES, 1)]
+STREAM = community.NewStream()
+for _reward in REWARDS + KICK_REWARDS:
     _reward.manages_on = True  # one place shows at a time: Tools → Rewards → Show In leaves these to First Five
 _SETTINGS: dict[str, Any] = {}
 _LIVE = [None]  # what the rewards were last set for: True live, False offline, None not yet
-_COUNT = [None]  # how many places the rewards were last set for
+_COUNT: list = [None]  # how many places, and which rewards, were last set
+
+
+def _ready(count: int) -> bool:
+    """Every place offered has its reward, on Twitch or on Kick."""
+    return all(r.id for r in REWARDS[:count]) or all(r.id for r in KICK_REWARDS[:count])
 
 
 def count_of(settings: dict[str, Any]) -> int:
@@ -176,7 +184,7 @@ def set_rewards(settings: dict[str, Any], live: bool) -> None:
     count = count_of(settings)
     taken = len(BOARD.places) if live else 0
     open_at = taken if live and taken < count else -1
-    for i, reward in enumerate(REWARDS):
+    for i, reward in (*enumerate(REWARDS), *enumerate(KICK_REWARDS)):  # one set of places, the same on both
         if i >= count:
             reward.change(paused=True, enabled=False)
         elif not live:
@@ -188,52 +196,62 @@ def set_rewards(settings: dict[str, Any], live: bool) -> None:
 
 def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
     if winner and settings.get("say_winner", True):
-        community.say(community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
-                                      points=winner["points"],
-                                      firsts=f"{winner['firsts']} first place{'' if winner['firsts'] == 1 else 's'}",
-                                      month=community.month_name(winner["month"])))
+        text = community.words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
+                               firsts=f"{winner['firsts']} first place{'' if winner['firsts'] == 1 else 's'}",
+                               month=community.month_name(winner["month"]))
+        community.say(text)
+        if any(r.id for r in KICK_REWARDS):
+            community.say_on("kick", text)
+
+
+def _new_stream(settings: dict[str, Any], now: float) -> None:
+    _winner(BOARD.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
+    BOARD.places = []
+    BOARD.save()
+    set_rewards(settings, True)
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
     """"taken", a refund reason, or None (not ours)."""
     settings = dict(_SETTINGS)
-    if not settings or event.platform != "twitch":
+    if not settings or event.platform not in ("twitch", "kick"):
         return None
     now = time.time() if now is None else now
     monthly = bool(settings.get("monthly_reset", True))
     if event.kind == "online":
-        _winner(BOARD.turn_month(now, monthly), settings)
-        BOARD.places = []
-        BOARD.save()
-        set_rewards(settings, True)
+        if STREAM.twitch():
+            _new_stream(settings, now)
         return None
     if event.kind == "offline":
         set_rewards(settings, False)
         return None
-    ids = [r.id for r in REWARDS]
-    if event.kind != "redeem" or not event.reward_id or event.reward_id not in ids:
+    rewards = KICK_REWARDS if event.platform == "kick" else REWARDS
+    reward = community.redeemed(event, *rewards)
+    if reward is None:
         return None
-    place = ids.index(event.reward_id)
-    if why := community.gated(event, KIND, REWARDS[place]):
+    place = rewards.index(reward)
+    if why := community.gated(event, KIND, reward):
         return why
     _winner(BOARD.turn_month(now, monthly), settings)
     count = count_of(settings)
-    reason = BOARD.why_not(event.user_id, place, count)
+    who = community.viewer_key(event)
+    reason = BOARD.why_not(who, place, count)
     if reason:
-        REWARDS[place].settle(event.ref, False)
+        reward.settle(event.ref, False)
         if settings.get("say_refunds", True):
-            community.say(community.words(str(settings.get("refund_words") or REFUND), name=event.user,
-                                          reason=reason))
+            community.say_on(event.platform, community.words(str(settings.get("refund_words") or REFUND),
+                                                             name=event.user, reason=reason))
         return reason
-    points = BOARD.claim(event.user_id, event.user, now)
+    points = BOARD.claim(who, event.user, now)
     _chat_points(event, settings)
     avatars.want(event)  # their picture on the card (user 2026-12-09)
-    REWARDS[place].settle(event.ref, True)
-    REWARDS[place].change(_title(settings, place), paused=True)
-    if place + 1 < count:
-        REWARDS[place + 1].change(_title(settings, place + 1), paused=False, enabled=True)  # the next place appears
-    community.say(community.words(str(settings.get("claimed_words") or CLAIMED), name=event.user,
-                                  place=PLACES[place], points=points))
+    reward.settle(event.ref, True)
+    for both in (REWARDS, KICK_REWARDS):  # taken on one platform is taken on both
+        both[place].change(_title(settings, place), paused=True)
+        if place + 1 < count:
+            both[place + 1].change(_title(settings, place + 1), paused=False, enabled=True)  # the next place appears
+    community.say_on(event.platform, community.words(str(settings.get("claimed_words") or CLAIMED), name=event.user,
+                                                     place=PLACES[place], points=points))
     TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 15, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "taken"
 
@@ -261,17 +279,22 @@ def look_now(api) -> None:
     _SETTINGS.update(settings)
     _winner(BOARD.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
     for place in BOARD.places:  # pictures of places taken in an earlier run (user 2026-12-11)
-        avatars.want_known("twitch", place.get("id", ""), place.get("name", ""))
+        avatars.want_known(*community.viewer_of(place.get("id", "")), place.get("name", ""))
     cost = int(number(settings, "cost", 100, 1, 1_000_000))
     count = count_of(settings)
     for i, reward in enumerate(REWARDS[:count]):  # only the places used are made (1 place: 1 reward)
         reward.ensure(community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i]), cost,
                       also=(_title(settings, i),), picked=settings.get(f"reward_id_{i + 1}"))
-    if all(r.id for r in REWARDS[:count]):
+    for i, reward in enumerate(KICK_REWARDS[:count]):
+        reward.ensure(_claim_title(settings, i), picked=settings.get(f"kick_reward_id_{i + 1}"))
+    if _ready(count):
         live = live_for_viewers() is not None
+        if any(r.id for r in KICK_REWARDS[:count]) and STREAM.look() and _LIVE[0] is False:
+            _new_stream(settings, time.time())  # Kick doesn't say when a stream starts
+        picked = (count, *(r.id for r in REWARDS[:count] + KICK_REWARDS[:count]))
         # first look, the stream ended without word from Twitch, or Places changed: titles and what's open again
-        if _LIVE[0] is None or (_LIVE[0] and not live) or _COUNT[0] != count:
-            _COUNT[0] = count
+        if _LIVE[0] is None or (_LIVE[0] and not live) or _COUNT[0] != picked:
+            _COUNT[0] = picked
             set_rewards(settings, live)
 
 
@@ -302,6 +325,9 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return people_card.paint_podium(BOX[0], shown, people, look, detail, height=BOX[1])
 
 
+PICKS = tuple(f"{kick}reward_id_{n}" for kick in ("", "kick_") for n in range(1, len(PLACES) + 1))
+
+
 @register(KIND)
 class FirstFiveSource(Source):
     label = "First Five"
@@ -317,23 +343,25 @@ class FirstFiveSource(Source):
     # Tools > Rewards. The old setting stays saved, unused
     form_hides = ("cost",)
     cards = (
-        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "chat_points", "monthly_reset")),
+        ("Claims", ("places", *PICKS, "chat_points", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     # (Petal's plugins12, user "Looks good" 2026-12-27) as many reward picks as Places; what else chat says and the
     # queue are under More
-    steps = (("Quick Start", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)))),
+    steps = (("Quick Start", ("places", *PICKS)),
              ("The Card", ("claim_title", "claimed_title", "claimed_words", "on_screen", "card_seconds")),
              ("Leaderboard", ("monthly_reset",)))  # (user 2026-12-27) its table, Reset, Past Winners
-    step_bars = {"reward_id_1": "Rewards"}  # as many picks as Places
-    step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
+    step_bars = {"reward_id_1": "Twitch Rewards", "kick_reward_id_1": "Kick Rewards"}  # as many picks as Places
+    step_platforms = {"Quick Start": ("twitch", "kick")}  # Twitch rewards: greyed with Sign In until Twitch is signed in
     long_text = ("claimed_words", "refund_words", "winner_words")
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
-    reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
-    labels = {**community.WAIT_LABELS, "on_screen": showing.LABEL, "chat_points": "Chat Bot Points", **{f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}}
-    shows_when = {**{f"reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1))) for n in range(2, len(PLACES) + 1)},
+    reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)} | {
+        f"kick_reward_id_{n}": ("kick", lambda n=n: KICK_REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
+    labels = {**community.WAIT_LABELS, "on_screen": showing.LABEL, "chat_points": "Chat Bot Points", **{f"{kick}reward_id_{n}": f"{place} Place Reward" for kick in ("", "kick_") for n, place in enumerate(PLACES, 1)}}
+    shows_when = {**{f"{kick}reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1)))
+                     for kick in ("", "kick_") for n in range(2, len(PLACES) + 1)},
                   "card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
@@ -399,8 +427,7 @@ class FirstFiveSource(Source):
         settings = self.settings
         count = count_of(settings)
         self.status = (f"{min(len(BOARD.places), count)} of {count} place{'s' if count > 1 else ''} taken"
-                       if all(r.id for r in REWARDS[:count])
-                       else "connect Twitch to make its rewards")
+                       if _ready(count) else "pick its rewards in Settings")
         trial = self._trial.now()
         has = bool(BOARD.places)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
@@ -438,7 +465,7 @@ def _get(api, data):
     return {"places": [{"place": PLACES[i], "name": p["name"]} for i, p in enumerate(BOARD.places)],
             "count": count, "month": BOARD.month, "monthly": bool(settings.get("monthly_reset", True)),
             "leaders": BOARD.leaders(), "winners": BOARD.winners[-12:],
-            "rewards": all(r.id for r in REWARDS[:count])}
+            "rewards": _ready(count)}
 
 
 def _reset(api, data):

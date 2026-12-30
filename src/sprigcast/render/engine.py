@@ -103,6 +103,8 @@ BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next 
 CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's average (_charge)
 OWN_PACE_KINDS = frozenset({"camera"})  # pictures at their own rate: never drawn less often
 BUDGET_MARGIN = 0.8  # ...and drawn more often again only under this share of the lower step's budget
+BUDGET_BACK_S = 10.0  # slowed again this soon after going back to its full pace...
+BUDGET_HOLD_S = 60.0  # ...it keeps the slower one this long (_charge)
 WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bloom until it opens, at most this
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
 PYTHON_SAID_EVERY_S = 10.0  # how often the log may say who draws the picture
@@ -3219,6 +3221,21 @@ class Engine:
         if every < before and avg > (every * SOURCE_BUDGET_MS) * BUDGET_MARGIN:
             every = before  # only back to drawing more often once well under: Instant replay at 5.1-5.2 ms
             # switched 6 times in 6 s in the 2026-11-17 heavy run
+        if every != before:
+            # Back too soon: Chat Walkers at 3.7 to 5.3 ms went back and forth 170 times in 15 minutes on Mikedog151's
+            # E2-7110 (SC-UAMXJJ, 2026-12-29), uneven walking. One that needs slowing again right after it went back
+            # keeps the slower, even pace for BUDGET_HOLD_S. SPRIGCAST_NO_STEADY_PACE=1: as before.
+            pace = getattr(self, "_pace", None)
+            if pace is None:
+                pace = self._pace = {}
+            back_at, hold_until = pace.get(source_id, (float("-inf"), float("-inf")))
+            at = time.monotonic()
+            if every < before and at < hold_until:
+                every = before
+            elif every < before:
+                pace[source_id] = (at, hold_until)
+            elif at - back_at < BUDGET_BACK_S and not os.environ.get("SPRIGCAST_NO_STEADY_PACE"):
+                pace[source_id] = (back_at, at + BUDGET_HOLD_S)
         if every != before:
             self._source_every[source_id] = every
             # A slow-down and the recovery after it are both said, then nothing more for BUDGET_LOG_S; the next line
