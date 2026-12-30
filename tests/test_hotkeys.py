@@ -235,5 +235,9 @@ def test_a_garden_switch_hands_new_keys_to_the_running_hook(monkeypatch):
     assert [h.keys for h in made[0]._hotkeys] == ["<ctrl>+<alt>+r"]
     made[0]._hotkeys[0].call()
     assert fired == ["toggle_record"]
-    hk.apply({})  # a garden with no keys: the hook stops
+    hk.apply({})  # a garden with no keys: the hook stays, listening for nothing (Dew, build 13: a new one on the
+    assert hk._listener is made[0] and made[0]._hotkeys == [] and hk.mode == "off"  # window's thread held 0.8 s)
+    hk.apply({"toggle_stream": "Ctrl+Alt+L"})  # back to a garden with keys: the same hook takes them
+    assert len(made) == 1 and hk.mode == "global" and [h.keys for h in made[0]._hotkeys] == ["<ctrl>+<alt>+l"]
+    hk.stop()  # (closing SprigCast still stops it)
     assert hk._listener is None

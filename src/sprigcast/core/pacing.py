@@ -725,7 +725,7 @@ def watch_memory(now: float | None = None) -> str | None:
     traced = python_memory_growth()
     if traced:
         log.info("%s", traced)
-    from sprigcast.core.memory_map import _weak_pc, log_memory_map
+    from sprigcast.core.memory_map import MAP_GAP_S, _weak_pc, log_memory_map
 
     if SHOW_ON and not reason.startswith("grew"):
         # The walks wait for the next line after the show, or for memory that grew. Slowly counts too: the 24/7 show
@@ -739,7 +739,7 @@ def watch_memory(now: float | None = None) -> str | None:
             _map_was, _map_at = _memory_was, now
         return line
     _map_was, _map_at = _memory_was, now
-    log_memory_map(reason)  # and what holds the committed memory, from a thread of its own
+    log_memory_map(reason, gap_s=MAP_GAP_S)  # and what holds the committed memory, from a thread of its own
     log_helper_memory(reason)
     return line
 
