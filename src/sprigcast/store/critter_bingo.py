@@ -70,15 +70,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 77, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
-                 "Before: Its settings come as short steps of cards: your own squares are tiles with an Add, and Add Pictures gives squares their pictures."}
+          "new": "!bingo says so when a card has no Bingo yet. "
+                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -735,7 +735,7 @@ def chat_command(text: str, name: str, key: str, platform: str, mod: bool, setti
         elif platform == "youtube" or not settings.get("say_chat", True):
             _tell(key, platform, f"@{name} {told}", now, always=True)  # YouTube doesn't hear the game's own lines
         return "claim"
-    _tell(key, platform, f"@{name} your card: {_names(card, called)}", now)
+    _tell(key, platform, f"@{name} {'no Bingo yet. Your' if sub != 'card' else 'your'} card: {_names(card, called)}", now)
     return "shown"
 
 
