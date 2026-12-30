@@ -218,7 +218,8 @@ def health_line(viewer: str) -> str:
 
 # Chat: challenges, the line, the battle on now ---------------------------------------------------------------------
 
-CHALLENGE = "{b}, {a} challenges you to a Critter Battle, three critters a side! Type !accept within {s} seconds."
+# (user 2026-12-30 "you do not need a full team to battle": one or two critters fight too, so no "three a side")
+CHALLENGE = "{b}, {a} challenges you to a Critter Battle! Type !accept within {s} seconds."
 STARTS = "Critter Battle: {a} vs {b}! Pick your critter's move with 1 to 4, or it picks its own."
 NEXT_IN_LINE = "{a} vs {b} is next in line ({n} waiting)."
 LINE_FULL = "{who}, the battle line is full. Try again once one ends."

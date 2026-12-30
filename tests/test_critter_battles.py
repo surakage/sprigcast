@@ -300,3 +300,18 @@ def test_a_strike_names_its_own_critter_while_it_flies(cb):
     flying = at - critter_move_fx.lands(move) / 2
     name = cb._name(bout["fighters"][key])
     assert cb.lines_at(battle, flying)[0].startswith(f"{name} used {move}")
+
+
+def test_one_or_two_critters_battle_a_full_team(cb):
+    # (user 2026-12-30 "you do not need a full team to battle")
+    from sprigcast import team_battle
+
+    battle = team_battle.start("test:a", "test:b", {"test:a": "A", "test:b": "B"}, 0.0,
+                               {"test:a": [(5, False, 22)], "test:b": [(8, False, 20), (9, False, 20), (10, False, 20)]})
+    rnd, t = random.Random(2), 0.0
+    while not battle.winner and t < 600:
+        t += 0.1
+        team_battle.tick(battle, t, rnd)
+        cb.draw(battle, t)
+    assert battle.winner in ("test:a", "test:b")
+    assert "three" not in team_battle.CHALLENGE and "three" not in cb.lines_at(battle, 0.5)[1].lower()
