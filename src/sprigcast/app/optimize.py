@@ -1291,7 +1291,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
         notes.append("No stream set up yet. Add one in Settings › Going Live › Destinations, then run this again.")
     held = p.extra.get(HELD) or []
     if held:
-        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "
+        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings › "
                      "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")

@@ -572,25 +572,38 @@ class AppAudioSource(Source):
         self._failed: dict[int, tuple[float, float]] = {}  # pid -> (try again at, last wait)
         self._device = None  # a DesktopAudioSource when the sound comes from an output (settings "device")
         self._engine_has_it = False  # the engine reads the apps (audio/native_mixer.py): no reader here
-        self.engine_apps: tuple[int, ...] = ()  # the process ids the engine should read now (sorted)
+        # the process ids the engine should read now (sorted); None: an output's sound, no apps to name
+        self.engine_apps: tuple[int, ...] | None = None if settings.get("device") else ()
         self.status = "starting"
 
     @property
     def engine_reads_here(self) -> bool:
-        """Windows reads the apps in the engine (one thread for all of them); an output device ("device"), a Mac
-        and Linux stay with Python's readers. SPRIGCAST_NO_NATIVE_APP_SOUND=1 keeps Windows' in Python too."""
-        return (sys.platform == "win32" and not self.settings.get("device") and windows_build() >= 19041
-                and not os.environ.get("SPRIGCAST_NO_NATIVE_APP_SOUND"))
+        """Windows reads the apps in the engine (one thread for all of them), and an output device ("device") as it
+        does Desktop Sound's; a Mac's and Linux's stay with Python's readers. SPRIGCAST_NO_NATIVE_APP_SOUND=1 keeps
+        Windows' in Python too."""
+        if sys.platform != "win32" or os.environ.get("SPRIGCAST_NO_NATIVE_APP_SOUND"):
+            return False
+        if self.settings.get("device"):
+            return self._device is not None and self._device.engine_reads_here
+        return windows_build() >= 19041
 
     def native_capture(self) -> tuple[str, int]:
         """The engine reads these apps' sound itself (sprigcore.APPS): Python had a reader thread per app, six on a
         4 GB PC and one of them busy through its freezes (Mikedog151, build 48)."""
+        device = self._device
+        if device is not None:
+            return device.native_capture()
         from sprigcast.sprigcore import APPS
 
         return ("", APPS)
 
     def engine_captures(self, on: bool) -> None:
         """The engine reads the apps (on): Python's readers close, and open again when off."""
+        device = self._device
+        if device is not None:
+            self._engine_has_it = on
+            device.engine_captures(on)
+            return
         if on != self._engine_has_it:
             self._engine_has_it = on
             log.info("%s: %s", self.id, "the engine reads the apps' sound; Python's readers close" if on
@@ -622,6 +635,7 @@ class AppAudioSource(Source):
         return out
 
     def start(self) -> None:
+        self.engine_apps = None if self.settings.get("device") else ()
         if self.settings.get("device"):
             from sprigcast.sources.audio import DesktopAudioSource
 

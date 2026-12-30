@@ -64,12 +64,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 118, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 119, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Lighter: drawn by SprigCast's engine. "
+          "new": "With two ponds in your garden, a muted one or one off air no longer keeps the other one silent. "
+                 "Before: Lighter: drawn by SprigCast's engine. "
                  "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
                  "Before: The day's free Worms no longer make SprigCast pause when a viewer first chats. "
                  "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
@@ -1605,18 +1606,20 @@ def _cast_view(cast: dict[str, Any], now: float, out: dict[str, Any]) -> dict[st
 
 # Sound: what should be heard right now, each thing once (user 2026-12-24 "did u add sound effects") -----------------
 
-_HEARD: dict[str, Any] = {"cast": None, "done": set()}
+_HEARD: dict[Any, dict[str, Any]] = {}  # where it's heard (Source.heard_on) -> {"cast", "done", "prank"} given there
 JINGLES = {"junk": "", "common": "catch", "uncommon": "catch", "treasure": "rare", "rare": "rare", "epic": "rare",
            "legendary": "legend"}
 REEL_EVERY_S = 0.5  # the reel's clicks are half a second long and follow one another through a fight
 
 
-def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
+def sound_cues(now: float, lively: bool = True, where: Any = None) -> list[tuple[str, float]]:
     """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
     the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
-    quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
+    quiet pond. Each is given once for each `where` (Source.heard_on), so a pond on both canvases isn't twice as loud;
+    one whose moment has passed (the card was added mid-cast) is never played late."""
     cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
-    done: set = _HEARD["done"]
+    given = _HEARD.setdefault(where, {"cast": None, "done": set(), "prank": None})
+    done: set = given["done"]
     out: list[tuple[str, float]] = []
 
     def once(key, name: str, gain: float = 1.0) -> None:
@@ -1625,20 +1628,20 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
             out.append((name, gain))
 
     prank = _STATE.get("prank")
-    if prank and now - prank["at"] < 0.5 and _HEARD.get("prank") is not prank:  # a splash, or the giant fish's wake
-        _HEARD["prank"] = prank
+    if prank and now - prank["at"] < 0.5 and given["prank"] is not prank:  # a splash, or the giant fish's wake
+        given["prank"] = prank
         out.append(("splash", 1.0 if prank["kind"] == "splash" else 0.6))
     if cast is None:
-        if _HEARD["cast"] is not None or len(done) > 32:
+        if given["cast"] is not None or len(done) > 32:
             done.clear()
-            _HEARD["cast"] = None
+            given["cast"] = None
         frozen = POND.season == "winter" and POND.spot != "cove"
         if lively and not POND.paused and not frozen and now % JUMP_EVERY_S < 0.3:
             once(("jump", int(now // JUMP_EVERY_S)), "jump", 0.55)
         return out
-    if _HEARD["cast"] is not cast:
+    if given["cast"] is not cast:
         done.clear()
-        _HEARD["cast"] = cast
+        given["cast"] = cast
     _cast_cues(cast, now, once)
     return out
 
@@ -4132,10 +4135,12 @@ class PondCastSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         settings = self.settings
         now = time.monotonic()
-        if settings.get("sound", True) and not showing.chat_only(settings):
+        # A pond that's silent (muted, off air, asleep) takes no sound: another one may be heard (Dew, build 13)
+        unheard = self.asleep or self.heard_on == ()
+        if settings.get("sound", True) and not unheard and not showing.chat_only(settings):
             lively = bool(settings.get("idle_life", True)) and not settings.get("hide_idle") and not _small(settings)
             try:
-                cues = sound_cues(now, lively)
+                cues = sound_cues(now, lively, self.heard_on)
             except (KeyError, TypeError, AttributeError):  # the cast changed under us (another thread): next block
                 cues = []
             for name, gain in cues:

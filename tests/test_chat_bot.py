@@ -293,7 +293,7 @@ def test_a_refused_bot_line_goes_out_as_your_own_account(monkeypatch):
     monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sprigbot")
     monkeypatch.setattr(chat_bot, "_refused", lambda what, platform, why: refused.append(why))
 
-    kick_bot = moderation.ModerationError("Sign the Kick bot in again (Tools > Chat Bot).")
+    kick_bot = moderation.ModerationError("Sign the Kick bot in again (Tools › Chat Bot).")
 
     def send(platform, channel, text, as_bot=False):
         if as_bot:
@@ -301,7 +301,7 @@ def test_a_refused_bot_line_goes_out_as_your_own_account(monkeypatch):
         said.append(platform)
 
     def bot_send(channel, text):
-        raise chat_bot.BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
+        raise chat_bot.BotError("The bot's Twitch sign-in expired. Sign it in again (Tools › Chat Bot).")
 
     monkeypatch.setattr(moderation, "say", send)
     monkeypatch.setattr(chat_bot, "_bot_send", bot_send)

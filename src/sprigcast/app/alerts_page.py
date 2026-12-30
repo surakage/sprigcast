@@ -1011,7 +1011,7 @@ class Step:
             _fit(rule)
             for box in (self.tier, self.reward, self.amount_unit):  # (one of them at a time, so all on one line)
                 box.hide()
-            self.reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            self.reward.setToolTip(tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
             self._row("when", "Plays When", _line(rule, self.amount, self.tier, self.reward, self.amount_unit, gap=8))
             told(rule, self._rule_changed)
             for box in (self.amount, self.tier, self.reward):

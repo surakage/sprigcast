@@ -281,7 +281,7 @@ def set_device(source: SourceConfig, device: str) -> None:
     old = str(source.settings.get("device", "default") or "default")
     source.settings = {**source.settings, "device": device}
     if sound_name_is_ours(source.name, source.kind, old):
-        base = "Desktop audio" if source.kind == "audio_output" else "Mic"
+        base = "Desktop Sound" if source.kind == "audio_output" else "Mic"
         source.name = base if device == "default" else f"{base} ({device})"
         log.info("sound %s: renamed %s for its new device", source.id, source.name)
 
@@ -831,7 +831,6 @@ class AudioPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.device_combos: dict[str, QComboBox] = {}
-        self.on_ducking = None  # set by the main window: opens the Ducking window
         self.on_change = None  # called at each change made here (the Sound window saves by itself)
         self.only, self.first = only, first
         self.touched = False  # something here was changed and isn't in the garden yet
@@ -983,7 +982,7 @@ class AudioPage(QWidget):
     )
 
     def _ducking(self) -> QWidget:
-        """Ducking: on or off, then its fine tuning two columns across. More… picks which sounds are voices."""
+        """Ducking: on or off, its fine tuning, and which sounds lead or go quieter."""
         group = QGroupBox(tt("Ducking"))
         if self.only:  # (0.8 flat, Petal pc-08 set 16) two panes of lined rows: how it sounds | which sounds
             group.setTitle("")
@@ -1281,11 +1280,6 @@ class AudioPage(QWidget):
         self._fill_duck_lists()
         self._touched()
 
-    def _more_ducking(self) -> None:
-        if self.on_ducking:
-            self.on_ducking(self)
-            self._load_ducking()
-
     # Meters (Devices): only while that tab is on screen ------------------------------------
 
     def _tab_shown(self, *_args) -> None:
@@ -1344,7 +1338,7 @@ class AudioPage(QWidget):
         box.setSpacing(12)
         c = self.collection
         self.global_on = QCheckBox(tt("Use the same mic and desktop sound in every bloom"))
-        self.global_on.setToolTip(tr("Off: they stay closed and leave the Sound list; add your own in Build → + Add"))
+        self.global_on.setToolTip(tr("Off: they stay closed and leave the Sound list; add your own in Build › + Add"))
         self.global_on.setChecked(c.audio.global_devices)
         box.addWidget(self.global_on)
         form = QFormLayout()
@@ -1360,11 +1354,11 @@ class AudioPage(QWidget):
         if not global_ids:
             # (Dew's sweep 19) nothing for the switch to share: it read "on" beside "No global devices"
             self.global_on.hide()
-            form.addRow(_hint(tr("No mic or desktop sound for every bloom yet. Add one in Build → + Add.")))
+            form.addRow(_hint(tr("No mic or desktop sound for every bloom yet. Add one in Build › + Add.")))
         box.addLayout(form)
         if any(is_mixer_app_device(n) for n in audio_devices.get("audio_output", [])):
             box.addWidget(_hint(tr("Elgato Wave Link is here: its channels (Game, Music, System…) are at the top of "
-                                "each list. A game or window capture can take its own sound too: right-click it → "
+                                "each list. A game or window capture can take its own sound too: right-click it › "
                                 "Sound. If you use a Wave Link mix that holds your mic, turn the separate Mic off.")))
         own = [s for s in c.sources if s.kind in AUDIO_DEVICE_KINDS and s.id not in global_ids]
         self._own_card = None
@@ -1636,7 +1630,7 @@ class AudioPage(QWidget):
                     chip.setObjectName("audioChip")
                     chip.ensurePolished()  # measured in the chip's own font, not the app's (GNOME's 11 pt cut
                     metrics = chip.fontMetrics()  # "Desktop aud…" on Lichen's Ubuntu, build 19)
-                    room = max(CHIP_TEXT_PX, metrics.horizontalAdvance(tr("Desktop audio")) + 2)
+                    room = max(CHIP_TEXT_PX, metrics.horizontalAdvance(tr("Desktop Sound")) + 2)
                     cut = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
                     chip.setAccessibleName(cut)  # the name alone, for screen readers (the text has the dot too)
                     chip.setTextFormat(Qt.TextFormat.RichText)

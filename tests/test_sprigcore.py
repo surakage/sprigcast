@@ -21,8 +21,10 @@ def fresh(monkeypatch):
     monkeypatch.setattr(sprigcore, "_software", [])
     monkeypatch.setattr(sprigcore, "_opengl_card", lambda: [])  # never this machine's own OpenGL
     sprigcore._lib.cache_clear()
+    sprigcore._media_lib.cache_clear()
     yield monkeypatch
     sprigcore._lib.cache_clear()
+    sprigcore._media_lib.cache_clear()  # it remembered "no such file" for every test after these
 
 
 def test_the_engine_draws_unless_told_not_to(fresh):

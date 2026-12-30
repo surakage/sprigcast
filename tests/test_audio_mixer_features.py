@@ -5,7 +5,8 @@ import types
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import BLOCK, Ducking, Mixer, levels
+from sprigcast.audio.mixer import BLOCK, Ducking, levels
+from tests.sound import Mixer
 
 
 class Fake:
@@ -176,24 +177,6 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def test_ducking_dialog_saves_settings_and_voices(app):
-    from sprigcast.app.ducking_dialog import DuckingDialog
-    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
-
-    col = SceneCollection(canvases=[Canvas(id="h", width=64, height=36)], sources=[
-        SourceConfig(id="mic", kind="audio_input", name="Mic"),
-        SourceConfig(id="desk", kind="audio_output", name="Desktop audio")])
-    dialog = DuckingDialog(col)
-    assert dialog.voice_boxes["mic"].isChecked() and not dialog.voice_boxes["desk"].isChecked()
-    dialog.enabled.setChecked(True)
-    dialog.amount.setValue(20)
-    dialog.voice_boxes["desk"].setChecked(True)
-    dialog.apply_to(col)
-    assert col.audio.ducking and col.audio.duck_amount_db == -20
-    assert col.sources[1].settings["duck_voice"] is True
-    SceneCollection.model_validate(col.model_dump())
-
-
 def test_main_window_mixer_controls(app, tmp_path, monkeypatch):
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
@@ -238,10 +221,10 @@ def test_named_tracks_each_get_the_sources_that_go_to_them():
     mixer.add_tap(streamed.append)
     mixer.add_tap(recorded.append, ("recording", "voice", "clips"))
     mixed = mixer.tick()
-    assert streamed[0][0, 0] == pytest.approx(0.375) and mixed is streamed[0]
+    assert streamed[0][0, 0] == pytest.approx(0.375) and np.array_equal(mixed, streamed[0])
     rec, voice, clips = recorded[0]
     assert rec[0, 0] == pytest.approx(0.75) and voice[0, 0] == pytest.approx(0.25)
-    assert clips is rec  # same sources: mixed once
+    assert np.array_equal(clips, rec)  # the same sources
     assert mixer._meters["master"][1] == pytest.approx(levels(np.full((BLOCK, 2), 0.375, dtype=np.float32))[1])
 
 

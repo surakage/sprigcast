@@ -448,6 +448,29 @@ def _type_problem(usual: Any, value: Any) -> str:
     return ""
 
 
+# Settings any leaf may carry whatever its kind (its sound in the Sound card, its look, Live states...), so they're
+# never named as unknown: a media's "muted" is real though media's defaults don't list it (Dew, build 13).
+SHARED_SETTINGS = frozenset((
+    "monitor_db", "monitor_low_delay", "duck_voice", "muted_talk_off", "in_split", "split_made", "split_held",
+    "music_mode", "apps_own", "capture_of", "hide", "stand_by_style", "stand_by_line", "leaf_record", "look",
+    "custom_look", "keep_running", "follows", "sound_id"))
+
+
+def _unknown_settings(kind: str, sent: dict[str, Any]) -> list[str]:
+    """Settings an app sent that the kind doesn't have (kept, but nothing reads them), so the answer can say so.
+    Only for kinds that list their settings and check none themselves (a plugin's check_settings may take more)."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(kind)
+    defaults = getattr(cls, "defaults", None) or {}
+    if not defaults or getattr(cls, "check_settings", None) is not None:
+        return []
+    from sprigcast.control.who import SOUND_KEYS
+
+    known = set(defaults) | set(SOUND_KEYS) | SHARED_SETTINGS | ({"sound"} if kind == "browser" else set()) | ({"file"} if "path" in defaults else set())
+    return sorted(k for k in sent if k not in known)
+
+
 def _checked_settings(col, kind: str, settings: dict[str, Any]) -> dict[str, Any]:
     """Settings an app sends, checked by the source's kind when it can (a plugin's check_settings(col, settings)
     returns them tidied, e.g. a name matched to an id, or raises ValueError saying what's wrong)."""
@@ -462,7 +485,12 @@ def _checked_settings(col, kind: str, settings: dict[str, Any]) -> dict[str, Any
         settings["mute"] = sound == "off"
         if sound != "off":
             settings["audio_to_mixer"] = sound == "sprigcast"
-    for key, usual in (getattr(cls, "defaults", None) or {}).items():
+    defaults = getattr(cls, "defaults", None) or {}
+    if "path" in defaults and "file" not in defaults and "file" in settings and "path" not in settings:
+        # A media leaf's file is its path: "file" was taken and dropped, so the leaf played nothing (Dew, build 12)
+        settings = dict(settings)
+        settings["path"] = settings.pop("file")
+    for key, usual in defaults.items():
         # A value of another type than the kind's own (a list for a number, nothing for text) made the source
         # fail every time it was drawn (sim PC 2026-11-28).
         if key in settings and (problem := _type_problem(usual, settings[key])):
@@ -623,7 +651,7 @@ class NativeApi:
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
-                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Store).")
+                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools › Plugins › Store).")
             raise ApiError("unknown_action", f"No action {name!r}. app.actions lists them all.")
         return found.run(data)
 
@@ -763,7 +791,13 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        return False
+        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
+            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
+            from sprigcast.core.source import source_class
+
+            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
+        except Exception:  # noqa: BLE001 (a plugin removed since)
+            return False
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
@@ -930,7 +964,7 @@ class NativeApi:
                                     "enabled": added, "actions": sorted(a for a, n in store.items() if n == plugin.name)}
         return {"plugins": sorted(found.values(), key=lambda p: (not p["enabled"], str(p["name"]).lower()))}
 
-    @action("plugins.simulations", "The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview "
+    @action("plugins.simulations", "The made-up Twitch, YouTube and Kick events a plugin leaf's right-click › Preview "
             "offers: {\"source\"} answers {\"simulations\": [{\"id\", \"label\", \"platform\"}]}.")
     def plugins_simulations(self, data):
         from sprigcast.core.source import source_class
@@ -942,9 +976,9 @@ class NativeApi:
         made = cls.simulations({**getattr(cls, "defaults", {}), **config.settings}) if cls is not None else []
         return {"simulations": [{"id": i, "label": label, "platform": p} for i, label, p in made]}
 
-    @action("plugins.simulate", "Show a made-up event on a plugin leaf, as right-click > Preview does: "
+    @action("plugins.simulate", "Show a made-up event on a plugin leaf, as right-click › Preview does: "
             "{\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no "
-            "count changes.")
+            "count changes. A leaf no bloom on screen shows is refused (not_allowed, reason not_on_screen).")
     def plugins_simulate(self, data):
         source_id, simulation = str(data.get("source") or ""), str(data.get("simulation") or "")
         # (The host is the window's Control API view, with no engine of its own: asking it for one found nothing,
@@ -953,8 +987,21 @@ class NativeApi:
         source = instance(source_id) if instance is not None else None
         if source is None:
             raise ApiError("not_found", "That leaf isn't showing now (put it on a bloom first).")
+        if getattr(source, "asleep", False):  # running, but no bloom on screen shows it: nobody sees or hears it
+            raise ApiError("not_allowed", f"{source_id} isn't on screen in any bloom, so nobody would see or hear "
+                                          "the Preview: show a bloom it's in first.", reason="not_on_screen")
         if not source.simulate(simulation):
-            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r}.")
+            # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
+            # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
+            try:
+                listed = {s["id"] for s in self.plugins_simulations({"source": source_id})["simulations"]}
+            except ApiError:  # running but not in the garden's list (a test leaf): only "no such one" is left
+                listed = set()
+            if simulation in listed:
+                raise ApiError("busy", f"{source_id} can't show {simulation!r} right now (another Preview may "
+                                       "still be showing, or what it needs isn't on the bloom). Try again soon.")
+            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r} (plugins.simulations "
+                                          "lists them).", field="simulation")
         return {"shown": simulation}
 
     @action("app.stats", "Frames per second, render time and memory.")
@@ -1125,7 +1172,7 @@ class NativeApi:
             return holder, layouts
         inner: list[Scene] = []
         for layout in layouts:
-            sprig = self.col.give_sprig(layout)  # an empty bloom made in Build gets its sprig now
+            sprig = self.col.sprig_for_leaf(layout)  # as Build's + picks it (an empty bloom gets its sprig now)
             shape = self.col.shape_for(sprig, layout.canvas)
             if shape.canvas != layout.canvas:
                 shape = self.col.add_shape(sprig, layout.canvas, self.col.new_id(f"{sprig.id}-{layout.canvas}"))
@@ -1133,7 +1180,7 @@ class NativeApi:
                 inner.append(shape)
         return holder, inner
 
-    @action("item.add", "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
+    @action("item.add", "Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
             source="name or id", bloom="?bloom to add to", sprig="?sprig to add to",
             shape="?both (default), horizontal or vertical", visible="?true (default) or false")
     def item_add(self, data):
@@ -1604,12 +1651,17 @@ class NativeApi:
         self.host.commit("scenes")
         return {"sprig": part.name, "to": to.name}
 
+    def _layout_or_sprig(self, data) -> Scene:
+        """A sprig's own layout for another canvas (a linked vertical sprig, "Camera (Vertical)") by its id or name,
+        else the sprig: a linked one isn't in the sprig list (Dew, build 13: not found by either)."""
+        wanted = _get(data, "sprig", str)
+        return next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
+            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+
     @action("sprig.unlink", "A linked vertical sprig becomes its own again, with its own copy of each thing "
             "(same settings, same place).", sprig="name or id of the vertical one")
     def sprig_unlink(self, data):
-        wanted = _get(data, "sprig", str)
-        part = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
-            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+        part = self._layout_or_sprig(data)
         if self.col.linked_sprig(part) is None:
             raise ApiError("not_allowed", f"{part.name} isn't linked.", reason="not_linked")
         self.col.unlink_sprig(part)
@@ -1944,12 +1996,16 @@ class NativeApi:
             source="name or id", settings="{key: value}")
     def source_set(self, data):
         source = self._source(data, "source")
-        settings = _checked_settings(self.col, source.kind, _get(data, "settings", dict))
+        sent = _get(data, "settings", dict)
+        settings = _checked_settings(self.col, source.kind, sent)
         before = source.settings
         source.settings = {**source.settings, **settings}
         sound_changed(source, before)
         self.host.commit("sources")
-        return {"id": source.id, "settings": dict(source.settings)}
+        out = {"id": source.id, "settings": dict(source.settings)}
+        if unknown := _unknown_settings(source.kind, sent):
+            out["unknown"] = unknown
+        return out
 
     @action("source.new", "Make a source (a browser page, text, image...). Put it in a bloom with item.add.",
             name="name", kind="browser, text, image, color, media...", settings="?{key: value}, e.g. url, width, height")
@@ -1968,6 +2024,7 @@ class NativeApi:
             raise ApiError("busy", f"There's already a source called {name!r}.", field="name", reason="already_exists")
         defaults = dict(getattr(source_class(kind), "defaults", None) or {})
         recognized = self._smart_link(kind, settings)
+        unknown = _unknown_settings(kind, settings)
         settings = _checked_settings(self.col, kind, settings)
         source = SourceConfig(id=self.col.new_source_id(kind), kind=kind, name=name, settings={**defaults, **settings})
         self.col.sources.append(source)
@@ -1975,6 +2032,8 @@ class NativeApi:
         out = {"id": source.id, "name": source.name, "kind": kind, "settings": dict(source.settings)}
         if kind == "browser":
             out["recognized"] = recognized
+        if unknown:
+            out["unknown"] = unknown  # kept, but this kind has no such setting: a misspelling, most likely
         return out
 
     def _smart_link(self, kind: str, settings: dict[str, Any]) -> dict[str, str] | None:
@@ -2038,7 +2097,7 @@ class NativeApi:
     @action("sprig.rename", "Give a sprig a new name, in every shape and every bloom it's in. A name already taken "
             "gets a number.", sprig="name or id", name="new name")
     def sprig_rename(self, data):
-        part = self.col.main_part(self._sprig(data))
+        part = self.col.main_part(self._layout_or_sprig(data))
         self._rename_scene(part, _get(data, "name", str))
         return {"sprig": part.name, "sprigId": part.id}
 
@@ -2216,7 +2275,7 @@ class NativeApi:
 
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
-            "Tools → Chat → TikFinity sends TikTok chat)",
+            "Tools › Chat › TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
@@ -2232,7 +2291,7 @@ class NativeApi:
             raise _bad("platform must be one of all, twitch, youtube, kick, tiktok.")
         tiktok = tikfinity_send.ready()
         if platform == "tiktok" and not tiktok:
-            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → Chat → TikFinity to write in TikTok chat.")
+            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools › Chat › TikFinity to write in TikTok chat.")
         who = _get(data, "as", str, optional=True, default="me")
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
@@ -2453,7 +2512,7 @@ class NativeApi:
     def phone_stream_keys(self, data):
         device = self._paired_device()
         if device is None:
-            raise ApiError("not_allowed", "Only a paired device (Settings → Connections) can ask for stream keys.",
+            raise ApiError("not_allowed", "Only a paired device (Settings › Connections) can ask for stream keys.",
                            reason="not_paired")
         asks = NativeApi._key_asks
         ask = asks.get(device.key)
@@ -3023,7 +3082,7 @@ class NativeApi:
             chat_extras.STREAM.entries.clear()
         return {"entries": len(entries), "winner": {"user": name, "platform": platform}}
 
-    @action("chatbot.saps", "The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, "
+    @action("chatbot.saps", "The Chat Bot's Saps (live data from a website, Chat Bot › Sap): name, site, style, "
             "cacheS, hasKey and preset. Keys and links are never sent.")
     def chatbot_saps(self, data):
         from urllib.parse import urlsplit
@@ -3118,7 +3177,7 @@ class NativeApi:
         workers.run(chat_modes.clear, place, name="chat-clear")
         return {"queued": True}
 
-    @action("automod.get", "Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast "
+    @action("automod.get", "Auto Mod's settings (Tools › Chat › Chat Bot › Auto Mod) and what it has done since SprigCast "
             "opened: matched, acted, failed and held back, and matches by rule.")
     def automod_get(self, data):
         from sprigcast.chat import automod
@@ -3442,7 +3501,7 @@ class NativeApi:
             raise _bad("seconds must be 1 to 3600.")
         pin = _PLUGIN_ACTIONS.get("pin.set")
         if pin is None:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools › Plugins › Store).")
         if message.notice or not message.text:
             raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
         pin.run(self, {"text": message.text, "user": message.user})
@@ -3476,7 +3535,7 @@ class NativeApi:
     @action("chat.unpin", "Take the pinned chat line down.")
     def chat_unpin(self, data):
         if "pin.clear" not in _PLUGIN_ACTIONS:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools › Plugins › Store).")
         return self._unpin()
 
     # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins
@@ -3677,7 +3736,7 @@ class NativeApi:
                 [r for r in found if r.id == name] or [r for r in found if r.title.lower() == name.lower()]
             if not match:
                 raise _missing(f"No {platform} reward called {name!r}"
-                               + ("" if found else " (open Tools → Chat → Rewards once, or ask from a connected app)")
+                               + ("" if found else " (open Tools › Chat › Rewards once, or ask from a connected app)")
                                + ".", "reward", name)
             reward = match[0]
             if not reward.ours:
@@ -3954,7 +4013,7 @@ class NativeApi:
         self.host.commit("sound")
         return self._split_info()
 
-    @action("audioSplit.get", "App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, "
+    @action("audioSplit.get", "App Split (Tools › Sound › App Split): whether it's on, and each channel (Music, SFX, TTS, "
             "Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.")
     def audio_split_get(self, data):
         return self._split_info()
@@ -4100,13 +4159,15 @@ class NativeApi:
             raise ApiError("busy", "Already recording.", reason="already_running")
         return self._start(self.host.start_record, data, "recording")
 
-    @action("record.stop", "Stop recording.")
+    @action("record.stop", "Stop recording. Answers the files as they are being written (one per canvas); "
+            "record.saved names them once they are closed and finished (with Save as MP4 on, the .mp4s).")
     def record_stop(self, data):
         status = self.host.record_status()
         if status is None:
             raise ApiError("not_allowed", "Not recording.")
         self.host.stop_record()
-        return {"file": status.get("path", "")}
+        path = status.get("path", "")
+        return {"file": path, "files": list(status.get("files") or ([path] if path else []))}
 
     @action("record.toggle", "Start or stop recording (starting answers like record.start).",
             force="?true: record anyway")
@@ -4169,7 +4230,7 @@ class NativeApi:
         return ["Clips Mix", *(audio.track_name(i) for i in range(1, len(AUDIO_TRACKS) + 1))]
 
     @action("clips.set", "Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps "
-            "(Settings → Recording → Clips). Clips that are ready start again with the new length or tracks.",
+            "(Settings › Recording › Clips). Clips that are ready start again with the new length or tracks.",
             on="?true or false", seconds="?5 to 600", tracks="?0 (the Clips mix) and tracks 1-5 to keep, e.g. [1, 3]")
     def clips_set(self, data):
         from sprigcast.core.scene import AUDIO_TRACKS

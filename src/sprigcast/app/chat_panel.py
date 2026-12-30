@@ -2240,7 +2240,7 @@ class ChatPanel(QWidget):
             entry("out", "Pop Out", lambda: self.on_pop and self.on_pop())
             entry("close", "Close Chat", lambda: self.on_close and self.on_close())
             menu.addSeparator()
-        entry("gear", "Chat Settings", lambda: self._main("open_chat_bot"))
+        entry("gear", "Chat Settings", lambda: self._main("open_chat_bot", "home"))
         return menu
 
     def _look_menu(self, menu: QMenu) -> None:

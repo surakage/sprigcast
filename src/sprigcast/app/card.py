@@ -891,7 +891,13 @@ class CardDialog(QDialog):
 
     def add_buttons(self, primary: str, cancel: str | None = "Cancel", close: bool = False) -> QPushButton:
         """Cancel and the main button, bottom right. Returns the main button. cancel None: the main button only;
-        close: that one button is Close's slate, not green (Support, a window with nothing to save)."""
+        close: that one button is Close's slate, not green (a window that saves as you go; "Done" always is).
+
+        One rule for every pop-up: something to save = slate Cancel and green Save; saved as you go = slate Done."""
+        if cancel is None and primary in ("Done", "Close"):  # it saves as you go: one slate Done, never a × too
+            close = True
+            if getattr(self, "_cross", None) is not None:
+                self._cross.hide()
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)

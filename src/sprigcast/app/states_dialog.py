@@ -106,7 +106,7 @@ class StatesDialog(CardDialog):
         self.item_list.clear()
         state = self.states[row] if 0 <= row < len(self.states) else None
         self.item_list.setEnabled(state is not None)
-        self.shows_label.setText((tr("“{name}” shows", name=state.name) if state else tr("Add a state with + State")))
+        self.shows_label.setText((tr("“{name}” shows", name=state.name) if state else tr("Sprigs")))
         for source_id, name in self.items:
             entry = QListWidgetItem(name)
             entry.setData(Qt.ItemDataRole.UserRole, source_id)

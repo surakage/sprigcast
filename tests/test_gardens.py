@@ -648,7 +648,7 @@ def test_a_garden_whose_leaf_became_a_tool_says_so_and_keeps_a_copy(setup, caplo
         garden = shelf.load_garden(entry)
     assert not any(s.kind == "critter_faces" for s in garden.sources) and not any(s.id == "part-f" for s in garden.scenes)
     assert garden.retired == {"critter_faces": {"filter": "fox"}}
-    assert "now a tool in Tools > Plugins" in caplog.text and "Critter Faces" in caplog.text
+    assert "now a tool in Tools › Plugins" in caplog.text and "Critter Faces" in caplog.text
     copy = file.with_suffix(".before-tools.bak")
     assert copy.read_bytes() == before
     assert "Faces" in [g.name for g in shelf.gardens()] and len([g for g in shelf.gardens() if "before" in g.name]) == 0

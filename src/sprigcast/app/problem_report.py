@@ -209,7 +209,6 @@ def _install() -> str:
 
 MY_KEY = "reports/my_key"  # QSettings: a random key made on this PC; only its hash is kept by the inbox
 THREAD_KINDS = ("bug", "idea", "question", "crash", "problem")  # reports that start a conversation
-NOTE_MAX = 4000
 
 
 def my_key(settings=None) -> str:

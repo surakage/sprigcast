@@ -13,7 +13,8 @@ from test_native_media import (
 )
 
 from sprigcast.audio import peek
-from sprigcast.audio.mixer import BLOCK, Mixer
+from sprigcast.audio.mixer import BLOCK
+from tests.sound import Mixer
 from sprigcast.audio.preview import Preview
 from sprigcast.core.filters import AudioChain
 from sprigcast.core.scene import Filter, SourceConfig

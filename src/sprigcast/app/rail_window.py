@@ -284,8 +284,14 @@ class RailWindow(QDialog):
     def _show(self, key: str) -> None:
         self.ensure(key)
         self.stack.setCurrentWidget(self._holders[key])
+        self._say_page()
         self.page_shown(key)
         QTimer.singleShot(0, self, self._fit_page)
+
+    def _say_page(self) -> None:
+        """"Sound"; with the rail folded to its icons, the open page's name after it, as Settings (Dew, build 12)."""
+        page = next((tt(p[1]) for p in self.PAGES if _is_page(p) and p[0] == self.current_page()), "")
+        self.heading.setText(f"{tt(self.TITLE)} › {page}" if self._compact and page else tt(self.TITLE))
 
     def page_shown(self, key: str) -> None:
         """For a window that has something to start or stop with a page."""
@@ -446,6 +452,7 @@ class RailWindow(QDialog):
                 self.swap_row_widget(row, None)
                 row.setText(row.data(Qt.ItemDataRole.UserRole + 1) or row.text())
                 row.setSizeHint(QSize(0, 24))
+        self._say_page()
         for entry in (p for p in self.PAGES if _is_page(p)):
             row, name = self._row_of(entry[0]), tt(entry[1])
             row.setText("" if compact else name)

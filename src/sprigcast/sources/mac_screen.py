@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 HELPER = "SprigCastScreen"
 ENV = "SPRIGCAST_SCREEN_HELPER"  # another helper, for tests and development
 LIST_TTL_S = 2.0  # a picker opening and a source starting share one listing
-REFUSED = ("refused: allow SprigCast under System Settings > Privacy & Security > Screen & System Audio Recording, "
+REFUSED = ("refused: allow SprigCast under System Settings › Privacy & Security › Screen & System Audio Recording, "
            "then start SprigCast again")
 EXITS = {2: "waiting for target", 3: REFUSED}
 

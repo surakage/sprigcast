@@ -345,3 +345,39 @@ def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, m
     assert len(d.step_lines) > 1
     assert len(seen) == 1, seen
     d.close()
+
+
+def test_a_grid_makes_a_things_rows_when_it_is_picked():
+    """(Dew, 0.7 build 12) Acorn Toss took a second to open: 69 things' rows were made to show four. Now the picked
+    one's only; the cells' prices, what is saved and Set Them All are as if every row was there."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("acorn_toss").AcornTossSource
+    had = {**cls.defaults, "cost_berry": 75, "on_egg": False, "pay_pie": "both", "pay_duck": "free",
+           "pay_sp_ink": "leaves", "bits_sp_peck": "100", "vol_mud": 40}
+
+    def said(d):
+        return {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
+
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), had, None, cls=cls)
+    things = sum(len(g.grid_cells) for g in d.thing_grids)
+    assert len(d._unbuilt) == things - len(d.thing_grids) and not dict.__contains__(d.fields, "cost_berry")
+    before, values = said(d), d.values()
+    assert values == {**values, **had} and d.to_save(had) == had
+    d.thing_grids[0].grid_cells["on_berry"].click()
+    assert dict.__contains__(d.fields, "cost_berry") and len(d._unbuilt) == things - len(d.thing_grids) - 1
+    d.build_all_cards()  # every row made: the same words, the same values
+    assert not d._unbuilt and not d._lazy_values and said(d) == before and d.values() == values
+    d.close()
+
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), had, None, cls=cls)
+    d._set("all_group", "everything")
+    d._set("all_pay", "leaves")
+    d._set("all_cost", 40)
+    waiting = len(d._unbuilt)
+    cls.note_buttons["all_group"][2](d)
+    assert len(d._unbuilt) == waiting and said(d)["on_berry"] == said(d)["on_sp_peck"] == "40"
+    d.thing_grids[0].grid_cells["on_berry"].click()
+    assert d.fields["cost_berry"].value() == 40 and d.fields["pay_berry"].currentData() == "leaves"
+    assert d.values()["cost_sp_peck"] == 40
+    d.close()

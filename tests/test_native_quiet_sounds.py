@@ -114,3 +114,80 @@ def test_a_plugins_changed_volume_is_heard_at_the_next_block(mixers):
         mixer.tick()
     same = [np.array_equal(b[:, 0], b[:, 1]) for b in got if b.any()]
     assert not any(same[:10]) and all(same[-6:])
+
+
+@pytest.mark.parametrize("why", ["muted", "off air", "asleep"])
+def test_a_silent_pond_leaves_the_sounds_to_the_one_you_hear(mixers, monkeypatch, why):
+    """(Dew, 0.7 build 13: Pond Cast's preview showed a whole catch, silent) Each sound is given once, and a second
+    pond, awake but muted or off air, took it."""
+    import time
+
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(pc, "_HEARD", {})
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond())
+    silent, on_air = (pc.PondCastSource(sid, {**pc.PondCastSource.defaults, "idle_life": False, "monitor": True})
+                      for sid in ("pond-1", "pond-2"))
+    silent.settings["muted"] = why == "muted"
+    silent.asleep = why == "asleep"
+    twin = pc.PondCastSource("pond-3", dict(on_air.settings))
+
+    def loudest(sources) -> float:
+        pc._HEARD.clear()
+        now = time.monotonic()
+        pc.POND.now = {"key": "twitch:1", "name": "Ivy", "place": "twitch", "start": now, "bite_at": now + 9.0}
+        mixer = mixers(sources)
+        mixer.bloom_out = frozenset({"pond-1"} if why == "off air" else ())
+        got = []
+        mixer.add_tap(lambda block: got.append(np.array(block)))
+        for _ in range(12):
+            mixer.tick()
+        return float(np.abs(np.array(got)).max())
+
+    alone = loudest([on_air])
+    assert alone > 0.05
+    on_air._playing.clear()
+    assert loudest([silent, on_air]) == pytest.approx(alone, abs=1e-4)
+    on_air._playing.clear()
+    assert loudest([twin, on_air]) == pytest.approx(alone, abs=1e-4)  # both heard: still once, not twice as loud
+
+
+@pytest.mark.parametrize("why", ["muted", "off air", "asleep"])
+@pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "doodle_patch"])
+def test_a_silent_copy_leaves_the_sounds_to_the_one_you_hear(mixers, monkeypatch, name, why):
+    """As Pond Cast above: these three gave each sound to whichever copy asked first."""
+    import importlib
+    import time
+
+    plugin = importlib.import_module(f"sprigcast.store.{name}")
+    cls = next(c for c in vars(plugin).values()
+               if isinstance(c, type) and c.__module__ == plugin.__name__ and hasattr(c, "read_block"))
+    silent, on_air, twin = (cls(sid, {**cls.defaults, "monitor": True}) for sid in ("s-1", "s-2", "s-3"))
+    silent.settings["muted"] = why == "muted"
+    silent.asleep = why == "asleep"
+
+    def loudest(sources) -> float:
+        for source in sources:
+            source._playing.clear()
+        now = time.monotonic()
+        if name == "acorn_toss":
+            monkeypatch.setattr(plugin, "THROWS", [plugin.Throw("acorn", 0.5, 0.5, now)])
+        else:
+            monkeypatch.setattr(plugin, "_POPS" if name == "critter_memes" else "_CHIMES", [now])
+            monkeypatch.setattr(plugin, "_HEARD", {})
+        mixer = mixers(sources)
+        mixer.bloom_out = frozenset({"s-1"} if why == "off air" else ())
+        got = []
+        mixer.add_tap(lambda block: got.append(np.array(block)))
+        for _ in range(12):
+            mixer.tick()
+        return float(np.abs(np.array(got)).max())
+
+    try:
+        alone = loudest([on_air])
+        assert alone > 0.02
+        assert loudest([silent, on_air]) == pytest.approx(alone, abs=1e-4)
+        assert loudest([twin, on_air]) == pytest.approx(alone, abs=1e-4)  # both heard: still once, not twice as loud
+    finally:
+        for source in (silent, on_air, twin):
+            source.stop()

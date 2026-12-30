@@ -4,6 +4,7 @@ engine's own. Checked here unclocked (sc_mixer_tick), block by block, against th
 from __future__ import annotations
 
 import time
+import wave
 
 import numpy as np
 import pytest
@@ -186,6 +187,38 @@ def test_a_sound_well_ahead_drops_the_extra(mixer):
     last = take_all(mixer, tap, 1)[-1][1]
     late = 200 - round(float(np.ravel(last)[0]) * 1000)
     assert mixer.levels(s)[3] == 0 and late <= 2  # never ran dry, and no longer six blocks late
+
+
+def test_a_clock_a_little_fast_is_evened_out_without_a_cut(mixer):
+    """Dew, 0.7 test build 13: a steady tone in the desktop sound jolted every 6 minutes, when the 10 ms its sound
+    card had run ahead were cut out in one piece. They're now played off a little faster."""
+    s = mixer.add_source(tracks=("stream",))
+    tap = mixer.add_tap([0])
+    ticks, a_block, w = 2000, BLOCK + 1, 2 * np.pi * 1000 / 48000  # a frame a block too many, a 1 kHz tone
+    sound = np.sin(w * np.arange(ticks * a_block)).astype(np.float32) * 0.5
+    came = []
+    for t in range(ticks):
+        mixer.push(s, np.repeat(sound[t * a_block:(t + 1) * a_block, None], 2, axis=1))
+        mixer.tick(1)
+        came += [np.asarray(b[1])[0, :, 0] for b in take_all(mixer, tap, 1)]
+    heard = np.concatenate(came)[BLOCK * 4:]
+    jolt = np.abs(heard[2:] - 2 * np.cos(w) * heard[1:-1] + heard[:-2])  # 0 for a tone that goes on evenly
+    assert jolt.max() < 0.002
+    assert mixer.levels(s)[3] == 0  # never ran dry
+    assert np.abs(heard[-BLOCK:]).max() > 0.45
+
+
+def test_a_clock_a_little_fast_never_builds_up_a_delay(mixer):
+    s = mixer.add_source(tracks=("stream",))
+    tap = mixer.add_tap([0])
+    ticks, a_block = 2500, BLOCK + 1
+    late = 0.0
+    for t in range(ticks):  # each frame says when it was pushed: 2,500 frames too many in all
+        mixer.push(s, np.repeat((np.arange(t * a_block, (t + 1) * a_block, dtype=np.float32) / 8e6)[:, None], 2, axis=1))
+        mixer.tick(1)
+        for _, block, _ in take_all(mixer, tap, 1):
+            late = (t + 1) * a_block - float(np.asarray(block)[0, -1, 0]) * 8e6
+    assert late < BLOCK * 2.5, f"{late:.0f} frames late at the end"
 
 
 def test_a_sound_python_pushes_keeps_a_cushion_and_rides_out_a_held_lock(mixer):
@@ -465,6 +498,51 @@ def test_a_held_back_mixer_keeps_the_sound_as_long_as_the_picture(player_lib, mo
         m.close()
 
 
+@pytest.mark.parametrize("held_ms", [60, 300, 1500, 0])
+def test_a_files_sound_is_back_on_its_clock_after_a_gap(player_lib, tmp_path, monkeypatch, held_ms):  # noqa: F811
+    """Dew's fault run on 0.7 test build 13: a file's beeps came 31 ms early before Sapwood started again and 60 ms
+    late from then on. Anything within 80 ms of the file's clock was good enough, for good. This file's loudness says
+    how far into it you are, so each block can be put next to the moment it was mixed for. (0: nothing held up, but the file's own sound stops
+    for 0.3 s, as when its decoder waits for the graphics card.)"""
+    path, long_s = tmp_path / "ramp.wav", 8
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(48000)
+        f.writeframes((np.arange(48000 * long_s) / (48000 * long_s) * 32767).astype("<i2").repeat(2).tobytes())
+    monkeypatch.setenv("SPRIGCAST_MIXER_HOLD_MS", str(held_ms))
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_options(False, False, True, 1.0)
+    player.set_file(str(path), False, True)
+    player.control(sprigcore.MEDIA_START)
+    ready_by = time.monotonic() + 5
+    while not player.read_audio(BLOCK).any() and time.monotonic() < ready_by:
+        time.sleep(0.005)
+    m = sprigcore.SoundMixer(clocked=True)
+    try:
+        source = m.add_source(gain=1.0, tracks=("stream",))
+        tap = m.add_tap([sprigcore.MIXER_TRACKS.index("stream")])
+        m.link_media(source, player)
+        end, came = time.monotonic() + held_ms / 1000 + 1.2, []
+        while time.monotonic() < end:
+            time.sleep(0.02)
+            if not held_ms:
+                m.link_media(source, player, asleep=0.6 < end - time.monotonic() < 0.9)
+            while (got := m.take(tap, 1)) is not None:
+                came.append(got)
+        off = {}  # block number -> how far the file is behind (or before) that block's own time
+        for number, blocks, _dropped in came:
+            first = float(np.asarray(blocks).reshape(-1, 2)[0, 0])
+            if first > 0.0005:
+                off[number] = number * BLOCK / 48000 - first * long_s
+        before = np.median([v for n, v in off.items() if n < 20])
+        last = sorted(off)[-20:]
+        assert np.median([off[n] for n in last]) == pytest.approx(before, abs=0.015)
+    finally:
+        m.close()
+        player.close()
+
+
 def test_a_sound_keeps_its_time_after_the_feeder_was_held_up(player_lib):  # noqa: F811
     """Dew's fault run on 0.7 test build 12: Python stood still for about 8 blocks as the engine started again, only 4
     were read of each sound, and a plugin's beeps came 85 ms late from then on."""
@@ -494,3 +572,33 @@ def test_a_sound_keeps_its_time_after_the_feeder_was_held_up(player_lib):  # noq
         assert source.read == 9 + MISSED_MOST + CATCH_UP
     finally:
         mixer.close() if hasattr(mixer, "close") else mixer.stop()
+
+
+def test_a_sleeping_sound_is_not_read_until_it_wakes(player_lib):  # noqa: F811
+    """Off screen costs nothing (user 2026-12-09, Maple's Mac Test garden): a source the engine put to sleep makes no
+    sound, so once its silence is said it isn't read; a web page still is (kept running, it can play while hidden)."""
+
+    class Plugin:
+        gain, settings = 1.0, {}
+
+        def __init__(self, sid, kind="alerts"):
+            self.id, self.kind, self.asleep, self.level, self.reads = sid, kind, True, 0.0, 0
+
+        def read_block(self, n):
+            self.reads += 1
+            return np.full((n, 2), self.level, np.float32)
+
+    from sprigcast.audio.native_mixer import NativeMixer
+
+    alert, page = Plugin("alert"), Plugin("page", "browser")
+    mixer = NativeMixer(lambda levels: None, clocked=False)
+    mixer.set_sources([alert, page])
+    for _ in range(20):
+        mixer.tick()
+    assert alert.reads <= 2 and page.reads == 20
+    alert.asleep, alert.level = False, 0.5
+    heard = []
+    mixer.add_tap(heard.append, ("stream",))
+    for _ in range(6):
+        mixer.tick()
+    assert alert.reads >= 6 and max(float(np.abs(b).max()) for b in heard) > 0.4  # heard as soon as it wakes

@@ -453,7 +453,7 @@ def test_an_older_phone_camera_is_a_voice_too():
     (named "Mic") silent."""
     from types import SimpleNamespace
 
-    from sprigcast.app.ducking_dialog import is_voice as shown_voice
+    from sprigcast.app.sound_card import is_voice as shown_voice
     from sprigcast.audio.mixer import is_voice, source_tracks
 
     old = SimpleNamespace(kind="browser", name="Phone Camera", settings={"phone": "abc", "audio_to_mixer": True})

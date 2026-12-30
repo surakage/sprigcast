@@ -48,10 +48,6 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"), ("games", "Games"), ("quotes", "Quotes"), ("levels", "Levels"), ("walkons", "Walk-Ons"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
-# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
-TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
-            ("points", "games", "levels", "leaders", "unfollows"))
-TAB_OFFSET = 28
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -206,7 +202,7 @@ def _fill_menu(button: QPushButton, put) -> None:
 def fill_button(put, small: bool = False) -> QPushButton:
     """Add a Fill-in (a small pill; small: just "{ }" for a timed message's row)."""
     button = QPushButton("{ }" if small else tt("Add a Fill-in"))
-    button.setStyleSheet(PRIMARY_PILL + theme.RESET_COLORS + SMALL_PILL
+    button.setStyleSheet(theme.button_style(14, "6px 14px") + SMALL_PILL
                          + ("QPushButton { padding: 4px 10px; } QPushButton::menu-indicator { width: 0; }" if small
                             else "QPushButton::menu-indicator { width: 0; }"))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -288,7 +284,7 @@ class RepliesDialog(CardDialog):
         for place in on:
             self._place_box(place, texts.get(place, ""))
         self.go_flat(("reply", "teal"))  # (0.8 flat, Hemlock 12-25)
-        self.done_button = self.add_buttons("Done")
+        self.done_button = self.add_buttons("Save")
         self._refresh()
 
     def _place_box(self, place: str, text: str) -> None:
@@ -325,8 +321,7 @@ class RepliesDialog(CardDialog):
         owner = self.parent()
         tools.addWidget(sap_page.insert_button(lambda: list(getattr(owner, "data", {}).get("saps") or []), put,
                                                add=getattr(getattr(owner, "sap_page", None), "add_sap", None)))
-        copy = _pill("Copy to Others", theme.CANCEL_COLORS, "Put these words in every other place's box",
-                     small=True)
+        copy = sap_page.plain_pill("Copy to Others", "Put these words in every other place's box")
         copy.clicked.connect(lambda _c=False, p=place: self.copy_from(p))
         copy.setVisible(len(self.places) > 1)
         tools.addWidget(copy)
@@ -672,7 +667,7 @@ class PlaceChips(QWidget):
         """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
         name = tr(name or chip.property("place_name") or "")
         if not chip.isEnabled():
-            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → Chat → TikFinity first"))
+            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools › Chat › TikFinity first"))
         elif chip.property("place_name") == "TikTok" and tiktok_waiting():
             chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
                                "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
@@ -1168,9 +1163,12 @@ class ChatBotWindow(CardDialog):
     def _account_page(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
+        self.account_top = QVBoxLayout(page)  # (the Chat window puts "For New Commands" first here)
+        self.account_top.setContentsMargins(0, 0, 0, 0)
+        self.account_top.setSpacing(12)
+        row = QHBoxLayout()
         row.setSpacing(16)
+        self.account_top.addLayout(row, 1)
         frame, box = section(tt("Bot Accounts"), 12)
         hint = QLabel(tr("Sign each place in as your bot account, not your own. A private browser window keeps "
                          "you signed in as yourself; Google lets you pick the bot's channel."))
@@ -2407,7 +2405,7 @@ class ChatBotWindow(CardDialog):
             parts.on.setChecked(mine["enabled"])
             parts.announce.setChecked(mine["announce"])
             taken = place in _bot().ai_took("levels")  # Tools > AI sends them there, once
-            parts.announce.setToolTip(tr("The AI sends this here (Tools → Chat → AI), starting from your words.") if taken else
+            parts.announce.setToolTip(tr("The AI sends this here (Tools › Chat › AI), starting from your words.") if taken else
                                       tr("The bot says so in this chat when someone levels up"))
             parts.text.setText(mine["text"])
             parts.title_text.setText(mine["title_text"])
@@ -2777,7 +2775,7 @@ class ChatBotWindow(CardDialog):
         for kinds, note in ((("back",), self.streak_ai), (("first",), self.first_ai),
                             (_bot().THANKS_KINDS, self.thanks_ai)):
             places = list(dict.fromkeys(place for kind in kinds for place in _bot().ai_took(kind)))
-            note.setText(tr("The AI sends this on {places} (Tools → Chat → AI), starting from your words.",
+            note.setText(tr("The AI sends this on {places} (Tools › Chat › AI), starting from your words.",
                             places=", ".join(_bot().PLACE_NAMES.get(p, "TikTok") for p in places)))
             note.setVisible(bool(places))
 

@@ -426,7 +426,7 @@ def test_a_redeem_before_the_reward_list_is_read_still_plays(pu, monkeypatch):
     monkeypatch.setattr(community, "_this_accounts", _THIS_ACCOUNTS)  # (conftest leaves accounts out)
     monkeypatch.setattr(community, "on_this_account", _ON_THIS_ACCOUNT)
     monkeypatch.setattr(community, "_PICKS_BY_ACCOUNT", {})
-    monkeypatch.setattr(community, "_REDEEMED", set())
+    community._REDEEMED.discard(("me", "r-early"))  # (the real set: a list of the same name had replaced it)
     monkeypatch.setattr(community, "_UNREADABLE", set())
     monkeypatch.setitem(rewards.LAST_FOR, "twitch", "")
     reward = community.OwnReward("Early", 5)

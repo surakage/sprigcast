@@ -5,7 +5,7 @@
   python3 tool/fun_pack.py check         says if voices.json is out of date (also checked by test/fun_test.dart)
   python3 tool/fun_pack.py sounds DIR    makes assets/fun/sounds/ from the sound board's own sounds in DIR
 
-voices.json: {"from": a mark of voices.py, "voices": [the PC's built-in voices the phone can run, as to_json() plus
+voices.json: {"from": a mark of the voices below, "voices": [the PC's built-in voices the phone can run, as to_json() plus
 "id"]}. The phone runs every block but robot, whisper, clean and de_ess (VoiceChain.kt RUNS); a voice with
 one of those is left out until the phone can run it.
 Sounds: our own (made from waves by the sound board's make_sounds.py, no recordings), 96 kbps AAC, levelled as made
@@ -40,8 +40,10 @@ SOUNDS = [
 ]
 
 
-def mark() -> str:
-    return hashlib.sha256((SRC / 'sprigcast/core/voices.py').read_bytes()).hexdigest()[:16]
+def mark(groups: list, voices: list) -> str:
+    # a mark of the voices themselves, not of voices.py: other PC changes in that file leave the phone's copy current
+    body = json.dumps({'groups': groups, 'voices': voices}, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
 def voices() -> dict:
@@ -49,7 +51,8 @@ def voices() -> dict:
     from sprigcast.core import voices as v
 
     out = [{'id': x.id, **x.to_json()} for x in v.BUILT_IN if all(b['block'] in RUNS for b in x.blocks)]
-    return {'from': mark(), 'groups': list(v.GROUPS), 'voices': out}
+    groups = list(v.GROUPS)
+    return {'from': mark(groups, out), 'groups': groups, 'voices': out}
 
 
 def write_voices() -> None:
@@ -65,7 +68,7 @@ def check() -> int:
         have = json.loads((OUT / 'voices.json').read_text())
     except (OSError, ValueError):
         have = {}
-    if have.get('from') != mark():
+    if have.get('from') != voices()['from']:
         print('assets/fun/voices.json is out of date: run python3 tool/fun_pack.py')
         return 1
     return 0

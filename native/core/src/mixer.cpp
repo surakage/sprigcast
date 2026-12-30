@@ -3,10 +3,11 @@
 // Python: sounds Python still makes are pushed into a short queue each, sounds the engine plays (sc_media) are read
 // straight from their player, and outputs take finished blocks from queues of their own.
 //
-// The same mix as Python's audio/mixer.py: per sound mono, balance, delay (sync offset), the fade of a sound per
+// Per sound mono, balance, delay (sync offset), the fade of a sound per
 // bloom, volume; ducking of everything else while a voice talks; named tracks (stream, recording, VOD-safe, voice,
 // clips, track 4, track 5, and Source record's clean track); and the monitor mix for your speakers.
 #include "base.h"
+#include "media.h"
 #include "ffmpeg.h"
 #include "voice_shift.h"
 
@@ -48,6 +49,12 @@ constexpr size_t LEAD = BLOCK;                            // ... and plays once 
 constexpr int DECLICK = RATE / 200;  // 5 ms: a pushed sound eases down where it runs dry, and up where it's back
 constexpr size_t CUSHION_STEP = BLOCK / 2;
 constexpr size_t MAX_CUSHION = BLOCK * 4;
+// A little extra (a sound card's clock a hair fast: 10 ms every 6 minutes on the PC, 0.7 build 13) is played off at
+// 0.2% faster, which nobody hears; it was cut out in one piece, a small jolt in every desktop sound and mic, for good.
+// More than EASE_MOST is a stall's backlog and still goes at once.
+constexpr size_t EASE_STEP = 2;                           // frames a block
+constexpr size_t EASE_MOST = BLOCK * 2;
+constexpr int EASE_TAPS = 16;
 // What a sound may ask to keep ahead (sc_mixer_source_cushion): a phone's sound, which shows a quarter second late
 // with its pictures anyway, keeps that quarter second here, so Python held up for a moment on a slow PC isn't a gap
 // (a tester's 4 GB PC, 2026-11-27: it ran dry up to 40 times in 30 s with four blocks).
@@ -92,6 +99,23 @@ int hold_for_tests_ms() {  // read each time (once a mixer): a test sets it afte
     const char *text = std::getenv("SPRIGCAST_MIXER_HOLD_MS");
     return text ? std::atoi(text) : 0;
 #endif
+}
+
+// SPRIGCAST_CUT_EXTRA_SOUND=1: a sound a little ahead is cut back at once, as before (EASE_STEP).
+bool cut_extra() {
+    static const bool on = [] {
+#ifdef _MSC_VER
+        char *text = nullptr;
+        size_t n = 0;
+        const bool said = _dupenv_s(&text, &n, "SPRIGCAST_CUT_EXTRA_SOUND") == 0 && text && *text && *text != '0';
+        std::free(text);
+        return said;
+#else
+        const char *text = std::getenv("SPRIGCAST_CUT_EXTRA_SOUND");
+        return text && *text && *text != '0';
+#endif
+    }();
+    return on;
 }
 
 using Block = std::vector<float>;  // BLOCK * 2 interleaved floats
@@ -644,6 +668,8 @@ struct Source {
     size_t floor_cushion = 0;            // ... never less than this (sc_mixer_source_cushion)
     size_t lowest = SIZE_MAX;            // the fewest frames left after a read in this window
     int window = 0, calm = 0;
+    size_t ease_off = 0;                 // frames too many, being played off a few a block (ease_ahead)
+    std::array<float, EASE_TAPS> before{};  // the last frames played (EASE_TAPS / 2, stereo): ease_ahead reads across them
     Block block = Block(BLOCK * 2);  // this tick's, after shaping, the fade and ducking (volume not applied)
     std::vector<Filter> filters;     // its built-in filters, in order (before mono, balance and delay)
     bool peeked = false;             // a tap wants it before its filters (the Filters window)
@@ -721,13 +747,51 @@ struct sc_mixer {
 
     // A pushed sound that plays on: drop what has stayed well ahead for two seconds (the cushion and a block more
     // stay), and give back some of the cushion after a calm minute.
+    // The next block out of BLOCK + EASE_STEP queued frames (windowed sinc, both ends on a frame of the queue, so the
+    // blocks around it join on). False: not needed, or too little waits.
+    static bool ease_ahead(Source &s, float *b) {
+        constexpr int half = EASE_TAPS / 2;
+        const size_t take = BLOCK + EASE_STEP;
+        if (s.ease_off < EASE_STEP || s.queued.size() < (take + half) * 2) return false;
+        std::vector<float> in(s.before.begin(), s.before.end());
+        in.insert(in.end(), s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>((take + half) * 2));
+        const double pi = 3.14159265358979323846;
+        for (int i = 0; i < BLOCK; ++i) {
+            const double at = static_cast<double>(i) * static_cast<double>(take) / BLOCK;
+            const int whole = static_cast<int>(at);
+            const double part = at - whole;
+            double left = 0, right = 0, sum = 0;
+            for (int k = 1 - half; k <= half; ++k) {
+                const double x = k - part;
+                const double w = std::abs(x) < 1e-9 ? 1.0
+                                                    : std::sin(pi * x) / (pi * x) * (0.5 + 0.5 * std::cos(pi * x / half));
+                const size_t f = static_cast<size_t>(half + whole + k) * 2;
+                left += w * in[f];
+                right += w * in[f + 1];
+                sum += w;
+            }
+            b[2 * i] = static_cast<float>(left / sum);
+            b[2 * i + 1] = static_cast<float>(right / sum);
+        }
+        s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>((take - BLOCK) * 2));
+        s.ease_off -= EASE_STEP;
+        return true;
+    }
+
     static void keep_even(Source &s) {
         s.lowest = std::min(s.lowest, s.queued.size() / 2);
         if (++s.window < CUSHION_WINDOW) return;
         const size_t keep = s.cushion + LEAD;
         if (s.lowest != SIZE_MAX && s.lowest > keep + LEAD / 2) {
             const size_t extra = s.lowest - keep;
-            s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(extra * 2));
+            if (extra <= EASE_MOST && !cut_extra()) {
+                s.ease_off = extra;
+            } else {
+                s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(extra * 2));
+                s.ease_off = 0;
+            }
+        } else if (s.lowest <= keep) {
+            s.ease_off = 0;
         }
         s.window = 0;
         s.lowest = SIZE_MAX;
@@ -780,7 +844,11 @@ struct sc_mixer {
             if (!s.primed && s.queued.size() >= (LEAD + s.cushion) * 2) s.primed = true;
             if (s.primed) {
                 const size_t have = std::min(s.queued.size(), static_cast<size_t>(BLOCK * 2));
-                std::copy(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(have), b);
+                if (!ease_ahead(s, b))  // (it takes the few frames too many out; the block itself goes below)
+                    std::copy(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(have), b);
+                if (have >= s.before.size())
+                    std::copy_n(s.queued.begin() + static_cast<std::ptrdiff_t>(have - s.before.size()), s.before.size(),
+                                s.before.begin());
                 s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(have));
                 declick(s, b, static_cast<int>(have / 2));
                 if (have < static_cast<size_t>(BLOCK * 2)) {  // ran dry: waits for a block (and its cushion) again
@@ -1111,6 +1179,7 @@ struct sc_mixer {
         std::unique_lock<std::mutex> hold(lock);
         while (!stop) {
             if (wake.wait_until(hold, next, [this] { return stop; })) break;
+            sc::mix_behind_s = std::max(0.0, std::chrono::duration<double>(clock::now() - next).count());
             try {
                 mix_one();
             } catch (const std::exception &e) {

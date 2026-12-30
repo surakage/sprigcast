@@ -15,7 +15,6 @@ made on the first Edit, not with the window.
 from __future__ import annotations
 
 import logging
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -51,6 +50,11 @@ GROUPS: list[str] = ["Game", "Music", "Other", "Plugins", "SFX", "TTS", "Voice",
 _GROUP_KEYS: dict[str, str] = dict(zip(GROUPS, ("blue", "violet", "gray", "brown", "yellow", "orange", "green", "teal"),
                                      strict=True))  # each type's color by key, so a new theme can draw it again
 GROUP_COLOURS: dict[str, str] = {name: TYPE_COLORS[key] for name, key in _GROUP_KEYS.items()}
+
+
+def is_voice(settings: dict, kind: str) -> bool:
+    """Counts as you talking (Ducking's Priority): mics and phones unless told otherwise."""
+    return bool(settings.get("duck_voice", kind == "audio_input" or (kind == "browser" and bool(settings.get("phone")))))
 
 
 def restyle_refresh() -> None:
@@ -1068,7 +1072,7 @@ class TunePage(QWidget):
         self.goes: dict[str, QPushButton] = {}
         for track, text, tip in (("stream", "Stream", "Your live stream"),
                                  ("recording", "Recording", "The recording's main sound"),
-                                 ("voice", "Voice", "The recording's voice-only track (Settings → Recording)"),
+                                 ("voice", "Voice", "The recording's voice-only track (Settings › Recording)"),
                                  ("clips", "Clips", "Saved clips")):
             b = QPushButton(tt(text))
             b.setObjectName("goesPill")

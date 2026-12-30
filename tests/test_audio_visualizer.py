@@ -10,7 +10,8 @@ import pytest
 
 from sprigcast import plugin_store
 from sprigcast.audio import listen
-from sprigcast.audio.mixer import BLOCK, Mixer
+from sprigcast.audio.mixer import BLOCK
+from tests.sound import Mixer
 from sprigcast.control.native import ApiError, NativeApi
 from sprigcast.core.scene import SourceConfig
 from sprigcast.core.source import create_source, known_kinds
@@ -32,8 +33,12 @@ class Fake:
 
 
 @pytest.fixture
-def viz(tmp_path):
+def viz(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
+
+    from sprigcast.audio import native_mixer
+
+    monkeypatch.setattr(native_mixer, "_CURRENT", lambda: None)  # an earlier test's mixer, not collected yet, would draw it
 
     QApplication.instance() or QApplication([])
     plugin = next(p for p in plugin_store.catalog() if p.id == "audio_visualizer")

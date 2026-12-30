@@ -937,6 +937,9 @@ class FontBox(QComboBox):
         super().focusInEvent(event)
 
 
+USUAL_H = 847  # how tall most plugins' pop-ups are (their first step beside the Preview)
+
+
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
@@ -1097,6 +1100,10 @@ class SettingsDialog(CardDialog):
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
+            # (Dew, build 12: Acorn Toss took a second to open) a grid of things makes the picked one's rows only
+            self.grid_later = plugin_steps.grid_later(
+                cls, [k for k in defaults if k not in hidden], {*beside, *later, *self.reward_picks})
+            later |= {k for own in self.grid_later.values() for k in own}
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
                     continue
@@ -1297,7 +1304,7 @@ class SettingsDialog(CardDialog):
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.setAutoDefault(False)  # Enter means Save
-        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat > Chat Bot) are left out here"))
+        link.setToolTip(tr("Accounts on the Ignore List (Tools › Chat › Chat Bot) are left out here"))
         link.setStyleSheet(
             f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
@@ -1810,10 +1817,25 @@ class SettingsDialog(CardDialog):
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
         if not getattr(self, "_room_made", False):
             self._room_made = True
+            self._one_top()
             self._room_for_tallest_tab()
             if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
                 self._steady_queue = list(range(self.tabs.count()))
                 QTimer.singleShot(0, self, self._steady_step)
+
+    def _one_top(self) -> None:
+        """(Dew, build 12: each plugin's pop-up opened at a height of its own, so its Steps list was somewhere else
+        every time) every plugin's pop-up has its top at one place: where one of the usual height is centred."""
+        if not getattr(self, "stepped", False):
+            return
+        from sprigcast.app.card import keep_on_screen, screen_room
+
+        room = screen_room(self)
+        if room is None or room.isEmpty():
+            return
+        tall = max(min(USUAL_H, round(room.height() * 0.92)), self.height())  # (a taller one is centred as it is)
+        self.move(self.x(), room.top() + max(0, room.height() - tall) // 2)
+        keep_on_screen(self)
 
     def _align_sliders(self) -> None:
         """(Dew's sweep 48) every slider's number box as wide as the widest one: one straight column."""
@@ -2766,7 +2788,7 @@ class SettingsDialog(CardDialog):
             if key in self.reward_picks:  # what to do while none is picked, else its whole name
                 def tip(_=0, b=box) -> None:
                     b.setToolTip(b.currentText() if b.currentData() else
-                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                                 tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
             self.fields[key] = box
