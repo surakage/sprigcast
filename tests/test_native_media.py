@@ -390,7 +390,7 @@ def test_each_taker_gets_the_picture_on_screen_once(player_lib, files):
         player.control(sprigcore.MEDIA_PAUSE)
         pump(player, 0.1)
         assert player.video_frame() is None  # paused: nothing new for the one who has it
-        player._seen.value = 0  # a newcomer (the engine's compositor, or Python's when it draws again)
+        player._seen.value = 0  # a newcomer (another taker)
         again = player.video_frame()
         assert again is not None and again[0].shape == first[-1][0].shape
         assert player.video_frame() is None

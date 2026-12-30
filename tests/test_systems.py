@@ -216,14 +216,13 @@ def test_the_app_made_again_is_named_again(monkeypatch):
 
 def test_mac_and_linux_run_the_engines_parts_that_need_no_direct3d(monkeypatch, tmp_path):
     """User 2026-12-05: "transfer ... whatever needs to move over" to the new engine. Off Windows the engine's player,
-    mixer, sound filters and writers run (libsprigcore.dylib / .so); Python still draws."""
+    mixer, sound filters and writers run (libsprigcore.dylib / .so)."""
     from sprigcast import sprigcore
 
     for name in ("SPRIGCAST_ENGINE", "SPRIGCAST_NO_NATIVE_PARTS", "SPRIGCAST_MEDIA_LIB"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(sprigcore, "_python_only", False)
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert sprigcore.native_parts() and sprigcore.engine_choice() == "python"  # parts yes, drawing still Python
+    assert sprigcore.native_parts() and sprigcore.engine_choice() == "native"
     assert sprigcore.parts_path().name == "libsprigcore.dylib" and sprigcore.parts_path().parent.name == "engine"
     monkeypatch.setattr(sys, "platform", "linux")
     assert sprigcore.parts_path().name == "libsprigcore.so"
@@ -233,9 +232,6 @@ def test_mac_and_linux_run_the_engines_parts_that_need_no_direct3d(monkeypatch, 
     assert not sprigcore.native_parts()
     monkeypatch.delenv("SPRIGCAST_NO_NATIVE_PARTS")
     monkeypatch.setenv("SPRIGCAST_ENGINE", "python")
-    assert not sprigcore.native_parts()
-    monkeypatch.delenv("SPRIGCAST_ENGINE")
-    monkeypatch.setattr(sprigcore, "_python_only", True)  # safe mode
     assert not sprigcore.native_parts()
 
 

@@ -6,6 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
+from sprigcast.render.pictures import Pictures
 from sprigcast.sources.media import MediaSource, is_sound_file
 
 av = pytest.importorskip("av")
@@ -223,37 +224,20 @@ def test_the_engine_mixes_media_sound(tmp_path):
             source.stop()
 
 
-def test_a_video_draws_in_its_bloom(tmp_path):
+def test_a_video_draws_in_its_bloom(on_screen, tmp_path):
     from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
-    from sprigcast.render.compositor import Compositor
-    from sprigcast.render.engine import Engine
 
-    try:
-        compositor = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
     col = SceneCollection(
         canvases=[Canvas(id="h", width=64, height=36)],
         sources=[SourceConfig(id="m", kind="media", name="Clip", settings={"path": _video(tmp_path / "c.mp4")})],
         scenes=[Scene(id="show", name="Show", canvas="h", items=[SceneItem(source="m")])],
         active_scenes={"h": "show"},
     )
-    engine = Engine(col)
-    try:
-        engine._sync_sources(compositor)
-        got = []
-        engine.add_frame_tap("h", got.append)
-        for n in range(40):
-            engine._tick(compositor, 1.0 + n / 30)
-            time.sleep(1 / 30)
-        pictures = [np.frombuffer(f.data, dtype=np.uint8).reshape(36, 64, 4) for f in got]
-        shown = [p for p in pictures if p[18, 32, 3] == 255]  # the first tick or two: not decoded yet
-        assert len(shown) >= len(pictures) - 5  # then the video covers the canvas
-        assert int(shown[-1][18, 32, 0]) > int(shown[0][18, 32, 0])  # and it moves on
-    finally:
-        for source in engine._sources.values():
-            source.stop()
-        compositor.release()
+    screen = on_screen(col)
+    shown = []
+    assert screen.until(lambda: shown.append(screen.picture("h")[18, 32]) or shown[-1][3] == 255)  # it covers the canvas
+    first = int(shown[-1][0])
+    assert screen.until(lambda: int(screen.picture("h")[18, 32, 0]) > first)  # and it moves on
 
 
 def test_main_window_adds_and_controls_media(tmp_path, monkeypatch):
@@ -789,28 +773,26 @@ def _engine_with_two_blooms(tmp_path, transition_ms=0):
     return Engine(col), col
 
 
-class _Comp:
-    targets, parts, downscale, effects = {}, {}, {}, {}
-
+class _Pictures(Pictures):
     def __init__(self):
-        self.textures = {}
+        super().__init__()
         self.forgotten = []
 
     def forget(self, source_id):
+        super().forget(source_id)
         self.forgotten.append(source_id)
-        self.textures.pop(source_id, None)
 
 
 def test_off_air_sources_sleep_as_soon_as_nothing_draws_them(tmp_path):
     engine, col = _engine_with_two_blooms(tmp_path)
-    comp = _Comp()
-    engine._sync_sources(comp)
+    pictures = _Pictures()
+    engine._sync_sources(pictures)
     try:
         a, b = engine._sources["a"], engine._sources["b"]
         assert not a.asleep and b.asleep  # only the bloom on air runs
         engine._collection.active_scenes = {"h": "two"}  # a cut
-        engine._rest_sources(comp, 1.0)
-        assert a.asleep and not b.asleep and "a" in comp.forgotten  # no 5 s wait off air
+        engine._rest_sources(pictures, 1.0)
+        assert a.asleep and not b.asleep and "a" in pictures.forgotten  # no 5 s wait off air
         assert _until(lambda: not _media_threads("a"))
     finally:
         for source in engine._sources.values():
@@ -821,17 +803,17 @@ def test_a_transition_is_the_handover(tmp_path):
     from sprigcast.render.engine import Running
 
     engine, col = _engine_with_two_blooms(tmp_path)
-    comp = _Comp()
-    engine._sync_sources(comp)
+    pictures = _Pictures()
+    engine._sync_sources(pictures)
     try:
         a, b = engine._sources["a"], engine._sources["b"]
         outgoing = engine._collection.scene("one")
         engine._collection.active_scenes = {"h": "two"}
         engine._transitions["h"] = Running(outgoing, time.perf_counter(), 0.5, None)
-        engine._rest_sources(comp, 1.0)
+        engine._rest_sources(pictures, 1.0)
         assert not a.asleep and not b.asleep  # both run while the transition draws both
         del engine._transitions["h"]  # it ended
-        engine._rest_sources(comp, 1.6)
+        engine._rest_sources(pictures, 1.6)
         assert a.asleep and not b.asleep
     finally:
         for source in engine._sources.values():
@@ -842,18 +824,18 @@ def test_an_eye_off_source_sleeps_after_a_moment(tmp_path):
     from sprigcast.render.engine import SLEEP_AFTER
 
     engine, col = _engine_with_two_blooms(tmp_path)
-    comp = _Comp()
-    engine._sync_sources(comp)
+    pictures = _Pictures()
+    engine._sync_sources(pictures)
     try:
         a = engine._sources["a"]
         engine._collection.scenes[0].items[0].visible = False
-        engine._rest_sources(comp, 1.0)
+        engine._rest_sources(pictures, 1.0)
         engine._show_hidden(engine._visible)
         assert not a.asleep and a.state == "paused"  # a quick hide and show stays instant
-        engine._rest_sources(comp, 1.0 + SLEEP_AFTER + 0.1)
+        engine._rest_sources(pictures, 1.0 + SLEEP_AFTER + 0.1)
         assert a.asleep  # then it lets everything go
         engine._collection.scenes[0].items[0].visible = True
-        engine._rest_sources(comp, 10.0)
+        engine._rest_sources(pictures, 10.0)
         assert not a.asleep
     finally:
         for source in engine._sources.values():
@@ -862,16 +844,16 @@ def test_an_eye_off_source_sleeps_after_a_moment(tmp_path):
 
 def test_a_cut_to_a_closed_video_waits_for_its_first_picture(tmp_path):
     engine, col = _engine_with_two_blooms(tmp_path)
-    comp = _Comp()
-    engine._sync_sources(comp)
+    pictures = _Pictures()
+    engine._sync_sources(pictures)
     try:
         new = engine._collection.model_copy(deep=True)
         new.active_scenes = {"h": "two"}
         engine._wait_for_waking("h", engine._collection.scene("one"), new, "two")
         assert engine._waking["h"][2] == {"b"}  # the old bloom stays up until b has a picture
-        assert engine._still_waking(comp, "h", time.perf_counter()) is not None
-        comp.textures["b"] = object()
-        assert engine._still_waking(comp, "h", time.perf_counter()) is None
+        assert engine._still_waking(pictures, "h", time.perf_counter()) is not None
+        pictures.seen("b")
+        assert engine._still_waking(pictures, "h", time.perf_counter()) is None
     finally:
         for source in engine._sources.values():
             source.stop()

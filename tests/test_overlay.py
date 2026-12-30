@@ -1,7 +1,5 @@
 """The Overlay: a sprig drawn on top of every bloom, on every canvas."""
 
-import numpy as np
-import pytest
 
 from sprigcast.core.scene import LAID_OVER, OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 
@@ -49,35 +47,10 @@ def test_no_overlay_changes_nothing_and_a_removed_sprig_lets_go():
     assert SceneCollection.model_validate({**_garden().model_dump(), "overlay": "main"}).overlay is None  # a bloom
 
 
-@pytest.fixture(scope="module")
-def compositor():
-    pytest.importorskip("moderngl")
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-def test_engine_draws_the_overlay_over_the_bloom(compositor):
-    from sprigcast.render.engine import Engine
-
-    engine = Engine(_garden(overlay="p-top").snapshot().with_overlay())
-    engine.wait_free = False
-    engine._sync_sources(compositor)
-    try:
-        engine._tick(compositor, 1.0)
-        frame = engine.frames["h"].take()
-        img = np.frombuffer(frame.data, dtype=np.uint8).reshape(36, 64, 4)
-        assert img[4, 60][0] > 200 and img[4, 60][2] < 50  # the sprig's red square, over the bloom's blue
-        assert img[20, 20][2] > 200 and img[20, 20][0] < 50  # the bloom shows everywhere else
-    finally:
-        for source in engine._sources.values():
-            source.stop()
-        compositor.parts = {}
+def test_engine_draws_the_overlay_over_the_bloom(on_screen):
+    img = on_screen(_garden(overlay="p-top").snapshot().with_overlay()).picture("h")
+    assert img[4, 60][0] > 200 and img[4, 60][2] < 50  # the sprig's red square, over the bloom's blue
+    assert img[20, 20][2] > 200 and img[20, 20][0] < 50  # the bloom shows everywhere else
 
 
 def test_main_window_sets_the_overlay_and_a_bloom_leaves_it_out(tmp_path, monkeypatch):

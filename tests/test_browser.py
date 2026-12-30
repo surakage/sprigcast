@@ -116,6 +116,7 @@ def test_a_cut_to_a_closed_page_waits_for_its_first_paint():
     until it has drawn (the clear placeholder doesn't count), at most WAKE_WAIT_S."""
     from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
     from sprigcast.render.engine import WAKE_WAIT_S, Engine
+    from sprigcast.render.pictures import Pictures
 
     host = FakeHost()
     browser.set_host(host)
@@ -139,16 +140,14 @@ def test_a_cut_to_a_closed_page_waits_for_its_first_paint():
         page.wake()  # loads as the switch starts
         assert host.calls == [("open", "https://a.com")]
 
-        class Comp:
-            textures = {}
-
+        pictures = Pictures()
         assert page.video_frame() is not None  # the clear placeholder
-        Comp.textures["p"] = object()
+        pictures.seen("p")
         now = time.perf_counter()
-        assert engine._still_waking(Comp, "h", now) is not None  # not painted yet: the old bloom stays
+        assert engine._still_waking(pictures, "h", now) is not None  # not painted yet: the old bloom stays
         host.frame = np.ones((4, 4, 4), np.uint8)
         page.video_frame()
-        assert engine._still_waking(Comp, "h", now) is None  # first paint: the cut lands
+        assert engine._still_waking(pictures, "h", now) is None  # first paint: the cut lands
 
         engine._wait_for_waking("h", col.scenes[0], new, "two")
         assert "h" not in engine._waking  # awake already: nothing to wait for
@@ -168,6 +167,6 @@ def test_a_cut_to_a_closed_page_waits_for_its_first_paint():
         assert page.slow_wake
         page.wake()
         engine._waking["h"] = (col.scenes[0], now + WAKE_WAIT_S, {"p"})
-        assert engine._still_waking(Comp, "h", now + WAKE_WAIT_S + 0.1) is None  # never later than the cap
+        assert engine._still_waking(pictures, "h", now + WAKE_WAIT_S + 0.1) is None  # never later than the cap
     finally:
         browser.set_host(None)

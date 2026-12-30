@@ -106,12 +106,12 @@ SC_API int sc_canvas_read_bgra(sc_canvas *canvas, uint8_t *out, int stride);
  *
  * Python hands the engine pictures (sc_source_upload, later the engine's own sources), colour looks and shape
  * pictures, and a frozen snapshot of what to draw (sc_snapshot_set). The engine keeps its own copy of the
- * snapshot, so drawing never reads Python's objects. It draws the same way render/compositor.py does, shader
- * for shader, so a bloom looks the same on either engine.
+ * snapshot, so drawing never reads Python's objects. Direct3D 11 (Windows) and OpenGL (macOS, Linux) draw a bloom
+ * the same way, shader for shader.
  *
  * Ids are 64-bit numbers Python makes from its string ids (sprigcore.key). */
 
-/* How a source's bytes are laid out (render/compositor.py SWIZZLES and planar_layout). */
+/* How a source's bytes are laid out (sprigcore.py planar_layout). */
 enum {
     SC_FMT_RGBA = 0,
     SC_FMT_BGRA = 1,
@@ -329,9 +329,8 @@ typedef struct sc_speed_test {
 } sc_speed_test;
 SC_API int sc_speed_test_run(int width, int height, sc_speed_test *out);
 
-/* A transition between two snapshot scenes (core/scene.py Transition; the stinger and move kinds stay in
- * Python for now). Both scenes are drawn to pictures of their own and mixed the way render/compositor.py's
- * transition shader mixes them. */
+/* A transition between two snapshot scenes (core/scene.py Transition). Both scenes are drawn to
+ * pictures of their own and mixed by one shader; a Move glides its pieces instead (move.h). */
 enum {
     SC_TRANSITION_FADE = 1,
     SC_TRANSITION_SLIDE = 2,
@@ -397,7 +396,7 @@ SC_API int sc_canvas_render_move(sc_canvas *canvas, const sc_move *move, double 
 SC_API int sc_move_frame(const sc_move *move, float progress, int width, int height, sc_move_piece *out,
                          int capacity);
 
-/* How an output smaller than its canvas is scaled (Settings → Video): render/compositor.py SCALE_MODES. */
+/* How an output smaller than its canvas is scaled (Settings → Video). */
 enum {
     SC_SCALE_BILINEAR = 0,
     SC_SCALE_AREA = 1,
@@ -405,8 +404,8 @@ enum {
     SC_SCALE_LANCZOS = 3
 };
 
-/* The canvas scaled to width x height (both even) as NV12 for an encoder, BT.709 limited range like
- * render/compositor.py NV12_FRAGMENT: width x height bytes of Y, then width x height / 2 bytes of CbCr pairs, top
+/* The canvas scaled to width x height (both even) as NV12 for an encoder, BT.709 limited range:
+ * width x height bytes of Y, then width x height / 2 bytes of CbCr pairs, top
  * row first, into `out` (width * height * 3 / 2 bytes). Waits for the card: tests only. */
 SC_API int sc_canvas_read_nv12(sc_canvas *canvas, uint8_t *out, int width, int height, int scale_mode);
 
@@ -430,7 +429,7 @@ SC_API int sc_debug_frame(sc_device *device, const uint64_t *changed, int count,
  * Crash gates: a fault or a lost graphics card while drawing doesn't end the engine. It builds a new device and
  * hands it everything again from its own copies (pictures uploaded with SC_UPLOAD_KEEP, looks, shapes and the
  * snapshot; video sources send their next frame anyway). Five rebuilds within a minute and it stops trying and
- * reports `faulted`, so Python can switch to its own engine. A watchdog thread reports `hung` when one frame
+ * reports `faulted`, so Python can start it again. A watchdog thread reports `hung` when one frame
  * has taken more than two seconds. */
 
 typedef struct sc_engine sc_engine;
@@ -445,7 +444,7 @@ typedef struct sc_engine_stats {
     double render_ms_avg;    /* the same, smoothed over about a second */
     double render_ms_max;    /* the longest since the engine started */
     int32_t running;         /* the frame thread is going */
-    int32_t faulted;         /* gave up after repeated faults: Python should use its own engine */
+    int32_t faulted;         /* gave up after repeated faults: Python should start it again */
     int32_t hung;            /* the frame being drawn has taken more than 2 s (watchdog) */
     int32_t rebuilds;        /* times the device was rebuilt after a fault or a lost graphics card */
     int32_t canvases;
@@ -463,8 +462,8 @@ enum {
     SC_UPLOAD_KEEP = 1,  /* keep a copy so the picture comes back after a rebuild: for pictures that don't change */
 };
 
-#define SC_ENGINE_CANVASES 8  /* canvas slots: the horizontal and vertical canvases and room for views (Filters takes two) */
-#define SC_ENGINE_OUTPUTS 4  /* NV12 outputs per canvas: a recording and streams of different sizes */
+#define SC_ENGINE_CANVASES 16  /* canvas slots: the horizontal and vertical canvases and room for views (Filters takes two) */
+#define SC_ENGINE_OUTPUTS 8  /* NV12 outputs per canvas: a recording and streams of different sizes */
 /* Frames wait for Python's render tick to take them. A tick of 35-40 ms (a heavy bloom, a slow source) left 2-3
  * frames waiting and the oldest went: 482 recording frames over 10 minutes in the first native PC run
  * (2026-11-17). Room for about 100 ms at 60 fps now. */
@@ -548,7 +547,7 @@ SC_API int sc_engine_source_capture_hold(sc_engine *engine, uint64_t id, int hel
  * many it has shown. Any pointer may be NULL. */
 SC_API int sc_engine_capture_state(sc_engine *engine, uint64_t id, int *state, int *width, int *height,
                                    uint64_t *frames);
-/* Source `id`'s captured picture as BGRA rows (`stride` bytes apart), for a frame Python draws itself. Its size goes
+/* Source `id`'s captured picture as BGRA rows (`stride` bytes apart), for a picture Python needs. Its size goes
  * to width and height; bgra = NULL asks for the size only. SC_ERR_ARGUMENT when there is no picture yet or it is
  * bigger than max_width x max_height (then width and height say what it needs, and nothing is logged).
  * SC_ERR_TIMEOUT when a frame that never ends holds the engine (0.5 s at most). */
@@ -589,7 +588,7 @@ SC_API int sc_page_target_create(uint32_t luid_low, int32_t luid_high, void *dev
                                  const wchar_t *name, sc_page_target **out);
 SC_API int sc_page_target_handles(sc_page_target *target, void **device, void **context, void **texture);
 SC_API int sc_page_target_begin(sc_page_target *target, int timeout_ms); /* 1: drawing may start; 0: not yet */
-/* Between begin and end: the picture drawn, read back as straight-alpha RGBA rows (for Python's own drawing). */
+/* Between begin and end: the picture drawn, read back as straight-alpha RGBA rows (for Python). */
 SC_API int sc_page_target_read(sc_page_target *target, uint8_t *rgba, int stride);
 /* Between begin and end: the whole texture one premultiplied colour (a page not drawn yet; tests). */
 SC_API int sc_page_target_fill(sc_page_target *target, const float *rgba);

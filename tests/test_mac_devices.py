@@ -93,20 +93,6 @@ def test_a_mac_camera_opens_through_avfoundation(monkeypatch):
     assert feed._open_ffmpeg(device) is None and "Privacy & Security" in feed.status
 
 
-def test_a_mac_finds_opengl_functions_by_name(monkeypatch):
-    """No GetProcAddress on a Mac: OpenGL.framework hands out each function by name (report SC-E2SLME: none were
-    found and every read-back held Python's lock)."""
-    import ctypes.util
-
-    from sprigcast.render import gl_unlocked
-
-    find = gl_unlocked.mac_lookup(ctypes.util.find_library("c"))  # any library: looked up the same way
-    assert find(b"strlen") and find(b"glNotThere") is None
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(gl_unlocked, "mac_lookup", lambda: find)
-    assert gl_unlocked._resolvers() == [find]
-
-
 def test_a_mac_lists_without_loading_opencv(monkeypatch):
     """Listing cameras loaded OpenCV on the Mac and held the window 323 ms (SC-E2SLME), for nothing."""
     from sprigcast.sources import camera

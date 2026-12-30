@@ -242,24 +242,6 @@ def test_a_broken_source_is_named_in_plain_words_with_its_whole_title():
     assert f.title == "Mic isn't working (Access is denied)"
 
 
-def test_python_drawing_next_to_the_engine_is_said_when_it_lasts():
-    """The filter lag (2026-11-30) only showed in the log: Stream doctor says it in plain words."""
-    canvas = examine(_checkup(slow_drawing=("horizontal", 30.0)))
-    said = [f for f in canvas if f.area == tr("PC")]
-    assert said and said[0].level == "warning" and said[0].text.startswith("The horizontal canvas makes")
-    assert "work harder" in said[0].text and "restart SprigCast" in said[0].text
-    assert examine(_checkup(slow_drawing=("view:Filters", 30.0)))[0].text.startswith("A projector or preview window")
-    assert examine(_checkup(slow_drawing=("the sprig open in Build", 30.0)))[0].fix.startswith("Close Build")
-    # A blink (a screenshot, a transition playing) or a short while isn't worth saying
-    for passing in (("a picture asked for", 60.0), ("a transition", 60.0), ("horizontal", 3.0)):
-        assert examine(_checkup(slow_drawing=passing))[0].level == "good"
-
-
-def test_a_canvas_drawn_slowly_is_named():
-    findings = examine(_checkup(slow_drawing=("horizontal", 30.0)))
-    assert any(f.area == tr("PC") and f.text.startswith("The horizontal canvas makes SprigCast work harder") for f in findings)
-
-
 def test_a_source_drawn_less_often_is_named():
     findings = examine(_checkup(slow_sources={"cam": 12.4, "gone": 30.0}))
     slow = [f for f in findings if "slow to draw" in f.text]

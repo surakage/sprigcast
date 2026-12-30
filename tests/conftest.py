@@ -9,7 +9,7 @@ import pytest
 # Browser pages are drawn in SprigCast itself in tests (the helper process has tests of its own, which start
 # one on purpose): a window test with a browser source doesn't start Chromium in another process.
 os.environ.setdefault("SPRIGCAST_BROWSER_IN_PROCESS", "1")
-# The native engine is the app's default on Windows. Tests use the Python engine unless they ask for the native one
+# The native engine draws everything in the app. Tests have nothing drawn unless they ask for the native one
 # (or check the default itself, tests/test_sprigcore.py).
 os.environ.setdefault("SPRIGCAST_ENGINE", "python")
 # Plugin sources run in SprigCast in tests, unless a test starts the plugin helper itself (test_plugin_helper.py).
@@ -472,3 +472,31 @@ def drawing():
     made = Drawing()
     yield made
     made.close()
+
+
+@pytest.fixture
+def on_screen(monkeypatch):
+    """A garden drawn by the whole engine, one tick at a time (tests/drawing.py OnScreen): on_screen(collection)."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.drawing_available():
+        pytest.skip("libsprigcore isn't built here")
+    from drawing import OnScreen
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
+    monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
+    sprigcore._lib.cache_clear()  # looked for while SPRIGCAST_ENGINE said python
+    if sys.platform == "win32":  # there it is that same file
+        sprigcore._media_lib.cache_clear()
+    made = []
+
+    def show(collection) -> OnScreen:
+        made.append(OnScreen(collection))
+        return made[-1]
+
+    yield show
+    for one in made:
+        one.close()
+    sprigcore._lib.cache_clear()
+    if sys.platform == "win32":
+        sprigcore._media_lib.cache_clear()

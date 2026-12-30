@@ -37,30 +37,26 @@ def test_placement_view_hides_only_its_items():
     assert all(i.visible for i in part.items)  # the sprig itself is unchanged
 
 
-class FakeCompositor:
-    def __init__(self):
-        self.parts, self.drawn, self.fades = {}, [], []
+def test_the_engine_gets_a_copy_for_the_tweaked_placement():
+    """Until 0.7 test build 13 the engine drew every placement whole: a leaf hidden in one still showed there."""
+    from sprigcast.render.native_bridge import snapshot_draws
 
-    def render_part(self, key, size, scene, sizes, fades=None):
-        self.drawn.append((key, [i.source for i in scene.items if i.visible]))
-        self.fades.append(fades)
-        return key  # stands in for the texture
-
-    def read(self, key):
-        return b""
-
-
-def test_engine_renders_a_copy_for_the_tweaked_placement():
-    from sprigcast.render.engine import Engine
-
-    engine = Engine(_collection())
-    fake = FakeCompositor()
-    engine._render_parts(fake, {}, 0.0)
-    assert fake.drawn == [("p-cam", ["red", "blue"]), ("p-cam~cam2", ["red"])]
-    assert fake.parts == {("cam", "h"): "p-cam", ("cam2", "h"): "p-cam~cam2"}
+    col = _collection()
+    views = {"other": (col.canvas("h"), col.scene("show-b"))}
+    draws, parts, _shows = snapshot_draws(col, lambda _col, layout: (layout, None), views=views)
+    seen = {d.key: [i.source for i in d.scene.items if i.visible] for d in draws if d.key.startswith("part:")}
+    assert seen == {"part:p-cam": ["red", "blue"], "part:p-cam~cam2": ["red"]}
+    assert parts[("cam", "canvas:h")] == "part:p-cam" and parts[("cam2", "view:other")] == "part:p-cam~cam2"
 
 
-moderngl = pytest.importorskip("moderngl")
+def test_a_leaf_hidden_in_one_placement_is_gone_there_only(on_screen):
+    col = _collection()
+    screen = on_screen(col)
+    assert screen.picture("h")[4, 24][2] > 200  # Gaming shows both
+    screen.engine._switch_blooms({"h": "show-b"})
+    assert screen.until(lambda: not screen.engine._transitions)
+    picture = screen.picture("h")
+    assert picture[4, 4][0] > 200 and picture[4, 24][2] < 50  # Chatting only the red
 
 
 def test_main_window_tweak_menu(tmp_path, monkeypatch):
@@ -97,24 +93,18 @@ def test_main_window_tweak_menu(tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_gpu_tweaked_placement_shows_without_hidden_item():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
+def test_a_tweaked_placement_shows_without_hidden_item(drawing):
     col = _collection()
     sizes = {"red": (8, 8), "blue": (8, 8)}
-    comp.upload("red", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
-    comp.upload("blue", np.full((8, 8, 4), (0, 0, 255, 255), dtype=np.uint8))
+    drawing.upload("red", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
+    drawing.upload("blue", np.full((8, 8, 4), (0, 0, 255, 255), dtype=np.uint8))
     part = col.scene("p-cam")
-    full = comp.render_part("p-cam", (64, 36), part, sizes)
-    tweaked = comp.render_part("p-cam~cam2", (64, 36), col.placement_view(col.source("cam2"), part), sizes)
-    comp.parts = {("cam", "h"): full, ("cam2", "h"): tweaked}
+    full = drawing.render_part("p-cam", (64, 36), part, sizes)
+    tweaked = drawing.render_part("p-cam~cam2", (64, 36), col.placement_view(col.source("cam2"), part), sizes)
+    drawing.parts = {("cam", "h"): full, ("cam2", "h"): tweaked}
     for show, blue_visible in (("show-a", True), ("show-b", False)):
-        comp.render(col.canvas("h"), col.scene(show), {**sizes, "cam": (64, 36), "cam2": (64, 36)})
-        img = np.frombuffer(comp.read("h"), dtype=np.uint8).reshape(36, 64, 4)
+        drawing.render(col.canvas("h"), col.scene(show), {**sizes, "cam": (64, 36), "cam2": (64, 36)})
+        img = drawing.read("h")
         assert tuple(img[4, 4]) == (255, 0, 0, 255)
         assert (tuple(img[4, 24]) == (0, 0, 255, 255)) is blue_visible
-    comp.release()
+

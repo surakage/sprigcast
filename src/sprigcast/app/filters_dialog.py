@@ -754,10 +754,9 @@ LEAN_ROOM = 0.7  # how big a leaned picture (Tilt) is drawn in Before and after:
 class EngineGrab:
     """The Filters window's pictures from the engine.
 
-    With the native engine both come from it, as two small views of the source alone (Engine.set_view): Before
-    with no looks at all and After with the window's unapplied filters (Engine.set_view_effects), so filters only
-    the native engine draws (Backdrop) show too, and the pictures come every frame, ready for the window to take
-    15 times a second. The Python engine draws them on request instead (Engine.grab_source), 5 times a second.
+    While the engine draws, both come from it as two small views of the source alone (Engine.set_view): Before
+    with no looks at all and After with the window's unapplied filters (Engine.set_view_effects), and the pictures come every frame, ready for the window to take
+    15 times a second. Opened before the engine runs, it asks for single pictures (Engine.grab_source), 5 a second.
     stop() lets go of the views when the window closes.
 
     PC 2026-11-22: After showed nothing with Backdrop. Asking for Before let go of After's view every time, and the

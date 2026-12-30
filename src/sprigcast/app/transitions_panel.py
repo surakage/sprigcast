@@ -377,7 +377,7 @@ class TransitionPicture(QWidget):
                 grey = self._wipe_map(t.wipe_image, w, h)
                 level = grey if grey is not None else (x * dx + y * dy + max(0, -(dx + dy)))
             else:
-                from sprigcast.render.compositor import BLOOM_SPIN, LEAF_SPIN, LEAF_TURN, shape_reach
+                from sprigcast.render.reach import BLOOM_SPIN, LEAF_SPIN, LEAF_TURN, shape_reach
 
                 qx, qy = (x - 0.5) * (w / h), y - 0.5
                 if t.kind == "leaf":

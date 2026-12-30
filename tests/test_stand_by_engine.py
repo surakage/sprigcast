@@ -13,6 +13,7 @@ from sprigcast.control.native import FEATURES, ApiError, NativeApi  # noqa: E402
 from sprigcast.core.scene import SourceConfig  # noqa: E402
 from sprigcast.render import stand_by_frames  # noqa: E402
 from sprigcast.render.engine import Engine as RenderEngine  # noqa: E402
+from sprigcast.render.pictures import Pictures  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
@@ -77,25 +78,22 @@ class _Camera:
 
 def _engine():
     engine = RenderEngine.__new__(RenderEngine)
-    engine._stand_by, engine._held_back, engine._python_drew = stand_by_frames.Cards(), {}, False
-    engine.uploaded = []
-    engine._upload = lambda compositor, sid, frame, order, layout, held=False: engine.uploaded.append(sid)
+    engine._stand_by = stand_by_frames.Cards()
     return engine
 
 
 def test_the_engine_lets_the_player_go_and_shows_the_card_once():
-    engine, native = _engine(), _Native()
+    engine, native, pictures = _engine(), _Native(), Pictures()
     camera = _Camera(player=object())
     for _ in range(3):
-        engine._stand_by_tick("cam", camera, native, compositor=None)
+        engine._stand_by_tick("cam", camera, native, pictures)
     assert native.attached == [("cam", None)] * 3  # the engine's player is let go of (it plays on, unseen)
     assert camera.ticks == 3 and camera.reads == 0
     assert native.uploads == [("cam", (360, 640, 4), "BGRA", (640, 360))]  # sent once
-    assert engine._held_back["cam"][1] == "BGRA"  # Python's compositor gets it when it draws again
+    assert [(i, one[1]) for i, one in pictures.waiting()] == [("cam", "BGRA")]  # kept, should the engine start again
     python_read = _Camera()
-    engine._python_drew = True
-    engine._stand_by_tick("cam2", python_read, None, compositor=None)
-    assert python_read.reads == 1 and engine.uploaded == ["cam2"]  # its own picture taken and dropped
+    engine._stand_by_tick("cam2", python_read, None, pictures)
+    assert python_read.reads == 1 and "cam2" in pictures  # its own picture taken and dropped
 
 
 def _camera_host():

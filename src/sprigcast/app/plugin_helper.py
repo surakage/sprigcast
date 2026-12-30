@@ -3,8 +3,7 @@
 A plugin you wrote (a .py file in your plugins folder that didn't come from the plugin store) is still imported by
 SprigCast itself: its hotkeys, menus, labels and Settings fields work as before. But each source it adds runs in a
 helper process (this file's serve()): there it draws its pictures with its own Python lock, and writes them into
-shared memory, where the native engine takes them onto the card by itself (as it does a browser page's) and
-Python's compositor reads them when it draws. A source that raises, hangs or crashes the helper takes only the
+shared memory, where the engine takes them onto the card by itself (as it does a browser page's). A source that raises, hangs or crashes the helper takes only the
 helper down: it starts again RESTART_AFTER_S later with the same sources.
 
 Store plugins stay in SprigCast: they are drawn by the engine already, or redraw about once a second.

@@ -158,7 +158,7 @@ def test_a_camera_that_wont_open_says_so_and_keeps_trying(devices):
 
 def test_the_camera_source_hands_the_engine_its_player(devices, monkeypatch):
     """CameraSource with the engine: the feed opens the camera in the engine's player (here lavfi through a stand-in
-    device), the source hands it to the render thread, and reads it back only for frames Python draws."""
+    device), the source hands it to the render thread, and reads it back only for pictures Python needs."""
     monkeypatch.setattr(sprigcore, "use_native_camera", lambda: True)
     monkeypatch.setattr(camera, "find_camera", lambda name, path: camera.CameraDevice(0, "Test cam", ""))
     monkeypatch.setattr(camera, "_engine_choices", lambda feed, device: ("lavfi", [

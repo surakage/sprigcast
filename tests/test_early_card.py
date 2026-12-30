@@ -49,15 +49,15 @@ class Cgl:
 def opened(gl) -> early_card.EarlyCard:
     card = early_card.EarlyCard(load=lambda path: gl)
     card.start()
-    card.wait()
+    card._thread.join(5)
     return card
 
 
-def test_the_card_is_held_until_the_compositor_has_its_own():
+def test_the_card_is_held_until_the_engine_has_its_own():
     gl = Cgl()
     card = opened(gl)
     assert gl.threads == {"sprigcast-early-card"}
-    assert gl.calls[0] == ("choose", [99, 0x4100, 0])  # glcontext's own ask: no automatic switching (101)
+    assert gl.calls[0] == ("choose", [99, 0x4100, 0])  # no automatic switching (101)
     assert "CGLDestroyContext" not in gl.calls
     card.close()
     card.close()
@@ -83,7 +83,7 @@ def test_a_missing_framework_changes_nothing():
 
     card = early_card.EarlyCard(load=load)
     card.start()
-    card.wait()
+    card._thread.join(5)
     card.close()
 
 

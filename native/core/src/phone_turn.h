@@ -8,7 +8,7 @@
 // The player (media.cpp) gives each picture the turn of the newest note at or before its time. The engine draws
 // the picture turned on the graphics card: the picture goes to a hidden source and the phone's source is drawn
 // from it (sc_source_draws), which costs one small draw per new picture only while the phone is on its side.
-// A turn eases round over TURN_SPIN_S. Python's own drawing (no engine) gets the picture turned in memory.
+// A turn eases round over TURN_SPIN_S. A picture Python reads itself gets the picture turned in memory.
 // A note marked mirrored is read but not drawn mirrored yet (no phone sends one).
 // Off switch: SPRIGCAST_NO_PHONE_TURN_NOTES=1 (the phone isn't told SprigCast reads them, and turns its pictures
 // itself as before; app/phone_server.py).

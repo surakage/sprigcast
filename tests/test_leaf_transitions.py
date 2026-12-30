@@ -25,18 +25,6 @@ def _collection(show=None, hide=None):
     )
 
 
-class FakeCompositor:
-    def __init__(self):
-        self.drawn = []
-
-    def render_part(self, key, size, scene, sizes, fades=None):
-        self.drawn.append(({i.source: i for i in scene.items if i.visible}, fades))
-        return key
-
-    def read(self, key):
-        return b""
-
-
 @pytest.fixture
 def run(monkeypatch):
     from sprigcast.render import engine as engine_mod
@@ -47,20 +35,20 @@ def run(monkeypatch):
 
     def start(col):
         engine = Engine(col)
-        fake = FakeCompositor()
+
+        def shown():
+            view, fades = engine._state_view(engine._collection, engine._collection.scene("p-cam"))
+            return {i.source: i for i in view.items if i.visible}, fades
 
         def change(new, after):
             engine._start_state_fades(engine._collection, new)
             engine._start_leaf_moves(engine._collection, new)
             engine._collection = new
-            clock[0] += after
-            engine._render_parts(fake, {}, 0.0)
-            return fake.drawn[-1]
+            return later(after)
 
         def later(after):
             clock[0] += after
-            engine._render_parts(fake, {}, 0.0)
-            return fake.drawn[-1]
+            return shown()
 
         return engine, change, later
 
