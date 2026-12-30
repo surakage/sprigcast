@@ -355,7 +355,7 @@ def plugin_strings() -> list[str]:
         import sprigcast.sources
         import sprigcast.store
         from sprigcast import plugin_store
-        from sprigcast.app import names
+        from sprigcast.app import names, source_preview
         from sprigcast.app import settings_dialog as sd
         from sprigcast.core import source as source_mod
     except Exception as exc:  # noqa: BLE001
@@ -373,6 +373,8 @@ def plugin_strings() -> list[str]:
     for cls in list(source_mod._REGISTRY.values()):
         found.update(_texts(getattr(cls, "label", None)))
         found.update(_step_words(cls))
+        found.update(label for _sim, label, _place in source_preview.simulations_of(
+            cls, dict(getattr(cls, "defaults", None) or {})))  # its right-click Preview menu
         cards = tuple(getattr(cls, "cards", None) or ())
         found.update(title for title, _keys in cards if isinstance(title, str))
         found.update(_texts(getattr(cls, "tabs", None) or ()))

@@ -2425,6 +2425,41 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
 
 
+def test_tier_vote_has_a_right_click_preview(monkeypatch):
+    """Dew 2026-12-30: Tier Vote had no right-click Preview, so nobody could try its card before a vote. It offers
+    the card in a vote and while the streamer drags; the card shows the made-up list for a few seconds and nothing
+    of a real game changes."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.simulations(dict(cls.defaults)) == [("vote", "A Vote", ""), ("drag", "I Drag", "")]
+    game = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    shown = []
+    monkeypatch.setattr(tv.sg, "show_card", lambda src, view, awake, *a: shown.append((view, awake)))
+    leaf = cls("x", dict(cls.defaults))
+    assert not leaf.simulate("nope") and "preview" not in tv._STATE
+    assert leaf.simulate("drag")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "ranking" and shown[-1][0]["mine"] and shown[-1][1]
+    assert leaf.simulate("vote")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "voting" and game.state == "stopped" and not any(game.placed.values())
+    tv._STATE["preview"] = (False, 0.001)  # its few seconds are over: the card as it was
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "stopped" and "preview" not in tv._STATE
+    leaf.simulate("vote")
+    game.play("Snacks", ["Chips", "Cookies"], 0.0, dict(cls.defaults))
+    leaf.video_frame()
+    assert shown[-1][0]["topic"] == "Snacks" and "preview" not in tv._STATE  # a real list wins at once
+    assert leaf.simulate("vote") and "preview" not in tv._STATE  # with a list on, the card shows the real one
+    assert cls.sample(dict(cls.defaults), simulation="drag") is not None
+
+
 def test_tier_vote_settings_and_board_are_let_go_when_closed():
     """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
     editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a

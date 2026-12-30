@@ -447,15 +447,14 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
 ## Phase 5: sound (`native/core/src/mixer.cpp`, `capture.cpp`)
 
 - **Mixer** (`sc_mixer_*`): one 48 kHz stereo mix, a block of 1024 samples at a time, on a clocked thread of the
-  engine's own. It does the same mix as `audio/mixer.py`: mono, balance, delay, the fade of a sound per bloom,
+  engine's own. It does mono, balance, delay, the fade of a sound per bloom,
   volume, ducking, the eight tracks, the clean track and the monitor mix. `audio/native_mixer.py` (`NativeMixer`)
-  takes the same calls as Python's `Mixer`; `make_mixer` picks it with the switch on and logs "sound: mixed by the
-  engine". Video and sound files go straight from their engine player into the mix. `SPRIGCAST_NO_NATIVE_MIXER=1`
-  keeps Python's mixer.
+  feeds it and hands its blocks out; Python's own mixer was removed for 0.7 test build 13. The sums are written out in
+  numpy in `tests/plain_mixer.py`, which `tests/test_native_mixer_parity.py` compares it with. Video and sound files go straight from their engine player into the mix.
 - **Push to talk** (`sc_mixer_push_set`, `sc_mixer_push_key`): Tools → Sound's push to talk or push to mute
   on the mic is worked per block in the mixer: the key listener (`app/hotkeys.PushKey`, pynput) only says down or
   up, and the mixer holds a let-go for "Let go after" (`audio.push_release_ms`) and glides each change over one
-  block. Python's mixer does the same when it mixes.
+  block.
 - **Windows ducking** (`sc_audio_windows_ducking`, `audio.windows_ducking_off`, on by default): each mic the engine
   opens asks Windows not to turn other apps down for it (`SetDuckingPreference`). A mic Python captures can't ask.
 - **Capture** (`sc_capture_*`): a microphone or desktop sound with no Python-only filters, and no plugin listening to it, is
@@ -484,7 +483,7 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   `tests/test_native_voice.py`.
 - **Sound into the writers** (`sc_mixer_tap_writer`, interface 42): an output the engine's writer encodes
   (recordings, the shared stream and clips encoder, Source record) gets its sound straight from the mixer's
-  thread, with no thread of Python's between. Python's mixer thread asks the output (`Recorder.sound_writer`) once
+  thread, with no thread of Python's between. The feeder thread asks the output (`Recorder.sound_writer`) once
   its writer is open, switches the output's tap over and tells it (`sound_from_engine`); the tap's blocks wait
   until the writer's thread has written what Python took before (`sc_mixer_tap_go`), so no block changes places.
   A pause or a stop leaves blocks out (`sc_mixer_tap_pause`), as `push_audio` did. An output recorded through
@@ -628,7 +627,7 @@ parts that need no Direct3D are built off Windows too (`native/core/CMakeLists.t
 the media player, the sound mixer and its FFmpeg filters, the sound visualizer, and the writers (recordings,
 streams, clips, Twitch Enhanced's sender). `packaging/build_unix.sh` puts the library in `sprigcast/engine`, where
 `sprigcore.parts_path()` finds it. `sprigcore.native_parts()` turns them on (Windows: with the native engine);
-`SPRIGCAST_NO_NATIVE_PARTS=1`, `SPRIGCAST_ENGINE=python` (tests) keep everything in Python.
+`SPRIGCAST_ENGINE=python` (tests) keeps files and writing in Python, with nothing drawn and no sound mixed.
 
 Sound devices are still read and played by Python (the engine's capture and
 playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in

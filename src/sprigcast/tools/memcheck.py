@@ -382,7 +382,7 @@ def _renderer_steps(meter):
     import functools
     import threading
 
-    from sprigcast.audio import mixer as mixer_module
+    from sprigcast.audio import native_mixer as mixer_module
     from sprigcast.render import engine as engine_module
     from sprigcast.render import native_bridge
     from sprigcast.tools import memwhere
@@ -413,7 +413,7 @@ def _renderer_steps(meter):
         setattr(owner, name, wrapped)
 
     wrap(native_bridge.NativeCanvases, "__init__", "the engine on the graphics card")
-    wrap(mixer_module.Mixer, "start", "audio mixer thread")
+    wrap(mixer_module.NativeMixer, "start", "audio mixer thread")
     original_create = engine_module.create_source
 
     def create_measured(kind, source_id, settings):

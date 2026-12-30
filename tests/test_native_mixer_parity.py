@@ -1,5 +1,5 @@
-"""The engine's sound mixer driven as audio/mixer.py's Mixer (audio/native_mixer.py): the same blocks for the same
-sounds, block by block, as Python's mixer makes. Run unclocked (NativeMixer.tick), so each tick mixes one block."""
+"""The engine's sound mixer (audio/native_mixer.py) against the same sums written out in numpy (plain_mixer.py): the
+same blocks for the same sounds, block by block. Run unclocked (NativeMixer.tick), so each tick mixes one block."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from test_native_media import (
 )
 
 from sprigcast.audio import listen
-from sprigcast.audio.mixer import BLOCK, Ducking, Mixer
+from sprigcast.audio.mixer import BLOCK, Ducking
 from sprigcast.audio.native_mixer import SYSTEM_NAME, NativeMixer
+from tests.plain_mixer import PlainMixer
 
 
 class Fake:
@@ -28,10 +29,10 @@ class Fake:
 
 
 def both(make_sources, tracks, ticks, setup=None, between=None):
-    """Runs the same sounds through Python's mixer and the engine's; returns both taps' blocks."""
+    """Runs the same sounds through the plain sums and the engine's mixer; returns both taps' blocks."""
     out = []
-    for kind in (Mixer, NativeMixer):
-        mixer = kind(report=lambda levels: None) if kind is Mixer else NativeMixer(lambda levels: None, clocked=False)
+    for kind in (PlainMixer, NativeMixer):
+        mixer = PlainMixer() if kind is PlainMixer else NativeMixer(lambda levels: None, clocked=False)
         try:
             sources = make_sources()
             mixer.set_sources(sources)
@@ -58,7 +59,7 @@ def same(a, b, tol=2e-6):
 
 
 @pytest.mark.usefixtures("player_lib")
-def test_tracks_volume_mono_balance_delay_and_the_monitor_mix_match_python():
+def test_tracks_volume_mono_balance_delay_and_the_monitor_mix_are_right():
     def sounds():
         return [Fake("game", 0.1, name="Game", balance=-0.5, track4=True),
                 Fake("spotify", 0.2, name="Spotify", gain=0.5, monitor=True),
@@ -75,7 +76,7 @@ def test_tracks_volume_mono_balance_delay_and_the_monitor_mix_match_python():
 
 
 @pytest.mark.usefixtures("player_lib")
-def test_ducking_and_sound_per_bloom_match_python():
+def test_ducking_and_sound_per_bloom_are_right():
     def sounds():
         return [Fake("mic", 0.3, kind="audio_input", name="Mic"), Fake("music", 0.3, name="Music")]
 
@@ -100,7 +101,7 @@ def test_ducking_and_sound_per_bloom_match_python():
 @pytest.mark.usefixtures("player_lib")
 def test_a_sound_ducking_leaves_alone_keeps_its_level_and_never_leads():
     """duck_keep (Settings > Audio > Ducking, 2026-12-16): the sound neither goes down under a voice nor counts as
-    one, in both mixers."""
+    one."""
     def sounds():
         return [Fake("mic", 0.3, kind="audio_input", name="Mic"), Fake("music", 0.3, name="Music"),
                 Fake("alerts", 0.2, name="Alerts", duck_keep=True),
@@ -356,8 +357,8 @@ def test_a_plugin_hears_one_sound_after_its_volume_and_its_filters_stay_in_the_e
     from sprigcast.core.scene import Filter
 
     heard = {"py": [], "nat": []}
-    for name, kind in (("py", Mixer), ("nat", NativeMixer)):
-        mixer = kind(report=lambda levels: None) if kind is Mixer else NativeMixer(lambda levels: None, clocked=False)
+    for name, kind in (("py", PlainMixer), ("nat", NativeMixer)):
+        mixer = PlainMixer() if kind is PlainMixer else NativeMixer(lambda levels: None, clocked=False)
         mic = Fake("mic", 0.2, kind="audio_input", name="Mic", gain=0.5)
         mic.audio_chain = AudioChain([Filter(id="f-gain", kind="gain", name="Gain", settings={"db": -6.0})])
         listen.add("mic", heard[name].append)
@@ -373,7 +374,7 @@ def test_a_plugin_hears_one_sound_after_its_volume_and_its_filters_stay_in_the_e
             if kind is NativeMixer:
                 mixer._engine.close()
     assert heard["nat"] and heard["nat"][-1].shape == (BLOCK, 2)
-    # the tap hands a block a tick later than Python's mixer did: compare the blocks both have
+    # the tap hands a block a tick later: compare the blocks both have
     same(heard["py"][0], heard["nat"][0], tol=1e-5)
 
 

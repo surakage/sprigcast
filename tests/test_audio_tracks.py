@@ -7,7 +7,8 @@ import time
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import Mixer, source_tracks
+from sprigcast.audio.mixer import source_tracks
+from tests.sound import Mixer
 from sprigcast.core.scene import Canvas, RecordingSettings, SceneCollection, SourceConfig
 
 
@@ -50,7 +51,7 @@ def test_without_music_the_vod_track_is_the_same_mix():
     got = []
     mixer.add_tap(got.append, ("recording", "vod"))
     mixer.tick()
-    assert got[0][0] is got[0][1]  # mixed once
+    assert np.array_equal(got[0][0], got[0][1]) and got[0][0][0, 0] == pytest.approx(0.25)
 
 
 def test_recording_tracks_follow_the_old_voice_setting_and_track_1_always_stays():
