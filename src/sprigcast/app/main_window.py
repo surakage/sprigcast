@@ -16440,12 +16440,42 @@ class MainWindow(QMainWindow):
             return
         self._lighter_offered = now
 
+        smaller = self._stream_480_offer(busy)
+        if smaller:
+            def use_480() -> None:
+                for _place, apply in smaller:
+                    apply()
+                self._changed()
+                log.info("encoder: %d place(s) set to 480p from the next stream (the streamer's pick)", len(smaller))
+                self._saved_note(tr("480p saved for your next stream"))
+
+            self._saved_note(tr("The stream can't keep up"), detail="480p is lighter, a little softer",
+                             link="Use 480p", on_click=use_480, kind="warn", ms=30000)
+            return
+
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
         self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
                          detail="Frames are going missing. A faster preset fixes it", link="Make it lighter",
                          on_click=tap, kind="warn", ms=30000)
+
+    def _stream_480_offer(self, busy: list[str]) -> list:
+        """The streams to offer 480p: only when the processor's encoder (x264) is behind on the stream while already
+        on its lightest preset, so a faster preset can't help any more (Hemlock, Mike's build 11 log)."""
+        from sprigcast.app import optimize
+        from sprigcast.output.encoder_load import lighter
+
+        watch = getattr(self, "_encoder_watch", None)
+        if "stream" not in busy or watch is None or watch.codecs.get("stream") != "libx264":
+            return []
+        if lighter(self.collection.stream_encoder, "libx264"):
+            return []  # a faster preset first: it doesn't soften the picture
+        try:
+            return optimize.to_480(self.collection)
+        except Exception as exc:  # noqa: BLE001 (only an offer)
+            log.debug("480p offer: %s", exc)
+            return []
 
     def _overload_text(self) -> str:
         watch = getattr(self, "_encoder_watch", None)
