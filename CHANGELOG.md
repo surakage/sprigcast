@@ -143,8 +143,8 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   Sapwood starts again, encoders go back on the graphics card and sound keeps its time (#3005).
 - Sprigs that are off screen aren't read for sound until they're back (#3015).
 - One Twitch page, one Ducking page and one way to close a window; look, order and wording fixes from the
-  build 12 window check (#3011, #3017). Tier Vote gets a right-click Preview (#3009); Preview menus and
-  Optimize in Spanish and French (#3010).
+  build 12 window check (#3011, #3017). Tier Vote gets a right-click Preview (#3009); Preview menus in
+  Spanish and French (#3010).
 
 - Sign in with TikTok is back in Settings → Stream and Accounts: TikTok approved the app (as "SlothBloom"), so
   SprigCast now uses its production key. If you signed in with TikTok during testing, sign in again.
