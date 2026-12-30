@@ -192,6 +192,9 @@ PY_CUSHION = BLOCK * 2  # a sound Python pushes keeps about 43 ms queued ahead i
 # 2026-11-27; the engine's own growing reaches four blocks only after as many gaps, then gives it back). About
 # 107 ms, close to how late a page's pictures already are.
 PAGE_CUSHION = BLOCK * 5
+# A page's sound fed straight in (_page): the engine alone covers a piece that comes late, so it keeps the 85 ms the
+# page's own queue kept before as well, about.
+PAGE_FED_CUSHION = BLOCK * 8
 CATCH_UP = 4  # blocks pushed at most in one go after the feeder was held up (more would only add delay)
 AHEAD_MOST = 24  # ... and of a sound kept well ahead (ahead_of), which hands on everything it has
 WAIT_MS = 200
@@ -624,11 +627,24 @@ def _capture_name(key: tuple) -> str:
     return key[0] or "the default device"
 
 
+def _page_of(source):
+    """What can feed this sound into the engine itself (app/page_sound.py): a web page's, unless the Filters window
+    listens to it."""
+    get = getattr(source, "page_sound", None)
+    if get is None or (peek.WATCHERS and peek.WATCHERS.get(getattr(source, "id", None))):
+        return None
+    try:
+        return get()
+    except Exception:  # noqa: BLE001 (read here instead)
+        log.debug("a page's sound", exc_info=True)
+        return None
+
+
 class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "plain", "quiet", "refused", "seen", "seen_chain", "settings", "was_gone")
+                 "filters", "id", "media", "obj", "page", "plain", "quiet", "refused", "seen", "seen_chain", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -639,6 +655,7 @@ class _Sound:
         self.plain = False  # a plugin's own sound: nothing but its settings says how it's mixed (_plugin_sound)
         self.quiet = False  # it's silent, and the engine queues the silence by itself (_go_quiet)
         self.media = None  # the engine player it reads straight from, if any
+        self.page = None  # the web page's sound that feeds the engine itself, if any (_page)
         self.asleep: bool | None = None  # what the player was last told
         self.capture = None  # the engine's capture of its device, if any (sprigcore.SoundCapture)
         self.capture_key: tuple | None = None  # (device, loopback) it captures
@@ -668,6 +685,7 @@ class NativeMixer:
         self.ducking = Ducking()
         self._look_always = os.environ.get("SPRIGCAST_SOUND_LOOK_ALWAYS") == "1"
         self._push_silence = os.environ.get("SPRIGCAST_PUSH_SILENCE") == "1"  # as before 2026-12-30 (_push)
+        self._read_pages = os.environ.get("SPRIGCAST_PAGE_SOUND_READ") == "1"
         self._looks = 0  # blocks looked at (LOOK_EVERY)
         self._mix_seen: tuple = ()  # what else a full look depends on, at the last block
         self.clean_out: frozenset[str] = frozenset()
@@ -801,6 +819,9 @@ class NativeMixer:
         self._let_go_of_players()
         for sound in list(self._known.values()):
             self._end_capture(sound, hand_back=True)  # Python's mixer (if any comes next) needs their sound
+            if sound.page is not None:
+                sound.page.feed(None)
+                sound.page = None
         self._engine.close()
 
     # The feeder ------------------------------------------------------------------------------------------
@@ -849,6 +870,11 @@ class NativeMixer:
                 if sound.capture is not None:
                     sound.quiet = False
                     continue  # the engine reads its device itself
+                if sound.page is not None and sound.media is None:
+                    if sound.page.fed:
+                        sound.page.rest_if_idle()
+                        continue
+                    sound.page = None  # the engine refused a piece: read here until the next look
                 if sound.media is None:
                     if sound.cushion > PY_CUSHION and ahead_of(source):
                         if n == 0:
@@ -889,7 +915,8 @@ class NativeMixer:
                                 and not is_voice(source)) else 0  # unclocked (checks): pushed and mixed in step
         if wanted:
             page = getattr(source, "kind", "") == "browser"
-            wanted = max(PAGE_CUSHION if page else wanted, ahead_of(source))
+            wanted = max(PAGE_FED_CUSHION if sound.page is not None else PAGE_CUSHION if page else wanted,
+                         ahead_of(source))
         if wanted != sound.cushion:
             try:
                 self._engine.cushion(sound.id, wanted)
@@ -927,14 +954,17 @@ class NativeMixer:
             self._link(source, sound, heard)
             self._capture(source, sound, heard)
             self._low_delay(source, sound)
+            self._page(source, sound)
             self._cushion(source, sound)
             sound.plain = not self._look_always and _plugin_sound(source)
-            if sound.capture is not None or sound.plain:
+            if sound.capture is not None or sound.plain or sound.page is not None:
                 sound.seen, sound.seen_chain = _kept(source.settings), getattr(source, "audio_chain", None)
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
             sound = self._known.pop(key)
             self._end_capture(sound, hand_back=True)
+            if sound.page is not None:
+                sound.page.feed(None)
             if sound.media is not None:
                 self._engine.link_media(sound.id, None)
                 sound.media = None  # its player closing later has nothing left to let go of
@@ -945,7 +975,8 @@ class NativeMixer:
     @staticmethod
     def _as_it_was(source, sound: _Sound) -> bool:
         """The engine reads this sound's device, or a plugin makes it, and nothing its settings say has changed since the last full look."""
-        return ((sound.capture is not None or sound.plain) and sound.settings is not None and sound.seen is not None
+        return ((sound.capture is not None or sound.plain or (sound.page is not None and sound.page is _page_of(source)))
+                and sound.settings is not None and sound.seen is not None
                 and source.settings == sound.seen and getattr(source, "audio_chain", None) is sound.seen_chain)
 
     def _settings(self, source) -> dict:
@@ -1023,6 +1054,24 @@ class NativeMixer:
             self._engine.link_media(sound.id, None)
         if new:
             player.before_close(lambda engine=self._engine, s=sound, p=player: _unlink(engine, s, p))
+
+    def _page(self, source, sound: _Sound) -> None:
+        """A web page's sound goes into the engine piece by piece as the page's program hands it over, not read here
+        for each block: this thread came late whenever Python was held up. With filters only Python has, or while the
+        Filters window listens to it, it's read here. SPRIGCAST_PAGE_SOUND_READ=1: always, as before."""
+        page = _page_of(source) if self._clocked and not self._read_pages and sound.media is None else None
+        if page is not None and _python_chain(source, sound) is not None:
+            page = None
+        if page is sound.page and (page is None or page.fed):
+            return
+        if sound.page is not None and sound.page is not page:
+            sound.page.feed(None)
+        sound.page = page
+        if page is not None:
+            engine, native_id = self._engine, sound.id
+            self._cushion(source, sound)
+            page.feed((lambda samples: engine.push(native_id, samples), lambda: engine.quiet(native_id)))
+            sound.quiet = False
 
     def _capture(self, source, sound: _Sound, heard: dict) -> None:
         """A microphone or desktop sound with no Python-only filters: the engine reads its device (a plugin listening
