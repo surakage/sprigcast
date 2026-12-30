@@ -1006,7 +1006,7 @@ class NativeCanvases:
                 for o in owners:
                     lost = getattr(o, "card_lost", None)
                     if lost is not None:
-                        lost("the native engine made its graphics device again")
+                        lost("the native engine made its graphics device again", back=True)
             # Frames on the card go only to a writer that takes them there (its encoder on the engine's device),
             # and only when nothing else takes that output's frames (a stream of the same size, on SprigCast's
             # own NVENC): a writer sharing them takes pictures from memory instead, linked as those.

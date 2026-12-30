@@ -80,11 +80,11 @@ def test_a_stopped_engine_is_replaced_with_every_picture(monkeypatch):
     picture = np.zeros((4, 4, 4), np.uint8)
     engine._held_back["pic"] = (picture, "BGRA", None)
     lost = []
-    recording = SimpleNamespace(writer=SimpleNamespace(on_card=True), card_lost=lost.append)
+    recording = SimpleNamespace(writer=SimpleNamespace(on_card=True), card_lost=lambda why, back: lost.append((why, back)))
 
     class Tap:
         writer = recording.writer
-        card_lost = staticmethod(lost.append)
+        card_lost = staticmethod(lambda why, back: lost.append((why, back)))
 
         def take(self, frame):
             pass

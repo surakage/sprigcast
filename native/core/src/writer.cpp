@@ -259,6 +259,7 @@ struct Core {
     // After it opens, the pictures that waited are written while new ones keep coming: the extra room stays until
     // the queue is back to queue_limit (PC 2026-11-18: 25 frames dropped right after a reopen without it).
     bool catching_up = false;
+    void *moving_to = nullptr;     // the device its encoder opens on now, beside the one in use (under `lock`)
     int64_t hole_from = -1;    // frames of textures lost with the encoder on the card start here (writer thread)
     double write_seconds = 0, longest_write = 0;
     uint64_t work_began = 0, work_encoder = 0, work_packets = 0, work_sound = 0, work_upload = 0;  // (say_cost)
@@ -331,10 +332,12 @@ struct Core {
     // beside the one in use, and the one left behind being closed (writer thread).
     bool move_wanted = false;
     void *move_device = nullptr;
+    bool move_returns = false;  // sc_writer_to_card
+    std::atomic<int> left_card{0};  // times it went on from memory as the engine's device went (sc_writer_left_card)
     struct Moving;
     std::shared_ptr<Moving> mover;
     std::thread closing;
-    void begin_move(void *to);
+    void begin_move(void *to, bool back);
     bool finish_move();
     FramePtr i420;
 
@@ -430,6 +433,7 @@ struct Core::Moving {
     std::string failed;
     std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
     double open_ms = 0;
+    bool back = false;  // sc_writer_to_card: it takes that device's textures from then on
     ~Moving() {
         if (opening.joinable()) opening.join();
         try {
@@ -936,9 +940,10 @@ void Core::switch_encoder(const std::string &codec, const std::string &options) 
 
 // sc_writer_move_device, on the writer thread: the same encoder opens again on `to` (its reference is ours) on a
 // thread of its own while the one in use goes on, so no picture waits for it.
-void Core::begin_move(void *to) {
+void Core::begin_move(void *to, bool back) {
     mover.reset();
     auto m = std::make_shared<Moving>();
+    m->back = back;
     Core &n = m->next;
     n.device = to;  // ~Core lets go of it
     n.video_codec = video_codec;
@@ -978,6 +983,10 @@ bool Core::finish_move() {
     std::shared_ptr<Moving> m = std::move(mover);
     mover.reset();
     m->opening.join();
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        moving_to = nullptr;
+    }
     if (!m->failed.empty()) {
         sc::log_line(SC_LOG_WARNING, "writer: " + target + ": the video encoder stays on the graphics device it has (" +
                                          m->failed + ")");
@@ -997,7 +1006,7 @@ bool Core::finish_move() {
         std::swap(hw_device, m->next.hw_device);
         std::swap(hw_frames, m->next.hw_frames);
         seen.swap(m->next.seen);
-        on_card = false;  // the engine's textures are another device's
+        on_card = m->back;  // else the engine's textures are another device's
     }
     std::swap(venc, m->next.venc);
     yuv420 = m->next.yuv420;
@@ -1005,7 +1014,9 @@ bool Core::finish_move() {
 #if defined(_WIN32)
     uploader.reset();
 #endif
-    sc::log_line(SC_LOG_INFO, "writer: " + target + ": the video encoder moved to another graphics device (opened in " +
+    sc::log_line(SC_LOG_INFO, "writer: " + target + ": the video encoder " +
+                                  (m->back ? "is on the engine's graphics device again" : "moved to another graphics device") +
+                                  " (opened in " +
                                   std::to_string(static_cast<int>(m->open_ms)) + " ms beside the old one, which "
                                   "finished in " + std::to_string(static_cast<int>((now_s() - from) * 1000)) +
                                   " ms; no picture waited for it)");
@@ -2294,6 +2305,7 @@ void Core::run() {
             std::vector<std::vector<float>> sound(static_cast<size_t>(tracks));
             bool last, moving = false, move = false, fresh = false;
             void *move_to = nullptr;
+            bool move_back = false, dropped = false;
             int64_t begins = 0;
             {
                 std::unique_lock<std::mutex> hold(lock);
@@ -2313,7 +2325,9 @@ void Core::run() {
                     if (catching_up && pictures.size() <= queue_limit / 2) catching_up = false;  // room again
                     taken_at = std::chrono::steady_clock::now();
                 }
-                moving = leave.exchange(false) && hw_frames != nullptr;
+                const bool leaving = leave.exchange(false);
+                moving = leaving && hw_frames != nullptr;
+                dropped = leaving && mover != nullptr;
                 last = finishing && pictures.empty() && !picture.frame;
                 if (switch_wanted && !last) {
                     switching = true;
@@ -2324,15 +2338,24 @@ void Core::run() {
                 if (move_wanted) {
                     move = !last;
                     move_to = last ? nullptr : std::exchange(move_device, nullptr);
+                    move_back = move_returns;
                     move_wanted = false;
                 }
             }
-            if (moving) to_memory("the engine let go of its graphics device (rebuilt)", false);
+            if (moving) {
+                to_memory("the engine let go of its graphics device (rebuilt)", false);
+                ++left_card;
+            }
             if (switching) {
                 switch_encoder(switch_to, switch_opts);
                 switching = false;
             }
-            if (move) begin_move(move_to);
+            if (dropped) {  // the device it was opening on went too
+                mover.reset();
+                std::lock_guard<std::mutex> hold(lock);
+                if (!move) moving_to = nullptr;
+            }
+            if (move) begin_move(move_to, move_back);
             for (size_t i = 0; i < audio.size(); ++i) {
                 if (begins > 0 && audio[i].next_pts == 0 && audio[i].waiting.empty()) audio[i].next_pts = begins;
                 audio[i].waiting.insert(audio[i].waiting.end(), sound[i].begin(), sound[i].end());
@@ -2678,7 +2701,7 @@ void writers_leave_device(void *device) {
         bool mine;
         {
             std::lock_guard<std::mutex> hold_core(c->lock);
-            mine = goes_with(c->device, device);
+            mine = goes_with(c->device, device) || goes_with(c->moving_to, device);
         }
         if (mine) {
             c->leave = true;
@@ -2911,6 +2934,8 @@ SC_API int sc_writer_move_device(sc_writer *w, void *device) {
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state != SC_WRITER_RUNNING || c.finishing || (c.device == nullptr) != (device == nullptr))
             return sc::fail(SC_ERR_ARGUMENT, "sc_writer_move_device: this writer's encoder can't move there now");
+        c.move_returns = false;
+        c.moving_to = device;
 #if defined(_WIN32)
         if (device) static_cast<IUnknown *>(device)->AddRef();
         if (c.move_device) static_cast<IUnknown *>(c.move_device)->Release();
@@ -2920,6 +2945,37 @@ SC_API int sc_writer_move_device(sc_writer *w, void *device) {
         return SC_OK;
     });
 }
+
+SC_API int sc_writer_to_card(sc_writer *w, void *device) {
+    return sc::guarded("sc_writer_to_card", [&]() -> int {
+#if defined(_WIN32)
+        if (!w || !device) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_to_card: no writer or device");
+        std::shared_ptr<Core> core = w->core;
+        std::lock_guard<std::mutex> hold_list(on_card_lock);
+        {
+            std::lock_guard<std::mutex> hold(core->lock);
+            if (core->state != SC_WRITER_RUNNING || core->finishing)
+                return sc::fail(SC_ERR_ARGUMENT, "sc_writer_to_card: this writer isn't running");
+            static_cast<IUnknown *>(device)->AddRef();
+            if (core->move_device) static_cast<IUnknown *>(core->move_device)->Release();
+            core->move_device = device;
+            core->move_returns = true;
+            core->move_wanted = true;
+            core->moving_to = device;
+            core->on_card = false;  // until it's there
+        }
+        if (std::none_of(on_card_writers.begin(), on_card_writers.end(),
+                         [&](const std::weak_ptr<Core> &one) { return one.lock() == core; }))
+            on_card_writers.push_back(core);
+        return SC_OK;
+#else
+        (void)w, (void)device;
+        return sc::fail(SC_ERR_ARGUMENT, "sc_writer_to_card: frames on the card need Windows");
+#endif
+    });
+}
+
+SC_API int sc_writer_left_card(sc_writer *w) { return w ? w->core->left_card.load() : 0; }
 
 SC_API int sc_writer_keyframe(sc_writer *w) {
     return sc::guarded("sc_writer_keyframe", [&]() -> int {

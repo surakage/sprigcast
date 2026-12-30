@@ -49,6 +49,10 @@ VIDEO_QUEUE = 15  # frames waiting for the encoder (a quarter second at 60 fps);
 AUDIO_QUEUE = 256  # mixer blocks (about 5 s)
 WRITER_QUEUE = 8  # pictures the engine's writer keeps waiting (sprigcore.Writer): its own copies, on top of VIDEO_QUEUE
 WRITER_ROOM_S = 1.0  # longest wait for room in the writer's queue before a picture is handed over anyway
+CARD_BACK_S = 3.0  # after the engine lost its graphics device: how long before an encoder goes back to it (faults
+#                    can come several in a row, and each move opens an encoder)
+CARD_MOVE_S = 15.0  # an encoder that isn't there by then stays where it is
+CARD_BACK_MOST = 5  # times a recording's encoder goes back
 WRITER_OPEN_S = 10.0  # the writer's encoder and file opening (a graphics card's encoder can take a second)
 WRITER_FINISH_S = 30.0  # what's queued written and the file closed, at stop
 CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "mov": "mov", "flv": "flv"}
@@ -1693,13 +1697,72 @@ class Recorder:
 
     _card_lost = False  # an encoder on the card through the writer, whose frames now come from memory
 
-    def card_lost(self, why: str) -> None:
+    _card_off = False  # its frames stay in memory for good (shared with another output, or the card refused them)
+    _card_back_at = 0.0  # when to put its encoder back on the card, 0: nothing to do (_card_again)
+    _card_moving = 0.0  # since when it's on its way there
+    _card_tries = 0
+    _card_left = 0  # Writer.left_card() last seen
+
+    def card_lost(self, why: str, back: bool = False) -> None:
         """The native engine can't hand this recording's writer its frames on the card any more (render thread):
-        from now on they come from memory, and the writer copies them up to its encoder's card."""
+        from now on they come from memory, and the writer copies them up to its encoder's card. back: only until the
+        engine has a graphics device again (_card_again)."""
+        if back:
+            self._card_back_at, self._card_moving = time.monotonic() + CARD_BACK_S, 0.0
+        else:
+            self._card_off = True
         if not self._card_lost:
             self._card_lost = True
             _stir_render()
             log.warning("%s: frames on the card stopped (%s); they come from memory now", self.path.stem, why)
+
+    def _card_again(self, writer, stats) -> None:
+        """The engine let go of the graphics device this encoder was on (a fault, or it was started again) and the
+        encoder went on without it. A few seconds later it opens again on the device the engine has now, beside the
+        one in use, and takes the engine's frames there as before. Left as it was, every picture went through memory
+        until the file ended, and each encoder kept about 50 MB of the card of its own (Dew's fault run on 0.7 test
+        build 12, 2026-12-30: +205 MB). SPRIGCAST_NO_CARD_BACK=1: never."""
+        now = time.monotonic()
+        left = getattr(writer, "left_card", int)()
+        if left > self._card_left:
+            self._card_left = left
+            if self.card_upload or self._device_held is not None:  # its frames come from memory anyway
+                self._card_back_at, self._card_moving = now + CARD_BACK_S, 0.0
+            else:
+                self.card_lost("the engine let go of its graphics device", back=True)
+        if self._card_moving:
+            if stats.on_card:
+                self._card_moving = self._card_back_at = 0.0
+                if self._device_held is None and not self.card_upload and not self._card_off:
+                    self._card_lost = False
+                    _stir_render()
+                    log.info("%s: takes the engine's frames on the card again", self.path.stem)
+            elif now - self._card_moving > CARD_MOVE_S:  # it didn't open there: the log says why
+                self._card_moving = self._card_back_at = 0.0
+            return
+        if not self._card_back_at or now < self._card_back_at:
+            return
+        if self._card_tries >= CARD_BACK_MOST or os.environ.get("SPRIGCAST_NO_CARD_BACK"):
+            self._card_back_at = 0.0
+            return
+        from sprigcast.render import gpu_share
+
+        beside = self.card_upload or self._device_held is not None
+        device, held = gpu_share.encoder_device() if beside else (gpu_share.native_device(), None)
+        if device is None:  # the engine isn't back yet
+            self._card_back_at = now + 1.0
+            return
+        try:
+            moving = writer.to_card(device.value)
+        except Exception as exc:  # noqa: BLE001 - the recording goes on as it is
+            log.warning("%s: its encoder stays off the engine's graphics device (%s)", self.path.stem, exc)
+            moving = False
+        finally:
+            gpu_share._release(device)
+        self._card_tries += 1
+        self._card_back_at, self._card_moving = 0.0, now if moving else 0.0
+        if moving:
+            self._device_held = held
 
     def leave_engines_device(self) -> bool:
         """Twitch Enhanced Broadcasting starts beside this encoder: it goes on on the device Twitch's encoders have
@@ -1839,7 +1902,9 @@ class Recorder:
         self.peak_queue = max(self.peak_queue, self._writer_held + self._video.qsize())
         if stats.state_name == "failed":
             raise RuntimeError(stats.error_text or "the engine's writer failed")
-        if getattr(writer, "on_card", False) and not getattr(stats, "on_card", 1):
+        if getattr(writer, "on_card", False):
+            self._card_again(writer, stats)
+        if getattr(writer, "on_card", False) and not getattr(stats, "on_card", 1) and not self._card_lost:
             # Its encoder on the card failed (a driver reset) and goes on from memory: frames come from memory.
             self.card_lost("its encoder on the graphics card failed and went on from memory")
         if getattr(stats, "recoveries", 0) and not getattr(self, "_recovery_said", False):
