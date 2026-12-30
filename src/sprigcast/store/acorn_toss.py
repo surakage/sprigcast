@@ -79,7 +79,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 102, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 103, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1738,7 +1738,7 @@ class AcornTossSource(Source):
               **{f"cost_sp_{sid}": f"{name} for Leaves" for sid, name, *_r in SPECIALS},
               **{f"vol_sp_{sid}": f"{name} Volume" for sid, name, *_r in SPECIALS},
               "blocked": "Words Chimeling Never Says (commas)", "bundles": "Bundles (into the Pouch)",
-              "bundle_10": "10 of One: Off", "bundle_25": "25 of One: Off", "stamps": "Stamp Card",
+              "bundle_10": "Discount for 10 of One", "bundle_25": "Discount for 25 of One", "stamps": "Stamp Card",
               "stamp_goal": "Stamps in a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
               "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
@@ -1791,17 +1791,18 @@ class AcornTossSource(Source):
     # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
     # (Petal 2026-12-27, the rule for every plugin's pop-up) step 1 is Quick Start: only what gets it running, already
     # filled in. The throwables ship turned on with prices, so the whole grid waits on step 2.
-    steps = (("Quick Start", ("size_pick",)),
-             ("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
+    steps = (("Quick Start", ("size_pick", "stay", "on_screen", "show_names", "sound", "sound_level")),
+             ("Viewer Throws", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
                                      "folder", "pay_custom", "custom_cost", "bits_custom")),
              # (Dew, 0.7 test build 6: 45 rows in one step ran off the screen) the specials, a kind to a step
              ("Specials and Shows", (*_special_rows("special", "show"), "blocked")),
              ("Scares and Memes", (*_special_rows("scare", "meme"), "meme_size", "follow_face")),
-             ("Pranks and Messes", _special_rows("sound", "trouble", "mess")),
+             ("Pranks and Messes", (*_special_rows("sound", "trouble", "mess"), "mess_stay")),
              ("TikTok Gifts", ("tiktok_gifts",)),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
-             ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
-             ("Pick a Look", ("on_screen", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods")))
+             ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS, "say_chat", "mods")))
+    step_bars = {"cooldown": "Free Throws", "storm_goal": "Acorn Storm", "golden_goal": "Golden Acorn",
+                 "bundles": "Bundles", "stamps": "Stamp Card", "medals": "Medals", "say_chat": "Extras"}
     tables = {"tiktok_gifts": (("Gift", "choice", lambda: gift_choices()),
                                ("Throws||gift", "choice", lambda: throw_choices()))}
     quiet_names = ("tiktok_gifts",)  # (Petal: less text) the card's "TikTok Gifts" names the table
@@ -1821,9 +1822,9 @@ class AcornTossSource(Source):
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     grid_rest = {"Specials and Shows": "For Chimeling Says", "Scares and Memes": "For All Face Memes"}  # the bar over the rest
-    step_tabs = {"Quick Start": "Start", "What Viewers Throw": "Throw", "Specials and Shows": "Specials",
+    step_tabs = {"Quick Start": "Start", "Viewer Throws": "Throw", "Specials and Shows": "Specials",
                  "Scares and Memes": "Memes", "Pranks and Messes": "Pranks", "TikTok Gifts": "Gifts", "Prices for All": "Prices",
-                 "Goals and Extras": "Extras", "Pick a Look": "Look"}
+                 "Goals and Extras": "Extras"}
     hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
              "show_names": "The viewer's name beside where it landed, for a few seconds."}
@@ -2168,9 +2169,10 @@ def _set_them_all(values: dict[str, Any], _secrets: dict[str, str], dialog=None)
         return
     for key, value in changes.items():
         try:
-            dialog._set(key, value)
+            dialog.set_quietly(key, value)  # a thing never picked keeps it, its rows not made for this
         except KeyError:
             continue
+    dialog._show_rows()  # the grids' prices
 
 
 def all_note(values: dict[str, Any]) -> str:
