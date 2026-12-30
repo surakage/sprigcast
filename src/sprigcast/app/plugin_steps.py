@@ -908,7 +908,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # (Dew, 0.7 build 5) made where it will sit, so the filled page isn't moved under the pop-up's style at the end
     page = QWidget(dialog.body.parentWidget())
     page.setObjectName("settingsWindow")  # settings_parts' rows are styled under this name
-    page.setStyleSheet(settings_parts.style())
+    # the panels paint the lines between their rows (one each), said here once: said on each row, it was styled again
+    page.setStyleSheet(settings_parts.style() + PANEL_ROWS)
     # (user 2026-12-28, build 7: "opening plugin settings also freezes the screen") and its scroll holds it from the
     # start too: put there once filled, every box on it was styled a second time
     mid = _mid_well(dialog, page) if getattr(dialog, "_flat", False) else None
@@ -976,7 +977,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             m = link_frame.layout().contentsMargins()  # (the 12 px gap under it is the space between the panels)
             link_frame.layout().setContentsMargins(m.left(), m.top(), m.right(), 4)
             for key in linked:
-                link_inner.addWidget(_row(dialog, key, made[key], _label))
+                link_inner.addWidget(_row(dialog, key, made[key], _label, link_inner.parentWidget()))
             dialog.linked_panel = (link_frame, frame)
 
         if alerts_page.wanted(cls) and title in cls.own_pages:  # (Petal, Alerts' makeover) its alerts as cards
@@ -995,7 +996,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             members_shown = set(event_list.keys_of(listed[1]))
             for key in members:  # what the step holds besides its events: rows under the list
                 if key not in members_shown and key in made:
-                    inner.addWidget(_row(dialog, key, made[key], _label))
+                    inner.addWidget(_row(dialog, key, made[key], _label, inner.parentWidget()))
             rows.board = True  # one list: never split into two columns on a wide screen
             built.append((title, frame, rows, inner, False))
             frame.step_keys = tuple((list(linked) if linked and n == 1 else []) + list(members))
@@ -1089,7 +1090,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 continue
             if cards_here.put(key, inner, panel_words):
                 continue
-            inner.addWidget(_row(dialog, key, made[key], _label))
+            inner.addWidget(_row(dialog, key, made[key], _label, inner.parentWidget()))
         if colours:
             (colour_home or inner).addWidget(_colour_row(dialog, colours, made, _label))
         if on_board:
@@ -1117,7 +1118,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 line.setLayout(file_row)
                 inner.addWidget(line)
         for key in last_rows:
-            inner.addWidget(_row(dialog, key, made[key], _label))
+            inner.addWidget(_row(dialog, key, made[key], _label, inner.parentWidget()))
         if more and not own_page:
             toggle = QPushButton(tt("Show"))
             toggle.setCheckable(True)
@@ -1272,6 +1273,7 @@ def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, h
     _fit_step_lines(dialog)
 
 
+PANEL_ROWS = "#settingsWindow QFrame#setRow { border: none; background: transparent; }"
 MID_PAD = 14  # (Petal spec) the middle well's padding round its panels
 PANEL_BAR = 36  # a panel's tinted title bar
 PANEL_RADIUS = 12
@@ -1439,8 +1441,9 @@ def _panel_cards(dialog) -> None:
     for frame in cards:
         if frame is not None and frame.objectName() == SECTION_NAME:
             panel_card(frame)
-    for row in page.findChildren(QFrame, "setRow"):  # the panel paints the lines between its rows (one each)
-        row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+    for row in page.findChildren(QFrame, "setRow"):  # (PANEL_ROWS, for a row with a style of its own)
+        if row.styleSheet():
+            row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
     panel_rows(page)
 
 
@@ -2066,7 +2069,9 @@ def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget
     return row
 
 
-def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
+def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) -> QWidget:
+    """One setting's row. home: where it goes, so it's made there and its boxes are styled once, not once more when
+    the whole row moves in."""
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
     dialog.breathe()
@@ -2119,7 +2124,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     lead = (getattr(dialog._cls, "joined", None) or {}).get(key)
     if lead:  # a row of pills goes by its own name; the switches in it keep theirs
         name = tt(lead[0])
-    row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
+    row = settings_parts.SetRow(name or dialog._name(key), widget, parent=home)  # the plugin's own name for it, Title Case
     if not lead:  # one place's logo doesn't stand for the whole row
         _logo(row, key, dialog._cls)
     if key in (getattr(dialog._cls, "quiet_names", None) or ()):  # (Petal 12-30) the card's own name says it: the
@@ -2265,12 +2270,12 @@ def _as_built(dialog, part: QWidget, like: QWidget) -> None:
     """Rows made after the pop-up was: what it does to every row once they're all in, sized as `like`'s."""
     from PySide6.QtWidgets import QAbstractSpinBox, QFrame, QSlider
 
-    from sprigcast.app.settings_dialog import BOLD_COMBO
+    from sprigcast.app.settings_dialog import _bold_combos
 
     for row in part.findChildren(QFrame, "setRow"):
-        row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
-    for pick in part.findChildren(QComboBox):
-        pick.setStyleSheet(pick.styleSheet() + BOLD_COMBO)
+        if row.styleSheet():  # (PANEL_ROWS, for a row with a style of its own)
+            row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+    _bold_combos(part)
     fresh = [b for b in part.findChildren(QAbstractSpinBox) if b in dialog._slider_boxes]
     dialog._slider_boxes = [b for b in dialog._slider_boxes if b not in fresh]  # settled here, as _snug_boxes does
     wide = [b.width() for b in like.findChildren(QAbstractSpinBox) if b.property("snug")]
@@ -2360,8 +2365,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         wrap_box = QVBoxLayout(wrap)
         wrap_box.setContentsMargins(0, 8, 0, 0)
         wrap_box.setSpacing(0)
-        wrap.setVisible(n == 0)
         box.addWidget(wrap)
+        wrap.setVisible(n == 0)
         editors[lead] = wrap
         if lead in later:
             name = f"thing:{lead}"
@@ -2696,7 +2701,7 @@ def no_preview(dialog) -> None:
     page.setFixedWidth(page.width() + holder.width() + 16)
 
 
-def fit_preview(dialog) -> None:
+def fit_preview(dialog, grab=None) -> None:
     """(Petal 2026-12-22) the Preview fills its column: the picture as wide as the column and as tall as the
     plugin's own shape asks (taller on a tall screen), on a dark stage, and it stays in view while the steps
     scroll (one margin moved as the pop-up scrolls: no repaint timers)."""
@@ -2706,12 +2711,12 @@ def fit_preview(dialog) -> None:
         return
     holder, left = parts[:2]
     from sprigcast.app.card import screen_room
-    from sprigcast.app.source_preview import _as_rgba, _with_air
+    from sprigcast.app.source_preview import shown
 
     view.dark_stage = STAGE_DARK
     inner = holder.width() - 28  # the card's padding
     try:
-        rgba = _with_air(_as_rgba(dialog._cls, {**dialog._kept, **dialog.values()}))
+        rgba = shown(grab, dialog._cls, {**dialog._kept, **dialog.values()})
     except Exception:  # noqa: BLE001
         rgba = None
     room = screen_room(dialog.parentWidget() or dialog)

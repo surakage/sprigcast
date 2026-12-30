@@ -35,9 +35,14 @@ def test_the_app_keeps_moving_while_settings_are_made(tmp_path):
     timer = QTimer(interval=1)
     timer.timeout.connect(lambda: ticks.append(time.perf_counter()))
     timer.start()
+    began = time.perf_counter()
     dialog, defaults = _open(win)
+    ended = time.perf_counter()
     timer.stop()
-    assert len(ticks) >= 5
+    # judged by the longest hold, not by how many pauses: a quicker build has fewer (it failed for being faster)
+    moments = [began, *ticks, ended]
+    longest = max(b - a for a, b in zip(moments, moments[1:]))
+    assert len(ticks) >= 3 and longest < (ended - began) / 2
     assert not presses
     kept = dialog.values()
     assert {k: kept[k] for k in defaults if k in kept} == {k: v for k, v in defaults.items() if k in kept}
