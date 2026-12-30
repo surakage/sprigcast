@@ -21,10 +21,12 @@ camera another leaf already has open shows that leaf's picture.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from typing import Any, Callable
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget
+from sprigcast.core import hurry
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -435,7 +437,10 @@ def _drawn_part(rgba):
 def sample_waiting(cls) -> bool:
     """(Lichen, 0.7-6: Chat Walkers' Preview kept a first picture with names and no critters, painted while their
     moves were still being painted on a thread) a plugin's `sample_waiting()`: True when its last sample is missing
-    something still on its way, so the picture isn't kept and is painted again."""
+    something still on its way, so the picture isn't kept and is painted again. The same for a film it didn't wait
+    for on the window's thread (core/hurry.py)."""
+    if hurry.was_missed():
+        return True
     waiting = getattr(cls, "sample_waiting", None)
     try:
         return bool(waiting()) if callable(waiting) else False
@@ -443,11 +448,13 @@ def sample_waiting(cls) -> bool:
         return False
 
 
-def _as_rgba(cls, settings: dict, simulation: str | None = None):
-    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in."""
+def _as_rgba(cls, settings: dict, simulation: str | None = None, wait: bool = False):
+    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in. wait: it is only
+    painted this once, so it waits for a film still being read (core/hurry.py)."""
     try:
         full = {**dict(getattr(cls, "defaults", {}) or {}), **settings}
-        made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
+        with nullcontext() if wait else hurry.unwaiting():
+            made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
     except Exception:  # a sample never gets in the form's way
         log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
         return None
@@ -477,7 +484,7 @@ def sample_qimage(cls, settings: dict, simulation: str | None = None):
     """The plugin's sample as a QImage (Before and After), or None."""
     from PySide6.QtGui import QImage
 
-    rgba = _as_rgba(cls, settings, simulation)
+    rgba = _as_rgba(cls, settings, simulation, wait=True)
     if rgba is None:
         return None
     h, w = rgba.shape[:2]

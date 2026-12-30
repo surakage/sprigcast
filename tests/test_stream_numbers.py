@@ -94,14 +94,28 @@ def test_a_connection_the_server_stopped_reading_is_made_again():
     from sprigcast.output.shared_stream import StallWatch
 
     w = StallWatch(5.0)
-    assert not w.stalled(0.0, 100, 50_000, True)
-    assert not w.stalled(4.9, 100, 50_000, True)  # a short wait on the network is normal
+    looks = lambda start, seconds, *how: [w.stalled(start + i / 8, *how) for i in range(int(seconds * 8) + 1)]  # noqa: E731
+    assert not any(looks(0.0, 4.875, 100, 50_000, True))  # a short wait on the network is normal
     assert w.stalled(5.0, 100, 50_000, True)
     assert not w.stalled(6.0, 101, 50_000, True)  # it moved again: counted from now
-    assert not w.stalled(20.0, 101, 0, True)  # nothing waiting to go: the encoder, not the network
-    assert not w.stalled(30.0, 101, 50_000, False)  # still connecting: connect_timeout covers that
-    assert not w.stalled(34.0, 101, 50_000, True)
+    assert not any(looks(6.0, 14, 101, 0, True))  # nothing waiting to go: the encoder, not the network
+    assert not any(looks(20.0, 10, 101, 50_000, False))  # still connecting: connect_timeout covers that
+    assert not any(looks(30.125, 4.75, 101, 50_000, True))
     assert w.stalled(35.0, 101, 50_000, True)
+
+
+def test_a_connection_isnt_ended_for_the_time_sprigcast_itself_stopped():
+    """Mikedog151, SC-UAMXJJ: everything in SprigCast waited 10 s, and Twitch, which kept reading, was dropped."""
+    from sprigcast.output.shared_stream import StallWatch
+
+    w = StallWatch(5.0)
+    assert not w.stalled(100.0, 7, 50_000, True)
+    assert not w.stalled(100.1, 7, 50_000, True)
+    assert not w.stalled(110.3, 7, 50_000, True)  # the first look after it, before the next packet went out
+    assert not w.stalled(110.4, 8, 50_000, True)
+    assert not w.stalled(120.4, 8, 50_000, True)
+    assert not any(w.stalled(120.4 + i / 10, 8, 50_000, True) for i in range(1, 39))
+    assert any(w.stalled(124.3 + i / 10, 8, 50_000, True) for i in range(4))  # and a real one is still found
 
 
 def test_youtube_goes_over_rtmps():

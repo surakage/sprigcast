@@ -1873,6 +1873,77 @@ def test_ticks_rest_between_previews_while_the_engine_hands_every_frame_on(monke
     assert 12 <= engine._native.synced - before <= 16
 
 
+class _Paints:
+    """A plugin that makes a new picture every time it's asked, as walkers or a critter's film do."""
+
+    def __init__(self, source):
+        self.source, self.asked, self.size = source, 0, (32, 32)
+        source.video_frame = self.video_frame
+
+    def video_frame(self):
+        self.asked += 1
+        return np.full((self.size[1], self.size[0], 4), self.asked % 250, np.uint8)
+
+
+def _painting(monkeypatch):
+    from sprigcast.sources.color import ColorSource
+
+    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine.previews = frozenset()  # a whole tick only every 70 ms
+    _run(engine, fake, seconds=0.6)
+    source = engine._sources["wall"] = ColorSource("wall", {"color": "#aa00ffff", "width": 32, "height": 32})
+    source.sleeps = False
+    engine._stirred = True
+    return engine, fake, _Paints(source)
+
+
+def test_a_plugin_that_paints_is_asked_every_tick_without_the_rest_of_it(monkeypatch):
+    """Critters coming on took the render thread from 8 to 28% of a core on a 4-core PC (SC-UAMXJJ): each picture
+    made the whole tick work, every bloom and sprig walked."""
+    engine, fake, plugin = _painting(monkeypatch)
+    synced, rested = engine._native.synced, engine.rested_ticks
+    for i in range(60):
+        engine._tick(fake, 10.6 + i / 60)
+    assert plugin.asked >= 55  # no picture of its is late
+    assert engine._native.synced - synced <= 16 and engine.light_ticks >= 40
+    plugin.source.video_frame = lambda: None  # it stands still: half a second later the ticks rest again
+    for i in range(60, 120):
+        engine._tick(fake, 10.6 + i / 60)
+    assert engine.rested_ticks - rested >= 15
+
+
+def test_a_picture_of_another_size_gets_a_whole_tick_next(monkeypatch):
+    from sprigcast.render import engine as engine_module
+
+    engine, fake, plugin = _painting(monkeypatch)
+    for i in range(30):
+        engine._tick(fake, 10.6 + i / 60)
+    now, light = 11.1, engine.light_ticks
+    while engine.light_ticks == light:
+        engine._tick(fake, now)
+        now, before = now + 1 / 60, engine._native.synced
+    engine._worked_at = now  # (no whole tick is due by itself)
+    real = engine_module.size_of
+    monkeypatch.setattr(engine_module, "size_of", lambda s: (99, 9) if s is plugin.source else real(s))
+    engine._tick(fake, now)
+    assert engine._native.synced == before  # a light one, which sees the new size
+    engine._tick(fake, now + 1 / 60)
+    assert engine._native.synced == before + 1
+
+
+def test_the_whole_ticks_switch(monkeypatch):
+    from sprigcast.render import engine as engine_module
+
+    monkeypatch.setattr(engine_module, "WHOLE_TICKS", True)
+    engine, fake, _plugin = _painting(monkeypatch)
+    for i in range(15):
+        engine._tick(fake, 10.6 + i / 60)
+    synced = engine._native.synced
+    for i in range(15, 45):
+        engine._tick(fake, 10.6 + i / 60)
+    assert engine._native.synced - synced == 30 and engine.light_ticks == 0
+
+
 def test_anything_asked_or_made_in_python_ends_the_rest_at_once(monkeypatch):
     from sprigcast.core.events import SwitchBlooms
     from sprigcast.render import engine as engine_module
