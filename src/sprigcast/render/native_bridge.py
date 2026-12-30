@@ -126,9 +126,17 @@ def native_soon(running) -> bool:
     return engine_kind("stinger") and getattr(running.stinger, "engine_player", None) is not None
 
 
+def _holds_any(collection: SceneCollection, layout: Scene, hidden: frozenset, path: tuple[str, ...] = ()) -> bool:
+    """Whether a sprig's layout shows any of these sources, itself or in a sprig inside it."""
+    if layout.id in path:
+        return False
+    return any(item.visible and item.source in hidden for item in layout.items) or \
+        any(_holds_any(collection, inner, hidden, (*path, layout.id)) for inner in collection.inner_shapes(layout))
+
+
 def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, Scene] | None = None,
-                   views: dict | None = None, held: dict[str, Scene] | None = None
-                   ) -> tuple[list[SceneDraw], dict, dict[str, str | None]]:
+                   views: dict | None = None, held: dict[str, Scene] | None = None,
+                   without: dict[str, frozenset] | None = None) -> tuple[list[SceneDraw], dict, dict[str, str | None]]:
     """What the native engine draws: each enabled canvas's bloom on air and every sprig layout (the engine draws
     only those something on air places). state_view(collection, layout) gives a sprig as its Live state shows
     it: (layout, fades). Returns the scenes, the sprig placements ((source id, scene key) -> sprig key) and
@@ -136,7 +144,9 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
     changes from (drawn as from_key(canvas id)). views: name -> (canvas, scene) for each view something taps (the
     virtual camera showing a bloom, Instant replay keeping a camera): drawn as view_key(name), shown in
     shows[view_key(name)]. held: canvas id -> the bloom it keeps showing while a switch waits for a camera
-    (render/engine.py _still_waking), drawn in place of the one on air."""
+    (render/engine.py _still_waking), drawn in place of the one on air.
+    without: view name -> the sources left out of it however deep in sprigs they sit (a screenshot while Snap's
+    polaroid is up): the sprigs that hold one are drawn a second time without it, for that view only."""
     sources = {s.id: s for s in collection.sources}
     draws: list[SceneDraw] = []
     parts: dict[tuple[str, str], str] = {}
@@ -165,10 +175,29 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
         if old is not None:
             draws.append(SceneDraw(from_key(canvas.id), old, sizes[canvas.id]))
             place(old, from_key(canvas.id), canvas.id)
+
+    def leave_out(scene: Scene, key: str, canvas_id: str, name: str, hidden: frozenset) -> None:
+        for item in scene.items:
+            source = sources.get(item.source)
+            part = collection.part_of(source) if source is not None else None
+            layout = collection.shape_for(part, canvas_id) if part is not None else None
+            if layout is None or layout.canvas not in sizes or not _holds_any(collection, layout, hidden):
+                continue
+            bare = f"{part_key(layout.id)}~{name}"
+            parts[(item.source, key)] = bare
+            if not any(draw.key == bare for draw in draws):
+                view, fades = state_view(collection, layout)
+                view = collection.hide_items(view, set(hidden))
+                draws.append(SceneDraw(bare, view, sizes[layout.canvas], fades))
+                place(view, bare, layout.canvas)
+                leave_out(view, bare, layout.canvas, name, hidden)
+
     for name, (canvas, scene) in sorted((views or {}).items()):
         key = view_key(name)
         draws.append(SceneDraw(key, scene, (canvas.width, canvas.height)))
         place(scene, key, canvas.id)
+        if without and name in without:
+            leave_out(scene, key, canvas.id, name, without[name])
         shows[key] = key
     for layout in collection.part_scenes():
         size = sizes.get(layout.canvas)
@@ -546,7 +575,7 @@ class NativeCanvases:
     def sync(self, collection: SceneCollection, effects: dict, state_view, fading: bool,
              transitions: dict | None = None, wipe_picture=None, views: dict | None = None,
              held: dict | None = None, move_pieces=None, holds: dict | None = None,
-             split: frozenset = frozenset(), worn: dict | None = None) -> None:
+             split: frozenset = frozenset(), worn: dict | None = None, without: dict | None = None) -> None:
         """Hand over a new snapshot when what's on air, the filters, a sprig's state or a transition changed
         (every frame while a sprig's state fades). transitions: canvas id -> render/engine.py Running;
         wipe_picture(path) gives a wipe image as a grey RGB array. held: canvas id -> the bloom it keeps showing
@@ -554,7 +583,8 @@ class NativeCanvases:
         move_pieces(running, canvas): a Move's two blooms as render/move.py pieces (old, new), when one starts.
         holds: item key (core/scene.py item_key) -> which freeze: items frozen on their own. Each is drawn from a
         still copy the engine makes of its source's (or sprig's) picture when that freeze starts, while the
-        source goes on live wherever else it shows. worn: what plugins draw on a camera (render/worn_feed.py layers)."""
+        source goes on live wherever else it shows. worn: what plugins draw on a camera (render/worn_feed.py layers).
+        without: view name -> sources left out of it (snapshot_draws)."""
         if self.failed:
             return
         holds = holds or {}
@@ -585,12 +615,13 @@ class NativeCanvases:
                      tuple(sorted((cid, id(r)) for cid, r in running.items())),
                      tuple(sorted((cid, id(scene)) for cid, scene in (held or {}).items())),
                      tuple(sorted((key, repr(token)) for key, token in holds.items())),
-                     tuple(sorted((worn or {}).items())))
+                     tuple(sorted((worn or {}).items())),
+                     tuple(sorted((name, tuple(sorted(hidden))) for name, hidden in (without or {}).items())))
         if signature == self._signature and not fading:
             return
         self._signature = signature
         draws, parts, shows = snapshot_draws(collection, state_view,
-                                             {cid: r.outgoing for cid, r in running.items()}, views, held)
+                                             {cid: r.outgoing for cid, r in running.items()}, views, held, without)
         ended = [self._item_holds.pop(k)[1] for k, (token, _id) in list(self._item_holds.items())
                  if holds.get(k) != token]
         hugs = {c.id: tuple(c.settings[HUG]) for c in collection.sources

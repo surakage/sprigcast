@@ -346,6 +346,9 @@ class Engine:
         # The Filters window's own looks for its views (set_view_effects): item key -> VideoEffects, over the
         # filters' table, so its Before and After show its unapplied filters without touching the source's.
         self.view_effects: dict = {}
+        self._window_looks: dict = {}  # the Filters window's, and one picture's own (_set_picture_look): both together
+        self._picture_looks: dict = {}  # are view_effects
+        self._looks_lock = threading.Lock()
         self._view_fx_seen: dict = self.view_effects
         self._base_effects: dict = {}
         self._view_scenes: dict = {}  # view name -> (what it was made from, (canvas, scene)): one scene a view
@@ -423,20 +426,28 @@ class Engine:
         """grab_source from the native engine, when it draws: what's on air read from its canvas, or one source in
         a view of its own (native_picture), on a thread of its own so nothing waits. Python's compositor drew
         these (Snap's and the plugins' pictures, single-source screenshots), which woke it to draw the whole tick
-        next to the engine. False: Python draws it as before (raw or unapplied looks, a sprig placement, a
-        picture the engine can't take; SPRIGCAST_NO_NATIVE_SHOTS=1)."""
+        next to the engine. raw or `filters`: with those looks instead of its own (_picture_looks). A placed sprig
+        is pictured while it is on air. False: Python draws it as before (a sprig that isn't on air, a picture the
+        engine can't take; SPRIGCAST_NO_NATIVE_SHOTS=1)."""
         native = self._native
-        if native is None or native.failed or raw or filters is not None or room != 1.0 \
-                or os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS"):
+        if native is None or native.failed or os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS"):
             return False
         collection = self._collection
         canvases = [c for c in collection.canvases if c.enabled] or collection.canvases
         if not canvases:
             return False
+        canvas_id = canvases[0].id
         if source_id is not None:
             source = next((src for src in collection.sources if src.id == source_id), None)
-            if source is None or collection.part_of(source) is not None:
-                return False  # a sprig placement: Python draws its layout
+            if source is None:
+                return False
+            if collection.part_of(source) is not None:  # a placed sprig: as the canvas that shows it lays it out
+                canvas_id = next((c.id for c in canvases if source_id in self._on_air_sources(collection, c.id)), None)
+                if canvas_id is None:
+                    return False
+        look = None
+        if raw or filters is not None:
+            look = video_effects(() if raw else filters)
         self._grab_count = getattr(self, "_grab_count", 0) + 1
         name = f"~grab-{self._grab_count}"
 
@@ -444,7 +455,7 @@ class Engine:
             if source_id is None:
                 got = self.native_shot(canvases[0].id)
             else:
-                got = self.native_picture(name, canvases[0].id, "grab", (source_id, int(limit)))
+                got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
             if got is None:  # the engine couldn't: Python's compositor draws it on its next tick
                 with self._taps_lock:
                     self._grabs.append((source_id, callback, raw, limit, filters, room))
@@ -581,8 +592,19 @@ class Engine:
     def set_view_effects(self, effects: dict) -> None:
         """Looks for items of views only (core/scene.py item_key of "view:<name>" and the source -> VideoEffects),
         replaced whole: the Filters window draws its Before and After with them. Any thread."""
-        self.view_effects = dict(effects)
+        with self._looks_lock:
+            self._window_looks = dict(effects)
+            self.view_effects = {**self._window_looks, **self._picture_looks}
         self._stirred = True
+
+    def _set_picture_look(self, key: str, look) -> None:
+        """The look one picture is drawn with (native_picture, "grab"), next to the Filters window's (None: done)."""
+        with self._looks_lock:
+            looks = {k: v for k, v in self._picture_looks.items() if k != key}
+            if look is not None:
+                looks[key] = look
+            self._picture_looks = looks
+            self.view_effects = {**self._window_looks, **looks}
 
     def native_view_ready(self, name: str) -> bool | None:
         """Whether the native engine draws this shot view now (native_shot can read it). None: it never will (no
@@ -614,17 +636,24 @@ class Engine:
             scene = collection.active_scene(canvas_id) if canvas.enabled else None
             return canvas, self._clean_scene(f"shot:{canvas_id}", scene, ref) if scene is not None else None
         if kind == "grab":  # one source on its own at its own size, its longest side at most `limit` (grab_source)
-            source_id, limit = ref
-            w, h = (sizes or {}).get(source_id) or (0, 0)
-            if not w or not h or not any(src.id == source_id for src in collection.sources):
+            source_id, limit, room, look = ref  # room and look: see grab_source
+            source = next((src for src in collection.sources if src.id == source_id), None)
+            part = collection.part_of(source) if source is not None else None
+            if part is not None:  # a placed sprig: its layout's own canvas
+                laid_on = collection.shape_for(part, canvas_id).canvas
+                w, h = next(((c.width, c.height) for c in collection.canvases if c.id == laid_on), (0, 0))
+            else:
+                w, h = (sizes or {}).get(source_id) or (0, 0)
+            if not w or not h or source is None:
                 return canvas, None
-            made_from = (kind, canvas.id, source_id, limit, w, h)
+            made_from = (kind, canvas.id, source_id, limit, w, h, room, id(look))
             cached = self._view_scenes.get(name)
             if cached is not None and cached[0] == made_from:
                 return cached[1]
             k = min(1.0, limit / max(w, h))
             size = (max(1, round(w * k)), max(1, round(h * k)))
-            item = SceneItem(source=source_id, scale=k)
+            item = SceneItem(source=source_id, scale=k * room, x=size[0] * (1 - room) / 2, y=size[1] * (1 - room) / 2,
+                             effects=[VIEW_LOOK] if look is not None else [])
             made = (canvas.model_copy(update={"width": size[0], "height": size[1]}),
                     Scene(id=f"view:{name}", name=name, canvas=canvas_id, items=[item]))
             self._view_scenes = {**self._view_scenes, name: (made_from, made)}
@@ -2699,17 +2728,11 @@ class Engine:
 
     def _native_clean_shot(self, canvas_id: str, hidden: frozenset[str]) -> tuple[bytes, int, int] | None:
         """A screenshot of a canvas without the sources that stay out of screenshots (Snap's polaroid), drawn by the
-        native engine in a view of its own. None (Python draws it, _render_shot) mid-transition, or when one sits
-        inside a sprig (the view leaves out only the bloom's own items). SPRIGCAST_NO_NATIVE_SHOTS=1: Python."""
-        if os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS") or canvas_id in self._transitions:
+        native engine in a view of its own, however deep in sprigs they sit (native_bridge.snapshot_draws, without).
+        Mid-transition it is the bloom being switched to. None: Python draws it (_render_shot), as with
+        SPRIGCAST_NO_NATIVE_SHOTS=1."""
+        if os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS") or self._collection.active_scene(canvas_id) is None:
             return None
-        collection = self._collection
-        scene = collection.active_scene(canvas_id)
-        if scene is None:
-            return None
-        own = {item.source for item in scene.items if item.visible}
-        if (hidden & self._on_air_sources(collection, canvas_id)) - own:
-            return None  # one is deeper, in a sprig
         return self.native_picture(f"~shot-clean:{canvas_id}", canvas_id, "clean", frozenset(hidden))
 
     def native_picture(self, name: str, canvas_id: str, kind: str, ref) -> tuple[bytes, int, int] | None:
@@ -2721,6 +2744,10 @@ class Engine:
         native = self._native
         if native is None or native.failed or threading.current_thread() is self._thread:
             return None
+        look = ref[3] if kind == "grab" else None
+        look_key = item_key(f"view:{name}", ref[0]) if look is not None else ""
+        if look is not None:
+            self._set_picture_look(look_key, look)  # before the view: it is never drawn without its look
         self.set_view(name, canvas_id, kind, ref, shot=True)
         try:
             until = time.monotonic() + NATIVE_PICTURE_WAIT_S
@@ -2738,6 +2765,15 @@ class Engine:
             return None
         finally:
             self.set_view(name, None)
+            if look is not None:
+                self._set_picture_look(look_key, None)
+
+    def _left_out_deep(self) -> dict:
+        """What the views being pictured now leave out inside sprigs too (native.sync's `without`), if any."""
+        views = self.views
+        without = {name: views[name][2] for name in self._shot_views
+                   if name in self._engine_views and name in views and views[name][1] == "clean"}
+        return {"without": without} if without else {}
 
     def _not_in_screenshots(self) -> frozenset[str]:
         """Sources that are only for show on stream and stay out of screenshots (Snap: its polaroid is the
@@ -3616,7 +3652,7 @@ class Engine:
                         {cid: r for cid, r in self._transitions.items() if cid not in self._waking}, self._wipe_map,
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
                         holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()),
-                        worn=self._worn.layers)
+                        worn=self._worn.layers, **self._left_out_deep())
             native.check(now)
             sprigcore_drain()
             self._mark("native engine")

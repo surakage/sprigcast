@@ -235,8 +235,12 @@ changes, so no new snapshot is made each frame. With no slot free, or with `SPRI
 compositor draws it as before. Build's edited bloom and the sprig open in Build are views of the engine's as well
 (`STAGED_VIEW`, `PART_VIEW`) while a slot is free.
 
-Python's compositor still draws screenshots that leave something out, pictures of one source or of a bloom off
-air, full-size RGBA taps (a projector showing a view) and a canvas's outputs while it draws one of those (a frame older than one already handed on is never sent). If the native engine stops
+A picture of one source (`grab_source`) is a view of its own, also without its looks, with looks not applied yet,
+or of a placed sprig on air. A screenshot that leaves something out draws the sprigs that hold it a second time,
+for that view only (`snapshot_draws`, `without`); mid-transition it is the bloom being switched to.
+`SPRIGCAST_NO_NATIVE_SHOTS=1`: Python's compositor draws these pictures.
+
+Python's compositor still draws pictures of a sprig that isn't on air, full-size RGBA taps (a projector showing a view) and a canvas's outputs while it draws one of those (a frame older than one already handed on is never sent). If the native engine stops
 (faulted), Python's compositor draws the previews and outputs again by itself.
 
 ## Video, GIF and sound files (`sc_media_*`)
