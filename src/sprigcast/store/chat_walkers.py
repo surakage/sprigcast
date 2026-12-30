@@ -78,6 +78,7 @@ from sprigcast import (
     walker_arena,
     walker_battle,
     walker_fight,
+    walker_lurkers,
 )
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
@@ -88,7 +89,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 90, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 91, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -423,9 +424,11 @@ class Crowd:
         self.version = -1
         self.last = 0.0
         self.partners_seen = -1
+        self.lurking: set[str] = set()  # Everyone in Chat: in your Twitch chat now, so they stay however quiet
 
     def clear(self) -> None:
         self.walkers.clear()
+        self.lurking.clear()
 
     def come(self, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> Walker | None:
         """The viewer's walker, brought in if new. None for a viewer with no partner critter yet while Starter
@@ -548,8 +551,38 @@ class Crowd:
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
         idle_s = number(settings, "idle_minutes", 10, 1, 240) * 60
-        for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s]:
+        for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s and k not in self.lurking]:
             del self.walkers[key]
+
+    def keep_lurkers(self, settings: dict[str, Any], now: float, live: bool, rnd=random) -> str:
+        """Everyone in Chat (user 2026-12-30: "show critter for anyone who joins and lurks or hang out in chat and it
+        keeps walking until they leave"): everyone in your Twitch chat walks, typing or not, from Twitch's chatter
+        list (walker_lurkers.py, once a minute). One who leaves goes once Leave After has passed since they last
+        typed or came. Chatters come first: a lurker only takes a free spot. What it did, for tests."""
+        if who_walks(settings) != "everyone" or not live or not settings.get("play_twitch", True):
+            self.lurking.clear()
+            return "off"
+        walker_lurkers.want(now)
+        found = walker_lurkers.chatters(now)
+        if found is None:  # no fresh list (signed out, no permission yet, Twitch quiet): nobody is sent away for it
+            return "no list"
+        self.lurking &= set(found)  # who left stops being kept; tidy() lets them go after Leave After
+        most = int(number(settings, "most_walkers", WEAK_MOST if WEAK[0] else 25, 1, 100))
+        from sprigcast import ignored as ignore_list
+
+        for key, name in found.items():
+            if key in self.walkers:
+                self.lurking.add(key)
+                continue
+            if len([k for k in self.walkers if not k.startswith(HOUSE)]) >= most:
+                break
+            if hidden(name, settings, now) or ignore_list.why("twitch", name, (), now):
+                continue
+            if needs_partner(key, settings) and partners.PARTNERS.partner(key) is None:
+                continue  # no starter yet: they're told when they first type, never while lurking
+            if self.come(key, name, now, settings, rnd) is not None:
+                self.lurking.add(key)
+        return "kept"
 
 
 _FOLDED: set[str] = set()  # old Also Hide boxes already moved into the Ignore List
@@ -858,6 +891,28 @@ def carry_over() -> None:
         log.info("chat walkers: earlier picks not carried over", exc_info=True)
 
 
+WHO_WALKS = ("house", "chat", "everyone")
+
+
+def lurk_note(settings: dict[str, Any], live: bool) -> str:
+    """Everyone in Chat while Twitch won't list your chat (signed out, or signed in before the permission): said on
+    the leaf's status, so a streamer knows why only chatters walk."""
+    if not live or who_walks(settings) != "everyone" or not settings.get("play_twitch", True):
+        return ""
+    why = walker_lurkers.why_not()
+    return f"; lurkers: {why}" if why else ""
+
+
+def who_walks(settings: dict[str, Any]) -> str:
+    """Who Walks (user 2026-12-30): "house" = House Walkers walk with the viewers who join, "chat" = only viewers
+    active in chat, "everyone" = everyone in chat, lurkers too. A leaf saved before there was a choice keeps what it
+    did: its House Walkers count said whether they walked."""
+    picked = settings.get("who_walks")
+    if picked in WHO_WALKS:
+        return str(picked)
+    return "house" if number(settings, "house_walkers", 0, 0, HOUSE_MOST) > 0 else "chat"
+
+
 def needs_partner(key: str, settings: dict[str, Any]) -> bool:
     """A real viewer walks as their partner critter (Starter Critters on). House and Simulate walkers don't."""
     return bool(settings.get("starters", True)) and not key.startswith((HOUSE, "test:"))
@@ -1025,7 +1080,7 @@ _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render
 class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": True,
-                "monthly_reset": True, "most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
+                "monthly_reset": True, "who_walks": "chat", "most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "starters": True, "show_levels": True,
                 "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
@@ -1034,7 +1089,7 @@ class ChatWalkersSource(Source):
                 "viewer_royale": False, "viewer_royale_cost": walker_arena.VIEWER_COST_DEFAULT,
                 "viewer_royale_wait": walker_arena.VIEWER_WAIT_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
-    cards = (("Who Walks", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+    cards = (("Who Walks", ("who_walks", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
              ("Chat", ("command", "only_caught", "starters", "show_levels", "duels", "royale", "viewer_royale", "viewer_royale_cost",
@@ -1064,8 +1119,9 @@ class ChatWalkersSource(Source):
               "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments",
               "starters": "Starter Critters", "show_levels": "Show Levels",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",
-              "monthly_reset": "Reset Each Month"}
-    shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
+              "monthly_reset": "Reset Each Month", "who_walks": "Who Walks"}
+    shows_when = {"house_walkers": ("who_walks", ("house",)),  # (a Battle Royale on its own uses whoever walks)
+                  "house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
                   "bubble_letters": ("bubbles", (True,)), "duel_max_stake": ("duels", (True,)),
                   "royale_join_s": ("royale", (True,)),
                   "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
@@ -1074,8 +1130,8 @@ class ChatWalkersSource(Source):
     # Quick Start: the command and how many walk, then where chat plays as place cards. Walkers and Fights are switch
     # cards; their numbers sit in panels under them (step_bars), shown only while their switch is on. Critter Size and
     # Bubble Limit stay in Pick a Look. No grey lines under rows.
-    steps = (("Quick Start", ("command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube", "play_kick",
-                              "play_tiktok")),
+    steps = (("Quick Start", ("who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+                              "play_kick", "play_tiktok")),
              ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "hide_bots",
                           "hidden_accounts")),
              ("Fights", ("duels", "royale", "teams", "tourney", "viewer_royale", "duel_max_stake", "win_bonus",
@@ -1086,6 +1142,14 @@ class ChatWalkersSource(Source):
     step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "duel_max_stake": "Stakes",
                  "royale_join_s": "Battle Royale"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    # (user 2026-12-30) who walks: 1. house walkers walk with the viewers who join, 2. only viewers active in chat,
+    # 3. everyone in chat, lurkers too, until they leave (Twitch's chatter list; walker_lurkers.py). User 03:33Z "make
+    # sure it is specified": the card says Twitch Only (YouTube and Kick don't say who is watching, only chatters walk)
+    choices = {"who_walks": [("house", "With House Walkers"), ("chat", "Only Chatters"),
+                             ("everyone", "Everyone in Chat")]}
+    pick_cards = {"who_walks": {"house": ("walkers", "Viewers Join Them"), "chat": ("chat", "Active in Chat"),
+                                "everyone": ("people", "Lurkers Too, Twitch Only")}}
+    fills = {"who_walks": {"house": {"house_walkers": 3}}}
     switch_cards = {"only_caught": "bug", "starters": "star", "show_levels": "bars", "names": "nametag",
                     "bubbles": "chat", "chat_replies": "reply", "duels": "target", "royale": "star",
                     "teams": "people", "tourney": "flag", "viewer_royale": "play"}
@@ -1150,6 +1214,13 @@ class ChatWalkersSource(Source):
             wide = max(side * 4.4, gap * count)
         band, wide = min(H, int(side * 3.4) + 60 if fight else int(side * 2.6)), min(W, int(wide))
         return draw_walkers(walkers, s, now, W, H, fight=fight).paint().copy((W - wide) // 2, H - band, wide, band)
+
+    @classmethod
+    def settings_opened(cls, settings: dict[str, Any]) -> dict[str, Any]:
+        """The pop-up opens on what a leaf saved before Who Walks did (its House Walkers count), not the default."""
+        if settings.get("who_walks") not in WHO_WALKS:
+            settings["who_walks"] = who_walks(settings)
+        return settings
 
     @classmethod
     def sample_waiting(cls) -> bool:
@@ -1316,9 +1387,10 @@ class ChatWalkersSource(Source):
         self.crowd.read_chat(settings, now, live)
         if _ASK_SOON:
             say_asks(settings, now)
+        self.crowd.keep_lurkers(settings, now, live)
         asked = _HOUSE[0]
-        self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,
-                              now, settings)
+        house = int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if who_walks(settings) == "house" else 0
+        self.crowd.keep_house(house if asked is None else asked, now, settings)
         self.crowd.house_royale(settings, now, live)
         settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
@@ -1326,13 +1398,14 @@ class ChatWalkersSource(Source):
         _SHOWN[:] = [{"name": w.name, "critter": getattr(find(str(w.num)), "name", ""), "glimmer": w.glimmer}
                      for w in walkers]
         if not walkers:
-            self.status = "waiting for chat (while you're live)" if live else _off_air_words()
+            self.status = ("waiting for chat (while you're live)" if live else _off_air_words()) + lurk_note(
+                settings, live)
             if self._empty_sent:
                 return None
             self._empty_sent = True
             return painted.clear_frame(width, height)
         self._empty_sent = False
-        self.status = f"{len(walkers)} walking"
+        self.status = f"{len(walkers)} walking" + lurk_note(settings, live)
         fight = arena(now)
         held = face_off(self.crowd, fight, settings, dt)
         lying = _lying(fight)

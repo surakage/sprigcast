@@ -218,7 +218,8 @@ def test_the_knocked_out_are_gone_until_its_over_and_the_winner_stays_put(cw, ar
     monkeypatch.setattr(drawn, "wanted", lambda: True)
     clock = [100.0]
     monkeypatch.setattr(cw.time, "monotonic", lambda: clock[0])
-    source = create_source("chat_walkers", "w", settings(cw, royale=True, royale_join_s=20, house_walkers=6))
+    source = create_source("chat_walkers", "w", settings(cw, royale=True, royale_join_s=20, house_walkers=6,
+                                                                 who_walks="house"))
     source.video_frame()
     say = []
     arena[0].open_royale(arena[0].ARENA, 0, clock[0], source.settings, say.append, house=True)
@@ -393,7 +394,7 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
     assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+    assert steps["Quick Start"] == ["who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                                     "play_kick", "play_tiktok"]
     assert not getattr(cls, "hints", None)  # (no grey lines under rows)
     assert set(cls.place_cards) == {k for k in cls.defaults if k.startswith("play_")}
@@ -1227,3 +1228,123 @@ def test_the_preview_paints_again_until_every_critter_is_in(monkeypatch):
     painted[0] = True
     grab("x", lambda _p: None, False, 0)
     assert not cls.sample_waiting() and grab._key is not None
+
+
+def test_who_walks_keeps_what_an_old_leaf_did_and_house_walkers_walk_only_when_picked(cw):
+    # (user 2026-12-30) 1. house walkers walk with the viewers, 2. only viewers active in chat, 3. everyone in chat
+    assert cw.who_walks({"house_walkers": 3}) == "house" and cw.who_walks({}) == "chat"
+    assert cw.who_walks({"house_walkers": 3, "who_walks": "everyone"}) == "everyone"
+    opened = cw.ChatWalkersSource.settings_opened({"house_walkers": 2})
+    assert opened["who_walks"] == "house"  # opening and saving an old leaf changes nothing
+    assert cw.ChatWalkersSource.settings_opened({"who_walks": "chat", "house_walkers": 2})["who_walks"] == "chat"
+    assert cw.ChatWalkersSource.fills["who_walks"]["house"] == {"house_walkers": 3}
+    assert cw.ChatWalkersSource.shows_when["house_walkers"] == ("who_walks", ("house",))
+
+
+def test_everyone_in_chat_walks_lurkers_until_they_leave_and_chatters_come_first(cw, monkeypatch):
+    from sprigcast import walker_lurkers
+
+    walker_lurkers.reset()
+    asked = []
+    monkeypatch.setattr(walker_lurkers, "want", lambda now=None: asked.append(now))
+    crowd = cw.Crowd()
+    rnd = random.Random(3)
+    on = settings(cw, who_walks="everyone", most_walkers=3, idle_minutes=10)
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:2": "Moss", "twitch:9": "Nightbot"}, now=0.0)
+    assert crowd.keep_lurkers(on, 0.0, live=False) == "off" and not crowd.walkers  # only while live
+    assert crowd.keep_lurkers(on, 0.0, live=True, rnd=rnd) == "kept" and asked
+    assert set(crowd.walkers) == {"twitch:1", "twitch:2"}  # a chat bot never walks
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:2": "Moss"}, now=3000.0)
+    crowd.keep_lurkers(on, 3000.0, live=True, rnd=rnd)
+    crowd.tidy(on, 3000.0)
+    assert set(crowd.walkers) == {"twitch:1", "twitch:2"}  # quiet for 50 minutes, still in chat: still walking
+    walker_lurkers.put({"twitch:1": "Fern"}, now=3060.0)
+    crowd.keep_lurkers(on, 3060.0, live=True, rnd=rnd)
+    crowd.tidy(on, 3060.0)
+    assert set(crowd.walkers) == {"twitch:1"}  # Moss left the chat
+    cw.heard(crowd, "youtube:a", "Ash", "hi", 3061.0, on, rnd)
+    cw.heard(crowd, "kick:b", "Birch", "hi", 3061.0, on, rnd)
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:5": "Wren"}, now=3062.0)
+    crowd.keep_lurkers(on, 3062.0, live=True, rnd=rnd)
+    assert "twitch:5" not in crowd.walkers  # the hill is full: a lurker only takes a free spot
+    cw.heard(crowd, "youtube:c", "Cedar", "hi", 3063.0, on, rnd)
+    assert "youtube:c" in crowd.walkers and len(crowd.walkers) == 3  # a chatter still gets in
+    walker_lurkers.reset()
+    assert crowd.keep_lurkers(on, 3064.0, live=True, rnd=rnd) == "no list"  # Twitch quiet: nobody sent away
+    assert crowd.keep_lurkers(settings(cw, who_walks="chat"), 3064.0, live=True) == "off" and not crowd.lurking
+
+
+def test_lurkers_with_no_starter_wait_quietly_and_twitch_off_keeps_them_out(cw, monkeypatch):
+    from sprigcast import walker_lurkers
+
+    monkeypatch.setattr(walker_lurkers, "want", lambda now=None: None)
+    walker_lurkers.put({"twitch:7": "Sorrel"}, now=0.0)
+    crowd = cw.Crowd()
+    on = settings(cw, who_walks="everyone", starters=True)
+    crowd.keep_lurkers(on, 0.0, live=True)
+    assert not crowd.walkers and not cw.said  # no partner yet: no walker, and no "pick a starter" to a lurker
+    off = settings(cw, who_walks="everyone", play_twitch=False)
+    assert crowd.keep_lurkers(off, 0.0, live=True) == "off" and not crowd.walkers
+    walker_lurkers.reset()
+
+
+def test_the_chatter_list_is_asked_once_a_minute_and_leaves_you_out(monkeypatch):
+    from sprigcast import walker_lurkers
+    from sprigcast.output import twitch_auth
+
+    walker_lurkers.reset()
+    paths = []
+
+    def helix_get(path_for, scope=None):
+        assert scope == twitch_auth.CHATTERS_SCOPE and scope in twitch_auth.SCOPES.split()
+        paths.append(path_for("42"))
+        return {"data": [{"user_id": "42", "user_name": "Me"}, {"user_id": "7", "user_name": "Sorrel"}]}
+
+    monkeypatch.setattr(twitch_auth, "helix_get", helix_get)
+    started = []
+    monkeypatch.setattr(walker_lurkers.threading, "Thread",
+                        lambda target, **_: SimpleNamespace(start=lambda: started.append(target())))
+    walker_lurkers.want(100.0)
+    walker_lurkers.want(130.0)  # not due yet
+    assert len(paths) == 1 and "broadcaster_id=42&moderator_id=42" in paths[0]
+    assert walker_lurkers.chatters(130.0) == {"twitch:7": "Sorrel"}
+    assert walker_lurkers.chatters(100.0 + walker_lurkers.STALE_S + 1) is None  # too old to say who left
+    walker_lurkers.want(161.0)
+    assert len(paths) == 2
+
+    def refused(path_for, scope=None):
+        raise twitch_auth.MissingScope("Connect Twitch again once to allow this.")
+
+    monkeypatch.setattr(twitch_auth, "helix_get", refused)
+    walker_lurkers.want(300.0)
+    assert walker_lurkers.chatters(300.0) is None and "Connect Twitch again" in walker_lurkers.why_not()
+    walker_lurkers.reset()
+
+
+def test_an_old_leaf_opens_on_its_own_who_walks_and_picking_house_walkers_fills_the_hill():
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    old = {k: v for k, v in cls.defaults.items() if k != "who_walks"} | {"house_walkers": 4}
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), old, None, cls=cls)
+    assert dialog.values()["who_walks"] == "house" and dialog.values()["house_walkers"] == 4
+    fresh = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert fresh.values()["who_walks"] == "chat"
+    box = fresh.fields["who_walks"]
+    box.setCurrentIndex(box.findData("house"))
+    assert fresh.values()["house_walkers"] == 3  # picking House Walkers puts three on the hill
+
+
+def test_everyone_in_chat_says_twitch_only_and_why_lurkers_are_missing(cw, monkeypatch):
+    # (user 2026-12-30 03:33Z "make sure it is specified")
+    from sprigcast import walker_lurkers
+
+    assert "Twitch Only" in cw.ChatWalkersSource.pick_cards["who_walks"]["everyone"][1]
+    on = settings(cw, who_walks="everyone")
+    walker_lurkers.reset()
+    assert cw.lurk_note(on, True) == ""
+    monkeypatch.setitem(walker_lurkers._STATE, "why", "Connect Twitch again once to allow this.")
+    assert cw.lurk_note(on, True) == "; lurkers: Connect Twitch again once to allow this."
+    assert cw.lurk_note(on, False) == "" and cw.lurk_note(settings(cw, who_walks="chat"), True) == ""
+    walker_lurkers.reset()

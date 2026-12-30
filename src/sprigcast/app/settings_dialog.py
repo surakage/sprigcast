@@ -994,6 +994,11 @@ class SettingsDialog(CardDialog):
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
+        # (Rosemary 12-30) `settings_opened(settings)`: a setting added later, worked out from older saved ones (Chat
+        # Walkers' Who Walks from its House Walkers count), so opening and saving changes nothing
+        opened = getattr(cls, "settings_opened", None)
+        if callable(opened) and settings is not defaults:
+            settings = opened(dict(settings))
         self.reward_picks = _reward_picks(cls, settings)
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
