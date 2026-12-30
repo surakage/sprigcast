@@ -526,6 +526,8 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   (`tests/test_native_drawn.py`). A picture uploaded for the source (the show is over) replaces the list and lets
   its art go; a source keeps at most 16 spare pictures (48 MB) beyond those its newest list uses.
   `Drawn` keeps its transform as six numbers (crossing into Qt for every point cost more than painting).
+- **Chat's moving emotes** (`sources/chat.ChatBox.listed`): the box without them goes to the card once a message;
+  15 times a second only the emotes that moved on are sent, each at its own size (`tests/test_chat_source.py`).
 - **Now playing** (`store/now_playing.frame_listed`): the card's still part and its words are pictures made once
   per song; a sliding line is cut into thin upright slices on whole pixels, each with the opacity of the fade at
   the room's edges (the painted card faded them with a composition mask); the sound bars are two pieces of one
