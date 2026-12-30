@@ -689,7 +689,7 @@ def test_support_pop_up_offers_me_or_either_charity(app):
 
     opened = []
     dialog = support_dialog(open_url=opened.append)
-    assert dialog.close_button.text() == "Close"
+    assert dialog.close_button.text() == "Done"
     assert set(dialog.way_buttons) == {"me", "trees", "sloths"}
     dialog.way_buttons["me"].click()
     dialog.way_buttons["trees"].click()

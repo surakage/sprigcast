@@ -50,7 +50,7 @@ def test_the_update_window_leaves_out_lines_only_about_another_system():
 
     notes = ("## 7. If something goes really wrong\n\n"
              "- If SprigCast closes unexpectedly, it offers **safe mode** on the next start.\n"
-             "- To uninstall, use **Windows Settings → Apps**. Your stream keys and sign-ins are always removed. Tick "
+             "- To uninstall, use **Windows Settings › Apps**. Your stream keys and sign-ins are always removed. Tick "
              "**Also\n  delete my SprigCast data** to remove your settings too.\n\n"
              "Your stream keys stay in your system's own key store (Windows Credential Manager, the Mac Keychain or "
              "the Linux key store).\n\nThank you for helping!\n")

@@ -1301,7 +1301,7 @@ class SettingsDialog(CardDialog):
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.setAutoDefault(False)  # Enter means Save
-        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat > Chat Bot) are left out here"))
+        link.setToolTip(tr("Accounts on the Ignore List (Tools › Chat › Chat Bot) are left out here"))
         link.setStyleSheet(
             f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
@@ -2770,7 +2770,7 @@ class SettingsDialog(CardDialog):
             if key in self.reward_picks:  # what to do while none is picked, else its whole name
                 def tip(_=0, b=box) -> None:
                     b.setToolTip(b.currentText() if b.currentData() else
-                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                                 tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
             self.fields[key] = box

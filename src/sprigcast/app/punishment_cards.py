@@ -240,7 +240,7 @@ class PunishmentCards:
         for box, place in ((self.reward, "twitch"), (self.kick, "kick")):
             for key, label in community.reward_choices(place):
                 box.addItem(tt(label) if not key else str(label), key or "none")
-            box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            box.setToolTip(tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
@@ -258,7 +258,7 @@ class PunishmentCards:
             self.gift.addItem(tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
                               else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift)
             self.gift.setItemData(self.gift.count() - 1, gift, SHORT_ROLE)  # (Petal) never a cut price
-        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
+        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools › TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),

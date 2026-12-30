@@ -666,7 +666,7 @@ class CoStreamCard(CardDialog):
                                   none="None (they play on this PC)")
         self.here_frame = self.here_box.parentWidget()
         self.link_note = pop_look.text(tr("Their camera, mic and screen come from the guest link. Send it from "
-                                          "Tools → Phone & Guests → Guest Link; their boxes show once they join."), pop_look.NOTE)
+                                          "Tools › Phone & Guests › Guest Link; their boxes show once they join."), pop_look.NOTE)
         self.body.addWidget(self.link_note)
         self.error = pop_look.text("", pop_look.NOTE)
         self.error.setStyleSheet(pop_look.NOTE.replace(f"color: {theme.LABEL}", "color: #e5484d"))

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -140,7 +141,7 @@ class FilterCard(QFrame):
         self.rule = rule
         self.setObjectName("modCard")
         self.setStyleSheet(card_style())
-        self.setMinimumHeight(122)  # (Petal) 122 on a short window, up to 150 on a tall one
+        self.setMinimumHeight(110)  # (Petal) 122 on a short window, up to 150 on a tall one (110: 677 high, Dew)
         self.setMaximumHeight(150)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         box = QVBoxLayout(self)
@@ -315,10 +316,25 @@ class FiltersPage(ModPage):
             card = FilterCard(rule, self.open_settings, self._switched)
             grid.addWidget(card, i // 4, i % 4)
             self.cards[rule] = card
-        self.well.addLayout(grid, 1)
+        # (Dew, build 12: at the window's smallest the rows of cards touched) the gap stays, and the page scrolls
+        inside = QWidget()
+        inside.setObjectName("filtersInside")
+        inside.setStyleSheet("#filtersInside { background: transparent; }")
+        cards = QVBoxLayout(inside)
+        cards.setContentsMargins(14, 14, 14, 14)
+        cards.setSpacing(CARD_GAP)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }" + theme.SCROLL_BARS)
+        scroll.setWidget(inside)
+        scroll.viewport().setStyleSheet("background: transparent;")
+        self.well.setContentsMargins(0, 0, 0, 0)
+        self.well.addWidget(scroll)
+        cards.addLayout(grid, 1)
         self.ladder = LadderCard(self.open_ladder, lambda on: self._apply(ladder=on))
-        self.well.addWidget(self.ladder)
-        self.well.addStretch(0)
+        cards.addWidget(self.ladder)
 
     def refresh(self) -> None:
         s = settings()

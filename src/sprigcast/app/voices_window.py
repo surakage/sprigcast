@@ -700,7 +700,7 @@ class VoicesWindow(RailWindow):
             at = box.count() - 1
         box.setCurrentIndex(max(0, at))
         box.setAccessibleName(tr("{voice} TikTok Gift", voice=tr(voice.name)))
-        box.setToolTip(tr("Sending this gift on TikTok puts the voice on (needs TikFinity, Tools → TikFinity)."))
+        box.setToolTip(tr("Sending this gift on TikTok puts the voice on (needs TikFinity, Tools › TikFinity)."))
         box.setFixedWidth(150)
         box.setProperty("snug", True)  # (a long gift's name ends in "…": fit_texts mustn't widen the box for it)
         box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

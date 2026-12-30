@@ -804,19 +804,11 @@ class DoctorDialog(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(18, 18, 18, 16)
         root.setSpacing(12)
-        # (sweep #25, Q2) the pop-up's own name and the red ×, like every other V1 pop-up
+        # (sweep #25, Q2) the pop-up's own name
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
         title_row.addWidget(pop_look.title("Stream Doctor"))
         title_row.addStretch(1)
-        self.close_x = QPushButton()
-        self.close_x.setToolTip(tt("Close"))
-        self.close_x.setAccessibleName(tt("Close"))
-        self.close_x.setCursor(Qt.CursorShape.PointingHandCursor)
-        theme.make_cross(self.close_x, 30, red=True)
-        self.close_x.setAutoDefault(False)  # never Enter's button: Done is
-        self.close_x.clicked.connect(self.reject)
-        title_row.addWidget(self.close_x)
         root.addLayout(title_row)
 
         header = QFrame()
@@ -869,7 +861,7 @@ class DoctorDialog(CardWindow):
         buttons.addStretch(1)
         self.again = pop_look.button("↻  Check again")  # (Dew's V1 check) the same size as Done
         self.again.clicked.connect(self.start)
-        done = pop_look.button("Done", pop_look.GO_PILL)
+        done = self.done_button = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.setDefault(True)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)
