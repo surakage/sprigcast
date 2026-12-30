@@ -121,6 +121,7 @@ EXACT_PREVIEWS = sys.platform != "win32"  # previews copied at exactly their on-
 # Python's changes, the render thread's tick has nothing to do each frame. It then works only as often as a
 # preview is due (or this often with none shown), and at once when anything is asked of it.
 REST_CALM_S = 0.5  # nothing of Python's needed a frame for this long before ticks rest
+WHOLE_TICKS = os.environ.get("SPRIGCAST_WHOLE_TICKS", "0") not in ("", "0")  # see Engine._light_tick
 REST_MAX_S = 0.07  # the longest stretch between two working ticks
 FAIL_RETRY_S = 1.0  # a source whose picture keeps failing is asked again about once a second, not every frame
 CLOSE_ALL_S = 4.0  # quitting: sources close side by side for at most this long
@@ -276,6 +277,8 @@ class Engine:
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
         self._busy_at = float("-inf")  # the last tick that did something only Python does
+        self._painting: dict[str, float] = {}  # source id -> when it last made a picture (_light_tick)
+        self.light_ticks = 0  # ticks that only asked the sources that are painting
         self._lazy_due = weakref.WeakKeyDictionary()  # a tap with every_s -> when its next picture is due
         self._worked_at = float("-inf")  # the last working tick
         self._next_preview = float("inf")  # when the next preview copy is due
@@ -3371,56 +3374,10 @@ class Engine:
         slack = 0.25 * self._interval
         return now + slack < min(self._next_preview, self._worked_at + REST_MAX_S)
 
-    def _tick(self, compositor, now: float) -> None:
-        self._marks = [("start", time.perf_counter())]
-        self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
-        self._window_at = ""
-        self._tick_now = now
-        if self._rests(now):
-            self.rested_ticks += 1
-            if not self._rest_said:
-                self._rest_said = True
-                log.info("the render thread rests between previews while the native engine carries the picture")
-            return
-        self._stirred = False
-        self._handed = False
-        self._worked_at = now
-        if self._busy_at == float("-inf"):
-            self._busy_at = now  # the first tick: calm is counted from here
-        self._next_preview = float("inf")
-        compositor.time = now
-        if self._release_later:
-            self._release_unused(compositor)
-            self._mark("letting go of textures")
-        if self._refresh_outputs:
-            self._refresh_outputs = False
-            if self._native is not None and not self._native.failed and self._native.reset_outputs() is False:
-                self._refresh_outputs = True  # the engine's frame is stuck: once it's going again
-                if not self._refresh_waiting:
-                    log.warning("outputs are made again once the native engine's frame is unstuck")
-                self._refresh_waiting = True
-            else:
-                self._refresh_waiting = False
-                prune = getattr(compositor, "prune", None)
-                self._pruned = prune(0.0) if prune is not None else 0
-                log.warning("outputs made again: %d of Python's output copies let go", self._pruned)
-            self._mark("making outputs again")
-        if getattr(compositor, "_to_free", None):  # spares past their time: a few each frame (Compositor.free_some)
-            compositor.free_some()
-        if now - self._pruned_at > 1.0:  # a recording or source record that ended leaves its targets idle
-            self._pruned_at = now
-            prune = getattr(compositor, "prune", None)  # test stand-ins may not have it
-            if prune is not None:
-                self._pruned = prune()
-                self._mark("letting go of idle copies")
-        self._rest_sources(compositor, now)
-        self._mark("waking and pausing")
-        self._show_hidden()
-        self._mark("telling sources shown or hidden")
+    def _ask_sources(self, compositor, now: float, frozen: dict, sources) -> None:
+        """Ask these sources ((id, source) pairs) for their next picture and hand it to the engine, or keep it for
+        Python's compositor."""
         slowest = ("", 0.0)
-        self._ticks = getattr(self, "_ticks", 0) + 1
-        frozen = self._freezes(compositor)
-        self._item_holds(compositor)
         textures = getattr(compositor, "textures", {})
         woke = bool(self._woke or self._waking)  # a bloom is coming back: first pictures are spread out
         # Sources a switch is waiting on: only these are copied for Python's compositor while it waits (their
@@ -3430,7 +3387,7 @@ class Engine:
         first_bytes, waking = 0, []
         native = self._native if self._native is not None and not self._native.failed else None
         cards = self._stand_by
-        for source_id, source in self._sources.items():
+        for source_id, source in sources:
             freeze = frozen.get(source_id) if frozen else None
             if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
                 self._stand_by_tick(source_id, source, native, compositor)
@@ -3508,7 +3465,10 @@ class Engine:
                 else:
                     first_bytes += getattr(frame, "nbytes", 0)
             if frame is not None:
-                self._busy_at = now  # a picture made in Python: while they keep coming every tick works
+                if WHOLE_TICKS:
+                    self._busy_at = now  # a picture made in Python: while they keep coming every tick works
+                else:
+                    self._painting[source_id] = now
                 layout = size_of(source) if getattr(source, "sharp", False) or getattr(source, "shrinks", False) else None
                 if native is not None and not self._python_drew and source_id not in awaited and freeze is None:
                     # Python's compositor drew nothing last tick: only the engine gets it. Python's copy waits
@@ -3537,6 +3497,81 @@ class Engine:
         self._slowest_source = slowest
         if waking:  # every slow source of a frame that woke some: "(no picture)" means it waited, not drew
             log.info("waking frame: %s", ", ".join(waking))
+
+    def _light_tick(self, compositor, now: float) -> bool:
+        """A tick that would rest but for a plugin painting (a critter's film, walkers, a countdown): asks those that
+        made a picture in the last REST_CALM_S for their next and leaves the rest of the tick out. The engine has
+        them in place already, so walking every bloom, sprig and source 30 times a second was for nothing: critters
+        coming on took this thread from 8 to 28% of a core on Mikedog151's E2-7110 (SC-UAMXJJ, 2026-12-29). A picture
+        of another size, or one that came or went, asks for a whole tick next. SPRIGCAST_WHOLE_TICKS=1: never."""
+        if not self._painting:
+            return False
+        self._painting = {sid: at for sid, at in self._painting.items() if now - at < REST_CALM_S}
+        lively = [(sid, self._sources[sid]) for sid in self._painting if sid in self._sources]
+        if not lively:
+            return False
+        self.light_ticks += 1
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        idle = [source.idle for _sid, source in lively]
+        self._ask_sources(compositor, now, self._freezes(compositor), lively)
+        if self._box_changed or idle != [source.idle for _sid, source in lively] or any(
+                size_of(source) != self._last_sizes.get(sid) for sid, source in lively):
+            self._stirred = True
+        return True
+
+    def _tick(self, compositor, now: float) -> None:
+        self._marks = [("start", time.perf_counter())]
+        self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
+        self._window_at = ""
+        self._tick_now = now
+        if self._rests(now):
+            if self._light_tick(compositor, now):
+                return
+            self.rested_ticks += 1
+            if not self._rest_said:
+                self._rest_said = True
+                log.info("the render thread rests between previews while the native engine carries the picture")
+            return
+        self._stirred = False
+        self._handed = False
+        self._worked_at = now
+        if self._busy_at == float("-inf"):
+            self._busy_at = now  # the first tick: calm is counted from here
+        self._next_preview = float("inf")
+        compositor.time = now
+        if self._release_later:
+            self._release_unused(compositor)
+            self._mark("letting go of textures")
+        if self._refresh_outputs:
+            self._refresh_outputs = False
+            if self._native is not None and not self._native.failed and self._native.reset_outputs() is False:
+                self._refresh_outputs = True  # the engine's frame is stuck: once it's going again
+                if not self._refresh_waiting:
+                    log.warning("outputs are made again once the native engine's frame is unstuck")
+                self._refresh_waiting = True
+            else:
+                self._refresh_waiting = False
+                prune = getattr(compositor, "prune", None)
+                self._pruned = prune(0.0) if prune is not None else 0
+                log.warning("outputs made again: %d of Python's output copies let go", self._pruned)
+            self._mark("making outputs again")
+        if getattr(compositor, "_to_free", None):  # spares past their time: a few each frame (Compositor.free_some)
+            compositor.free_some()
+        if now - self._pruned_at > 1.0:  # a recording or source record that ended leaves its targets idle
+            self._pruned_at = now
+            prune = getattr(compositor, "prune", None)  # test stand-ins may not have it
+            if prune is not None:
+                self._pruned = prune()
+                self._mark("letting go of idle copies")
+        self._rest_sources(compositor, now)
+        self._mark("waking and pausing")
+        self._show_hidden()
+        self._mark("telling sources shown or hidden")
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        frozen = self._freezes(compositor)
+        self._item_holds(compositor)
+        self._ask_sources(compositor, now, frozen, self._sources.items())
+        native = self._native if self._native is not None and not self._native.failed else None
         self._mark("sources")
         with self._taps_lock:
             taps = {canvas_id: list(callbacks) for canvas_id, callbacks in self._taps.items() if callbacks}
