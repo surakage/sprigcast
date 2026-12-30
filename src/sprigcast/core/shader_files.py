@@ -4,8 +4,8 @@ Streamers pass these around as .shader, .effect and .hlsl text files: a function
 in HLSL-like text, a handful of well-known inputs (`image`, `elapsed_time`, `uv_size`...) and the author's own
 `uniform` settings, often with notes on how to show them (`<string label = "Speed"; float minimum = 0; ...>`).
 This reader is SprigCast's own: it takes the text apart (read), lists the settings as filter fields, and writes
-the shader out again for each engine: GLSL for the OpenGL compositor (glsl) and plain HLSL for the Direct3D one
-(hlsl). Nothing here draws; render/compositor.py and the native engine do.
+the shader out again for the engine: GLSL for the OpenGL compositor (glsl) and plain HLSL for the Direct3D one
+(hlsl). Nothing here draws; the engine does.
 
 What it doesn't do: a file's own vertex shader is left out (the picture's corners stay where they are), and
 extra pictures a file asks for (`uniform texture2d other`) get the source's own picture.
@@ -359,7 +359,7 @@ def _slot_read(type_: str, slot: int, first: int = 0) -> str:
 
 
 def glsl_engine(shader: Shader) -> str:
-    """The fragment shader for the native engine's OpenGL compositor (macOS, Linux): glsl()'s, but every number
+    """The fragment shader for the engine's OpenGL side (macOS, Linux): glsl()'s, but every number
     comes from `uniform uvec4 sc_slots[32]`, filled with the same bytes as the Direct3D engine's cbuffer (SLOTS,
     then slots()), so the engine sets them all with one call and needs no names."""
     text = glsl(shader)

@@ -1,5 +1,5 @@
-// The Move transition's arithmetic: render/move.py frame() and the helpers it uses, in the same order, so the
-// engine and Python's compositor draw the same picture at the same progress. See move.h.
+// The Move transition's arithmetic: render/move.py frame() and the helpers it uses, in the same order, so its
+// tests can compare the two. See move.h.
 #include "base.h"  // first: it marks this file as part of the library (SC_API exports on Windows)
 #include "move.h"
 

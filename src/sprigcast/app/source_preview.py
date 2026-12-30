@@ -32,7 +32,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's copy of the garden
-WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
+WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake while no engine shows it
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
 ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15

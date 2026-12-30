@@ -1,9 +1,8 @@
-"""Blooms drawn by both engines and compared pixel by pixel (docs/native-engine.md, phase 2).
+"""Blooms drawn by the engine and compared pixel by pixel with kept pictures (docs/native-engine.md, phase 2).
 
-Each case is drawn by today's compositor (render/compositor.py, moderngl) into tests/native_golden/<name>.png
-(`python tests/native_cases.py` remakes them), and by the native engine in tests/test_native_compositor.py.
-test_native_golden_matches_python_compositor fails when the Python compositor's drawing changes, so the
-pictures, and with them the native engine, follow it.
+Each case is drawn in tests/test_native_compositor.py and compared with tests/native_golden/<name>.png: Direct3D 11 on
+Windows and OpenGL on macOS and Linux must both match them. `python tests/native_cases.py` remakes them, for a change
+that is meant (look at the new ones, and check the other system's shaders draw them too).
 """
 
 from __future__ import annotations
@@ -328,51 +327,9 @@ def nv12_picture(data: bytes, size: tuple[int, int]) -> np.ndarray:
     return np.frombuffer(bytes(data), dtype=np.uint8).reshape(size[1] * 3 // 2, size[0]).copy()
 
 
-def draw_python(compositor, case: Case, nv12: tuple | None = None) -> np.ndarray:
-    """The case drawn by today's compositor, as H x W x 4 RGBA; with nv12 = (size, how it's scaled), as the
-    NV12 an encoder gets instead (nv12_picture)."""
-    from sprigcast.core.scene import Canvas
-
-    for source_id, array, order, size in case.uploads:
-        compositor.upload(source_id, array, order, size)
-    sizes = {s: layout_size(a, o, z) for s, a, o, z in case.uploads}
-    compositor.effects = dict(case.effects)
-    *sprigs, main = case.scenes
-    for t in case.times:
-        compositor.time = t
-        textures = {d.key: compositor.render_part(d.key, d.size, d.scene, sizes, d.fades) for d in sprigs}
-        compositor.parts = {k: textures[v] for k, v in case.parts.items()}
-        for (source_id, _), part_key in case.parts.items():
-            sizes.setdefault(source_id, textures[part_key].size)
-        canvas = Canvas(id=main.key, width=main.size[0], height=main.size[1])
-        if case.transition is None:
-            compositor.render(canvas, main.scene, sizes)
-        else:
-            old, transition, progress, wipe = case.transition
-            if wipe is not None:
-                compositor.upload("wipe", wipe, "RGB")
-            compositor.render(canvas, main.scene, sizes, previous=old.scene, progress=progress,
-                              transition=transition, wipe_map="wipe" if wipe is not None else None)
-    if nv12 is not None:
-        compositor.downscale = {main.key: nv12[1]}
-        data = nv12_picture(compositor.read_nv12(main.key, nv12[0]), nv12[0])
-        compositor.downscale = {}
-    else:
-        data = np.frombuffer(compositor.read(main.key), dtype=np.uint8).reshape(main.size[1], main.size[0], 4).copy()
-    for source_id, *_ in case.uploads:
-        compositor.forget(source_id)
-    if case.transition is not None:
-        if case.transition[3] is not None:
-            compositor.forget("wipe")
-        compositor.end_transition(main.key)
-    compositor.parts = {}
-    compositor.effects = {}
-    compositor._spins.clear()
-    return data
-
-
 def draw_native(device, case: Case, nv12: tuple | None = None) -> np.ndarray:
-    """The case drawn by the native engine, as H x W x 4 RGBA (or NV12, as draw_python)."""
+    """The case drawn by the native engine, as H x W x 4 RGBA ; with nv12 = (size, how it's
+    scaled), the NV12 an encoder gets instead (nv12_picture)."""
     from sprigcast import sprigcore
     from sprigcast.render import native_snapshot
 
@@ -415,22 +372,20 @@ def close_enough(stats: dict) -> bool:
     return stats["mean"] <= 1.0 and stats["p99"] <= 12 and stats["over_16"] <= 0.01
 
 
-if __name__ == "__main__":  # remake the pictures from today's compositor
+if __name__ == "__main__":  # remake the pictures, after a change of the shaders that is meant
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from PIL import Image
 
-    from sprigcast.render.compositor import Compositor
+    from sprigcast import sprigcore
 
     GOLDEN.mkdir(exist_ok=True)
-    comp = Compositor()
-    for case in cases(GOLDEN):
-        Image.fromarray(draw_python(comp, case), "RGBA").save(GOLDEN / f"{case.name}.png")
-        print("wrote", case.name)
-    layout = cases(GOLDEN)[0]
-    for name, size, how in NV12_SHAPES:
-        Image.fromarray(draw_python(comp, layout, (size, how)), "L").save(GOLDEN / f"{name}.png")
-        print("wrote", name)
-    comp.release()
-    _ = math
+    with sprigcore.Device(warp=True) as made:
+        for case in cases(GOLDEN):
+            Image.fromarray(draw_native(made, case), "RGBA").save(GOLDEN / f"{case.name}.png")
+            print("wrote", case.name)
+        layout = cases(GOLDEN)[0]
+        for name, size, how in NV12_SHAPES:
+            Image.fromarray(draw_native(made, layout, (size, how)), "L").save(GOLDEN / f"{name}.png")
+            print("wrote", name)

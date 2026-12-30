@@ -127,7 +127,7 @@ def test_a_source_is_captured_in_the_helper_and_sleeping_ends_it(helper, in_engi
         feed.link(engine, "w")
         assert wait_for(lambda: src.status == "capturing" and src.size == (640, 360))
         assert src.engine_shows and engine.reads == 0
-        assert src.video_frame().shape == (18, 32, 4) and engine.reads == 1  # a frame Python draws: read back
+        assert src.video_frame().shape == (18, 32, 4) and engine.reads == 1  # a picture Python needs: read back
         proc = helper.proc
         src.sleep()
         assert wait_for(lambda: src.engine_player is None and proc.poll() is not None)  # nothing lingers

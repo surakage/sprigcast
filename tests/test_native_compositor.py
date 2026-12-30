@@ -86,36 +86,7 @@ def test_keys_are_stable_and_never_zero():
     assert all(sprigcore.key(str(i)) for i in range(1000))
 
 
-# ---- today's compositor still draws the pictures -----------------------------------------------------------------
-
-@pytest.fixture(scope="module")
-def python_compositor():
-    pytest.importorskip("moderngl")
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-@pytest.mark.parametrize("case", CASES, ids=IDS)
-def test_golden_pictures_match_todays_compositor(python_compositor, case):
-    stats = nc.compare(nc.draw_python(python_compositor, case), golden(case))
-    assert nc.close_enough(stats), f"{case.name}: {stats}; if the change is meant, run python tests/native_cases.py"
-
-
-@pytest.mark.parametrize("shape", nc.NV12_SHAPES, ids=[n for n, _s, _h in nc.NV12_SHAPES])
-def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
-    name, size, how = shape
-    want = np.asarray(Image.open(nc.GOLDEN / f"{name}.png").convert("L"))
-    stats = nc.compare(nc.draw_python(python_compositor, CASES[0], (size, how))[..., None], want[..., None])
-    assert nc.close_enough(stats), f"{name}: {stats}; if the change is meant, run python tests/native_cases.py"
-
-
-# ---- the native engine draws the same ----------------------------------------------------------------------------
+# ---- the engine draws the kept pictures --------------------------------------------------------------------------
 
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 # Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
@@ -128,7 +99,7 @@ def device():
 
 @needs_drawing
 @pytest.mark.parametrize("case", CASES, ids=IDS)
-def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
+def test_the_engine_draws_the_kept_pictures(device, case, tmp_path):
     got = nc.draw_native(device, case)
     stats = nc.compare(got, golden(case))
     if not nc.close_enough(stats):
@@ -160,7 +131,7 @@ def test_a_picture_made_bigger_keeps_its_edges(device):
 
 @needs_drawing
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES, ids=[n for n, _s, _h in nc.NV12_SHAPES])
-def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp_path):
+def test_nv12_for_encoders_matches_the_kept_pictures(device, shape, tmp_path):
     name, size, how = shape
     want = np.asarray(Image.open(nc.GOLDEN / f"{name}.png").convert("L"))
     got = nc.draw_native(device, CASES[0], (size, how))
@@ -362,7 +333,7 @@ STILL_CASES = [c for c in CASES if c.times == (0.0,) and c.transition is None]  
 
 @needs_engine
 @pytest.mark.parametrize("case", STILL_CASES, ids=[c.name for c in STILL_CASES])
-def test_the_engines_frame_loop_draws_like_todays_compositor(case, tmp_path):
+def test_the_engines_frame_loop_draws_the_kept_pictures(case, tmp_path):
     """The same cases, drawn by the engine's frame thread from work handed over without waiting."""
     main = case.scenes[-1]
     with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
@@ -688,7 +659,7 @@ def test_outputs_made_again_while_a_frame_is_stuck_still_get_frames(share):
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES[:2], ids=[n for n, _s, _h in nc.NV12_SHAPES[:2]])
 def test_the_engines_outputs_in_memory_are_the_picture(shape, tmp_path):
     """Virtual camera on native (PC, 2026-11-17): every frame flat dark green. Its frames come from an engine
-    output read back to memory: those frames must be the canvas, as Python's compositor gives encoders."""
+    output read back to memory: those frames must be the canvas, as encoders expect it."""
     name, size, how = shape
     case = CASES[0]
     main = case.scenes[-1]

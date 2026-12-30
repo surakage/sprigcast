@@ -129,7 +129,7 @@ as SprigCast, so only install ones you trust.
 ```
 src/sprigcast/
   core/      scene collection model (canvases, sources, blooms, outputs), Source base class, filters, events
-  render/    moderngl compositor and the render engine thread
+  render/    the render thread and the bridge to the C++ engine
   sources/   built-in sources: capture, camera, image, color, text, browser, media, chat, sound, sprigs
   audio/     mixer that combines sounds into 48 kHz stereo tracks
   output/    recorder, replay and clips, streamer, our own NVENC encoder, Twitch Enhanced Broadcasting

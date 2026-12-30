@@ -11,6 +11,7 @@ from sprigcast import sprigcore
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.render import gpu_share, native_again, native_bridge
 from sprigcast.render.engine import Engine
+from sprigcast.render.pictures import Pictures
 
 
 @pytest.fixture(autouse=True)
@@ -59,17 +60,17 @@ def _engine(monkeypatch, make):
                           scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="pic")])],
                           active_scenes={"h": "a"})
     engine = Engine(col)
-    monkeypatch.setattr(engine, "_sync_sources", lambda compositor: None)
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures: None)
     engine._sources = {"pic": Source("pic"), "once": Source("once"), "live": Source("live")}
     first = Native()
     engine._use_native(first)
     return engine, first
 
 
-def _until(engine, compositor, done):
+def _until(engine, pictures, done):
     until = time.monotonic() + 5
     while time.monotonic() < until and not done():
-        engine._again is not None and engine._engine_again(compositor, time.perf_counter())
+        engine._again is not None and engine._engine_again(pictures, time.perf_counter())
         time.sleep(0.005)
     assert done()
 
@@ -78,13 +79,12 @@ def test_a_stopped_engine_is_replaced_with_every_picture(monkeypatch):
     made = []
     engine, first = _engine(monkeypatch, lambda col: made.append(Native()) or made[-1])
     picture = np.zeros((4, 4, 4), np.uint8)
-    engine._held_back["pic"] = (picture, "BGRA", None)
     lost = []
-    recording = SimpleNamespace(writer=SimpleNamespace(on_card=True), card_lost=lost.append)
+    recording = SimpleNamespace(writer=SimpleNamespace(on_card=True), card_lost=lambda why, back: lost.append((why, back)))
 
     class Tap:
         writer = recording.writer
-        card_lost = staticmethod(lost.append)
+        card_lost = staticmethod(lambda why, back: lost.append((why, back)))
 
         def take(self, frame):
             pass
@@ -92,29 +92,54 @@ def test_a_stopped_engine_is_replaced_with_every_picture(monkeypatch):
     engine._taps["h"] = [(Tap().take, (64, 36))]
     retired = []
     monkeypatch.setattr(engine, "_retire", lambda source: retired.append(source.id))
-    compositor = SimpleNamespace(textures={"once": object(), "live": object()})
+    pictures = Pictures()
+    pictures.put("pic", picture, "BGRA", None)
+    pictures.seen("once")
+    pictures.seen("live")
     now = time.perf_counter()
     engine._painting["live"] = now  # it sends pictures all the time: the next one is on its way
     first.fail("it stopped after repeated faults")
     assert first.failed and engine._again is not None
-    _until(engine, compositor, lambda: engine._again is None)
+    _until(engine, pictures, lambda: engine._again is None)
     assert engine._native is made[0] and first.closed and not made[0].failed
     assert made[0].uploads == {"pic": picture} or made[0].uploads["pic"] is picture
     assert retired == ["once"]  # only the card had its picture: opened again, it sends it again
     assert len(lost) == 1  # its encoder is on the last engine's device
-    assert gpu_share._native is made[0] and sprigcore._engine_failed == ""  # no word of an old engine
+    assert gpu_share._native is made[0] and sprigcore._engine_failed == ""  # nothing to say
 
 
-def test_it_gives_up_after_a_few_and_says_so(monkeypatch):
+def test_it_goes_on_trying_with_longer_waits(monkeypatch):
     engine, first = _engine(monkeypatch, lambda col: Native())
-    monkeypatch.setattr(native_again, "WAITS_S", (0.0,) * native_again.MOST)
-    compositor = SimpleNamespace(textures={})
-    for _ in range(native_again.MOST):
+    waits = []
+    real = native_again.Again.__init__
+
+    def noted(self, old, collection, before, why, make=None):
+        waits.append(native_again.WAITS_S[min(before, len(native_again.WAITS_S) - 1)])
+        real(self, old, collection, 0, why, make)
+
+    monkeypatch.setattr(native_again.Again, "__init__", noted)
+    for _ in range(7):
         engine._native.fail("it stopped after repeated faults")
-        _until(engine, compositor, lambda: engine._again is None)
+        _until(engine, Pictures(), lambda: engine._again is None)
         assert not engine._native.failed
-    engine._native.fail("it stopped after repeated faults")
-    assert engine._again is None and engine._native.failed and sprigcore._engine_failed
+    assert waits == [0.0, 3.0, 10.0, 30.0, 60.0, 60.0, 60.0] and sprigcore._engine_failed == ""
+
+
+def test_a_long_wait_or_a_failed_start_is_said_in_the_window(monkeypatch):
+    def make(col):
+        raise sprigcore.NativeError("no device")
+
+    engine, first = _engine(monkeypatch, make)
+    monkeypatch.setattr(native_again, "WAITS_S", (0.0, 30.0))
+    first.fail("it stopped after repeated faults")
+    _until(engine, Pictures(), lambda: sprigcore._engine_failed)
+    assert sprigcore.engine_warning() == "The picture stopped. SprigCast is starting it again"
+    monkeypatch.setenv("SPRIGCAST_NO_ENGINE_RESTART", "1")
+    engine._again.drop()
+    engine._again = None
+    first.failed = False
+    first.fail("it stopped after repeated faults")
+    assert engine._again is None and sprigcore.engine_warning() == "The picture stopped. Restart SprigCast to bring it back"
 
 
 def test_an_engine_that_wont_start_is_tried_again(monkeypatch):
@@ -127,30 +152,28 @@ def test_an_engine_that_wont_start_is_tried_again(monkeypatch):
         return Native()
 
     engine, first = _engine(monkeypatch, make)
-    monkeypatch.setattr(native_again, "WAITS_S", (0.0,) * native_again.MOST)
-    engine._held_back["pic"] = (np.zeros((4, 4, 4), np.uint8), "BGRA", None)
+    monkeypatch.setattr(native_again, "WAITS_S", (0.0,) * 3)
+    pictures = Pictures()
+    pictures.put("pic", np.zeros((4, 4, 4), np.uint8), "BGRA", None)
     first.fail("it stopped after repeated faults")
-    _until(engine, SimpleNamespace(textures={}), lambda: engine._again is None)
+    _until(engine, pictures, lambda: engine._again is None)
     assert len(tries) == 3 and engine._native is not first and "pic" in engine._native.uploads
 
 
-def test_a_stuck_engine_is_replaced_only_twice(monkeypatch):
-    now = time.monotonic()
+def test_a_stuck_engine_is_replaced_only_twice():
     said = "a frame has been stuck for 10 s"
-    assert [native_again.allowed([], now, said) for _ in range(3)] == [True, True, False]
+    assert [native_again.allowed(said) for _ in range(3)] == [True, True, False]
 
 
-def test_off_or_long_ago(monkeypatch):
-    now = time.monotonic()
-    starts = [now - native_again.WINDOW_S - 1] * 9
-    assert native_again.allowed(starts, now, "faults") and starts == []
+def test_the_off_switch(monkeypatch):
+    assert native_again.allowed("faults")
     monkeypatch.setenv("SPRIGCAST_NO_ENGINE_RESTART", "1")
-    assert not native_again.allowed([], now, "faults")
+    assert not native_again.allowed("faults")
 
 
 def test_closing_sprigcast_while_it_starts_closes_the_new_engine_too():
     go, made = threading.Event(), Native()
-    again = native_again.Again(None, None, {}, 0, make=lambda col: go.wait(5) and made)
+    again = native_again.Again(None, None, 0, "it stopped", make=lambda col: go.wait(5) and made)
     again.drop()
     go.set()
     again._thread.join(5)

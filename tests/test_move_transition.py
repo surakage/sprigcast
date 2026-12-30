@@ -1,9 +1,7 @@
 """The Move transition: what both blooms show glides from its old spot to its new one."""
 
 import math
-import time
 
-import numpy as np
 import pytest
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig, Transition
@@ -182,7 +180,7 @@ def test_sprigs_that_fill_the_canvas_open_up_so_what_is_inside_moves_on_its_own(
     assert [p.source for p in engine._move_pieces(col.scene("a"), sizes, frozenset({"logo"}))] == ["bg", "cam"]
 
 
-def test_engine_runs_a_move_and_skips_the_sprigs_it_opened_up():
+def test_engine_runs_a_move():
     before, after = sprig_collection(40), sprig_collection(40)
     after.active_scenes["h"] = "b"
     engine = Engine(after)
@@ -190,19 +188,10 @@ def test_engine_runs_a_move_and_skips_the_sprigs_it_opened_up():
     running = engine._transitions["h"]
     assert running.settings.kind == "move" and running.duration == pytest.approx(0.4)
 
-    class Fake:
-        textures, parts = {}, {}
-
-        def upload(self, *a):
-            pass
-
-    extra = engine._transition_step(Fake(), "h", running.began + 0.2)
-    assert extra["transition"].kind == "move" and callable(extra["move"])
+    assert engine._transition_step("h", running.began + 0.2) is running
     engine._sources = {}
-    assert extra["move"]() == []  # no pictures yet: nothing to draw, and no error
-    drawn = engine._move_light(engine._collection, engine._drawn_scenes(engine._collection))
-    # The bloom moved out of keeps no sprig drawn just for it: its sprigs were opened up.
-    assert all(s.id != "a" for s in drawn) and {s.id for s in drawn} == {"b"}
+    assert engine._move_layout(running, after.canvas("h")) == ([], [])  # no pictures yet, and no error
+    assert engine._transition_step("h", running.began + 0.5) is None  # over
 
 
 def test_a_sprig_full_screen_on_one_bloom_and_shrunk_on_the_other_glides():
@@ -222,12 +211,6 @@ def test_a_sprig_full_screen_on_one_bloom_and_shrunk_on_the_other_glides():
     assert 0 < min(xs) < 8 and max(xs) - min(xs) == pytest.approx(W * 0.75)  # halfway in size and place
     # Both full screen: still opened up, so what's inside moves on its own as before.
     assert [p.source for p in engine._move_both(col.scene("a"), col.scene("a"), sizes)[0]] == ["bg", "cam", "logo"]
-    # The bloom moved out of draws that sprig whole for the move.
-    before = col.model_copy(deep=True)
-    col.active_scenes["h"] = "c"
-    engine._start_transitions(before, col)
-    drawn = engine._move_light(col, engine._drawn_scenes(col))
-    assert any(s.id == "~move:a" and [i.source for i in s.items] == ["pa"] for s in drawn)
 
 
 def test_one_sprig_placed_once_per_bloom_glides_and_its_crop_slides():
@@ -268,54 +251,6 @@ def test_old_files_load_with_move_settings_defaulted():
     t = Transition.model_validate({"kind": "fade", "duration_ms": 300})
     assert t.easing == "smooth" and t.unmatched == "fade"
     assert Transition.model_validate({"kind": "move", "easing": "spring", "unmatched": "scale"}).easing == "spring"
-
-
-# Drawn on the GPU --------------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def compositor():
-    pytest.importorskip("moderngl")
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-def _img(comp, canvas):
-    return np.frombuffer(comp.read(canvas.id), dtype=np.uint8).reshape(canvas.height, canvas.width, 4)
-
-
-@pytest.mark.parametrize("shape", [(W, H), (H, W)])
-def test_compositor_draws_the_glide_on_both_canvases(compositor, shape):
-    canvas = Canvas(id="mv", width=shape[0], height=shape[1])
-    compositor.upload("red", np.full((8, 8, 4), (255, 0, 0, 255), np.uint8))
-    sizes = {"red": (8, 8)}
-    old = Scene(id="a", name="A", canvas="mv", items=[SceneItem(source="red", x=0, y=0)])
-    end_x = shape[0] - 8
-    new = Scene(id="b", name="B", canvas="mv", items=[SceneItem(source="red", x=end_x, y=0)])
-    t = Transition(kind="move", easing="linear")
-
-    def pieces(scene):
-        return [move.Piece("red", "red", "red", "mv", scene.items[0].quad((8, 8)))]
-
-    compositor.render(canvas, new, sizes, old, 0.5, t, move=lambda: move.frame(pieces(old), pieces(new), 0.5,
-                                                                               "linear", "fade", shape))
-    img = _img(compositor, canvas)
-    mid = round(end_x / 2) + 4
-    assert img[4, mid][0] == 255 and img[4, 1][3] == 0 and img[4, shape[0] - 2][3] == 0
-    assert compositor.targets["mv"].in_fbo is None  # no extra canvas textures for a Move
-    # No pop at the end: the last frame of the move is the new bloom drawn the usual way.
-    compositor.render(canvas, new, sizes, old, 0.999999, t, move=lambda: move.frame(pieces(old), pieces(new),
-                                                                                    1.0, "linear", "fade", shape))
-    last = _img(compositor, canvas).copy()
-    compositor.render(canvas, new, sizes)
-    assert np.array_equal(last, _img(compositor, canvas))
-    compositor.forget("red")
 
 
 # The Transitions card ------------------------------------------------------------------------------
@@ -369,11 +304,10 @@ def test_slide_and_swipe_follow_the_picked_easing_only():
     work"); the shaders don't ease them again, which made Linear still slow-in-slow-out and Smooth doubly so."""
     from pathlib import Path
 
-    from sprigcast.render import compositor
     from sprigcast.render.engine import EASED_KINDS
 
     assert {"fade", "slide", "swipe"} <= set(EASED_KINDS)
-    for source in (compositor.TRANSITION_FRAGMENT,
-                   (Path(__file__).resolve().parents[1] / "native" / "core" / "src" / "shader_transition.h").read_text()):
-        body = source.split("float ease(float p) {", 1)[1].split("}", 1)[0]
+    src = Path(__file__).resolve().parents[1] / "native" / "core" / "src"
+    for name in ("shader_gl.h", "shader_transition.h"):
+        body = (src / name).read_text(encoding="utf-8").split("float ease(float p) {", 1)[1].split("}", 1)[0]
         assert body.strip().startswith("return p;"), body

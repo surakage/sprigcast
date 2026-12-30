@@ -79,7 +79,7 @@ private:
     std::unique_ptr<Impl> impl;
 };
 
-// Source `id`'s picture (a capture's B8G8R8A8 texture) read back as BGRA rows, for a frame Python draws. `staging`
+// Source `id`'s picture (a capture's B8G8R8A8 texture) read back as BGRA rows, for a picture Python needs. `staging`
 // keeps the read-back texture between calls. bgra = null asks for the size only. SC_ERR_ARGUMENT when the source
 // has no picture or `max_w` x `max_h` is too small; `w` and `h` say its size either way. Takes device.lock.
 int read_capture(sc_device &dev, uint64_t id, ComPtr<ID3D11Texture2D> &staging, uint8_t *bgra, int stride, int max_w,

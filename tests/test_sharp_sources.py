@@ -386,23 +386,6 @@ def test_videos_shown_small_are_told_to_decode_small_and_filters_keep_their_look
     assert told == [0.5, 1.0]
 
 
-def test_a_small_planar_picture_keeps_its_layout_size_for_filters():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    try:
-        packed = np.zeros((18 + 9, 32), dtype=np.uint8)  # a 32x18 I420 picture of a 64x36 video
-        comp.upload("vid", packed, "I420/709/tv", (64, 36))
-        assert comp.detail["vid"] == (0.5, (64, 36)) and comp.planar["vid"][2] == (32, 18)
-        comp.upload("vid", np.zeros((36 + 18, 64), dtype=np.uint8), "I420/709/tv", (64, 36))
-        assert "vid" not in comp.detail
-    finally:
-        comp.release()
-
-
 BOXED = ("ad_break", "alerts", "break_guard", "clip_player", "countdown", "fan_crown", "first_five", "hydration",
          "live_count", "name_tag", "next_stream", "pinned", "playing_now", "punishments", "roll_call", "socials",
          "stream_timer", "word_count")

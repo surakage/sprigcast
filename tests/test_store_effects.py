@@ -198,20 +198,20 @@ def test_effects_on_one_item_leave_the_same_source_elsewhere_alone(added):
     assert said == ["Not in this bloom: Cam in Chatting"]
 
 
-def test_gpu_an_items_own_effect_draws_on_that_item_only(added, compositor):
+def test_gpu_an_items_own_effect_draws_on_that_item_only(added, drawing):
     from sprigcast.core.filters import with_item
     from sprigcast.core.scene import Canvas, Scene, SceneItem, item_key
 
     added("hide_it")
     picture = np.full((8, 8, 4), (200, 120, 40, 255), dtype=np.uint8)
-    compositor.upload("src", picture)
+    drawing.upload("src", picture)
     black = Filter(id="b", name="x", kind="blackout", settings={"amount": 100})
     scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src", x=0, effects=[black]),
                                                        SceneItem(source="src", x=8)])
     scene.items[1].effects = []
-    compositor.effects = {item_key("s", "src"): with_item(video_effects(()), video_effects([black]))}
-    compositor.render(Canvas(id="f", width=16, height=8), scene, {"src": (8, 8)})
-    out = np.frombuffer(compositor.read("f"), dtype=np.uint8).reshape(8, 16, 4)
+    drawing.effects = {item_key("s", "src"): with_item(video_effects(()), video_effects([black]))}
+    drawing.render(Canvas(id="f", width=16, height=8), scene, {"src": (8, 8)})
+    out = drawing.read("f")
     assert not out[4, 2, :3].any() and tuple(out[4, 12]) == (200, 120, 40, 255)
 
 
@@ -576,19 +576,6 @@ def test_apps_hear_when_the_count_changes(added, tmp_path):
 # GPU ----------------------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def compositor():
-    pytest.importorskip("moderngl")
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
 def _draw(comp, picture, filters):
     from sprigcast.core.scene import Canvas, Scene, SceneItem
 
@@ -598,46 +585,41 @@ def _draw(comp, picture, filters):
     comp.effects = {"src": fx} if fx.active else {}
     comp.render(Canvas(id="f", width=w, height=h), Scene(id="s", name="s", canvas="f",
                                                          items=[SceneItem(source="src")]), {"src": (w, h)})
-    return np.frombuffer(comp.read("f"), dtype=np.uint8).reshape(h, w, 4)
+    return comp.read("f")
 
 
-def test_gpu_pixelate_and_blackout(added, compositor):
+def test_gpu_pixelate_and_blackout(added, drawing):
     added("hide_it")
     picture = np.zeros((16, 16, 4), dtype=np.uint8)
     picture[..., 0] = np.arange(16, dtype=np.uint8)[None, :] * 16
     picture[..., 3] = 255
-    out = _draw(compositor, picture, [Filter(id="p", name="x", kind="pixelate", settings={"size": 8})])
+    out = _draw(drawing, picture, [Filter(id="p", name="x", kind="pixelate", settings={"size": 8})])
     assert len(set(out[2, 0:8, 0])) == 1 and out[2, 0, 0] != out[2, 8, 0]  # blocks of one colour
-    out = _draw(compositor, picture, [Filter(id="b", name="x", kind="blackout", settings={"amount": 100})])
+    out = _draw(drawing, picture, [Filter(id="b", name="x", kind="blackout", settings={"amount": 100})])
     assert not out[..., :3].any() and (out[..., 3] == 255).all()
 
 
-def test_gpu_barrel_roll_lands_where_it_began(added, compositor):
+def test_gpu_barrel_roll_lands_where_it_began(added, drawing):
+    from sprigcast.core.filters import VideoEffects
+    from sprigcast.core.scene import Canvas, Scene, SceneItem
+
     added("barrel_roll")
-    quad = [(0, 0, 0, 0), (10, 0, 1, 0), (0, 4, 0, 1), (10, 4, 1, 1)]
+    picture = np.zeros((24, 40, 4), dtype=np.uint8)
+    picture[..., 3] = 255
+    picture[:12, :20, 0] = picture[12:, 20:, 1] = 200  # red top left, green bottom right
+    drawing.upload("src", picture)
+    drawing.effects = {"src": VideoEffects(spin=(1.0, 2.0, 7))}  # two turns a second apart, its 7th run
+    scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src")])
 
-    def spun():
-        return np.array(compositor._spun("a", quad, (1.0, 2.0, 7)))
+    def at(time):
+        drawing.time = time
+        drawing.render(Canvas(id="f", width=40, height=24), scene, {"src": (40, 24)})
+        return drawing.read("f").astype(int)
 
-    compositor.time = 100.0
-    assert spun() == pytest.approx(np.array(quad))
-    compositor.time = 101.0  # halfway through one turn: upside down
-    half = spun()
-    assert half[0, :2] == pytest.approx((10, 4)) and half[3, :2] == pytest.approx((0, 0), abs=1e-9)
-    compositor.time = 105.0
-    assert spun() == pytest.approx(np.array(quad))
-
-
-def test_gpu_grabs_one_source_with_its_filters(added, compositor):
-    added("hide_it")
-    picture = np.full((8, 12, 4), (30, 200, 90, 255), dtype=np.uint8)
-    compositor.upload("cam", picture)
-    compositor.effects = {}
-    out = compositor.render_source("cam", {"cam": (12, 8)}, "horizontal")
-    assert out.shape == (8, 12, 4) and tuple(out[4, 6]) == (30, 200, 90, 255)
-    compositor.effects = {"cam": video_effects([Filter(id="b", name="x", kind="blackout", settings={"amount": 100})])}
-    assert not compositor.render_source("cam", {"cam": (12, 8)}, "horizontal")[..., :3].any()
-    assert compositor.render_source("nothing", {}, "horizontal") is None
+    began, half, after = at(100.0), at(101.0), at(105.0)
+    drawing.effects, drawing.time = {}, 0.0
+    assert np.abs(began - picture).max() <= 1 and np.abs(after - picture).max() <= 1
+    assert np.abs(half[4:-4, 4:-4] - picture[::-1, ::-1][4:-4, 4:-4]).mean() < 4  # halfway through a turn: upside down
 
 
 def test_barrel_roll_keys_only_for_placed_sprigs_and_no_crash_when_unplaced(added, caplog):

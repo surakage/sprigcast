@@ -233,7 +233,7 @@ def test_before_and_after_come_from_the_native_engine():
             cb, size = engine.taps[f"view:{name}"]
             assert size == (480, 270) and engine.views[name] == ("horizontal", "draft", ("cam", 480, 1.0))
             cb(Frame(f"view:{name}", 480, 270, bytes(480 * 270 * 3 // 2), fmt="nv12"))
-    assert engine.grabs == []  # nothing from Python's compositor
+    assert engine.grabs == []  # nothing read back
     assert got[True][-1].shape == got[False][-1].shape == (270, 480, 4)
     assert engine.looks[item_key("view:filters-before", "cam")] == VideoEffects()
     assert engine.looks[item_key("view:filters-after", "cam")].bg_mode  # the draft's Backdrop

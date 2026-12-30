@@ -7,7 +7,6 @@ so we can see where the memory goes on your PC.
 
 `uv run sprigcast-memcheck --one-canvas` keeps only the first canvas (to compare with a one-canvas OBS).
 `uv run sprigcast-memcheck --encoders` instead compares the ways NVENC can reach the GPU.
-`uv run sprigcast-memcheck --gpu` shows what the graphics driver keeps in RAM for each kind of texture.
 """
 
 from __future__ import annotations
@@ -384,8 +383,8 @@ def _renderer_steps(meter):
     import threading
 
     from sprigcast.audio import mixer as mixer_module
-    from sprigcast.render import compositor as compositor_module
     from sprigcast.render import engine as engine_module
+    from sprigcast.render import native_bridge
     from sprigcast.tools import memwhere
 
     found: dict[str, list] = {}  # label -> [bytes, what grew]
@@ -413,8 +412,7 @@ def _renderer_steps(meter):
                 return original(*args, **kwargs)
         setattr(owner, name, wrapped)
 
-    wrap(compositor_module, "create_context", "OpenGL context alone (included in graphics context and shaders)")
-    wrap(compositor_module.Compositor, "__init__", "graphics context and shaders")
+    wrap(native_bridge.NativeCanvases, "__init__", "the engine on the graphics card")
     wrap(mixer_module.Mixer, "start", "audio mixer thread")
     original_create = engine_module.create_source
 
@@ -432,12 +430,12 @@ def _renderer_steps(meter):
     original_tick = engine_module.Engine._tick
     ticks = [0]
 
-    def tick_measured(self, compositor, now):
+    def tick_measured(self, pictures, now):
         ticks[0] += 1
         if ticks[0] > 5:
-            return original_tick(self, compositor, now)
+            return original_tick(self, pictures, now)
         with measured("first five frames (textures uploaded, canvases made)"):
-            return original_tick(self, compositor, now)
+            return original_tick(self, pictures, now)
     engine_module.Engine._tick = tick_measured
 
     def lines() -> list[str]:
@@ -494,108 +492,6 @@ def _report_sources(window, collection) -> None:
         print("  OpenCV: not loaded", flush=True)
     else:
         print(f"  OpenCV: loaded ({lazy_cv2.loaded_by or 'by the camera fallback or a library'})", flush=True)
-
-
-GPU_EXPERIMENTS = {
-    "context": "the OpenGL context itself",
-    "targets": "8 x 1080p canvases drawn on the GPU",
-    "images": "8 x 1080p images uploaded at once",
-    "images-finish": "8 x 1080p images, waiting after each",
-    "images-pbo": "8 x 1080p images through one upload buffer",
-    "rgba": "screen capture: 1080p RGBA, 120 frames",
-    "rgba-pbo": "screen capture through an upload buffer",
-    "bgr": "webcam: 1080p BGR (3 bytes), 120 frames",
-    "bgra": "webcam as BGRA (4 bytes), 120 frames",
-    "readback": "1080p canvas read back 120 times",
-}
-
-
-def _gpu_probe(name: str) -> None:
-    """Child process: one GPU experiment in a fresh OpenGL context; prints the private memory it added."""
-    import json
-
-    import numpy as np
-    import psutil
-
-    from sprigcast.render.compositor import create_context
-
-    process = psutil.Process()
-
-    def private() -> int:
-        try:
-            return process.memory_full_info().uss
-        except Exception:
-            return process.memory_info().rss
-
-    if name == "context":
-        before = private()
-        ctx = create_context()
-        ctx.finish()
-        print(json.dumps({"added": (private() - before) / 1e6}))
-        return
-    ctx = create_context()
-    w, h = 1920, 1080
-    rgba = np.full((h, w, 4), 128, np.uint8)
-    keep = []
-    ctx.finish()
-    before = private()
-    if name == "targets":
-        for _ in range(8):
-            tex = ctx.texture((w, h), 4)
-            fbo = ctx.framebuffer(color_attachments=[tex])
-            fbo.use()
-            fbo.clear(0.1, 0.2, 0.3, 1.0)
-            keep.append((tex, fbo))
-    elif name.startswith("images"):
-        pbo = ctx.buffer(reserve=rgba.nbytes, dynamic=True) if name == "images-pbo" else None
-        for _ in range(8):
-            tex = ctx.texture((w, h), 4, alignment=1)
-            if pbo is not None:
-                pbo.write(rgba)
-                tex.write(pbo)
-            else:
-                tex.write(rgba)
-            if name == "images-finish":
-                ctx.finish()
-            keep.append(tex)
-    elif name in ("rgba", "rgba-pbo", "bgr", "bgra"):
-        components = 3 if name == "bgr" else 4
-        frame = np.full((h, w, components), 64, np.uint8)
-        tex = ctx.texture((w, h), components, alignment=1)
-        pbo = ctx.buffer(reserve=frame.nbytes, dynamic=True) if name == "rgba-pbo" else None
-        for i in range(120):
-            frame[0, 0, 0] = i
-            if pbo is not None:
-                pbo.orphan()
-                pbo.write(frame)
-                tex.write(pbo)
-            else:
-                tex.write(frame)
-            if i % 2:
-                ctx.finish()  # a frame tick: the renderer waits for the GPU every frame
-    elif name == "readback":
-        tex = ctx.texture((w, h), 4)
-        fbo = ctx.framebuffer(color_attachments=[tex])
-        for _ in range(120):
-            fbo.read(components=4, alignment=1)
-    ctx.finish()
-    print(json.dumps({"added": (private() - before) / 1e6}))
-
-
-def gpu_costs() -> None:
-    """Each GPU experiment in its own process: what the graphics driver adds to SprigCast's private memory."""
-    import json
-    import subprocess
-
-    print("RAM the graphics driver adds (Task Manager), each test in a fresh process:")
-    for name, label in GPU_EXPERIMENTS.items():
-        code = f"from sprigcast.tools.memcheck import _gpu_probe; _gpu_probe({name!r})"
-        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
-        lines = [line for line in out.stdout.splitlines() if line.startswith("{")]
-        if lines:
-            print(f"  {label:<46} +{json.loads(lines[-1])['added']:5.0f} MB", flush=True)
-        else:
-            print(f"  {label:<46} failed: {(out.stderr.strip().splitlines() or ['no output'])[-1]}", flush=True)
 
 
 def _source_costs(window, collection, meter, wait) -> None:
@@ -875,9 +771,6 @@ def main() -> None:
     if "--encoders" in sys.argv:
         compare_encoders()
         return
-    if "--gpu" in sys.argv:
-        gpu_costs()
-        return
     from PySide6.QtCore import QCoreApplication, Qt
 
     meter = _Meter()
@@ -892,7 +785,6 @@ def main() -> None:
     use_light_font_engine()  # as the app does
     app = QApplication(sys.argv)
     import av  # noqa: F401
-    import moderngl  # noqa: F401
     import numpy  # noqa: F401
 
     from sprigcast.app.main import config_dir, lean_recording, lean_stream, load_collection

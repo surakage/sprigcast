@@ -1,18 +1,14 @@
-"""The native engine drawing SprigCast's canvases for the screens (docs/native-engine.md, phase 2).
+"""The native engine (Sapwood) drawing SprigCast's canvases (docs/native-engine.md).
 
-With ``SPRIGCAST_ENGINE=native`` the render thread hands every source's new picture to the native engine as well,
-and a frozen snapshot of what is on air whenever that changes. The native engine draws the canvases on its own
-thread and copies small pictures back for the previews without waiting on the graphics card, so the Python render
-thread no longer draws a canvas just to show it.
+The render thread hands it every source's new picture, and a frozen snapshot of what is on air whenever that changes.
+It draws the canvases on its own thread and copies small pictures back for the previews without waiting on the
+graphics card.
 
-Transitions (fade, slide, swipe, wipe, leaf and bloom) run in the native engine on its own clock; the outgoing
-bloom is in the snapshot while one runs. Recordings and streams take NV12 frames the native engine makes on its
-own thread (up to ENGINE_OUTPUTS sizes a canvas), timed by when it drew them. An output whose encoder is
-SprigCast's own NVENC, opened on the native engine's device (encoder_device), gets its frames as NV12 textures
-on the card (CardFrame): nothing is copied back at all. Python's compositor still draws
-whatever the native engine can't do yet: stinger and move transitions, Build's edited bloom, screenshots, source
-record and the virtual camera, and the outputs of a canvas while it draws one of those. If the native engine faults for
-good, this steps aside and Python's compositor draws the previews again, as before.
+Transitions run in the engine on its own clock; the outgoing bloom is in the snapshot while one runs. Recordings and
+streams take NV12 frames it makes on its own thread (up to ENGINE_OUTPUTS sizes a canvas), timed by when it drew
+them. An output whose encoder is SprigCast's own NVENC, opened on the engine's device (encoder_device), gets its
+frames as NV12 textures on the card (CardFrame): nothing is copied back at all. If the engine faults for good, the
+render thread starts a new one (render/native_again.py).
 """
 
 from __future__ import annotations
@@ -51,10 +47,10 @@ def _software_here() -> bool:
         return False
 
 
-HUNG_GIVE_UP_S = 3.0  # a frame stuck this long (after the engine's own 2 s) and Python draws everything again
+HUNG_GIVE_UP_S = 3.0  # a frame stuck this long (after the engine's own 2 s) and the engine is started again
 # One of the engine's first frames (gl_engine.cpp START_FRAMES) is waited on longer: on a software renderer the
 # driver readies its shaders then, and the engine itself says it's expected (build 10's Mac runners, Apple Software
-# Renderer: the first bloom took over 5 s, and Python gave up at 3 s with an ERROR).
+# Renderer: the first bloom took over 5 s, and it was given up on at 3 s with an ERROR).
 START_FRAMES = 3
 HUNG_AT_START_GIVE_UP_S = 30.0
 
@@ -67,7 +63,7 @@ def planned_faults(text: str | None) -> list[tuple[float, int]]:
     "kind@seconds" items separated by commas, each optionally "xN" to repeat it N times a second apart. Kinds
     as sprigcore.Engine.debug_fault: 1 exception, 2 access violation, 3 lost card, 4 stuck frame. "3@60" loses
     the card a minute in (the engine rebuilds); "1@60x7" faults seven times in a row (more than five a minute:
-    the engine stops and Python's compositor takes over). Returns (seconds after start, kind), soonest first;
+    the engine stops and is started again, native_again.py). Returns (seconds after start, kind), soonest first;
     anything that doesn't read as that is left out."""
     plan = []
     for item in (text or "").split(","):
@@ -90,6 +86,13 @@ def part_key(shape_id: str) -> str:
     return f"part:{shape_id}"
 
 
+def placed_key(collection: SceneCollection, source, layout: Scene) -> str:
+    """The sprig a placement shows: its layout, or a copy of its own when this placement hides something in it."""
+    hidden = collection.hidden_here(source)
+    key = part_key(layout.id)
+    return f"{key}~{source.id}" if any(item.source in hidden for item in layout.items) else key
+
+
 def from_key(canvas_id: str) -> str:
     return f"from:{canvas_id}"
 
@@ -101,8 +104,7 @@ def view_key(name: str) -> str:
 
 def engine_kind(kind: str) -> bool:
     """Whether the native engine draws transitions of this kind (core/scene.py Transition.kind)."""
-    return kind in sprigcore.TRANSITION_MODES or (kind == "move" and sprigcore.use_native_move()) or \
-        (kind == "stinger" and sprigcore.use_native_stinger())
+    return kind in sprigcore.TRANSITION_MODES or kind in ("move", "stinger")
 
 
 def native_transition(running) -> bool:
@@ -117,10 +119,7 @@ def native_transition(running) -> bool:
 
 def native_soon(running) -> bool:
     """A stinger still waiting for its clip's first picture (render/engine.py Running.began is None) that the
-    native engine draws once it starts. Until then the engine keeps showing the bloom it changes from: counting
-    the wait as a transition only Python draws had Python's compositor draw every sprig of both blooms, take
-    the canvas's outputs over and hand them back, at every switch (the imported garden's stinger, 55-114 ms
-    frames and a jump of the picture, 2026-11-19)."""
+    native engine draws once it starts. Until then the engine keeps showing the bloom it changes from."""
     if running is None or running.began is not None or running.settings.kind != "stinger":
         return False
     return engine_kind("stinger") and getattr(running.stinger, "engine_player", None) is not None
@@ -152,12 +151,18 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
     parts: dict[tuple[str, str], str] = {}
     shows: dict[str, str | None] = {}
 
+    tweaked: dict[str, tuple] = {}  # sprig key -> (its placement, layout): placements that hide something in it
+
     def place(scene: Scene, key: str, canvas_id: str) -> None:
         for item in scene.items:
             source = sources.get(item.source)
             part = collection.part_of(source) if source is not None else None
             if part is not None:
-                parts[(item.source, key)] = part_key(collection.shape_for(part, canvas_id).id)
+                layout = collection.shape_for(part, canvas_id)
+                shown = placed_key(collection, source, layout)
+                parts[(item.source, key)] = shown
+                if shown != part_key(layout.id):
+                    tweaked[shown] = (source, layout)
 
     sizes = {c.id: (c.width, c.height) for c in collection.canvases}
     for canvas in collection.canvases:
@@ -183,11 +188,11 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
             layout = collection.shape_for(part, canvas_id) if part is not None else None
             if layout is None or layout.canvas not in sizes or not _holds_any(collection, layout, hidden):
                 continue
-            bare = f"{part_key(layout.id)}~{name}"
+            bare = f"{placed_key(collection, source, layout)}~{name}"
             parts[(item.source, key)] = bare
             if not any(draw.key == bare for draw in draws):
                 view, fades = state_view(collection, layout)
-                view = collection.hide_items(view, set(hidden))
+                view = collection.hide_items(collection.placement_view(source, view), set(hidden))
                 draws.append(SceneDraw(bare, view, sizes[layout.canvas], fades))
                 place(view, bare, layout.canvas)
                 leave_out(view, bare, layout.canvas, name, hidden)
@@ -207,6 +212,15 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
         key = part_key(layout.id)
         draws.append(SceneDraw(key, view, size, fades))
         place(view, key, layout.canvas)
+    done: set[str] = set()
+    while left := [key for key in tweaked if key not in done and tweaked[key][1].canvas in sizes]:
+        for key in left:  # (one inside another adds to the list)
+            done.add(key)
+            source, layout = tweaked[key]
+            view, fades = state_view(collection, layout)
+            view = collection.placement_view(source, view)
+            draws.append(SceneDraw(key, view, sizes[layout.canvas], fades))
+            place(view, key, layout.canvas)
     return draws, parts, shows
 
 
@@ -220,7 +234,7 @@ class CardPool:
 
 class CardFrame:
     """A finished canvas as an NV12 texture on the native engine's device (fmt "gpu"), for SprigCast's own
-    NVENC encoder: shaped like render/gpu_share.py GpuFrame. Its texture goes back to the engine when the last
+    NVENC encoder. Its texture goes back to the engine when the last
     reference to the frame goes (encoded, dropped, replaced)."""
 
     __slots__ = ("canvas_id", "width", "height", "time", "fmt", "canvas_size", "pool", "texture", "entry",
@@ -264,8 +278,8 @@ def _wants_card(owner) -> bool:
 
 
 class NativeCanvases:
-    """The native engine as the render thread uses it. Every call is safe: a failure turns it off (``failed``)
-    and the Python compositor carries on alone."""
+    """The native engine as the render thread uses it. Every call is safe: a failure turns it off (``failed``),
+    and another one is started in its place (native_again.py)."""
 
     why = ""  # why it stopped
     on_stop = None  # told why it stopped; True when it gets another engine started (render/engine.py)
@@ -292,12 +306,10 @@ class NativeCanvases:
         self._pools: dict[int, CardPool] = {}  # the engine's pool id -> its CardPool (the newest few)
         self._output_scale: dict[int, str] = {}
         self._last_out: dict[tuple[str, tuple], float] = {}  # newest frame time handed on, per (canvas, output_key)
-        self._served: dict[tuple[str, tuple[int, int]], float] = {}  # newest Python handed on, per (canvas, size)
         self._dropped: dict[tuple[int, int], int] = {}  # (canvas slot, output slot) -> frames the engine dropped
         # (canvas slot, output slot) -> (recording, its writer, (start, fps, keep)): outputs the engine hands to a
         # writer itself (link_taps)
         self._links: dict[tuple[int, int], tuple] = {}
-        self._paused: dict[tuple[int, int], tuple] = {}  # (owner, writer) unlinked for a transition Python draws
         self._link_refused = weakref.WeakSet()  # recordings whose writer an output wouldn't link to
         self._link_resets = weakref.WeakKeyDictionary()  # linked recording -> (outputs made again while linked, when last)
         self.output_drops = 0
@@ -325,8 +337,8 @@ class NativeCanvases:
         self._hung_ticks = -1
         self._hung_at_start = False  # that stuck frame is one of the engine's first (START_FRAMES)
         # Drawing on the CPU (llvmpipe: no graphics card): a frame over 2 s is slow, not stuck (Lichen's VM,
-        # build 14), and Python's compositor would be slower still there, so it gets the start-up wait too.
-        self._on_cpu = sys.platform != "win32" and _software_here()
+        # build 14), so it gets the start-up wait too.
+        self._on_cpu = _software_here()
         self._hung_said = False
         self._faults = [] if again else planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
         self._began: float | None = None
@@ -390,8 +402,8 @@ class NativeCanvases:
             if self.on_stop is not None and self.on_stop(why):
                 log.error("native engine: %s; starting it again", why)
                 return
-            log.error("native engine: %s; the Python compositor draws the previews again", why)
-            sprigcore.note_engine_failed(why)  # the window says the old engine is in use (app/main.py)
+            log.error("native engine: %s; nothing draws until SprigCast is restarted", why)
+            sprigcore.note_engine_failed(why)  # the window says so (app/engine_warning.py)
 
     def upload(self, source_id: str, frame, channel_order: str, size) -> None:
         """A source's new picture. The first picture after a quiet spell is kept by the engine (a still picture
@@ -540,8 +552,7 @@ class NativeCanvases:
             self._guard("forget", self.engine.forget, art_id)
 
     def forget_asleep(self, source_id: str) -> None:
-        """A source put to sleep (off screen a while): the engine lets go of its pictures, as the Python compositor
-        does (compositor.forget). A drawn source's art and a still picture stayed on the card until the source was
+        """A source put to sleep (off screen a while): the engine lets go of its pictures. A drawn source's art and a still picture stayed on the card until the source was
         removed, so a garden switch or a plugin's bloom left them held (Dew, 0.6 build 7: Emote Wall +62 MB, Chat
         Walkers +74 MB, Main 820 MB after switching back). It sends them again when it wakes. A source whose
         pictures the engine takes itself (a player, a page's or capture's block) keeps its link."""
@@ -602,7 +613,7 @@ class NativeCanvases:
         placed = {name: view for name, view in views.items() if self._slot(view_key(name)) is not None}
         left_out = sorted(set(views) - set(placed))
         if left_out and left_out != getattr(self, "_left_out", None):
-            log.info("native engine: no canvas slot left for %s (%d slots, taken by %s): Python's compositor draws it",
+            log.info("native engine: no canvas slot left for %s (%d slots, taken by %s): it gets no picture",
                      ", ".join(left_out), sprigcore.ENGINE_CANVASES, ", ".join(sorted(self._slots)))
         self._left_out = left_out
         views = placed
@@ -719,7 +730,7 @@ class NativeCanvases:
 
     def _slot(self, canvas_id: str) -> int | None:
         """The engine's canvas slot for a canvas or a view (view_key), given the first free one if it has none.
-        None when all are taken: Python's compositor draws it."""
+        None when all are taken."""
         slot = self._slots.get(canvas_id)
         if slot is None:
             free = sorted(set(range(sprigcore.ENGINE_CANVASES)) - set(self._slots.values()))
@@ -744,7 +755,7 @@ class NativeCanvases:
         def piece(p):
             source = sources.get(p.source)
             part = collection.part_of(source) if source is not None else None
-            part_id = part_key(collection.shape_for(part, p.canvas).id) if part is not None else None
+            part_id = placed_key(collection, source, collection.shape_for(part, p.canvas)) if part is not None else None
             fx = effects.get(p.source)
             if part_id is None and worn_parts:  # a camera with something on it moves with it on
                 if p.source not in dressed:
@@ -767,16 +778,6 @@ class NativeCanvases:
         return sprigcore.move_spec([piece(p) for p in old], [piece(p) for p in new], pairs, t.easing, t.unmatched)
 
     # ---- what comes out ----------------------------------------------------------------------------------------
-
-    def handles(self, extra: dict) -> bool:
-        """Whether this frame's transition arguments (render/engine.py _transition_step) are ones the native
-        engine draws itself."""
-        transition = extra.get("transition")
-        if transition is None or not engine_kind(transition.kind):
-            return False
-        if transition.kind == "stinger":
-            return bool(extra.get("engine_stinger"))  # its clip plays in the engine's own player
-        return "overlay" not in extra
 
     def draws(self, canvas_id: str) -> bool:
         """True when this canvas's preview comes from the native engine."""
@@ -824,22 +825,19 @@ class NativeCanvases:
 
     # ---- recordings and streams ---------------------------------------------------------------------------------
 
-    def output_key(self, size: tuple[int, int] | None, on_card: bool, owner: int | None = None) -> tuple | None:
+    def output_key(self, size: tuple[int, int], on_card: bool, owner: int | None = None) -> tuple:
         """What names an output the native engine makes: its NV12 size and whether its frames stay on the
         card (asked for and possible), and for a recording or stream through the engine's own writer, id() of it
         (owner): it gets an output of its own, so the engine hands it every frame itself, on the card too, even
-        when another one takes the same size (render/engine.py _output_keys). None: a full-size RGBA tap, which
-        only Python's compositor makes."""
-        if size is None:
-            return None
+        when another one takes the same size (render/engine.py _output_keys)."""
         key = (tuple(size), bool(on_card and self.can_share))
         return key if owner is None else (*key, owner)
 
     def serves(self, canvas_id: str, keys) -> bool:
-        """Whether the native engine can make every one of these outputs (output_key): NV12 only, at most
+        """Whether the native engine can make every one of these outputs (output_key): at most
         ENGINE_OUTPUTS different ones, on a canvas it draws."""
         keys = set(keys)
-        return bool(keys) and None not in keys and len(keys) <= sprigcore.ENGINE_OUTPUTS and self.draws(canvas_id)
+        return bool(keys) and len(keys) <= sprigcore.ENGINE_OUTPUTS and self.draws(canvas_id)
 
     def set_outputs(self, canvas_id: str, keys, scale: str = "bilinear") -> None:
         """The outputs (output_key) the native engine makes for this canvas from now on (empty: none). One
@@ -873,26 +871,6 @@ class NativeCanvases:
             if key not in current and free:
                 out = current[key] = free.pop(0)
                 self._guard("output", self.engine.set_output, slot, out, key[0][0], key[0][1], scale, key[1])
-
-    def pause_outputs(self, canvas_id: str, keys, scale: str = "bilinear") -> None:
-        """Python draws this canvas's outputs for a moment (a Move or stinger transition): the engine's outputs
-        stay, with their texture pools, but their recordings are unlinked (they take Python's frames meanwhile)
-        and the engine's frames are let go. Dropped and made again for each transition, every transition made
-        new pools, and a writer on the card keeps each texture it was handed (PC soak 2026-11-18). Once the
-        engine draws the canvas again, set_outputs with the same keys changes nothing and the links come back
-        on the same textures."""
-        self.set_outputs(canvas_id, keys, scale)
-        slot = self._slots.get(canvas_id)
-        if slot is None or self.failed:
-            return
-        for out in list(self._outputs.get(slot, {}).values()):
-            entry = self._links.get((slot, out))
-            if entry is not None:
-                self._paused[(slot, out)] = entry[:2]
-                self._unlink(slot, out)
-        for key in list(self._outputs.get(slot, {})):
-            self.take_outputs(canvas_id, key)  # let go of (CardFrames give their textures back when dropped)
-        self.lost = 0
 
     def reset_outputs(self) -> bool:
         """Let go of every output; the render thread names them again next tick (render/engine.py
@@ -932,7 +910,6 @@ class NativeCanvases:
         for canvas_id in list(self._slots):
             self.set_outputs(canvas_id, ())
         self._last_out.clear()
-        self._served.clear()
         return True
 
     def take_outputs(self, canvas_id: str, key: tuple) -> list:
@@ -946,7 +923,7 @@ class NativeCanvases:
         size, on_card = key[0], key[1]
         frames = []
         before = self.output_drops
-        last = max(self._last_out.get((canvas_id, key), 0.0), self._served.get((canvas_id, size), 0.0))
+        last = self._last_out.get((canvas_id, key), 0.0)
         for _ in range(sprigcore.ENGINE_OUTPUTS * 2):  # the queue holds a few; never loop for ever
             if on_card:
                 got = self._guard("output frame", self.engine.take_texture, slot, out)
@@ -1006,7 +983,7 @@ class NativeCanvases:
                 for o in owners:
                     lost = getattr(o, "card_lost", None)
                     if lost is not None:
-                        lost("the native engine made its graphics device again")
+                        lost("the native engine made its graphics device again", back=True)
             # Frames on the card go only to a writer that takes them there (its encoder on the engine's device),
             # and only when nothing else takes that output's frames (a stream of the same size, on SprigCast's
             # own NVENC): a writer sharing them takes pictures from memory instead, linked as those.
@@ -1048,12 +1025,10 @@ class NativeCanvases:
                     log.warning("native engine: %s can't take frames from the engine itself (%s); they go through "
                                 "Python", getattr(getattr(owner, "path", None), "stem", "a recording"), exc)
                     continue
-                again = self._paused.pop((slot, out), None) == (owner, writer)  # back after a transition
                 if entry is None:
-                    log.log(logging.DEBUG if again else logging.INFO,
-                            "native engine: %s %dx%d frames go straight to %s's writer%s", canvas_id, key[0][0],
-                            key[0][1], getattr(getattr(owner, "path", None), "stem", "a recording"),
-                            " on the card" if on_card else "")
+                    log.info("native engine: %s %dx%d frames go straight to %s's writer%s", canvas_id, key[0][0],
+                             key[0][1], getattr(getattr(owner, "path", None), "stem", "a recording"),
+                             " on the card" if on_card else "")
                 owner.linked = True
                 self._links[(slot, out)] = (owner, writer, settings)
                 self._dropped.pop((slot, out), None)  # counted afresh once Python takes its frames again
@@ -1089,11 +1064,9 @@ class NativeCanvases:
             log.warning("native engine: the virtual camera can't take frames from the engine itself (%s); they go "
                         "through Python", exc)
             return False
-        again = self._paused.pop((slot, out), None) == (owner, where)  # back after a transition
         if entry is None:
-            log.log(logging.DEBUG if again else logging.INFO,
-                    "native engine: %s frames go straight to the virtual camera (%dx%d)", canvas_id, where[1],
-                    where[2])
+            log.info("native engine: %s frames go straight to the virtual camera (%dx%d)", canvas_id, where[1],
+                     where[2])
         owner.linked = True
         self._links[(slot, out)] = (owner, where, settings)
         return True
@@ -1216,12 +1189,6 @@ class NativeCanvases:
         except Exception:  # noqa: BLE001 (no device right now, mid-rebuild: this encoder takes frames from memory)
             return None
 
-    def served(self, canvas_id: str, size: tuple[int, int], drawn: float) -> None:
-        """Python's compositor handed on a frame of this output drawn at `drawn`: a native frame from before
-        then would go backwards, so it's let go."""
-        key = (canvas_id, tuple(size))
-        self._served[key] = max(self._served.get(key, 0.0), drawn)
-
     def check(self, now: float) -> None:
         """About once a second: the engine's health. A faulted engine turns this off."""
         if self.failed or now - self._stats_at < STATS_EVERY_S:
@@ -1267,7 +1234,7 @@ class NativeCanvases:
             give_up = HUNG_AT_START_GIVE_UP_S if self._hung_at_start or self._on_cpu else HUNG_GIVE_UP_S
             if now - self._hung_since >= give_up:
                 # A frame that never ends (a call into Windows that never came back: PC test 2026-11-18). The
-                # engine can't be stopped from here; Python draws everything again and the engine is left alone.
+                # engine can't be stopped from here: it is left alone and another one started.
                 self.fail(f"a frame has been stuck for {now - self._hung_since:.0f} s")
             elif self._hung_at_start:
                 if not self._hung_said:

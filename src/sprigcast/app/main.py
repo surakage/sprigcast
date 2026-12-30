@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import sys
 import threading
 from importlib import resources
@@ -382,6 +383,9 @@ def run() -> None:
     _gc_rule.collect_only_on_main_thread()  # before any thread starts: a worker's collection crashed start-up
     _gc_rule.start_memory_trace()  # SPRIGCAST_TRACE_MEMORY=1 only (a test PC): where Python's memory goes
     began = time.perf_counter()
+    off = os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() == "python"
+    if off:  # the tests' way to have nothing drawn; it chose the older engine before 0.7 test build 13
+        del os.environ["SPRIGCAST_ENGINE"]
     QCoreApplication.setApplicationName("SprigCast")
     QCoreApplication.setOrganizationName("Slothbloom")
     from sprigcast.core import systems
@@ -414,6 +418,8 @@ def run() -> None:
     from sprigcast.app import logbook
 
     logbook.setup()  # Documents\SprigCast\Logs: today's log, one report per stream, crashes
+    if off:
+        logging.info("SPRIGCAST_ENGINE=python is set on this computer and means nothing now: Sapwood draws")
     systems.stay_on_time_on_mac()  # no App Nap or late timers for the render ticks (said in the log)
     if first_copy:
         from sprigcast.render import early_card
@@ -438,10 +444,10 @@ def run() -> None:
     graphics_card.remember_start()  # Settings says a new choice waits for a restart
     if systems.is_linux():  # the card chosen in Settings, before anything draws (Settings → Video → This PC)
         graphics_card.apply_linux()
-    if sprigcore.engine_choice() == "native":  # the default on Windows (docs/native-engine.md)
+    if sprigcore.engine_choice() == "native":  # always, but in tests
         cards = sprigcore.adapters()
         logging.info("native engine: %s, cards %s",
-                     "loaded" if sprigcore.available() else "not available, using the Python engine",
+                     "loaded" if sprigcore.available() else "not available",
                      [c["name"] + (f" ({c['screens']} screen{'s' if c['screens'] != 1 else ''})"
                                    if c.get("screens") else "") for c in cards])
         picked = graphics_card.chosen()
@@ -452,12 +458,8 @@ def run() -> None:
             sprigcore.HYBRID = split
             logging.info("hybrid laptop: SprigCast draws on %s, the screen is on %s: previews at 15 a second, "
                          "at most 1280x720", *split)
-    else:
-        logging.info("Python engine (%s)", sprigcore.why_python())
-        from sprigcast.core import systems
-
-        if systems.is_linux() or systems.is_mac():
-            logging.info(systems.start_line())
+    if systems.is_linux() or systems.is_mac():
+        logging.info(systems.start_line())
     import_av()
     package = inside_package()
     if package:
@@ -602,9 +604,6 @@ def run() -> None:
         return safe_mode.ask(*args, **kwargs)
 
     safe = safe_mode.choose(sys.argv, crashed, autostart.start_minimized(sys.argv), ask_safe)
-    if safe and sprigcore.engine_choice() == "native":
-        sprigcore.use_python_engine()  # nothing has started yet: this start draws, captures and mixes the old way
-        logging.warning("safe mode: the Python engine for this start")
 
     from sprigcast.app import priority
     from sprigcast.app.theme import apply_theme
@@ -820,7 +819,7 @@ def run() -> None:
     QTimer.singleShot(20_000, pacing.trim_working_set_later)  # start-up's one-time pages (imports, shaders) go back
     from sprigcast.app import engine_warning
 
-    engine_warning.install(window)  # says when the old engine draws on a PC that could run the new one
+    engine_warning.install(window)  # says when the picture stopped
     if plugins.failed:
         names = ", ".join(plugins.failed)
         window.statusBar().showMessage(tr("Some plugins failed to load: {names} (details in the console)", names=names), 20000)

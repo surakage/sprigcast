@@ -656,7 +656,7 @@ int main() {
     sc_engine_stats st;
     CHECK(sc_engine_set_rate(eng, 30, 1) == SC_OK);
     CHECK(sc_engine_set_rate(eng, 0, 1) == SC_ERR_ARGUMENT);
-    CHECK(sc_engine_canvas_set(eng, 9, 32, 16) == SC_ERR_ARGUMENT);
+    CHECK(sc_engine_canvas_set(eng, SC_ENGINE_CANVASES, 32, 16) == SC_ERR_ARGUMENT);
     CHECK(sc_engine_canvas_set(eng, 0, 32, 16) == SC_OK);
     CHECK(sc_engine_source_upload(eng, 11, quad.data(), &how, SC_UPLOAD_KEEP) == SC_OK);
     CHECK(sc_engine_snapshot_set(eng, &snap) == SC_OK);
@@ -1001,7 +1001,7 @@ int main() {
     print_stats("after a stuck frame", st);
     CHECK(st.late > 0 && st.faulted == 0);
     engine_draws_it("after a stuck frame");
-    // Faulting over and over: the engine gives up (Python's engine takes over) and says so.
+    // Faulting over and over: the engine gives up (render/native_again.py starts another) and says so.
     for (int i = 0; i < 10 && !st.faulted; ++i) {
         const int before = st.rebuilds;
         sc_engine_debug_fault(eng, 3);

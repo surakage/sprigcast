@@ -13,7 +13,6 @@ import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -34,7 +33,7 @@ from sprigcast.core.events import (
     UpdateSourceSettings,
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
-from sprigcast.core import drawn, pacing, painted, retire, worn
+from sprigcast.core import drawn, pacing, retire, worn
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -49,6 +48,7 @@ from sprigcast.core.scene import (
 )
 from sprigcast.core.source import Source, create_source, source_class
 from sprigcast.render import move, stand_by_frames
+from sprigcast.render.pictures import Pictures
 from sprigcast.render.stinger import StingerPlayer, open_stinger
 from sprigcast.render.worn_feed import WornFeed
 
@@ -82,21 +82,12 @@ UNTAKEN_SLEEP_AFTER = 10.0
 # an hour as blooms switched, each time starting Camera Hub again. Left closed that long, it's back to 30 s.
 CAMERA_SLEEP_MAX = 300.0
 CAMERA_BACK_SOON_S = 600.0
-GRAPHICS_LOST_TICKS = 30  # frames failing this many ticks in a row: the graphics driver reset, start graphics again
-GRAPHICS_RETRY_S = 2.0  # while a new start of the graphics fails, try again this often
-# Starts of the graphics close together wait longer each time (2, 4, 8 ... up to 60 s): each one makes every
-# source again. The native simple run (2026-11-18) restarted ~10 times a minute for 5 minutes on a picture that
-# kept failing, and memory climbed ~1 GB a minute.
-GRAPHICS_RESTART_CALM_S = 120.0  # a start this long after the last one counts as the first again
-GRAPHICS_RESTART_MAX_S = 60.0
 FIRST_UPLOAD_BYTES = 24 * 1024 * 1024  # first pictures after a wake copied to the card per tick, at most (+1)
 WAKE_BUDGET_S = 0.004  # waking sources takes at most about this of one tick; the rest wake on the next ticks
 WAKE_LOG_S = 0.003  # a source this slow on a frame that woke some is named in the "waking frame" log line
 SLOW_STEP_S = 0.008  # a step of a frame this long: note where the window's thread is (the late-frame line says)
 WINDOW_LOOK_S = 1.0  # ...at most this often (reading the stacks holds Python's lock)
 LATE_LOG_EVERY_S = 10.0  # late-frame log lines at most this often (the rest are counted in the next one)
-GPU_STALL_S = 0.3  # the card behind this long stopped the whole app (the window too): log who was using it
-GPU_SKIP_MAX_S = 2.0  # the card stuck longer than this (a lost device?): draw anyway, waiting as before
 SOURCE_BUDGET_MS = 5.0  # a source averaging more than this per frame is drawn less often (see _charge)
 BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next ones wait this long (_charge)
 
@@ -107,10 +98,10 @@ BUDGET_BACK_S = 10.0  # slowed again this soon after going back to its full pace
 BUDGET_HOLD_S = 60.0  # ...it keeps the slower one this long (_charge)
 WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bloom until it opens, at most this
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
-PYTHON_SAID_EVERY_S = 10.0  # how often the log may say who draws the picture
 PART_VIEW = "~part"  # the engine's view of the sprig open in Build
 SHOT_KINDS = frozenset({"bloom", "grab", "clean"})  # set_view(shot=True): views the engine draws for one picture
-NATIVE_PICTURE_WAIT_S = 0.5  # how long a picture waits for the engine to take its view before Python draws it
+NATIVE_PICTURE_WAIT_S = 0.5  # how long a picture waits for the engine to take its view at most
+PICTURE_WAKE_S, PICTURE_SETTLE_S = 2.0, 0.3  # what it shows was asleep: this long to wake, then to have its picture
 CLEAN_VIEW = "~clean:"  # + canvas id: the engine's view of the bloom on air without Source record's left-out sources
 LATE_CARRIED = "late tick, no frame lost: the engine drew and handed on every frame itself"
 LATE_CARRIED_SAY_S = 0.25  # a carried late tick is said (not just in the debug log) when Python woke this late
@@ -250,11 +241,7 @@ class Engine:
         self.frames: dict[str, Mailbox[Frame]] = {c.id: Mailbox() for c in collection.canvases}
         self.part_frames: Mailbox[Frame] = Mailbox()  # the part open in the Part editor, if any
         self.editing_part: str | None = None  # set by the UI: which part to read back for the Part editor
-        # This tick's sprig textures and which sprigs were drawn (screenshots redraw the ones holding Snap).
-        self._part_textures: dict = {}
-        self._parts_used: set[str] = set()
         self._collection = collection.model_copy(deep=True)
-        self._plan = None  # see _sprig_plan
         self._sources: dict[str, Source] = {}
         self._stopped_unknown: set[str] = set()  # sources whose plugin was removed while they ran
         self._thread = threading.Thread(target=self._run, name="sprigcast-render", daemon=True)
@@ -265,7 +252,6 @@ class Engine:
         self._taps: dict[str, list[Callable[[Frame], None]]] = {}  # canvas id -> recorders, later streams
         self._taps_lock = threading.Lock()
         self.pictured: tuple[str, ...] = ()  # canvases a screenshot is being taken of (app/screenshot.py grab)
-        self._grabs: list[tuple] = []  # (source id, callback, raw, limit, filters): see grab_source
         self._transitions: dict[str, Running] = {}  # canvas id -> the transition it is in
         self._warm: dict[tuple, object] = {}  # (path, limit, gain) -> a stinger player opened ahead (_warm_stingers)
         self._ending = False  # the render loop is ending: nothing more is opened ahead
@@ -278,12 +264,10 @@ class Engine:
         # Sources that had a picture when they went to sleep (their texture let go): a switch back to their bloom
         # waits for their first picture, as for a camera, so the first uploads can be spread over a few ticks.
         self._had_picture: set[str] = set()
-        self._sprigs_held: frozenset = frozenset()  # canvases whose new bloom's sprigs weren't drawn this tick
         self._woke = 0  # sources woken this tick (the waking-frame log line)
         self._tick_now = 0.0
         self._worn = WornFeed()  # what plugins draw on a camera's own picture (core/worn.py)
         self._face_feed = None  # render/native_faces.py FaceFeed, made on the native engine's first frame
-        self._tap_last: dict[int, float] = {}  # id(tap callback) -> when it last took a frame (_tap_due)
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
         self._busy_at = float("-inf")  # the last tick that did something only Python does
@@ -302,8 +286,6 @@ class Engine:
         self._source_every: dict[str, int] = {}  # source id -> asked every Nth tick (over its budget)
         self._budget_logged: set[str] = set()
         self._wipe_maps: dict[str, np.ndarray] = {}  # wipe image path -> its small grey picture
-        self._release_later: list[tuple[str, str]] = []  # ("canvas" | "texture", key) to free on the next tick
-        self._pruned_at = 0.0  # when idle output targets were last let go (compositor.prune)
         self._state_fades: dict[str, tuple] = {}
         # Leaves showing or hiding with their own Show/Hide Transition: (main sprig id, source id) ->
         # (started, showing, LeafTransition). Drawn through _state_view, like a state fade.
@@ -324,7 +306,6 @@ class Engine:
         self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → Video → This PC)
         self.readbacks = 0  # canvases copied from the GPU, for Stats
         self.late_ticks = 0  # frames not drawn in time so far (as in Stats.dropped_ticks)
-        self.wait_free = True  # copy outputs and small previews back a tick late instead of waiting on the GPU
         # Sources nothing on screen shows rest: "not_cameras" (cameras stay ready, they take a second
         # to open), "all", or "off". Set by the UI from Settings → General.
         self.sleep_policy = "not_cameras"
@@ -349,7 +330,7 @@ class Engine:
         self._view_at: dict[str, float] = {}  # view name -> when a screen-only view was last drawn
         # With the native engine: views it draws in a canvas slot of their own (name -> (canvas, scene)), views
         # of a bloom on air that ride on that canvas's outputs (canvas id -> names), and the views it served
-        # this tick (Python's compositor leaves those alone).
+        # this tick.
         self._engine_views: dict = {}
         self._shot_views: frozenset[str] = frozenset()  # views only a screenshot reads (set_view shot=True)
         self._riders: dict[str, list[str]] = {}
@@ -363,6 +344,7 @@ class Engine:
         self._base_effects: dict = {}
         self._view_scenes: dict = {}  # view name -> (what it was made from, (canvas, scene)): one scene a view
         self._served_views: set[str] = set()
+        self._no_room_said: set[str] = set()  # canvases with more outputs than the engine makes, logged once
         self._ticks = 0  # ticks drawn (each counts itself up early on): what a hold or a screenshot waits for
         # Freezes. Snap's (see hold): source id -> (token, first tick, until perf_counter), replaced whole under
         # _holds_lock. Freeze filters (the Freeze plugin): source id -> ("filter", run) and its time.time() end
@@ -389,18 +371,9 @@ class Engine:
         self._drawing_rate = 0
         self._again = None  # render/native_again.py Again: the engine stopped and is being started again
         self._engine_starts: list[float] = []  # when that was, within its WINDOW_S
-        self._drawing_on = None  # this tick's compositor (it may hold pictures the next engine needs)
-        self._engine_edits = False  # this tick the native engine draws the sprig open in Build (PART_VIEW)
-        self._build_asked: dict[str, str | None] | None = None  # Build's views asked for this tick (_native_views)
-        self._python_drew = True  # last tick Python's compositor drew something (always, without the native engine)
-        # Since when (perf_counter) and for what Python has drawn next to the native engine: Stream doctor says so
-        # when it lasts (the filter lag of 2026-11-30 only showed in the log)
-        self._slow_since: float | None = None
-        self._slow_why: str | None = None
         self._refresh_outputs = False  # refresh_outputs() asked: outputs are made again next tick
         self._refresh_waiting = False  # ...and is waiting for the native engine's stuck frame
         self._stand_by = stand_by_frames.Cards()  # leaves showing the Stand By card instead of their picture
-        self._held_back: dict = {}  # source id -> (frame, channel order, layout): pictures Python's compositor skipped
 
     # Called from the UI thread ----------------------------------------------
 
@@ -428,37 +401,17 @@ class Engine:
         air when source_id is None, to callback as an H x W x 4 RGBA array (None if there's nothing to
         picture), its longest side at most `limit`. With `filters` (copies, not the garden's own) it is drawn with
         those instead of its own: the Filters window's unapplied changes. room under 1 draws it that much smaller
-        in the middle of the same picture (a leaned picture needs room around it). The callback runs on the
-        render thread and must not block."""
-        if self._native_grab(source_id, callback, raw, limit, filters, room):
-            return
-        with self._taps_lock:
-            self._grabs.append((source_id, callback, raw, limit, filters, room))
-        self._stirred = True
-
-    def _native_grab(self, source_id, callback, raw: bool, limit: int, filters, room: float) -> bool:
-        """grab_source from the native engine, when it draws: what's on air read from its canvas, or one source in
-        a view of its own (native_picture), on a thread of its own so nothing waits. Python's compositor drew
-        these (Snap's and the plugins' pictures, single-source screenshots), which woke it to draw the whole tick
-        next to the engine. raw or `filters`: with those looks instead of its own (_picture_looks). A placed sprig
-        is pictured while it is on air. False: Python draws it as before (a sprig that isn't on air, a picture the
-        engine can't take; SPRIGCAST_NO_NATIVE_SHOTS=1)."""
-        native = self._native
-        if native is None or native.failed or os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS"):
-            return False
+        in the middle of the same picture (a leaned picture needs room around it). The callback runs on a
+        thread of its own."""
+        # What's on air is read from its canvas, one source is drawn in a view of its own (native_picture), on a thread
+        # of its own so nothing waits. raw or `filters`: with those looks instead of its own (_picture_looks).
         collection = self._collection
         canvases = [c for c in collection.canvases if c.enabled] or collection.canvases
-        if not canvases:
-            return False
-        canvas_id = canvases[0].id
-        if source_id is not None:
-            source = next((src for src in collection.sources if src.id == source_id), None)
-            if source is None:
-                return False
-            if collection.part_of(source) is not None:  # a placed sprig: as the canvas that shows it lays it out
-                canvas_id = next((c.id for c in canvases if source_id in self._on_air_sources(collection, c.id)), None)
-                if canvas_id is None:
-                    return False
+        canvas_id = canvases[0].id if canvases else ""
+        source = next((src for src in collection.sources if src.id == source_id), None)
+        if source is not None and collection.part_of(source) is not None:  # a placed sprig: as the canvas that shows
+            canvas_id = next((c.id for c in canvases  # it lays it out
+                              if source_id in self._on_air_sources(collection, c.id)), canvas_id)
         look = None
         if raw or filters is not None:
             look = video_effects(() if raw else filters)
@@ -467,51 +420,19 @@ class Engine:
 
         def work() -> None:
             if source_id is None:
-                got = self.native_shot(canvases[0].id)
+                got = self.native_shot(canvas_id)
             else:
                 got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
-            if got is None:  # the engine couldn't: Python's compositor draws it on its next tick
-                with self._taps_lock:
-                    self._grabs.append((source_id, callback, raw, limit, filters, room))
-                self._stirred = True
-                return
-            data, w, h = got
-            picture = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 4)[:, :, [2, 1, 0, 3]].copy()  # BGRA -> RGBA
+            picture = None
+            if got is not None:
+                data, w, h = got
+                picture = np.frombuffer(data, np.uint8).reshape(h, w, 4)[:, :, [2, 1, 0, 3]].copy()  # BGRA -> RGBA
             try:
                 callback(picture)
             except Exception:
                 log.exception("grab callback for %s failed", source_id or "the stream")
 
         threading.Thread(target=work, name="engine picture", daemon=True).start()
-        return True
-
-    def _serve_grabs(self, compositor, sizes) -> None:
-        with self._taps_lock:
-            grabs, self._grabs = self._grabs, []
-        canvases = [c for c in self._collection.canvases if c.enabled] or self._collection.canvases
-        for source_id, callback, raw, limit, filters, room in grabs:
-            picture = None
-            try:
-                if source_id is None:
-                    canvas = canvases[0] if canvases else None
-                    if canvas is not None and canvas.id in compositor.targets:
-                        data = compositor.read(canvas.id)
-                        picture = np.frombuffer(data, dtype=np.uint8).reshape(canvas.height, canvas.width, 4).copy()
-                else:
-                    canvas_id = next((c.id for c in canvases if (source_id, c.id) in compositor.parts),
-                                     canvases[0].id if canvases else "")
-                    fx = None
-                    if filters is not None and not raw:
-                        from sprigcast.core.filters import video_effects
-
-                        fx = video_effects(filters)
-                    picture = compositor.render_source(source_id, sizes, canvas_id, limit, raw=raw, fx=fx, room=room)
-            except Exception:
-                log.exception("grabbing %s failed", source_id or "the stream")
-            try:
-                callback(picture)
-            except Exception:
-                log.exception("grab callback for %s failed", source_id or "the stream")
 
     def hold(self, source_ids, seconds: float, token: object | None = None) -> object:
         """Freeze these sources and sprig placements on the next frame drawn, for seconds (Snap: the screen holds
@@ -571,8 +492,8 @@ class Engine:
         self._stirred = True
 
     def refresh_outputs(self) -> None:
-        """An output gets no frames (Recorder.check_flow): next tick the native engine's outputs and Python's
-        output copies are let go and made again. Any thread."""
+        """An output gets no frames (Recorder.check_flow): next tick the engine's outputs are let go and made again.
+        Any thread."""
         self._refresh_outputs = True
         self._stirred = True
 
@@ -590,12 +511,11 @@ class Engine:
                  shot: bool = False) -> None:
         """Draw a bloom, a single source or a plugin's own Scene on a canvas's size for taps on "view:<name>"
         (None: stop). shot: a bloom pictured once (a screenshot off air): the native engine draws it in a slot of
-        its own and native_shot("view:<name>") reads it there, with nothing tapping it. Python's compositor drew
-        such a view before, every sprig of the bloom for the first time in one tick: a late frame of 35 to 57 ms
-        for each screenshot (PC 2026-11-21)."""
+        its own and native_shot("view:<name>") reads it there, with nothing tapping it."""
         views = dict(self.views)
         if canvas_id is None:
             views.pop(name, None)
+            self._clean_scenes.pop(f"shot:{name}", None)
             self._shot_views = self._shot_views - {name}
         else:
             views[name] = (canvas_id, kind, ref)
@@ -632,8 +552,6 @@ class Engine:
 
     def _view_scene(self, name: str, sizes: dict | None = None):
         """The scene a view draws, or None when what it names is gone."""
-        from sprigcast.core.scene import Scene, SceneItem
-
         entry = self.views.get(name)  # set_view (any thread) may have just dropped it: PC run 2026-11-18 had
         if entry is None:  # a KeyError here fail a slideshow's start while Instant replay let go of its view
             return None, None
@@ -643,7 +561,9 @@ class Engine:
         if canvas is None:
             return None, None
         if kind == "bloom":
-            return canvas, next((sc for sc in collection.scenes if sc.id == ref), None)
+            scene = next((sc for sc in collection.scenes if sc.id == ref), None)
+            hidden = self._not_in_screenshots() if scene is not None and name in self._shot_views else None
+            return canvas, self._clean_scene(f"shot:{name}", scene, hidden) if hidden else scene
         if kind == "scene":
             return canvas, ref if isinstance(ref, Scene) else None
         if kind == "clean":  # the bloom on air without these sources (a screenshot while Snap's polaroid is up)
@@ -722,12 +642,8 @@ class Engine:
     def _native_views(self, taps: dict, sizes: dict) -> tuple[dict, dict]:
         """With the native engine: which views it makes. A view only recordings take (NV12: the virtual camera,
         Instant replay keeping a camera) is the engine's; one of the bloom on air rides on its canvas's outputs
-        (same picture, mid transition too), any other is drawn in a canvas slot of its own. A view a screen
-        watches (a projector, full-size RGBA) stays with Python. Returns (name -> (canvas, scene), canvas id ->
-        names riding on it).
-
-        The native heavy run (2026-11-17) still had Python draw and copy back the virtual camera's view and
-        Instant replay's camera every frame, with NVENC waiting on it: 375-900 ms window freezes."""
+        (same picture, mid transition too), any other is drawn in a canvas slot of its own. Returns (name ->
+        (canvas, scene), canvas id -> names riding on it)."""
         views: dict = {}
         riders: dict[str, list[str]] = {}
         active = self._collection.active_scenes
@@ -739,16 +655,14 @@ class Engine:
                 continue
             screens = [size is None for _cb, size in outputs]
             if any(screens) and not all(screens):
-                continue  # a screen and an NV12 output on one view: Python's (none does this today)
+                continue  # a screen and an NV12 output on one view: none does this
             canvas_id, kind, ref = current[name]
             if all(screens):
                 # Only screens watch it (a bloom, sprig or source projector): the engine draws it in a slot of its
-                # own and copies it back like a preview (_screen_view). Python's compositor drew the whole picture
-                # for it every frame for as long as the projector was open, like Filters before #1095.
-                if not os.environ.get("SPRIGCAST_NO_NATIVE_PROJECTOR"):
-                    canvas, scene = self._view_scene(name, sizes)
-                    if canvas is not None and scene is not None:
-                        views[name] = (canvas, scene)
+                # own and copies it back like a preview (_screen_view).
+                canvas, scene = self._view_scene(name, sizes)
+                if canvas is not None and scene is not None:
+                    views[name] = (canvas, scene)
                 continue
             if kind == "bloom" and canvas_id in enabled and ref == active.get(canvas_id):
                 riders.setdefault(canvas_id, []).append(name)
@@ -766,12 +680,9 @@ class Engine:
             if canvas is not None and scene is not None:
                 views[name] = (canvas, scene)
         # Build's own pictures: the bloom being edited when it isn't the one on air, and the sprig that is open.
-        # The engine draws them like any other view (Python's compositor drawing them meant it drew every sprig
-        # in use a second time and had every page copied through memory: the imported garden's Build sat at 86%
-        # of the graphics card, 2026-11-19).
+        # The engine draws them like any other view.
         collection = self._collection
         editing, staged = self.editing_part, self.staged  # one look: the window opens another at any moment
-        self._build_asked = {PART_VIEW: editing, **{STAGED_VIEW + c: s for c, s in staged.items() if s != active.get(c)}}
         for canvas in collection.canvases:
             scene_id = staged.get(canvas.id)
             if not canvas.enabled or scene_id is None or scene_id == active.get(canvas.id):
@@ -780,10 +691,9 @@ class Engine:
             if scene is not None:
                 views[STAGED_VIEW + canvas.id] = (canvas, scene)
         # Source record's copy of the bloom on air without the left-out sources: a view like any other, so its
-        # frames go from the engine straight to its writer. Python's compositor drew the whole bloom a second
-        # time for it every frame and copied it back, for as long as Source record ran.
+        # frames go from the engine straight to its writer.
         clean = self.clean_hidden
-        for canvas in collection.canvases if clean and not os.environ.get("SPRIGCAST_NO_NATIVE_CLEAN") else ():
+        for canvas in collection.canvases if clean else ():
             hidden = clean.get(canvas.id)
             outputs = taps.get(f"clean:{canvas.id}", ())
             scene = collection.active_scene(canvas.id) if canvas.enabled and hidden is not None else None
@@ -804,16 +714,6 @@ class Engine:
             kept = self._clean_scenes[canvas_id] = (scene, hidden, self._collection.hide_items(scene, set(hidden)))
         return kept[2]
 
-    def _engine_cleans(self, native, canvas_id: str, outputs) -> str | None:
-        """The engine's canvas slot that makes Source record's frames for this canvas, or None (Python draws)."""
-        from sprigcast.render.native_bridge import view_key
-
-        name = CLEAN_VIEW + canvas_id
-        if native is None or not outputs or not self._engine_shows(native, name):
-            return None
-        key = view_key(name)
-        return key if native.serves(key, self._output_keys(native, outputs)) else None
-
     def _engine_shows(self, native, name: str) -> bool:
         """Whether the native engine draws this view of Build's (STAGED_VIEW + canvas id, PART_VIEW) this tick:
         it was handed over and got a canvas slot."""
@@ -821,23 +721,14 @@ class Engine:
 
         return native is not None and name in self._engine_views and native.draws(view_key(name))
 
-    def _just_opened(self, name: str, ref: str | None) -> bool:
-        """Whether the window opened this sprig or bloom in Build after this tick's views were handed to the engine:
-        the engine draws it from the next tick on. Python's compositor stood in for that one tick, which meant every
-        sprig in use drawn and every source copied: one frame of 460 ms, 26 missed (Dew, the user's PC, 12-30)."""
-        asked = self._build_asked
-        return ref is not None and asked is not None and asked.get(name) != ref
-
-    def _engine_staged(self, native, canvas, now: float) -> bool:
-        """Build's edited bloom on this canvas from the native engine: its preview is the engine's picture. False
-        when the engine doesn't draw it (Python's compositor does, _render_staged)."""
+    def _engine_staged(self, native, canvas, now: float) -> None:
+        """Build's edited bloom on this canvas: its preview is the engine's picture of it."""
         from sprigcast.render.native_bridge import view_key
 
         name = STAGED_VIEW + canvas.id
-        key, target = view_key(name), f"next:{canvas.id}"
         if not self._engine_shows(native, name):
-            return native is not None and self.staged.get(canvas.id) != self._collection.active_scenes.get(canvas.id) \
-                and self._just_opened(name, self.staged.get(canvas.id))
+            return
+        key, target = view_key(name), f"next:{canvas.id}"
         full = (canvas.width, canvas.height)
         wanted = self.previews is None or target in self.previews
         native.watch(key, (self._preview_size(target, full) or full) if wanted else None, self.preview_fps)
@@ -846,7 +737,6 @@ class Engine:
             if got is not None:
                 data, w, h = got
                 self.frames.setdefault(target, Mailbox()).put(Frame(target, w, h, data, now, canvas_size=full))
-        return True
 
     def _take_preview(self, native, key: str) -> tuple | None:
         """native.take(key), into reused memory when the bridge can (take_into + a PictureRing): a new 8 MB block for
@@ -854,6 +744,7 @@ class Engine:
         PC in Build. The preview copies it into its own picture, then the ring fills it again."""
         into = getattr(native, "take_into", None)
         size = native.watched_size(key) if into is not None and hasattr(native, "watched_size") else None
+        self.readbacks += 1
         if size is None:
             return native.take(key)
         ring = getattr(self, "_preview_ring", None)
@@ -888,54 +779,40 @@ class Engine:
         """The outputs of the views of the bloom on air that ride on this canvas (_native_views)."""
         return [tap for name in self._riders.get(canvas_id, ()) for tap in taps.get(f"view:{name}", ())]
 
-    def _render_views(self, compositor, sizes, now: float, taps: dict, drawn: dict | None = None,
-                      native=None) -> None:
-        """Draw each view something taps. drawn: canvas id -> its frames, for canvases drawn this tick."""
+    def _hand_views(self, native, now: float, taps: dict) -> None:
+        """Hand each view something taps its newest picture, or the frames the engine finished for it."""
         from sprigcast.render.native_bridge import view_key
 
         for name in list(self.views):
             outputs = taps.get(f"view:{name}", ())
-            if not outputs or name in self._served_views:
+            if not outputs or name in self._served_views or self._screen_view(native, name, outputs, now) \
+                    or name not in self._engine_views:
                 continue
-            if native is not None and self._screen_view(native, name, outputs, now):
-                continue
-            if native is not None and name in self._engine_views:
-                key, view_canvas = view_key(name), self._engine_views[name][0]
-                keys = self._output_keys(native, outputs)
-                if native.serves(key, keys):  # the engine drew it in a slot of its own: take its frames
-                    native.set_outputs(key, keys, view_canvas.downscale)
-                    self._native_outputs(native, SimpleNamespace(id=key), outputs)
-                    continue
-                native.set_outputs(key, ())
-            if all(size is None for _cb, size in outputs):  # only screens watch it (a projector): ~30 fps is plenty
-                due = self._view_at.get(name, -1.0) + 1 / self.preview_fps - 0.002
-                if now < due:
-                    self._next_preview = min(self._next_preview, due)
-                    continue
-                self._view_at[name] = now
-                self._next_preview = min(self._next_preview, now + 1 / self.preview_fps - 0.002)
-            canvas, scene = self._view_scene(name, sizes)
-            if canvas is None:
-                continue
-            frames = self._on_air_view(name, canvas, drawn)
-            if frames is not None:
-                target = canvas  # the bloom on air there, drawn already this tick: no second drawing of it
-            else:
-                target = canvas.model_copy(update={"id": f"view:{name}"})
-                compositor.render(target, scene, sizes)
-                frames = {}
-            for callback, nv12_size in outputs:
-                frame = self._output_frame(compositor, target, callback, nv12_size, now, frames)
-                if frame is None:
-                    continue
-                try:
-                    callback(frame)
-                except Exception:
-                    log.exception("frame tap for view %s failed", name)
+            self._hand_outputs(native, view_key(name), self._engine_views[name][0], outputs)
+
+    def _hand_outputs(self, native, key: str, canvas, outputs) -> bool:
+        """The outputs of one of the engine's canvas slots: named to it, and the frames it finished for them handed on.
+        False when the engine makes none of them (nothing taps it, or it doesn't draw it)."""
+        outputs = [tap for tap in outputs if tap[1] is not None]  # (the engine makes NV12 only)
+        keys = self._output_keys(native, outputs)
+        room = _engine_outputs(native)
+        if len(set(keys)) > room:
+            keep = list(dict.fromkeys(keys))[:room]
+            if key not in self._no_room_said:
+                self._no_room_said.add(key)
+                log.warning("native engine: %d different outputs of %s at once, it makes %d: the last ones get no picture",
+                            len(set(keys)), key, room)
+            outputs = [tap for tap, k in zip(outputs, keys) if k in keep]
+            keys = [k for k in keys if k in keep]
+        served = native.serves(key, keys)
+        native.set_outputs(key, keys if served else (), canvas.downscale)
+        if served:
+            self._native_outputs(native, SimpleNamespace(id=key), outputs)
+        return served
 
     def _screen_view(self, native, name: str, outputs, now: float) -> bool:
-        """A view only screens watch (a projector), drawn by the native engine: its newest picture at full size,
-        at most preview_fps times a second, handed to each of them. False when the engine doesn't draw it."""
+        """A view only screens watch (a projector): its newest picture at full size, at most preview_fps times a second,
+        handed to each of them. False when it isn't one, or the engine doesn't draw it yet."""
         from sprigcast.render.native_bridge import view_key
 
         if not outputs or any(size is not None for _cb, size in outputs) or not self._engine_shows(native, name):
@@ -960,22 +837,6 @@ class Engine:
             except Exception:
                 log.exception("frame tap for view %s failed", name)
         return True
-
-    def _on_air_view(self, name: str, canvas, drawn: dict | None) -> dict | None:
-        """A view of the bloom on air on a canvas drawn this tick: that canvas's frames this tick, to share.
-
-        The heavy run (2026-11-17) had SprigCast Camera show the vertical bloom on air: the view drew the whole
-        bloom a second time every frame, 5-20 ms of it. The canvas's own picture is the same (mid transition
-        it shows the transition, as the stream does)."""
-        if not drawn or canvas.id not in drawn:
-            return None
-        entry = self.views.get(name)
-        if entry is None:
-            return None
-        _canvas_id, kind, ref = entry
-        if kind != "bloom" or ref != self._collection.active_scenes.get(canvas.id):
-            return None
-        return drawn[canvas.id]
 
     def stop(self, timeout: float = 2.0, wait: bool = True) -> None:
         """Stop drawing and sound. wait=False (closing the window): the render thread finishes its tick and lets
@@ -1004,25 +865,16 @@ class Engine:
     # Render thread -------------------------------------------------------------
 
     def _run(self) -> None:
-        from sprigcast.render.compositor import GraphicsError
-
         self._start_native()
-        try:
-            compositor = self._new_compositor()
-        except GraphicsError as exc:  # no graphics driver, or graphics older than OpenGL 3.3
-            self.events.put(EngineError(str(exc), graphics=True))
-            return
-        except Exception as exc:  # remote desktop without GL, ...
-            self.events.put(EngineError(f"Could not start the GPU compositor: {exc}", graphics=True))
-            return
+        pictures = Pictures()
         self._warm_stingers(self._collection)
 
         from sprigcast.core import pacing
 
         if pacing.raise_thread_priority():  # wake on time even while the window or a game keeps the CPU busy
             log.info("render thread priority raised")
-        self._sync_sources(compositor)
-        self._warm_up(compositor)
+        self._sync_sources(pictures)
+        self._warm_up(pictures)
         from sprigcast.render import early_card
 
         early_card.close()  # macOS: the first frame is drawn, so the native engine keeps the card awake itself
@@ -1038,74 +890,22 @@ class Engine:
 
         late_logged, late_held = float("-inf"), 0
         pace_before, engine_fps, engine_ms = None, None, None  # the native engine's own pace (_engine_pace)
-        failed_run, reset_checked, rebuild_after = 0, 0.0, 0.0
-        restarted_at, restarts = float("-inf"), 0  # graphics starts close together (GRAPHICS_RESTART_CALM_S)
-        gpu = self._gpu_wait(compositor)
-        card_open = getattr(compositor, "opened", True)
-        gpu_waited = 0.0
-        skipped_gpu, gpu_logged = 0, float("-inf")
-        skipped_run, behind_since = False, float("inf")
         try:
             while True:
                 woke = time.perf_counter()
-                # The card finishes the last tick before any OpenGL call of this one: if it fell behind, this
-                # waits without Python's lock, instead of an OpenGL call waiting with it (render/gpu_wait.py).
-                gpu_waited = gpu.wait() if gpu is not None else 0.0
-                if gpu is not None and gpu.behind and woke - behind_since < GPU_SKIP_MAX_S:
-                    # The card hasn't finished the tick before last: draw nothing new this tick (the window,
-                    # sound and encoders carry on; outputs keep their last picture) and look again next tick.
-                    if not skipped_run:
-                        behind_since = woke
-                    skipped_run = True
-                    skipped_gpu += 1
-                    dropped += 1
-                    next_tick += interval
-                    now = time.perf_counter()
-                    if now < next_tick:
-                        time.sleep(next_tick - now)
-                    else:
-                        next_tick = now
-                    if skipped_gpu == 1 or now - gpu_logged >= LATE_LOG_EVERY_S:
-                        gpu_logged = now
-                        log.info("graphics card busy: waiting for it without drawing (%d ticks so far)",
-                                 skipped_gpu)
-                    continue
-                if not (gpu is not None and gpu.behind):
-                    skipped_run, behind_since = False, float("inf")
-                if not self._drain_commands(compositor):
+                if not self._drain_commands(pictures):
                     break
                 started = time.perf_counter()
                 pacing.busy_begin("render")  # a tick that runs long: the stall watch notes where it was
                 try:
-                    self._tick(compositor, started)
-                    failed_run = 0
+                    self._tick(pictures, started)
                     pacing.frame_ended()  # housekeeping on the window's thread waits for this (pacing.at_frame_end)
                 except Exception as exc:  # one bad frame must not end rendering for the whole session
-                    failed_run += 1
                     problem = f"{type(exc).__name__}: {exc}"
                     if problem != last_problem:
                         last_problem = problem
                         log.exception("a frame failed to render")
                         self.events.put(EngineError(f"A frame failed to render: {problem}"))
-                if started - reset_checked >= 1.0 or failed_run >= GRAPHICS_LOST_TICKS:
-                    reset_checked = started
-                    if (failed_run >= GRAPHICS_LOST_TICKS or self._graphics_reset(compositor)) \
-                            and started >= rebuild_after:
-                        fresh = self._restart_graphics(compositor, gpu)
-                        if fresh is None:
-                            rebuild_after = started + GRAPHICS_RETRY_S
-                        else:
-                            compositor, gpu = fresh
-                            card_open = getattr(compositor, "opened", True)
-                            failed_run, last_problem = 0, None
-                            restarts = restarts + 1 if started - restarted_at < GRAPHICS_RESTART_CALM_S else 1
-                            restarted_at = started
-                            rebuild_after = started + min(GRAPHICS_RESTART_MAX_S, GRAPHICS_RETRY_S * 2 ** (restarts - 1))
-                            continue
-                if gpu is None and not card_open and getattr(compositor, "opened", True):
-                    gpu, card_open = self._gpu_wait(compositor), True  # Python's drawing just started
-                if gpu is not None:
-                    gpu.mark()
                 held_at = pacing.busy_end("render")
                 render_times.append(time.perf_counter() - started)
                 ticks += 1
@@ -1124,10 +924,6 @@ class Engine:
                         late_held += 1
                         # Say where the time went: the first late frame, then at most one every 10 s
                         # (878 lines on 2026-11-15), with how many were let go since.
-                        if gpu_waited >= GPU_STALL_S:  # the card stopped for the whole app: see who used it
-                            from sprigcast.app.gpu_usage import log_gpu_users_later
-
-                            log_gpu_users_later(1000 * gpu_waited)
                         woke_late = max(0.0, woke - (next_tick - interval))
                         if now - late_logged >= LATE_LOG_EVERY_S:
                             late_logged = now
@@ -1137,12 +933,10 @@ class Engine:
                             # 1,431 lines on Maple's Mac (build 9), none of them a frame lost.
                             log.log(logging.INFO if not carried or woke_late >= max(interval, LATE_CARRIED_SAY_S)
                                     else logging.DEBUG,
-                                    "%s (%d missed): woke %.1f ms late, %scommands %.1f ms, frame %.1f ms%s%s%s%s",
+                                    "%s (%d missed): woke %.1f ms late, commands %.1f ms, frame %.1f ms%s%s%s%s",
                                     LATE_CARRIED if carried else "late frame",
                                     missed, 1000 * woke_late,
-                                    f"graphics card behind {1000 * gpu_waited:.1f} ms, " if gpu_waited >= 0.001
-                                    else "",
-                                    1000 * (started - woke - gpu_waited), 1000 * (render_times[-1]), self._where(),
+                                    1000 * (started - woke), 1000 * (render_times[-1]), self._where(),
                                     pacing.pause_since(next_tick - 2 * interval),
                                     f"; held up at {held_at}" if held_at else "",
                                     f"; {late_held - 1} more late since the last line" if late_held > 1 else "")
@@ -1187,15 +981,13 @@ class Engine:
             with self._warm_lock:
                 self._ending = True
             for canvas_id in list(self._transitions):
-                self._finish_transition(canvas_id, compositor)
+                self._finish_transition(canvas_id)
             with self._warm_lock:
                 warm, self._warm = list(self._warm.values()), {}
             for player in warm:
                 player.close()
             retire.stop_all(list(self._sources.values()), CLOSE_ALL_S)  # side by side, not one after another
-            if gpu is not None:
-                gpu.release()
-            compositor.release()
+            pictures.clear()
             if self._again is not None:
                 self._again.drop()
                 self._again = None
@@ -1209,17 +1001,27 @@ class Engine:
     def _start_native(self) -> None:
         from sprigcast import sprigcore
 
-        if not sprigcore.use_native():
+        if sprigcore.engine_choice() != "native":  # SPRIGCAST_ENGINE=python (tests): nothing draws
+            return
+        if not sprigcore.available():
+            self.events.put(EngineError(sprigcore.missing_message(), graphics=True))
             return
         from sprigcast.render.native_bridge import NativeCanvases
 
         try:
             self._use_native(NativeCanvases(self._collection))
-        except Exception as exc:  # no native engine: Python's compositor draws everything
-            log.warning("native engine: couldn't start (%s); the Python compositor draws everything", exc)
+        except Exception as exc:  # noqa: BLE001 - tried again (native_again), and the streamer is told
+            log.warning("native engine: couldn't start (%s)", exc)
+            self.events.put(EngineError(sprigcore.graphics_message(str(exc)), graphics=True))
+            self._engine_stopped(f"it didn't start: {exc}")
         sprigcore.drain_log()
 
     def _use_native(self, native) -> None:
+        from sprigcast import sprigcore
+        from sprigcast.render import card
+
+        card.name_card(sprigcore.drawing_card())
+        sprigcore.note_engine_works()
         self._native = native
         native.on_stop = self._engine_stopped
         from sprigcast.render import gpu_share
@@ -1230,65 +1032,61 @@ class Engine:
         memory_map.engine_holds = lambda: native.engine.memory_note()  # what the memory map line says it holds
 
     def _engine_stopped(self, why: str) -> bool:
-        """The engine gave up (NativeCanvases.fail). True when it's started again: every picture it had been sent and
-        that Python still has is kept for the next one."""
+        """The engine gave up (NativeCanvases.fail) or didn't start. True when it's started again (native_again): it
+        then gets every picture Python still has."""
         from sprigcast.render import native_again
 
-        if self._again is not None or not native_again.allowed(self._engine_starts, time.monotonic(), why):
+        if self._again is not None or not native_again.allowed(why):
             return False
-        waiting = getattr(self._drawing_on, "textures", None) or {}
-        pictures = {sid: (one.frame, one.order, one.layout) for sid, one in list(waiting.items())
-                    if getattr(one, "frame", None) is not None and hasattr(one, "order")}
-        pictures.update(list(self._held_back.items()))
-        self._again = native_again.Again(self._native, self._collection, pictures, len(self._engine_starts))
-        self._engine_starts.append(time.monotonic())
+        now = time.monotonic()
+        self._engine_starts = [at for at in self._engine_starts if now - at < native_again.WINDOW_S]
+        self._again = native_again.Again(self._native, self._collection, len(self._engine_starts), why)
+        self._engine_starts.append(now)
         return True
 
-    def _engine_again(self, compositor, now: float) -> bool:
+    def _engine_again(self, pictures, now: float) -> bool:
         """The engine stopped: take over its replacement once that's ready. True while this tick waits for it (the
-        last picture stays, a stream and a recording repeat it): that's shorter than opening Python's drawing."""
+        last picture stays, a stream and a recording repeat it)."""
         again = self._again
         if not again.ready():
-            return again.worth_waiting()
+            if again.worth_waiting():
+                return True
+            from sprigcast import sprigcore
+
+            sprigcore.note_engine_failed(again.why, trying=True)  # a longer wait: the window says so
+            return False
         self._again = None
         if again.native is None:
-            from sprigcast.render import native_again
+            from sprigcast import sprigcore
 
-            if native_again.allowed(self._engine_starts, time.monotonic(), again.problem):
-                self._again = native_again.Again(None, self._collection, again.pictures, len(self._engine_starts))
-                self._engine_starts.append(time.monotonic())
-            else:
-                from sprigcast import sprigcore
-
-                sprigcore.note_engine_failed(again.problem)
+            sprigcore.note_engine_failed(again.problem, trying=self._engine_stopped(again.problem))
             return False
         for canvas_id in list(self._transitions):
-            self._finish_transition(canvas_id, compositor)
+            self._finish_transition(canvas_id)
         with self._taps_lock:
             takers = [callback for callbacks in self._taps.values() for callback, _size in callbacks]
         for taker in takers:  # an encoder on the last engine's device can't take this one's textures
             owner = getattr(taker, "__self__", None)
             writer = getattr(owner, "writer", None)
             if getattr(writer, "on_card", False) and hasattr(owner, "card_lost"):
-                owner.card_lost("the engine started again")
+                owner.card_lost("the engine started again", back=True)
         self._use_native(again.native)
         self._follow_rate(self._drawing_rate or again.native.fps)
         self._worn = WornFeed()
         self._caught.clear()
-        textures = getattr(compositor, "textures", {})
+        kept = dict(pictures.waiting())
         for source_id, source in list(self._sources.items()):
-            if source_id in again.pictures or getattr(source, "engine_player", None) is not None \
-                    or source_id not in textures or now - self._painting.get(source_id, float("-inf")) < REST_CALM_S \
+            if source_id in kept or getattr(source, "engine_player", None) is not None \
+                    or source_id not in pictures or now - self._painting.get(source_id, float("-inf")) < REST_CALM_S \
                     or (source.asleep and not getattr(source, "keeps_picture", False)):
                 continue
             self._retire(source)  # its picture came once and only the card had it: opened again, it sends it again
             del self._sources[source_id]
-        for source_id, (frame, order, layout) in again.pictures.items():
+        for source_id, (frame, order, layout) in kept.items():
             source = self._sources.get(source_id)
             if source is not None:
                 self._to_engine(self._native, source_id, source, frame, order, layout)
-                self._held_back.setdefault(source_id, (frame, order, layout))
-        self._sync_sources(compositor)
+        self._sync_sources(pictures)
         self._stirred = True
         log.warning("Sapwood started again %.1f s after it stopped (%s)", again.took(), again.why)
         return False
@@ -1299,82 +1097,11 @@ class Engine:
             native.draw_list(source_id, frame)
         else:
             # (One color is a few pixels stretched over its size: the engine has to be told the size,
-            # or it draws a 2 x 2 dot. Python's compositor knows it from the layout.)
+            # or it draws a 2 x 2 dot.)
             stretched = size_of(source) if getattr(source, "stretched", False) else None
             native.upload(source_id, frame, order, layout or stretched)
 
-    def _new_compositor(self):
-        """Python's compositor, on this thread (its OpenGL context lives here). Beside a working native engine it opens
-        the graphics card only when it first has something to draw; SPRIGCAST_BACKUP_ENGINE_AT_START=1: at once, as
-        before."""
-        from sprigcast.render import compositor
-
-        native = getattr(self, "_native", None)
-        if native is None or native.failed or os.environ.get("SPRIGCAST_BACKUP_ENGINE_AT_START") == "1":
-            return compositor.Compositor()
-        from sprigcast import sprigcore
-
-        compositor.name_card(sprigcore.drawing_card())
-        return compositor.LateCompositor()
-
-    @staticmethod
-    def _graphics_reset(compositor) -> bool:
-        """Has the graphics driver reset under this context (OpenGL's own reset status, where it says)?"""
-        if not getattr(compositor, "opened", True):
-            return False  # (LateCompositor: there is no context to be reset, and looking at .gl would make one)
-        gl = getattr(compositor, "gl", None)
-        status = getattr(gl, "reset_status", None)
-        return bool(status and status())
-
-    def _restart_graphics(self, compositor, gpu):
-        """The graphics driver reset (a driver update, a game crashing the card, Windows' hang recovery): every
-        texture and target on the card is gone. Like OBS rebuilding its device, start the graphics again and
-        have every source send its picture afresh, instead of a black canvas until SprigCast restarts.
-        Returns (compositor, gpu wait) or None when the card can't start yet (tried again shortly)."""
-        log.warning("graphics driver reset: starting the graphics again")
-        for step in (lambda: [self._finish_transition(c, compositor) for c in list(self._transitions)],
-                     lambda: gpu.release() if gpu is not None else None,
-                     compositor.release,
-                     lambda: compositor.ctx.release() if getattr(compositor, "opened", True) else None):
-            try:
-                step()
-            except Exception:  # noqa: BLE001 (the old context is gone: letting go of it may fail too)
-                pass
-        try:
-            fresh = self._new_compositor()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("graphics didn't start again yet: %s", exc)
-            return None
-        for source in list(self._sources.values()):  # pictures that only come once (images, text) come again
-            self._retire(source)
-        self._sources.clear()
-        for held in (self._last_shown, self._failing, self._failed_said, self._camera_wait, self._slept_at,
-                     self._caught, self._missed, self._held_back):
-            held.clear()  # the held-back pictures too: one that broke the copy must not break the new graphics
-        self._part_textures, self._parts_used = {}, set()
-        try:
-            self._sync_sources(fresh)
-            self._warm_up(fresh)
-        except Exception:  # noqa: BLE001 (the next ticks try again, and restart again if they keep failing)
-            log.exception("graphics: setting the picture up again failed")
-        self.events.put(EngineError("The graphics card restarted. SprigCast set the picture up again."))
-        return fresh, self._gpu_wait(fresh)
-
-    @staticmethod
-    def _gpu_wait(compositor):
-        """Fences for this thread's OpenGL context, or None (a test stand-in, or no sync objects)."""
-        if not getattr(compositor, "opened", True):
-            return None  # Python draws nothing yet (LateCompositor): the loop asks again once it does
-        import moderngl
-
-        if not isinstance(getattr(compositor, "ctx", None), moderngl.Context):
-            return None
-        from sprigcast.render.gpu_wait import GpuWait
-
-        gpu = GpuWait()
-        return gpu if gpu.ok else None
-
-    def _drain_commands(self, compositor) -> bool:
+    def _drain_commands(self, pictures) -> bool:
         while True:
             try:
                 command = self.commands.get_nowait()
@@ -1421,7 +1148,7 @@ class Engine:
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
                     self.frames.setdefault(canvas.id, Mailbox())
-                self._sync_sources(compositor)
+                self._sync_sources(pictures)
                 self._reload_on_air(went_on_air)
                 self._refresh_shown(eye_opened - went_on_air)
                 for settings in settings_after:
@@ -1477,7 +1204,6 @@ class Engine:
             wanted = self._collection.bloom_settings(config)
             if source is not None and source.settings != wanted:
                 self._safely(source_id, source, "update", source.update, wanted)
-        self._plan = None  # a placement's hidden items are settings too (see _sprig_plan)
 
     @staticmethod
     def _on_air_sources(collection: SceneCollection, canvas_id: str | None = None) -> set[str]:
@@ -1597,30 +1323,30 @@ class Engine:
         if asleep:
             self._waking[canvas_id] = (outgoing, time.perf_counter() + WAKE_WAIT_S, asleep)
 
-    def _switch_waits(self, compositor, canvas_id: str, now: float) -> bool:
+    def _switch_waits(self, pictures, canvas_id: str, now: float) -> bool:
         """True while a switch on this canvas still waits for a picture (see _still_waking)."""
         waiting = self._waking.get(canvas_id)
         if waiting is None:
             return False
         _outgoing, give_up, ids = waiting
-        return now < give_up and not all(self._has_picture(compositor, sid) for sid in ids)
+        return now < give_up and not all(self._has_picture(pictures, sid) for sid in ids)
 
-    def _has_picture(self, compositor, source_id: str) -> bool:
-        """A source a switch waits for has its picture: in Python's compositor, or (a capture the engine does
-        itself) in the engine, which then draws the switch without Python ever getting a copy."""
+    def _has_picture(self, pictures, source_id: str) -> bool:
+        """A source a switch waits for has its picture: it was handed over, or (a capture the engine does itself)
+        the engine has it, without Python ever getting a copy."""
         source = self._sources.get(source_id)
-        if source_id in compositor.textures and getattr(source, "first_picture", True):
+        if source_id in pictures and getattr(source, "first_picture", True):
             return True
         return self._native is not None and not self._native.failed and (
             hasattr(type(source), "engine_shows") and bool(source.engine_shows))
 
-    def _still_waking(self, compositor, canvas_id: str, now: float):
+    def _still_waking(self, pictures, canvas_id: str, now: float):
         """The scene to keep showing while a switch waits for a camera to open, or None to go ahead."""
         waiting = self._waking.get(canvas_id)
         if waiting is None:
             return None
-        if canvas_id in self._sprigs_held or self._switch_waits(compositor, canvas_id, now):
-            return waiting[0]  # (held when its sprigs were left out this tick: shown the next, sprigs drawn)
+        if self._switch_waits(pictures, canvas_id, now):
+            return waiting[0]
         del self._waking[canvas_id]
         running = self._transitions.get(canvas_id)
         if running is not None and running.began is not None:
@@ -1720,51 +1446,30 @@ class Engine:
                 return None
         return self._wipe_maps[path]
 
-    def _finish_transition(self, canvas_id: str, compositor=None) -> None:
+    def _finish_transition(self, canvas_id: str) -> None:
         running = self._transitions.pop(canvas_id, None)
         if running is None:
             return
-        free = [("canvas", canvas_id)]
         player = running.stinger
         if player is not None and not any(r.stinger is player for r in self._transitions.values()):
             self.mixer.remove_extra(player)
             player.close()
-            free.append(("texture", player.id))
             self._warm_stingers(self._collection)  # ready for the next switch
-        if running.wipe_map and not any(r.wipe_map == running.wipe_map for r in self._transitions.values()):
-            free.append(("texture", f"wipe:{running.wipe_map}"))
-        if compositor is None:  # called from a command: free them on the next tick, unless reused by then
-            self._release_later += free
-            return
-        for what, key in free:
-            if what == "canvas":
-                compositor.end_transition(key)
-            else:
-                compositor.forget(key)
 
-    def _release_unused(self, compositor) -> None:
-        later, self._release_later = self._release_later, []
-        busy_textures = {r.stinger.id for r in self._transitions.values() if r.stinger is not None}
-        busy_textures |= {f"wipe:{r.wipe_map}" for r in self._transitions.values() if r.wipe_map}
-        for what, key in later:
-            if what == "canvas" and key not in self._transitions:
-                compositor.end_transition(key)
-            elif what == "texture" and key not in busy_textures:
-                compositor.forget(key)
-
-    def _transition_step(self, compositor, canvas_id: str, now: float) -> dict | None:
-        """Advance a canvas's transition. Returns the extra render arguments, or None when there is none."""
+    def _transition_step(self, canvas_id: str, now: float) -> Running | None:
+        """Advance a canvas's transition: the one still running, or None. The engine draws it (native.sync)."""
         running = self._transitions.get(canvas_id)
         if running is None:
             return None
         player = running.stinger
         if player is not None and running.began is None:
-            if player.ready.is_set() and player.error is None:
+            ready = player.ready.is_set()
+            if ready and player.error is None and (self._native is None or getattr(player, "engine_player", None)):
                 for other in self._transitions.values():  # canvases sharing the clip start together
                     if other.stinger is player:
                         other.began, other.duration = now, player.duration
                 self.mixer.add_extra(player)
-            elif player.ready.is_set() or now - running.queued > STINGER_WAIT_S:
+            elif ready or now - running.queued > STINGER_WAIT_S:
                 # The clip would not open: fall back to a quick fade so the switch still happens.
                 fade = running.settings.model_copy(update={"kind": "fade"})
                 running.settings, running.stinger, running.began = fade, None, now
@@ -1772,42 +1477,13 @@ class Engine:
                 if not any(r.stinger is player for r in self._transitions.values()):
                     player.close()
             else:
-                return {"previous": running.outgoing, "progress": 0.0, "transition": running.settings}
-        elapsed = now - running.began
-        progress = elapsed / running.duration
-        if progress >= 1.0:
-            self._finish_transition(canvas_id, compositor)
+                return running
+        if now - running.began >= running.duration:
+            self._finish_transition(canvas_id)
             return None
-        extra = {"previous": running.outgoing, "progress": max(0.0, progress), "transition": running.settings}
-        if running.stinger is None and running.settings.kind in EASED_KINDS:
-            # How it speeds up and settles, the same curves as the Move's (the engine does the same when it times
-            # one itself: sc_transition.easing). A spring's overshoot is held at the end.
-            extra["progress"] = min(1.0, max(0.0, move.ease(running.settings.easing, progress)))
-        if running.settings.kind == "move":
-            canvas = next((c for c in self._collection.canvases if c.id == canvas_id), None)
-            if canvas is not None:
-                extra["move"] = partial(self._move_frame, running, canvas, max(0.0, progress))
-        if running.stinger is not None:
-            from sprigcast.render.native_bridge import native_transition
-
-            native = self._native
-            if native is not None and not native.failed and native_transition(running):
-                running.stinger.play()  # the engine draws the clip from its player: no picture comes through here
-                extra["engine_stinger"] = True
-            else:
-                frame = running.stinger.frame_at(elapsed)
-                if frame is not None:
-                    compositor.upload(running.stinger.id, frame, running.stinger.channel_order)
-            extra["overlay"] = running.stinger.id
-            extra["cut"] = elapsed >= running.settings.stinger.cut_ms / 1000
-        if running.wipe_map:
-            key = f"wipe:{running.wipe_map}"
-            if key not in compositor.textures:
-                picture = self._wipe_map(running.wipe_map)
-                if picture is not None:
-                    compositor.upload(key, picture, "RGB")
-            extra["wipe_map"] = key
-        return extra
+        if getattr(running.stinger, "engine_player", None) is not None:
+            running.stinger.play()  # the engine draws the clip from its player: no picture comes through here
+        return running
 
     def _start_state_fades(self, old: SceneCollection, new: SceneCollection) -> None:
         """When a sprig switches state, fade the items it shows or hides instead of popping them."""
@@ -1977,7 +1653,7 @@ class Engine:
             del self._state_fades[main.id]
         return collection.hide_items(layout, collection.state_hidden(layout)), None
 
-    def _sync_sources(self, compositor) -> None:
+    def _sync_sources(self, pictures) -> None:
         """Create, update and remove source instances so they match the collection."""
         from sprigcast import sprigcore
 
@@ -1996,7 +1672,7 @@ class Engine:
                 self._failed_said.pop(source_id, None)
                 self._camera_wait.pop(source_id, None)
                 self._slept_at.pop(source_id, None)
-                compositor.forget(source_id)
+                pictures.forget(source_id)
         shown = None  # worked out once, when an awake source changes
         for source_id, config in wanted.items():
             settings = self._collection.bloom_settings(config)  # a file or colour per bloom, when set
@@ -2040,17 +1716,16 @@ class Engine:
                         # A garden switch hands an id to another garden's leaf (every garden has a browser-1):
                         # updated awake, a Sleep page off screen opened, started the page helper and was put to
                         # sleep the next tick (PC, 0.6 build 5: +150 MB for 90 s on every switch). Asleep first.
-                        self._sleep_now(source_id, existing, compositor)
+                        self._sleep_now(source_id, existing, pictures)
                 if _plugin_kind(existing):  # which settings changed, never their values (keys, names)
                     changed = sorted(k for k in {*settings, *existing.settings}
                                      if settings.get(k) != existing.settings.get(k))
                     keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
                     log.info(f"plugin {existing.kind} {source_id}: settings changed ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
-        self._sync_filters(compositor, wanted)
+        self._sync_filters(pictures, wanted)
         self._sync_detail()
-        compositor.downscale = {c.id: c.downscale for c in self._collection.canvases}
-        self._sync_parts(compositor)
+        self._sync_parts()
         self.mixer.set_sources(list(self._sources.values()))
         names = {c.id: c.name for c in self._collection.sources}
         listen.set_sounds([(sid, names.get(sid, sid)) for sid, s in self._sources.items()
@@ -2173,8 +1848,8 @@ class Engine:
             self.mixer.remove_monitor_tap(self.monitor.write)
             self.monitor.stop()
 
-    def _sync_filters(self, compositor, wanted: dict) -> None:
-        """Hand each source's video filters to the compositor and keep its audio filter chain current."""
+    def _sync_filters(self, pictures, wanted: dict) -> None:
+        """Work out each source's video filters for the engine and keep its audio filter chain current."""
         from sprigcast.core.filters import freeze_of
 
         effects = {}
@@ -2226,15 +1901,15 @@ class Engine:
                 if flipped:
                     effects[key] = with_flips(effects.get(key, base), item.flip_x, item.flip_y)
         self._filtered = filtered | split  # (a Move draws such a sprig whole)
-        compositor.split_sources = frozenset(split)
+        pictures.split_sources = frozenset(split)
         self._base_effects = effects
         self._view_fx_seen = view_fx = self.view_effects
-        compositor.effects = {**effects, **view_fx} if view_fx else effects
+        pictures.effects = {**effects, **view_fx} if view_fx else effects
         self._freeze_filters = freezes
         self._item_freezes = item_freezes
 
-    def _sync_parts(self, compositor) -> None:
-        """Tell each nested-part source the size of the layout it shows, and drop textures of layouts that are gone.
+    def _sync_parts(self) -> None:
+        """Tell each nested-part source the size of the layout it shows.
 
         A placement shows the part's layout for the canvas of the scene it sits in.
         """
@@ -2252,14 +1927,6 @@ class Engine:
                 shape = collection.shape_for(part, placed_on.get(source_id, part.canvas))
                 canvas = next((c for c in collection.canvases if c.id == shape.canvas), None)
             source.part_size = (canvas.width, canvas.height) if canvas else (0, 0)
-        alive = {p.id for p in collection.part_scenes()}
-        for source in collection.sources:  # placements with their own tweaks render a copy of their own
-            part = collection.part_of(source)
-            if part is not None and collection.hidden_here(source):
-                alive |= {f"{shape.id}~{source.id}" for shape in collection.shapes(part)}
-        for key in [k for k in compositor.targets if k.startswith("part:")]:
-            if key[5:] not in alive:
-                compositor.forget_part(key[5:])
 
     def _may_sleep(self, source, fresh: bool = False) -> bool:
         if not source.sleeps or self.sleep_policy == "off":
@@ -2390,7 +2057,7 @@ class Engine:
         previews aren't told (None: everything counts as shown), a picture is being grabbed or a bloom is
         pointed at, and with the off switch."""
         previews = self.previews
-        if previews is None or self._grabs or self.peek or os.environ.get("SPRIGCAST_NO_SLEEP_UNTAKEN", "0") not in (
+        if previews is None or self.peek or os.environ.get("SPRIGCAST_NO_SLEEP_UNTAKEN", "0") not in (
                 "", "0"):
             return frozenset()
         with self._taps_lock:
@@ -2405,7 +2072,7 @@ class Engine:
                 taken.add(key.split(":", 1)[1] if ":" in key else key)
         return frozenset(c.id for c in self._collection.canvases if c.enabled and c.id not in taken)
 
-    def _rest_sources(self, compositor, now: float) -> None:
+    def _rest_sources(self, pictures, now: float) -> None:
         """Put sources nothing has shown for a while to sleep, and wake the ones that are shown again.
 
         A sleeping capture or camera stops and frees its frames, a clock stops redrawing, and every
@@ -2455,7 +2122,7 @@ class Engine:
                     else UNTAKEN_SLEEP_AFTER if source_id in unseen
                     else 0.0 if getattr(source, "eye_off_sleeps_now", False)
                     else SLEEP_AFTER if source_id in shown else 0.0):
-                self._sleep_now(source_id, source, compositor, now)
+                self._sleep_now(source_id, source, pictures, now)
             else:
                 continue
             spent = time.perf_counter() - began
@@ -2463,7 +2130,7 @@ class Engine:
                 slowest = (source_id, "sleep" if source.asleep else "wake", spent)
         self._slowest_rest = slowest
 
-    def _sleep_now(self, source_id: str, source, compositor, now: float | None = None) -> None:
+    def _sleep_now(self, source_id: str, source, pictures, now: float | None = None) -> None:
         source.asleep = True
         if source.kind == "camera":
             self._slept_at[source_id] = time.perf_counter() if now is None else now
@@ -2472,14 +2139,15 @@ class Engine:
         if native is not None and os.environ.get("SPRIGCAST_KEEP_ASLEEP_PICTURES") == "1":
             native = None
         if getattr(source, "keeps_picture", False):
+            pictures.let_go(source_id)
             if native is not None:
                 native.rest(source_id)
         else:
-            if source_id in getattr(compositor, "textures", {}):
+            if source_id in pictures:
                 self._had_picture.add(source_id)
             else:
                 self._had_picture.discard(source_id)
-            compositor.forget(source_id)
+            pictures.forget(source_id)
             if native is not None:
                 native.forget_asleep(source_id)
 
@@ -2547,20 +2215,14 @@ class Engine:
                      source_id, now - slept, wait)
         self._camera_wait[source_id] = wait
 
-    def _drawn_scenes(self, collection: SceneCollection, held_back: frozenset = frozenset(),
-                      skip: frozenset = frozenset()) -> list:
-        """Scenes drawn right now. held_back: canvases whose bloom switched to is left out, for its sprigs: the
-        canvas still shows the old one (_wait_for_waking) this tick. Its sources wake, but its sprigs are drawn
-        from the tick it shows, not on every tick it waits (both blooms' sprigs each held tick: "sprigs 51.9 ms"
-        on the PC, 2026-11-18)."""
+    def _drawn_scenes(self, collection: SceneCollection, skip: frozenset = frozenset()) -> list:
+        """Scenes drawn right now."""
         drawn = []
         for canvas in collection.canvases:
             if not canvas.enabled or canvas.id in skip:
                 continue
             on_air = collection.active_scenes.get(canvas.id)
             for scene_id in (on_air, self.staged.get(canvas.id)):
-                if scene_id == on_air and canvas.id in held_back:
-                    continue
                 scene = next((s for s in collection.scenes if s.id == scene_id), None)
                 if scene is not None and scene not in drawn:
                     drawn.append(scene)
@@ -2616,124 +2278,20 @@ class Engine:
         sizes = {source_id: size_of(source) for source_id, source in self._sources.items()}
         return self._move_both(running.outgoing, self._collection.active_scene(canvas.id), sizes, hidden)
 
-    def _move_frame(self, running: Running, canvas, progress: float, hidden: frozenset = frozenset()) -> list:
-        """This frame of a Move transition on a canvas, as pieces to draw (see compositor.render)."""
-        old, now = self._move_layout(running, canvas, hidden)
-        t = running.settings
-        return move.frame(old, now, progress, t.easing, t.unmatched, (canvas.width, canvas.height))
-
-    def _move_light(self, collection: SceneCollection, drawn: list) -> list:
-        """What to draw sprigs for: during a Move, the bloom it moves out of needs only the sprigs it draws
-        whole, not the ones opened up into their pieces (their sources are drawn straight onto the canvas)."""
-        outgoing = {id(r.outgoing): cid for cid, r in self._transitions.items()
-                    if r.settings.kind == "move" and r.began is not None}
-        if not outgoing:
-            return drawn
-        held = {id(w[0]) for w in self._waking.values()}  # shown as it is while a camera opens
-        out = []
-        for scene in drawn:
-            if id(scene) not in outgoing or id(scene) in held:
-                out.append(scene)
-                continue
-            whole: dict[str, list] = {}  # canvas id -> sprigs drawn whole
-            for piece in self._move_both(scene, collection.active_scene(outgoing[id(scene)]), {})[0]:
-                if collection.part_of(collection.source(piece.source)) is not None:
-                    whole.setdefault(piece.canvas, []).append(SceneItem(source=piece.source))
-            for canvas_id, items in whole.items():  # stand-ins placing just those sprigs, so they are drawn
-                out.append(Scene(id=f"~move:{scene.id}", name="", canvas=canvas_id, items=items))
-        return out
-
-    def _render_parts(self, compositor, sizes: dict[str, tuple[int, int]], now: float) -> None:
-        """Render every part layout in use once (inner ones first), then point each placement at its texture."""
-        collection = self._collection
-        # Only layouts that something drawn this tick shows, however deep: what is on air, the scene a
-        # transition fades out of, the bloom being edited in Build, and the Part editor. The other blooms'
-        # sprigs cost nothing until they are switched to.
-        used: set[str] = set()
-        held = self._sprigs_held = frozenset(cid for cid in self._waking if self._switch_waits(compositor, cid, now))
-        stack = self._move_light(collection, self._drawn_scenes(collection, held))
-        editing = None if self._engine_edits else self.editing_part  # the engine shows the open sprig itself
-        if editing:
-            stack += [p for p in collection.part_scenes() if p.id == editing]
-            used.add(editing)
-        while stack:
-            for inner in collection.inner_shapes(stack.pop()):
-                if inner.id not in used:
-                    used.add(inner.id)
-                    stack.append(inner)
-        textures = {}
-        plan = self._sprig_plan(collection)
-        for part, size, tweaks in plan.order:
-            if part.id not in used:
-                continue
-            compositor.parts = self._part_sources(textures, compositor)
-            if part.id == editing:
-                view, fades = part, None  # being edited: show every item, whatever its Live state
-            else:
-                view, fades = self._sprig_view(plan, collection, part)
-            textures[part.id] = compositor.render_part(part.id, size, view, sizes, fades)
-            if part.id == editing and self._preview_due("part", now):
-                self.readbacks += 1
-                data, drawn = self._read_full(compositor, f"part:{part.id}", now)
-                if data is not None:
-                    self.part_frames.put(Frame(f"part:{part.id}", size[0], size[1], data, drawn))
-            # Placements of this layout with their own tweaks (hidden items) get their own copy.
-            for source in tweaks:
-                key = (source.id, part.id)
-                tweaked = plan.tweaked.get(key) if fades is None and view is plan.views.get(part.id) else None
-                if tweaked is None:
-                    tweaked = collection.placement_view(source, view)
-                    if fades is None and view is plan.views.get(part.id):
-                        plan.tweaked[key] = tweaked
-                textures[key] = compositor.render_part(f"{part.id}~{source.id}", size, tweaked, sizes, fades)
-        compositor.parts = self._part_sources(textures, compositor)
-        self._part_textures, self._parts_used = textures, used  # for screenshots (see _render_shot)
-
-    def _render_staged(self, compositor, canvas, sizes, now: float) -> None:
-        """Build: draw the bloom being edited on this canvas, for its preview only (not for outputs)."""
-        scene_id = self.staged.get(canvas.id)
-        if scene_id is None or scene_id == self._collection.active_scenes.get(canvas.id):
-            return
-        if not self._preview_due(f"next:{canvas.id}", now):
-            return
-        scene = next((s for s in self._collection.scenes if s.id == scene_id), None)
-        if scene is None:
-            return
-        target = canvas.model_copy(update={"id": f"next:{canvas.id}"})
-        compositor.render(target, scene, sizes)
-        mailbox = self.frames.setdefault(target.id, Mailbox())
-        frame = self._preview_frame(compositor, target.id, (canvas.width, canvas.height), now)
-        if frame is not None:
-            mailbox.put(frame)
-
-    def _render_clean(self, compositor, canvas, sizes, now: float, outputs, native=None) -> None:
-        """Source record: draw the bloom on air without the left-out sources, for taps on "clean:<id>".
+    def _hand_clean(self, native, canvas, outputs) -> None:
+        """Source record: the bloom on air without the left-out sources, for taps on "clean:<id>", drawn by the engine
+        in a slot of its own.
 
         Only items placed in the bloom itself are left out (a whole sprig can be); it cuts between blooms
         instead of running the transition."""
-        hidden = self.clean_hidden.get(canvas.id)
-        if hidden is None or not outputs:
-            self._clean_scenes.pop(canvas.id, None)
-            return
-        key = self._engine_cleans(native, canvas.id, outputs)
-        if key is not None:  # the engine draws it in a slot of its own and hands its frames on
-            native.set_outputs(key, self._output_keys(native, outputs), canvas.downscale)
-            self._native_outputs(native, SimpleNamespace(id=key), outputs)
-            return
-        target = canvas.model_copy(update={"id": f"clean:{canvas.id}"})
-        scene = self._collection.active_scene(canvas.id)
-        compositor.render(target, self._collection.hide_items(scene, set(hidden)) if scene else scene, sizes)
-        frames: dict = {}
-        for callback, nv12_size in outputs:
-            frame = self._output_frame(compositor, target, callback, nv12_size, now, frames)
-            if frame is None:
-                continue
-            try:
-                callback(frame)
-            except Exception:
-                log.exception("frame tap for %s failed", target.id)
+        from sprigcast.render.native_bridge import view_key
 
-    def _stand_by_tick(self, source_id: str, source, native, compositor) -> None:
+        if self.clean_hidden.get(canvas.id) is None or not outputs:
+            self._clean_scenes.pop(canvas.id, None)
+        elif self._engine_shows(native, CLEAN_VIEW + canvas.id):
+            self._hand_outputs(native, view_key(CLEAN_VIEW + canvas.id), canvas, outputs)
+
+    def _stand_by_tick(self, source_id: str, source, native, pictures) -> None:
         """Stand By: the card shows in this leaf's box (sent once per size), and its own pictures are dropped. The
         camera stays open: the engine's player is let go of (it plays on, unseen) and comes back at once after."""
         if native is not None:
@@ -2755,63 +2313,28 @@ class Engine:
         if frame is None:
             return
         log.info("%s: Stand By card shown (%d x %d)", source_id, frame.shape[1], frame.shape[0])
-        if native is not None and not self._python_drew:
-            self._held_back[source_id] = (frame, "BGRA", box)
-        else:
-            self._held_back.pop(source_id, None)
-            self._upload(compositor, source_id, frame, "BGRA", box)
+        pictures.put(source_id, frame, "BGRA", box)
         if native is not None:
             native.upload(source_id, frame, "BGRA", box)
 
-    def _upload_held(self, compositor, held_back: dict) -> None:
-        """Pictures held back for Python's compositor, now that it draws again. One that fails to copy is let go
-        (said once for all of them), never tried again: the native simple run (2026-11-18) had a held-back
-        Local time picture fail every tick, restart the graphics once a minute for 5 minutes, and keep
-        the stream at 0 frames, because the same picture was kept and copied again after every restart."""
-        failed = []
-        for source_id, (frame, order, layout) in held_back.items():
-            source = self._sources.get(source_id)
-            if source is None or getattr(source, "asleep", False):
-                continue  # gone, or asleep: it sends a fresh picture when it wakes
-            try:
-                self._upload(compositor, source_id, frame, order, layout, held=True)
-            except Exception:  # noqa: BLE001 - _upload said which and why
-                failed.append(source_id)
-        if failed:
-            log.warning("let go of held-back pictures that failed to copy: %s (their next pictures are copied as "
-                        "usual)", ", ".join(failed))
-
-    def _upload(self, compositor, source_id: str, frame, order: str, layout, held: bool = False) -> None:
-        """compositor.upload, saying which source's picture it was if the copy fails. The PC heavy run
-        (2026-11-17) had an access violation inside the copy to the card, twice, with nothing to say whose."""
-        if isinstance(frame, drawn.Drawn):  # a list of pictures (core/drawn.py): Python's compositor gets it painted
-            frame, order = frame.picture(), painted.Frame.channel_order
-        try:
-            compositor.upload(source_id, frame, order, layout)
-        except Exception:
-            source = self._sources.get(source_id)
-            base = getattr(frame, "base", None)
-            log.error("the picture of %s (%s%s) failed to copy to the graphics card: %s %s, strides %s, "
-                      "%s, owned by %s", source_id, getattr(source, "kind", "?"), ", held back" if held else "",
-                      getattr(frame, "shape", "?"), getattr(frame, "dtype", "?"), getattr(frame, "strides", "?"),
-                      "contiguous" if getattr(getattr(frame, "flags", None), "c_contiguous", False)
-                      else "not contiguous", type(base).__name__ if base is not None else "itself")
-            raise
-
     def native_shot(self, canvas_id: str) -> tuple[bytes, int, int] | None:
         """A screenshot of a canvas the native engine draws, read from the engine (any thread; waits for its
-        next frames): (BGRA premultiplied, width, height). None when Python must draw it: no engine, a canvas
-        it doesn't show, or sources that stay out of screenshots. Before, every Control API screenshot on the
-        native engine woke Python's compositor to draw the whole canvas on its own (PC heavy run, 2026-11-17:
-        573-602 ms held each minute, twice followed by the graphics restarting)."""
+        next frames): (BGRA premultiplied, width, height), without what stays out of screenshots. None when
+        there is none: no engine (it's starting again), or a canvas or view it doesn't draw (yet)."""
         native = self._native
-        if native is None or native.failed or not native.draws(canvas_id):
+        if native is None or native.failed:
+            return None
+        if canvas_id.startswith("view:") and canvas_id[5:] not in self._engine_views:
+            entry = self.views.get(canvas_id[5:])
+            if entry is None or entry[1] != "bloom" or entry[2] != self._collection.active_scenes.get(entry[0]):
+                return None
+            canvas_id = entry[0]  # the bloom on air: read from its canvas
+        if not native.draws(canvas_id):
             return None
         try:
             hidden = self._not_in_screenshots()
-            if canvas_id.startswith("view:"):  # a shot view (set_view shot=True), drawn in a slot of its own
-                if canvas_id[5:] not in self._engine_views or hidden:
-                    return None
+            if canvas_id.startswith("view:"):
+                pass  # a shot view (set_view shot=True), drawn in a slot of its own, without them (_view_scene)
             elif hidden and hidden & self._on_air_sources(self._collection, canvas_id):
                 return self._native_clean_shot(canvas_id, hidden)  # Snap's polaroid is up in this canvas
             slot = native._slots.get(canvas_id)
@@ -2819,23 +2342,22 @@ class Engine:
             if size is None:
                 return None
             return native.engine.read_bgra(slot), size[0], size[1]
-        except Exception as exc:  # noqa: BLE001 (the engine stopped, or the canvas changed: Python draws it)
-            log.info("screenshot of %s from the native engine failed (%s): drawn here instead", canvas_id, exc)
+        except Exception as exc:  # noqa: BLE001 (the engine stopped, or the canvas changed)
+            log.info("native engine: no screenshot of %s (%s)", canvas_id, exc)
             return None
 
     def _native_clean_shot(self, canvas_id: str, hidden: frozenset[str]) -> tuple[bytes, int, int] | None:
         """A screenshot of a canvas without the sources that stay out of screenshots (Snap's polaroid), drawn by the
         native engine in a view of its own, however deep in sprigs they sit (native_bridge.snapshot_draws, without).
-        Mid-transition it is the bloom being switched to. None: Python draws it (_render_shot), as with
-        SPRIGCAST_NO_NATIVE_SHOTS=1."""
-        if os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS") or self._collection.active_scene(canvas_id) is None:
+        Mid-transition it is the bloom being switched to."""
+        if self._collection.active_scene(canvas_id) is None:
             return None
         return self.native_picture(f"~shot-clean:{canvas_id}", canvas_id, "clean", frozenset(hidden))
 
     def native_picture(self, name: str, canvas_id: str, kind: str, ref) -> tuple[bytes, int, int] | None:
         """One picture of a view (SHOT_KINDS) drawn by the native engine in a slot of its own, for as long as it
         takes: set, waited for (NATIVE_PICTURE_WAIT_S), read, let go. (BGRA premultiplied, width, height), or None
-        when the engine doesn't take it (Python draws it instead). Any thread but the render thread: it waits."""
+        when the engine doesn't take it. Any thread but the render thread: it waits."""
         from sprigcast.render.native_bridge import view_key
 
         native = self._native
@@ -2852,24 +2374,47 @@ class Engine:
                 if self.native_view_ready(name) is None or time.monotonic() > until:
                     return None
                 time.sleep(0.01)
+            self._wait_for_sleepers(name)
             slot = native._slots.get(view_key(name))
             size = native.engine._sizes.get(slot) if slot is not None else None
             if size is None:
                 return None
             return native.engine.read_bgra(slot), size[0], size[1]
-        except Exception as exc:  # noqa: BLE001 (the engine stopped or the view changed: Python draws it)
-            log.info("a picture of %s from the native engine failed (%s): drawn here instead", name, exc)
+        except Exception as exc:  # noqa: BLE001 (the engine stopped or the view changed)
+            log.info("native engine: no picture of %s (%s)", name, exc)
             return None
         finally:
             self.set_view(name, None)
             if look is not None:
                 self._set_picture_look(look_key, None)
 
+    def _wait_for_sleepers(self, name: str) -> None:
+        """A picture of something that was asleep (a sprig off air): the view wakes what's in it; its pictures get
+        PICTURE_WAKE_S to come."""
+        collection = self._collection
+        _canvas, scene = self._view_scene(name)
+        stack, seen, asleep = [scene] if scene is not None else [], set(), set()
+        while stack:
+            shown = stack.pop()
+            if shown.id in seen:
+                continue
+            seen.add(shown.id)
+            asleep |= {i.source for i in shown.items if i.visible and getattr(self._sources.get(i.source), "asleep", 0)}
+            stack += collection.inner_shapes(shown)
+        if not asleep:
+            return
+        until = time.monotonic() + PICTURE_WAKE_S
+        while time.monotonic() < until and any(getattr(self._sources.get(sid), "asleep", False) for sid in asleep):
+            time.sleep(0.02)
+        time.sleep(PICTURE_SETTLE_S)
+
     def _left_out_deep(self) -> dict:
         """What the views being pictured now leave out inside sprigs too (native.sync's `without`), if any."""
         views = self.views
-        without = {name: views[name][2] for name in self._shot_views
-                   if name in self._engine_views and name in views and views[name][1] == "clean"}
+        shots = [name for name in self._shot_views if name in self._engine_views and name in views]
+        hidden = self._not_in_screenshots() if shots else frozenset()
+        without = {name: views[name][2] if views[name][1] == "clean" else hidden for name in shots
+                   if views[name][1] == "clean" or (hidden and views[name][1] == "bloom")}
         return {"without": without} if without else {}
 
     def _not_in_screenshots(self) -> frozenset[str]:
@@ -2878,133 +2423,19 @@ class Engine:
         return frozenset(source_id for source_id, source in self._sources.items()
                          if not getattr(source, "in_screenshots", True))
 
-    def _render_shot(self, compositor, canvas, held, extra: dict, sizes, now: float, outputs, hidden) -> bool:
-        """For taps on "shot:<canvas id>" (screenshots): the canvas as on air, with the hidden sources left out
-        however deep in sprigs they sit. Sprigs that hold one are drawn again without it (only for this
-        frame, into their own textures); everything else reuses this tick's textures. False if it couldn't
-        (the screenshot then gets the canvas as it is)."""
-        collection = self._collection
-        parts_before = compositor.parts
-        try:
-            textures = dict(self._part_textures)
-            used = self._parts_used
-            changed: set[str] = set()
-            if used:
-                for part in collection.part_order():
-                    if part.id not in used:
-                        continue
-                    if not (any(item.source in hidden for item in part.items)
-                            or any(inner.id in changed for inner in collection.inner_shapes(part))):
-                        continue
-                    canvas_of = next((c for c in collection.canvases if c.id == part.canvas), None)
-                    if canvas_of is None:
-                        continue
-                    changed.add(part.id)
-                    compositor.parts = self._part_sources(textures, compositor)
-                    size = (canvas_of.width, canvas_of.height)
-                    if part.id == self.editing_part:
-                        view, fades = part, None
-                    else:
-                        view, fades = self._state_view(collection, part)
-                    view = collection.hide_items(view, set(hidden))
-                    textures[part.id] = compositor.render_part(f"shot~{part.id}", size, view, sizes, fades)
-                    main = collection.main_part(part)
-                    for source in collection.sources:
-                        if collection.part_of(source) is main and collection.hidden_here(source):
-                            tweaked = collection.hide_items(collection.placement_view(source, view), set(hidden))
-                            textures[(source.id, part.id)] = compositor.render_part(
-                                f"shot~{part.id}~{source.id}", size, tweaked, sizes, fades)
-            compositor.parts = self._part_sources(textures, compositor)
-            target = canvas.model_copy(update={"id": f"shot:{canvas.id}"})
-            scene = held or collection.active_scene(canvas.id)
-            more = dict(extra)
-            if more.get("previous") is not None:
-                more["previous"] = collection.hide_items(more["previous"], set(hidden))
-            if more.get("move") is not None:  # a Move: its pieces without them, however deep
-                more["move"] = partial(more["move"], hidden=frozenset(hidden))
-            compositor.render(target, collection.hide_items(scene, set(hidden)) if scene else scene, sizes, **more)
-            frame = Frame(target.id, canvas.width, canvas.height, compositor.read(target.id), now)  # now, not later
-        except Exception:
-            log.exception("drawing a screenshot without %s failed", sorted(hidden))
-            return False
-        finally:
-            compositor.parts = parts_before
-        for callback, _nv12 in outputs:
-            try:
-                callback(frame)
-            except Exception:
-                log.exception("frame tap for %s failed", target.id)
-        return True
-
-    def _tap_due(self, callback, canvas_fps: int, now: float) -> bool:
-        """Whether a tap capped below the canvas's rate (tap_fps) takes this frame. The Mac's virtual camera runs
-        at 30 fps, yet each 60 fps frame was read back for it at 1080p: 13-29 ms a frame on a 2018 MacBook Pro's
-        UHD 630, 1605 frames not drawn in time and "Struggling" at 8% CPU (Mac build 32, rows 192 and 198)."""
-        cap = _tap_fps(callback)
-        if not cap or canvas_fps <= cap:
-            return True
-        last = self._tap_last.get(id(callback), -1.0)
-        if now - last < 1.0 / cap - 0.25 / canvas_fps:  # a quarter frame early still counts: ticks jitter
-            return False
-        self._tap_last[id(callback)] = now
-        return True
-
-    def _output_frame(self, compositor, canvas, callback, nv12_size, now: float, made: dict):
-        """_frame for one output. An encoder that takes frames on the card (SprigCast's NVENC, see
-        render/gpu_share.py) gets a GpuFrame instead, with no read-back; when none can be made this tick it gets
-        the read-back frame as before. Outputs of one size share one of each."""
-        if nv12_size is not None and getattr(self, "_native", None) is None and _wants_gpu(callback):
-            key = ("gpu", nv12_size)
-            if key not in made:
-                share = getattr(compositor, "share_nv12", None)
-                made[key] = share(canvas.id, nv12_size, now) if share is not None else None
-            if made[key] is not None:
-                return made[key]
-        return self._frame(compositor, canvas, nv12_size, now, made)
-
-    def _frame(self, compositor, canvas, nv12_size, now: float, made: dict) -> Frame | None:
-        """This canvas for an output (NV12 at its size) or a full-size preview (RGBA). None: nothing yet.
-
-        With wait_free, NV12 comes back a tick late without the CPU waiting on the GPU (see compositor._Pbos).
-        """
-        if nv12_size in made:
-            return made[nv12_size]
-        self.readbacks += 1
-        if nv12_size is None:
-            data, drawn = self._read_full(compositor, canvas.id, now)
-            frame = None if data is None else Frame(canvas.id, canvas.width, canvas.height, data, drawn)
-        elif self.wait_free:
-            data, drawn = compositor.read_nv12_later(canvas.id, nv12_size, now, now)
-            frame = None if data is None else Frame(canvas.id, nv12_size[0], nv12_size[1], data, drawn, "nv12")
-        else:
-            data = compositor.read_nv12(canvas.id, nv12_size)
-            frame = Frame(canvas.id, nv12_size[0], nv12_size[1], data, now, "nv12")
-        made[nv12_size] = frame
-        return frame
-
-    def _read_full(self, compositor, target_id: str, now: float) -> tuple[bytes | None, float]:
-        """A whole canvas as RGBA: with wait_free a tick late without waiting on the GPU (it waited 100-140 ms
-        about ten times an hour on the PC, 2026-11-16), else now. (None, 0) while nothing is ready yet."""
-        later = getattr(compositor, "read_full_later", None) if self.wait_free else None
-        if later is None:  # waiting reads, or a compositor without it
-            return compositor.read(target_id), now
-        data, drawn = later(target_id, now, now)
-        return data, (drawn if data is not None else 0.0)
-
     @staticmethod
     def _output_keys(native, outputs) -> list:
         """Each frame tap as the native engine names its output (native_bridge output_key): its NV12 size and
-        whether its encoder takes frames on the card. None for a full-size RGBA tap.
+        whether its encoder takes frames on the card.
 
         A recording or stream that can take its frames from the engine itself (link_writer) gets an output of
         its own while the engine has outputs to spare: two of them sharing one output meant only one could be
         handed its frames (on the card, or at all), and the other took them through Python and lost some
         (horizontal.mkv at 57.17 fps beside the stream's encoder on the PC, 2026-11-18). Each extra output is
         one more scale on the graphics card, nothing on the CPU."""
-        plain = [(native.output_key(size, size is not None and _wants_gpu(callback)), callback)
+        plain = [(native.output_key(size, _wants_gpu(callback)), callback)
                  for callback, size in outputs]
-        own = [native.output_key(size, size is not None and _wants_gpu(callback), id(callback.__self__))
-               if key is not None and _engine_writer(callback) else key
+        own = [native.output_key(size, _wants_gpu(callback), id(callback.__self__)) if _engine_writer(callback) else key
                for (key, callback), (_cb, size) in zip(plain, outputs)]
         if len(set(own)) <= _engine_outputs(native):
             return own
@@ -3072,64 +2503,17 @@ class Engine:
                 count = getattr(getattr(callback, "__self__", None), "frames_lost", None)
                 if count is not None:
                     count(lost[key])
+            self.readbacks += 0 if key[1] else len(made[key])
             for frame in made[key]:
                 try:
                     callback(frame)
                 except Exception:
                     log.exception("frame tap for %s failed", canvas.id)
 
-    def _python_draws(self, native, taps: dict) -> bool:
-        return self._why_python(native, taps) is not None
-
-    def slow_drawing(self) -> tuple[str, float] | None:
-        """What has had Python draw the picture next to the native engine, and for how many seconds, or None.
-        Stream doctor tells the streamer when it lasts (app/doctor.py _slow_drawing)."""
-        since, why = self._slow_since, self._slow_why
-        if since is None or why is None:
-            return None
-        return why, max(0.0, time.perf_counter() - since)
-
     def slow_sources(self) -> dict[str, float]:
         """Sources drawn less often because each picture takes over SOURCE_BUDGET_MS: {source id: average ms}."""
         every = dict(self._source_every)
         return {sid: ms for sid, ms in dict(self._source_ms).items() if every.get(sid, 1) > 1}
-
-    def _why_python(self, native, taps: dict) -> str | None:
-        """With the native engine drawing the previews: does Python's compositor still draw anything this tick
-        (an output, a screenshot, a transition, Build's edited bloom, the Part editor, a canvas the native engine
-        doesn't show)? If not, it skips the sprigs too. Returns what it draws for, or None."""
-        from sprigcast.render.native_bridge import native_soon, native_transition
-
-        # (A switch waiting for a picture isn't a reason: the engine draws the bloom held, and the sources waited
-        # for are copied for Python's compositor on their own, see `awaited` in _tick. Counting it as one had
-        # Python draw every sprig and copy every source of every canvas for the whole wait.)
-        editing = self.editing_part
-        if self._grabs or (editing and not self._engine_shows(native, PART_VIEW)
-                           and not self._just_opened(PART_VIEW, editing)):
-            return "a picture asked for" if self._grabs else "the sprig open in Build"
-        canvases = {c.id for c in self._collection.canvases if c.enabled}
-        riding = {f"view:{name}" for names in self._riders.values() for name in names}
-        for key in {*taps, *self._riders}:
-            if key in riding:
-                continue  # served with its canvas
-            outputs = [*taps.get(key, ()), *self._rider_outputs(key, taps)]
-            if key.startswith("clean:") and self._engine_cleans(native, key[6:], outputs) is not None:
-                continue  # Source record's copy, drawn by the engine
-            if key.startswith("view:") and outputs and all(size is None for _cb, size in outputs) \
-                    and self._engine_shows(native, key[5:]):
-                continue  # a projector, drawn by the engine and copied back like a preview
-            if not key.startswith("view:") and key not in canvases:
-                return key  # a screenshot, source record, or the like
-            if not native.serves(key, self._output_keys(native, outputs)):
-                return key  # a projector, an output only Python can make, or a view with no engine slot left
-        if any(not native_transition(r) and not native_soon(r) for r in self._transitions.values()):
-            return "a transition"  # a stinger or move transition that is Python's
-        active = self._collection.active_scenes
-        if any(scene_id != active.get(canvas_id) and not self._engine_shows(native, STAGED_VIEW + canvas_id)
-               and not self._just_opened(STAGED_VIEW + canvas_id, scene_id)
-               for canvas_id, scene_id in self.staged.items()):
-            return "Build's edited bloom"  # when the engine has no canvas slot left for it
-        return next((c.id for c in self._collection.canvases if c.enabled and not native.draws(c.id)), None)
 
     def _preview_size(self, key: str, canvas_size: tuple[int, int]) -> tuple[int, int] | None:
         """The size to copy a preview at, or None for full size (shown big, or size unknown)."""
@@ -3139,7 +2523,7 @@ class Engine:
         cw, ch = canvas_size
         scale = max(want[0] / cw, want[1] / ch)
         if EXACT_PREVIEWS:
-            # Python draws (Mac, Linux): the GPU shrinks the copy to exactly the pixels the preview covers, so the
+            # (Mac, Linux) The GPU shrinks the copy to exactly the pixels the preview covers, so the
             # window copies it as it is. A full or 1/16-step copy had the window smooth every pixel of it on every
             # frame: ~85% of a core idle on the 2018 MacBook Pro (Bramble, build 41, 2026-12-04).
             if scale >= 0.995:
@@ -3150,59 +2534,12 @@ class Engine:
         scale = math.ceil(scale * 16) / 16  # steps of 1/16, so resizing the window doesn't churn GPU targets
         return max(16, round(cw * scale)), max(16, round(ch * scale))
 
-    def _preview_frame(self, compositor, target_id: str, canvas_size: tuple[int, int], now: float) -> Frame | None:
-        self.readbacks += 1
-        size = self._preview_size(target_id, canvas_size)
-        if size is None:  # shown big: a full-size copy
-            keep = getattr(compositor, "previewed_full", None)  # test stand-ins may not have it
-            if keep is not None:
-                keep(target_id)
-            data, drawn = self._read_full(compositor, target_id, now)
-            return None if data is None else Frame(target_id, *canvas_size, data, drawn)
-        if self.wait_free:
-            data, drawn = compositor.read_scaled_later(target_id, size, now, now, optional=True)
-            return None if data is None else Frame(target_id, size[0], size[1], data, drawn, canvas_size=canvas_size)
-        return Frame(target_id, size[0], size[1], compositor.read_scaled(target_id, size), now, canvas_size=canvas_size)
-
-    def _preview_peek(self, key: str, now: float) -> bool:
-        """_preview_due without taking it: whether this tick copies that preview."""
+    def _preview_due(self, key: str, now: float) -> bool:
+        """True when the UI shows this preview and its last copy is at least 1/preview_fps old."""
         wanted = self.previews
         if wanted is not None and key not in wanted:
             return False
-        return now >= self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002
-
-    def _tap_peek(self, callback, canvas_fps: int, now: float) -> bool:
-        """_tap_due without taking it."""
-        cap = _tap_fps(callback)
-        if not cap or canvas_fps <= cap:
-            return True
-        return now - self._tap_last.get(id(callback), -1.0) >= 1.0 / cap - 0.25 / canvas_fps
-
-    def _draws_now(self, taps: dict, now: float) -> bool:
-        """Whether Python's compositor draws anything this tick that can show a sprig. On the Mac (Python's engine)
-        every sprig was drawn 60 times a second while the previews were copied 15-30 times and nothing was live or
-        recording: the 2018 MacBook Pro's graphics card sat at 100% at rest (sprigs up to 36.6 ms a frame, V1
-        build 7, 2026-12-05). Anything unusual (a switch, a fade, a screenshot, the sprig editor) draws as before."""
-        if self._grabs or self._transitions or self._state_fades or self._leaf_moves or self._waking \
-                or self.editing_part:
-            return True
-        canvases = {c.id: c for c in self._collection.canvases if c.enabled}
-        for key, callbacks in taps.items():
-            canvas = canvases.get(key)
-            if canvas is None or any(self._tap_peek(cb, canvas.fps, now) for cb, _size in callbacks):
-                return True  # a view, screenshot or clean copy, or an output taking this frame
-        for cid, canvas in canvases.items():
-            if self._preview_peek(cid, now) or (self.staged.get(cid) and self._preview_peek(f"next:{cid}", now)):
-                return True
-        return False
-
-    def _preview_due(self, key: str, now: float, early: float = 0.0) -> bool:
-        """True when the UI shows this preview and its last copy is at least 1/preview_fps old (or will be within
-        `early` seconds: taken with a frame that is drawn anyway)."""
-        wanted = self.previews
-        if wanted is not None and key not in wanted:
-            return False
-        due = self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002 - early
+        due = self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002
         if now < due:
             self._next_preview = min(self._next_preview, due)
             return False
@@ -3210,95 +2547,31 @@ class Engine:
         self._next_preview = min(self._next_preview, now + 1.0 / self.preview_fps - 0.002)
         return True
 
-    def _sprig_plan(self, collection: SceneCollection) -> _SprigPlan:
-        """What the sprigs pass needs that only changes with the collection, worked out once per collection.
-
-        The heavy run (2026-11-17, 17 sprigs on two canvases) spent 11-120 ms a frame in this pass. Most of it
-        was Python, not drawing: every frame made a deep copy of each sprig as its Live state shows it, and
-        looked up every placement of every sprig once per sprig drawn. The engine gets a new collection object
-        for every change, so all of that holds until the next one."""
-        plan = getattr(self, "_plan", None)
-        if plan is not None and plan.collection is collection:
-            return plan
-        order = []
-        for part in collection.part_order():
-            if any(collection.contains(inner, part.id) for inner in collection.parts_inside(part)):
-                continue  # a part inside itself: never drawn
-            canvas = next((c for c in collection.canvases if c.id == part.canvas), None)
-            if canvas is None:
-                continue
-            main = collection.main_part(part)
-            tweaks = [s for s in collection.sources if collection.part_of(s) is main and collection.hidden_here(s)]
-            order.append((part, (canvas.width, canvas.height), tweaks))
-        placements = []  # (placement source id, canvas id, shape id) for every sprig placement
-        for source in collection.sources:
-            part = collection.part_of(source)
-            if part is None:
-                continue
-            for canvas in collection.canvases:
-                placements.append((source.id, canvas.id, collection.shape_for(part, canvas.id).id))
-        self._plan = plan = _SprigPlan(collection, order, placements)
-        return plan
-
-    def _sprig_view(self, plan: _SprigPlan, collection: SceneCollection, part):
-        """_state_view, kept for the collection while no state fade runs (a fade's view changes every frame)."""
-        main_id = collection.main_part(part).id
-        if self._state_fades.get(main_id) is not None or any(pid == main_id for pid, _sid in self._leaf_moves):
-            return self._state_view(collection, part)
-        view = plan.views.get(part.id)
-        if view is None:
-            view, fades = self._state_view(collection, part)
-            if fades is not None:
-                return view, fades
-            plan.views[part.id] = view
-        return view, None
-
-    def _part_sources(self, textures: dict, compositor=None) -> dict:
-        """(placement source id, canvas id) -> texture of the part's layout for that canvas. A frozen placement
-        gets the copy made the first time this tick's picture of it was ready (see _freezes)."""
-        out = {}
-        if not textures:
-            return out
-        frozen = self._frozen
-        holds = frozen and getattr(compositor, "held", None) is not None
-        for source_id, canvas_id, shape_id in self._sprig_plan(self._collection).placements:
-            texture = textures.get((source_id, shape_id), textures.get(shape_id))
-            if texture is None:
-                continue
-            freeze = frozen.get(source_id) if holds else None
-            if freeze is not None:
-                held = compositor.held.get((source_id, canvas_id))
-                if held is not None and held[0] == freeze:
-                    texture = held[1]
-                else:
-                    texture = compositor.hold_copy((source_id, canvas_id), freeze, texture)
-            out[(source_id, canvas_id)] = texture
-        return out
-
-    def _item_holds(self, compositor) -> dict[str, object]:
-        """Which items are frozen on their own this tick (item key -> which freeze), told to Python's compositor.
-        The native engine gets them with its snapshot (NativeCanvases.sync's holds)."""
-        freezes = self._item_freezes
-        if not freezes and not self._item_frozen and not getattr(compositor, "item_holds", None):
+    def _item_holds(self) -> dict[str, object]:
+        """Which items are frozen on their own this tick (item key -> which freeze), sprigs frozen wherever they are
+        placed among them. The engine gets them with its snapshot (NativeCanvases.sync's holds)."""
+        freezes, sprigs = self._item_freezes, [sid for sid in self._frozen if sid in self._sources
+                                               and self._sources[sid].kind == PART_KIND]
+        if not freezes and not sprigs and not self._item_frozen:
             return self._item_frozen
         wall = time.time()
         frozen = {key: token for key, (token, until) in freezes.items() if not until or wall < until}
+        if sprigs:
+            for scene in self._collection.scenes:
+                for item in scene.items:
+                    if item.source in sprigs:
+                        frozen.setdefault(item_key(scene.id, item.source), self._frozen[item.source])
         if frozen != self._item_frozen:
             self._item_frozen = frozen
-        hold_items = getattr(compositor, "hold_items", None)  # (a compositor made anew is told again)
-        if hold_items is not None and compositor.item_holds != self._item_frozen:
-            hold_items(self._item_frozen)
         return self._item_frozen
 
-    def _freezes(self, compositor) -> dict[str, object]:
+    def _freezes(self) -> dict[str, object]:
         """Which sources and sprig placements are frozen this tick (source id -> which freeze), and let go of
         what the ones that ended held. A hold counts from the first tick that counts itself after it was asked for."""
         holds, filters = self._holds, self._freeze_filters
         if not holds and not filters:
             if self._frozen or self._caught:
                 self._frozen, self._caught = {}, {}
-            if getattr(compositor, "held", None):
-                compositor.let_go_held({})
             return self._frozen
         frozen: dict[str, object] = {}
         wall, clock, tick = time.time(), time.perf_counter(), self._ticks
@@ -3317,17 +2590,15 @@ class Engine:
         self._frozen = frozen
         if self._caught:
             self._caught = {k: v for k, v in self._caught.items() if frozen.get(k) == v}
-        if getattr(compositor, "held", None):
-            compositor.let_go_held(frozen)
         return frozen
 
-    def _warm_up(self, compositor) -> None:
+    def _warm_up(self, pictures) -> None:
         """Draw one frame before the clock starts. The graphics driver finishes its shaders and makes the
         sprig and canvas textures on the first draw: in the soak that first frame took a second, counted
         as a late frame and a hitch at start."""
         began = time.perf_counter()
         try:
-            self._tick(compositor, began)
+            self._tick(pictures, began)
         except Exception:
             log.exception("first frame failed")  # the loop reports what keeps failing
         log.info("first frame drawn in %.0f ms", 1000 * (time.perf_counter() - began))
@@ -3458,9 +2729,6 @@ class Engine:
         rest = getattr(self, "_slowest_rest", None)
         if rest and rest[2] >= 0.002:
             text += f"; {rest[1]} {rest[0]} {1000 * rest[2]:.1f}"
-        pruned = getattr(self, "_pruned", 0)
-        if pruned and any(name == "letting go of idle copies" for name, _t in marks):
-            text += f"; let go of {pruned} idle copies"
         text += self._waited(marks)
         window = getattr(self, "_window_at", "")
         if window:  # a step held up by Python's lock: what the window's thread was doing then
@@ -3482,14 +2750,12 @@ class Engine:
         return f"; this thread ran {1000 * worked:.0f} ms of the {1000 * took:.0f} and waited the rest"
 
     def _engine_pace(self) -> tuple | None:
-        """The native engine's own (clock, frames drawn, frame times missed, ms a frame) while it draws every
-        picture and hands every recording and stream its frames itself; None while anything is drawn by, or
-        passes through, Python. Then a tick of this thread that comes late costs the stream nothing, and the frame
+        """The native engine's own (clock, frames drawn, frame times missed, ms a frame) while it hands every recording and stream its frames itself; None while anything passes through Python. Then a tick of this thread that comes late costs the stream nothing, and the frame
         rate SprigCast shows (Stats: the status bar, the Stream doctor, the stream report) is the engine's. Live
         2026-11-21: "The preview runs at 42 of 60 fps" stopped an app's go-live, and the report said 54 fps at
         every bloom switch, from this thread's ticks while the engine drew all 60."""
         native = self._native
-        if native is None or native.failed or self._python_drew or getattr(self, "_handed", False):
+        if native is None or native.failed or getattr(self, "_handed", False):
             return None
         return getattr(native, "pace", None)
 
@@ -3497,26 +2763,24 @@ class Engine:
         """This tick has nothing to do: the native engine draws, scales and hands every frame to the encoders by
         itself, no source of Python's made a picture lately, nothing was asked since the last working tick and
         no preview is due yet. SPRIGCAST_NO_REST=1: every tick works, as before."""
-        if self._stirred or os.environ.get("SPRIGCAST_NO_REST") or now - self._busy_at < REST_CALM_S or self._refresh_outputs or self._release_later \
-                or self._grabs or self._transitions or self._state_fades or self._leaf_moves or self._waking \
+        if self._stirred or os.environ.get("SPRIGCAST_NO_REST") or now - self._busy_at < REST_CALM_S or self._refresh_outputs \
+                or self._transitions or self._state_fades or self._leaf_moves or self._waking \
                 or self._held_clears or self._woke \
                 or self._missed or self._failing:
             return False
         native = self._native
-        if native is None or native.failed or self._python_drew:
+        if native is None or native.failed:
             return False
         slack = 0.25 * self._interval
         return now + slack < min(self._next_preview, self._worked_at + REST_MAX_S)
 
-    def _ask_sources(self, compositor, now: float, frozen: dict, sources) -> None:
-        """Ask these sources ((id, source) pairs) for their next picture and hand it to the engine, or keep it for
-        Python's compositor."""
+    def _ask_sources(self, pictures, now: float, frozen: dict, sources) -> None:
+        """Ask these sources ((id, source) pairs) for their next picture and hand it to the engine."""
         slowest = ("", 0.0)
-        textures = getattr(compositor, "textures", {})
         woke = bool(self._woke or self._waking)  # a bloom is coming back: first pictures are spread out
-        # Sources a switch is waiting on: only these are copied for Python's compositor while it waits (their
-        # textures there are what ends the wait). Every other source stays with the engine: copying them all
-        # made a switch on one canvas cost the other canvas a read-back of each video (media 10.8 ms a frame).
+        # Sources a switch is waiting on: a player's picture is asked for too while it waits (that there is one is
+        # what ends the wait). Every other source stays with the engine: copying them all made a switch on one
+        # canvas cost the other canvas a read-back of each video (media 10.8 ms a frame).
         awaited = set().union(*(ids for _o, _t, ids in self._waking.values())) if self._waking else ()
         first_bytes, waking = 0, []
         native = self._native if self._native is not None and not self._native.failed else None
@@ -3524,11 +2788,11 @@ class Engine:
         for source_id, source in sources:
             freeze = frozen.get(source_id) if frozen else None
             if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
-                self._stand_by_tick(source_id, source, native, compositor)
+                self._stand_by_tick(source_id, source, native, pictures)
                 continue
             if cards is not None and cards.drop(source_id):
-                self._missed.pop(source_id, None)  # (a card held for Python's compositor isn't its picture)
-                self._held_back.pop(source_id, None)
+                self._missed.pop(source_id, None)
+                pictures.let_go(source_id)  # (the card isn't its picture)
             # A video the engine's own player decodes: the native engine takes its pictures itself, frame by frame
             # (not while it is frozen or asleep: then it keeps the picture it has).
             player = None if source.asleep else getattr(source, "engine_player", None)
@@ -3543,7 +2807,7 @@ class Engine:
                 native.media_size(source_id, source.engine_layout)
             if source.asleep or not self._budget_allows(source_id) or (
                     self._failing and now < self._failing.get(source_id, 0.0)):
-                if freeze is not None and source_id in textures:
+                if freeze is not None and source_id in pictures:
                     self._caught.setdefault(source_id, freeze)  # its picture now is the frozen one, as on screen
                 elif source.asleep and self._missed:
                     self._missed.pop(source_id, None)
@@ -3553,9 +2817,8 @@ class Engine:
             try:
                 # (A capture the engine does itself isn't copied for a waiting switch either: the engine says
                 # when it has a picture, see _has_picture. Its copy is a read-back from the card.)
-                if direct and not self._python_drew and (
-                        source_id not in awaited or hasattr(type(source), "engine_shows")):
-                    source.engine_tick()  # nothing of Python's shows it this tick: no picture is copied at all
+                if direct and (source_id not in awaited or hasattr(type(source), "engine_shows")):
+                    source.engine_tick()  # no picture is copied at all
                     frame = None
                 else:
                     frame = source.video_frame()
@@ -3581,7 +2844,7 @@ class Engine:
             if self._failed_said and (source_id in self._failing or self._failed_said.get(
                     source_id, ("",))[0] in ("video_frame", "wake")):
                 self._source_works_again(source_id, source)
-            if freeze is not None and self._caught.get(source_id) == freeze and source_id in textures:
+            if freeze is not None and self._caught.get(source_id) == freeze and source_id in pictures:
                 if frame is not None:  # frozen: it keeps the picture it had (the source runs on, unseen)...
                     self._missed[source_id] = frame  # ...and shows its newest once it's let go: a text or
                 frame = None  # Death count only sends a picture when it changes
@@ -3589,7 +2852,7 @@ class Engine:
                 self._caught[source_id] = freeze  # this frame (or the one it has, if none came) is the frozen one
             if frame is None and missed is not None:
                 frame = missed
-            if frame is not None and woke and source_id not in textures:
+            if frame is not None and woke and source_id not in pictures:
                 # A first picture after a wake: at most FIRST_UPLOAD_BYTES of them a tick, the rest the next tick
                 # (the switch waits for them, see _wait_for_waking). All at once they held the PC's switch frame
                 # 130-220 ms (2026-11-18): every GIF, video and card of the bloom copied to the card in one tick.
@@ -3604,20 +2867,12 @@ class Engine:
                 else:
                     self._painting[source_id] = now
                 layout = size_of(source) if getattr(source, "sharp", False) or getattr(source, "shrinks", False) else None
-                if native is not None and not self._python_drew and source_id not in awaited and freeze is None:
-                    # Python's compositor drew nothing last tick: only the engine gets it. Python's copy waits
-                    # here (the newest only) for a tick it draws again. The native simple run (2026-11-17) had
-                    # every camera picture sent to both, ~3x the default engine's CPU.
-                    self._held_back[source_id] = (frame, source.channel_order, layout)
-                    if not getattr(compositor, "opened", True):
-                        compositor.newer_waits(source_id)
+                if direct:
+                    pictures.seen(source_id)
                 else:
-                    self._held_back.pop(source_id, None)
-                    self._upload(compositor, source_id, frame, source.channel_order, layout)
-                if native is not None and not direct:
-                    self._to_engine(native, source_id, source, frame, source.channel_order, layout)
-                elif self._again is not None and not direct:  # the engine is being started again: it gets this one
-                    self._again.pictures[source_id] = (frame, source.channel_order, layout)
+                    pictures.put(source_id, frame, source.channel_order, layout)
+                    if native is not None:
+                        self._to_engine(native, source_id, source, frame, source.channel_order, layout)
             spent = time.perf_counter() - began
             self._charge(source_id, source, spent)
             if spent > slowest[1]:
@@ -3628,7 +2883,7 @@ class Engine:
         if waking:  # every slow source of a frame that woke some: "(no picture)" means it waited, not drew
             log.info("waking frame: %s", ", ".join(waking))
 
-    def _light_tick(self, compositor, now: float) -> bool:
+    def _light_tick(self, pictures, now: float) -> bool:
         """A tick that would rest but for a plugin painting (a critter's film, walkers, a countdown): asks those that
         made a picture in the last REST_CALM_S for their next and leaves the rest of the tick out. The engine has
         them in place already, so walking every bloom, sprig and source 30 times a second was for nothing: critters
@@ -3643,22 +2898,21 @@ class Engine:
         self.light_ticks += 1
         self._ticks = getattr(self, "_ticks", 0) + 1
         idle = [source.idle for _sid, source in lively]
-        self._ask_sources(compositor, now, self._freezes(compositor), lively)
+        self._ask_sources(pictures, now, self._freezes(), lively)
         if self._box_changed or idle != [source.idle for _sid, source in lively] or any(
                 size_of(source) != self._last_sizes.get(sid) for sid, source in lively):
             self._stirred = True
         return True
 
-    def _tick(self, compositor, now: float) -> None:
+    def _tick(self, pictures, now: float) -> None:
         self._marks = [("start", time.perf_counter())]
         self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
         self._window_at = ""
         self._tick_now = now
-        self._drawing_on = compositor
-        if self._again is not None and self._engine_again(compositor, now):
+        if self._again is not None and self._engine_again(pictures, now):
             return
         if self._rests(now):
-            if self._light_tick(compositor, now):
+            if self._light_tick(pictures, now):
                 return
             self.rested_ticks += 1
             if not self._rest_said:
@@ -3671,10 +2925,6 @@ class Engine:
         if self._busy_at == float("-inf"):
             self._busy_at = now  # the first tick: calm is counted from here
         self._next_preview = float("inf")
-        compositor.time = now
-        if self._release_later:
-            self._release_unused(compositor)
-            self._mark("letting go of textures")
         if self._refresh_outputs:
             self._refresh_outputs = False
             if self._native is not None and not self._native.failed and self._native.reset_outputs() is False:
@@ -3684,26 +2934,15 @@ class Engine:
                 self._refresh_waiting = True
             else:
                 self._refresh_waiting = False
-                prune = getattr(compositor, "prune", None)
-                self._pruned = prune(0.0) if prune is not None else 0
-                log.warning("outputs made again: %d of Python's output copies let go", self._pruned)
             self._mark("making outputs again")
-        if getattr(compositor, "_to_free", None):  # spares past their time: a few each frame (Compositor.free_some)
-            compositor.free_some()
-        if now - self._pruned_at > 1.0:  # a recording or source record that ended leaves its targets idle
-            self._pruned_at = now
-            prune = getattr(compositor, "prune", None)  # test stand-ins may not have it
-            if prune is not None:
-                self._pruned = prune()
-                self._mark("letting go of idle copies")
-        self._rest_sources(compositor, now)
+        self._rest_sources(pictures, now)
         self._mark("waking and pausing")
         self._show_hidden()
         self._mark("telling sources shown or hidden")
         self._ticks = getattr(self, "_ticks", 0) + 1
-        frozen = self._freezes(compositor)
-        self._item_holds(compositor)
-        self._ask_sources(compositor, now, frozen, self._sources.items())
+        frozen = self._freezes()
+        self._item_holds()
+        self._ask_sources(pictures, now, frozen, self._sources.items())
         native = self._native if self._native is not None and not self._native.failed else None
         self._mark("sources")
         with self._taps_lock:
@@ -3712,9 +2951,9 @@ class Engine:
         self._last_sizes = sizes  # (source_size: one look, any thread)
         self._served_views = set()
         view_fx = self.view_effects
-        if view_fx is not self._view_fx_seen and hasattr(compositor, "effects"):  # the Filters window's looks
+        if view_fx is not self._view_fx_seen:  # the Filters window's looks
             self._view_fx_seen = view_fx
-            compositor.effects = {**self._base_effects, **view_fx} if view_fx else self._base_effects
+            pictures.effects = {**self._base_effects, **view_fx} if view_fx else self._base_effects
         if native is not None:
             self._engine_views, self._riders = self._native_views(taps, sizes)
             from sprigcast.render.native_bridge import native_soon, native_transition
@@ -3744,11 +2983,11 @@ class Engine:
             # A stinger waiting for its clip: the engine goes on showing the bloom it changes from (native_soon).
             kept = {cid: r.outgoing for cid, r in self._transitions.items() if native_soon(r)}
             kept.update({cid: w[0] for cid, w in self._waking.items()})
-            native.sync(self._collection, getattr(compositor, "effects", {}), self._state_view,
+            native.sync(self._collection, pictures.effects, self._state_view,
                         bool(self._state_fades or self._leaf_moves),
                         {cid: r for cid, r in self._transitions.items() if cid not in self._waking}, self._wipe_map,
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
-                        holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()),
+                        holds=self._item_frozen, split=pictures.split_sources,
                         worn=self._worn.layers, **self._left_out_deep())
             native.check(now)
             sprigcore_drain()
@@ -3757,146 +2996,43 @@ class Engine:
             self._mark("native engine")
         else:
             self._engine_views, self._riders = {}, {}
-        self._engine_edits = self._engine_shows(native, PART_VIEW) or \
-            (native is not None and self._just_opened(PART_VIEW, self.editing_part))
-        why = "no native engine" if native is None else self._why_python(native, taps)
-        self._python_drew = why is not None
-        if native is None or why is None:
-            self._slow_since = None
-        else:
-            if self._slow_since is None:
-                self._slow_since = now
-            self._slow_why = why
-        said = getattr(self, "_python_said", (None, -1e9))
-        if native is not None and (why is None) != (said[0] is None) and now - said[1] >= PYTHON_SAID_EVERY_S:
-            # Said when it changes (at most every PYTHON_SAID_EVERY_S): the PC's log (2026-11-30) showed Python
-            # drawing from the moment Filters opened, and nothing told whether the native engine took it back.
-            if why is None:
-                log.info("the native engine carries the picture again")
-            else:
-                log.info("Python draws the picture too, for %s", why)
-            self._python_said = (why, now)
-        if self._python_drew:
-            self._busy_at = now
-        if self._held_back:
-            if self._python_drew or native is None:  # it draws again: it gets the newest pictures it skipped
-                held_back, self._held_back = self._held_back, {}
-                self._upload_held(compositor, held_back)
-                self._mark("pictures held back")
-            else:  # only sources still drawn keep one waiting (a bloom gone to sleep lets go of its pictures)
-                self._held_back = {sid: held for sid, held in self._held_back.items()
-                                   if sid in self._sources and not getattr(self._sources[sid], "asleep", False)}
-        self._sprigs_held = frozenset()
-        if not self._python_drew:
-            self._part_textures, self._parts_used = {}, set()  # nothing Python draws this tick shows a sprig
-        elif self._collection.parts() and not self._draws_now(taps, now):
-            self._mark("sprigs kept")  # nothing is drawn this tick: the sprigs wait for the next frame that is
-        elif self._collection.parts():
-            self._render_parts(compositor, sizes, now)
-        else:
-            self._part_textures, self._parts_used = {}, set()
-            if compositor.parts:
-                compositor.parts = {}
-        self._mark("sprigs")
-        drawn_now: dict[str, dict] = {}  # canvas id -> its frames this tick, for canvases drawn this tick
         for canvas in self._collection.canvases:
             if not canvas.enabled:
                 continue
-            held = self._still_waking(compositor, canvas.id, now)
-            extra = {} if held is not None else self._transition_step(compositor, canvas.id, now) or {}
-            outputs = taps.get(canvas.id, ())
-            shots = taps.get(f"shot:{canvas.id}", ())
-            if shots:  # a screenshot: drawn without what's only for show (Snap's polaroid), if anything is
-                hidden = self._not_in_screenshots()
-                if not (hidden and self._render_shot(compositor, canvas, held, extra, sizes, now, shots, hidden)):
-                    outputs = (*outputs, *shots)  # the canvas as it is: shares its copy
-            preview = self._preview_due(canvas.id, now)
-            engine_preview = False  # the native engine makes this canvas's preview
-            if native is not None:
-                # While a switch waits for a camera the engine draws the bloom held (sync's held), so its outputs
-                # go on: dropping them each switch made new texture pools every time, and the writer on the card
-                # keeps every texture it was ever handed (NVENC knows them by pointer): ~10 MB of graphics memory a
-                # minute with a switch every 15 s (PC soak 2026-11-18).
-                waits = held is None and native_soon(self._transitions.get(canvas.id))  # its clip isn't there yet
-                native_shows = (not extra or waits or native.handles(extra)) and native.draws(canvas.id)
-                wanted = self.previews is None or canvas.id in self.previews
-                size = self._preview_size(canvas.id, (canvas.width, canvas.height)) or (canvas.width, canvas.height)
-                native.watch(canvas.id, size if native_shows and wanted else None, self.preview_fps)
-                engine_preview = native_shows
-                if native_shows and preview:
-                    preview = False  # the native engine drew it: Python's compositor needn't
-                    got = self._take_preview(native, canvas.id)
-                    if got is not None:
-                        data, w, h = got
-                        self.frames[canvas.id].put(Frame(canvas.id, w, h, data, now,
-                                                         canvas_size=(canvas.width, canvas.height)))
-                ridden = [*outputs, *self._rider_outputs(canvas.id, taps)]  # the virtual camera showing it, too
-                keys = self._output_keys(native, ridden)
-                native_out = native_shows and native.serves(canvas.id, keys)
-                pause = getattr(native, "pause_outputs", None)
-                if not native_out and pause is not None and extra and not native.handles(extra) \
-                        and native.draws(canvas.id) and native.serves(canvas.id, keys):
-                    pause(canvas.id, keys, canvas.downscale)  # a transition only Python draws: kept, not remade
-                else:
-                    native.set_outputs(canvas.id, keys if native_out else (), canvas.downscale)
-                if native_out:  # recordings and streams: the frames the native engine finished since last tick
-                    self._native_outputs(native, canvas, ridden)
-                    self._served_views.update(self._riders.get(canvas.id, ()))
-                    self._mark(f"{canvas.id} streams and recordings")  # the engine's finished frames, handed on
-                    outputs = ()
-            if self._again is not None and native is not None:
-                return  # it stopped on this canvas: the next tick has the new one, before Python's drawing is opened
-            if not self._engine_staged(native, canvas, now):
-                self._render_staged(compositor, canvas, sizes, now)
-            self._render_clean(compositor, canvas, sizes, now, taps.get(f"clean:{canvas.id}", ()), native)
-            # Only the outputs that take this frame: the Mac's virtual camera takes every other 60 fps frame (tap_fps),
-            # and counting it every tick drew and copied the canvas 60 times a second for a 30 fps camera and a 30
-            # fps preview that fell on the frames between (83-92% of a core at rest, Mac build 42).
-            outputs = [tap for tap in outputs if self._tap_due(tap[0], canvas.fps, now)]
-            if outputs and not preview and not engine_preview:  # a frame drawn anyway: a preview due within the next frame comes with it
-                preview = self._preview_due(canvas.id, now, early=1.0 / max(1, canvas.fps))
-            if not outputs and not preview:
-                continue  # nobody is watching or recording this canvas right now
-            self._mark("canvases")  # the late-frame line splits the canvases into these steps
-            compositor.render(canvas, held or self._collection.active_scene(canvas.id), sizes, **extra)
-            self._mark(f"{canvas.id} drawn")
-            frames: dict = {}  # nv12 size (None = RGBA) -> Frame, so outputs of one size share one readback
-            drawn_now[canvas.id] = frames  # a view of this same picture (the virtual camera) reads it from here
-            if preview:
-                size = self._preview_size(canvas.id, (canvas.width, canvas.height))
-                if size is None:  # full size: shares the RGBA copy with any output that wants one
-                    shown = self._frame(compositor, canvas, None, now, frames)
-                else:
-                    shown = self._preview_frame(compositor, canvas.id, (canvas.width, canvas.height), now)
-                if shown is not None:
-                    self.frames[canvas.id].put(shown)
-                self._mark(f"{canvas.id} preview copy")
-            for callback, nv12_size in outputs:
-                frame = self._output_frame(compositor, canvas, callback, nv12_size, now, frames)
-                self._mark(f"{canvas.id} read back")
-                if frame is None:
-                    continue  # the first tick of a wait-free copy: its frame arrives next tick
-                if native is not None and nv12_size is not None:
-                    native.served(canvas.id, nv12_size, frame.time)
-                try:
-                    callback(frame)
-                except Exception:
-                    log.exception("frame tap for %s failed", canvas.id)
-                self._mark(f"{canvas.id} {getattr(callback, '__qualname__', 'output')}")
+            held = self._still_waking(pictures, canvas.id, now)
+            if held is None:
+                self._transition_step(canvas.id, now)
+            if native is None:
+                continue
+            # While a switch waits for a camera (or a stinger for its clip) the engine draws the bloom held (sync's
+            # held), so its outputs go on: dropping them each switch made new texture pools every time, and the writer
+            # on the card keeps every texture it was ever handed (NVENC knows them by pointer): ~10 MB of graphics
+            # memory a minute with a switch every 15 s (PC soak 2026-11-18).
+            shown = native.draws(canvas.id)
+            full = (canvas.width, canvas.height)
+            wanted = shown and (self.previews is None or canvas.id in self.previews)
+            native.watch(canvas.id, (self._preview_size(canvas.id, full) or full) if wanted else None, self.preview_fps)
+            if self._preview_due(canvas.id, now) and shown:
+                got = self._take_preview(native, canvas.id)
+                if got is not None:
+                    data, w, h = got
+                    self.frames[canvas.id].put(Frame(canvas.id, w, h, data, now, canvas_size=full))
+            # Recordings, streams, and the virtual camera showing it too: the frames finished since last tick
+            if self._hand_outputs(native, canvas.id, canvas,
+                                  [*taps.get(canvas.id, ()), *self._rider_outputs(canvas.id, taps)]):
+                self._served_views.update(self._riders.get(canvas.id, ()))
+                self._mark(f"{canvas.id} streams and recordings")
+            if self._again is not None:
+                return  # it stopped on this canvas: the next tick looks for the new one
+            self._engine_staged(native, canvas, now)
+            self._hand_clean(native, canvas, taps.get(f"clean:{canvas.id}", ()))
         self._mark("canvases")
-        tapped = [name for name in self.views if taps.get(f"view:{name}")]
-        part = native is not None and self._engine_shows(native, PART_VIEW)
+        if native is None:
+            return
         self._engine_part(native, now)
-        self._render_views(compositor, sizes, now, taps, drawn_now, native)
-        self._mark(views_step(tapped, part))
-        if self._grabs:
-            self._serve_grabs(compositor, sizes)
-            self._mark("snapshots")
-
-
-def _tap_fps(callback) -> int:
-    """The most frames a second a tap takes (its owner's tap_fps), 0 for every frame."""
-    return int(getattr(getattr(callback, "__self__", None), "tap_fps", 0) or 0)
+        self._hand_views(native, now, taps)
+        self._mark(views_step([name for name in self.views if taps.get(f"view:{name}")],
+                              self._engine_shows(native, PART_VIEW)))
 
 
 def views_step(tapped, part: bool) -> str:
@@ -3911,19 +3047,6 @@ def views_step(tapped, part: bool) -> str:
     if part:
         names.append("sprig editor")
     return " and ".join(names) if names else "after the canvases (nothing to draw)"
-
-
-class _SprigPlan:
-    """Engine._sprig_plan: the sprigs pass's lookups for one collection object."""
-
-    __slots__ = ("collection", "order", "placements", "views", "tweaked")
-
-    def __init__(self, collection, order, placements):
-        self.collection = collection
-        self.order = order  # (layout, canvas size, placements with their own hidden items), inner ones first
-        self.placements = placements
-        self.views: dict = {}  # layout id -> the layout as its Live state shows it (no fade running)
-        self.tweaked: dict = {}  # (placement source id, layout id) -> that view with the placement's hidden items
 
 
 MOST_DETAIL_PIXELS = 4096  # a sharp source's picture is never drawn wider or taller than this

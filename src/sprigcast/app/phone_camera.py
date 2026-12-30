@@ -238,7 +238,7 @@ DARK_STAGE = "#0b0f0d"  # Night Canopy's wells: what a stream's dark canvas look
 class LiveView(QWidget):
     """What SprigCast shows of the leaf, live (user 2026-11-26: "show the camera view so we know what we're showing
     is what is shown"): its picture as the engine draws it, a few times a second, only while the pop-up is open.
-    grab is the Filters window's EngineGrab (Engine.grab_source with the Python engine)."""
+    grab is the Filters window's EngineGrab."""
 
     HEIGHT = 230
     EVERY_MS = 200

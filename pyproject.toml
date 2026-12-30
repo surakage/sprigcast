@@ -10,7 +10,6 @@ dependencies = [
     # (CEF, native/pages), so the pyside6 package, which pulls in Qt WebEngine and Qt PDF, isn't needed.
     "pyside6-essentials>=6.12",
     "pyside6-addons>=6.12",
-    "moderngl>=5.10",
     "numpy>=1.26",
     "pydantic>=2.6",
     "pillow>=10.0",

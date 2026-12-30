@@ -5,7 +5,7 @@ snapshot here (plain numbers in C structs) and hands it over once; the engine th
 its own threads, so drawing never needs Python's lock.
 
 A snapshot holds scenes as they are drawn: blooms on their canvas, and sprigs at their layout size (each sprig is
-drawn once to its own picture, which the scenes that place it then show, as render/compositor.py does).
+drawn once to its own picture, which the scenes that place it then show).
 """
 
 from __future__ import annotations
@@ -263,8 +263,7 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
 
 
 class Resources:
-    """Loads the looks and shape pictures a snapshot uses into a device, once each (like Compositor._look
-    and _mask). load_errors says why one couldn't be loaded."""
+    """Loads the looks and shape pictures a snapshot uses into a device, once each. load_errors says why one couldn't be loaded."""
 
     def __init__(self):
         self.loaded: set[str] = set()

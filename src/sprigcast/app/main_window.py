@@ -5531,9 +5531,9 @@ class MainWindow(QMainWindow):
         hot = (gpu is not None and gpu >= PREVIEW_EASE_PCT) or behind
         calm = (gpu is None or gpu < PREVIEW_CALM_PCT) and undrawn < PREVIEW_CALM_UNDRAWN
         from sprigcast.app.lowend import software_drawing
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        cpu_draws = software_drawing(getattr(compositor, "RENDERER", ""))  # llvmpipe: no card, the CPU draws
+        cpu_draws = software_drawing(card.RENDERER)  # llvmpipe: no card, the CPU draws
         drawer = f"the CPU's drawing ({cpu_draws})" if cpu_draws else "graphics card"
         why = (f"{drawer} behind ({100 * undrawn:.0f}% of frames not drawn)" if behind
                else f"graphics card at {gpu or 0:.0f}%")
@@ -5932,7 +5932,7 @@ class MainWindow(QMainWindow):
                     self._show_spin_values(selected)
                     self._updating = False
             elif isinstance(event, EngineError):
-                graphics = event.graphics or "compositor" in event.message
+                graphics = event.graphics
                 # No picture at all stays said until SprigCast closes (it went after 10 s, and a virtual PC with
                 # no graphics driver showed a black preview and nothing else, test build 16, 2026-11-28).
                 self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
@@ -16999,7 +16999,6 @@ class MainWindow(QMainWindow):
             upload_kbps=doctor.usable_upload(QSettings()),
             unreachable=[] if self.streaming is not None else list(getattr(self, "_unreachable_lines", [])),
             camera_sizes=self._camera_sizes(),
-            slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
             set_sound=self._on_audio_changed_now,
             set_source=self._set_source_now,

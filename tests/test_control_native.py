@@ -319,19 +319,10 @@ def test_screenshots_per_shape():
 def test_screenshot_grabs_the_next_frame(tmp_path):
     _qt()
     from sprigcast.app import screenshot
-    from sprigcast.render.engine import Frame
 
     class Engine:
-        def __init__(self):
-            self.taps = {}
-
-        def add_frame_tap(self, canvas_id, callback, nv12_size=None):
-            self.taps[canvas_id] = callback
-            if canvas_id == "shot:horizontal":  # only this canvas is drawing (screenshots tap its "shot:" copy)
-                callback(Frame(canvas_id, 4, 2, bytes([0, 200, 0, 255]) * 8))
-
-        def remove_frame_tap(self, canvas_id, callback):
-            assert self.taps.pop(canvas_id) is callback
+        def native_shot(self, canvas_id):  # only this canvas is drawing
+            return (bytes([0, 200, 0, 255]) * 8, 4, 2) if canvas_id == "horizontal" else None
 
     engine = Engine()
     shots = screenshot.take(engine, ["horizontal", "vertical"], tmp_path, width=None, as_data=True)
@@ -339,7 +330,6 @@ def test_screenshot_grabs_the_next_frame(tmp_path):
     saved = Path(shots[0]["path"])
     assert saved.parent.parent == tmp_path and saved.suffix == ".png" and saved.exists()  # a folder per day
     assert shots[0]["png"].startswith("iVBOR")  # PNG magic, base64
-    assert engine.taps == {}  # taps removed again
     when = datetime(2026, 11, 14, 9, 40, 0)
     first = screenshot.path_for(tmp_path, "vertical", when)
     first.write_bytes(b"")

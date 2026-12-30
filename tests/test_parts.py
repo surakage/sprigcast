@@ -58,115 +58,49 @@ def test_part_cannot_be_active():
         )
 
 
-moderngl = pytest.importorskip("moderngl")
-
-
-@pytest.fixture(scope="module")
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-def test_part_drawn_inside_scenes_on_both_canvases(compositor):
+def test_part_drawn_inside_scenes_on_both_canvases(drawing):
     col = _collection()
     part = col.scene("p-cam")
-    compositor.upload("red", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
+    drawing.upload("red", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
     sizes = {"red": (8, 8), "cam": (64, 36), "cam2": (64, 36), "inner": (64, 36)}
-    compositor.parts = {}
-    tex = compositor.render_part("p-cam", (64, 36), part, sizes)
-    compositor.parts = {("cam", "h"): tex, ("cam2", "v"): tex}
+    drawing.parts = {}
+    tex = drawing.render_part("p-cam", (64, 36), part, sizes)
+    drawing.parts = {("cam", "h"): tex, ("cam2", "v"): tex}
     h, v = col.canvas("h"), col.canvas("v")
-    compositor.render(h, col.scene("show-h"), sizes)
-    img = np.frombuffer(compositor.read("h"), dtype=np.uint8).reshape(36, 64, 4)
+    drawing.render(h, col.scene("show-h"), sizes)
+    img = drawing.read("h")
     assert tuple(img[4, 4][:3]) == (255, 0, 0)  # the part's red square
     assert tuple(img[20, 40][:3]) == (0, 0, 0)  # transparent part area shows the canvas behind
-    compositor.render(v, col.scene("show-v"), sizes)
-    img = np.frombuffer(compositor.read("v"), dtype=np.uint8).reshape(64, 36, 4)
+    drawing.render(v, col.scene("show-v"), sizes)
+    img = drawing.read("v")
     assert tuple(img[2, 2][:3]) == (255, 0, 0)  # same part at half size on the vertical canvas
     assert tuple(img[6, 6][:3]) == (0, 0, 0)
-    compositor.parts = {}
+    drawing.parts = {}
 
 
-def test_half_transparent_part_keeps_its_color(compositor):
+def test_half_transparent_part_keeps_its_color(drawing):
     col = _collection()
-    compositor.upload("red", np.full((8, 8, 4), (255, 0, 0, 128), dtype=np.uint8))
+    drawing.upload("red", np.full((8, 8, 4), (255, 0, 0, 128), dtype=np.uint8))
     sizes = {"red": (8, 8), "cam": (64, 36), "inner": (64, 36)}
-    compositor.parts = {}
-    tex = compositor.render_part("p-cam", (64, 36), col.scene("p-cam"), sizes)
-    compositor.parts = {("cam", "h"): tex}
-    compositor.render(col.canvas("h"), col.scene("show-h"), sizes)
-    img = np.frombuffer(compositor.read("h"), dtype=np.uint8).reshape(36, 64, 4)
+    drawing.parts = {}
+    tex = drawing.render_part("p-cam", (64, 36), col.scene("p-cam"), sizes)
+    drawing.parts = {("cam", "h"): tex}
+    drawing.render(col.canvas("h"), col.scene("show-h"), sizes)
+    img = drawing.read("h")
     assert abs(int(img[4, 4][0]) - 128) <= 3  # 50% red over black, not darkened twice
-    compositor.parts = {}
+    drawing.parts = {}
 
 
-def test_engine_renders_parts_once_and_feeds_the_part_editor(compositor):
-    from sprigcast.render.engine import Engine
-
-    col = _collection()
-    engine = Engine(col)
-    engine.wait_free = False  # read what was just drawn (the tick-late reads: test_nv12)
-    engine._sync_sources(compositor)
+def test_engine_draws_a_sprig_in_its_bloom_and_feeds_the_part_editor(on_screen):
+    screen = on_screen(_collection())
+    engine = screen.engine
     assert engine._sources["cam"].size == (64, 36)  # the part's canvas size
-    calls = []
-    original = compositor.render_part
-    compositor.render_part = lambda *a, **k: calls.append(a[0]) or original(*a, **k)
-    try:
-        engine.editing_part = "p-cam"
-        engine._tick(compositor, 1.0)
-    finally:
-        compositor.render_part = original
-    assert calls == ["p-badge", "p-cam"]  # each once, inner first, though p-cam is used on both canvases
-    frame = engine.frames["h"].take()
-    img = np.frombuffer(frame.data, dtype=np.uint8).reshape(36, 64, 4)
+    engine.editing_part = "p-cam"
+    img = screen.picture("h")
     assert img[4, 4][0] > 200 and img[4, 4][1] < 50  # red from inside the part
-    part_frame = engine.part_frames.take()
-    assert part_frame is not None and part_frame.canvas_id == "part:p-cam"
-    for source in engine._sources.values():
-        source.stop()
-    compositor.parts = {}
-
-
-def test_sprigs_are_drawn_only_on_ticks_that_draw_something(compositor):
-    """Mac, V1 build 7 (2026-12-05): Python's engine drew every sprig 60 times a second while nothing was live and
-    the previews were copied 15-30 times: the 2018 MacBook Pro's graphics card sat at 100% at rest."""
-    import types
-
-    from sprigcast.render.engine import Engine
-
-    col = _collection()
-    engine = Engine(col)
-    engine.wait_free = False
-    engine.preview_fps = 15
-    engine._sync_sources(compositor)
-    calls = []
-    original = compositor.render_part
-    compositor.render_part = lambda *a, **k: calls.append(a[0]) or original(*a, **k)
-    try:
-        for n in range(60):  # one second at 60 a second, previews at 15
-            engine._tick(compositor, 1.0 + n / 60)
-        assert 15 <= calls.count("p-cam") <= 17, calls.count("p-cam")
-        calls.clear()
-        engine.previews = set()  # no preview shown, nothing live: no sprig drawn
-        for n in range(60):
-            engine._tick(compositor, 3.0 + n / 60)
-        assert calls == []
-        cam = types.SimpleNamespace(tap_fps=30)
-        engine._taps["h"] = [(types.SimpleNamespace(__self__=cam), None)]  # a 30 fps tap on a 60 fps canvas
-        for n in range(60):
-            engine._tick(compositor, 5.0 + n / 60)
-        assert 29 <= calls.count("p-cam") <= 31, calls.count("p-cam")
-    finally:
-        compositor.render_part = original
-        for source in engine._sources.values():
-            source.stop()
-        compositor.parts = {}
+    got = []
+    assert screen.until(lambda: got.append(engine.part_frames.take()) or got[-1] is not None)
+    assert got[-1].canvas_id == "part:p-cam"
 
 
 def test_part_shapes_model():
@@ -200,34 +134,18 @@ def test_part_shapes_model():
     assert not any(s.settings.get("scene") == "p-badge" and s.id != "inner" for s in col.sources)
 
 
-def test_each_canvas_gets_its_own_layout(compositor):
-    from sprigcast.render.engine import Engine
-
+def test_each_canvas_gets_its_own_layout(on_screen):
     col = _collection()
     col.scene("p-cam").items = [SceneItem(source="red", x=0, y=0)]
     col.add_shape(col.scene("p-cam"), "v", "p-cam-v")
     col.scene("p-cam-v").items = [SceneItem(source="red", x=28, y=56)]  # bottom-right in the vertical layout
     col.scene("show-v").items = [SceneItem(source="cam2", scale=0.5)]
-    engine = Engine(col)
-    engine.wait_free = False  # read what was just drawn (the tick-late reads: test_nv12)
-    engine._sync_sources(compositor)
-    assert engine._sources["cam"].size == (64, 36) and engine._sources["cam2"].size == (36, 64)
-    calls = []
-    original = compositor.render_part
-    compositor.render_part = lambda *a, **k: calls.append(a[0]) or original(*a, **k)
-    try:
-        engine._tick(compositor, 1.0)
-    finally:
-        compositor.render_part = original
-    assert sorted(calls) == ["p-cam", "p-cam-v"]
-    v = np.frombuffer(engine.frames["v"].take().data, dtype=np.uint8).reshape(64, 36, 4)
+    screen = on_screen(col)
+    assert screen.engine._sources["cam"].size == (64, 36) and screen.engine._sources["cam2"].size == (36, 64)
+    v = screen.picture("v")
     # show-v draws the vertical layout at half scale: red at (14..18, 28..32), nothing at the top-left
     assert v[30, 16][0] > 200 and v[2, 2][0] < 50
-    h = np.frombuffer(engine.frames["h"].take().data, dtype=np.uint8).reshape(36, 64, 4)
-    assert h[4, 4][0] > 200
-    for source in engine._sources.values():
-        source.stop()
-    compositor.parts = {}
+    assert screen.picture("h")[4, 4][0] > 200
 
 
 @pytest.fixture(scope="module")
@@ -547,82 +465,42 @@ def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_sprigs_of_blooms_not_on_air_are_not_rendered():
-    from sprigcast.render.engine import Engine
-
-    col = _collection()
-    col.scenes.append(Scene(id="brb", name="BRB", canvas="h"))
-    col.scenes.append(Scene(id="brb-v", name="BRB (v)", canvas="v"))
-    col.active_scenes = {"h": "brb", "v": "brb-v"}
-    engine = Engine(col)
-
-    class Fake:
-        parts: dict = {}
-
-        def __init__(self):
-            self.rendered = []
-
-        def render_part(self, part_id, *a, **k):
-            self.rendered.append(part_id)
-            return object()
-
-    fake = Fake()
-    engine._render_parts(fake, {}, 1.0)
-    assert fake.rendered == []  # nothing on air uses a sprig
-    engine.staged = {"h": "show-h"}  # Studio mode lines up a bloom that does
-    engine._render_parts(fake, {}, 1.0)
-    assert fake.rendered == ["p-badge", "p-cam"]
-
-
-def test_screenshot_pictures_the_program(compositor, app, tmp_path):
+def test_screenshot_pictures_the_program(on_screen, app, tmp_path):
     import threading
 
     from sprigcast.app import screenshot
-    from sprigcast.render.engine import Engine
 
-    col = _collection()
-    engine = Engine(col)
-    engine._sync_sources(compositor)
+    screen = on_screen(_collection())
+    engine = screen.engine
     shots = []
     worker = threading.Thread(target=lambda: shots.extend(screenshot.take(engine, ["h", "v"], tmp_path, width=32)))
     worker.start()
-    for n in range(20):  # the render thread's job: draw until both shapes were handed over
-        if not worker.is_alive():
-            break
-        engine._tick(compositor, 1.0 + n / 30)
-        worker.join(0.02)
+    screen.until(lambda: not worker.is_alive())  # the render thread's job, until both shapes were handed over
     worker.join(2)
     assert [s["shape"] for s in shots] == ["h", "v"]
     assert (shots[0]["width"], shots[0]["height"]) == (32, 18)
     assert all(Path(s["path"]).stat().st_size > 0 for s in shots)
 
 
-def test_screenshot_in_the_background_reports_on_the_ui_thread(compositor, app, tmp_path):
+def test_screenshot_in_the_background_reports_on_the_ui_thread(on_screen, app, tmp_path):
     import threading
 
     from sprigcast.app import screenshot
-    from sprigcast.render.engine import Engine
 
-    col = _collection()
-    engine = Engine(col)
-    engine._sync_sources(compositor)
+    screen = on_screen(_collection())
+    engine = screen.engine
     heard = []
     screenshot.take_in_background(engine, ["h"], tmp_path, 32,
                                   lambda shots, images: heard.append((threading.current_thread(), shots, images)))
-    for n in range(40):  # draw (the render thread's job) and let queued signals through, until it's reported
-        engine._tick(compositor, 1.0 + n / 30)
-        app.processEvents()
-        if heard:
-            break
-        threading.Event().wait(0.02)
-    assert heard, "never reported"
+    # draw (the render thread's job) and let queued signals through, until it's reported
+    assert screen.until(lambda: app.processEvents() or heard), "never reported"
     thread, shots, images = heard[0]
     assert thread is threading.main_thread()
     assert [s["shape"] for s in shots] == ["h"] and Path(shots[0]["path"]).stat().st_size > 0
     assert images["h"].width() == 64  # the full-size picture, for plugins
 
 
-def test_window_screenshot_through_the_api(app, tmp_path, monkeypatch):
+def test_window_screenshot_through_the_api(on_screen, app, tmp_path, monkeypatch):
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
 
@@ -685,49 +563,40 @@ def test_wrap_blooms_keeps_the_look_and_shares_one_sprig_across_shapes():
     assert col.wrap_blooms() == []  # once is enough
 
 
-def test_screenshots_leave_out_what_is_only_for_show_however_deep(compositor):
+def test_screenshots_leave_out_what_is_only_for_show_however_deep(on_screen, app):
     """Snap's polaroid is only for show: a screenshot taken while one is up (Snap sits in a sprig, maybe in a
     sprig) must be the stream without it, while the stream itself keeps showing it."""
-    from sprigcast.render.engine import Engine
+    import threading
+
+    from sprigcast.app import screenshot
 
     col = _collection()
     col.sources.append(SourceConfig(id="show-off", kind="color", name="Polaroid",
                                     settings={"color": "#0000ffff", "width": 8, "height": 8}))
     col.scene("p-badge").items = [SceneItem(source="show-off", x=40, y=20)]  # inside the badge, inside the cam frame
     col.scene("show-h").items.append(SceneItem(source="show-off", x=20, y=20))  # and straight in the bloom
-    engine = Engine(col)
-    engine.wait_free = False  # read what was just drawn (the tick-late reads: test_nv12)
-    engine._sync_sources(compositor)
-    got = {}
+    screen = on_screen(col)
 
-    def tap(name):
-        return lambda frame: got.setdefault(name, np.frombuffer(frame.data, dtype=np.uint8).reshape(36, 64, 4).copy())
+    def shot():
+        images = {}
+        worker = threading.Thread(target=lambda: images.update(screenshot.grab(screen.engine, ["h"])))
+        worker.start()
+        screen.until(lambda: not worker.is_alive())
+        return images["h"]
 
-    stream, plain = tap("stream"), tap("plain")
-    engine.add_frame_tap("h", stream)
-    engine.add_frame_tap("shot:h", plain)
-    engine._tick(compositor, 1.0)
-    assert got["stream"][24, 44][2] > 200 and got["stream"][24, 24][2] > 200  # the stream shows it
-    assert got["plain"][24, 44][2] > 200  # nothing is marked: the screenshot is the stream as it is
-    assert got["plain"][4, 4][0] > 200
+    stream = screen.picture("h")
+    assert stream[24, 44][2] > 200 and stream[24, 24][2] > 200  # the stream shows it
+    plain = shot()
+    assert plain.pixelColor(44, 24).blue() > 200  # nothing is marked: the screenshot is the stream as it is
+    assert plain.pixelColor(4, 4).red() > 200
 
-    engine._sources["show-off"].in_screenshots = False  # what Snap says
-    got.clear()
-    shot = tap("shot")
-    engine.add_frame_tap("shot:h", shot)
-    engine._tick(compositor, 2.0)
-    assert got["stream"][24, 44][2] > 200 and got["stream"][24, 24][2] > 200  # still on stream
-    assert got["shot"][24, 44][2] < 50 and got["shot"][24, 24][2] < 50  # left out of the screenshot
-    assert got["shot"][4, 4][0] > 200  # the rest of the sprig is there
-    # The stream's own sprig textures are untouched by the screenshot's redraw.
-    got.clear()
-    engine.remove_frame_tap("shot:h", shot)
-    engine.remove_frame_tap("shot:h", plain)
-    engine._tick(compositor, 3.0)
-    assert got["stream"][24, 44][2] > 200
-    for source in engine._sources.values():
-        source.stop()
-    compositor.parts = {}
+    screen.engine._sources["show-off"].in_screenshots = False  # what Snap says
+    clean = shot()
+    assert clean.pixelColor(44, 24).blue() < 50 and clean.pixelColor(24, 24).blue() < 50  # left out of the screenshot
+    assert clean.pixelColor(4, 4).red() > 200  # the rest of the sprig is there
+    stream = screen.engine._native.engine.read_bgra(screen.engine._native._slots["h"])
+    stream = np.frombuffer(stream, np.uint8).reshape(36, 64, 4)
+    assert stream[24, 44][0] > 200 and stream[24, 24][0] > 200  # still on stream
 
 
 def test_delete_key_asks_before_removing_a_bloom_sprig_or_leaf(app, tmp_path, monkeypatch):

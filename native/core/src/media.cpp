@@ -2630,7 +2630,7 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
         out->how.height = pic.height * 3 / 2;
         out->data = nullptr;
     }
-    // render/compositor.py YUV_MATRICES: Kr, Kb, then 1 for full range.
+    // sprigcore.py YUV_MATRICES: Kr, Kb, then 1 for full range.
     out->how.yuv[0] = pic.matrix == 709 ? 0.2126f : pic.matrix == 2020 ? 0.2627f : 0.299f;
     out->how.yuv[1] = pic.matrix == 709 ? 0.0722f : pic.matrix == 2020 ? 0.0593f : 0.114f;
     out->how.yuv[2] = pic.full ? 1.0f : 0.0f;
