@@ -11012,5 +11012,9 @@
  "Active in Chat": "Activos en el chat",
  "Everyone in Chat": "Todos en el chat",
  "Lurkers Too, Twitch Only": "También quien solo mira, solo en Twitch",
- "Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › Destinations).": "Por ahora solo camina quien escribe. Vuelve a iniciar sesión en Twitch para que también camine quien solo mira (Ajustes › Salir en directo › Destinos)."
+ "Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › Destinations).": "Por ahora solo camina quien escribe. Vuelve a iniciar sesión en Twitch para que también camine quien solo mira (Ajustes › Salir en directo › Destinos).",
+ "The stream can't keep up": "El directo no da abasto",
+ "480p is lighter, a little softer": "480p es más ligero, algo menos nítido",
+ "Use 480p": "Usar 480p",
+ "480p saved for your next stream": "480p guardado para tu próximo directo"
 }

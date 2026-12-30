@@ -10996,5 +10996,9 @@
  "Active in Chat": "Actifs dans le chat",
  "Everyone in Chat": "Tout le chat",
  "Lurkers Too, Twitch Only": "Même sans écrire, Twitch seulement",
- "Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › Destinations).": "Pour l'instant, seuls ceux qui écrivent marchent. Reconnectez-vous à Twitch pour que ceux qui regardent sans écrire marchent aussi (Réglages › Passer en direct › Destinations)."
+ "Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › Destinations).": "Pour l'instant, seuls ceux qui écrivent marchent. Reconnectez-vous à Twitch pour que ceux qui regardent sans écrire marchent aussi (Réglages › Passer en direct › Destinations).",
+ "The stream can't keep up": "Le stream ne suit pas",
+ "480p is lighter, a little softer": "Le 480p est plus léger, un peu moins net",
+ "Use 480p": "Passer en 480p",
+ "480p saved for your next stream": "480p enregistré pour votre prochain stream"
 }
