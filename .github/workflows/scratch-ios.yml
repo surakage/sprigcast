@@ -1,0 +1,21 @@
+name: Scratch iPhone check of main
+on: push
+permissions:
+  contents: read
+jobs:
+  ios:
+    # iPhone compile check on a Mac runner. Unsigned: signing and TestFlight come later (Hawthorn).
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - name: iPhone compiles
+        run: flutter build ios --debug --no-codesign --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
