@@ -15925,11 +15925,29 @@ class MainWindow(QMainWindow):
 
     def use_light_settings(self, why: str = "") -> bool:
         """Offer the light settings (720p, 30 fps, fast encoder). True if they were applied."""
+        if self.streaming is not None or self.recording is not None:
+            msgbox.information(self, tr("Light settings"), tr("Stop streaming and recording first."))
+            return False
+        with self._clips_paused():
+            return self._use_light_settings(why)
+
+    @contextlib.contextmanager
+    def _clips_paused(self):
+        """(Dew, build 13: Optimize and Light settings refused while Clips was on, as it is for many people) Clips
+        stop for the check and come back after it, with the settings it picked."""
+        paused = self.replay is not None
+        if paused:
+            log.info("clips: paused for a check of this PC")
+            self._toggle_replay(False)
+        try:
+            yield
+        finally:
+            if paused and self.replay is None and self.streaming is None and self.recording is None:
+                self._toggle_replay(True)
+
+    def _use_light_settings(self, why: str = "") -> bool:
         from sprigcast.app import lowend
 
-        if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, tr("Light settings"), tr("Stop streaming, recording and the replay buffer first."))
-            return False
         cpu = pick_codec() == "libx264"
         facts = lowend.pc_facts()
         older = bool(lowend.older_reasons(facts))
@@ -16011,14 +16029,18 @@ class MainWindow(QMainWindow):
         """Optimize for this PC: check the PC, set what fits and say why (Fine-tune for the hands-on choices).
         Only the first start asks what SprigCast is for first. True if any settings were applied."""
         one_click = not first_run
-        from sprigcast.app import lowend
+        if self.streaming is not None or self.recording is not None:
+            msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming and recording first."))
+            return False
+        with self._clips_paused():
+            return self._optimize(first_run, wants, one_click)
+
+    def _optimize(self, first_run: bool, wants: tuple[bool, bool] | None, one_click: bool) -> bool:
         from PySide6.QtWidgets import QDialog
 
+        from sprigcast.app import lowend
         from sprigcast.app.wizard import OptimizeWizard
 
-        if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming, recording and the replay buffer first."))
-            return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
         wizard.loads = self._load_now  # the open garden as it draws now, and the graphics card
