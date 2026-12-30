@@ -1,6 +1,7 @@
 """The chat source: the shared feed drawn onto the canvas."""
 
 import numpy as np
+import pytest
 
 from sprigcast.chat import ChatMessage, readable_colour
 from sprigcast.chat.feed import Feed, FEED
@@ -163,3 +164,71 @@ def test_chat_has_a_sample_for_build():
         frame = ChatSource.sample(settings)
         assert frame.shape[1] == settings.get("width", 480)
         assert frame[..., 3].any()  # something drawn, not an empty box
+
+
+def _moving_box(monkeypatch, look: str, height: int = 420):
+    """A box of chat with a moving emote in every message, up into the part that fades."""
+    from PIL import Image
+
+    from sprigcast.sources import chat
+
+    emote = chat.Moving([Image.new("RGBA", (40, 40), (250, 60 * i, 90, 255 - 40 * i)) for i in range(4)], [0.1] * 4)
+    monkeypatch.setattr(chat.EMOTES, "get", lambda url: emote if url == "wave" else None)
+    monkeypatch.setattr(chat, "emote_url", lambda message, key: key)
+    lines = [chat.Line(chat.ChatMessage("twitch", f"Viewer{i}", "hello wave there", emotes=[(6, 9, "wave")]), 1.0 + i)
+             for i in range(12)]
+    box = chat.ChatBox({**chat.DEFAULTS, "chat_look": look, "width": 420, "height": height})
+    return box, lines
+
+
+@pytest.mark.parametrize("look", ["card", "pixel", "outline", "tags"])
+def test_the_engine_draws_moving_emotes_as_they_are_painted(monkeypatch, look):
+    box, lines = _moving_box(monkeypatch, look)
+    box.draw(lines, 1000.0)
+    assert box.scene[2]
+    for now in (1000.0, 1000.11, 1000.23):
+        was = box.frame(now).astype(float)
+        was = np.concatenate([was[..., 2::-1] * was[..., 3:] / 255, was[..., 3:]], axis=2)  # RGBA -> pBGRA
+        assert np.abs(was - box.listed(now).picture()).max() <= 3
+
+
+def test_only_the_emote_that_moved_on_goes_to_the_engine(monkeypatch):
+    box, lines = _moving_box(monkeypatch, "outline")
+    box.draw(lines, 1000.0)
+    first, again, later = (({p.key for p in box.listed(now).places}) for now in (1000.02, 1000.05, 1000.15))
+    assert first == again
+    assert {k.partition(":")[0] for k in later - first} == {"emote"}
+    box.draw(lines[:-1], 1000.0)
+    assert next(iter(box.listed(1000.02).places)).key not in first  # a new message: the box again
+
+
+def test_an_emote_moving_at_the_top_leaves_the_fade_alone(monkeypatch):
+    """The whole box was faded a second time with it: the oldest words went darker while an emote moved there."""
+    for height in range(380, 480, 6):  # until one sits in the part that fades
+        box, lines = _moving_box(monkeypatch, "pixel", height)
+        box.draw(lines, 1000.0)
+        _image, pixels, placed = box.scene
+        if any(y < height * 0.12 for _p, _x, y, _w, _h in placed):
+            break
+    else:
+        raise AssertionError("no emote in the fade")
+    apart = np.abs(box.frame(1000.0).astype(int) - pixels).max(axis=2)
+    for _p, x, y, w, h in placed:
+        apart[y:y + h, x:x + w] = 0
+    assert apart.max() == 0
+
+
+def test_chat_hands_the_engine_a_list_only_while_it_moves(monkeypatch):
+    from sprigcast.core import drawn
+    from sprigcast.sources import chat
+
+    box, lines = _moving_box(monkeypatch, "card")
+    box.draw(lines, 1000.0)
+    source = chat.ChatSource("chat-1", {})
+    source._box, source._frame = box, box.frame(1000.0)
+    monkeypatch.setattr(source, "_changed", lambda now: None)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    assert isinstance(source.video_frame(), drawn.Drawn)
+    source._moved = 0.0
+    monkeypatch.setattr(chat, "PAINTED", True)  # SPRIGCAST_CHAT_PAINTED=1 goes back
+    assert isinstance(source.video_frame(), np.ndarray)

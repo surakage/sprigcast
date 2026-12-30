@@ -525,6 +525,8 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   is only where it's drawn. A fade between pictures of the same shape (mouth, eyes) sends just the box where they
   differ, blended, with the rest of the picture drawn as four crops of the art around it; a fade between
   different shapes sends the blended box they cover together (`tests/test_native_pngtuber.py`).
+- **Chat's moving emotes** (`sources/chat.ChatBox.listed`): the box without them goes to the card once a message;
+  15 times a second only the emotes that moved on are sent, each at its own size (`tests/test_chat_source.py`).
 
 ## Phase 7: capture inside the engine (`native/core/src/capture_wgc.cpp`)
 

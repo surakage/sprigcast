@@ -34,7 +34,7 @@ from sprigcast.core.events import (
     UpdateSourceSettings,
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
-from sprigcast.core import drawn, pacing, retire, worn
+from sprigcast.core import drawn, pacing, painted, retire, worn
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -2656,7 +2656,7 @@ class Engine:
         """compositor.upload, saying which source's picture it was if the copy fails. The PC heavy run
         (2026-11-17) had an access violation inside the copy to the card, twice, with nothing to say whose."""
         if isinstance(frame, drawn.Drawn):  # a list of pictures (core/drawn.py): Python's compositor gets it painted
-            frame = frame.picture()
+            frame, order = frame.picture(), painted.Frame.channel_order
         try:
             compositor.upload(source_id, frame, order, layout)
         except Exception:
