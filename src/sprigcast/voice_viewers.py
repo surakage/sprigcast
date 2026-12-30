@@ -142,17 +142,16 @@ def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
 
 
 def gift(event, settings: dict[str, Any] | None = None) -> str | None:
-    """A TikTok gift a voice names puts it on (one of them, when several name it): the voice's id, or None when none
-    names it. One that can't go on (this viewer's is still waiting, too many waiting) is thanked in TikTok chat."""
-    import random
-
+    """A TikTok gift a voice names puts it on (the first on the page, when several name it): the voice's id, or None
+    when none names it. One that can't go on (this viewer's is still waiting, too many waiting) is thanked in TikTok chat."""
     if not GIFTS_ON or getattr(event, "platform", "") != "tiktok" or getattr(event, "kind", "") != "cheer":
         return None
     settings = settings if settings is not None else load()
     if not settings["on"]:  # (Petal) the switch above the gift boxes stops them too
         return None
     sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip()
-    names = [voice_id for voice_id, wanted in settings["gifts"].items() if sent and wanted == sent.lower()]
+    names = [v.id for v in offered() if sent and settings["gifts"].get(v.id) == sent.lower()]  # (Peony: a paid gift
+    # is never left to chance) the first voice on the page that names it
     if not names:
         return None
     from sprigcast import community
@@ -166,7 +165,7 @@ def gift(event, settings: dict[str, Any] | None = None) -> str | None:
         if len(_GIFTS_SEEN) > 2000:
             _GIFTS_SEEN.clear()
         _GIFTS_SEEN.add(ref)
-    voice_id, viewer = random.choice(names), str(getattr(event, "user", "") or "")
+    voice_id, viewer = names[0], str(getattr(event, "user", "") or "")
     ok, words = _play(viewer, voice_id, settings)
     name = voices.BY_ID[voice_id].name
     _tiktok_say(f"{viewer} gave the streamer {name}!" if ok else

@@ -119,5 +119,7 @@ def test_a_tiktok_gift_puts_its_voice_on(asked, monkeypatch):
     assert voice_viewers.gift(sent("Galaxy")) is None  # no voice names it
     assert voice_viewers.gift(sent("Rose", ref="b")) is None and "thanks for the Rose" in said[-1][0]  # still waiting
     assert voice_viewers.gift(sent("Rose", "Moss", "c"), {**s, "on": False}) is None and len(asked) == 1
+    two = {**s, "gifts": {"tiny": "lion", "deep": "lion"}}  # (Peony) never by chance: the first on the page
+    assert voice_viewers.gift(sent("Lion", "Oak", "l1"), two) == "deep"
     monkeypatch.setattr(voice_viewers, "GIFTS_ON", False)
-    assert voice_viewers.gift(sent("Rose", "Moss", "d")) is None and len(asked) == 1
+    assert voice_viewers.gift(sent("Rose", "Moss", "d")) is None and len(asked) == 2
