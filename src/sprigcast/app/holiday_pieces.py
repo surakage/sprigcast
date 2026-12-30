@@ -227,6 +227,79 @@ def _coin(p):
     p.restore()
 
 
+def _plain_coin(hole=None):
+    def draw(p):
+        _fill(p, "#d9982a")
+        _dot(p, 12, 12, 11)
+        _fill(p, "#ffd34d")
+        _dot(p, 12, 12, 8.6)
+        if hole:  # an old Chinese coin's square hole
+            _fill(p, hole)
+            p.drawRect(QRectF(8.6, 8.6, 6.8, 6.8))
+        else:
+            _pen(p, "#fff0b0", 2)
+            p.drawArc(QRectF(6.4, 6.4, 11.2, 11.2), 100 * 16, 80 * 16)
+    return draw
+
+
+def _menorah(metal):
+    def draw(p):
+        _pen(p, metal, 1.5)
+        for r in (2.6, 5.2, 7.8, 10.4):
+            p.drawArc(QRectF(12 - r, 9 - r, 2 * r, 2 * r), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(12, 6.5), QPointF(12, 21.5))
+        p.drawLine(QPointF(7.5, 22.4), QPointF(16.5, 22.4))
+        for k in range(-4, 5):  # eight flames, and the middle one higher
+            _fill(p, "#ffb52e")
+            _dot(p, 12 + 2.6 * k, 3.4 if k == 0 else 6.6, 1.15, 2)
+    return draw
+
+
+def _dreidel(body, side):
+    def draw(p):
+        _fill(p, side)
+        p.drawRoundedRect(QRectF(10.6, 1, 2.8, 7), 1.2, 1.2)
+        _fill(p, body)
+        p.drawPath(_path((4.5, 6.5), (19.5, 6.5), (19.5, 15.5), (12, 23.5), (4.5, 15.5)))
+        _fill(p, side)
+        p.drawPath(_path((15, 6.5), (19.5, 6.5), (19.5, 15.5), (12, 23.5), (15, 15.5)))
+        _fill(p, "#ffffff")
+        p.drawRect(QRectF(4.5, 9.4, 15, 1.8))
+    return draw
+
+
+def _star_of_david(color):
+    def draw(p):
+        p.setPen(QPen(QColor(color), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin))
+        for turn in (-90, 90):
+            corners = [math.radians(turn + k) for k in (0, 120, 240)]
+            p.drawPath(_path(*((12 + 9.8 * math.cos(a), 12 + 9.8 * math.sin(a)) for a in corners)))
+    return draw
+
+
+def _lantern(p):
+    _pen(p, "#e0a21b", 1.5)
+    p.drawLine(QPointF(12, .8), QPointF(12, 4))
+    for x in (10.2, 12, 13.8):
+        p.drawLine(QPointF(x, 18), QPointF(x, 23.2))
+    _fill(p, "#e8303c")
+    _dot(p, 12, 10.5, 10, 7)
+    _pen(p, "#ff8a7a", 1.2)
+    p.drawEllipse(QPointF(12, 10.5), 4.6, 6.4)
+    _fill(p, "#ffcf4a")
+    p.drawRoundedRect(QRectF(7.6, 2.8, 8.8, 2.6), 1, 1)
+    p.drawRoundedRect(QRectF(7.6, 15.8, 8.8, 2.6), 1, 1)
+
+
+def _envelope(p):
+    _fill(p, "#d9222f")
+    p.drawRoundedRect(QRectF(5, 1, 14, 22), 1.6, 1.6)
+    _fill(p, "#f0505a")
+    p.drawPath(_path((5, 2.5), (19, 2.5), (12, 9.5)))
+    _fill(p, "#ffcf4a")
+    _dot(p, 12, 12, 3.6)
+
+
 def _petal(color):
     path = _path((12, 1), (21, 9, 18, 23, 12, 23), (6, 23, 3, 9, 12, 1))
     return _shape(path, color)
@@ -498,6 +571,11 @@ def looks(effect: str, light: bool, ratio: float) -> list[Look]:
     if effect == "snow":
         return [still(6, 3.2, _ball(snow)), still(4, 4.2, _ball(snow)), turning(4, 12.5, _flake(ice)),
                 turning(4, 10, _flake(snow)), star(3, 7, ice)]
+    if effect == "hanukkah":
+        blue = "#2f6fe0" if light else "#6ea2ff"
+        return [still(3, 19, _menorah("#b98518" if light else "#e9c25a")),
+                turning(3, 14, _dreidel("#4d8dff", "#2f62c4")), turning(4, 12, _star_of_david(blue)),
+                turning(3, 9.5, _plain_coin()), star(3, 8, blue), star(3, 8, "#8aa0b8" if light else "#ffffff")]
     if effect == "christmas":
         return [still(4, 3.4, _ball(snow)), turning(3, 11.5, _flake(ice)), turning(3, 16, _cane),
                 still(2, 15, _bauble("#e33b4e", "#ffd866")), still(2, 15, _bauble("#2f9a55", "#ffe9b0")),
@@ -511,6 +589,9 @@ def looks(effect: str, light: bool, ratio: float) -> list[Look]:
         return [still(4, 9, _shape(HEART, "#ff5c8a"), RISE), still(3, 11, _shape(HEART, "#ff8fb1"), RISE),
                 still(3, 12.5, _heart_two("#e8395f", "#ffb3c7"), RISE),
                 still(2, 19.5, _heart_balloon("#ff4d73", string), RISE), star(3, 7, "#ff8fb1" if light else "#ffd0de")]
+    if effect == "lunar":  # Lunar New Year
+        return [still(4, 17, _lantern), turning(3, 14, _envelope), turning(3, 10.5, _plain_coin("#a06a12")),
+                turning(3, 11, _blossom("#ff9ec7", "#ffe066")), bursts(2, 24, gold, "#ff4a5e"), star(3, 8, gold)]
     if effect == "history":  # Black History Month: quiet stars
         return [star(6, 9, "#e0483e"), star(6, 9, gold), star(6, 9, "#2f9a55" if light else "#4fc47a")]
     if effect == "clovers":

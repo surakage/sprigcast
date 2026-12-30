@@ -34,7 +34,7 @@ def app():
 
 def test_auto_follows_the_calendar_and_the_birthday():
     assert he.effect_for(he.AUTO, dt.date(2026, 12, 27)) == "snow"
-    assert he.effect_for(he.AUTO, dt.date(2027, 2, 10)) == "hearts"
+    assert he.effect_for(he.AUTO, dt.date(2028, 2, 10)) == "hearts"
     assert he.effect_for(he.AUTO, dt.date(2027, 10, 28)) == "bats"
     assert he.effect_for(he.AUTO, dt.date(2027, 3, 26)) == "eggs"  # Easter 2027 is 28 March
     assert he.effect_for(he.AUTO, dt.date(2027, 3, 17)) == "clovers"  # not on the cards' calendar
@@ -47,6 +47,20 @@ def test_auto_follows_the_calendar_and_the_birthday():
     assert he.effect_for(he.AUTO, dt.date(2027, 7, 1), born=(7, 1)) == "confetti"
     assert he.effect_for(he.OFF, dt.date(2026, 12, 27)) is None
     assert he.effect_for("leaves", dt.date(2027, 7, 1)) == "leaves"
+
+
+def test_hanukkah_and_lunar_new_year_follow_their_own_calendars():
+    def auto(*day):
+        return he.effect_for(he.AUTO, dt.date(*day))
+
+    assert [auto(2026, 12, d) for d in (3, 4, 12, 13)] == ["christmas", "hanukkah", "hanukkah", "christmas"]
+    # 2027: it starts on Christmas Eve, so Christmas Eve and Day stay Christmas, and New Year keeps its days
+    assert [auto(2027, 12, d) for d in (24, 25, 26, 27, 29, 30)] == ["christmas"] * 2 + ["hanukkah"] * 3 + ["confetti"]
+    assert auto(2032, 11, 27) == "hanukkah"  # it can start in November
+    assert [auto(2027, 2, d) for d in (4, 5, 6, 12, 13)] == ["history", "lunar", "lunar", "lunar", "hearts"]
+    assert [auto(2029, 2, d) for d in (13, 14, 15)] == ["lunar", "hearts", "lunar"]
+    assert set(he.HANUKKAH) == set(he.LUNAR) == set(range(2026, 2051))
+    assert auto(2060, 12, 5) == "christmas"
 
 
 def test_every_day_of_the_year_shows_something():
