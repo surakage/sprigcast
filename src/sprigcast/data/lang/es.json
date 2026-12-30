@@ -4554,7 +4554,7 @@
  "Viewers are told in chat right away if their answer fits the category.": "El chat les dice enseguida a los espectadores si su respuesta encaja en la categoría.",
  "Viewers are told in chat if their guess is right or wrong (Say Right or Wrong, in Rounds).": "El chat les dice a los espectadores si acertaron o no (Decir si acertó o no, en Rondas).",
  "After each clue, chat hears who got it right and who got it wrong.": "Después de cada pista, el chat dice quién acertó y quién no.",
- "Viewers are told in chat when their word isn't one of the words, or was found already.": "El chat les dice a los espectadores si su palabra no es una de las palabras o si ya se encontró.",
+ "Viewers are told in chat when their word isn't one of the words, or was found already.": "El chat les dice a los espectadores si su palabra no está en la lista o si ya se encontró.",
  "!bingo says so when a card has no Bingo yet.": "!bingo avisa cuando un cartón aún no tiene Bingo.",
  "Say Right or Wrong": "Decir si acertó o no",
  "1st Place": "1.er puesto",
