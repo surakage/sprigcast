@@ -616,7 +616,7 @@ class PngtuberDialog(SettingsDialog):
             chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             chip.customContextMenuRequested.connect(lambda _p, o=outfit: self._forget(o))
             chips.append(chip)
-        save = step_controls.add_button("Save as Outfit")
+        save = step_controls.raised_button("Save as Outfit")
         save.clicked.connect(self._save_outfit)
         self.outfit_row.set_items([*chips, save])
 

@@ -2668,11 +2668,9 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
             show()
         bin_.clicked.connect(remove)
         pick.currentIndexChanged.connect(lambda _i: show())
-    add = QPushButton(tt(listed.get("add", "+ Add")))
-    add.setObjectName("listAdd")
-    add.setStyleSheet(theme.button_style(16, "6px 14px"))  # (Petal) a raised pill, as every button
-    add.setAutoDefault(False)
-    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    from sprigcast.app.step_controls import add_button
+
+    add = add_button(listed.get("add", "Add").lstrip("+ "))  # (Petal 2026-12-30) the plain green one, as every list
     add_line = QHBoxLayout()
     add_line.setContentsMargins(0, 2, 0, 0)
     add_line.addWidget(add)

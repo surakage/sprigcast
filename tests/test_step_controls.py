@@ -183,3 +183,17 @@ def test_a_number_that_can_be_off_has_a_switch(pop_up, qapp):
 def test_each_switch_keeps_what_was_saved(pop_up, stem, key, saved):
     dialog = pop_up(stem, **{key: saved})
     assert dialog.rows[key].switch.isChecked() == bool(saved) and dialog.values()[key] == saved
+
+
+def test_every_lists_add_is_the_same_plain_green_one():
+    """(user 2026-12-27 "this add looks clunky"; Petal 2026-12-30: Goal Tracker's was still grey) the lists' Add is
+    the shared green plus and "Add", with its full words as the tip; a button that saves keeps its raised pill."""
+    from sprigcast.app import step_controls
+    from sprigcast.app.socials_editor import SocialsEditor
+    from sprigcast.store import socials
+
+    for add in (step_controls.add_button("Add a Goal"), step_controls.LineRows("one", "Add a Message").add,
+                SocialsEditor("", socials).add):
+        assert add.objectName() == "plusButton" and add.text() == "Add" and add.toolTip().startswith("Add a ")
+    save = step_controls.raised_button("Save as Outfit")
+    assert save.objectName() != "plusButton" and save.text() == "+ Save as Outfit"
