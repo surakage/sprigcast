@@ -195,6 +195,10 @@ PAGE_CUSHION = BLOCK * 5
 # page's own queue kept before as well, about.
 PAGE_FED_CUSHION = BLOCK * 8
 CATCH_UP = 4  # blocks pushed at most in one go after the feeder was held up (more would only add delay)
+# ... the earlier ones are read and let go, so a sound that counts its own samples (a plugin's, a replay's) stays with
+# its picture: unread, they made it late by as much for as long as it played (85 ms after the engine started again,
+# Dew's fault run on 0.7 test build 12, 2026-12-30).
+MISSED_MOST = 94  # blocks, about 2 s: held up for longer, it goes on from where it was
 AHEAD_MOST = 24  # ... and of a sound kept well ahead (ahead_of), which hands on everything it has
 WAIT_MS = 200
 # A sound whose device the engine reads itself, with settings that stayed as they were, is looked at in full on every
@@ -847,7 +851,7 @@ class NativeMixer:
             if now <= self._fed:
                 continue
             try:
-                self.step(min(CATCH_UP, now - self._fed) if self._fed >= 0 else 1)
+                self.step(now - self._fed if self._fed >= 0 else 1)
             except Exception as exc:  # noqa: BLE001 - never end the sound thread: the next block tries again
                 self._problem("feeding the mixer", exc)
             self._fed = now
@@ -866,6 +870,10 @@ class NativeMixer:
         self._send_ducking()
         self._send_push(sounds)
         self._sync_taps()
+        missed = blocks - CATCH_UP
+        blocks = min(CATCH_UP, blocks)
+        if missed > 0:
+            self._pass_by(sounds, min(missed, MISSED_MOST))
         for n in range(blocks):
             for source, sound in sounds:
                 if sound.capture is not None:
@@ -887,6 +895,18 @@ class NativeMixer:
                     kept = getattr(source, "sound_kept", None)
                     if kept is not None:
                         kept()
+
+    def _pass_by(self, sounds, blocks: int) -> None:
+        """The feeder was held up: what each Python sound had for the first blocks it missed is read and let go."""
+        for source, sound in sounds:
+            if sound.capture is not None or sound.page is not None or sound.media is not None \
+                    or (sound.cushion > PY_CUSHION and ahead_of(source)):
+                continue  # the engine reads it itself, or it hands on all it has (_push_ahead)
+            try:
+                for _ in range(blocks):
+                    source.read_block(BLOCK)
+            except Exception as exc:  # noqa: BLE001 (the next block tries again)
+                self._problem(f"source {getattr(source, 'id', '?')}", exc)
 
     def _drain(self) -> None:
         self._hand_out(listen.LISTENERS)

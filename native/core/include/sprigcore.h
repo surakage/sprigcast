@@ -906,6 +906,15 @@ SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const 
  * SC_ERR_ARGUMENT: not running, or only one of the two has a device. Added after interface 59; look it up before
  * calling (sprigcore.Writer.move_device). */
 SC_API int sc_writer_move_device(sc_writer *writer, void *device);
+/* Windows: the writer's video encoder goes back on the card, on this device (the engine's new one, after it made its
+ * device again or was started again), from wherever it is now, the way sc_writer_move_device does it: beside the
+ * running one, no picture waits. The writer's on_card statistic is 0 until it's there; from then on it takes that
+ * device's textures again. One that won't open: the encoder in use goes on. SC_ERR_ARGUMENT: not running, no device,
+ * or not Windows. Added after interface 59; look it up before calling (sprigcore.Writer.to_card). */
+SC_API int sc_writer_to_card(sc_writer *writer, void *device);
+/* How many times its encoder went on from memory because the engine let go of the graphics device it was on (each is a
+ * reason to call sc_writer_to_card once the engine has a device again). Added after interface 59. */
+SC_API int sc_writer_left_card(sc_writer *writer);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
 /* fixed != 0: keyframes come only every keyframe_frames, whoever asks for one (sc_writer_keyframe, a recording or a

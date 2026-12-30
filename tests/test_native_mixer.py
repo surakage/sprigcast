@@ -463,3 +463,34 @@ def test_a_held_back_mixer_keeps_the_sound_as_long_as_the_picture(player_lib, mo
         assert ticks == pytest.approx(expected, abs=0.25 * 48000 / BLOCK)  # within 250 ms; skipping lost 1.5 s
     finally:
         m.close()
+
+
+def test_a_sound_keeps_its_time_after_the_feeder_was_held_up(player_lib):  # noqa: F811
+    """Dew's fault run on 0.7 test build 12: Python stood still for about 8 blocks as the engine started again, only 4
+    were read of each sound, and a plugin's beeps came 85 ms late from then on."""
+    from sprigcast.audio.native_mixer import CATCH_UP, MISSED_MOST, NativeMixer
+
+    class Counting:
+        id, kind, name = "beeps", "plugin", "Beeps"
+        settings, muted, audio_chain, on_program = {}, False, None, True
+        gain = 1.0
+        read = 0
+
+        def read_block(self, n):
+            self.read += 1
+            return np.full((n, 2), 0.001 * self.read, np.float32)
+
+    source = Counting()
+    mixer = NativeMixer(lambda levels: None, clocked=False)
+    try:
+        mixer.set_sources([source])
+        pushed = []
+        mixer._push, plain = lambda *a, **k: (pushed.append(source.read + 1), plain(*a, **k)), mixer._push
+        mixer._feed(1)
+        assert source.read == 1
+        mixer._feed(8)
+        assert source.read == 9 and pushed == [1] + list(range(10 - CATCH_UP, 10))  # the newest are what plays
+        mixer._feed(1000)  # asleep for long: it goes on from about where it was
+        assert source.read == 9 + MISSED_MOST + CATCH_UP
+    finally:
+        mixer.close() if hasattr(mixer, "close") else mixer.stop()

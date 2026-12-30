@@ -627,3 +627,80 @@ def test_twitchs_encoders_share_one_device_apart_from_the_engines(monkeypatch):
     monkeypatch.setattr(sprigcore, "encoder_device", refuses)
     device, holder = gpu_share.encoder_device()
     assert device.value == 1000 and holder is None  # the engine's, as before
+
+
+def test_an_encoder_goes_back_on_the_card_after_the_engine_started_again(tmp_path, monkeypatch):
+    """Dew's fault run on 0.7 test build 12: after a restart the recording's pictures went through memory to its end,
+    and every encoder kept card memory of its own (+205 MB)."""
+    from ctypes import c_void_p
+    from types import SimpleNamespace
+
+    from sprigcast.output import recorder
+    from sprigcast.render import gpu_share
+
+    monkeypatch.delenv("SPRIGCAST_NO_CARD_BACK", raising=False)
+    now, moved, engine, let_go = [100.0], [], [None], []
+    monkeypatch.setattr(recorder.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(gpu_share, "native_device", lambda: engine[0] and c_void_p(engine[0]))
+    monkeypatch.setattr(gpu_share, "encoder_device", lambda: (c_void_p(3000), "held"))
+    monkeypatch.setattr(gpu_share, "_release", lambda device: let_go.append(device.value))
+
+    def recording(**kept):
+        rec = Recorder.__new__(Recorder)
+        rec.path, rec.left, stats = tmp_path / "a.mkv", 0, SimpleNamespace(on_card=1)
+        rec.__dict__.update(kept)
+        writer = SimpleNamespace(on_card=True, left_card=lambda: rec.left, to_card=lambda d: moved.append(d) or True)
+        return rec, stats, lambda: rec._card_again(writer, stats)
+
+    rec, stats, look = recording()
+    look()
+    assert not rec._card_lost and not moved
+    rec.left, stats.on_card = 1, 0  # the engine's device went: the encoder went on from memory
+    look()
+    assert rec._card_lost and not moved
+    now[0] += 2
+    rec.left = 2  # another fault: it waits again
+    look()
+    now[0] += 2
+    look()
+    assert not moved
+    now[0] += 2  # the engine isn't back yet
+    look()
+    assert not moved
+    engine[0] = 2000
+    now[0] += 2
+    look()
+    assert moved == [2000] and let_go == [2000] and rec._card_lost  # on its way: still from memory
+    look()
+    assert moved == [2000]
+    stats.on_card = 1
+    look()
+    assert not rec._card_lost  # the engine hands it its frames on the card again
+    now[0] += 60
+    look()
+    assert moved == [2000]
+
+    beside, stats, look = recording(_device_held="old", _card_lost=True)  # one on the encoders' own device
+    beside.left, stats.on_card = 1, 0
+    look()
+    now[0] += 4
+    look()
+    stats.on_card = 1
+    look()
+    assert moved == [2000, 3000] and beside._device_held == "held" and beside._card_lost  # its frames: from memory
+
+    shared, stats, look = recording()
+    shared.card_lost("another output takes the same frames on the card")
+    shared.card_lost("the engine started again", back=True)
+    now[0] += 4
+    look()
+    stats.on_card = 1
+    look()
+    assert len(moved) == 3 and shared._card_lost
+
+    monkeypatch.setenv("SPRIGCAST_NO_CARD_BACK", "1")
+    off, stats, look = recording()
+    off.card_lost("the engine started again", back=True)
+    now[0] += 4
+    look()
+    assert len(moved) == 3 and off._card_lost
