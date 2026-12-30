@@ -103,7 +103,7 @@ def test_chat_message_only_never_shows_the_card(rc, monkeypatch):
     source = create_source("roll_call", "r", {"on_screen": showing.CHAT})
     rc.heard(checkin("Fern", "1"), DAY1)
     assert not source.video_frame()[..., 3].any()
-    assert ("chat", "Chat Message Only") in rc.RollCallSource.choices["on_screen"]
+    assert ("chat", "Hide, Chat Only") in rc.RollCallSource.choices["on_screen"]
 
 
 def test_apps(rc):
