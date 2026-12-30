@@ -207,6 +207,16 @@ WARM_STINGERS = 4  # stinger clips kept open ahead of a switch, at most
 STINGER_WAIT_S = 2.0  # a stinger clip that has not started by then is swapped for a quick fade
 
 
+def file_stamp(path: str) -> tuple | None:
+    """(size, change time) of a file, or None: a stinger opened ahead is opened again if its file was replaced since
+    (user 2026-12-30: their overlay's theme switch copies that theme's stinger over the one SprigCast plays)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
 def stinger_path(transition, canvas) -> str:
     """The clip a canvas plays: the vertical one on a tall canvas when there is one."""
     sting = transition.stinger
@@ -1518,7 +1528,7 @@ class Engine:
         key = self._stinger_key(path, transition, collection)
         with self._warm_lock:
             player = self._warm.pop(key, None)
-        if player is not None and player.error is None:
+        if player is not None and player.error is None and getattr(player, "stamp", None) == file_stamp(path):
             return player  # opened ahead: its first pictures are waiting
         if player is not None:
             player.close()
@@ -1560,7 +1570,9 @@ class Engine:
     def _open_warm(self, key: tuple) -> None:
         player = None
         try:
+            stamp = file_stamp(key[0])  # before opening: a file swapped while it opens counts as changed
             player = open_stinger(*key)
+            player.stamp = stamp
             player.start()
         except Exception as exc:  # noqa: BLE001 (opened at the switch instead)
             log.warning("stinger %s couldn't be opened ahead: %s", key[0], exc)
