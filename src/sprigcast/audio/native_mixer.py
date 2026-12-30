@@ -680,6 +680,7 @@ class NativeMixer:
 
     native = True
     _push_silence = False  # SPRIGCAST_PUSH_SILENCE, or an engine that can't keep silence itself (_push)
+    _read_pages = False  # SPRIGCAST_PAGE_SOUND_READ (_page)
 
     def __init__(self, report: Callable[[dict[str, tuple[float, float]]], None], clocked: bool = True):
         self.report = report
