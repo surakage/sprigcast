@@ -2425,6 +2425,65 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
 
 
+def test_tier_vote_settings_and_board_are_let_go_when_closed():
+    """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
+    editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a
+    closed Tier Board are let go."""
+    import gc
+    import weakref
+    from types import SimpleNamespace
+
+    import shiboken6
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert tv._tier_tiles_class() is tv._tier_tiles_class() and tv._board_class() is tv._board_class()
+
+    def drain():
+        for _ in range(4):
+            app.processEvents()
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            gc.collect()
+
+    def once():
+        d = SettingsDialog("Tier Vote", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        d.show()
+        app.processEvents()
+        tiles = d.fields["tiers"]
+        assert type(tiles) is tv._tier_tiles_class()
+        d.close()
+        d.deleteLater()
+        return weakref.ref(d), weakref.ref(tiles)
+
+    for _ in range(2):  # (what the first openings keep for good: caches, icons)
+        once()
+    drain()
+    before = len(app.allWidgets())
+    refs = [once() for _ in range(5)]
+    drain()
+    gone = [r() is None or not shiboken6.isValid(r()) for pair in refs for r in pair]
+    assert all(gone), gone
+    assert len(app.allWidgets()) <= before + 2, (before, len(app.allWidgets()))
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    boards = []
+    for _ in range(3):
+        window = tv.BoardWindow(api)
+        window.show()
+        app.processEvents()
+        boards.append(weakref.ref(window))
+        window.close()
+        window.deleteLater()
+        del window
+    drain()
+    assert all(r() is None or not shiboken6.isValid(r()) for r in boards)
+
+
 def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypatch):
     """Petal's Tier Vote spec: in I Drag, Quick Start asks which list comes first (from the lists as they are now)
     and has a Tier Board row with Open Board; Open Board shows in Chat Votes too. The first list plays once, then
@@ -2458,6 +2517,9 @@ def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypa
     tv.start_now({**settings, "mode": "chat"}, 4.0)
     assert game2.topic == "Snacks"  # chat's votes start at the top, whatever First List holds
 
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
     opened = []
     monkeypatch.setattr(tv, "open_board", lambda api: opened.append(api))
     d = SettingsDialog("Tier Vote", dict(cls.defaults), {**cls.defaults, "lists": lists, "pictures": False,
