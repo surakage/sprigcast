@@ -1198,6 +1198,9 @@ SC_API int sc_mixer_source_push(sc_mixer *mixer, int id, const float *stereo, in
  * (a sound Python makes, which waits for Python's lock). One that asked for less than 4 blocks keeps more, up to 4,
  * for a while after it runs dry anyway. */
 SC_API int sc_mixer_source_cushion(sc_mixer *mixer, int id, int frames);
+/* A pushed sound makes silence from here on: the mixer queues it by itself, as if a silent block were pushed for each
+ * block mixed, until the next sc_mixer_source_push. Added after interface 59; look it up before calling. */
+SC_API int sc_mixer_source_quiet(sc_mixer *mixer, int id);
 /* The sound reads straight from an engine player (NULL: pushed again). Once this returns the mixer no longer
  * reads the old player: unlink before sc_media_destroy. asleep: as sc_media_read_audio. */
 SC_API int sc_mixer_source_media(sc_mixer *mixer, int id, sc_media *media, int asleep);
@@ -1256,6 +1259,9 @@ SC_API int sc_mixer_tick(sc_mixer *mixer, int count);
  * timeout. *now: blocks mixed so far. */
 SC_API int sc_mixer_wait(sc_mixer *mixer, int64_t after, int timeout_ms, int64_t *now);
 SC_API int sc_mixer_levels(sc_mixer *mixer, int id, sc_mixer_level *out);
+/* sc_mixer_levels for `count` sounds in one call (one that's gone: silence). Added after interface 59; look it up
+ * before calling. */
+SC_API int sc_mixer_levels_of(sc_mixer *mixer, const int *ids, int count, sc_mixer_level *out);
 
 /* Sound capture (capture.cpp): a microphone or desktop sound read with WASAPI on a thread of its own and pushed
  * straight into a mixer's sound (as sc_mixer_source_push), at 48 kHz stereo. It finds its device again by itself

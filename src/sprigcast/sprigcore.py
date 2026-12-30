@@ -3186,6 +3186,14 @@ class SoundVisual:
             pass
 
 
+def _later(lib, name: str, args: list):
+    """A function added after the interface number was last raised, or None in an older library."""
+    fn = getattr(lib, name, None)
+    if fn is not None and fn.argtypes is None:
+        fn.argtypes, fn.restype = args, ctypes.c_int
+    return fn
+
+
 class SoundMixer:
     """The engine's sound mixer (include/sprigcore.h sc_mixer): one 48 kHz stereo mix of every sound, mixed on a
     thread of the engine's own (clocked) so it never waits on Python. audio/native_mixer.py drives it like
@@ -3241,6 +3249,15 @@ class SoundMixer:
 
         data = np.ascontiguousarray(block, dtype=np.float32)
         _check(self._call(self._lib.sc_mixer_source_push, int(source), data.ctypes.data, int(data.shape[0])))
+
+    def quiet(self, source: int) -> bool:
+        """A pushed sound is silent until its next push: the engine queues the silence itself. False: an older
+        engine can't, so go on pushing."""
+        fn = _later(self._lib, "sc_mixer_source_quiet", [ctypes.c_void_p, ctypes.c_int])
+        if fn is None:
+            return False
+        _check(self._call(fn, int(source)))
+        return True
 
     def set_filters(self, source: int, filters: list[tuple]) -> None:
         """A sound's built-in filters in order: (FILTER_*, the sound it follows or 0, its numbers), or for
@@ -3342,6 +3359,17 @@ class SoundMixer:
             _check(self._call(self._lib.sc_mixer_levels, int(source), ctypes.byref(self._level)))
             lv = self._level
             return lv.peak_db, lv.rms_db, lv.level, int(lv.underruns)
+
+    def levels_of(self, sources: list[int]) -> list[tuple[float, float, float, int]]:
+        """levels() of each, in one call."""
+        fn = _later(self._lib, "sc_mixer_levels_of", [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.c_int,
+                                                      ctypes.POINTER(MixerLevel)])
+        if fn is None:
+            return [self.levels(source) for source in sources]
+        n = len(sources)
+        out = (MixerLevel * max(1, n))()
+        _check(self._call(fn, (ctypes.c_int * max(1, n))(*sources), n, out))
+        return [(lv.peak_db, lv.rms_db, lv.level, int(lv.underruns)) for lv in out[:n]]
 
     def capture(self, source: int, device: str = "", loopback: bool | int = False) -> SoundCapture:
         """Read a microphone or desktop sound (by name; "" = the Windows default) straight into this sound.
