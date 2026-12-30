@@ -235,3 +235,30 @@ def test_a_card_s_second_line_wraps_once_before_it_is_cut(dialog):
     lines = first.note.text().split("\n")
     assert len(lines) == 2 and not lines[0].endswith("…")
     assert first.height() == second.height() > before
+
+
+def test_cards_that_grow_while_their_step_is_hidden_never_overlap():
+    """In Spanish a name takes a second line, so the cards grow: a grid on a step not shown yet has to pass it on."""
+    from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+
+    from sprigcast.app.live_stage import Switch
+
+    app = QApplication.instance() or QApplication([])
+    stack, page = QStackedWidget(), QWidget()
+    stack.addWidget(QWidget())
+    stack.addWidget(page)
+    column = QVBoxLayout(page)
+    grid = step_cards.Grid("switch")
+    for n in range(6):
+        grid.add(step_cards.switch_card(Switch(), f"Respuestas largas en el chat {n}", "chat"))
+    column.addWidget(grid)
+    column.addStretch(1)
+    stack.resize(420, 700)
+    stack.show()
+    app.processEvents()
+    stack.setCurrentIndex(1)
+    for _ in range(4):
+        app.processEvents()
+    assert grid.cards[3].y() >= grid.cards[0].geometry().bottom() + 1
+    assert grid.height() >= grid.cards[3].geometry().bottom() + 1
+    stack.close()

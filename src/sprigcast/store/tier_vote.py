@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 84, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1599,6 +1599,57 @@ def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any
             "votes": votes, "picks": {"Cookies": rows[at[0]], "Chips": rows[at[2]]}, "picked": True}
 
 
+FILM_VOTE_S, FILM_S = 4.0, 6.5  # the Test's vote stays open this long; the whole of either Test
+
+
+class Film:
+    """A Test played in the settings pop-up's own Preview (Dew, build 13: "A Vote" made no visible change and
+    "I Drag" stood still): the made-up list moving. A vote comes in, its clock runs down and the item lands in the
+    tier that won; or, in I Drag, the waiting items go into rows one by one. It touches nothing of a real game."""
+
+    def __init__(self, kind: str, settings: dict[str, Any]):
+        self.kind, self.settings, self.seconds = kind, settings, FILM_S
+        self.tiers = tiers_of(settings.get("tiers"))
+
+    def view(self, t: float) -> dict[str, Any]:
+        rows = names_of(self.tiers)
+        if self.kind == "drag":
+            out = sample_view(True, self.tiers)
+            waiting = list(out["tray"])
+            gone = min(len(waiting), int(t / (FILM_S / (len(waiting) + 1))))
+            for n, item in enumerate(waiting[:gone]):  # one more of them in a row every second or so
+                tier = rows[(2 * n + 1) % len(rows)]
+                out["placed"][tier].append(item)
+                if n == gone - 1:
+                    since = t - gone * (FILM_S / (len(waiting) + 1))
+                    if since < FLY_S + 0.4:
+                        out["landed"] = (item, tier, since)
+            out["tray"] = waiting[gone:]
+            return out
+        out = sample_view(False, self.tiers)
+        if t < FILM_VOTE_S:  # the votes come in while the clock runs down
+            share = min(1.0, (t + 0.4) / (FILM_VOTE_S - 0.6))
+            out["votes"] = {tier: n for tier, n in ((tier, int(n * share)) for tier, n in out["votes"].items()) if n}
+            out.update(left=sg.clock(FILM_VOTE_S - t), bar=max(0.0, 1 - t / FILM_VOTE_S))
+            if t < FLY_S:
+                out["fresh"] = t
+            return out
+        won = max(out["votes"], key=out["votes"].get, default=rows[0])  # the vote closes: it lands, and the next item is up
+        out["placed"][won].append(out["item"])
+        since = t - FILM_VOTE_S
+        out.update(item="Fruit", number=5, votes={}, left=sg.clock(FILM_VOTE_S), bar=1.0, picked=False,
+                   landed=("Popcorn", won, since))
+        if since < FLY_S:
+            out["fresh"] = since
+        return out
+
+    def picture(self, t: float, detail: float = 0.5):
+        return paint(self.view(max(0.0, min(t, self.seconds))), self.settings, detail)
+
+    def sound(self) -> None:
+        return None  # (Tier Vote has no sounds)
+
+
 @register(KIND)
 class TierVoteSource(Source):
     label = "Tier Vote"
@@ -1683,6 +1734,10 @@ class TierVoteSource(Source):
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
         # (Dew 2026-12-30) right-click > Preview: the card as it looks in a vote, or while I drag, before a real one
         return [(sid, label, "") for sid, label in PREVIEWS.items()]
+
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        return Film(simulation, {**cls.defaults, **settings}) if simulation in PREVIEWS else None
 
     def simulate(self, simulation: str) -> bool:
         """The made-up list part-way through, on the card for a few seconds, in the streamer's own tiers. No vote

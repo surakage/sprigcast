@@ -990,13 +990,13 @@ class CardDialog(QDialog):
 BOX_HEIGHT = 36  # a field or drop-down on a card: the pill radius (17) stays under half of it
 
 
-def combo(min_chars: int = 12, cls: type[QComboBox] = QComboBox) -> QComboBox:
+def combo(min_chars: int = 12, cls: type[QComboBox] = QComboBox, more: str = "") -> QComboBox:
     """A rounded drop-down that fits the card: a long item is cut short with … instead of widening the card
     (Window capture's drop-down ran past the pop-up's right edge and cut off its green focus ring)."""
     from sprigcast.app.starter import combo_style
 
     box = cls()
-    box.setStyleSheet(combo_style())
+    box.setStyleSheet(combo_style() + more)  # (more: rules of the caller's, said once with these)
     box.setFixedHeight(BOX_HEIGHT)
     box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     box.setMinimumContentsLength(min_chars)
