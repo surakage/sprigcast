@@ -10978,5 +10978,8 @@
  "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count": "Twitch, YouTube et Kick, TikTok via TikFinity (Windows), ou votre propre décompte",
  "A goal can count TikTok gift coins, through the TikFinity app on Windows.": "Un objectif peut compter les pièces des cadeaux TikTok, via l'appli TikFinity sur Windows.",
  "A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards).": "Un cadeau TikTok peut mettre un filtre, via l'appli TikFinity sur Windows (à choisir dans Récompenses de filtre).",
- "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)": "Points de chaîne, Leaves du Bot de chat ou cadeaux TikTok pour les choix des spectateurs (facultatif)"
+ "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)": "Points de chaîne, Leaves du Bot de chat ou cadeaux TikTok pour les choix des spectateurs (facultatif)",
+ "No Gift": "Aucun cadeau",
+ "{voice} TikTok Gift": "Cadeau TikTok pour {voice}",
+ "Sending this gift on TikTok puts the voice on (needs TikFinity, Tools → TikFinity).": "Envoyer ce cadeau sur TikTok active la voix (nécessite TikFinity, Outils → TikFinity)."
 }
