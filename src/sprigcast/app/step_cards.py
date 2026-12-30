@@ -286,7 +286,8 @@ class Grid(QFrame):
         self.dealt = shown
         for card in self.cards:
             self.lay.removeWidget(card)
-        across = 2 if len(shown) in (2, 4) else 3
+        across = 2 if len(shown) in (2, 4) or self.kind == "place" and len(shown) < 4 else 3  # (Petal: a platform
+        # alone keeps the width it has beside the others)
         for col in range(3):
             self.lay.setColumnStretch(col, 1 if col < across else 0)
         for n, card in enumerate(shown):
