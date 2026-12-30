@@ -82,6 +82,7 @@ def test_plugin_words_are_found_for_the_catalogs():
     # card titles, tab names, field names made from keys, labels, choices and a store card's about line
     assert {"All Alerts", "Twitch Follow Media", "Screen Effects", "Words At", "GIF, Picture or Video"} <= words
     assert any(w.startswith("A card and a sound on stream") for w in words)
+    assert {"A Critter Battle", "Heist Crew"} <= words  # the right-click Preview menu
     found = set(tool.strings())
     assert "Send Feedback" in found  # written in tt("...")
     assert "App Split" in found  # handed to a pop-up that translates its title
