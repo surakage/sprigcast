@@ -41,8 +41,13 @@ void main() {
   // the installed version first (an iPhone reads it from the system), so the log's first line names the right one
   Future.wait([PhoneLog.start(), readAppVersion()])
       .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
-  // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
-  Future.wait([loadLanguage(), feel.load(), loadDevice()]).whenComplete(() {
+  // before the first frame: the saved language, look and feel, so nothing flips after it, and the opening logos'
+  // pictures. The look and pictures get a second at most.
+  final saved = SecurePairingStore().look().then((v) => look.value = v ?? 'system', onError: (_) => 'system');
+  final opening = Future.wait([saved, Splash.ready()])
+      .timeout(const Duration(seconds: 1))
+      .then((_) {}, onError: (_) {});
+  Future.wait([loadLanguage(), feel.load(), loadDevice(), opening]).whenComplete(() {
     liveCard.look(); // from the start: this phone may go live with no PC paired
     runApp(CompanionApp());
   });
@@ -257,9 +262,10 @@ class _RootState extends State<Root> {
     super.initState();
     phoneLive.addListener(_phoneLive);
     _phoneLive();
-    // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
+    // once each time the app opens, behind the opening logos: a newer copy in Google Play / the App Store is their
+    // third page, or a pop-up when they're gone
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) checkForUpdate(context);
+      if (mounted) checkForUpdate(context, onOpening: Splash.update);
     });
     pairAnotherPc = _another;
     openCrittersSide = _toCritters;

@@ -678,6 +678,12 @@ def _kept(settings: dict) -> dict:
     return {k: copy.deepcopy(v) if isinstance(v, (list, dict, set)) else v for k, v in settings.items()}
 
 
+def _asleep_silent(source) -> bool:
+    """Put to sleep by the engine (not on screen) and so making no sound: not read again until it wakes. A web page
+    kept running can still play while hidden, so pages are always read."""
+    return bool(getattr(source, "asleep", False)) and getattr(source, "kind", "") != "browser"
+
+
 class NativeMixer:
     """Every sound, mixed by the engine: the sounds go in, each output gets the tracks it asked for (add_tap)."""
 
@@ -888,7 +894,7 @@ class NativeMixer:
                     if sound.cushion > PY_CUSHION and ahead_of(source):
                         if n == 0:
                             self._push_ahead(source, sound, heard)
-                    else:
+                    elif not (sound.quiet and _asleep_silent(source)):  # (its silence was said once, when it slept)
                         self._push(source, sound, heard)
                 else:
                     sound.quiet = False

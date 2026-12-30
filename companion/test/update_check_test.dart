@@ -147,6 +147,36 @@ void main() {
     );
   });
 
+  testWidgets('the opening pages take the offer; Later there quiets it too; without them, the pop-up', (tester) async {
+    final days = _Days();
+    final ctx = await app(tester);
+    final src = UpdateSources(
+      android: () async => UpdateOffer(version: 'Build 10240', go: () async => null),
+    );
+    Future<void> look(String? said) => checkForUpdate(
+      ctx,
+      platform: TargetPlatform.android,
+      storeName: 'play',
+      sources: src,
+      days: days,
+      onOpening: (_) async => said,
+    );
+    await look('updating');
+    expect(days.day, isNull);
+    resetUpdateCheck();
+    final late = look(null);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('updateSheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('updateNow')));
+    await tester.pumpAndSettle();
+    await late;
+    expect(days.day, isNull);
+    resetUpdateCheck();
+    await look('later');
+    expect(days.day, startsWith('Build 10240|'));
+    expect(find.byKey(const Key('updateSheet')), findsNothing);
+  });
+
   testWidgets('a failed look shows nothing and the next open tries again', (tester) async {
     var looked = 0;
     final ctx = await app(tester);
