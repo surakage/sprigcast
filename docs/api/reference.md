@@ -241,7 +241,7 @@ The plugins that are added (enabled) and the store's others (not enabled), each 
 
 #### `plugins.simulate`
 
-Show a made-up event on a plugin leaf, as right-click › Preview does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
+Show a made-up event on a plugin leaf, as right-click › Preview does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes. A leaf no bloom on screen shows is refused (not_allowed, reason not_on_screen).
 
 ```json
 {"id": "1", "do": "plugins.simulate"}
@@ -1621,7 +1621,7 @@ Do what a hotkey does (hotkey.list shows them). note says why when it couldn't.
 
 #### `item.add`
 
-Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. *(can be in one_step)*
+Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

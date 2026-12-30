@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -127,6 +128,9 @@ class SourceConfig(BaseModel):
     # Copies it took the place of (Garden check → Share): their names and ids, each for the one canvas the copy
     # was on. An app that names the copy reaches this source there only (show, hide, filters).
     canvas_names: dict[str, str] = Field(default_factory=dict)  # copy's name -> canvas id
+    # A sprig's placement that shares its filters with its other canvas's (share_filters): each filter kind's
+    # [on, settings] at the last sync, so only what changed since carries over. Empty: all of it carries.
+    filters_synced: dict[str, list] = Field(default_factory=dict)
     former_ids: dict[str, str] = Field(default_factory=dict)  # copy's id -> canvas id
     _was_gradient: bool = PrivateAttr(default=False)  # it was read as a Gradient plugin's (see adopt_gradients)
 
@@ -395,6 +399,7 @@ class Scene(BaseModel):
     kind: Literal["show", "part"] = "show"
     linked_to: str | None = None  # switching to that scene also switches to this one
     shape_of: str | None = None  # parts only: this is the layout of that part for another canvas
+    own_name: str | None = None  # a linked vertical sprig: its name before linking, given back on unlink
     folder: str | None = None  # shows and main parts: the SceneFolder it's listed under (just for tidiness)
     states: list[SprigState] = Field(default_factory=list)  # main parts only: looks to switch between in Live
     state: str | None = None  # main parts only: the current state's name; None shows the sprig as built
@@ -1332,6 +1337,10 @@ class SceneCollection(BaseModel):
         if not self.shares_filters(source):
             return []
         taken = {f.id for s in self.sources for f in s.filters}
+        # What this one had at the last sync: a filter unchanged since keeps the twin's own switch and settings, so
+        # only what was changed carries over (Dew, build 13: the first change after linking switched the vertical
+        # one's own filters off and the horizontal one's on). With no record (older gardens), all of it carries.
+        before = self._synced_state(source)
         changed = []
         for twin in self.filter_twins(source):
             if not self.shares_filters(twin):
@@ -1342,6 +1351,12 @@ class SceneCollection(BaseModel):
                 mine = next((f for f in old if f.kind == flt.kind), None)  # keeps its id: hotkeys and apps know it
                 if mine is not None:
                     old.remove(mine)
+                    was = before.get(flt.kind) if before is not None else None
+                    if was is not None:  # only the part that changed here: its switch, its settings, or both
+                        on = flt.enabled if bool(flt.enabled) != was[0] else mine.enabled
+                        settings = flt.settings if flt.settings != was[1] else mine.settings
+                        new.append(mine.model_copy(deep=True, update={"enabled": on, "settings": settings}))
+                        continue
                     fid = mine.id
                 else:
                     fid = new_filter_id(taken)
@@ -1350,7 +1365,21 @@ class SceneCollection(BaseModel):
             if new != twin.filters:
                 twin.filters = new
                 changed.append(twin)
+            self._synced(twin)
+        self._synced(source)
         return changed
+
+    @staticmethod
+    def _filter_state(flt: Filter) -> list:
+        return [bool(flt.enabled), copy.deepcopy(flt.settings)]  # a copy: settings are often changed in place
+
+    def _synced(self, placement: SourceConfig) -> None:
+        """Remember a placement's filters as they are at a sync (share_filters, linking)."""
+        placement.filters_synced = {f.kind: self._filter_state(f) for f in placement.filters}
+
+    @staticmethod
+    def _synced_state(placement: SourceConfig) -> dict | None:
+        return placement.filters_synced or None
 
     def set_shares_filters(self, source: SourceConfig, on: bool) -> None:
         """Switch "Same filters on both canvases" for a placed sprig and its other canvases' placements; switching
@@ -1361,6 +1390,7 @@ class SceneCollection(BaseModel):
                 settings["own_filters"] = True
             one.settings = settings
         if on:
+            source.filters_synced = {}  # switched back on: the others get all of this one's
             self.share_filters(source)
 
     # Filters per canvas -------------------------------------------------------------------------------------
@@ -1595,6 +1625,7 @@ class SceneCollection(BaseModel):
         self._pool_filters(to)
         self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
         part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
+        part.own_name = part.own_name or part.name
         part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         for source_id in dict.fromkeys(held):
             self.remove_source_if_unused(source_id)
@@ -1617,6 +1648,8 @@ class SceneCollection(BaseModel):
                             taken.add(fid)
                             one.filters = [*one.filters, flt.model_copy(deep=True, update={"id": fid, "enabled": False})]
                             have.add(flt.kind)
+                self._synced(placement)
+                self._synced(twin)
 
     def _own_copy(self, thing: SourceConfig, canvas: str, depth: int = 0) -> SourceConfig:
         """A copy of a thing as it shows on a canvas, sharing nothing with it: a nested sprig's things are copied too."""
@@ -1624,7 +1657,8 @@ class SceneCollection(BaseModel):
             return name if name.lower().endswith("(vertical)") else f"{name} (Vertical)"
 
         own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind), "name": tall(thing.name),
-                                                  "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
+                                                  "canvas_filters": {}, "canvas_names": {}, "former_ids": {},
+                                                  "filters_synced": {}})
         own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, canvas)]
         self.sources.append(own)
         nested = self.part_of(thing)
@@ -1667,17 +1701,38 @@ class SceneCollection(BaseModel):
             own = self._own_copy(thing, part.canvas)
             made[thing.id] = item.source = own.id
         part.shape_of = None
-        placement = SourceConfig(id=self.new_source_id(PART_KIND), kind=PART_KIND, name=part.name,
-                                 settings={"scene": part.id})
-        self.sources.append(placement)
+        if part.own_name:  # (Dew, build 13) its own name back, as it was before linking
+            old, part.name, part.own_name = part.name, part.own_name, None
+        else:
+            old = None
+        # The blooms on its canvas keep their own placements (ids, filters, hotkeys and cards aimed at them), each
+        # pointed back at it: a new placement for them all lost those (Dew, build 13).
         by_id = self._by_id()[0]
+        retargeted = set()
         for scene in self.scenes:
             if scene.canvas != part.canvas:
                 continue
             for item in scene.items:
                 config = by_id.get(item.source)
-                if config is not None and config.kind == PART_KIND and config.settings.get("scene") == main.id:
-                    item.source = placement.id
+                if config is None or config.kind != PART_KIND or config.settings.get("scene") != main.id:
+                    continue
+                if config.id in retargeted:
+                    continue
+                if any(i.source == config.id for o in self.scenes if o.canvas != part.canvas for i in o.items):
+                    # placed on the other canvas too: this canvas gets a copy of its own
+                    own = config.model_copy(deep=True, update={"id": self.new_source_id(PART_KIND)})
+                    self.sources.append(own)
+                    for o in self.scenes:
+                        if o.canvas == part.canvas:
+                            for i in o.items:
+                                if i.source == config.id:
+                                    i.source = own.id
+                    config = own
+                config.settings = {**config.settings, "scene": part.id}
+                config.filters_synced = {}
+                if old is not None and config.name == old:
+                    config.name = part.name
+                retargeted.add(config.id)
         return part
 
     def named_for_canvas(self, name: str) -> tuple[SourceConfig, str] | None:
@@ -3284,6 +3339,28 @@ class SceneCollection(BaseModel):
         found = self.bloom_sprig(bloom)
         if found is not None:
             return found
+        return self._new_bloom_sprig(bloom)
+
+    def sprig_for_leaf(self, bloom: Scene) -> Scene:
+        """The sprig a leaf an app adds to a bloom goes in, as Build's + does (leaf_sprig): the one named after it,
+        else its top one that is neither a plugin's sprig nor a group hugging its things; else a new one named after
+        the bloom, under the others, full canvas. give_sprig took the top sprig, so a video added to a bloom went in
+        a chat group and was squeezed to its thin strip (Dew, build 13)."""
+        found = self.leaf_sprig(bloom)
+        if found is not None and (found.name == bloom.name or not self._hugged_in(bloom, found)):
+            return found
+        return self._new_bloom_sprig(bloom, under=True)
+
+    def _hugged_in(self, bloom: Scene, part: Scene) -> bool:
+        """The bloom places this sprig cropped to what it holds (a group, a card): not the whole canvas."""
+        for item in bloom.items:
+            config = next((c for c in self.sources if c.id == item.source), None)
+            if config is not None and config.kind == PART_KIND and config.settings.get("scene") in {
+                    s.id for s in self.shapes(part)}:
+                return bool(config.settings.get(HUG) or config.settings.get(HUG_THING) or any(item.crop))
+        return False
+
+    def _new_bloom_sprig(self, bloom: Scene, under: bool = False) -> Scene:
         family = self.linked_with(bloom.id)
         taken = {p.name for p in self.parts()}
         name, n = bloom.name, 2
@@ -3299,7 +3376,10 @@ class SceneCollection(BaseModel):
                                          canvas=member.canvas, kind="part", shape_of=part.id))
             placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=name, settings={"scene": part.id})
             self.sources.append(placement)
-            member.items.append(SceneItem(source=placement.id))
+            if under:  # under the sprigs already there (last is on top), so it doesn't cover their cards
+                member.items.insert(0, SceneItem(source=placement.id))
+            else:
+                member.items.append(SceneItem(source=placement.id))
         return part
 
     def remove_bloom(self, bloom: Scene) -> None:

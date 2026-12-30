@@ -6418,7 +6418,7 @@
     {
       "name": "item.add",
       "group": "item",
-      "about": "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
+      "about": "Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
       "fields": [
         {
           "name": "source",
@@ -8938,7 +8938,7 @@
     {
       "name": "plugins.simulate",
       "group": "app",
-      "about": "Show a made-up event on a plugin leaf, as right-click \u203a Preview does: {\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no count changes.",
+      "about": "Show a made-up event on a plugin leaf, as right-click \u203a Preview does: {\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no count changes. A leaf no bloom on screen shows is refused (not_allowed, reason not_on_screen).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false

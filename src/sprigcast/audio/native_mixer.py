@@ -989,7 +989,7 @@ class NativeMixer:
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
             sound = self._known.pop(key)
-            self._end_capture(sound, hand_back=True)
+            self._end_capture(sound, hand_back=False)  # it's leaving: Python would open its device just to close it
             if sound.page is not None:
                 sound.page.feed(None)
             if sound.media is not None:
@@ -1130,6 +1130,8 @@ class NativeMixer:
             key, why = None, "the engine couldn't capture its device"
         self._say_capture(sid, sound, f"the engine captures {_capture_name(key)}" if key is not None
                           else f"Python captures it: {why}")
+        if key is None and sound.capture is None and getattr(source, "_engine_has_it", False):
+            source.engine_captures(False)  # it left while the engine had it, and is back for Python to read
         if key == sound.capture_key:
             self._send_apps(source, sound)
             return

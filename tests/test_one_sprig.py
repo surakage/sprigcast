@@ -93,6 +93,32 @@ def test_linking_keeps_both_placements_filters_and_then_they_go_on_both_canvases
     assert "blur" in {f.kind for f in v.filters} and "pixelate" in {f.kind for f in v.filters}  # ... goes on both
 
 
+def test_after_linking_only_the_changed_filter_carries_over_and_unlinking_keeps_the_placements():
+    """Dew, build 13: the first change after linking switched the vertical one's own filters off and the horizontal
+    one's on; unlinking gave the blooms a new placement (filters, hotkeys and cards aimed at it gone) and kept the
+    "(Vertical)" name."""
+    from sprigcast.core.scene import Filter
+
+    col = _garden()
+    col.scene("bv").linked_to = "b1"
+    col.source("p1").filters = [Filter(id="f1", kind="blur", name="Blur", enabled=True)]
+    col.source("pv").filters = [Filter(id="f2", kind="pixelate", name="Mosaic", enabled=True)]
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    h, v = col.source("p1"), col.source("pv")
+    h.filters[0].settings = {"size": 9}  # one change on horizontal: only Blur's settings carry
+    col.share_filters(h)
+    assert {f.kind: (f.enabled, f.settings) for f in v.filters} == {"pixelate": (True, {}), "blur": (False, {"size": 9})}
+    v.filters[0].enabled = False  # a punishment ends on the vertical one: only that switch carries
+    col.share_filters(v)
+    assert {f.kind: f.enabled for f in h.filters} == {"blur": True, "pixelate": False}
+    vertical = col.scene("sv")
+    assert vertical.name == "Camera (Vertical)" and vertical.own_name == "Camera"
+    col.unlink_sprig(vertical)
+    assert vertical.name == "Camera" and vertical.own_name is None
+    assert col.scene("bv").items[0].source == "pv" and col.part_of(col.source("pv")) is vertical
+    assert "f2" in [f.id for f in col.source("pv").filters]  # its own filter, same id
+
+
 def test_the_control_api_links_unlinks_and_joins():
     from sprigcast.control.native import NativeApi
     from test_control_native import FakeHost, _ok
@@ -101,8 +127,11 @@ def test_the_control_api_links_unlinks_and_joins():
     api = NativeApi(FakeHost(col))
     assert _ok(api, "sprig.link", sprig="sv", horizontal="s1") == {"sprig": "Camera (Vertical)", "to": "Camera"}
     assert col.scene("sv").shape_of == "s1"
+    # (Dew, build 13) a linked vertical sprig is found by its id and its name: renaming it renames the sprig
+    assert _ok(api, "sprig.rename", sprig="Camera (Vertical)", name="Cam")["sprigId"] == "s1"
+    assert _ok(api, "sprig.rename", sprig="sv", name="Camera")["sprig"] == "Camera"
     _ok(api, "sprig.unlink", sprig="sv")
-    assert col.scene("sv").shape_of is None
+    assert col.scene("sv").shape_of is None and col.scene("sv").name == "Camera"  # its own name back
     assert _ok(api, "sprig.join", sprig="s2", into="s1")["into"] == "Camera"
     assert "s2" not in {s.id for s in col.scenes}
 
