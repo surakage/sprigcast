@@ -1069,7 +1069,7 @@ class Engine:
             owner = getattr(taker, "__self__", None)
             writer = getattr(owner, "writer", None)
             if getattr(writer, "on_card", False) and hasattr(owner, "card_lost"):
-                owner.card_lost("the engine started again")
+                owner.card_lost("the engine started again", back=True)
         self._use_native(again.native)
         self._follow_rate(self._drawing_rate or again.native.fps)
         self._worn = WornFeed()
