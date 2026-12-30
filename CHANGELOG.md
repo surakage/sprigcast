@@ -209,7 +209,7 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   it stops (#2981, #2982, #2986, #2987, #2988, #2990, #2991).
 - Clips come from Twitch Enhanced Broadcasting's own picture while live (#2951).
 - Nothing downloads or installs while you're live or recording (#2881). Spanish and French cover the new pages
-  (#2873, #2877, #2895, #2905, #2912, #2919, #2929, #2942, #2948, #2950, #2959, #2969).
+  (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
 
