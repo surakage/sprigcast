@@ -24,7 +24,7 @@ PAGE = 1000  # Twitch's most a page; Most Walkers is at most 100, so one page is
 WANTED_S = 5.0  # asked for in the last few seconds: a leaf on air still wants it
 
 _LOCK = threading.Lock()
-_STATE = {"wanted": 0.0, "at": 0.0, "chatters": {}, "busy": False, "why": ""}
+_STATE = {"wanted": 0.0, "at": 0.0, "chatters": {}, "busy": False, "why": "", "sign_in": False}
 
 
 def want(now: float | None = None) -> None:
@@ -58,17 +58,26 @@ def why_not() -> str:
         return str(_STATE["why"])
 
 
+def needs_sign_in() -> bool:
+    """Twitch is signed out, or signed in before this permission: a sign-in fixes it (not Twitch being quiet)."""
+    with _LOCK:
+        return bool(_STATE["sign_in"])
+
+
 def _fetch() -> None:
+    from sprigcast.output import twitch_auth
+
     try:
         got = _ask()
         with _LOCK:
-            _STATE["chatters"], _STATE["why"] = got, ""
+            _STATE["chatters"], _STATE["why"], _STATE["sign_in"] = got, "", False
     except Exception as exc:  # noqa: BLE001 (an unanswered list never stops the walkers)
         why = str(exc) or "Twitch didn't answer."
         with _LOCK:
             if why != _STATE["why"]:
                 log.info("chat walkers: no Twitch chatter list (%s)", why)
             _STATE["chatters"], _STATE["why"] = {}, why
+            _STATE["sign_in"] = isinstance(exc, twitch_auth.TwitchAuthError)
     finally:
         with _LOCK:
             _STATE["busy"] = False
@@ -96,10 +105,11 @@ def _ask() -> dict[str, str]:
 def reset() -> None:
     """(tests) forget the list."""
     with _LOCK:
-        _STATE.update(wanted=0.0, at=0.0, chatters={}, busy=False, why="")
+        _STATE.update(wanted=0.0, at=0.0, chatters={}, busy=False, why="", sign_in=False)
 
 
 def put(found: dict[str, str], now: float | None = None) -> None:
     """(tests, and the 24/7 add-on's made-up lurkers) the list as if Twitch had just said it."""
     with _LOCK:
-        _STATE.update(at=time.monotonic() if now is None else now, chatters=dict(found), why="", busy=False)
+        _STATE.update(at=time.monotonic() if now is None else now, chatters=dict(found), why="", busy=False,
+                      sign_in=False)

@@ -1318,6 +1318,7 @@ def test_the_chatter_list_is_asked_once_a_minute_and_leaves_you_out(monkeypatch)
     monkeypatch.setattr(twitch_auth, "helix_get", refused)
     walker_lurkers.want(300.0)
     assert walker_lurkers.chatters(300.0) is None and "Connect Twitch again" in walker_lurkers.why_not()
+    assert walker_lurkers.needs_sign_in()
     walker_lurkers.reset()
 
 
@@ -1339,14 +1340,19 @@ def test_an_old_leaf_opens_on_its_own_who_walks_and_picking_house_walkers_fills_
 def test_everyone_in_chat_says_twitch_only_and_why_lurkers_are_missing(cw, monkeypatch):
     # (user 2026-12-30 03:33Z "make sure it is specified")
     from sprigcast import walker_lurkers
+    from sprigcast.app import names
 
     assert "Twitch Only" in cw.ChatWalkersSource.pick_cards["who_walks"]["everyone"][1]
     on = settings(cw, who_walks="everyone")
     walker_lurkers.reset()
-    assert cw.lurk_note(on, True) == ""
-    monkeypatch.setitem(walker_lurkers._STATE, "why", "Connect Twitch again once to allow this.")
-    assert cw.lurk_note(on, True) == "; lurkers: Connect Twitch again once to allow this."
-    assert cw.lurk_note(on, False) == "" and cw.lurk_note(settings(cw, who_walks="chat"), True) == ""
+    assert cw.lurk_status(on, True) == ""
+    monkeypatch.setitem(walker_lurkers._STATE, "why", "Twitch didn't answer.")
+    assert cw.lurk_status(on, True) == ""  # Twitch quiet: the plain status
+    monkeypatch.setitem(walker_lurkers._STATE, "sign_in", True)
+    assert cw.lurk_status(on, True) == cw.LURK_SIGN_IN
+    assert cw.lurk_status(on, False) == "" and cw.lurk_status(settings(cw, who_walks="chat"), True) == ""
+    trouble = getattr(names, "PLUGIN_TROUBLE", ())
+    assert not any(word in cw.LURK_SIGN_IN.lower() for word in trouble)  # (Poppy) a calm note, not "something's wrong"
     walker_lurkers.reset()
 
 

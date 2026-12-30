@@ -894,13 +894,17 @@ def carry_over() -> None:
 WHO_WALKS = ("house", "chat", "everyone")
 
 
-def lurk_note(settings: dict[str, Any], live: bool) -> str:
-    """Everyone in Chat while Twitch won't list your chat (signed out, or signed in before the permission): said on
-    the leaf's status, so a streamer knows why only chatters walk."""
+LURK_SIGN_IN = ("Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › "
+                "Destinations).")
+
+
+def lurk_status(settings: dict[str, Any], live: bool) -> str:
+    """Everyone in Chat while Twitch's sign-in can't list your chat (signed out, or signed in before the permission):
+    the leaf's whole status, one fixed line (Poppy 12-30: translated as is, and a calm note, never "something's
+    wrong"). "" otherwise: Twitch being quiet keeps the plain status."""
     if not live or who_walks(settings) != "everyone" or not settings.get("play_twitch", True):
         return ""
-    why = walker_lurkers.why_not()
-    return f"; lurkers: {why}" if why else ""
+    return LURK_SIGN_IN if walker_lurkers.needs_sign_in() else ""
 
 
 def who_walks(settings: dict[str, Any]) -> str:
@@ -1398,14 +1402,14 @@ class ChatWalkersSource(Source):
         _SHOWN[:] = [{"name": w.name, "critter": getattr(find(str(w.num)), "name", ""), "glimmer": w.glimmer}
                      for w in walkers]
         if not walkers:
-            self.status = ("waiting for chat (while you're live)" if live else _off_air_words()) + lurk_note(
-                settings, live)
+            self.status = lurk_status(settings, live) or (
+                "waiting for chat (while you're live)" if live else _off_air_words())
             if self._empty_sent:
                 return None
             self._empty_sent = True
             return painted.clear_frame(width, height)
         self._empty_sent = False
-        self.status = f"{len(walkers)} walking" + lurk_note(settings, live)
+        self.status = lurk_status(settings, live) or f"{len(walkers)} walking"
         fight = arena(now)
         held = face_off(self.crowd, fight, settings, dt)
         lying = _lying(fight)
