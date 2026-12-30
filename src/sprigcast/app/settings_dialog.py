@@ -998,7 +998,16 @@ class SettingsDialog(CardDialog):
         # Walkers' Who Walks from its House Walkers count), so opening and saving changes nothing
         opened = getattr(cls, "settings_opened", None)
         if callable(opened) and settings is not defaults:
-            settings = opened(dict(settings))
+            try:  # (Bramble 12-30) a faulty hook never keeps a plugin's settings from opening
+                got = opened(dict(settings))
+            except Exception:  # noqa: BLE001
+                got = None
+                log.exception("settings_opened failed for %s", getattr(cls, "__name__", cls))
+            if isinstance(got, dict):
+                settings = got
+            else:
+                log.warning("settings_opened for %s gave no settings: the saved ones open",
+                            getattr(cls, "__name__", cls))
         self.reward_picks = _reward_picks(cls, settings)
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}

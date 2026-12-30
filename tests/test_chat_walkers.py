@@ -1348,3 +1348,22 @@ def test_everyone_in_chat_says_twitch_only_and_why_lurkers_are_missing(cw, monke
     assert cw.lurk_note(on, True) == "; lurkers: Connect Twitch again once to allow this."
     assert cw.lurk_note(on, False) == "" and cw.lurk_note(settings(cw, who_walks="chat"), True) == ""
     walker_lurkers.reset()
+
+
+def test_a_faulty_settings_opened_hook_still_opens_the_saved_settings():
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import chat_walkers
+
+    class Broken(chat_walkers.ChatWalkersSource):
+        @classmethod
+        def settings_opened(cls, settings):
+            raise RuntimeError("broken")
+
+    class Nothing(chat_walkers.ChatWalkersSource):
+        @classmethod
+        def settings_opened(cls, settings):
+            return None
+
+    saved = dict(chat_walkers.ChatWalkersSource.defaults, most_walkers=7)
+    for cls in (Broken, Nothing):
+        assert SettingsDialog("Chat Walkers", dict(cls.defaults), saved, None, cls=cls).values()["most_walkers"] == 7
