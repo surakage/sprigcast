@@ -4,6 +4,7 @@ engine's own. Checked here unclocked (sc_mixer_tick), block by block, against th
 from __future__ import annotations
 
 import time
+import wave
 
 import numpy as np
 import pytest
@@ -463,6 +464,51 @@ def test_a_held_back_mixer_keeps_the_sound_as_long_as_the_picture(player_lib, mo
         assert ticks == pytest.approx(expected, abs=0.25 * 48000 / BLOCK)  # within 250 ms; skipping lost 1.5 s
     finally:
         m.close()
+
+
+@pytest.mark.parametrize("held_ms", [60, 300, 1500, 0])
+def test_a_files_sound_is_back_on_its_clock_after_a_gap(player_lib, tmp_path, monkeypatch, held_ms):  # noqa: F811
+    """Dew's fault run on 0.7 test build 13: a file's beeps came 31 ms early before Sapwood started again and 60 ms
+    late from then on. Anything within 80 ms of the file's clock was good enough, for good. This file's loudness says
+    how far into it you are, so each block can be put next to the moment it was mixed for. (0: nothing held up, but the file's own sound stops
+    for 0.3 s, as when its decoder waits for the graphics card.)"""
+    path, long_s = tmp_path / "ramp.wav", 8
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(48000)
+        f.writeframes((np.arange(48000 * long_s) / (48000 * long_s) * 32767).astype("<i2").repeat(2).tobytes())
+    monkeypatch.setenv("SPRIGCAST_MIXER_HOLD_MS", str(held_ms))
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_options(False, False, True, 1.0)
+    player.set_file(str(path), False, True)
+    player.control(sprigcore.MEDIA_START)
+    ready_by = time.monotonic() + 5
+    while not player.read_audio(BLOCK).any() and time.monotonic() < ready_by:
+        time.sleep(0.005)
+    m = sprigcore.SoundMixer(clocked=True)
+    try:
+        source = m.add_source(gain=1.0, tracks=("stream",))
+        tap = m.add_tap([sprigcore.MIXER_TRACKS.index("stream")])
+        m.link_media(source, player)
+        end, came = time.monotonic() + held_ms / 1000 + 1.2, []
+        while time.monotonic() < end:
+            time.sleep(0.02)
+            if not held_ms:
+                m.link_media(source, player, asleep=0.6 < end - time.monotonic() < 0.9)
+            while (got := m.take(tap, 1)) is not None:
+                came.append(got)
+        off = {}  # block number -> how far the file is behind (or before) that block's own time
+        for number, blocks, _dropped in came:
+            first = float(np.asarray(blocks).reshape(-1, 2)[0, 0])
+            if first > 0.0005:
+                off[number] = number * BLOCK / 48000 - first * long_s
+        before = np.median([v for n, v in off.items() if n < 20])
+        last = sorted(off)[-20:]
+        assert np.median([off[n] for n in last]) == pytest.approx(before, abs=0.015)
+    finally:
+        m.close()
+        player.close()
 
 
 def test_a_sound_keeps_its_time_after_the_feeder_was_held_up(player_lib):  # noqa: F811

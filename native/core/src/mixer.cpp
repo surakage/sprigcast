@@ -7,6 +7,7 @@
 // bloom, volume; ducking of everything else while a voice talks; named tracks (stream, recording, VOD-safe, voice,
 // clips, track 4, track 5, and Source record's clean track); and the monitor mix for your speakers.
 #include "base.h"
+#include "media.h"
 #include "ffmpeg.h"
 #include "voice_shift.h"
 
@@ -1111,6 +1112,7 @@ struct sc_mixer {
         std::unique_lock<std::mutex> hold(lock);
         while (!stop) {
             if (wake.wait_until(hold, next, [this] { return stop; })) break;
+            sc::mix_behind_s = std::max(0.0, std::chrono::duration<double>(clock::now() - next).count());
             try {
                 mix_one();
             } catch (const std::exception &e) {
