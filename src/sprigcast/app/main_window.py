@@ -749,7 +749,13 @@ def recording_start_words(session, settings) -> str:
         if kbps:
             sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
     sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
-    return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
+    # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
+    # 12000 kbps" for files at 7,500 and 5,000)
+    lent = getattr(session, "borrowed", None) or {}
+    rates = dict.fromkeys(
+        f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
+        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+    return (f"{' and '.join(rates)}, {settings.container}, size {size}, encoder "
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
