@@ -31,8 +31,7 @@ frame.
 - **The app always works.** Each part that moves has an old and a new path. The native engine is the default on
   Windows with a graphics driver (with only the software renderer too, on the CPU, since 2026-12-30: 720p at 30 fps took 2 to 3 of 4 cores on
   GitHub's machines, 1080p repeated a third of its pictures, and the Python engine could not keep up there at all;
-  `SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1` goes back); `SPRIGCAST_ENGINE=python`, safe mode (asked for after SprigCast didn't close properly, or
-  `--safe-mode`), a missing DLL or an older one means the Python engine for that start. While it runs, a faulted
+  `SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1` goes back); `SPRIGCAST_ENGINE=python`, a missing DLL or an older one means the Python engine for that start. While it runs, a faulted
   or stuck engine hands drawing back to Python by itself. The Python path for a part is deleted only after the
   native one passes its PC tests.
 - **The backup waits.** Beside a working engine, Python's compositor (`render/compositor.py` `LateCompositor`) opens
@@ -638,7 +637,7 @@ parts that need no Direct3D are built off Windows too (`native/core/CMakeLists.t
 the media player, the sound mixer and its FFmpeg filters, the sound visualizer, and the writers (recordings,
 streams, clips, Twitch Enhanced's sender). `packaging/build_unix.sh` puts the library in `sprigcast/engine`, where
 `sprigcore.parts_path()` finds it. `sprigcore.native_parts()` turns them on (Windows: with the native engine);
-`SPRIGCAST_NO_NATIVE_PARTS=1`, `SPRIGCAST_ENGINE=python` and safe mode keep everything in Python.
+`SPRIGCAST_NO_NATIVE_PARTS=1`, `SPRIGCAST_ENGINE=python` keeps everything in Python.
 
 Python's compositor still draws, sound devices are still read and played by Python (the engine's capture and
 playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in
@@ -651,7 +650,7 @@ Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four part
 | 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
 | 2b | Transitions (fade, slide, swipe, wipe, leaf, bloom, stinger) and NV12 for the encoders (every scaling choice) | Done (`gl_transition.cpp`): every transition and NV12 golden picture exact. Still to come: the Move transition, Prism's shader files, previews' scaled copies |
 | 2c | The frame loop, wired in but off by default | Done (`gl_engine.cpp`): the same `sc_engine_*` calls as Windows, so `render/native_bridge.py` drives both. Every OpenGL call runs on the engine's own frame thread (its context is never made current on Python's threads, where moderngl has its own). Previews and outputs are read back through pixel buffers with fences (held frames and `late` mean the same as on Windows). Off by default: `SPRIGCAST_ENGINE=native` turns it on. Still Python or Windows-only for now: the Move transition, Prism's shader files, the Backdrop filter, screen and window capture, cameras, browser page textures |
-| 2d | On by default, after a test on the user's Mac | Done: the user's 2018 MacBook Pro (Radeon Pro 555X) idled at 31% CPU on the engine against 57% on the Python engine, pictures the same (2026-12-06). Off Windows the engine draws by default when its library is there and OpenGL's renderer is a real card (`sprigcore._opengl_card`, asked once on a thread of its own); Apple's software renderer keeps the Python engine; llvmpipe draws with the engine. `SPRIGCAST_ENGINE=python` and safe mode still choose the Python engine |
+| 2d | On by default, after a test on the user's Mac | Done: the user's 2018 MacBook Pro (Radeon Pro 555X) idled at 31% CPU on the engine against 57% on the Python engine, pictures the same (2026-12-06). Off Windows the engine draws by default when its library is there and OpenGL's renderer is a real card (`sprigcore._opengl_card`, asked once on a thread of its own); a software renderer draws with the engine too. `SPRIGCAST_ENGINE=python` still chooses the Python engine |
 
 How it works: the system's OpenGL is loaded at run time (Linux: `libEGL.so.1` with no window: the EGL device
 platform, then Mesa's surfaceless one, then the default display; macOS: CGL from the OpenGL framework, 4.1 core). It
@@ -718,7 +717,7 @@ user's PC, streaming and recording with a bloom switch every 15 s, sent every fr
 | 5 | Sound: devices, mixer, filters, sync | Done: the mixer, device capture, built-in filters and monitor/Sound out playback; PC-tested |
 | 6 | Per-frame plugin painting (store plugins native, your Python plugins in a helper process) | Done: the audio visualizer is heard and drawn in the engine; Snap's, Death count's, Now playing's and PNGtuber's animations are drawn by the engine from lists of pictures; your own plugins' sources draw in the plugin helper process (`app/plugin_helper.py`) and reach the engine through shared memory |
 | 7 | Capture and camera inside the engine | Done: cameras in the engine; display, window and game capture in the capture helper (the engine itself when the helper can't); PC-tested |
-| 8 | Old Python engine removed | Decided by the user 2026-12-30, replacing 2026-11-19 (kept for PCs without a graphics card). First step done: those PCs draw with the engine. On a PC whose graphics card could run the new engine, the window warns when the old one draws (`app/engine_warning.py`: safe mode, `SPRIGCAST_ENGINE=python`, `sprigcore.dll` missing, or the engine stopped) |
+| 8 | Old Python engine removed | Decided by the user 2026-12-30, replacing 2026-11-19 (kept for PCs without a graphics card). Done so far: those PCs, software-drawn Macs and safe mode draw with the engine (`SPRIGCAST_SAFE_MODE_PYTHON=1` goes back for safe mode). On a PC whose graphics card could run the new engine, the window warns when the old one draws (`app/engine_warning.py`: safe mode, `SPRIGCAST_ENGINE=python`, `sprigcore.dll` missing, or the engine stopped) |
 | 9 | Only if needed: Control API into the engine, screens to Qt C++ | On hold |
 
 ### GPU priority (Windows)

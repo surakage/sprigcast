@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import sys
 import threading
 from importlib import resources
@@ -602,7 +603,8 @@ def run() -> None:
         return safe_mode.ask(*args, **kwargs)
 
     safe = safe_mode.choose(sys.argv, crashed, autostart.start_minimized(sys.argv), ask_safe)
-    if safe and sprigcore.engine_choice() == "native":
+    if safe and os.environ.get("SPRIGCAST_SAFE_MODE_PYTHON", "0") not in ("", "0") \
+            and sprigcore.engine_choice() == "native":
         sprigcore.use_python_engine()  # nothing has started yet: this start draws, captures and mixes the old way
         logging.warning("safe mode: the Python engine for this start")
 
