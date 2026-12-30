@@ -150,3 +150,44 @@ def test_a_silent_pond_leaves_the_sounds_to_the_one_you_hear(mixers, monkeypatch
     assert loudest([silent, on_air]) == pytest.approx(alone, abs=1e-4)
     on_air._playing.clear()
     assert loudest([twin, on_air]) == pytest.approx(alone, abs=1e-4)  # both heard: still once, not twice as loud
+
+
+@pytest.mark.parametrize("why", ["muted", "off air", "asleep"])
+@pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "doodle_patch"])
+def test_a_silent_copy_leaves_the_sounds_to_the_one_you_hear(mixers, monkeypatch, name, why):
+    """As Pond Cast above: these three gave each sound to whichever copy asked first."""
+    import importlib
+    import time
+
+    plugin = importlib.import_module(f"sprigcast.store.{name}")
+    cls = next(c for c in vars(plugin).values()
+               if isinstance(c, type) and c.__module__ == plugin.__name__ and hasattr(c, "read_block"))
+    silent, on_air, twin = (cls(sid, {**cls.defaults, "monitor": True}) for sid in ("s-1", "s-2", "s-3"))
+    silent.settings["muted"] = why == "muted"
+    silent.asleep = why == "asleep"
+
+    def loudest(sources) -> float:
+        for source in sources:
+            source._playing.clear()
+        now = time.monotonic()
+        if name == "acorn_toss":
+            monkeypatch.setattr(plugin, "THROWS", [plugin.Throw("acorn", 0.5, 0.5, now)])
+        else:
+            monkeypatch.setattr(plugin, "_POPS" if name == "critter_memes" else "_CHIMES", [now])
+            monkeypatch.setattr(plugin, "_HEARD", {})
+        mixer = mixers(sources)
+        mixer.bloom_out = frozenset({"s-1"} if why == "off air" else ())
+        got = []
+        mixer.add_tap(lambda block: got.append(np.array(block)))
+        for _ in range(12):
+            mixer.tick()
+        return float(np.abs(np.array(got)).max())
+
+    try:
+        alone = loudest([on_air])
+        assert alone > 0.02
+        assert loudest([silent, on_air]) == pytest.approx(alone, abs=1e-4)
+        assert loudest([twin, on_air]) == pytest.approx(alone, abs=1e-4)  # both heard: still once, not twice as loud
+    finally:
+        for source in (silent, on_air, twin):
+            source.stop()

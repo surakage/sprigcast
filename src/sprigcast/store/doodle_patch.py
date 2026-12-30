@@ -46,14 +46,15 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 2, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 3, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start turns each way to show on or off with its price (points typed in, Bits picked from 25 to 5,000), then On Stream with its Sounds."}
+          "new": "Added twice? One that's muted or off air no longer keeps the other one silent. "
+                 "Before: Its settings fit the new plugin pop-up: Quick Start turns each way to show on or off with its price (points typed in, Bits picked from 25 to 5,000), then On Stream with its Sounds."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -84,7 +85,8 @@ _SETTINGS: dict[str, Any] = {}
 _ON: set[str] = set()  # the Doodle Patch leaves loaded now
 _LAST: dict[str, float] = {}  # viewer -> when their last Small Corner was sent (Each Viewer Waits)
 _PICS: dict[str, Any] = {}  # "d<n>" -> the drawing (QImage), until it shows or is said no to
-_CHIMES: list[int] = [0]  # chimes asked for since the mixer last looked
+_CHIMES: list[float] = [0.0]  # when the last one showed that has a sound (time.monotonic())
+_HEARD: dict[Any, float] = {}  # where it's heard (Source.heard_on) -> the last of those given there
 _NEXT = [1]
 
 
@@ -596,7 +598,7 @@ class DoodlePatchSource(Source):
                     continue  # it couldn't be made
                 _NOW.update(row=row, at=now)
                 if STYLES[row["style"]][3]:
-                    _CHIMES[0] += 1
+                    _CHIMES[0] = now
                 self._started(row)
             showing_now = dict(_NOW)
         if not showing_now:
@@ -643,9 +645,12 @@ class DoodlePatchSource(Source):
     # Sound (mixer thread): a soft two-note chime as a Big Card or Spotlight shows ---------------------------------
 
     def read_block(self, count: int) -> np.ndarray:
-        if _CHIMES[0]:
-            _CHIMES[0] = 0
-            if self.settings.get("sound", True):
+        shown, where = _CHIMES[0], self.heard_on
+        # One that's silent (muted, off air, asleep) takes no sound: another one may be heard. Once for each place it's
+        # heard, and never late
+        if shown and _HEARD.get(where) != shown and not self.asleep and where != () and self.settings.get("sound", True):
+            _HEARD[where] = shown
+            if time.monotonic() - shown < 1.0:
                 self._playing.append([chime(), 0])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:
