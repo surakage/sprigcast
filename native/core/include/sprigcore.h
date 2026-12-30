@@ -1424,6 +1424,14 @@ SC_API double sc_faces_clock(void);
 /* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
 SC_API int sc_faces_stop(void);
 
+#ifndef _WIN32
+/* Mac and Linux: sc_freeze_beat is called again and again by a thread that needs Python's lock. Once it hasn't been for
+ * `seconds`, a line goes to `file` and `with_signal` is raised on the watching thread (Python's faulthandler answers
+ * it with every thread's place). One watch a process. Looked up by name (no interface bump). */
+int sc_freeze_watch(int file, int seconds, int with_signal); /* (no SC_API: not in the Windows library) */
+void sc_freeze_beat(void);
+#endif
+
 #ifdef __APPLE__
 /* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then
  * "Device Utilization %" / "GPU Activity(%)" lines), read in this process. Returns the chips written, or an error.

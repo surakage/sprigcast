@@ -215,8 +215,10 @@ def windows_regions():
     query.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
     info, address, end = Info(), 0, 1 << 47
     for n in range(1_000_000):  # never endless, whatever Windows answers
-        if n % 256 == 255:
-            time.sleep(0)  # let the window's thread in: a long walk on a busy 2-core PC held it 1.7 s
+        if n % 128 == 127:
+            # A real pause, not just a turn: asking Windows about every region also holds what the other threads
+            # need from it, and sleep(0) left them waiting (Dew, build 13: everything held 540-602 ms, four times).
+            time.sleep(0.002)  # let the window's thread in: a long walk on a busy 2-core PC held it 1.7 s
         if address >= end or not query(ctypes.c_void_p(address), ctypes.byref(info), ctypes.sizeof(info)):
             break
         if not info.RegionSize:
@@ -362,8 +364,18 @@ def memory_map_line(reason: str = "") -> str | None:
     return f"memory map{f' ({reason})' if reason else ''}: " + "; ".join(parts)
 
 
-def log_memory_map(reason: str = "", after_s: float = 0.0) -> None:
-    """Log the memory map from a thread of its own (the window never waits for the walk), `after_s` from now."""
+MAP_GAP_S = 600.0  # a map that isn't an encoder's pair waits this long after the last one (Dew, build 13: 78 in 3.5 h)
+_map_done = [-1e9]
+
+
+def log_memory_map(reason: str = "", after_s: float = 0.0, *, gap_s: float = 0.0) -> None:
+    """Log the memory map from a thread of its own (the window never waits for the walk), `after_s` from now. With
+    `gap_s`, skipped when a map was taken less than that long ago."""
+    now = time.monotonic()
+    if gap_s and now - _map_done[0] < gap_s:
+        return
+    _map_done[0] = now + after_s
+
     def run():
         if after_s > 0:
             time.sleep(after_s)

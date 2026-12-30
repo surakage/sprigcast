@@ -51,7 +51,7 @@ if(NOT WIN32)
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
               src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/speed_test.cpp src/power.cpp src/memory_cap.cpp src/preview_rows.cpp
               src/camera_reader_v4l2.cpp src/asio_host.cpp src/face_finder.cpp src/gl_face_snap.cpp
-              src/person_finder.cpp src/gl_person.cpp src/gl_face_draw.cpp)
+              src/person_finder.cpp src/gl_person.cpp src/gl_face_draw.cpp src/freeze_note.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore PRIVATE ${CMAKE_BINARY_DIR}/generated)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)

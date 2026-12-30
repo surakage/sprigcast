@@ -656,6 +656,56 @@ def test_the_card_paints_in_every_state(plugin):
     assert (mod._art_folder() / "wedges.webp").exists()
 
 
+def test_the_engine_gets_three_pictures_and_turns_the_wheel_itself(plugin, monkeypatch):
+    """Maple 2026-12-30 (the 24/7 stream on a 2018 MacBook Pro): the card took 5.1 ms a frame and was drawn every
+    second frame, because a spin painted and sent the whole card for each frame. With the native engine the stage,
+    the wheel's face and what is over it are three pictures: a spin only turns the face."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted
+
+    _app = QApplication.instance() or QApplication([])
+    mod, _said, _paid = plugin
+    s = dict(mod.WheelPuzzleSource.defaults)
+    for state in ("calling", "solved"):  # stacked, the three are the card as it was painted in one
+        v = {**mod._sample(state), "wheel": 0.31}
+        whole = painted.Frame()(mod.paint(v, s, 1.0)).astype(int)
+        layers = mod.paint_layers({k: x for k, x in v.items() if k != "wheel"}, s, 1.0)
+        stacked = layers.turned(mod.wheel_turn(v)).picture().astype(int)
+        off = np.abs(whole - stacked)
+        assert whole.shape == stacked.shape and off.mean() < 0.6 and (off > 40).mean() < 0.002, (off.mean(), off.max())
+    assert mod.paint_layers(mod._sample("calling"), s, 1.0).back is layers.back  # the stage is painted once
+
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    painted_times = []
+    real = mod.paint
+    monkeypatch.setattr(mod, "paint", lambda *a, **k: painted_times.append(a[3:] or k.get("layer")) or real(*a, **k))
+    source = mod.WheelPuzzleSource("wheel-1", {})
+    now = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
+    mod.start_game({**s, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False, "online_sayings": False,
+                    "rounds": 1, "opener": False}, now[0])
+    mod.spin(s, now[0])
+    assert mod.GAME.state == "spinning"
+    first = source.video_frame()
+    assert isinstance(first, drawn.Drawn) and [place.key for place in first.places] == [
+        "wheel:back", "wheel:face", "wheel:front"]
+    count = len(painted_times)
+    turns = []
+    for _ in range(20):  # a spin: twenty frames, none of them painted
+        now[0] += 1 / 30
+        frame = source.video_frame()
+        assert isinstance(frame, drawn.Drawn) and frame.places[2].image is first.places[2].image
+        turns.append(frame.places[1].transform)
+    assert len(painted_times) == count and len(set(turns)) == 20
+    assert source.video_frame() is None  # nothing moved: nothing is sent
+    monkeypatch.setattr(drawn, "ENGINE", False)  # without the engine, the card is one painted picture as before
+    now[0] += 1 / 30
+    assert isinstance(source.video_frame(), np.ndarray)
+
+
 # Sounds ----------------------------------------------------------------------------------------------------------
 
 def test_pegs_tick_when_they_pass_the_pointer_and_slow_down():
