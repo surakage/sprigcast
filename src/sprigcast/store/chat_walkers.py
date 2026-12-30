@@ -13,7 +13,7 @@ With Starter Critters off, a new chatter gets a Common critter of their own (the
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
     !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
-    !team                 your team of three for team battles; !team Moplet, Cinderpup, Foghare chooses it (the first
+    !team                 your team of up to three for team battles; !team Moplet, Cinderpup, Foghare chooses it (the first
                           one leads, and walks with you)
     !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
@@ -90,7 +90,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 94, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 95, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
