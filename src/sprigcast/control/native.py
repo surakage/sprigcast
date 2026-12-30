@@ -1651,12 +1651,17 @@ class NativeApi:
         self.host.commit("scenes")
         return {"sprig": part.name, "to": to.name}
 
+    def _layout_or_sprig(self, data) -> Scene:
+        """A sprig's own layout for another canvas (a linked vertical sprig, "Camera (Vertical)") by its id or name,
+        else the sprig: a linked one isn't in the sprig list (Dew, build 13: not found by either)."""
+        wanted = _get(data, "sprig", str)
+        return next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
+            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+
     @action("sprig.unlink", "A linked vertical sprig becomes its own again, with its own copy of each thing "
             "(same settings, same place).", sprig="name or id of the vertical one")
     def sprig_unlink(self, data):
-        wanted = _get(data, "sprig", str)
-        part = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
-            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+        part = self._layout_or_sprig(data)
         if self.col.linked_sprig(part) is None:
             raise ApiError("not_allowed", f"{part.name} isn't linked.", reason="not_linked")
         self.col.unlink_sprig(part)
@@ -2092,7 +2097,7 @@ class NativeApi:
     @action("sprig.rename", "Give a sprig a new name, in every shape and every bloom it's in. A name already taken "
             "gets a number.", sprig="name or id", name="new name")
     def sprig_rename(self, data):
-        part = self.col.main_part(self._sprig(data))
+        part = self.col.main_part(self._layout_or_sprig(data))
         self._rename_scene(part, _get(data, "name", str))
         return {"sprig": part.name, "sprigId": part.id}
 
