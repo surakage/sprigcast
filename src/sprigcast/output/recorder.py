@@ -1701,6 +1701,34 @@ class Recorder:
             _stir_render()
             log.warning("%s: frames on the card stopped (%s); they come from memory now", self.path.stem, why)
 
+    def leave_engines_device(self) -> bool:
+        """Twitch Enhanced Broadcasting starts beside this encoder: it goes on on the device Twitch's encoders have
+        (gpu_share.encoder_device), in the same file with the same settings, its frames from memory from then on.
+        Two of them on the engine's own beside Twitch's four drew 16% of frames late (PC, RTX 5060 Ti, 2026-12-30).
+        False when it stays where it is. SPRIGCAST_RECORDING_STAYS=1: always."""
+        from sprigcast.render import gpu_share
+
+        writer = self.writer
+        if writer is None or self._opening or not getattr(writer, "on_card", False) or self._device_held is not None \
+                or self.error is not None or self._stop.is_set() or os.environ.get("SPRIGCAST_RECORDING_STAYS"):
+            return False
+        device, held = gpu_share.encoder_device()
+        try:
+            if device is None or held is None or not writer.move_device(device.value):
+                return False
+        except Exception as exc:  # noqa: BLE001 - the recording goes on as it is
+            log.warning("%s: its encoder stays on the engine's graphics device (%s)", self.path.stem, exc)
+            return False
+        finally:
+            if device is not None:
+                gpu_share._release(device)
+        self._device_held = held
+        if not self._card_lost:  # the engine's textures are another device's: frames from memory (card_lost)
+            self._card_lost = True
+            _stir_render()
+        log.info("%s: its encoder goes on on the encoders' own graphics device, beside Twitch's", self.path.stem)
+        return True
+
     def unlinked(self, last_pts: int) -> None:
         """The engine stopped handing frames over (render thread): Python's frames go on after ``last_pts``."""
         self.linked = False

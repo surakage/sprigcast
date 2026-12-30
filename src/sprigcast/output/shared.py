@@ -369,6 +369,11 @@ class EncoderPool:
         self.clip_tracks: tuple[str, ...] = ("clips",)  # what a saved clip keeps (RecordingSettings.clip_track_ids)
         self.track_titles: dict[str, str] = {}
 
+    def make_room(self) -> int:
+        """Twitch Enhanced Broadcasting just started: the encoders running here go on beside Twitch's, off the
+        engine's graphics device (Recorder.leave_engines_device). How many moved."""
+        return sum(bool(enc.leave_engines_device()) for enc in list(self.encoders.values()) if enc.running)
+
     @property
     def voice_track(self) -> bool:
         return "voice" in self.recording_tracks

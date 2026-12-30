@@ -953,6 +953,48 @@ def test_the_video_encoder_switches_mid_recording_and_nothing_drops(player_lib, 
         assert len(list(f.decode(video=0))) == 60
 
 
+def test_the_encoder_moves_to_another_device_mid_recording_and_no_picture_waits(player_lib, tmp_path, monkeypatch):  # noqa: F811
+    """Going live with Enhanced Broadcasting while recording: the recording's encoder opens on another device beside
+    the running one and takes over in the same file (here both take pictures from memory, the change is the same)."""
+    path = tmp_path / "moved.mkv"
+    monkeypatch.setenv("SPRIGCAST_WRITER_REOPEN_MS", "400")  # the new one takes a while: the old one goes on
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=300,
+                              video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=8)
+    try:
+        while writer.stats().state_name == "opening":
+            time.sleep(0.01)
+        assert writer.move_device(12345) is False  # it has no device to move from
+        most = 0
+        for n in range(60):
+            if n == 10:
+                assert writer.move_device(None) is True
+            assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK
+            time.sleep(1 / 30)
+            most = max(most, writer.stats().queued)
+        stats = finished(writer)
+        assert stats.state_name == "finished", stats.error_text
+        assert (stats.frames_written, stats.frames_dropped, stats.frames_repeated) == (60, 0, 0)
+        assert most <= 4  # nothing piled up while it opened
+        writer.close()
+        again = sprigcore.Writer(str(tmp_path / "short.mkv"), "libx264", W, H, fps=30, audio_tracks=0)
+        while again.stats().state_name == "opening":
+            time.sleep(0.01)
+        assert again.move_device(None) is True
+        assert again.video(nv12(50), 0) == sprigcore.SC_OK
+        assert finished(again).state_name == "finished"  # ended while the other was still opening
+        again.close()
+    finally:
+        writer.close()
+    with av.open(str(path)) as f:
+        keys, levels = [], []
+        for i, frame in enumerate(f.decode(video=0)):
+            levels.append(float(frame.to_ndarray(format="gray").mean()))
+            if frame.key_frame:
+                keys.append(i)
+    assert len(levels) == 60 and all(b > a for a, b in zip(levels, levels[1:], strict=False))
+    assert keys[0] == 0 and len(keys) == 2 and 18 <= keys[1] <= 40
+
+
 @pytest.mark.parametrize("big", ["", "1"])
 def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, tmp_path, monkeypatch, big):  # noqa: F811
     """N20: recordings go to the disk in 4 MB steps with room reserved ahead (kinder to a hard disk). A file whose
