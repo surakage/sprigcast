@@ -627,6 +627,11 @@ def test_plugins_simulate_finds_the_running_leaf_through_the_host():
     assert shown == ["twitch:follow"]
     assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
     assert _fails(api, "plugins.simulate", source="nope", simulation="twitch:follow") == "not_found"
+    # Listed but can't show now (Dew, build 12: Pond Cast while another Preview shows): busy, not "has none"
+    api.plugins_simulations = lambda data: {"simulations": [{"id": "twitch:fight", "label": "A fight",
+                                                             "platform": "twitch"}]}
+    assert _fails(api, "plugins.simulate", source="cam", simulation="twitch:fight") == "busy"
+    assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
 
 
 def test_a_sound_goes_in_and_out_of_the_vod_safe_mix():

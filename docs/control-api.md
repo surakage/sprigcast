@@ -274,7 +274,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second ("Not in the garden": a source the engine still draws that no leaf uses); `engineLate` (frames late since start), `renderMsMax`, `previewCapFps`, `engineSources` next to `gardenSources` (the sources in use). | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
-| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
+| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. `busy` when the leaf has it but can't show it right now (another Preview is still showing, or what it needs isn't on the bloom); `bad_request` when it has no such one. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers. | `source` |
 
 ### bloom

@@ -954,7 +954,17 @@ class NativeApi:
         if source is None:
             raise ApiError("not_found", "That leaf isn't showing now (put it on a bloom first).")
         if not source.simulate(simulation):
-            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r}.")
+            # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
+            # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
+            try:
+                listed = {s["id"] for s in self.plugins_simulations({"source": source_id})["simulations"]}
+            except ApiError:  # running but not in the garden's list (a test leaf): only "no such one" is left
+                listed = set()
+            if simulation in listed:
+                raise ApiError("busy", f"{source_id} can't show {simulation!r} right now (another Preview may "
+                                       "still be showing, or what it needs isn't on the bloom). Try again soon.")
+            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r} (plugins.simulations "
+                                          "lists them).", field="simulation")
         return {"shown": simulation}
 
     @action("app.stats", "Frames per second, render time and memory.")
