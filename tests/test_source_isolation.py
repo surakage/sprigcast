@@ -10,7 +10,7 @@ from sprigcast.audio.mixer import BLOCK, Mixer
 from sprigcast.core import retire
 from sprigcast.core.events import EngineError
 from sprigcast.render.engine import FAIL_RETRY_S, Engine
-from test_sleeping_sources import FakeCompositor, Sleeper, _engine
+from test_sleeping_sources import FakePictures, Sleeper, _engine
 
 
 class Broken(Sleeper):
@@ -47,7 +47,7 @@ def _errors(engine):
 def test_a_source_that_fails_doesnt_stop_the_others_or_the_canvas():
     engine, _col = _engine()
     bad = engine._sources["game"] = Broken("game")
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._tick(fake, 100.0)  # no exception reaches the loop
     assert "cam" in fake.uploaded and "game" not in fake.uploaded
     assert bad.status.startswith("failed: RuntimeError")
@@ -64,7 +64,7 @@ def test_a_source_that_fails_doesnt_stop_the_others_or_the_canvas():
 def test_a_source_that_fails_to_sleep_or_wake_doesnt_break_the_tick():
     engine, col = _engine()
     engine._sources["game"] = Broken("game", fail_in=("sleep", "wake"))
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._tick(fake, 100.0)
     col.active_scenes["h"] = "b"
     engine._tick(fake, 101.0)  # game sleeps (and fails to)
@@ -91,7 +91,7 @@ def test_removing_a_source_never_waits_for_it_to_close():
     col.sources = [s for s in col.sources if s.id != "game"]
     col.scenes[0].items = [i for i in col.scenes[0].items if i.source != "game"]
     began = time.perf_counter()
-    engine._sync_sources(FakeCompositor())
+    engine._sync_sources(FakePictures())
     assert time.perf_counter() - began < 0.2 and "game" not in engine._sources
     assert retire.RETIRER.wait(3.0) and slow.stopped.is_set()
 
@@ -109,7 +109,7 @@ def test_a_device_change_opens_a_new_source_while_the_old_one_closes(monkeypatch
     monkeypatch.setattr(module, "create_source", lambda kind, sid, settings: made.append(Sleeper(sid)) or made[-1])
     next(s for s in col.sources if s.id == "game").settings = {"device": "other"}
     began = time.perf_counter()
-    engine._sync_sources(FakeCompositor())
+    engine._sync_sources(FakePictures())
     assert time.perf_counter() - began < 0.2
     assert engine._sources["game"] is made[0] and made[0].log == ["start"]
     assert retire.RETIRER.wait(3.0) and old.stopped.is_set()

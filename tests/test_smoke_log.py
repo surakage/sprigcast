@@ -12,11 +12,10 @@ _spec.loader.exec_module(smoke)
 WINDOWS = "engine: device: NVIDIA GeForce RTX 3060, feature level 11.1\n"
 LINUX = "engine: device: OpenGL 4.5 (Core Profile) Mesa 25.2.8 on llvmpipe (LLVM 20.1.2, 256 bits)\n"
 STARTED = "INFO sprigcast.native: engine: engine: started (OpenGL)\n"
-PYTHON = "INFO sprigcast.render.compositor: graphics: llvmpipe (LLVM 20.1.2, 256 bits), OpenGL 4.5 (Core Profile)\n"
 
 
-@pytest.mark.parametrize("log", [WINDOWS + STARTED, LINUX + STARTED, PYTHON, LINUX + PYTHON])
-def test_the_native_engine_or_pythons_drawing_counts(log):
+@pytest.mark.parametrize("log", [WINDOWS + STARTED, LINUX + STARTED])
+def test_the_engine_drawing_counts(log):
     assert smoke.drew_with(log)
 
 

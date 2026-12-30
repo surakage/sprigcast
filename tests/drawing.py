@@ -4,6 +4,8 @@ it runs the files that use this."""
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 
 from sprigcast import sprigcore
@@ -71,3 +73,60 @@ class Drawing:
         for target in self._canvases.values():
             target.close()
         self.device.close()
+
+
+class OnScreen:
+    """A garden drawn by the whole engine (render/engine.py with Sapwood), one tick at a time, and its pictures. Used
+    through conftest's `on_screen` fixture."""
+
+    def __init__(self, collection):
+        from sprigcast.render.engine import Engine
+        from sprigcast.render.pictures import Pictures
+
+        self.engine, self.pictures = Engine(collection), Pictures()
+        self.engine._start_native()
+        self.sync()
+
+    def sync(self) -> None:
+        self.engine._sync_sources(self.pictures)
+
+    def sync_filters(self, collection=None) -> None:
+        sources = (collection or self.engine._collection).sources
+        self.engine._sync_filters(self.pictures, {s.id: s for s in sources})
+
+    def tick(self) -> None:
+        self.engine._tick(self.pictures, time.perf_counter())
+
+    def until(self, done, seconds: float = 10.0) -> bool:
+        """Tick until done() (or not: False)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.tick()
+            if done():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def drawn(self) -> None:
+        """A tick, and what it handed the engine is on screen (the engine draws on a thread of its own)."""
+        self.tick()
+        engine = self.engine._native.engine
+        before, end = engine.stats()["ticks"], time.monotonic() + 5
+        while engine.stats()["ticks"] < before + 2 and time.monotonic() < end:
+            time.sleep(0.002)
+
+    def picture(self, canvas_id: str) -> np.ndarray:
+        """The canvas after one more tick, as height x width x RGBA."""
+        self.drawn()
+        assert self.until(lambda: self.engine._native.draws(canvas_id))
+        data, width, height = self.engine.native_shot(canvas_id)
+        return np.frombuffer(data, np.uint8).reshape(height, width, 4)[..., [2, 1, 0, 3]].copy()
+
+    def close(self) -> None:
+        from sprigcast.render import gpu_share
+
+        for source in self.engine._sources.values():
+            source.stop()
+        gpu_share.set_native(None)
+        if self.engine._native is not None:
+            self.engine._native.close()

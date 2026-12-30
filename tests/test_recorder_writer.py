@@ -104,8 +104,6 @@ def test_only_files_on_the_native_engine_use_it(native, monkeypatch, tmp_path):
     monkeypatch.setenv("SPRIGCAST_NO_CARD_WRITER", "1")
     assert not rec.uses_writer()
     monkeypatch.delenv("SPRIGCAST_NO_CARD_WRITER")
-    monkeypatch.setenv("SPRIGCAST_CPU_CONVERT", "1")  # no NV12 from the engine: no frames on the card either
-    assert not rec.uses_writer()
     from sprigcast.output.replay import ReplayBuffer
     from sprigcast.output.stream import Streamer
 
@@ -181,7 +179,7 @@ def test_a_linked_recording_takes_the_engines_frames_and_python_goes_on_after_th
     assert rec._video.empty()
     bridge.link_taps("h", [(rec.push_frame, key)])  # nothing changed: not linked again
     assert bridge.engine.unlinks == []
-    bridge.set_outputs("h", ())  # a stinger: Python's compositor draws the canvas again
+    bridge.set_outputs("h", ())  # nobody takes it for now
     assert bridge.engine.unlinks == [(0, 0)] and not rec.linked and rec._last_queued == 19
     for i in range(20, 30):
         push(i)

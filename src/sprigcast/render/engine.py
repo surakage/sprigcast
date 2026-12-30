@@ -1049,7 +1049,12 @@ class Engine:
         last picture stays, a stream and a recording repeat it)."""
         again = self._again
         if not again.ready():
-            return again.worth_waiting()
+            if again.worth_waiting():
+                return True
+            from sprigcast import sprigcore
+
+            sprigcore.note_engine_failed(again.why, trying=True)  # a longer wait: the window says so
+            return False
         self._again = None
         if again.native is None:
             from sprigcast import sprigcore
@@ -2210,20 +2215,14 @@ class Engine:
                      source_id, now - slept, wait)
         self._camera_wait[source_id] = wait
 
-    def _drawn_scenes(self, collection: SceneCollection, held_back: frozenset = frozenset(),
-                      skip: frozenset = frozenset()) -> list:
-        """Scenes drawn right now. held_back: canvases whose bloom switched to is left out, for its sprigs: the
-        canvas still shows the old one (_wait_for_waking) this tick. Its sources wake, but its sprigs are drawn
-        from the tick it shows, not on every tick it waits (both blooms' sprigs each held tick: "sprigs 51.9 ms"
-        on the PC, 2026-11-18)."""
+    def _drawn_scenes(self, collection: SceneCollection, skip: frozenset = frozenset()) -> list:
+        """Scenes drawn right now."""
         drawn = []
         for canvas in collection.canvases:
             if not canvas.enabled or canvas.id in skip:
                 continue
             on_air = collection.active_scenes.get(canvas.id)
             for scene_id in (on_air, self.staged.get(canvas.id)):
-                if scene_id == on_air and canvas.id in held_back:
-                    continue
                 scene = next((s for s in collection.scenes if s.id == scene_id), None)
                 if scene is not None and scene not in drawn:
                     drawn.append(scene)

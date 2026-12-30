@@ -472,3 +472,27 @@ def drawing():
     made = Drawing()
     yield made
     made.close()
+
+
+@pytest.fixture
+def on_screen(monkeypatch):
+    """A garden drawn by the whole engine, one tick at a time (tests/drawing.py OnScreen): on_screen(collection)."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.drawing_available():
+        pytest.skip("libsprigcore isn't built here")
+    from drawing import OnScreen
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
+    monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
+    sprigcore._lib.cache_clear()  # looked for while SPRIGCAST_ENGINE said python
+    made = []
+
+    def show(collection) -> OnScreen:
+        made.append(OnScreen(collection))
+        return made[-1]
+
+    yield show
+    for one in made:
+        one.close()
+    sprigcore._lib.cache_clear()

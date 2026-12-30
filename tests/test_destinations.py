@@ -218,32 +218,19 @@ def test_live_has_no_studio_mode_and_a_bloom_click_switches_at_once(app, tmp_pat
         QSettings().clear()
 
 
-def test_engine_renders_the_staged_scene_to_its_own_frame():
+def test_the_bloom_being_edited_is_drawn_only_while_it_is_off_air():
     from sprigcast.render.engine import Engine
 
-    class Fake:
-        def __init__(self):
-            self.rendered = []
+    engine = Engine(_collection())
 
-        def render(self, canvas, scene, sizes, previous=None, progress=1.0):
-            self.rendered.append((canvas.id, scene.id))
+    def drawn():
+        return {name: scene.id for name, (_canvas, scene) in engine._native_views({}, {})[0].items()}
 
-        def read(self, key):
-            return b"x"
-
-    col = _collection()
-    engine = Engine(col)
-    fake = Fake()
-    canvas = col.canvases[0]
-    engine._render_staged(fake, canvas, {}, 1.0)
-    assert fake.rendered == []  # nothing lined up
+    assert drawn() == {}  # nothing lined up
     engine.staged = {"horizontal": "h1"}
-    engine._render_staged(fake, canvas, {}, 1.0)
-    assert fake.rendered == []  # already on air: no Next to show
+    assert drawn() == {}  # already on air
     engine.staged = {"horizontal": "h2"}
-    engine._render_staged(fake, canvas, {}, 1.0)
-    assert fake.rendered == [("next:horizontal", "h2")]
-    assert engine.frames["next:horizontal"].take().data == b"x"
+    assert drawn() == {"~next:horizontal": "h2"}
 
 
 def test_command_palette_lists_scenes_menus_and_switches(app, tmp_path, monkeypatch):
@@ -606,30 +593,6 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         QSettings().clear()
 
 
-def test_projector_views_are_drawn_at_screen_rate_only():
-    from sprigcast.core.scene import Canvas, Scene, SceneCollection
-    from sprigcast.render.engine import Engine
-
-    class Fake:
-        def __init__(self):
-            self.drawn = 0
-
-        def render(self, *a, **k):
-            self.drawn += 1
-
-        def read(self, key):
-            return b""
-
-    engine = Engine(SceneCollection(canvases=[Canvas(id="h", width=16, height=9)],
-                                    scenes=[Scene(id="a", name="A", canvas="h")], active_scenes={"h": "a"}))
-    fake, got = Fake(), []
-    engine.set_view("p", "h", "bloom", "a")
-    taps = {"view:p": [(got.append, None)]}
-    for i in range(6):  # 60 ticks a second: every other one is drawn
-        engine._render_views(fake, {}, 10 + i / 60, taps)
-    assert fake.drawn == 3 and len(got) == 3
-
-
 def test_top_menus_keep_their_items_for_screen_readers(app, tmp_path, monkeypatch):
     """Opening a top menu must not delete and remake its items (a screen reader saw none in Gardens),
     and every item is readable through Qt's accessibility tree."""
@@ -917,39 +880,19 @@ def test_encoder_room_from_the_measured_load():
 
 
 def test_a_view_of_the_bloom_on_air_shares_the_canvas_already_drawn():
-    """Heavy run 2026-11-17: SprigCast Camera showed the vertical bloom on air, and the view drew all of it a second
-    time every frame (5-20 ms). Drawn this tick already, the canvas's picture is used; anything else still draws."""
-    from types import SimpleNamespace
-
+    """The virtual camera showing the bloom on air: its frames are the canvas's own, no second drawing."""
     from sprigcast.core.scene import Canvas, Scene, SceneCollection
     from sprigcast.render.engine import Engine
-
-    class Fake:
-        def __init__(self):
-            self.drawn = []
-
-        def render(self, canvas, *a, **k):
-            self.drawn.append(canvas.id)
-
-        def read(self, key):
-            return b"" + key.encode()
 
     engine = Engine(SceneCollection(canvases=[Canvas(id="v", width=16, height=9)],
                                     scenes=[Scene(id="a", name="A", canvas="v"), Scene(id="b", name="B", canvas="v")],
                                     active_scenes={"v": "a"}))
-    read_from = []
-    engine._output_frame = lambda comp, canvas, cb, size, now, made: read_from.append((canvas.id, id(made))) or \
-        made.setdefault(size, SimpleNamespace(fmt="nv12"))
-    fake, got, shared = Fake(), [], {}
+    taps = {"view:camera": [(print, (8, 4))]}
     engine.set_view("camera", "v", "bloom", "a")
-    taps = {"view:camera": [(got.append, (8, 4))]}
-    engine._render_views(fake, {}, 10.0, taps, {"v": shared})
-    assert fake.drawn == [] and read_from == [("v", id(shared))] and len(got) == 1
-    engine._render_views(fake, {}, 10.1, taps, {})  # the canvas wasn't drawn this tick: the view draws it
-    assert fake.drawn == ["view:camera"]
+    assert engine._native_views(taps, {}) == ({}, {"v": ["camera"]})
     engine.set_view("camera", "v", "bloom", "b")  # a bloom that isn't on air: drawn on its own
-    engine._render_views(fake, {}, 10.2, taps, {"v": shared})
-    assert fake.drawn == ["view:camera", "view:camera"]
+    views, riders = engine._native_views(taps, {})
+    assert views["camera"][1].id == "b" and riders == {}
 
 
 def test_edit_rows_all_draw_and_take_clicks_in_a_short_list(app, tmp_path, monkeypatch):

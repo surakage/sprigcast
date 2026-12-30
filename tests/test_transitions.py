@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig, Stinger, Transition
-from sprigcast.render.compositor import cover_rect, shape_reach
 from sprigcast.render.engine import Engine, stinger_path
+from sprigcast.render.reach import shape_reach
 from sprigcast.render.stinger import StingerPlayer, fit_size
 
 
@@ -62,12 +62,6 @@ def test_vertical_canvas_uses_its_own_clip_when_set():
     assert stinger_path(t, Canvas(id="v", width=1080, height=1920)) == "tall.webm"
     t.stinger.vertical_path = ""
     assert stinger_path(t, Canvas(id="v", width=1080, height=1920)) == "wide.webm"
-
-
-def test_cover_rect_fills_the_canvas():
-    assert cover_rect((1920, 1080), (1920, 1080)) == (0.0, 0.0, 1.0, 1.0)
-    x, y, w, h = cover_rect((1920, 1080), (1080, 1920))  # a wide clip on a tall canvas: crop the sides
-    assert y == 0.0 and h == 1.0 and w == pytest.approx((1080 / 1920) / (1920 / 1080)) and x == pytest.approx((1 - w) / 2)
 
 
 def test_fit_size_only_shrinks():
@@ -145,21 +139,8 @@ def test_player_reports_a_bad_file(tmp_path):
     assert player.ready.wait(5) and player.error
 
 
-@pytest.fixture(scope="module")
-def compositor():
-    pytest.importorskip("moderngl")
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-def pixel(comp, canvas_id, w, h, x, y):
-    return tuple(np.frombuffer(comp.read(canvas_id), dtype=np.uint8).reshape(h, w, 4)[y, x])
+def pixel(comp, canvas_id, x, y):
+    return tuple(comp.read(canvas_id)[y, x])
 
 
 def _upload_colours(comp, size):
@@ -168,70 +149,52 @@ def _upload_colours(comp, size):
 
 
 @pytest.mark.parametrize("kind", ["fade", "slide", "swipe", "wipe", "leaf", "bloom"])
-def test_kinds_go_from_old_to_new_on_both_shapes(compositor, kind):
+def test_kinds_go_from_old_to_new_on_both_shapes(drawing, kind):
     for canvas in (Canvas(id="h", width=64, height=36), Canvas(id="v", width=36, height=64)):
         size = (canvas.width, canvas.height)
-        _upload_colours(compositor, size)
+        _upload_colours(drawing, size)
         old = Scene(id="a", name="A", canvas=canvas.id, items=[SceneItem(source="red")])
         new = Scene(id="b", name="B", canvas=canvas.id, items=[SceneItem(source="green")])
-        sizes = {"red": size, "green": size}
         greens = []
         for progress in (0.0, 0.5, 0.999):
-            compositor.render(canvas, new, sizes, old, progress, Transition(kind=kind))
-            img = np.frombuffer(compositor.read(canvas.id), dtype=np.uint8).reshape(size[1], size[0], 4)
-            greens.append(round(float(img[..., 1].mean()) / 255, 3))
+            drawing.render(canvas, new, {"red": size, "green": size}, old, progress, Transition(kind=kind))
+            greens.append(round(float(drawing.read(canvas.id)[..., 1].mean()) / 255, 3))
         assert greens[0] == 0.0 and 0.0 < greens[1] < 1.0 and greens[2] == 1.0, (kind, canvas.id, greens)
-        compositor.end_transition(canvas.id)
-        kept = compositor.targets[canvas.id].in_fbo
-        assert kept is not None  # kept for the next switch: making them each time cost a frame
-        compositor.render(canvas, old, sizes, new, 0.5, Transition(kind=kind))  # reused, not made again
-        assert compositor.targets[canvas.id].in_fbo is kept
-        compositor.end_transition(canvas.id)
-        compositor.prune(now=time.monotonic() + compositor.TRANSITION_KEEP_S + 1)  # no switch for a while
-        assert compositor.targets[canvas.id].in_fbo is None
 
 
-def test_slide_moves_the_way_it_says(compositor):
+def test_slide_moves_the_way_it_says(drawing):
     canvas = Canvas(id="h", width=64, height=36)
-    _upload_colours(compositor, (64, 36))
+    _upload_colours(drawing, (64, 36))
     old = Scene(id="a", name="A", canvas="h", items=[SceneItem(source="red")])
     new = Scene(id="b", name="B", canvas="h", items=[SceneItem(source="green")])
     sizes = {"red": (64, 36), "green": (64, 36)}
-    compositor.render(canvas, new, sizes, old, 0.5, Transition(kind="slide", direction="left"))
-    assert pixel(compositor, "h", 64, 36, 60, 18)[1] == 255  # new comes in from the right
-    assert pixel(compositor, "h", 64, 36, 2, 18)[0] == 255
-    compositor.render(canvas, new, sizes, old, 0.5, Transition(kind="slide", direction="down"))
-    assert pixel(compositor, "h", 64, 36, 30, 2)[1] == 255  # moving down: new comes from the top
-    assert pixel(compositor, "h", 64, 36, 30, 33)[0] == 255
+    drawing.render(canvas, new, sizes, old, 0.5, Transition(kind="slide", direction="left"))
+    assert pixel(drawing, "h", 60, 18)[1] == 255  # new comes in from the right
+    assert pixel(drawing, "h", 2, 18)[0] == 255
+    drawing.render(canvas, new, sizes, old, 0.5, Transition(kind="slide", direction="down"))
+    assert pixel(drawing, "h", 30, 2)[1] == 255  # moving down: new comes from the top
+    assert pixel(drawing, "h", 30, 33)[0] == 255
 
 
-def test_engine_plays_a_stinger_over_the_switch(compositor, tmp_path):
-    clip = make_clip(tmp_path / "s.webm", alpha=255)
+def test_engine_plays_a_stinger_over_the_switch(on_screen, tmp_path):
+    clip = make_clip(tmp_path / "s.webm", frames=30, alpha=255)
     t = Transition(kind="stinger", stinger=Stinger(path=clip, cut_ms=200))
-    engine = Engine(collection("a", t, vertical=True))
-    _upload_colours(compositor, (64, 64))
-    sizes = {"red": (64, 64), "green": (64, 64)}
-    engine._start_transitions(collection("a", t, vertical=True), collection("b", t, vertical=True))
+    screen = on_screen(collection("a", t, vertical=True))
+    engine = screen.engine
+    screen.picture("h")
+    old, new = engine._collection, collection("b", t, vertical=True)
+    engine._start_transitions(old, new)
+    engine._collection = new
     running = engine._transitions["h"]
     assert running.stinger is engine._transitions["v"].stinger  # one player for both shapes
-    assert running.stinger.ready.wait(5)
-    now = time.perf_counter()
-    extra = engine._transition_step(compositor, "h", now)
-    assert extra["overlay"] == running.stinger.id and not extra["cut"]
-    assert running.stinger in engine.mixer._extras  # its sound goes to the mixer
-    canvas = engine._collection.canvases[0]
-    compositor.render(canvas, engine._collection.scenes[1], sizes, **extra)
-    assert pixel(compositor, "h", 64, 36, 32, 18)[2] > 240  # the opaque blue clip covers everything
-    extra = engine._transition_step(compositor, "h", now + 0.25)
-    assert extra["cut"]
-    assert engine._transition_step(compositor, "h", now + 1.0) is None  # done
-    assert "h" not in engine._transitions and running.stinger in engine.mixer._extras  # vertical still plays
-    assert engine._transition_step(compositor, "v", now + 1.0) is None
-    assert engine.mixer._extras == [] and running.stinger.id not in compositor.textures
-    assert not running.stinger._thread.is_alive()
+    assert screen.until(lambda: running.stinger in engine.mixer._extras)  # its sound goes to the mixer
+    blue = []
+    assert screen.until(lambda: blue.append(screen.picture("h")[18, 32]) or blue[-1][2] > 240)  # covers everything
+    assert screen.until(lambda: not engine._transitions)
+    assert engine.mixer._extras == []
 
 
-def test_a_stinger_clip_is_opened_ahead_of_the_switch(compositor, tmp_path):
+def test_a_stinger_clip_is_opened_ahead_of_the_switch(tmp_path):
     """User 2026-11-21: the stinger was "a bit spotty, a slight slow down". Opened at the switch, the clip's file,
     decoder and first pictures came all at once with the bloom's cameras waking; now it waits, opened ahead."""
     clip = make_clip(tmp_path / "s.webm", alpha=255)
@@ -246,8 +209,8 @@ def test_a_stinger_clip_is_opened_ahead_of_the_switch(compositor, tmp_path):
     running = engine._transitions["h"]
     assert running.stinger is ahead and engine._warm == {}  # the switch takes the one waiting
     now = time.perf_counter()
-    assert engine._transition_step(compositor, "h", now)["overlay"] == ahead.id
-    assert engine._transition_step(compositor, "h", now + 1.0) is None
+    assert engine._transition_step("h", now) is running
+    assert engine._transition_step("h", now + 1.0) is None
     assert not ahead._thread.is_alive()
     engine._wait_warm()
     again = next(iter(engine._warm.values()))  # opened again for the next switch
@@ -256,7 +219,7 @@ def test_a_stinger_clip_is_opened_ahead_of_the_switch(compositor, tmp_path):
     assert engine._warm == {} and not again._thread.is_alive()
 
 
-def test_a_stinger_file_replaced_after_it_was_opened_ahead_is_opened_again(compositor, tmp_path):
+def test_a_stinger_file_replaced_after_it_was_opened_ahead_is_opened_again(tmp_path):
     """User 2026-12-30: their overlay's theme switch copies that theme's stinger over the file SprigCast plays. The
     one opened ahead still held the old file, so the next switch plays the new file, opened again."""
     clip = make_clip(tmp_path / "s.webm", alpha=255)
@@ -271,20 +234,20 @@ def test_a_stinger_file_replaced_after_it_was_opened_ahead_is_opened_again(compo
     running = engine._transitions["h"]
     assert running.stinger is not ahead and engine._warm == {}
     assert not ahead._thread.is_alive()  # the old one is let go
-    engine._transition_step(compositor, "h", time.perf_counter() + 1.0)
+    engine._transition_step("h", time.perf_counter() + 1.0)
     engine._wait_warm()
     engine._warm_stingers(collection("a"))
 
 
-def test_engine_falls_back_to_a_fade_when_the_clip_will_not_open(compositor, tmp_path):
+def test_engine_falls_back_to_a_fade_when_the_clip_will_not_open(tmp_path):
     bad = tmp_path / "bad.webm"
     bad.write_bytes(b"nope")
     t = Transition(kind="stinger", stinger=Stinger(path=str(bad)))
     engine = Engine(collection("a", t))
     engine._start_transitions(collection("a", t), collection("b", t))
     assert engine._transitions["h"].stinger.ready.wait(5)
-    extra = engine._transition_step(compositor, "h", time.perf_counter())
-    assert extra["transition"].kind == "fade"
+    extra = engine._transition_step("h", time.perf_counter())
+    assert extra.settings.kind == "fade"
 
 
 # The panel and the Live chip ------------------------------------------------------------------------
@@ -635,20 +598,22 @@ def test_a_stinger_switch_shows_its_clips_and_a_long_name_never_widens_the_pop_u
         dialog.close()
 
 
-def test_a_switch_sends_only_the_blooms_on_air(compositor):
+def test_a_switch_sends_only_the_blooms_on_air():
     """PC live 2026-11-21: a whole collection for a switch had the engine compare every source in the switch frame
     ("commands 31.4 ms"). A switch alone is SwitchBlooms: the engine's own copy takes the blooms on air."""
     from types import SimpleNamespace
 
     from sprigcast.app.main_window import MainWindow
     from sprigcast.core.events import ReplaceCollection, SwitchBlooms
+    from sprigcast.render.pictures import Pictures
 
     t = Transition(kind="fade", duration_ms=300)
     engine = Engine(collection("a", t))
-    engine._sync_sources(compositor)
+    pictures = Pictures()
+    engine._sync_sources(pictures)
     sources = dict(engine._sources)
     engine.commands.put(SwitchBlooms({"h": "b"}))
-    assert engine._drain_commands(compositor)
+    assert engine._drain_commands(pictures)
     assert engine._collection.active_scenes["h"] == "b" and "h" in engine._transitions
     assert engine._sources == sources  # nothing opened or compared again
 
@@ -718,23 +683,12 @@ def test_fade_and_slide_follow_their_easing(easing, at_quarter):
     """Easing isn't only the Move's: Fade, Slide and the rest speed up and settle the same way (sc_transition.easing
     where the engine times it)."""
     from sprigcast import sprigcore
+    from sprigcast.render.move import ease
 
     for kind in ("fade", "slide"):
         t = Transition(kind=kind, duration_ms=1000, easing=easing)
-        engine = Engine(collection("a"))
-        engine._start_transitions(collection("a"), collection("b", t))
-        running = engine._transitions["h"]
-        step = engine._transition_step(None, "h", running.began + 0.25)
-        assert step["progress"] == pytest.approx(at_quarter)
+        assert ease(easing, 0.25) == pytest.approx(at_quarter)
         assert sprigcore.transition_spec(t).easing == sprigcore.MOVE_EASINGS.index(easing) + 1
-
-
-def test_a_springs_overshoot_is_held_at_the_end():
-    t = Transition(kind="fade", duration_ms=1000, easing="spring")
-    engine = Engine(collection("a"))
-    engine._start_transitions(collection("a"), collection("b", t))
-    running = engine._transitions["h"]
-    assert engine._transition_step(None, "h", running.began + 0.8)["progress"] == 1.0
 
 
 def test_choosing_a_stinger_fills_its_vertical_video_beside_it(tmp_path):

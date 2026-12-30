@@ -101,34 +101,6 @@ def test_take_into_fills_the_buffer_in_place_and_only_with_a_newer_picture():
         assert later is not None and later[2] > got[2] and arr.tobytes() == bytes(buf)
 
 
-# ---- the Python compositor reads a frame back into a reused buffer -------------------------------------------------
-
-def test_read_buffer_into_matches_read_buffer_and_reuses_the_ring():
-    try:
-        from sprigcast.render.compositor import Compositor
-
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    try:
-        gl, ctx = comp.gl, comp.ctx
-        data = bytes(range(256)) * 16
-        buffer = ctx.buffer(data)
-        ring = PictureRing()
-        first = gl.read_buffer_reused(buffer, ring)
-        assert bytes(first) == gl.read_buffer(buffer) == data
-        first_owner = id(first.obj)
-        first.release()
-        del first
-        second = gl.read_buffer_reused(buffer, ring)
-        assert id(second.obj) == first_owner and bytes(second) == data and ring.made == 1
-        with pytest.raises(ValueError):
-            gl.read_buffer_into(buffer, bytearray(10))
-        buffer.release()
-    finally:
-        comp.release()
-
-
 def test_the_engine_takes_previews_into_reused_memory():
     """E2-7110 PC in Build: a new block for each preview picture. The engine's preview takes go into a ring now,
     and a buffer still held by whoever shows it is never filled again."""
@@ -149,6 +121,7 @@ def test_the_engine_takes_previews_into_reused_memory():
             raise AssertionError("take_into is there")
 
     engine = Engine.__new__(Engine)
+    engine.readbacks = 0
     data, w, h = engine._take_preview(Native(), "horizontal")
     assert (w, h, len(data), data[0]) == (4, 2, 32, 1)
     again, _w, _h = engine._take_preview(Native(), "horizontal")

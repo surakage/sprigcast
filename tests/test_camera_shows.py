@@ -8,21 +8,7 @@ import numpy as np
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.output.virtualcam import HEADER, MAGIC, VIEW_TAP, SharedBlock, VirtualCamera, fit_inside
 from sprigcast.render.engine import Engine
-
-
-class FakeCompositor:
-    def __init__(self):
-        self.rendered, self.parts = [], {}
-
-    def upload(self, *a):
-        pass
-
-    def render(self, canvas, scene, sizes, **kw):
-        items = [(i.source, round(i.x), round(i.y), round(i.scale, 3)) for i in scene.items] if scene else []
-        self.rendered.append((canvas.id, scene.id if scene else None, items))
-
-    def read(self, key):
-        return key.encode()
+from test_native_bridge import FakeNative, FakePictures
 
 
 def _collection():
@@ -37,22 +23,27 @@ def _collection():
 
 
 def test_engine_draws_a_view_of_a_bloom_or_one_source_only_while_tapped():
-    engine, fake = Engine(_collection()), FakeCompositor()
+    engine, fake = Engine(_collection()), FakePictures()
+    native = engine._native = FakeNative()
     engine.previews = frozenset()
-    got = []
-    engine.add_frame_tap(VIEW_TAP, got.append)
+
+    def drawn():
+        return [(i.source, round(i.x), round(i.y), round(i.scale, 3)) for i in native.views["camera"][1].items]
+
     engine.set_view("camera", "h", "bloom", "b")  # not the live bloom
+    engine._tick(fake, 9.9)
+    assert native.views == {}  # nobody takes it
+    got = []
+    engine.add_frame_tap(VIEW_TAP, got.append, (64, 36))
     engine._tick(fake, 10.0)
-    assert ("view:camera", "b", [("cam", 0, 0, 1.0)]) in fake.rendered and got[-1].data == b"view:camera"
-    fake.rendered.clear()
+    engine._tick(fake, 10.05)
+    assert native.views["camera"][1].id == "b" and drawn() == [("cam", 0, 0, 1.0)] and got
     engine.set_view("camera", "v", "source", "game")
     engine._tick(fake, 10.1)
-    view = [r for r in fake.rendered if r[0] == "view:camera"]
-    assert len(view) == 1 and view[0][2][0][0] == "game"  # fitted into the vertical canvas
-    fake.rendered.clear()
+    assert native.views["camera"][0].id == "v" and drawn()[0][0] == "game"  # fitted into the vertical canvas
     engine.set_view("camera", None)
     engine._tick(fake, 10.2)
-    assert not [r for r in fake.rendered if r[0] == "view:camera"]
+    assert native.views == {}
 
 
 def _block(w=64, h=64):
@@ -163,7 +154,6 @@ def test_a_view_dropped_by_another_thread_mid_look_is_skipped():
     assert engine._view_scene("replay-instant_replay-1")[1].id == "b"
     engine.set_view("replay-instant_replay-1", None)
     assert engine._view_scene("replay-instant_replay-1") == (None, None)
-    assert engine._on_air_view("replay-instant_replay-1", engine._collection.canvases[0], {"h": object()}) is None
 
     class Racing(dict):  # the name is listed, then gone when looked up
         def __iter__(self):

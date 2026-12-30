@@ -86,6 +86,13 @@ def part_key(shape_id: str) -> str:
     return f"part:{shape_id}"
 
 
+def placed_key(collection: SceneCollection, source, layout: Scene) -> str:
+    """The sprig a placement shows: its layout, or a copy of its own when this placement hides something in it."""
+    hidden = collection.hidden_here(source)
+    key = part_key(layout.id)
+    return f"{key}~{source.id}" if any(item.source in hidden for item in layout.items) else key
+
+
 def from_key(canvas_id: str) -> str:
     return f"from:{canvas_id}"
 
@@ -144,12 +151,18 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
     parts: dict[tuple[str, str], str] = {}
     shows: dict[str, str | None] = {}
 
+    tweaked: dict[str, tuple] = {}  # sprig key -> (its placement, layout): placements that hide something in it
+
     def place(scene: Scene, key: str, canvas_id: str) -> None:
         for item in scene.items:
             source = sources.get(item.source)
             part = collection.part_of(source) if source is not None else None
             if part is not None:
-                parts[(item.source, key)] = part_key(collection.shape_for(part, canvas_id).id)
+                layout = collection.shape_for(part, canvas_id)
+                shown = placed_key(collection, source, layout)
+                parts[(item.source, key)] = shown
+                if shown != part_key(layout.id):
+                    tweaked[shown] = (source, layout)
 
     sizes = {c.id: (c.width, c.height) for c in collection.canvases}
     for canvas in collection.canvases:
@@ -175,11 +188,11 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
             layout = collection.shape_for(part, canvas_id) if part is not None else None
             if layout is None or layout.canvas not in sizes or not _holds_any(collection, layout, hidden):
                 continue
-            bare = f"{part_key(layout.id)}~{name}"
+            bare = f"{placed_key(collection, source, layout)}~{name}"
             parts[(item.source, key)] = bare
             if not any(draw.key == bare for draw in draws):
                 view, fades = state_view(collection, layout)
-                view = collection.hide_items(view, set(hidden))
+                view = collection.hide_items(collection.placement_view(source, view), set(hidden))
                 draws.append(SceneDraw(bare, view, sizes[layout.canvas], fades))
                 place(view, bare, layout.canvas)
                 leave_out(view, bare, layout.canvas, name, hidden)
@@ -199,6 +212,15 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
         key = part_key(layout.id)
         draws.append(SceneDraw(key, view, size, fades))
         place(view, key, layout.canvas)
+    done: set[str] = set()
+    while left := [key for key in tweaked if key not in done and tweaked[key][1].canvas in sizes]:
+        for key in left:  # (one inside another adds to the list)
+            done.add(key)
+            source, layout = tweaked[key]
+            view, fades = state_view(collection, layout)
+            view = collection.placement_view(source, view)
+            draws.append(SceneDraw(key, view, sizes[layout.canvas], fades))
+            place(view, key, layout.canvas)
     return draws, parts, shows
 
 
@@ -733,7 +755,7 @@ class NativeCanvases:
         def piece(p):
             source = sources.get(p.source)
             part = collection.part_of(source) if source is not None else None
-            part_id = part_key(collection.shape_for(part, p.canvas).id) if part is not None else None
+            part_id = placed_key(collection, source, collection.shape_for(part, p.canvas)) if part is not None else None
             fx = effects.get(p.source)
             if part_id is None and worn_parts:  # a camera with something on it moves with it on
                 if p.source not in dressed:
