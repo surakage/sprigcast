@@ -97,3 +97,59 @@ def test_what_ships_with_sprigcast_stays_small():
     ships = sum(f.stat().st_size for f in art_packs.ASSETS.rglob("*")
                 if f.is_file() and not any(folder in f.parents for folder in packed))
     assert ships < 12_000_000, f"{ships / 1e6:.1f} MB of store pictures would ship with SprigCast"
+
+
+def test_a_round_of_picture_peek_asks_for_the_list_and_each_folder_once(build, monkeypatch):
+    """(Maple's Mac, build 13: the window held 0.4 s at go-live, reading the packs' list again for every fish.)"""
+    from sprigcast import pond_fish
+    from sprigcast.store import picture_peek
+
+    tmp_path, _said = build
+    art_packs.fetch("pond_cast", opener=_site(tmp_path))
+    kinds = {row["kind"] for row in pond_fish.real_rows()}
+    for kind in kinds:
+        (art_packs.folder("pond_cast/fish") / f"{kind}.webp").write_bytes(b"a fish")
+    art_packs._read_list.cache_clear()
+    picture_peek._here()
+    asked, read = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: asked.append(self.name) or read(self, *a, **k))
+    monkeypatch.setattr(Path, "exists", lambda self, **k: asked.append(self.name) or True)
+    assert len(picture_peek._fish_pictures()) == len(kinds) > 50
+    assert asked == [art_packs.LIST]
+    picture_peek._fish_pictures()
+    assert asked == [art_packs.LIST]  # kept for the next round
+    monkeypatch.undo()
+    picture_peek._here()
+
+
+def test_picture_peek_takes_in_pictures_that_land_later(build):
+    from sprigcast import pond_fish
+    from sprigcast.store import picture_peek
+
+    tmp_path, _said = build
+    art_packs.on_ready(picture_peek._here)
+    picture_peek._here()
+    assert not picture_peek._fish_pictures()
+    art_packs.fetch("pond_cast", opener=_site(tmp_path))
+    (art_packs.folder("pond_cast/fish") / f"{pond_fish.real_rows()[0]['kind']}.webp").write_bytes(b"a fish")
+    art_packs.tell("pond_cast")
+    assert len(picture_peek._fish_pictures()) == 1
+    picture_peek._here()
+
+
+def test_picture_peek_looks_through_its_pictures_before_going_live(monkeypatch):
+    import threading
+
+    from sprigcast.store import picture_peek
+
+    picture_peek._here()
+    made = []
+    monkeypatch.setattr(picture_peek.sg, "allowed", lambda state, settings: False)
+    monkeypatch.setattr(picture_peek, "pictures", lambda settings: made.append(threading.current_thread().name))
+    for _ in range(3):
+        picture_peek.tick({}, 1.0)
+    for thread in threading.enumerate():
+        if thread.name == "picture-peek-lists":
+            thread.join(5)
+    assert made == ["picture-peek-lists"]
+    picture_peek._here()
