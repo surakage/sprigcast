@@ -494,3 +494,33 @@ def test_a_sound_keeps_its_time_after_the_feeder_was_held_up(player_lib):  # noq
         assert source.read == 9 + MISSED_MOST + CATCH_UP
     finally:
         mixer.close() if hasattr(mixer, "close") else mixer.stop()
+
+
+def test_a_sleeping_sound_is_not_read_until_it_wakes(player_lib):  # noqa: F811
+    """Off screen costs nothing (user 2026-12-09, Maple's Mac Test garden): a source the engine put to sleep makes no
+    sound, so once its silence is said it isn't read; a web page still is (kept running, it can play while hidden)."""
+
+    class Plugin:
+        gain, settings = 1.0, {}
+
+        def __init__(self, sid, kind="alerts"):
+            self.id, self.kind, self.asleep, self.level, self.reads = sid, kind, True, 0.0, 0
+
+        def read_block(self, n):
+            self.reads += 1
+            return np.full((n, 2), self.level, np.float32)
+
+    from sprigcast.audio.native_mixer import NativeMixer
+
+    alert, page = Plugin("alert"), Plugin("page", "browser")
+    mixer = NativeMixer(lambda levels: None, clocked=False)
+    mixer.set_sources([alert, page])
+    for _ in range(20):
+        mixer.tick()
+    assert alert.reads <= 2 and page.reads == 20
+    alert.asleep, alert.level = False, 0.5
+    heard = []
+    mixer.add_tap(heard.append, ("stream",))
+    for _ in range(6):
+        mixer.tick()
+    assert alert.reads >= 6 and max(float(np.abs(b).max()) for b in heard) > 0.4  # heard as soon as it wakes
