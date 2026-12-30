@@ -60,7 +60,7 @@ def _style() -> str:
         f"#voiceGrid {{ background: {line}; }}"  # the cells sit 1 px apart on it: the hairlines
         f"#voiceCell, #voiceFill {{ background: {theme.PANE_FILL}; border: none; }}"
         f"#voiceFoot {{ background: transparent; border: none; border-top: 1px solid {line}; }}"
-        f"#voiceRow {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}"
+        f"#voiceRow, #voiceHeads {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}"
         f"#voiceName {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
         f"#voiceBig {{ color: {theme.TEXT_BRIGHT}; font-size: 19px; font-weight: 900; background: transparent; }}"
         f"#voiceGroup, #voiceQuiet {{ color: {theme.MUTED}; font-size: 12px; font-weight: 700;"
@@ -637,6 +637,7 @@ class VoicesWindow(RailWindow):
                 title.setFixedWidth(width)
                 title.setIndent(10)  # (over the box's own words)
                 head.addWidget(title)
+            head.setContentsMargins(16, 6, 16 + bar_w, 6)
             box.addWidget(heads)
 
         def make(voice) -> None:
