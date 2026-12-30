@@ -1456,23 +1456,36 @@ def gift(event, settings: dict[str, Any], now: float | None = None) -> str | Non
         _GIFTS_SEEN.add(ref)
     now = time.monotonic() if now is None else now
     name, by = random.choice(names), str(event.user or "")
+    paid_on = bool(_pick(now).get("bits"))  # (Marigold) a paid pick run out lets the next one waiting on first
     with _LOCK:
-        paid_on = bool(PICK) and now < PICK["until"] and PICK.get("bits")
         if paid_on:
-            if len(WAITING) >= GIFTS_WAITING or (name, by[:40], True) in [(n, b[:40], p) for n, b, p in WAITING]:
-                log.info("critter faces: a gift's %s wasn't kept (%d waiting)", name, len(WAITING))
+            paid = [(n, b[:40]) for n, b, p in WAITING if p]  # (redemptions waiting don't crowd a gift out)
+            if len(paid) >= GIFTS_WAITING or (name, by[:40]) in paid:
+                log.info("critter faces: a gift's %s wasn't kept (%d paid picks waiting)", name, len(paid))
+                _tiktok_say(settings, f"{by}, thanks for the {sent_name(event)}! Too many filters are waiting, so "
+                                      f"{NAMES[name]} couldn't go on.")
                 return "full"
             WAITING.append((name, by, True))
     if not paid_on:
         wear(name, by, now=now, bits=True)
-    if settings.get("say_chat", True):
-        try:
-            from sprigcast import chat_bot
-
-            chat_bot.say(f"{by} gave the streamer {NAMES[name]}!", ("tiktok",))
-        except Exception:  # noqa: BLE001 - a line that can't go is only a line
-            log.debug("critter faces: a TikTok line couldn't go", exc_info=True)
+    _tiktok_say(settings, f"{by} gave the streamer {NAMES[name]}!")
     return name
+
+
+def sent_name(event) -> str:
+    """The gift's own name, without a streak's "×10"."""
+    return str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip() or "gift"
+
+
+def _tiktok_say(settings: dict[str, Any], text: str) -> None:
+    if not settings.get("say_chat", True):
+        return
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, ("tiktok",))
+    except Exception:  # noqa: BLE001 - a line that can't go is only a line
+        log.debug("critter faces: a TikTok line couldn't go", exc_info=True)
 
 
 _GIFTS_SEEN: set[str] = set()

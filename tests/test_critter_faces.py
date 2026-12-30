@@ -1025,6 +1025,7 @@ def test_a_tiktok_gift_puts_its_filter_on_as_a_paid_pick(cf, monkeypatch):
     assert cf.heard(sent("Galaxy")) is None  # no row names it
     assert cf.heard(sent("Money Gun", "Moss", "b")) == "fox" and cf.on_now(s, 1010.0) == "bunny"  # it waits
     assert cf.heard(sent("Money Gun", "Moss", "c")) == "full"  # the same viewer and filter, already waiting
+    assert "thanks for the Money Gun" in tiktok[-1][0]
     chat = SimpleNamespace(text="!face bear", user="Ash", badges=(), platform="twitch", user_id="9")
     assert "is on for" in cf.from_chat(chat, 1010.0)  # a free pick never cuts a gift's short
     clock[0] = 1031.0
@@ -1064,3 +1065,23 @@ def cf_short():
     from sprigcast.app.card import SHORT_ROLE
 
     return SHORT_ROLE
+
+
+def test_a_gift_never_jumps_ahead_of_one_waiting(cf, monkeypatch):
+    """(Marigold) a paid pick that ran out with nobody asking: the gift already waiting goes on first."""
+    monkeypatch.setattr(cf, "GIFTS_ON", True)
+    monkeypatch.setattr(cf.community, "ignored_event", lambda event: False)
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=None: None)
+    cf.WAITING.clear()
+    cf._GIFTS_SEEN.clear()
+    s = {**cf._SETTINGS, "filter_rewards": "bunny |  | rose\nfox |  | galaxy"}
+
+    def sent(reward, who):
+        return SimpleNamespace(kind="cheer", platform="tiktok", reward=reward, user=who, user_id=who, id=who)
+
+    assert cf.gift(sent("Rose", "A"), s, now=100.0) == "bunny"
+    assert cf.gift(sent("Galaxy", "B"), s, now=101.0) == "fox" and len(cf.WAITING) == 1
+    cf.gift(sent("Rose", "C"), s, now=131.0)
+    assert cf.PICK["by"] == "B" and cf.WAITING == [("bunny", "C", True)]
