@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 83, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 84, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1575,6 +1575,10 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     pen.text(QRectF(884, 566 + more, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
 
 
+PREVIEWS = {"vote": "A Vote", "drag": "I Drag"}  # right-click > Preview
+PREVIEW_S = 8.0
+
+
 def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any]:
     """A list part-way through, in the streamer's own tiers: what the settings' preview shows."""
     items = ["Cookies", "Chips", "Pretzels", "Popcorn"]
@@ -1671,9 +1675,23 @@ class TierVoteSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(settings.get("mode") == "mine", tiers_of(settings.get("tiers"))),
-                     {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        mine = simulation == "drag" if simulation in PREVIEWS else settings.get("mode") == "mine"
+        return paint(sample_view(mine, tiers_of(settings.get("tiers"))), {**cls.defaults, **settings}, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        # (Dew 2026-12-30) right-click > Preview: the card as it looks in a vote, or while I drag, before a real one
+        return [(sid, label, "") for sid, label in PREVIEWS.items()]
+
+    def simulate(self, simulation: str) -> bool:
+        """The made-up list part-way through, on the card for a few seconds, in the streamer's own tiers. No vote
+        counts, nothing is said in chat and no board changes. With a list on, the card already shows the real one."""
+        if simulation not in PREVIEWS:
+            return False
+        if GAME.state == "stopped":
+            _STATE["preview"] = (simulation == "drag", time.monotonic() + PREVIEW_S)
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -1693,7 +1711,14 @@ class TierVoteSource(Source):
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
-        shown = view(time.monotonic())
+        now = time.monotonic()
+        mine, until = _STATE.get("preview") or (False, 0.0)
+        if until and (now >= until or GAME.state != "stopped"):  # over, or a real list began
+            _STATE.pop("preview", None)
+            until = 0.0
+        if until:
+            return sg.show_card(self, sample_view(mine, tiers_of(self.settings.get("tiers"))), True, paint, W, H)
+        shown = view(now)
         return sg.show_card(self, shown, shown["state"] not in ("stopped", "paused"), paint, W, H)
 
 
