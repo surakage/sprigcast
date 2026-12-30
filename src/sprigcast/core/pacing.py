@@ -1384,6 +1384,23 @@ def _where(stack, depth: int = 12) -> str:
     return f"loading {' > '.join(loading[::-1]) or 'a module'}: {text}"
 
 
+QUICK_SWITCH_S = 0.0001  # Python's lock handed over this often while a window is made (app/theme.py ui_burst)
+SPIN_CORES = 8
+
+
+def quick_switch_s(cores: int | None = None) -> float:
+    """How often waiting threads may ask for Python's lock while a window is made. On Windows, Python cuts the wait
+    down to whole milliseconds (condvar.h: us/1000), so under 1 ms each waiting thread asks again without any pause
+    and fills a core. With few cores, the threads that run ahead of the window's (raise_thread_priority: the render
+    thread, the encoder's, the stream's) then kept the thread holding the lock from running at all: a 4-core PC
+    stopped for up to 10 s as pop-ups opened live, and Twitch dropped (Mikedog151, report SC-UAMXJJ, 2026-12-29).
+    SPRIGCAST_QUICK_SWITCH=1: 0.1 ms everywhere, as before."""
+    cores = cores or os.cpu_count() or 1
+    if sys.platform == "win32" and cores < SPIN_CORES and not os.environ.get("SPRIGCAST_QUICK_SWITCH"):
+        return 0.001
+    return QUICK_SWITCH_S
+
+
 def raise_thread_priority(level: int = HIGHEST) -> bool:
     """Run the calling thread at Windows' "highest" (or `level`) thread priority. True if it took effect."""
     if sys.platform != "win32":

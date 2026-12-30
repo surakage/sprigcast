@@ -183,9 +183,11 @@ def running_processes() -> list[tuple[int, int, str]]:
     """(pid, parent pid, exe name) of everything running, shared by every App sound row for a second."""
     global _shared
     with _shared_lock:
-        now = time.monotonic()
-        if _shared is None or now - _shared[0] > SHARE_SECONDS:
-            _shared = (now, _list_processes())
+        if _shared is None or time.monotonic() - _shared[0] > SHARE_SECONDS:
+            listed = _list_processes()
+            # Aged from when the listing ended: aged from its start, a slow listing (a busy PC) left the next row,
+            # waking 2 s after its own scan, just past SHARE_SECONDS, so the rows each listed (Mike, build 11).
+            _shared = (time.monotonic(), listed)
         return _shared[1]
 
 
