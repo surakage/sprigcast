@@ -5,9 +5,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -28,6 +29,7 @@ from sprigcast.core.lang import tt
 ROW_GAP = 0  # (0.8 flat) rows touch: a hairline under each splits them
 ROW_H = 44
 BESIDE = 300  # a control wider than this goes under its name instead of beside it
+BESIDE_PICK = 310  # a drop-down's: 26 letters of its bold ink, the longest a plugin's pick asks for
 
 
 def style() -> str:
@@ -100,13 +102,15 @@ class SetRow(QFrame):
         self.label.setWordWrap(True)  # (longer in other languages: two lines, never cut)
         self.label.setMinimumHeight(0)
         self.control = _control(control)
+        self.control.setParent(self)  # (before it's measured: styled where it will stay, once)
         if tip:
             self.control.setToolTip(tip)
         self.setToolTip(self.control.toolTip())
         if not self.control.accessibleName():
             self.control.setAccessibleName(self.label.text())
         # A one-line name keeps its own words' width; a wide control goes under it
-        under = not beside and self.control.sizeHint().width() > BESIDE
+        most = BESIDE_PICK if isinstance(self.control, QComboBox) else BESIDE
+        under = not beside and self.control.sizeHint().width() > most
         box = QVBoxLayout(self) if under else QHBoxLayout(self)
         box.setContentsMargins(2, 7, 2, 9 if under else 7)  # (0.8: flat rows on the page, no card round them)
         box.setSpacing(6 if under else 12)
@@ -473,6 +477,18 @@ class PictureCard(QFrame):
 
     opened = Signal()
     HEAD = PIC_HEAD
+    found = False
+
+    def show_found(self, ms: int = 1800) -> None:
+        """Its edge in the accent colour for a moment: the card a search went to."""
+        self.found = True
+        self.update()
+
+        def off() -> None:
+            self.found = False
+            self.update()
+
+        QTimer.singleShot(ms, self, off)
 
     def __init__(self, icon: str, name: str, parent: QWidget | None = None):
         from sprigcast.app import icons
@@ -590,8 +606,13 @@ class PictureCard(QFrame):
         p.fillRect(QRectF(0, 0, self.width(), self.HEAD), QColor(theme.RAISED if warm else theme.PANE_TITLE))
         p.fillRect(QRectF(0, self.HEAD - 1, self.width(), 1), QColor(theme.WARN if self.need else theme.PANE_LINE))
         p.restore()
-        p.setPen(QPen(QColor(theme.WARN if self.need else theme.TEXT_BRIGHT if self.head.hasFocus()
-                             else theme.PANE_LINE), wide))
+        if self.found:  # (Dew, build 13: a search's card wasn't clear) the card a search found, for a moment
+            wide = 2
+            edge = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            path = QPainterPath()
+            path.addRoundedRect(edge, PIC_RADIUS, PIC_RADIUS)
+        p.setPen(QPen(QColor(theme.ACCENT if self.found else theme.WARN if self.need
+                             else theme.TEXT_BRIGHT if self.head.hasFocus() else theme.PANE_LINE), wide))
         p.drawPath(path)
         p.end()
 

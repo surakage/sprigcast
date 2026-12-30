@@ -28,9 +28,12 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import functools
 import logging
+import os
 import random
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -45,7 +48,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 76, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
@@ -110,6 +113,15 @@ def shown_name(stem: str) -> str:
     return " ".join(re.sub(r"\([^)]*\)", " ", stem.replace("_", " ").replace("-", " ")).split())
 
 
+def _files_in(folder: Path) -> set[str]:
+    """The names of a folder's files, asked once instead of once a picture (a round starts on the window's thread)."""
+    try:
+        return set(os.listdir(folder))
+    except OSError:
+        return set()
+
+
+@functools.lru_cache(maxsize=8)
 def _critter_pictures() -> list[tuple[Path, str]]:
     try:
         import json
@@ -118,10 +130,11 @@ def _critter_pictures() -> list[tuple[Path, str]]:
         rows = json.loads((folder / "village.json").read_text("utf-8"))
     except (OSError, ValueError):
         return []
-    return [(folder / f"{str(r[1]).lower()}.webp", str(r[1])) for r in rows
-            if (folder / f"{str(r[1]).lower()}.webp").exists()]
+    here = _files_in(folder)
+    return [(folder / f"{str(r[1]).lower()}.webp", str(r[1])) for r in rows if f"{str(r[1]).lower()}.webp" in here]
 
 
+@functools.lru_cache(maxsize=8)
 def _pack_pictures(pack: str) -> list[tuple[Path, str]]:
     """A photo pack: its list holds each file and its name, with other answers in brackets ("Red Fox (fox)")."""
     try:
@@ -131,9 +144,11 @@ def _pack_pictures(pack: str) -> list[tuple[Path, str]]:
         rows = json.loads((_art() / f"{pack}.json").read_text("utf-8"))
     except (OSError, ValueError):
         return []
-    return [(folder / f"{r[0]}.webp", str(r[1])) for r in rows if (folder / f"{r[0]}.webp").exists()]
+    here = _files_in(folder)
+    return [(folder / f"{r[0]}.webp", str(r[1])) for r in rows if f"{r[0]}.webp" in here]
 
 
+@functools.lru_cache(maxsize=8)
 def _fish_pictures() -> list[tuple[Path, str]]:
     """Pond Cast's real fish and sea creatures. A name's last word is enough when no other fish has it
     ("hammerhead" for the Scalloped Hammerhead, but not "trout" for the Brown Trout)."""
@@ -146,11 +161,23 @@ def _fish_pictures() -> list[tuple[Path, str]]:
         names.setdefault(row["kind"], row["name"])
     last = Counter(sg.plain(n).split()[-1] for n in names.values())
     out = []
+    folder = pond_art.renders()
+    here = _files_in(folder)
     for kind, name in names.items():
-        file, word = pond_art.renders() / f"{kind}.webp", sg.plain(name).split()[-1]
-        if file.exists():
-            out.append((file, f"{name} ({word})" if last[word] == 1 and word not in (sg.plain(name), "dollar", "star") else name))
+        file, word = f"{kind}.webp", sg.plain(name).split()[-1]
+        if file in here:
+            out.append((folder / file, f"{name} ({word})" if last[word] == 1 and word not in (sg.plain(name), "dollar", "star") else name))
     return out
+
+
+def _here(_pack: str = "") -> None:
+    """Downloaded pictures landed: the lists, kept between rounds, are made again."""
+    for made in (_critter_pictures, _pack_pictures, _fish_pictures):
+        made.cache_clear()
+    _WARMED.clear()
+
+
+art_packs.on_ready(_here)
 
 
 # (user 2026-12-27, Petal's card drawing) each kind of picture has its own switch, so several can be on at once
@@ -300,6 +327,7 @@ BOARD = sg.account_board("picture_peek.json")
 READER = sg.ChatReader()
 VERDICTS = sg.Verdicts()
 _STATE = {"held": False}
+_WARMED: list[bool] = []  # the lists were made ahead of the first round
 
 
 def _start(settings: dict[str, Any], now: float) -> None:
@@ -316,6 +344,9 @@ def tick(settings: dict[str, Any], now: float) -> None:
     if not sg.allowed(_STATE, settings):
         if GAME.state != "stopped":
             GAME.stop()
+        if not _WARMED:  # so going live, the busiest second of all, doesn't start with looking through the pictures
+            _WARMED.append(True)
+            threading.Thread(target=pictures, args=(dict(settings),), name="picture-peek-lists", daemon=True).start()
         return
     if GAME.state == "stopped":
         _start(settings, now)

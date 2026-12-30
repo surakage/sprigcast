@@ -1322,6 +1322,11 @@ class SettingsWindow(SimplePages, QDialog):
             holder = holder.parentWidget()
         if holder is not None:
             holder.ensureWidgetVisible(found, 50, 50)
+        lit = found.parentWidget()
+        while lit is not None and not isinstance(lit, SetCard):
+            lit = lit.parentWidget()
+        if lit is not None:
+            lit.show_found()
         if target.focusPolicy() != Qt.FocusPolicy.NoFocus:
             target.setFocus(Qt.FocusReason.OtherFocusReason)
         return target
@@ -1334,6 +1339,7 @@ class SettingsWindow(SimplePages, QDialog):
             holder = holder.parentWidget()
         if holder is not None:
             holder.ensureWidgetVisible(card, 0, 16)
+        card.show_found()
         first = next((w for w in card.findChildren(QWidget) if w.isVisibleTo(card) and w.isEnabled()
                       and w.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
         if first is not None:

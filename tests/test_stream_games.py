@@ -2524,6 +2524,37 @@ def test_tier_vote_has_a_right_click_preview(monkeypatch):
     assert cls.sample(dict(cls.defaults), simulation="drag") is not None
 
 
+def test_tier_vote_tests_move_and_end_in_the_settings_preview():
+    """Dew, build 13: in the settings window, Test > "A Vote" made no visible change and "I Drag" stood still. Both
+    are films now: the vote's clock runs down and its item lands in the tier that won; in I Drag the waiting items
+    go into rows one by one. Each has an end, and the streamer's own tiers are used."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.film(dict(cls.defaults), "nope") is None
+    vote = cls.film(dict(cls.defaults), "vote")
+    assert vote.seconds == tv.FILM_S and vote.sound() is None
+    early, late, landed = vote.view(0.5), vote.view(3.5), vote.view(tv.FILM_VOTE_S + 0.2)
+    assert early["state"] == "voting" and early["item"] == "Popcorn"
+    assert sum(early["votes"].values()) < sum(late["votes"].values()) and early["bar"] > late["bar"]
+    assert early["left"] != late["left"]
+    assert "Popcorn" in landed["placed"]["A"] and landed["landed"][:2] == ("Popcorn", "A") and landed["item"] == "Fruit"
+    drag = cls.film(dict(cls.defaults), "drag")
+    first, last = drag.view(0.0), drag.view(tv.FILM_S)
+    assert first["state"] == "ranking" and len(first["tray"]) == 5 and last["tray"] == []
+    assert sum(len(v) for v in last["placed"].values()) == 8
+    seen = {len(drag.view(t / 4)["tray"]) for t in range(int(tv.FILM_S * 4) + 1)}
+    assert seen == {0, 1, 2, 3, 4, 5}  # one at a time
+    own = cls.film({**cls.defaults, "tiers": "Love It | #ff6b6b\nNope | #6bc5ff"}, "vote")
+    assert set(own.view(5.0)["placed"]) == {"Love It", "Nope"} and "Popcorn" in sum(own.view(5.0)["placed"].values(), [])
+    for film in (vote, drag, own):
+        for t in (0.0, 2.0, tv.FILM_VOTE_S + 0.1, tv.FILM_S, 99.0):
+            assert film.picture(t) is not None
+
+
 def test_tier_vote_settings_and_board_are_let_go_when_closed():
     """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
     editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a
