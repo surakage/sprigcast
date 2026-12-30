@@ -1,0 +1,24 @@
+name: No graphics card trial
+on:
+  push:
+    branches: ["claude/no-card-trial-*"]
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - shell: pwsh
+        run: |
+          cmake -S native/core -B build/core -A x64
+          cmake --build build/core --config Release
+      - shell: pwsh
+        run: |
+          $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
+          $env:PYTHONPATH = "src"
+          foreach ($size in "1280x720", "1920x1080") { foreach ($engine in "native", "python") {
+            uv run --frozen python tools/nocard/compare.py $engine $size 30
+            Write-Output "exit $LASTEXITCODE"
+          } }
+          exit 0
