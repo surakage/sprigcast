@@ -47,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, word_bloom, word_bloom_sound
+from sprigcast import community, stream_games as sg, word_bloom, word_bloom_sound
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import moments, painted, showing
@@ -57,7 +57,7 @@ from sprigcast.word_bloom_words import card_words
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 87, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -65,8 +65,8 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 87, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
-                 "Before: A Practice Round's results no longer name a level reached, and always say that nothing was saved."}
+          "new": "Viewers are told in chat when their word isn't one of the words, or was found already. "
+                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -119,6 +119,7 @@ BOOK = community.board("word_bloom.json", Book(community.account_file("word_bloo
 GAME = word_bloom.Game()
 GAME.number = BOOK.level
 GAME.deck = BOOK.deck
+VERDICTS = sg.Verdicts(6.0)  # every wrong word is a guess: a little longer between lines
 _STATE: dict[str, Any] = {"held": False, "seen": None, "version": -1, "mixed": 0.0, "settings": {},
                           "tip_at": -999.0, "greeted": set()}
 
@@ -657,6 +658,30 @@ def _found(found: dict, key: str, settings: dict[str, Any]) -> str:
     return f"{found['name']} found {word_bloom.shown(found['word']).upper()} +{found['leaves']}{extra}"
 
 
+def _missed(text: str, key: str, name: str, platform: str) -> None:
+    """A guess that found nothing is told so. Only a word made of the letters that show is taken for a guess: the rest
+    is chat talking, or would give away a hidden letter."""
+    word, level = word_bloom.guess_of(text), GAME.level
+    if not word or level is None or GAME.state != "playing" or GAME.queued.get(key):
+        return
+    left = [c for c in level.shown_letters() if c != "?"]
+    for c in word:
+        if c not in left:
+            return
+        left.remove(c)
+    if word in level.found:
+        VERDICTS.add(platform, name, f"@{name} {word_bloom.shown(word).upper()} was found already.", "Found already: {names}.")
+    elif word not in level.rows:  # (a word held for whoever bought its hint stays unsaid)
+        VERDICTS.add(platform, name, f"Not one of the words, @{name}.", "Not one of the words: {names}.")
+
+
+def _tell_missed(settings: dict[str, Any], now: float) -> None:
+    if GAME.state != "playing" or _practicing() or not settings.get("say_finds", True):
+        VERDICTS.clear()
+    else:
+        VERDICTS.tell(settings, now)
+
+
 def _say_finds(finds: list[str], settings: dict[str, Any]) -> None:
     if finds and settings.get("say_finds", True):  # who found what and what it gave, one line for the moment's finds
         more = len(finds) - FINDS_A_LINE
@@ -703,6 +728,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         if found:
             finds.append(_found(found, key, settings))
         else:
+            _missed(message.text, key, name, message.platform)
             _maybe_tip(key, now, settings)
     for key, found in GAME.due(now, settings):  # typed while waiting after a find: counted now, in order
         finds.append(_found(found, key, settings))
@@ -746,6 +772,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
     before = GAME.state
     result = GAME.tick(now, settings)
     _say_unseen(level, hidden, more, settings)
+    _tell_missed(settings, now)
     if result is not None:
         _finish(result, settings, now)
     elif before == "between" and GAME.state == "playing":

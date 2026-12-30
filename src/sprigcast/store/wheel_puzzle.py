@@ -61,12 +61,13 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 83, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
+          "new": "Every !solve gets an answer in chat: right, wrong, or why it can't count yet. "
+                 "Before: A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -86,6 +87,7 @@ GAME = wp.Game()
 # This month's board, kept between games per Twitch account (user 2026-12-27: wins and points that last): each
 # viewer's points and games this month, with their wins; the month's winner is kept when the month turns
 BOARD = sg.account_board("wheel_puzzle.json")
+VERDICTS = sg.Verdicts()
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -271,6 +273,8 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
     """What the game did, for chat and the Leaves."""
     for event in events or ():
         kind = event["kind"]
+        if kind in ("solved", "unsolved", "bonus_won", "bonus_lost"):
+            VERDICTS.clear()  # the answer is up: a "Not it" still waiting would come too late
         if kind == "start":
             if event["mode"] == "contestants":
                 _say(community.words(JOIN_WORDS, name=_title(settings),
@@ -295,6 +299,10 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
             n = event["count"]
             _say(f"Quiet out there, so here's a free letter: {event['letter']} ({n} tile{'' if n == 1 else 's'}).",
                  settings)
+        elif kind == "letter" and GAME.mode == "contestants" and GAME.kind == "spin" and event.get("by"):
+            n = event["count"]
+            _say(f"Yes, @{event['by']}! {event['letter']} is on {n} tile{'' if n == 1 else 's'}." if n
+                 else f"No {event['letter']}, @{event['by']}.", settings)
         elif kind == "turn" and event.get("name"):
             _say(f"@{event['name']} it's your turn: !spin, !buy <vowel> or !solve <answer>.", settings)
         elif kind == "claim":
@@ -391,6 +399,66 @@ def _stats(key: str, name: str) -> str:
             f"{'' if games == 1 else 's'}, {wins} win{'' if wins == 1 else 's'}. Your best game: {best:,}.")
 
 
+def _cant_solve(key: str, now: float) -> str:
+    """Why this viewer's try at the puzzle can't count now, in words for them ("" when it can)."""
+    game = GAME
+    if game.claim is not None and game.claim[0] != key:
+        return f"{game.claim[1]} is solving right now."
+    if game.mode == "contestants" and game.kind == "spin" and key != game.mover:
+        return "Only the contestant at the wheel can solve."
+    if key in game.locked:
+        return "You've had your try at this one."
+    wait = game.wrong_until.get(key, 0) - now
+    return f"You can try again in {int(math.ceil(wait))} seconds." if wait > 0 else ""
+
+
+def _solve(key: str, name: str, platform: str, guess: str, settings: dict[str, Any], now: float) -> None:
+    """!solve from chat: every one is answered there, right or wrong, or why it couldn't count (user 2026-12-30)."""
+    state = GAME.state
+    why = ("The game is paused." if GAME.held else
+           "That puzzle is over. The next one comes soon." if state == "between" else
+           "No puzzle is up right now." if state in ("stopped", "over", "joining") or GAME.puzzle is None else
+           "Only the Bonus Round player answers this one." if state in wp.BONUS_STATES and key != GAME.bonus_player else
+           "Pick your letters first." if state == "bonus_pick" else
+           _cant_solve(key, now) if state not in wp.BONUS_STATES else "")
+    if not why and not guess.strip() and (state == "bonus_solve" or not settings.get("solve_lock", True)):
+        why = "Type !solve, then the whole answer."
+    if why:
+        many = "Wait a little before another try: {names}." if why.startswith("You can try again") else why + " ({names})"
+        VERDICTS.add(platform, name, f"@{name} {why}", many, now, once_s=10.0)
+        return
+    if state == "bonus_solve":
+        _bonus_guess(key, name, platform, guess, settings, now)
+        return
+    events = (GAME.solve(key, name, platform, guess, now, settings) if guess.strip()
+              else GAME.claim_solve(key, name, platform, now, settings))
+    _happened(events, settings)
+    if any(e["kind"] == "wrong_solve" and e.get("quiet") for e in events):  # (the rest _happened said)
+        again = _cant_solve(key, now)
+        VERDICTS.add(platform, name, f"Not it, @{name}. {again or 'Try again!'}", "Not it: {names}.")
+    elif not events:
+        VERDICTS.add(platform, name, f"@{name} The puzzle can't be solved right now.",
+                     "The puzzle can't be solved right now. ({names})", now, once_s=10.0)
+
+
+def _bonus_guess(key: str, name: str, platform: str, guess: str, settings: dict[str, Any], now: float) -> None:
+    events = GAME.bonus_guess(key, guess, now, settings)
+    _happened(events, settings)
+    if not events and guess.strip() and not GAME.held:
+        VERDICTS.add(platform, name, f"Not it, @{name}. Keep trying!", "Not it: {names}.")
+
+
+def _move(key: str, name: str, platform: str, what: str, arg: str, settings: dict[str, Any], now: float) -> None:
+    """A contestant's spin, vowel or letter: one that can't be played is answered too."""
+    events = GAME.move(key, what, arg, now, settings)
+    _happened(events, settings)
+    for event in events or ():
+        said = {"bad_letter": f"{event.get('letter') or 'That'} can't be called now.",
+                "cant_buy": f"A vowel costs {event.get('cost', 0):,} points."}.get(event["kind"])
+        if said:
+            VERDICTS.add(platform, name, f"@{name} {said}", said + " ({names})")
+
+
 def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
             now: float) -> str | None:
     """A ! line from chat that is ours: what it did, or None (not ours)."""
@@ -400,17 +468,12 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     rest = " ".join(parts[1:])
     here = (platform,)
     if first == "!solve":
-        if GAME.state == "bonus_solve":
-            _happened(GAME.bonus_guess(key, rest, now, settings), settings)
-        elif rest.strip():
-            _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
-        elif settings.get("solve_lock", True):
-            _happened(GAME.claim_solve(key, name, platform, now, settings), settings)
+        _solve(key, name, platform, rest, settings, now)
         return "solve"
     if first == "!join":
         return "join" if GAME.join(key, name, platform, settings) else ""
     if first in ("!spin", "!buy") and GAME.mode == "contestants":
-        _happened(GAME.move(key, first[1:], rest.strip()[:1], now, settings), settings)
+        _move(key, name, platform, first[1:], rest.strip()[:1], settings, now)
         return first[1:]
     if first != f"!{word}":
         return None
@@ -466,8 +529,10 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             _happened(GAME.answer(key, message.text, now, settings), settings)  # the solver's line is the answer
             continue
         if GAME.state in wp.BONUS_STATES and key == GAME.bonus_player and not message.text.startswith("!"):
-            play = GAME.bonus_letters if GAME.state == "bonus_pick" else GAME.bonus_guess
-            _happened(play(key, message.text, now, settings), settings)
+            if GAME.state == "bonus_pick":
+                _happened(GAME.bonus_letters(key, message.text, now, settings), settings)
+            else:
+                _bonus_guess(key, name, message.platform, message.text, settings, now)
             continue
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
@@ -476,7 +541,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         if not letter:
             continue
         if GAME.mode == "contestants" and GAME.kind == "spin":
-            _happened(GAME.move(key, "letter", letter, now, settings), settings)
+            _move(key, name, message.platform, "letter", letter, settings, now)
         else:
             GAME.vote(key, name, message.platform, letter, now)
     _STATE["seen"], _STATE["seen_same"] = newest, [line for line in lines if line.at == newest]
@@ -486,6 +551,10 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: chat's letters and solves, then the game's clock."""
     read_chat(settings, now)
     _happened(GAME.tick(now, settings), settings)
+    if settings.get("say_in_chat", True):
+        VERDICTS.tell(settings, now)
+    else:
+        VERDICTS.clear()
 
 
 def look_now(api) -> None:
@@ -620,15 +689,9 @@ def from_viewer(key: str, name: str, do: str, value: str, puzzle: str, now: floa
             events = game.bonus_guess(key, value, now, settings)
             _happened(events, settings)
             return _told(events, name, settings) or "Not it. Keep trying!"
-        if game.claim is not None and game.claim[0] != key:
-            return f"{game.claim[1]} is solving right now."
-        if mine and key != game.mover:
-            return "Only the contestant at the wheel can solve."
-        if key in game.locked:
-            return "You've had your try at this one."
-        wait = game.wrong_until.get(key, 0) - now
-        if wait > 0:
-            return f"You can try again in {int(math.ceil(wait))} seconds."
+        why = _cant_solve(key, now)
+        if why:
+            return why
         if not value.strip():
             events = game.claim_solve(key, name, "twitch", now, settings) if settings.get("solve_lock", True) else []
         else:
