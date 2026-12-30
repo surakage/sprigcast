@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F5C0A11E00000000000000B1 /* PhoneFx.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A1 /* PhoneFx.swift */; };
+		F5C0A11E00000000000000B2 /* VoiceFx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A2 /* VoiceFx.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2"; }; };
 		04ACE8CB5FAAFC60BD0DC616 /* LiveCardShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABB22D96B84E6DCA1E498F7 /* LiveCardShared.swift */; };
 		06B899703085FC30586980D5 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */; };
 		0C6985E792D89734A62FC044 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 68978579B782E72AAC325221 /* PrivacyInfo.xcprivacy */; };
@@ -99,6 +101,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F5C0A11E00000000000000A1 /* PhoneFx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFx.swift; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A2 /* VoiceFx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = VoiceFx.cpp; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A3 /* VoiceFx.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VoiceFx.h; sourceTree = "<group>"; };
 		04DBE6500929F123928CB51C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		13F2FE16E9B91F954CB65282 /* ScreenShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ScreenShare.entitlements; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -270,6 +275,7 @@
 				379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */,
 				26274A4A70F7769FCCB1DC84 /* LiveCardChannel.swift */,
 				AC0917FD1B7DAEC585FA1773 /* DeviceChannel.swift */,
+				F5C0A11E00000000000000C1 /* Fx */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -294,6 +300,16 @@
 			);
 			name = Direct;
 			path = Direct;
+			sourceTree = "<group>";
+		};
+		F5C0A11E00000000000000C1 /* Fx */ = {
+			isa = PBXGroup;
+			children = (
+				F5C0A11E00000000000000A1 /* PhoneFx.swift */,
+				F5C0A11E00000000000000A2 /* VoiceFx.cpp */,
+				F5C0A11E00000000000000A3 /* VoiceFx.h */,
+			);
+			path = Fx;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -548,6 +564,8 @@
 				C7CB2180193910BA037E07BD /* LiveCardShared.swift in Sources */,
 				9E2F4698E0F64A867309E324 /* LiveCardChannel.swift in Sources */,
 				DE9EE7912AD6AFBD5F2094FC /* DeviceChannel.swift in Sources */,
+				F5C0A11E00000000000000B1 /* PhoneFx.swift in Sources */,
+				F5C0A11E00000000000000B2 /* VoiceFx.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
