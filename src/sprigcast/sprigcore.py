@@ -2606,6 +2606,31 @@ class Writer:
         _check(code)
         return True
 
+    def to_card(self, device: int) -> bool:
+        """The video encoder goes back on the card, on the engine's new device (sc_writer_to_card): beside the one in
+        use, no picture waits. stats().on_card says when it's there. False when this engine is too old for it or the
+        writer can't now."""
+        fn = getattr(self._lib, "sc_writer_to_card", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_void_p], True
+        code = self._call(fn, device)
+        if code == -1:  # SC_ERR_ARGUMENT
+            return False
+        _check(code)
+        return True
+
+    def left_card(self) -> int:
+        """How many times its encoder went on from memory because the engine let go of its device (0 on an engine too
+        old to say)."""
+        fn = getattr(self._lib, "sc_writer_left_card", None)  # added after interface 59
+        if fn is None:
+            return 0
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p], True
+        return max(0, int(self._call(fn)))
+
     def captions(self, pairs: bytes) -> bool:
         """CEA-608 byte pairs (output/cc608.py) for the next pictures, one pair a picture. False when too many
         already wait (they're dropped, never held up)."""
