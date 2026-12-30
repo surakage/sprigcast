@@ -1144,3 +1144,34 @@ def test_a_filter_rewards_line_keeps_all_four_parts(cf, monkeypatch, gifts):
     monkeypatch.setattr(table_editor, "_kick_signed_in", lambda: False)  # no Kick: no column, unless a line has one
     assert "Kick Reward" not in [c[0] for c in table_editor.TableEditor("sloth | r1", columns).columns]
     assert "Kick Reward" in [c[0] for c in table_editor.TableEditor(old, columns).columns]
+
+
+def test_no_kick_pick_without_kick_and_the_twitch_one_keeps_its_step(cf, monkeypatch):
+    """(Poppy, PR 2972) signed out of Kick, its reward showed as an empty text box."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.output import stream_details
+
+    cls, steps = cf.CritterFaces, []
+    for signed_in in ({"twitch", "kick"}, {"twitch"}):
+        monkeypatch.setattr(stream_details, "account", lambda platform, *_: platform if platform in signed_in else "")
+        d = SettingsDialog("Critter Faces", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        try:
+            assert ("kick_reward_id" in d.fields) is ("kick" in signed_in)
+            assert d.values().get("kick_reward_id", "") == ""
+            steps.append([title for title, card in d.step_cards.items() if card.isAncestorOf(d.fields["reward_id"])])
+        finally:
+            d.close()
+    assert steps[0] == steps[1] and len(steps[0]) == 1
+
+
+def test_a_typed_pick_is_answered_in_the_viewers_own_chat(cf, monkeypatch):
+    """(Marigold, PR 2972) !face typed on Kick was answered on Twitch."""
+    said = []
+    monkeypatch.setattr(cf.community, "say_on", lambda place, text: said.append((place, text)))
+    monkeypatch.setattr(cf, "hold_rewards", lambda s: None)
+    message = SimpleNamespace(platform="kick", text="!face nothing_like_it", user="Fern", badges=(), notice=False)
+    monkeypatch.setattr(cf, "FEED", SimpleNamespace(version=7, snapshot=lambda: (7, [SimpleNamespace(at=50.0, message=message)])))
+    monkeypatch.setitem(cf._CHAT, "version", 6)
+    monkeypatch.setitem(cf._CHAT, "seen", 40.0)
+    cf.read_chat(None, 100.0)
+    assert [place for place, _text in said] == ["kick"] and "nothing_like_it" in said[0][1]

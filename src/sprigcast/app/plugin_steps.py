@@ -1754,7 +1754,9 @@ def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
     linked = [k for k in keys if k in own or k in picks or k in cams]
     # (Petal 12-27) Linked To sits on Quick Start only for one or two links the plugin needs to run; more (Critter
     # Catch's six basket rewards) stay in the step the plugin lists them in
-    return linked if len(linked) <= 2 else []
+    # (a Kick pick left out until Kick is signed in counts too, so nothing changes step when it is)
+    away = set(getattr(cls, "reward_picks", None) or ()) - picks
+    return linked if len(linked) + len(away) <= 2 else []
 
 
 def _linked_bar(words: str) -> QLabel:

@@ -999,7 +999,9 @@ class SettingsDialog(CardDialog):
             from sprigcast.output import stream_details
 
             if not stream_details.account("kick"):  # (Petal) no Kick picks without Kick, unless one is saved
-                self.reward_picks = {k: v for k, v in self.reward_picks.items() if v[0] != "kick" or v[1]}
+                away = {k for k, v in self.reward_picks.items() if v[0] == "kick" and not v[1]}
+                self.reward_picks = {k: v for k, v in self.reward_picks.items() if k not in away}
+                defaults = {k: v for k, v in defaults.items() if k not in away}  # (else its id shows as a text box)
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
             settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}

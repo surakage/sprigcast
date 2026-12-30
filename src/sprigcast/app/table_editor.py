@@ -160,7 +160,9 @@ class _Row(QWidget):
                     box.setValue(default)
                 box.valueChanged.connect(self.changed)
             elif kind == "reward":
-                box = combo(9)
+                from sprigcast.app.card import ElideCombo
+
+                box = combo(9, ElideCombo)  # (a long reward name ends in "…", its whole name on hover)
                 place, none = extra
                 from sprigcast import community
 
@@ -173,7 +175,12 @@ class _Row(QWidget):
                 box.setCurrentIndex(at)
                 if not value:  # left as it was, a line from before the column stays empty: its plugin fills it in
                     box.setProperty("as_was", at)
-                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+
+                def tip(_=0, b=box, none=none) -> None:  # its whole name, or what to do while none is picked
+                    b.setToolTip(b.currentText() if b.currentData() not in ("", none) else
+                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(tip)
+                tip()
                 box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
                 from sprigcast.app.card import ElideCombo

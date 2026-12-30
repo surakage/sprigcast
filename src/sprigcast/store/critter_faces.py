@@ -1425,7 +1425,7 @@ def read_chat(api, now: float) -> None:
         if message.notice or getattr(message, "ignored", "") or not message.text.lower().startswith("!face"):
             continue
         if (reply := from_chat(message, now)):
-            _say(reply)
+            _say(reply, message.platform)
     _CHAT["seen"] = newest
 
 
