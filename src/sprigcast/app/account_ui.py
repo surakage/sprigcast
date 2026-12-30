@@ -632,7 +632,7 @@ class AccountCards:
 
     def _unlink(self, service: str) -> None:
         if (account.state() or {}).get("two_step"):
-            ask_code(self.window, "Unlink {name}?".replace("{name}", tt(account.NAMES[service])), "Unlink",
+            ask_code(self.window, tt("Unlink {name}?", name=account.NAMES[service]), "Unlink",
                      lambda code: account.unlink(service, code))
         else:
             _try(self.window, lambda: account.unlink(service))
