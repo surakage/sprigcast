@@ -256,6 +256,23 @@ def test_an_output_linked_to_the_virtual_camera_is_written_into_its_block():
         k32.CloseHandle(handle)
 
 
+@pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(), reason="Direct3D 11 is Windows only")
+def test_the_encoders_get_a_device_apart_from_the_engines():
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        device, _rebuilds = eng.device()
+        try:
+            other = sprigcore.encoder_device(device)
+            assert other and other != device
+            from sprigcast.render import gpu_share
+
+            held = gpu_share.EncoderDevice(other, device)
+            assert held.alive()
+            del held
+        finally:
+            sprigcore.com_release(device)
+        assert not eng.stats()["faulted"]
+
+
 @pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 def test_frames_on_the_card_go_only_to_a_writer_on_the_engines_device(player_lib, tmp_path):  # noqa: F811
     """Phase 4 step 4: an output whose frames stay on the card links only to a writer whose encoder is on the

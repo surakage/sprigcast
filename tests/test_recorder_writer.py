@@ -494,7 +494,7 @@ def test_nvenc_with_b_frames_opens_on_the_engines_device_and_takes_memory_frames
 
     monkeypatch.delenv("SPRIGCAST_NO_CARD_UPLOAD", raising=False)
     monkeypatch.delenv("SPRIGCAST_CPU_CONVERT", raising=False)
-    monkeypatch.setattr(gpu_share, "native_device", lambda: c_void_p(1234))
+    monkeypatch.setattr(gpu_share, "encoder_device", lambda: (c_void_p(1234), None))
     twitch = EncoderSettings(keyint_sec=2, b_frames=2)
     rec = Recorder(tmp_path / "t.mkv", W, H, FPS, 800, "h264_nvenc", 0.0, "mkv", encoder=twitch)
     assert not rec.uses_direct()
@@ -511,7 +511,7 @@ def test_nvenc_with_b_frames_opens_on_the_engines_device_and_takes_memory_frames
     refused = Recorder(tmp_path / "r.mkv", W, H, FPS, 800, "h264_nvenc", 0.0, "mkv", encoder=twitch)
     refused._no_card_upload = True
     assert refused._card_device() is None
-    monkeypatch.setattr(gpu_share, "native_device", lambda: None)  # the engine can't share its device
+    monkeypatch.setattr(gpu_share, "encoder_device", lambda: (None, None))  # the engine can't share its device
     none = Recorder(tmp_path / "n.mkv", W, H, FPS, 800, "h264_nvenc", 0.0, "mkv", encoder=twitch)
     assert none._card_device() is None and not none.card_upload and not none._card_lost
 
@@ -523,7 +523,7 @@ def test_an_encoder_that_wont_start_on_the_engines_device_starts_on_its_own(nati
     from sprigcast.render import gpu_share
 
     monkeypatch.delenv("SPRIGCAST_NO_CARD_UPLOAD", raising=False)
-    monkeypatch.setattr(gpu_share, "native_device", lambda: c_void_p(1234))
+    monkeypatch.setattr(gpu_share, "encoder_device", lambda: (c_void_p(1234), None))
     monkeypatch.setattr(sprigcore, "com_release", lambda pointer: None)
     opened = []
 
@@ -557,3 +557,45 @@ def test_an_encoder_that_wont_start_on_the_engines_device_starts_on_its_own(nati
     assert opened == [1234, None]  # once on the engine's device, then on a device of its own
     assert not rec.card_upload and not rec._card_lost and rec._no_card_upload
     assert "couldn't start on the engine's graphics device" in caplog.text
+
+
+def test_twitchs_encoders_share_one_device_apart_from_the_engines(monkeypatch):
+    """On the engine's own device Twitch's four encoders and two more held up its frame thread (PC, 2026-12-29)."""
+    import gc
+    from ctypes import c_void_p
+
+    from sprigcast.render import gpu_share
+
+    made, let_go, alive = [], [], [True]
+    monkeypatch.delenv("SPRIGCAST_ENCODERS_ON_ENGINE", raising=False)
+    monkeypatch.delenv("SPRIGCAST_ENCODERS_APART", raising=False)
+    monkeypatch.setattr(gpu_share, "_encoders", None)
+    monkeypatch.setattr(gpu_share, "native_device", lambda: c_void_p(1000))
+    monkeypatch.setattr(gpu_share, "_release", lambda device: None)
+    monkeypatch.setattr(gpu_share, "_method", lambda *a: lambda *b: 0)
+    monkeypatch.setattr(gpu_share.EncoderDevice, "alive", lambda self: alive[0])
+    monkeypatch.setattr(sprigcore, "encoder_device", lambda engine: made.append(engine) or 2000 + len(made))
+    monkeypatch.setattr(sprigcore, "com_release", let_go.append)
+    device, holder = gpu_share.encoder_device()  # no other encoders beside them: the engine's, for its memory
+    assert device.value == 1000 and holder is None and not made
+    monkeypatch.setattr(gpu_share, "encoders_apart", True)
+    first, held = gpu_share.encoder_device()
+    second, also = gpu_share.encoder_device()
+    assert first.value == second.value == 2001 and held is also and made == [1000]
+    alive[0] = False  # the card went: a new one
+    third, other = gpu_share.encoder_device()
+    assert third.value == 2002 and other is not held
+    alive[0] = True
+    del held, also, other
+    gc.collect()
+    assert sorted(let_go) == [2001, 2002]  # gone with the last encoder
+    monkeypatch.setenv("SPRIGCAST_ENCODERS_ON_ENGINE", "1")
+    assert gpu_share.encoder_device()[0].value == 1000 and len(made) == 2
+    monkeypatch.delenv("SPRIGCAST_ENCODERS_ON_ENGINE")
+
+    def refuses(engine):
+        raise sprigcore.NativeError(-2, "the graphics card made no second device")
+
+    monkeypatch.setattr(sprigcore, "encoder_device", refuses)
+    device, holder = gpu_share.encoder_device()
+    assert device.value == 1000 and holder is None  # the engine's, as before

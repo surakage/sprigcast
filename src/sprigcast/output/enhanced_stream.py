@@ -85,25 +85,29 @@ class _TrackEncoder(SharedStreamEncoder):
     (the writer keys the first picture at or past each multiple).
 
     Other destinations wanting the same picture (YouTube, Kick... at this quality's canvas, size and frame rate)
-    send these same packets as links (StreamSession.start): no extra encoder for them. Clips ("Same as stream")
-    keep their seconds here too while live (StreamSession.clip_encoders)."""
+    send these same packets as links (StreamSession.start): no extra encoder for them. Clips and recordings ("Same
+    as stream") started while live come from here too (StreamSession.clip_encoders)."""
 
     clips_move_at_once = True  # SharedReplay.follow: the clips' own encoder doesn't run beside these meanwhile
 
     def _python_wants_packets(self) -> bool:
         return True  # each packet goes to the Enhanced Broadcasting connection from here (_on_packet)
 
-    def __init__(self, owner: EnhancedStreamer, track: _Track, start_time: float):
+    def __init__(self, owner: EnhancedStreamer, track: _Track, start_time: float, extra_tracks: tuple[str, ...] = ()):
         from sprigcast.core.scene import EncoderSettings
 
         cfg = track.cfg
         settings = EncoderSettings(keyint_sec=max(1, cfg.keyint_sec), b_frames=max(0, cfg.max_b_frames))
         super().__init__(track.canvas, track.fps, cfg.bitrate_kbps, cfg.encoder, start_time, (cfg.width, cfg.height),
-                         settings)
+                         settings, extra_tracks=extra_tracks)
         self.owner, self.track = owner, track
 
     def request_keyframe(self) -> None:
         pass  # a link joining waits for the next keyframe: Twitch needs every quality to key at the same instants
+
+    def _writer_opened(self, writer):
+        writer.fix_keyframes()  # a recording or a place starting here asks the engine for one
+        return super()._writer_opened(writer)
 
     def _video_options(self) -> dict[str, str]:
         return dict(self.track.cfg.options)
@@ -121,13 +125,13 @@ class _TrackEncoder(SharedStreamEncoder):
             # Twitch's connection failing is the stream's to handle (it reconnects); raised here, it stopped this
             # encoder for good, and Kick, Facebook and YouTube sending this quality starved (PC, 2026-11-21).
             self.owner._send_failed(exc)
-        if self.links:
+        if self.links or self.file_path is not None:
             super()._on_packet(p)
 
 
 class EnhancedStreamer(Streamer):
     def __init__(self, name: str, config: EnhancedConfig, canvases: list, start_time: float,
-                 user_key: str = ""):
+                 user_key: str = "", extra_tracks: tuple[str, ...] = ()):
         first = config.tracks[0]
         canvas0 = canvases[first.canvas_index]
         super().__init__(
@@ -155,7 +159,7 @@ class EnhancedStreamer(Streamer):
         self.behind_seconds = 0.0
         if self.native:
             for track in self.tracks:
-                track.encoder = _TrackEncoder(self, track, start_time)
+                track.encoder = _TrackEncoder(self, track, start_time, extra_tracks)
                 track.skipped = 0
             self._video = self.tracks[0].encoder._video  # health checks look at the main quality's queue
 

@@ -1283,6 +1283,19 @@ def com_release(pointer: int) -> None:
         lib.sc_com_release(pointer)
 
 
+def encoder_device(engine_device: int) -> int:
+    """A second Direct3D 11 device on the engine's graphics card (sc_encoder_device), a reference of the caller's
+    (com_release). 0 when this engine is too old to make one; raises when the card wouldn't."""
+    fn = getattr(_lib(), "sc_encoder_device", None)  # added after interface 59
+    if fn is None:
+        return 0
+    if not getattr(fn, "_sc_typed", False):
+        fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], True
+    made = ctypes.c_void_p()
+    _check(fn(engine_device, ctypes.byref(made)))
+    return made.value or 0
+
+
 SPARE_FRAMES = 12  # of each size, kept to take output frames into again
 
 
@@ -2535,6 +2548,17 @@ class Writer:
     def keyframe(self) -> None:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
+
+    def fix_keyframes(self) -> bool:
+        """Keyframes only at the regular ones from now on, whoever asks for one (sc_writer_keys_fixed). False when
+        this engine is too old to be told."""
+        fn = getattr(self._lib, "sc_writer_keys_fixed", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_int], True
+        _check(self._call(fn, 1))
+        return True
 
     def sound_from(self, samples: int) -> bool:
         """Sound handed over from now on begins `samples` into the picture (sc_writer_sound_from). False when this

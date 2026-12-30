@@ -13217,8 +13217,11 @@ class MainWindow(QMainWindow):
         try:
             borrowed = None
             if settings.same_as_stream and self.streaming is not None and hasattr(self.streaming, "encoders_by_canvas"):
+                live = getattr(self.streaming, "clip_encoders", self.streaming.encoders_by_canvas)
+                if os.environ.get("SPRIGCAST_OWN_RECORDING_ENCODER"):
+                    live = self.streaming.encoders_by_canvas  # Twitch's qualities left out, as before
                 kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
-                borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
+                borrowed = {cid: enc for cid, enc in live().items()
                             if all(t in getattr(enc, "tracks", ()) for t in kept)}
             from sprigcast.audio.mixer import is_music_mode
 
@@ -14272,7 +14275,13 @@ class MainWindow(QMainWindow):
         self._wake_up()
         try:
             from sprigcast.app.output_page import stream_delay
+            from sprigcast.render import gpu_share
 
+            # A recording that runs already keeps its own encoders beside Twitch's, and so does one that doesn't use
+            # the stream's settings: then Twitch's get a graphics device of their own (about 350 MB more).
+            rec = self.collection.recording
+            gpu_share.encoders_apart = self.recording is not None or not rec.same_as_stream and (
+                rec.record_when_live or self.replay is not None)
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
                                                  self.collection.stream_encoder, delay_s=stream_delay(),
