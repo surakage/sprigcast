@@ -195,23 +195,26 @@ def _changed() -> None:
 def work(call: Callable[[], Any]) -> Any:
     """Run a call that talks to the service on a worker; the window keeps drawing until it answers. Its result,
     or its error raised here in the screens' words."""
-    from PySide6.QtCore import QCoreApplication, QEventLoop
+    from PySide6.QtCore import QCoreApplication, QEventLoop, QMetaObject, Qt
 
     box: dict[str, Any] = {}
+    loop = QEventLoop() if QCoreApplication.instance() is not None else None
 
     def run() -> None:
         try:
             box["value"] = call()
         except BaseException as exc:  # noqa: BLE001
             box["error"] = exc
+        finally:
+            if loop is not None:  # (Qt) quit() posted to the window's thread, where the loop runs
+                QMetaObject.invokeMethod(loop, "quit", Qt.ConnectionType.QueuedConnection)
 
     worker = threading.Thread(target=run, name="account call", daemon=True)
     worker.start()
-    app = QCoreApplication.instance()
-    while worker.is_alive():
-        if app is not None:
-            app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents, 30)
-        worker.join(0.02)
+    if loop is not None:
+        # Like a pop-up's own exec(): the window keeps drawing, but no click or key reaches it until the call answers
+        loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    worker.join()
     if "error" in box:
         raise _ours(box["error"])
     return box.get("value")
