@@ -501,6 +501,9 @@ class Step:
         self.switches, self.places = _spec(cls, "switch_cards"), tuple(getattr(cls, "place_cards", None) or ())
         self.picks, self.pairs = _spec(cls, "pick_cards"), _spec(cls, "number_pairs")
         self.words, self.opens, self.pages = (_spec(cls, "edit_words"), _spec(cls, "opens"), _spec(cls, "page_cards"))
+        # (app/shown_places) a page's first setting can be a hidden platform's: the cards stand at the next one's place
+        self.pages = {next((k for card in cards for k in card[2] if k in made), lead): cards
+                      for lead, cards in self.pages.items()}
         self.setups, self.tiles = _spec(cls, "setups"), _spec(cls, "tile_grid")
         self.word_tiles = _spec(cls, "word_tiles")
         self.away = {k for keys in self.words.values() for k in keys}

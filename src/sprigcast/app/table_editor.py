@@ -10,8 +10,8 @@ parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, 
     ("Reward", "reward", (platform, none)): the rewards made in Tools → Chat → Rewards on that platform, by name; None saves
     `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
     column)
-A column can name the part it holds as a fourth item (from 0), for one that isn't in its place in the line. A Kick
-reward column isn't there while Kick isn't signed in and no line has one.
+A column can name the part it holds as a fourth item (from 0), for one that isn't in its place in the line. A
+column about a platform that doesn't show now (`gone`, app/shown_places) isn't there, and its part stays as it was.
 """
 
 from __future__ import annotations
@@ -51,10 +51,11 @@ FIRST_ROWS = SHOW_ROWS + 1
 LATER_ROWS = 2
 
 
-def _kick_signed_in() -> bool:
-    from sprigcast.output import stream_details
-
-    return bool(stream_details.account("kick"))
+def _place_of(column: tuple) -> str:
+    """The platform a column is about: whose rewards it lists, or what its name says."""
+    if column[1] == "reward":
+        return column[2][0]
+    return {"TikTok Gift": "tiktok", "Extension": "twitch"}.get(column[0], "")
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -359,13 +360,11 @@ class TableEditor(QWidget):
     textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
 
     def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
-                 add_tip: str = "Add a row", parent: QWidget | None = None):
+                 add_tip: str = "Add a row", parent: QWidget | None = None, gone=()):
         super().__init__(parent)
         columns = [(i, tuple(c)) for i, c in enumerate(columns)]
-        held = [line.split("|") for line in str(text or "").splitlines()]
         columns = [(c[3] if len(c) > 3 else i, c) for i, c in columns]
-        columns = [(at, c) for at, c in columns if c[1] != "reward" or c[2][0] != "kick" or _kick_signed_in()
-                   or any(len(parts) > at and parts[at].strip() for parts in held)]
+        columns = [(at, c) for at, c in columns if _place_of(c) not in gone]
         self.at = [at for at, _c in columns]
         self.columns = tuple(c[:3] for _at, c in columns)
         self.field_style = field_style

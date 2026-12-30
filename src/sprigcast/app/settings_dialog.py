@@ -995,13 +995,12 @@ class SettingsDialog(CardDialog):
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
         self.reward_picks = _reward_picks(cls, settings)
-        if any(place == "kick" for place, _shown in self.reward_picks.values()):
-            from sprigcast.output import stream_details
+        from sprigcast.app import shown_places
 
-            if not stream_details.account("kick"):  # (Petal) no Kick picks without Kick, unless one is saved
-                away = {k for k, v in self.reward_picks.items() if v[0] == "kick" and not v[1]}
-                self.reward_picks = {k: v for k, v in self.reward_picks.items() if k not in away}
-                defaults = {k: v for k, v in defaults.items() if k not in away}  # (else its id shows as a text box)
+        # (user 2026-12-30) only the signed-in platforms' settings; the others stay saved as they are
+        self.places_away = shown_places.away(cls, [*defaults, *self.reward_picks]) if _store_plugin(cls) else set()
+        self.reward_picks = {k: v for k, v in self.reward_picks.items() if k not in self.places_away}
+        defaults = {k: v for k, v in defaults.items() if k not in self.places_away}
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
             settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}
@@ -1763,18 +1762,13 @@ class SettingsDialog(CardDialog):
     def _registered_only(self, names: list[str]) -> None:
         """(user 2026-12-06 "with the one that are registered") only the places you're signed in to get a tab;
         signed in nowhere yet, all of them show, so you can set them up before connecting."""
-        from sprigcast.app import accounts_page
+        from sprigcast.app import shown_places
 
-        places = {n: n.lower() for n in names if n.lower() in ("twitch", "youtube", "kick")}
         try:
-            mine = {n for n, place in places.items() if accounts_page.signed_in_as(place)}
+            gone = shown_places.hidden()  # (TikTok with TikFinity connected; never on a Mac or Linux)
         except Exception:  # noqa: BLE001
-            mine = set()
-        self.unregistered = set(places) - mine if mine else set()
-        from sprigcast.chat import tikfinity
-
-        if not tikfinity.SUPPORTED:  # (Lichen, 0.7 build 1) TikTok comes through TikFinity's Windows app only
-            self.unregistered |= {n for n in names if n.lower() == "tiktok"}
+            gone = set()
+        self.unregistered = {n for n in names if n.lower() in gone}
 
     def _pick_tab(self, index: int) -> None:
         if self.tabs is None or not 0 <= index < self.tabs.count():
@@ -2462,6 +2456,10 @@ class SettingsDialog(CardDialog):
         current = self.values().get(key) if keep else None
         try:
             options = list(fill(value))
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, current, self._cls)
         except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
             log.info("settings: a list couldn't be filled", exc_info=True)
             return
@@ -2671,7 +2669,10 @@ class SettingsDialog(CardDialog):
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor
 
-            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
+            from sprigcast.app import shown_places
+
+            gone = shown_places.hidden() if len(shown_places.made_for(self._cls)) > 1 else ()
+            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE, gone=gone,
                                  add_tip=tr("Add to {name}", name=_title_label(key)))
             self.fields[key] = editor
             return editor
@@ -2728,6 +2729,10 @@ class SettingsDialog(CardDialog):
                 options = list(_list_of(options, self.collection) if callable(options) else options)
             except Exception:
                 options = []
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, value, self._cls)
             if key in self.reward_picks:
                 from sprigcast.app.card import ElideCombo
 

@@ -1131,7 +1131,6 @@ def test_a_filter_rewards_line_keeps_all_four_parts(cf, monkeypatch, gifts):
     from sprigcast.app import table_editor
 
     QApplication.instance() or QApplication([])
-    monkeypatch.setattr(table_editor, "_kick_signed_in", lambda: True)
     columns = cf.CritterFaces.tables["filter_rewards"][:3] + ((("TikTok Gift", "choice", cf.gift_choices, 2),) if gifts else ())
     old = "sloth | r1\nfox | r1 | rose\nbunny | r1 | rose | k1\nbanana |  |  | k1"
     table = table_editor.TableEditor(old, columns)
@@ -1141,19 +1140,18 @@ def test_a_filter_rewards_line_keeps_all_four_parts(cf, monkeypatch, gifts):
     box.addItem("Hydrate", "k9")
     box.setCurrentIndex(box.findData("k9"))
     assert [p.strip() for p in table.text().splitlines()[0].split("|")] == ["sloth", "r1", "", "k9"]
-    monkeypatch.setattr(table_editor, "_kick_signed_in", lambda: False)  # no Kick: no column, unless a line has one
-    assert "Kick Reward" not in [c[0] for c in table_editor.TableEditor("sloth | r1", columns).columns]
-    assert "Kick Reward" in [c[0] for c in table_editor.TableEditor(old, columns).columns]
+    table = table_editor.TableEditor(old, columns, gone={"kick", "tiktok"})  # no column for them, and nothing lost
+    assert [c[0] for c in table.columns] == ["Filter", "Twitch Reward"] and table.text() == old
 
 
 def test_no_kick_pick_without_kick_and_the_twitch_one_keeps_its_step(cf, monkeypatch):
     """(Poppy, PR 2972) signed out of Kick, its reward showed as an empty text box."""
     from sprigcast.app.settings_dialog import SettingsDialog
-    from sprigcast.output import stream_details
+    from sprigcast.app import accounts_page
 
     cls, steps = cf.CritterFaces, []
     for signed_in in ({"twitch", "kick"}, {"twitch"}):
-        monkeypatch.setattr(stream_details, "account", lambda platform, *_: platform if platform in signed_in else "")
+        monkeypatch.setattr(accounts_page, "signed_in_as", lambda p, mine=signed_in: p if p in mine else "")
         d = SettingsDialog("Critter Faces", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
         try:
             assert ("kick_reward_id" in d.fields) is ("kick" in signed_in)

@@ -172,14 +172,13 @@ def test_a_places_two_rewards_share_a_line_and_kick_waits_for_its_sign_in(monkey
     """(Petal 2026-12-30) one Rewards card, "Twitch" and "Kick" over two boxes of one width; no Kick box without Kick."""
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app import settings_parts
+    from sprigcast.app import accounts_page, settings_parts
     from sprigcast.app.settings_dialog import SettingsDialog
-    from sprigcast.output import stream_details
     from sprigcast.store.first_five import FirstFiveSource as cls
 
     QApplication.instance() or QApplication([])
     signed_in = {"twitch", "kick"}
-    monkeypatch.setattr(stream_details, "account", lambda platform, *_: platform if platform in signed_in else "")
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda p: p if p in signed_in else "")
     long = "A Reward With a Name Far Too Long for Its Box"
     d = SettingsDialog("First Five", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     try:

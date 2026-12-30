@@ -863,6 +863,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         made["every_bloom"].setParent(None)
         made["every_bloom"].hide()
     steps = plan(cls, keys)
+    if getattr(cls, "place_tabs", False):  # (Alerts) a step for each platform: only the ones you're signed in to
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
+        steps = [(title, members) for title, members in steps if title.lower() not in gone]
     linked = linked_keys(dialog, cls, keys, made)
     if linked:  # (Petal plugins6) the first panel of step 1 is always Linked To: what it's tied to in the garden
         steps = [(t, [k for k in m if k not in linked]) for t, m in steps]
@@ -1016,10 +1021,15 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             grouped |= {k for pair in row_spec["rows"] for k in pair}
         pairs = {a: b for a, b in (getattr(cls, "pair_rows", None) or {}).items() if a in made and b in made}
         grouped |= set(pairs.values())
-        bars = dict(getattr(cls, "step_bars", None) or {})
+        from sprigcast.app import shown_places
+
+        bars = shown_places.leads(dict(getattr(cls, "step_bars", None) or {}),
+                                  list(dict(own_steps(cls)).get(title) or ()), members)
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
         cards_here.start(inner)
+        if n == 1 and not more and shown_places.unsigned(cls):
+            inner.addWidget(_sign_in_row(dialog, cls))
         panel_words = frame.title_words.text()
         colour_home = None
         last_rows: list[str] = []
@@ -2641,6 +2651,22 @@ def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head:
     button.clicked.connect(lambda: _open_sign_in(dialog))
     head.addWidget(button)
     dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+
+
+def _sign_in_row(dialog, cls: type) -> QWidget:
+    """Nothing signed in yet: every platform shows, and this line says where theirs comes from."""
+    from sprigcast.app import shown_places
+
+    names = [shown_places.NAMES[p] for p in shown_places.made_for(cls) if p != "tiktok"]
+    button = QPushButton(tt("Sign In"))
+    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Settings › Going Live › Destinations"))
+    button.clicked.connect(lambda: _open_sign_in(dialog))
+    dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+    words = {2: "Sign in to {} or {}", 3: "Sign in to {}, {} or {}"}[len(names)]
+    return settings_parts.SetRow(QLabel(tr(words).format(*names)), button)
 
 
 def _open_sign_in(dialog) -> None:
