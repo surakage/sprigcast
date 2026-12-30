@@ -5803,6 +5803,7 @@ class MainWindow(QMainWindow):
         if self._may_ease != may_ease:
             self._may_ease = may_ease
             self._pace_poll()
+        self._rest_untouched()
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
         # while holding Python's lock, which the render thread was seen waiting for (PC soak 2026-11-19).
         measured = time.monotonic()
@@ -15649,12 +15650,16 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
+    # ...and 4 times a second once the pointer hasn't moved over it for this long: 1.8 to 1.0% of a core in the cloud, live
+    # screen with the meters moving. Back to the usual pace within one poll of the pointer moving over it.
+    REST_AFTER_S = 60.0
+    _untouched = False
     _may_ease = False  # no preview shows and nothing moves to the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
         updates a second: the window looks for news 4 times a second instead (OBS stops its preview too).
-        A weak PC with the previews off: about 8 times. SPRIGCAST_FULL_POLL=1: always 30.
+        A weak PC with the previews off: about 8 times, and 4 while nobody touches it. SPRIGCAST_FULL_POLL=1: always 30.
         Shown again, it's back to 30 at once."""
         timer = getattr(self, "timer", None)
         if timer is None:
@@ -15671,9 +15676,30 @@ class MainWindow(QMainWindow):
 
             if engine_level.light():
                 wanted, why = self.POLL_WEAK_MS, "shown, previews off"
+                if self._untouched:
+                    wanted, why = self.POLL_HIDDEN_MS, "shown, previews off, nobody at it"
         if timer.interval() != wanted:
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", why, wanted)
+
+    def _rest_untouched(self) -> None:
+        """Whether the pointer moved over the window (or a pop-up or menu of ours is open) in the last REST_AFTER_S.
+        Asked on each poll that may be slow anyway: a filter on every event would cost more than it saves."""
+        now = time.monotonic()
+        if self._may_ease:
+            at = QCursor.pos()
+            app = QApplication.instance()
+            moved = at != self.__dict__.get("_pointer_at") and self.frameGeometry().contains(at)
+            self._pointer_at = at
+            if not moved and app.activeModalWidget() is None and app.activePopupWidget() is None:
+                untouched = now - self.__dict__.setdefault("_touched_at", now) >= self.REST_AFTER_S
+            else:
+                self._touched_at, untouched = now, False
+        else:
+            self._touched_at, untouched = now, False
+        if untouched != self._untouched:
+            self._untouched = untouched
+            self._pace_poll()
 
     def _load_now(self) -> dict:
         """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
