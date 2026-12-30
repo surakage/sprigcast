@@ -1,4 +1,5 @@
 import sys
+import types
 
 import pytest
 
@@ -35,7 +36,7 @@ def test_the_memory_line_also_logs_the_map(monkeypatch):
     from sprigcast.core import pacing
 
     asked = []
-    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(1))
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a, **k: asked.append(1))
     monkeypatch.setattr(pacing, "_memory_logged", None)
     assert pacing.watch_memory(now=1000.0).startswith("memory now:")
     assert asked == [1]
@@ -147,7 +148,7 @@ def test_no_encoder_maps_on_a_weak_pc(monkeypatch):
     from sprigcast.core import memory_map
 
     asked = []
-    monkeypatch.setattr(memory_map, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(memory_map, "log_memory_map", lambda *a, **k: asked.append(a))
     monkeypatch.setattr(memory_map, "_encoder_logged", 0.0)
     monkeypatch.setattr(memory_map, "_weak_pc", lambda: True)
     memory_map.around_encoder("stream")
@@ -162,7 +163,7 @@ def test_while_live_the_memory_line_leaves_the_walks_out_unless_memory_grew(monk
     from sprigcast.core import pacing
 
     asked = []
-    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a, **k: asked.append(a))
     monkeypatch.setattr(pacing, "log_helper_memory", lambda *a: asked.append(("helpers",) + a))
     monkeypatch.setattr(pacing, "SHOW_ON", True)
     monkeypatch.setattr(pacing, "_memory_logged", None)
@@ -181,7 +182,7 @@ def test_while_live_a_slow_climb_gets_a_map_too(monkeypatch):
     from sprigcast.core import pacing
 
     asked, have = [], [600.0]
-    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a, **k: asked.append(a))
     monkeypatch.setattr(mm, "_weak_pc", lambda: False)
     monkeypatch.setattr(pacing, "log_helper_memory", lambda *a: asked.append(("helpers",) + a))
     monkeypatch.setattr(pacing, "SHOW_ON", True)
@@ -205,7 +206,7 @@ def test_a_long_show_gets_a_map_every_six_hours(monkeypatch):
     from sprigcast.core import pacing
 
     asked, have = [], [990.0]
-    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a, **k: asked.append(a))
     monkeypatch.setattr(mm, "_weak_pc", lambda: False)
     monkeypatch.setattr(pacing, "SHOW_ON", True)
     monkeypatch.setattr(pacing, "_memory_logged", None)
@@ -252,3 +253,22 @@ def test_a_mac_reads_its_own_memory():
     whole = int(re.search(r"footprint (\d+) MB", line)[1])
     assert 64 <= whole < 4000 and int(re.search(r"written to: .*?malloc (\d+) MB", line)[1]) >= 64, line
     assert int(re.search(r"malloc (\d+) MB in use", line)[1]) >= 64, line
+
+
+def test_maps_that_arent_an_encoders_wait_their_gap(monkeypatch):
+    """Dew, build 13: 78 maps in 3.5 hours, four of them holding everything over half a second."""
+    from sprigcast.core import memory_map as mm
+
+    started = []
+    monkeypatch.setattr(mm.sys, "platform", "win32")
+    monkeypatch.setattr(mm.threading, "Thread", lambda *a, **k: types.SimpleNamespace(start=lambda: started.append(1)))
+    now = [1000.0]
+    monkeypatch.setattr(mm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(mm, "_map_done", [-1e9])
+    mm.log_memory_map("garden switch", gap_s=mm.MAP_GAP_S)
+    now[0] += 60
+    mm.log_memory_map("rest", gap_s=mm.MAP_GAP_S)  # a minute later: skipped
+    mm.log_memory_map("before stream starts")  # an encoder's pair: always
+    now[0] += mm.MAP_GAP_S + 1
+    mm.log_memory_map("rest", gap_s=mm.MAP_GAP_S)
+    assert len(started) == 3

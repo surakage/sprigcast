@@ -523,16 +523,36 @@ class BrandKitWindow(RailWindow):
         rows.addStretch(1)
         self._fit_lights()
 
-    def _fit_lights(self) -> None:
+    def _fit_lights(self) -> bool:
         """Side by side only when both columns fit whole in the page (no card cut at the right)."""
         columns = getattr(self, "_light_columns", None)
         if columns is None:
-            return
+            return False
         left, right = self._light_sides
-        room = self._light_scroll.viewport().width() - 8
-        need = left.minimumSize().width() + right.minimumSize().width() + columns.spacing()
+        scroll = self._light_scroll  # (as if its scroll bar were showing: the columns don't flip when it comes)
+        room = scroll.width() - scroll.frameWidth() * 2 - scroll.verticalScrollBar().sizeHint().width() - 8
+        def widest(side) -> int:  # (the cards as they are now: a side's layout kept an old, smaller answer)
+            cards = (side.itemAt(i).widget() for i in range(side.count()))
+            return max([side.minimumSize().width()] + [card.minimumSizeHint().width() for card in cards
+                                                        if card is not None and not card.isHidden()])
+
+        # (Dew, build 13: side by side the page was 9 px wider than its pane, so the rail folded to its icons on
+        # Lights alone and the page names moved under the mouse)
+        need = widest(left) + widest(right) + columns.spacing()
         wide = self.width() >= SIDE_BY_SIDE and room >= need
-        columns.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+        direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
+        if columns.direction() == direction:
+            return False
+        columns.setDirection(direction)
+        return True
+
+    def _fit_page(self) -> None:
+        """Lights' columns are picked for the pane first, so the rail keeps its names when they fit one above the
+        other (My Brand and Seeds keep them too)."""
+        if self.isVisible() and self.current_page() == "lights" and not self._compact and self._fit_lights():
+            QTimer.singleShot(0, self, self._fit_page)  # measured once the columns are laid out again
+            return
+        super()._fit_page()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
         super().resizeEvent(event)

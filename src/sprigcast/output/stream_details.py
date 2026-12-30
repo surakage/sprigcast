@@ -333,6 +333,35 @@ def _refresh(service: str, old: dict) -> dict:
         return _tokens(service)
 
 
+def refresh_with_identity(service: str) -> dict:
+    """Renew the kept sign-in asking the helper for an account identity note too (identity=1: TikTok's only way).
+    The renewed sign-in is kept; returns {"identity", "identity_expires_in", "place", "name"} or {"error"}."""
+    from sprigcast.output import service_signin
+    from sprigcast.output.oauth_loopback import HELPER_TIMEOUT, SignInError, post_form
+
+    with _refresh_lock:
+        latest = _tokens(service)
+        try:
+            reply = post_form(service_signin.helper_url(), {"service": base_service(service), "grant_type": "refresh_token",
+                                                             "refresh_token": latest.get("refresh_token", ""),
+                                                             "identity": "1"},
+                              "SprigCast's sign-in helper", timeout=HELPER_TIMEOUT, tries=2)
+        except SignInError as exc:
+            raise DetailsError(str(exc)) from exc
+        if "error" in reply or not reply.get("access_token"):
+            if reply.get("status") in (400, 401):
+                set_key(TOKEN_REF[service], "")
+                _remember(service, "")
+                raise NeedsSignIn(tr("Your {label} sign-in ran out. Sign in again.", label=LABELS[service]))
+            raise DetailsError(tr("Couldn't renew the {label} sign-in right now. Try again in a minute.", label=LABELS[service]))
+        note = {k: reply.pop(k) for k in ("identity", "identity_expires_in", "place", "name") if k in reply}
+        reply.setdefault("refresh_token", latest.get("refresh_token", ""))
+        if not reply.get("scope"):
+            reply["scope"] = latest.get("scope", "")
+        save_tokens(service, reply, latest.get("account", ""), renewed=True)
+    return note or {"error": "no_identity"}
+
+
 def _access(service: str) -> dict:
     tokens = _tokens(service)
     if time.time() >= float(tokens.get("expires_at", 0)):

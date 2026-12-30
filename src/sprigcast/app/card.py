@@ -605,15 +605,38 @@ class FitScroll(QScrollArea):
         want = Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         if self.verticalScrollBarPolicy() != want:
             self.setVerticalScrollBarPolicy(want)
+        if not fits and not self.hosted:
+            QTimer.singleShot(0, self, self._room_for_bar)
         self.updateGeometry()
         window = self.window()
         if window is not None and window.isVisible() and window.layout() is not None:
             window.layout().activate()
 
+    def _room_for_bar(self) -> None:
+        """(size check, Acorn Toss under the shared top) a pop-up of a set width that starts to scroll: its scroll
+        bar took 18 px and the rows were cut 4 px at their right. The card and window grow by what's missing."""
+        inner = self.widget()
+        if inner is None or not self.verticalScrollBar().isVisible():
+            return
+        short = inner.minimumSizeHint().width() - self.viewport().width()
+        if short <= 0:
+            return
+        grown = False
+        for part in (self.parentWidget(), self.window()):
+            if part is not None and part.minimumWidth() == part.maximumWidth() and part.minimumWidth() > 0:
+                part.setFixedWidth(part.minimumWidth() + short)
+                grown = True
+        if grown:
+            self.window().adjustSize()
+
     def _room(self) -> int:
-        room = screen_room(self.window())
+        window = self.window()
+        room = screen_room(window)
         if room is None or room.isEmpty():
             return 100_000
+        top = getattr(window, "kept_top", None)  # (a plugin's pop-up: its top stays where the others' are)
+        if top is not None and room.top() <= top < room.bottom():
+            return room.bottom() + 1 - top - self.around()
         return room.height() - self.around()
 
     def around(self) -> int:
