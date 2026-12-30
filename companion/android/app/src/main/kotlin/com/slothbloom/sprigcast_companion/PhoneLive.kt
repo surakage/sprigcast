@@ -318,6 +318,8 @@ object PhoneLive {
         echo = null
         soundThread?.interrupt()
         soundThread = null
+        pads.stop(null)
+        voice = VoiceChain.from(voiceRecipe) // the voice stays for the next stream, from a clean start
         for (c in listOfNotNull(video, audio)) {
             try { c.stop() } catch (_: Exception) {}
             try { c.release() } catch (_: Exception) {}
@@ -352,6 +354,33 @@ object PhoneLive {
     fun mute(on: Boolean) {
         micOn = !on
     }
+
+    // Fun on Go Live (user 2026-12-29: "beauty filters, and other face filters along with a voice changer n a sound
+    // board"). Dart sends the whole state each time ([fx]), so a restart, flip or resume puts it all back.
+
+    /** What this phone can do on Go Live; Dart hides the rest. */
+    fun effects(source: String): Map<String, Any> = mapOf(
+        "voice" to true, "sounds" to true, "beauty" to false, "face" to false, "blocks" to VoiceChain.RUNS.toList(),
+    ).let { if (source == "screen") it + mapOf("beauty" to false, "face" to false) else it }
+
+    @Volatile private var voice: VoiceChain? = null
+    @Volatile private var voiceRecipe: Map<*, *>? = null
+    private val pads = SoundPads { id, playing, ms ->
+        main.post { onEvent?.invoke("sound", mapOf("id" to id, "playing" to playing, "ms" to ms)) }
+    }
+
+    fun fx(state: Map<*, *>) {
+        val recipe = state["voice"] as? Map<*, *>
+        if (recipe != voiceRecipe) {
+            voiceRecipe = recipe
+            voice = VoiceChain.from(recipe) // a new one starts clean; the sound thread picks it up at the next block
+            AppLog.i(TAG, if (voice == null) "live: voice off" else "live: voice on")
+        }
+    }
+
+    fun soundPlay(id: String, path: String, volume: Double) = pads.play(id, path, volume)
+
+    fun soundStop(id: String?) = pads.stop(id)
 
     /**
      * Privacy Lock (user 2026-12-15: "one button that locks everything instantly"): viewers get the Stand By card
@@ -423,6 +452,7 @@ object PhoneLive {
         if (!on && locked) return // only an unlock brings the picture back
         if (userPaused == on) return
         userPaused = on
+        if (on) pads.stop(null) // Stand By ends the sounds (both phones)
         if (deadZone && on) AppLog.i(TAG, "live: paused during a dead zone (the streamer's card takes over)")
         showCard()
     }
@@ -1170,6 +1200,12 @@ object PhoneLive {
     private var voiceProcessed = false
     private var lowCut = LowCut(48_000, 100.0)
     private val micClean = DoubleArray(1024)
+    private val micOut = FloatArray(1024)
+    private val padL = DoubleArray(1024)
+    private val padR = DoubleArray(1024)
+    private var voiceNow: VoiceChain? = null
+    private val phoneLate = ShortArray(1024 * 2 * 4) // the phone's sound held back while a shifted voice is on
+    private var phoneLateAt = 0
 
     /** A 2nd-order high-pass (RBJ biquad): takes out rumble, bumps and hum under [hz]. */
     private class LowCut(rate: Int, hz: Double) {
@@ -1363,14 +1399,35 @@ object PhoneLive {
             for (i in 0 until BLOCK) {
                 val raw = if (i < n) micBuf[i].toInt() else 0
                 gateGain += (gateTo - gateGain) * (if (gateTo > gateGain) GATE_ATTACK else GATE_RELEASE)
-                val v = (micClean[i] * MIC_GAIN * gateGain).toInt()
+                micOut[i] = (micClean[i] * MIC_GAIN * gateGain / 32768.0).toFloat()
                 if (raw > peak) peak = raw else if (-raw > peak) peak = -raw
+            }
+            // the voice changer, on the mic only (after the gate, so the room between words stays quiet)
+            val v1 = voice
+            if (v1 !== voiceNow) { voiceNow = v1; phoneLate.fill(0); phoneLateAt = 0 }
+            if (v1 != null && !locked) v1.process(micOut, BLOCK)
+            // a shifted voice comes 32 ms late: the phone's own sound waits as long, so they stay together
+            val late = v1?.latency ?: 0
+            if (late > 0) {
+                for (i in 0 until BLOCK * 2) {
+                    val k = (phoneLateAt + i) % phoneLate.size
+                    val was = phoneLate[(k - late * 2 + phoneLate.size) % phoneLate.size]
+                    phoneLate[k] = if (i < gotPhone) phoneBuf[i] else 0
+                    phoneBuf[i] = was
+                }
+                phoneLateAt = (phoneLateAt + BLOCK * 2) % phoneLate.size
+                gotPhone = BLOCK * 2
+            }
+            padL.fill(0.0); padR.fill(0.0)
+            pads.mix(padL, padR, BLOCK, locked || userPaused) // Privacy Lock and Stand By keep them quiet
+            for (i in 0 until BLOCK) {
+                val v = micOut[i] * 32768.0
                 // the game slides down fast when talking starts and back up slowly after
                 gameGain += (duckTo - gameGain) * (if (duckTo < gameGain) DUCK_DOWN else DUCK_UP)
                 val gl = if (i * 2 < gotPhone) phoneBuf[i * 2] * gameGain else 0.0
                 val gr = if (i * 2 + 1 < gotPhone) phoneBuf[i * 2 + 1] * gameGain else 0.0
-                val cl = soft(v + gl)
-                val cr = soft(v + gr)
+                val cl = soft(v + gl + padL[i])
+                val cr = soft(v + gr + padR[i])
                 out[i * 4] = cl.toByte(); out[i * 4 + 1] = (cl shr 8).toByte()
                 out[i * 4 + 2] = cr.toByte(); out[i * 4 + 3] = (cr shr 8).toByte()
             }
