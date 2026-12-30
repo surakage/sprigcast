@@ -28,11 +28,12 @@ import 'ui/viewer_home.dart';
 import 'ui/viewer_start.dart';
 import 'viewer/guide.dart' show critterGuide;
 import 'viewer/viewer.dart';
+import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
 import 'i18n.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = pictureCacheBytes;
   // Phones: upright everywhere; only the Deck tab turns the app sideways (user 2026-12-10). Tablets and open
@@ -41,6 +42,7 @@ void main() {
   // the installed version first (an iPhone reads it from the system), so the log's first line names the right one
   Future.wait([PhoneLog.start(), readAppVersion()])
       .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
+  await phoneUnlocked();
   // before the first frame: the saved language, look and feel, so nothing flips after it, and the opening logos'
   // pictures. The look and pictures get a second at most.
   final saved = SecurePairingStore().look().then((v) => look.value = v ?? 'system', onError: (_) => 'system');
