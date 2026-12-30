@@ -50,6 +50,7 @@ extern "C" {
 #include <functional>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -326,6 +327,15 @@ struct Core {
     std::atomic<int> codec_id{0};  // the open video encoder's codec (AVCodecID): a switch keeps to the same one
     int switches = 0;              // encoder switches done (writer thread)
     void switch_encoder(const std::string &codec, const std::string &options);
+    // sc_writer_move_device: the device to go on with (a reference held, under `lock`), the encoder opening there
+    // beside the one in use, and the one left behind being closed (writer thread).
+    bool move_wanted = false;
+    void *move_device = nullptr;
+    struct Moving;
+    std::shared_ptr<Moving> mover;
+    std::thread closing;
+    void begin_move(void *to);
+    bool finish_move();
     FramePtr i420;
 
     AVFormatContext *out = nullptr;
@@ -352,7 +362,9 @@ struct Core {
     void encode_sound(Track &t, bool flush);
     void close_all(bool trailer);
     ~Core() {
+        if (closing.joinable()) closing.join();
 #if defined(_WIN32)
+        if (move_device) static_cast<IUnknown *>(move_device)->Release();
         for (void *t : seen) static_cast<IUnknown *>(t)->Release();
         if (device) static_cast<IUnknown *>(device)->Release();
 #endif
@@ -406,6 +418,29 @@ struct Core {
         std::lock_guard<std::mutex> hold(lock);
         if (error.empty()) error = why;
         state = SC_WRITER_FAILED;
+    }
+};
+
+// An encoder opening on another device beside the running one (Core::begin_move); after the change it holds the one
+// left behind. `next` is no writer: only what open_card and open_video use of it is set.
+struct Core::Moving {
+    Core next;
+    std::thread opening;
+    std::atomic<bool> ready{false};
+    std::string failed;
+    std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+    double open_ms = 0;
+    ~Moving() {
+        if (opening.joinable()) opening.join();
+        try {
+            if (next.venc) ff.avcodec_free_context(&next.venc);
+#if defined(_WIN32)
+            next.uploader.reset();
+#endif
+            if (next.hw_frames) ff.av_buffer_unref(&next.hw_frames);
+            if (next.hw_device) ff.av_buffer_unref(&next.hw_device);
+        } catch (...) {  // a graphics driver's fault while it closes: nothing of it is used again
+        }
     }
 };
 
@@ -781,6 +816,7 @@ bool Core::caption(AVFrame *frame) {
 // with its frames on the card and their textures, and a new one goes on from memory into the same file. Once a
 // recording: a second failure ends it cleanly (run's catch), never a loop.
 void Core::to_memory(const std::string &why, bool failed) {
+    mover.reset();  // one opening on another device: that may be the one that went
     sc::log_line(SC_LOG_WARNING, "writer: " + target + (failed ? ": the video encoder failed (" : ": ") + why +
                                      (failed ? "); it starts again from memory and the file goes on"
                                              : "; the video encoder starts again from memory and the file goes on"));
@@ -896,6 +932,89 @@ void Core::switch_encoder(const std::string &codec, const std::string &options) 
         video_options = was_options;
         to_memory("going back to " + was, false);
     }
+}
+
+// sc_writer_move_device, on the writer thread: the same encoder opens again on `to` (its reference is ours) on a
+// thread of its own while the one in use goes on, so no picture waits for it.
+void Core::begin_move(void *to) {
+    mover.reset();
+    auto m = std::make_shared<Moving>();
+    Core &n = m->next;
+    n.device = to;  // ~Core lets go of it
+    n.video_codec = video_codec;
+    n.video_options = video_options;
+    n.b_frames = b_frames;
+    n.width = width;
+    n.height = height;
+    n.fps_num = fps_num;
+    n.fps_den = fps_den;
+    n.video_kbps = venc ? static_cast<int>(venc->bit_rate / 1000) : video_kbps;
+    n.gop = gop;
+    const bool global = !packets && (out->oformat->flags & AVFMT_GLOBALHEADER) != 0;  // as to_memory
+    m->opening = std::thread([it = m.get(), global, slow = reopen_ms] {
+        sc::name_thread(L"sprigcast-writer-move");
+        try {
+            if (slow > 0) std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+            const AVCodec *codec = ff.avcodec_find_encoder_by_name(it->next.video_codec.c_str());
+            if (!codec) throw Error("no video encoder named " + it->next.video_codec);
+            if (it->next.device) it->next.open_card();
+            it->next.open_video(codec, global);
+        } catch (const std::exception &e) {
+            it->failed = *e.what() ? e.what() : "it didn't open";
+        } catch (...) {
+            it->failed = "the encoder faulted";
+        }
+        it->open_ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->began).count();
+        it->ready = true;
+    });
+    mover = std::move(m);
+}
+
+// Before a picture from memory: goes on with the encoder that opened on the other device. The old one's last
+// pictures go in the file first, and it closes on a thread of its own. One that didn't open: the old one goes on.
+bool Core::finish_move() {
+    if (!mover || !mover->ready.load()) return false;
+    std::shared_ptr<Moving> m = std::move(mover);
+    mover.reset();
+    m->opening.join();
+    if (!m->failed.empty()) {
+        sc::log_line(SC_LOG_WARNING, "writer: " + target + ": the video encoder stays on the graphics device it has (" +
+                                         m->failed + ")");
+        return false;
+    }
+    const double from = now_s();
+    try {
+        ff.avcodec_send_frame(venc, nullptr);
+        write_packets(venc, vstream);
+    } catch (const WriteError &) {
+        throw;
+    } catch (const std::exception &) {  // a broken encoder may not finish: its last pictures are lost
+    }
+    {
+        std::lock_guard<std::mutex> hold(lock);  // feed_texture reads these under it
+        std::swap(device, m->next.device);
+        std::swap(hw_device, m->next.hw_device);
+        std::swap(hw_frames, m->next.hw_frames);
+        seen.swap(m->next.seen);
+        on_card = false;  // the engine's textures are another device's
+    }
+    std::swap(venc, m->next.venc);
+    yuv420 = m->next.yuv420;
+    i420.reset();
+#if defined(_WIN32)
+    uploader.reset();
+#endif
+    sc::log_line(SC_LOG_INFO, "writer: " + target + ": the video encoder moved to another graphics device (opened in " +
+                                  std::to_string(static_cast<int>(m->open_ms)) + " ms beside the old one, which "
+                                  "finished in " + std::to_string(static_cast<int>((now_s() - from) * 1000)) +
+                                  " ms; no picture waited for it)");
+    if (closing.joinable()) closing.join();
+    closing = std::thread([old = std::move(m)]() mutable {
+        sc::name_thread(L"sprigcast-writer-close");
+        old.reset();
+    });
+    return true;
 }
 
 void Core::encode_sound(Track &t, bool flush) {
@@ -2123,6 +2242,8 @@ void File::run() {
 
 void Core::close_all(bool trailer) {
     end_links("the encoder stopped");
+    mover.reset();
+    if (closing.joinable()) closing.join();
     if (out && trailer && !packets) {  // packets mode: the streams' file was finished when it opened
         const int r = ff.av_write_trailer(out);
         if (r < 0) set_failed("writing the file's ending: " + av_text(r));
@@ -2171,7 +2292,8 @@ void Core::run() {
         for (;;) {
             Picture picture;
             std::vector<std::vector<float>> sound(static_cast<size_t>(tracks));
-            bool last, moving = false;
+            bool last, moving = false, move = false, fresh = false;
+            void *move_to = nullptr;
             int64_t begins = 0;
             {
                 std::unique_lock<std::mutex> hold(lock);
@@ -2199,12 +2321,18 @@ void Core::run() {
                     switch_opts.swap(switch_options);
                     switch_wanted = false;
                 }
+                if (move_wanted) {
+                    move = !last;
+                    move_to = last ? nullptr : std::exchange(move_device, nullptr);
+                    move_wanted = false;
+                }
             }
             if (moving) to_memory("the engine let go of its graphics device (rebuilt)", false);
             if (switching) {
                 switch_encoder(switch_to, switch_opts);
                 switching = false;
             }
+            if (move) begin_move(move_to);
             for (size_t i = 0; i < audio.size(); ++i) {
                 if (begins > 0 && audio[i].next_pts == 0 && audio[i].waiting.empty()) audio[i].next_pts = begins;
                 audio[i].waiting.insert(audio[i].waiting.end(), sound[i].begin(), sound[i].end());
@@ -2212,8 +2340,10 @@ void Core::run() {
                 encode_sound(audio[i], false);
                 work_sound += thread_work() - before;
             }
-            if (picture.frame && picture.frame->format == AV_PIX_FMT_D3D11 && !hw_frames) {
-                std::lock_guard<std::mutex> hold(lock);  // a texture queued before the encoder left the card
+            if (mover && picture.frame && picture.frame->format == AV_PIX_FMT_NV12) fresh = finish_move();
+            if (picture.frame && picture.frame->format == AV_PIX_FMT_D3D11 &&
+                (!hw_frames || !picture.frame->hw_frames_ctx || picture.frame->hw_frames_ctx->data != hw_frames->data)) {
+                std::lock_guard<std::mutex> hold(lock);  // a texture queued before the encoder left that device
                 if (hole_from < 0) hole_from = picture.pts;  // the next picture from memory stands for it
                 picture.frame.reset();  // its texture goes back to the engine
             }
@@ -2249,7 +2379,7 @@ void Core::run() {
                             aligned = true;
                         }
                         regions_now = k == 0 ? &picture.regions : nullptr;  // (a repeat moved nothing)
-                        encode_video(picture.frame.get(), (picture.key && k == 0 && !keys_fixed.load()) || aligned);
+                        encode_video(picture.frame.get(), (picture.key && k == 0 && !keys_fixed.load()) || aligned || (fresh && k == 0));
                         std::lock_guard<std::mutex> hold(lock);
                         ++frames_written;
                     }
@@ -2450,7 +2580,7 @@ int feed_texture(Core &c, void *texture, int64_t first, int64_t last, std::funct
             ++c.frames_dropped;
             return SC_WRITER_DROPPED;  // still opening: the encoder isn't there to take it yet
         }
-        if (!c.hw_frames) return SC_ERR_ARGUMENT;  // its encoder left the card (to_memory): the link ends
+        if (!c.hw_frames || owner != c.device) return SC_ERR_ARGUMENT;  // its encoder left this device: the link ends
         if (last <= c.last_pts) {
             ++c.frames_late;
             return SC_WRITER_LATE;
@@ -2770,6 +2900,23 @@ SC_API int sc_writer_switch_encoder(sc_writer *w, const char *codec, const char 
         w->core->switch_options = options ? options : "";
         w->core->switch_wanted = true;
         w->core->wake.notify_one();
+        return SC_OK;
+    });
+}
+
+SC_API int sc_writer_move_device(sc_writer *w, void *device) {
+    return sc::guarded("sc_writer_move_device", [&]() -> int {
+        if (!w) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_move_device: no writer");
+        Core &c = *w->core;
+        std::lock_guard<std::mutex> hold(c.lock);
+        if (c.state != SC_WRITER_RUNNING || c.finishing || (c.device == nullptr) != (device == nullptr))
+            return sc::fail(SC_ERR_ARGUMENT, "sc_writer_move_device: this writer's encoder can't move there now");
+#if defined(_WIN32)
+        if (device) static_cast<IUnknown *>(device)->AddRef();
+        if (c.move_device) static_cast<IUnknown *>(c.move_device)->Release();
+#endif
+        c.move_device = device;
+        c.move_wanted = true;
         return SC_OK;
     });
 }

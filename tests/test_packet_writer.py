@@ -172,6 +172,25 @@ def test_the_engine_writes_the_recording_file_itself(native, tmp_path, monkeypat
     assert said() and not [a for a in made if "replay" not in str(a[0]).lower() and "clip" not in str(a[0]).lower()]
 
 
+def test_a_recordings_encoder_moves_in_the_same_file(native, tmp_path):
+    """Its keyframes stay on the stream's own clock after the move, and the file has every picture."""
+    engine = shared_tests.TrackEngine()
+    pool = shared_tests.EncoderPool(engine)
+    rec = shared_tests.SharedRecording.start(pool, shared_tests.CANVASES[:1], tmp_path, 800, codec="libx264")
+    start = shared_tests.time.perf_counter()
+    shared_tests._feed(engine, start, 20, pool=pool)
+    assert pool.encoders["horizontal"].writer.move_device(None)
+    shared_tests._feed(engine, start, 40, 20, pool=pool)
+    rec.stop()
+    assert rec.errors == [] and len(rec.paths) == 1
+    with av.open(str(rec.paths[0])) as f:
+        times = [p.pts for p in f.demux(video=0) if p.pts is not None]
+        assert times == sorted(times) and len(times) >= 50
+    with av.open(str(rec.paths[0])) as f:
+        frames = list(f.decode(video=0))
+        assert len(frames) == len(times) and sum(fr.key_frame for fr in frames) >= 2
+
+
 def test_the_engines_recording_file_can_be_turned_off(native, tmp_path, monkeypatch):
     monkeypatch.setenv("SPRIGCAST_NO_NATIVE_FILE", "1")
     said = _engine_wrote(native, monkeypatch)

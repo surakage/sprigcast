@@ -900,6 +900,13 @@ SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int 
  * log says so). SC_ERR_ARGUMENT: no such encoder, or another kind of video. Added after interface 53; look it up
  * before calling (sprigcore.Writer.switch_encoder). */
 SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
+/* The writer's video encoder goes on on another Direct3D 11 device of the same card (sc_encoder_device), in the same
+ * file with the same settings: it opens there beside the running one and takes over at the next picture from memory,
+ * on a keyframe, so no picture waits or is lost. Hand it no more textures of the old device first. One that won't
+ * open: the old one goes on (the log says so). NULL, for a writer opened without a device: opens again as it is.
+ * SC_ERR_ARGUMENT: not running, or only one of the two has a device. Added after interface 59; look it up before
+ * calling (sprigcore.Writer.move_device). */
+SC_API int sc_writer_move_device(sc_writer *writer, void *device);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
 /* fixed != 0: keyframes come only every keyframe_frames, whoever asks for one (sc_writer_keyframe, a recording or a

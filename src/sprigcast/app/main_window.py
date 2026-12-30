@@ -14320,6 +14320,8 @@ class MainWindow(QMainWindow):
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
+        if gpu_share.encoders_apart and any(getattr(t, "enhanced", None) is not None for t in targets):
+            self.encoders.make_room()
         self._record_with_stream()
         self._replay_with_stream()
         self._remind_pending_video("stream")
