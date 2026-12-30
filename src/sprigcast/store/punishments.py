@@ -5,12 +5,14 @@ point reward for each line of Screen effects and Exercises in Tools → Rewards 
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
     Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward | extension | chat | filter | kind
-                                  | gift
+                                  | gift | kick reward | also on
         effect "filter" (user 2026-12-27): a filter already on that leaf (its id, and its kind) is switched on for the
         seconds, then off again; its own settings are never touched. Any other effect is
         a ready-made filter, which SprigCast adds to that sprig itself, off, the first time it plays: blackout
         (Curtain), pixelate (Mosaic), roll (Spin), freeze (Freeze), flip (Flip).
         e.g.  Curtain | blackout | Game | 10 | 500 | <reward id>
+        also on (user 2026-12-30 "Punishments should affect both canvases"): a second sprig, the vertical canvas's own
+        camera say, that gets the same filter at the same moment for the same seconds.
     Exercises, one a line:        Name | reps | cost | reward | extension | chat | gift
                                   e.g.  Pushups | 10 | 1000 | <reward id>
     reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
@@ -78,17 +80,18 @@ from sprigcast.core import cards, family, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core import showing as on_screen
 from sprigcast.core.filter_list import PLAYED_ONLY as MOVES
+from sprigcast.core.filter_list import READY_OF
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 83, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 84, "adds": "Source",
           "platforms": ("twitch", "kick", "tiktok"),
           "works_with": "Twitch channel points, Kick rewards, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "A punishment can play on both canvases at once: pick a second sprig in Also On. Before: A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -148,6 +151,7 @@ class Effect:
     kind: str = ""  # and that filter's kind, for SprigCast's own name for it
     gift: str = ""  # (user 2026-12-30) the TikTok gift that plays it, through TikFinity ("" none)
     kick: str = ""  # (user 2026-12-30) the Kick reward that plays it (its id), NONE or "" for none
+    also: str = ""  # (user 2026-12-30) a second sprig it plays on too, on the other canvas say ("" none)
 
 
 @dataclass(frozen=True)
@@ -195,7 +199,7 @@ def parse_effects(text: str) -> list[Effect]:
                           _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
                           parts[5] if len(parts) > 5 else "", _ext(parts, 6), _chat(parts, 7), picked,
                           parts[9] if len(parts) > 9 else "", parts[10] if len(parts) > 10 else "",
-                          parts[11] if len(parts) > 11 else ""))
+                          parts[11] if len(parts) > 11 else "", parts[12] if len(parts) > 12 else ""))
     return out
 
 
@@ -224,8 +228,9 @@ class Tracker:
         self.effects: deque[tuple[Effect, str, str]] = deque()  # (effect, viewer, redemption id)
         self.effect_until = 0.0  # time.monotonic(): the next effect may start then
         self.now: dict | None = None  # the exercise in progress: {..., "phase": "grace" | "doing", "at", "back"}
-        # the filter a punishment switched on, still to switch off: {"key", "target", "filter", "until"}. Saved, so one
-        # left on by a closed app goes off again at the next start (until 0: at once)
+        # the filter a punishment switched on, still to switch off: {"key", "target", "filter", "until"}, and under
+        # "also" the one on its second sprig. Saved, so one left on by a closed app goes off again at the next start
+        # (until 0: at once)
         lit = data.get("lit")
         self.lit: dict | None = {**lit, "until": 0.0} if isinstance(lit, dict) else None
         # effects still waiting when SprigCast closed, to give back: [name, viewer, reward id, redemption id or ref]
@@ -510,66 +515,94 @@ def _filter_on(row: dict) -> bool:
     return bool(row.get("on")) and (not until or time.time() < until)
 
 
-def _light(api, effect: Effect, now: float) -> str:
+def _keep_lit(key: str, target: str, flt: str, until: float) -> None:
+    """Remembered (and saved) as switched on, to switch off again: the first one, then the one on its second sprig."""
+    row = {"key": key, "target": target, "filter": flt, "until": until}
+    TRACK.lit = {**TRACK.lit, "also": row} if TRACK.lit is not None else row
+    TRACK.save()
+
+
+def _light(api, effect: Effect, target: str, now: float) -> str:
     """(user 2026-12-27) a filter already on the leaf is switched on for the punishment's seconds; its settings are
     never touched. "" when it's on, else why not."""
     for key in ("source", "sprig"):
         try:
-            rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
-            row = next((f for f in rows if f.get("id") == effect.filter
-                        or key == "sprig" and f.get("kind") == effect.filter), None)  # (each place has its own)
+            rows = (api.run("filters.list", {key: target}) or {}).get("filters") or []
+            second = target != effect.target  # its second sprig has a filter of its own: the same kind
+            row = next((f for f in rows if f.get("id") == effect.filter), None) or next(
+                (f for f in rows if key == "sprig" and f.get("kind") == effect.filter  # (each place has its own)
+                 or second and effect.kind and f.get("kind") == effect.kind), None)
             if row is None:
+                if second and (ready := READY_OF.get(effect.kind)):  # not there yet: SprigCast adds it, as for any
+                    return _run_on(api, replace(effect, effect=ready), target, now)
                 return "its filter isn't on that sprig anymore"
             if row.get("kind") in MOVES:
                 return "a filter that moves things can't be switched on for a while"
             if _filter_on(row):
                 return "it's on already"
             if action := PLAYED.get(str(row.get("kind"))):
-                api.run(action, {key: effect.target, "seconds": effect.seconds})
+                api.run(action, {key: target, "seconds": effect.seconds})
                 return ""
-            TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
-            TRACK.save()
-            api.run("filter.set", {key: effect.target, "filter": effect.filter, "on": True})
+            flt = str(row.get("kind") if key == "sprig" else row.get("id")) if second else effect.filter
+            was = TRACK.lit
+            _keep_lit(key, target, flt, now + effect.seconds)
+            try:
+                api.run("filter.set", {key: target, "filter": flt, "on": True})
+            except ApiError:
+                TRACK.lit = was
+                TRACK.save()
+                raise
             return ""
         except ApiError as exc:
             if exc.code != "not_found":
-                TRACK.lit = None
-                TRACK.save()
                 return exc.message
     return "its sprig is gone"
 
 
 def _unlight(api) -> None:
-    """The filter the last punishment switched on goes off again (gone since: nothing to do)."""
+    """The filter the last punishment switched on goes off again, on both sprigs (gone since: nothing to do)."""
     lit, TRACK.lit = TRACK.lit, None
     TRACK.save()
-    try:
-        api.run("filter.set", {lit["key"]: lit["target"], "filter": lit["filter"], "on": False})
-    except (ApiError, KeyError) as exc:
-        log.info("punishments: a filter couldn't be switched off (%s)", exc)
+    for row in (lit, lit.get("also")):
+        if not isinstance(row, dict):
+            continue
+        try:
+            api.run("filter.set", {row["key"]: row["target"], "filter": row["filter"], "on": False})
+        except (ApiError, KeyError) as exc:
+            log.info("punishments: a filter couldn't be switched off (%s)", exc)
 
 
 def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
-    """"" when it runs, else why not."""
+    """"" when it runs, else why not. With a second sprig it plays on both at once; one of them is enough for it to
+    count, so a sprig that's gone or hidden by hand never stops it on the other canvas."""
+    why = _run_on(api, effect, effect.target, now)
+    if effect.also and effect.also != effect.target:
+        also = _run_on(api, effect, effect.also, now)
+        if also and not why:
+            log.info("punishments: an effect played on its first sprig only (%s)", also)
+        why = why and also and why
+    return why
+
+
+def _run_on(api, effect: Effect, target: str, now: float) -> str:
     if effect.effect == "filter":
-        return _light(api, effect, now)
+        return _light(api, effect, target, now)
     action = EFFECTS[effect.effect]
     data = {"seconds": effect.seconds}
     for key in ("source", "sprig"):
         try:
             if effect.effect in HIDES:
-                rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
+                rows = (api.run("filters.list", {key: target}) or {}).get("filters") or []
                 if any(f.get("kind") in HIDES and f.get("on") for f in rows):
                     return "it's hidden already"  # (hidden by the streamer: it never comes back into view by this)
-            api.run(action, {**data, key: effect.target})
+            api.run(action, {**data, key: target})
             if effect.effect in HIDES:
-                TRACK.lit = {"key": key, "target": effect.target, "filter": effect.effect, "until": now + effect.seconds}
-                TRACK.save()
+                _keep_lit(key, target, effect.effect, now + effect.seconds)
             return ""
         except ApiError as exc:
             if exc.code != "not_found":
                 return exc.message
-    return f"there's no {effect.target}"
+    return f"there's no {target}"
 
 
 def _give_back(settings: dict[str, Any]) -> None:

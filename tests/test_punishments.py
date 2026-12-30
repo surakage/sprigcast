@@ -208,18 +208,22 @@ def qapp_lists():
     return QApplication.instance() or QApplication([])
 
 
-def _cards(pu, qapp_lists, monkeypatch, effects, filters=None):
+def _cards(pu, qapp_lists, monkeypatch, effects, filters=None, two=False):
     from sprigcast.app import plugin_steps, punishment_cards
     from sprigcast.app.settings_dialog import SettingsDialog
-    from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
+    from sprigcast.core.scene import Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig
 
     monkeypatch.setattr(plugin_steps, "_needs_sign_in", lambda *a, **k: None)
     cls = pu.PunishmentsSource
-    garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)] + (
+        [Canvas(id="vertical", width=1080, height=1920)] if two else []))
     garden.sources = [
         SourceConfig(id="phone", kind="color", name="A Phone"),
         SourceConfig(id="cam", kind="color", name="Facecam", filters=[
             Filter(id="f1", kind="blur", name="Foggy", settings={"amount": 7}), Filter(id="f2", kind="color", name="Red")])]
+    if two:  # each canvas has a sprig of its own
+        garden.scenes = [Scene(id="h", name="Main", canvas="horizontal", items=[SceneItem(source="cam")]),
+                         Scene(id="v", name="Main", canvas="vertical", items=[SceneItem(source="phone")])]
     saved = {**cls.defaults, "effects": effects}
     dialog = SettingsDialog("Punishments", dict(cls.defaults), saved, None, cls=cls, collection=garden)
     dialog.show()
@@ -763,3 +767,104 @@ def test_a_card_saves_its_gift_and_a_line_without_one_stays_as_it_was():
     effect = pc.Punishment(pc.FILTER, ["Mosaic", "pixelate", "Game", "10", "500"])
     effect.put("gift", "Rose")
     assert effect.get("gift") == "Rose" and effect.line().endswith("| Rose") and effect.line().count("|") == 10
+
+
+def test_a_punishment_plays_on_a_second_sprig_too(pu):
+    """(user 2026-12-30) "Punishments should affect both canvases"."""
+    from sprigcast import effects
+    from sprigcast.control.native import NativeApi
+    from sprigcast.core.scene import Filter
+    from test_control_api import FakeHost, _collection
+
+    for one in ("hide_it", "freeze", "barrel_roll"):
+        assert effects.load(one) is None
+    col = _collection()
+    api = NativeApi(FakeHost(col))
+    cam, tall = (next(s for s in col.sources if s.id == i) for i in ("cam", "alert"))
+
+    def on():
+        return [[f.kind for f in s.filters if f.enabled] for s in (cam, tall)]
+
+    def play(line, now=100.0):
+        effect = pu.parse_effects(line)[0]
+        return pu._run_effect(api, effect, now)
+
+    dark = "Dark | blackout | cam | 10 | 5 |  | off |  |  |  |  |  | alert"
+    assert pu.parse_effects(dark)[0].also == "alert" and pu.parse_effects("Dark | blackout | cam")[0].also == ""
+    assert play(dark) == "" and on() == [["blackout"], ["blackout"]]
+    pu.tick(api, pu._SETTINGS, 109.0)
+    assert on() == [["blackout"], ["blackout"]]
+    pu.tick(api, pu._SETTINGS, 110.0)
+    assert on() == [[], []] and pu.TRACK.lit is None
+    assert play(dark) == ""
+    pu.TRACK = pu.Tracker(pu.TRACK.path)  # closed in the middle of it, and opened again: both go off
+    pu.tick(api, pu._SETTINGS, 1.0)
+    assert on() == [[], []]
+    # hidden by hand on one: it plays on the other, and the streamer's own stays
+    api.run("hide.blackout", {"source": "cam", "seconds": 0})
+    assert play(dark) == "" and on() == [["blackout"], ["blackout"]]
+    pu.tick(api, pu._SETTINGS, 110.0)
+    assert on() == [["blackout"], []]
+    api.run("hide.blackout", {"source": "alert", "seconds": 0})
+    assert play(dark) == "it's hidden already" and pu.TRACK.lit is None  # on neither: the points go back
+    api.run("hide.show", {"source": "cam"})
+    api.run("hide.show", {"source": "alert"})
+    assert play(dark.replace("| cam |", "| gone |")) == "" and on() == [[], ["blackout"]]
+    pu.tick(api, pu._SETTINGS, 110.0)
+    # the sprig's own filter: the second one's of the same kind, by its own id; a ready-made one is added when missing
+    cam.filters = [Filter(id="b1", kind="blur", name="B", enabled=False), Filter(id="d1", kind="blackout", name="D", enabled=False)]
+    tall.filters = [Filter(id="b2", kind="blur", name="B", enabled=False)]
+    for line in ("Fog | filter | cam | 10 | 5 |  | off |  | b1 | blur |  |  | alert",
+                 "Dark | filter | cam | 10 | 5 |  | off |  | d1 | blackout |  |  | alert"):
+        kind = line.split(" | ")[9]
+        assert play(line) == "" and on() == [[kind], [kind]]
+        pu.tick(api, pu._SETTINGS, 110.0)
+        assert on() == [[], []] and pu.TRACK.lit is None
+    assert play("Ice | freeze | cam | 10 | 5 |  | off |  |  |  |  |  | alert") == "" and on() == [["freeze"], ["freeze"]]
+
+
+def test_a_card_picks_the_second_sprig(pu, qapp_lists, monkeypatch):
+    line = "Dark | blackout | cam | 5 | 500 | none | off | chat"
+    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, line)
+    cards.cards[0].clicked.emit()
+    assert not cards.also.isVisible()  # one canvas: nothing to ask
+    dialog.close()
+    dialog, cards, _garden = _cards(pu, qapp_lists, monkeypatch, line, two=True)
+    cards.cards[0].clicked.emit()
+
+    def listed():
+        return [cards.also.itemText(i) for i in range(cards.also.count())]
+
+    assert cards.also.isVisible() and listed() == ["None", "A Phone"] and dialog.values()["effects"] == line
+    cards.also.setCurrentIndex(1)
+    assert dialog.values()["effects"] == line + " |  |  |  |  | phone"
+    assert pu.parse_effects(dialog.values()["effects"])[0].also == "phone"
+    cards.back()
+    assert cards._note(cards.items[0])[0] == "Facecam + A Phone"
+    cards.cards[0].clicked.emit()
+    assert cards.also.currentText() == "A Phone"
+    cards.filter.setCurrentIndex(cards.filter.findText("Mosaic"))
+    assert cards.also.currentText() == "A Phone"
+    cards.filter.setCurrentIndex(cards.filter.findText("Foggy"))  # A Phone has none of that kind
+    assert not cards.also.isVisible() and pu.parse_effects(dialog.values()["effects"])[0].also == ""
+    cards.filter.setCurrentIndex(cards.filter.findText("Curtain"))
+    cards.also.setCurrentIndex(1)
+    _garden.scenes[1].items.append(_garden.scenes[0].items[0])  # Facecam on both canvases now
+    cards.opened.put("also", "")
+    cards._list_leaves(cards.opened)
+    assert not cards.also.isVisible()
+    cards.opened.put("also", "phone")
+    cards.leaf.setCurrentIndex(cards.leaf.findText("A Phone"))  # never on itself twice
+    assert pu.parse_effects(dialog.values()["effects"] or line)[0].also == ""
+    cards.add("exercise")
+    assert not cards.also.isVisible()
+    dialog.close()
+
+
+def test_a_sprig_on_both_canvases_needs_no_second_one():
+    """The same sprig placed on both (or linked) gets its filters on both already."""
+    from sprigcast.core import filter_list
+    from test_control_api import _collection
+
+    shown = filter_list.on_canvases(_collection())
+    assert {"cam", "p-frame", "alert"} <= shown["horizontal"] and {"cam", "p-frame", "alert"} <= shown["vertical"]

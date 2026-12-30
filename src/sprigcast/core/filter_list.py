@@ -56,3 +56,24 @@ def sprigs(collection) -> list[tuple[str, str, list[tuple[str, str, str]], str]]
     for sprig, (name, source) in placed.items():  # by kind: each place it's in has a filter of its own
         out.append((sprig, name, [(f.kind, named(f), f.kind) for f in picks(source)], "scene"))
     return sorted(out, key=lambda row: (not row[2], row[1].lower()))
+
+
+def on_canvases(collection) -> dict[str, set[str]]:
+    """{canvas: the sprigs its blooms show, however deep}, by the ids `sprigs` gives. Canvases that are off aren't in."""
+    out = {c.id: set() for c in getattr(collection, "canvases", None) or () if c.enabled}
+    configs = {s.id: s for s in getattr(collection, "sources", None) or ()}
+    for canvas, shown in out.items():
+        stack = [scene for scene in collection.scenes if scene.canvas == canvas and scene.kind != "part"]
+        walked = set()
+        while stack:
+            scene = stack.pop()
+            if scene.id in walked:
+                continue
+            walked.add(scene.id)
+            for item in scene.items:
+                config = configs.get(item.source)
+                part = collection.part_of(config) if config is not None else None
+                shown.add(part.id if part is not None else item.source)
+                if part is not None:
+                    stack.append(collection.shape_for(part, canvas))
+    return out

@@ -3,6 +3,7 @@ mobile is, one empty one you press it to add a punishment"; Petal pc-08 plugins1
 empty one adds, and a card opens to its own rows in the same panel.
 
     Filter     a leaf, then one of the filters already on it, and the seconds: it's switched on, then off again.
+               Also On: a second sprig that gets the same filter with it, for a garden with two canvases.
                The filter's own settings are never shown or touched.
     Exercise   a name and the reps.
 
@@ -45,7 +46,7 @@ FILTER, EXERCISE = "filter", "exercise"
 ICONS = {FILTER: "pack:funnel", EXERCISE: "pack:health"}
 # where each part sits in its line
 PLACES = {FILTER: {"name": 0, "effect": 1, "leaf": 2, "amount": 3, "points": 4, "reward": 5, "ext": 6, "chat": 7,
-                   "filter": 8, "kind": 9, "gift": 10, "kick": 11},
+                   "filter": 8, "kind": 9, "gift": 10, "kick": 11, "also": 12},
           EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5, "gift": 6, "kick": 7}}
 NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", "", ""],
        EXERCISE: ["New Exercise", "10", "1000", "none", "off", "chat"]}
@@ -110,7 +111,7 @@ class Punishment:
 
     def put(self, part: str, value: Any) -> None:
         at = PLACES[self.what][part]
-        if part in ("gift", "kick") and at >= len(self.parts) and str(value).strip() in ("", "none"):
+        if part in ("gift", "kick", "also") and at >= len(self.parts) and str(value).strip() in ("", "none"):
             return  # (a line that never had one stays as it was, byte for byte)
         self.parts += [""] * (at + 1 - len(self.parts))
         self.parts[at] = " ".join(str(value).replace("|", "/").split())
@@ -210,8 +211,8 @@ class PunishmentCards:
         self.name.setStyleSheet(FIELD_STYLE)
         self.name.setFixedWidth(PICK_W)
         self.name.setMaxLength(38)
-        self.leaf, self.filter, self.reward, self.kick, self.ext = (combo(9, ElideCombo) for _ in range(5))
-        for pick in (self.leaf, self.filter, self.reward, self.kick, self.ext):
+        self.leaf, self.also, self.filter, self.reward, self.kick, self.ext = (combo(9, ElideCombo) for _ in range(6))
+        for pick in (self.leaf, self.also, self.filter, self.reward, self.kick, self.ext):
             pick.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             pick.setFixedWidth(PICK_W)
         self.filter.view().setItemDelegate(_Lines(self.filter))
@@ -235,7 +236,7 @@ class PunishmentCards:
         self.reps, reps = _number(1, 10_000, "reps")
         self.points, points = _number(1, 1_000_000, "points")
         self.filter.setPlaceholderText(tt("Pick a Filter"))
-        for pick in (self.leaf, self.filter):  # a long name whole, on hover
+        for pick in (self.leaf, self.also, self.filter):  # a long name whole, on hover
             pick.currentTextChanged.connect(pick.setToolTip)
         for box, place in ((self.reward, "twitch"), (self.kick, "kick")):
             for key, label in community.reward_choices(place):
@@ -261,6 +262,7 @@ class PunishmentCards:
         self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
+            ("also", "Also On", self.also),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
             ("kick", "Kick Reward", self.kick),
             ("points", "Chat Bot Points", points), ("chat", "Chat Command", self.chat),
@@ -268,7 +270,7 @@ class PunishmentCards:
         box = QVBoxLayout(self.edit_page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(settings_parts.ROW_GAP)
-        for name in ("name", "leaf", "filter", "seconds", "reps"):
+        for name in ("name", "leaf", "filter", "also", "seconds", "reps"):
             box.addWidget(self.rows[name])
         how = _next_panel(self.dialog, column, self.frame, "How Viewers Get It")
         self.how_panel = self.dialog.step_panels[self.frame][-1]
@@ -282,6 +284,7 @@ class PunishmentCards:
         self.name.textChanged.connect(lambda text: self._set("name", text.strip()))
         self.leaf.currentIndexChanged.connect(self._leaf_picked)
         self.filter.currentIndexChanged.connect(self._filter_picked)
+        self.also.currentIndexChanged.connect(lambda _i: self._set("also", self.also.currentData()))
         self.seconds.valueChanged.connect(lambda n: self._set("amount", n))
         self.reps.valueChanged.connect(lambda n: self._set("amount", n))
         self.points.valueChanged.connect(lambda n: self._set("points", n))
@@ -340,11 +343,14 @@ class PunishmentCards:
             self.gift.lineEdit().setCursorPosition(0)  # a long name shows from its start
             if filters:
                 self._list_leaves(item)
+            else:
+                self.rows["also"].hide()
         finally:
             self._filling = False
 
     def _list_leaves(self, item: Punishment) -> None:
         self._leaves = filter_list.sprigs(self.dialog.collection)
+        self._shown = filter_list.on_canvases(self.dialog.collection)
         self.leaf.clear()
         self.leaf.addItem(tt("Pick a Sprig"), "")
         for leaf, name, _filters, _kind in self._leaves:
@@ -389,6 +395,43 @@ class PunishmentCards:
         self._picked = self.filter.currentText()
         self.none_here.setVisible(bool(leaf) and self.filter.count() == 0)  # (a sound with none)
         self.add_filter.setVisible(opens)
+        self._list_also(item)
+
+    def _others(self, item: Punishment) -> list[tuple[str, str]]:
+        """(user 2026-12-30 "Punishments should affect both canvases") the sprigs its filter can also play on: those
+        on a canvas its own sprig isn't on, any for a ready-made filter, else those with one of that kind. None for a
+        sprig that's on every canvas already (the same one placed, or linked, on both)."""
+        leaf = self.leaf.currentData()
+        kind = filter_list.READY.get(item.get("effect").lower(), item.get("kind"))
+        if not leaf or not kind:
+            return []
+        here = {canvas for canvas, shown in self._shown.items() if leaf in shown}
+        there = set().union(*(shown for canvas, shown in self._shown.items() if canvas not in here))
+        return [(key, name) for key, name, filters, what in self._leaves
+                if key != leaf and key in there
+                and (what not in filter_list.SOUNDS if kind in filter_list.READY_OF
+                     else any(k == kind for _i, _n, k in filters))]
+
+    def _list_also(self, item: Punishment) -> None:
+        filling, self._filling = self._filling, True
+        others, wanted = self._others(item), item.get("also")
+        if wanted and wanted not in dict(others):  # renamed, moved or gone since: still named
+            others.append((wanted, next((row[1] for row in self._leaves if row[0] == wanted), wanted)))
+        self.also.clear()
+        self.also.addItem(tt("None"), "")
+        for key, name in others:
+            self.also.addItem(name, key)
+        self.also.setCurrentIndex(max(0, self.also.findData(wanted)))
+        self.rows["also"].setVisible(bool(others))
+        self._filling = filling
+
+    def _drop_also(self) -> None:
+        """A new sprig or filter: a second sprig that can't play it goes back to None. With no filter picked yet it
+        stays, for the one picked next."""
+        key = self.opened.get("also")
+        picked = self.opened.get("effect").lower() != "filter" or self.opened.get("kind")
+        if key and (key == self.leaf.currentData() or picked and key not in dict(self._others(self.opened))):
+            self.opened.put("also", "")
 
     def _leaf_picked(self, _index: int) -> None:
         if self._filling or self.opened is None:
@@ -404,6 +447,8 @@ class PunishmentCards:
             self.name.setText(NEW[FILTER][0])  # its name went with the filter
         if self.leaf.currentData() and not self._picked:
             self.opened.put("effect", "filter")  # (a sound can't have a ready-made one)
+        self._drop_also()
+        self._list_also(self.opened)
         self._write()
         self._refit()
 
@@ -430,7 +475,10 @@ class PunishmentCards:
         self.opened.put("kind", row[2] if row else "")
         if (row or ready) and self.opened.get("name") in ("", NEW[FILTER][0], was):
             self.name.setText(name)  # it goes by its filter's name till you give it yours
+        self._drop_also()
+        self._list_also(self.opened)
         self._write()
+        self._refit()
 
     def _open_filters(self) -> None:
         """The leaf's own Filters window over this one; what's added there is listed on coming back."""
@@ -487,6 +535,8 @@ class PunishmentCards:
             return tt("Pick a Filter"), ""
         wanted = item.get("leaf")
         leaf = next((name for key, name, _f, _k in self._named if wanted in (key, name)), wanted)
+        if also := item.get("also"):
+            leaf += " + " + next((name for key, name, _f, _k in self._named if also in (key, name)), also)
         return leaf, f" · {_whole(item.get('amount'), 10)} s"
 
     def _deal(self) -> None:
