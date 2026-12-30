@@ -21,6 +21,9 @@ os.environ.setdefault("SPRIGCAST_SETTINGS_COPY_HERE", "1")
 # Phones find the PC by mDNS while the API listens on the home network: tests don't answer on the machine's network
 # (tests/test_phone_mdns.py starts it itself).
 os.environ.setdefault("SPRIGCAST_NO_MDNS", "1")
+# The New Year fireworks would play over the first window a test opens in January (tests/test_holiday_effect.py
+# turns them on).
+os.environ.setdefault("SPRIGCAST_NO_FIREWORKS", "1")
 os.environ["SPRIGCAST_LANGUAGE"] = "en"  # tests read the English text (core/lang.py); tests of a language pick it
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
