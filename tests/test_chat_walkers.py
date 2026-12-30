@@ -1373,3 +1373,16 @@ def test_a_faulty_settings_opened_hook_still_opens_the_saved_settings():
     saved = dict(chat_walkers.ChatWalkersSource.defaults, most_walkers=7)
     for cls in (Broken, Nothing):
         assert SettingsDialog("Chat Walkers", dict(cls.defaults), saved, None, cls=cls).values()["most_walkers"] == 7
+
+
+def test_a_new_leaf_reads_the_critters_on_a_worker_once(cw, monkeypatch):
+    # (Oak, Mike's build 11 log: the first frame took 1,390 ms reading them on the canvas's thread)
+    started = []
+    monkeypatch.setattr(cw, "_WARM", [])
+    import threading
+
+    monkeypatch.setattr(threading, "Thread", lambda target, **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    cw.warm_critters()
+    cw.warm_critters()
+    assert [kw["name"] for kw in started] == ["walker-warm"]
+    assert cw.find("1") is cw.find("#1") is cw.find("moplet") is cw.find("Moplet")

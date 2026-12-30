@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 91, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 92, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -197,6 +197,9 @@ def find(text: str) -> Kind | None:
             _FOUND[kind.name.lower()] = kind
         for kind in reversed(kinds):
             _FOUND[str(kind.num)] = kind
+    hit = _FOUND.get(text) if isinstance(text, str) else None  # a plain number or lower-case name: as it is
+    if hit is not None:
+        return hit
     wanted = str(text or "").strip().lower().lstrip("#")
     if wanted.isdigit():
         return _FOUND.get(str(int(wanted))) or _FOUND.get(wanted)
@@ -892,6 +895,31 @@ def carry_over() -> None:
 
 
 WHO_WALKS = ("house", "chat", "everyone")
+_WARM: list = []
+
+
+def warm_critters() -> None:
+    """(Oak, Mike's build 11 log SC-UAMXJJ: a new Chat Walkers leaf's first frame took 1,390 ms) the critters'
+    drawings file, the films' index, the film reader and the first name tag are made once on a worker when a leaf is
+    made, so the first frame and the first chatter don't make them on the canvas's thread."""
+    if _WARM:
+        return
+    _WARM.append(True)
+
+    def warm() -> None:
+        try:
+            name = village()[0].name.lower()
+            critter_rig.rig(name)  # (fills the whole drawings file)
+            critter_models.info(name)
+            import av  # noqa: F401 (the film reader, ~20 ms to load)
+
+            _paint_words("Aa", 14, True, ("#f2f7f3", "#151c19e0"))  # Qt's words and its names for them, once
+        except Exception:  # noqa: BLE001 (the frame reads them itself, as before)
+            log.debug("chat walkers: warming the critters failed", exc_info=True)
+
+    import threading
+
+    threading.Thread(target=warm, name="walker-warm", daemon=True).start()
 
 
 LURK_SIGN_IN = ("Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › "
@@ -1292,6 +1320,7 @@ class ChatWalkersSource(Source):
         super().__init__(source_id, settings)
         self.crowd = Crowd()
         walker_battle.warm_tables()  # the move tables, read on a worker before the first fight
+        warm_critters()  # the critters' drawings and films' index, read on a worker before the first frame
         self._empty_sent = False
         self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
@@ -1539,10 +1568,15 @@ def _crown_picture(side: int):
 _MISSED = [False]  # a critter's moves weren't painted yet when the last picture was drawn
 
 
+_ART_NAMES: dict[int, str] = {}  # critter number: its art name (asked for every walker every frame)
+
+
 def _strip(num: int, glimmer: bool, side: int, right: bool, action: str):
     """An action's frames, or None while they're still being painted (only the engine's own frames don't wait)."""
-    kind = find(str(num))
-    name = kind.name.lower() if kind else ""
+    name = _ART_NAMES.get(num)
+    if name is None:
+        kind = find(str(num))
+        name = _ART_NAMES[num] = kind.name.lower() if kind else ""
     get = critter_rig.ready if drawn.wanted() else critter_rig.strip
     return get(name, glimmer, side, right, action)
 
