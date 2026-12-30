@@ -84,11 +84,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 81, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 82, "adds": "Source",
           "platforms": ("twitch", "tiktok"),
           "works_with": "Twitch channel points, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -984,7 +984,7 @@ class PunishmentsSource(Source):
               **community.WAIT_RANGES}
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
-    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "Show",
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": on_screen.LABEL,
               "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
               "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
@@ -993,7 +993,7 @@ class PunishmentsSource(Source):
     unlooks = ("Just Numbers",)
     # (user 2026-12-13) Chat Message Only: the card never shows (screen effects still play), chat replies say it
     choices = {community.QUEUE_KEY: community.queue_choices,
-               "on_screen": [(on_screen.STAY, "Show the Card"), (on_screen.CHAT, "Chat Message Only")]}
+               "on_screen": on_screen.OVERLAY}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),

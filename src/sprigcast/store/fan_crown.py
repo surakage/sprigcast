@@ -51,11 +51,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 75, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -389,7 +389,7 @@ class FanCrownSource(Source):
     step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("capture_words", "refund_words", "winner_words")
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
+    labels = {**community.WAIT_LABELS, "on_screen": showing.LABEL, "reward_id": "Reward", "chat_points": "Chat Bot Points",
               "chat_says": "Chat Messages"}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),

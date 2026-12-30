@@ -2589,6 +2589,21 @@ class Writer:
         _check(code)
         return True
 
+    def move_device(self, device: int | None) -> bool:
+        """The video encoder goes on on another device of the same card, in the same file (sc_writer_move_device):
+        it opens there beside the running one and takes over at a picture from memory. False when this engine is too
+        old for it or the writer can't now."""
+        fn = getattr(self._lib, "sc_writer_move_device", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_void_p], True
+        code = self._call(fn, device or None)
+        if code == -1:  # SC_ERR_ARGUMENT
+            return False
+        _check(code)
+        return True
+
     def captions(self, pairs: bytes) -> bool:
         """CEA-608 byte pairs (output/cc608.py) for the next pictures, one pair a picture. False when too many
         already wait (they're dropped, never held up)."""

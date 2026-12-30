@@ -21,8 +21,12 @@ CHOICES = [(STAY, "Stay On Screen"), (HIDE, "Hide After")]
 # (user 2026-12-13 "the show in are for plugins that are triggered like rewards and such so that if you dont have the
 # space for the overlay you can still have the message work") never on screen, not even in Build: chat says it all
 CHAT = "chat"
-CHAT_CHOICES = [*CHOICES, (CHAT, "Chat Message Only")]
-LABEL = "On Screen"
+HIDDEN = (CHAT, "Hide, Chat Only")
+CHAT_CHOICES = [*CHOICES, HIDDEN]
+# (user 2026-12-30 "allow them not to use overlay option to hide or show it so for slower computers it can be for chat
+# only") a game that plays in chat: its picture shows, or nothing is drawn or heard and chat gets everything
+OVERLAY = [(STAY, "Show"), HIDDEN]
+LABEL = "Overlay"
 FADE_IN = 0.3  # seconds
 FADE_OUT = 0.6
 STEPS = 10  # faded copies per fade
@@ -50,6 +54,20 @@ def stays(settings: dict[str, Any]) -> bool:
 
 def chat_only(settings: dict[str, Any]) -> bool:
     return str(settings.get(KEY) or HIDE) == CHAT
+
+
+def nothing(source, w: int, h: int) -> np.ndarray | None:
+    """What a painted card (its _card an Aside, its _frame a Frame) hands over while it's chat only: one clear frame,
+    then nothing new, with its pictures let go."""
+    from sprigcast.core import painted
+
+    if source._card.landed == ("unseen",):
+        return None
+    source._card.drop()
+    source._card.landed = ("unseen",)
+    source._frame.release()
+    source.status = "playing in chat only"
+    return painted.clear_frame(w, h)
 
 
 def _ease(t: float) -> float:

@@ -559,6 +559,36 @@ def test_an_encoder_that_wont_start_on_the_engines_device_starts_on_its_own(nati
     assert "couldn't start on the engine's graphics device" in caplog.text
 
 
+def test_a_running_encoder_leaves_the_engines_device_when_enhanced_broadcasting_starts(tmp_path, monkeypatch):
+    from ctypes import c_void_p
+    from types import SimpleNamespace
+
+    from sprigcast.output.shared import EncoderPool
+    from sprigcast.render import gpu_share
+
+    monkeypatch.delenv("SPRIGCAST_RECORDING_STAYS", raising=False)
+    moved, holder, answers = [], object(), {"held": None, "moves": True}
+    monkeypatch.setattr(gpu_share, "encoder_device", lambda: (c_void_p(2000), answers["held"]))
+    monkeypatch.setattr(gpu_share, "_release", lambda device: None)
+    rec = Recorder.__new__(Recorder)
+    rec.path = tmp_path / "a.mkv"
+    rec._opening, rec.error, rec._thread = False, None, SimpleNamespace(is_alive=lambda: True)
+    rec._stop = SimpleNamespace(is_set=lambda: False)
+    rec.writer = SimpleNamespace(on_card=True, move_device=lambda d: moved.append(d) or answers["moves"])
+    pool = EncoderPool(None)
+    pool.encoders["horizontal"] = rec
+    assert pool.make_room() == 0 and not moved and not rec._card_lost  # no device of their own: it stays
+    answers.update(held=holder, moves=False)
+    assert pool.make_room() == 0 and moved == [2000] and not rec._card_lost  # an engine too old for it
+    monkeypatch.setenv("SPRIGCAST_RECORDING_STAYS", "1")
+    answers["moves"] = True
+    assert pool.make_room() == 0
+    monkeypatch.delenv("SPRIGCAST_RECORDING_STAYS")
+    assert pool.make_room() == 1
+    assert rec._device_held is holder and rec._card_lost  # its frames come from memory now
+    assert pool.make_room() == 0 and len(moved) == 2  # once
+
+
 def test_twitchs_encoders_share_one_device_apart_from_the_engines(monkeypatch):
     """On the engine's own device Twitch's four encoders and two more held up its frame thread (PC, 2026-12-29)."""
     import gc

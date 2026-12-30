@@ -55,18 +55,19 @@ from sprigcast import pond_sounds
 from sprigcast import stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted
+from sprigcast.core import painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 116, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 117, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "The day's free Worms no longer make SprigCast pause when a viewer first chats. "
+          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+                 "Before: The day's free Worms no longer make SprigCast pause when a viewer first chats. "
                  "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
 KIND = "pond_cast"
@@ -431,7 +432,7 @@ def _day(at: float) -> str:
 
 def _show(now: float, sheet: dict[str, Any], settings: dict[str, Any]) -> None:
     """Open the Fishing Book or a size board on the card, once no catch is on it."""
-    if settings.get("show_book", True):
+    if settings.get("show_book", True) and not showing.chat_only(settings):
         _STATE["sheet"] = {**sheet, "asked": now}
 
 
@@ -673,6 +674,11 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
     return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
 
 
+def _no_pranks(settings: dict[str, Any]) -> bool:
+    """Nothing is there to splash or swim across: chat only, or the one thin line. Nobody pays Bits for a prank then."""
+    return showing.chat_only(settings) or _small(settings)
+
+
 def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
     """What the Twitch extension's panel offers here. First a cast, [id, label, 0, Leaves]: the same Leaves as !cast
     (Chat Cast Costs; 0 is free) and never Bits, since a Bits cast caught nothing a Leaves cast didn't (user
@@ -682,7 +688,8 @@ def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
     settings = settings if settings is not None else dict(_SETTINGS)
     rows = [["cast", "Cast Now", 0, _cast_cost(settings)]]
     if settings.get("bits_pond", True):
-        rows += [[item, label, bits] for item, (label, bits) in BITS.items() if item != f"move_{POND.spot}"]
+        rows += [[item, label, bits] for item, (label, bits) in BITS.items()
+                 if item != f"move_{POND.spot}" and not (item.startswith("prank_") and _no_pranks(settings))]
     return rows
 
 
@@ -1113,6 +1120,8 @@ def _bits_event(key: str, name: str, boost: str, settings: dict[str, Any], now: 
                settings)
         return True, "The Pond Monster is coming up!"
     if boost in ("prank_splash", "prank_fish"):
+        if _no_pranks(settings):
+            return False, "The pond isn't on screen right now."
         prank = _STATE.get("prank")
         if prank and prank["until"] > now and not prank.get("demo"):  # a real one takes a preview's place
             return False, "A prank is already showing."
@@ -1234,6 +1243,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if POND.now is None:  # the last cast just ended: the next in line goes out now, not a second later
             POND.next_cast(now, lambda cast: _send_out(cast, settings))
         return
+    if showing.chat_only(settings) and "until" in done:
+        done["until"] = now  # no catch card to look at: the next in line goes out at once
     if "caught" in done:
         _landed(done, settings)
     elif "lost" in done:
@@ -1265,6 +1276,8 @@ def look_now(api) -> None:
     if settings is None:
         READER.reset()
         return
+    if showing.chat_only(settings):
+        settings["say_catches"] = True  # chat is all there is
     _SETTINGS.update(settings)
     _rewards(settings)
     _own_catches(settings)
@@ -3880,7 +3893,7 @@ class PondCastSource(Source):
     defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
                 "sound": True, "sound_level": 100,
                 "bits_per_cast": 100, "bits_many": True, "bits_pond": True, "daily_bait": 5, "monster_leaves": 100,
-                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
+                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "on_screen": showing.STAY, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy": True, "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "play_tiktok": True, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
@@ -3893,7 +3906,7 @@ class PondCastSource(Source):
                 "tournament_wait_s": 20, "auto_tournaments": False, "auto_tournament_min": 30,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
-    choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
+    choices = {"on_screen": showing.OVERLAY, "card_size": [("full", "Full Pond"), ("small", "Small Strip")],
                "spot": [("rotate", "Moves on Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
                "tournament_score": [("biggest", "Big Fish"), ("limit", "Five-Fish Limit"), ("length", "Catch and Release"),
                                     ("weight", "Every Fish Counts"), ("slam", "Slam"), ("total", "Total Length")],
@@ -3932,7 +3945,7 @@ class PondCastSource(Source):
               "bits_pond": "Bits for Everyone", "daily_bait": "Daily Bait for Chatting",
               "monster_leaves": "Each Monster Helper",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sounds", "sound_level": "Sound Level", "idle_life": "Lively Pond", "hide_idle": "Hide When Quiet", "weather": "Weather", "frenzy": "Feeding Frenzy", "frenzy_every_min": "A Frenzy Every",
+              "on_screen": showing.LABEL, "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sounds", "sound_level": "Sound Level", "idle_life": "Lively Pond", "hide_idle": "Hide When Quiet", "weather": "Weather", "frenzy": "Feeding Frenzy", "frenzy_every_min": "A Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches"}
     shows_when = {"hide_idle": ("card_size", ("full",)), "sound_level": ("sound", (True,)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
@@ -3955,14 +3968,14 @@ class PondCastSource(Source):
                               "auto_tournaments", "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("on_screen", "card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27 "looks better", Petal's pondcast-settings drawing) nine short steps of cards, drawn by the shared
     # pop-up (app/step_cards.py): where chat plays as logo cards, on/off extras as switch cards, the card's size as two
     # pick cards. No number box holds a word: a timer or a frenzy is a switch with its minutes under it.
     step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
                  "Tournaments": "Tournaments", "Leaves and Shop": "Leaves", "Sound and Chat": "Sound",
                  "Leaderboard": "Board||tab", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("command", "twitch_reward_id", "kick_reward_id", "only_live",
+    steps = (("Quick Start", ("command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                               "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Casting", ("twitch_chat_too", "cast_cost", "cast_wait_s", "cast_delay_s",
                           "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
@@ -4048,7 +4061,7 @@ class PondCastSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         settings = self.settings
         now = time.monotonic()
-        if settings.get("sound", True):
+        if settings.get("sound", True) and not showing.chat_only(settings):
             lively = bool(settings.get("idle_life", True)) and not settings.get("hide_idle") and not _small(settings)
             try:
                 cues = sound_cues(now, lively)
@@ -4075,6 +4088,8 @@ class PondCastSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}
+        if showing.chat_only(settings):
+            return showing.nothing(self, *self._size)
         now = time.monotonic()
         small = _small(settings)
         shown = view(now, small)
