@@ -195,12 +195,20 @@ jobs:
           fi
           uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_gl.py tests/test_early_card.py tests/test_backup_engine.py tests/test_native_faces.py -rs 2>&1 | tee pytest.txt
           if grep -q "libsprigcore isn't built here" pytest.txt; then echo "drawing checks were skipped though the library is built"; exit 1; fi
-          # Step 2c: the whole engine (frame loop, previews, outputs) on OpenGL, switched on. Strict on Linux. The
-          # Mac runner has no graphics card (Apple's software renderer: about 3 s a frame), so there it only reports;
-          # the user chose 2026-12-06 to judge the Mac by a run on a real Mac (2018 MacBook Pro: all checks pass).
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py tests/test_native_cuts.py -rs \
-              || echo "::warning::engine-on checks failed on the Mac runner's software renderer (report only)"
-          else
+          # Step 2c: the whole engine (frame loop, previews, outputs) on OpenGL, switched on. Strict on Linux.
+          if [ "$RUNNER_OS" != "macOS" ]; then
             SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py tests/test_worn.py tests/test_native_cuts.py -rs
+          else
+            echo "MAC_DRAWS=yes" >> "$GITHUB_ENV"
           fi
+      # The Mac runner has no graphics card (Apple's software renderer: about 3 s a frame), so there step 2c only
+      # reports; the user chose 2026-12-06 to judge the Mac by a run on a real Mac (2018 MacBook Pro: all checks
+      # pass). In a step with a limit of its own: it had outgrown the job's 20 minutes, which cancelled the whole
+      # check from 2026-12-27 on, the strict part above included. -v names each check as it ends.
+      - name: Engine-on checks on the Mac (report only)
+        if: runner.os == 'macOS' && env.MAC_DRAWS == 'yes'
+        timeout-minutes: 9
+        continue-on-error: true
+        run: |
+          SPRIGCAST_ENGINE=native uv run --frozen pytest -v --tb=short -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py tests/test_native_cuts.py -rs \
+            || echo "::warning::engine-on checks failed on the Mac runner's software renderer (report only)"
