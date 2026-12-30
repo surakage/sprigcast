@@ -193,6 +193,9 @@ class PlaceChips(QWidget):
             chip = place_chip(key, name, key in on, lambda _on: self.textChanged.emit(self.text()))
             self.chips[key] = chip
             lay.addWidget(chip)
+        from sprigcast.app import shown_places
+
+        shown_places.show_mine(self.chips)
 
     def text(self) -> str:
         return ",".join(k for k, c in self.chips.items() if c.isChecked())
@@ -1105,7 +1108,13 @@ class RewardsPage(QWidget):
         self.pause = button("Pause All", height=32)
         head.addWidget(self.pause)
         last = str(QSettings().value(SUB, "twitch") or "twitch")
-        self.tabs = Segmented([(k, tt(n)) for k, n in TABS], last if last in dict(TABS) else "twitch")
+        # (user 12-30) Twitch and Kick only while signed in there; signed in to YouTube alone: the shop and queues
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
+        mine = [k for k, _n in TABS if k not in gone]
+        self.tabs = Segmented([(k, tt(n)) for k, n in TABS], last if last in mine else mine[0])
+        shown_places.show_mine(self.tabs.buttons, gone)
         self.tabs.picked.connect(self._picked)
         head.addWidget(self.tabs)
         self.add = button("+ Add", "good", height=32)

@@ -655,13 +655,17 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
 
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     menu = V1Menu("", button)
+    from sprigcast.app import shown_places
+
+    gone = shown_places.chat_hidden()
+    listed = [s for s in sims if s[2] not in gone] or sims
     seen: list[str] = []
-    for _id, _label, platform in sims:
+    for _id, _label, platform in listed:
         if platform not in seen:
             seen.append(platform)
     for platform in seen:
         menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
-        for sim_id, label, where in sims:
+        for sim_id, label, where in listed:
             if where != platform:
                 continue
             action = menu.addAction(platform_logos.icon(platform, 18), tt(label))

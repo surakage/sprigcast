@@ -386,11 +386,16 @@ class PeoplePage(ModPage):
         from sprigcast.app.mod_filter_settings import keys_popup
         from sprigcast.chat import mod_notes
 
-        values = {"place": str(row.get("place") or "twitch"), "user": str(row.get("user") or ""),
+        from sprigcast.app import shown_places
+
+        first = str(row.get("place") or next((p for p in shown_places.start() if p != "tiktok"), "twitch"))
+        places = shown_places.offered([("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")], first,
+                                      gone=shown_places.chat_hidden())
+        values = {"place": first, "user": str(row.get("user") or ""),
                   "text": str(row.get("text") or "")}
         got = keys_popup(self, "Mod Note", "pencil", values, (("Quick Start", ("place", "user", "text")),),
                          {"place": "Place", "user": "Name", "text": "Note"},
-                         choices={"place": [("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]},
+                         choices={"place": places},
                          panel_titles={"Quick Start": "Note"})
         if got is None:
             return

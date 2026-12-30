@@ -730,6 +730,9 @@ class ViewersPage:
 
         from sprigcast.app import platform_logos
 
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
         rewards = []
         for place, name in (("twitch", "Twitch"), ("kick", "Kick")):
             mark = QLabel()
@@ -741,6 +744,8 @@ class ViewersPage:
             box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools > Chat > Rewards", place=tr(name)))
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
+            for widget in (mark, box_):
+                widget.setHidden(place in gone)
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
         line("Rewards", *rewards, tip="A reward viewers type a color into (Tools > Chat > Rewards: turn on Viewer Types Text)")
 

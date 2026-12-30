@@ -107,7 +107,7 @@ def leads(marks: dict[str, Any], order: list[str], shown) -> dict[str, Any]:
     return out
 
 
-def offered(options: list, picked: Any, cls: type | None = None) -> list:
+def offered(options, picked: Any, cls: type | None = None, gone: set[str] | None = None) -> list:
     """A list of places ("Category From"): the ones shown now, and the one that's picked. A plugin says which other
     choices are one platform's in `place_choices` {choice: place} (Goal Tracker's Bits and TikTok Coins)."""
     ids = [o[0] for o in options]
@@ -117,5 +117,31 @@ def offered(options: list, picked: Any, cls: type | None = None) -> list:
         ids = [o[0] for o in options]
     if not ids or not set(ids) & set(PLACES) or set(ids) - {*PLACES, "all"}:
         return options
-    gone = hidden()
+    gone = hidden() if gone is None else gone
     return [o for o in options if o[0] not in gone or o[0] == picked]
+
+
+# Outside plugins (Chat, Rewards, Sprouts, Smart Lights) -------------------------------------------------------------
+
+
+def chat_hidden() -> set[str]:
+    """As hidden(), for pages about chat: a channel whose chat you read by its name alone, with no sign-in, shows too."""
+    from sprigcast.app.chat_panel import saved_names
+
+    gone = hidden()
+    return gone - set(saved_names()) if gone else gone
+
+
+def show_mine(widgets: dict[str, Any], gone: set[str] | None = None) -> None:
+    """{place: its chip, tab or row}: only the places shown now. A hidden one keeps its own on or off."""
+    gone = chat_hidden() if gone is None else gone
+    for place, widget in widgets.items():
+        if place in PLACES:
+            widget.setHidden(place in gone)
+
+
+def start() -> list[str]:
+    """The place something new starts on: Twitch, or the first one shown when Twitch isn't (a command made by a Kick
+    streamer never starts on Twitch alone, where they couldn't see it)."""
+    gone = chat_hidden()
+    return [next((p for p in PLACES if p not in gone), "twitch")]

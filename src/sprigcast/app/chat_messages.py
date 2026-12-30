@@ -709,7 +709,7 @@ class SharedDefaults(QWidget):
         self.who = Segmented(list(WHO_NAMES), now.get("who", "everyone"))
         self.who.picked.connect(lambda who: self._keep(who=who))
         form.addRow(self._name("Who Can Use Them"), self.who)
-        self.places = PlaceChips(now.get("places") or ["twitch"], on_change=lambda: self._keep(
+        self.places = PlaceChips(now.get("places") or None, on_change=lambda: self._keep(
             places=self.places.places()))
         form.addRow(self._name("Where They Answer"), self._left(self.places))
         self.wait = self._seconds(now.get("cooldown_s", 30), "cooldown_s")

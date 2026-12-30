@@ -462,7 +462,10 @@ class HomePage(ModPage):
         card.row("Level", self.level)
         self.chips = {place: place_chip(place, name, place in (s.get("places") or []),
                                         lambda _on: self._places_changed()) for place, name in CHATS}
+        from sprigcast.app import shown_places
+
         card.row("Chats", *self.chips.values())
+        shown_places.show_mine(self.chips)
         self.act = Switch()
         self.act.setChecked(bool(s.get("act")))
         self.act.setAccessibleName(tr("Act on Platform"))
