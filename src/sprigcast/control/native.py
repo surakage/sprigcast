@@ -763,7 +763,13 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        return False
+        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
+            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
+            from sprigcast.core.source import source_class
+
+            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
+        except Exception:  # noqa: BLE001 (a plugin removed since)
+            return False
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
