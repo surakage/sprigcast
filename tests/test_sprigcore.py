@@ -21,66 +21,25 @@ def fresh(monkeypatch):
     monkeypatch.setattr(sprigcore, "_software", [])
     monkeypatch.setattr(sprigcore, "_opengl_card", lambda: [])  # never this machine's own OpenGL
     sprigcore._lib.cache_clear()
+    sprigcore._media_lib.cache_clear()
     yield monkeypatch
     sprigcore._lib.cache_clear()
+    sprigcore._media_lib.cache_clear()  # it remembered "no such file" for every test after these
 
 
-def test_the_native_engine_is_the_default_on_windows(fresh):
-    card = {"name": "NVIDIA GeForce", "vendor_id": 0x10DE, "device_id": 0x2684, "software": False}
-    fresh.setattr(sprigcore, "adapters", lambda: [card])  # a real card (CI's Windows has only the software one)
-    fresh.setattr(sys, "platform", "linux")
-    assert sprigcore.engine_choice() == "python"  # not built here
-    fresh.setattr(sys, "platform", "win32")
-    assert sprigcore.engine_choice() == "native"
-    fresh.setenv("SPRIGCAST_ENGINE", "rust")
-    assert sprigcore.engine_choice() == "native"  # not a choice: the default
-    fresh.setenv("SPRIGCAST_ENGINE", " Python ")
-    assert sprigcore.engine_choice() == "python"
-    fresh.setattr(sys, "platform", "linux")
-    fresh.setenv("SPRIGCAST_ENGINE", "native")
-    assert sprigcore.engine_choice() == "native"
-    fresh.setattr(sprigcore, "_python_only", False)
-    sprigcore.use_python_engine()  # safe mode
-    assert sprigcore.engine_choice() == "python" and not sprigcore.use_native()
+def test_the_engine_draws_unless_told_not_to(fresh):
+    """Everywhere: with a real card, a software renderer, or its library missing (the window then says so)."""
+    for system in ("win32", "darwin", "linux"):
+        fresh.setattr(sys, "platform", system)
+        fresh.delenv("SPRIGCAST_ENGINE", raising=False)
+        assert sprigcore.engine_choice() == "native"
+        fresh.setenv("SPRIGCAST_ENGINE", "rust")
+        assert sprigcore.engine_choice() == "native"  # not a choice: the default
+        fresh.setenv("SPRIGCAST_ENGINE", " Python ")
+        assert sprigcore.engine_choice() == "python" and not sprigcore.use_native()  # the tests: nothing draws
 
 
-def test_only_a_software_renderer_means_the_python_engine(fresh):
-    basic = {"name": "Microsoft Basic Render Driver", "vendor_id": 0x1414, "device_id": 0x8C, "software": False}
-    fresh.setattr(sys, "platform", "win32")
-    fresh.setattr(sprigcore, "adapters", lambda: [basic, dict(basic, software=True)])
-    assert sprigcore.engine_choice() == "python"
-    assert sprigcore.why_python() == "no graphics driver here, only a software renderer"
-    fresh.setenv("SPRIGCAST_ENGINE", "native")
-    assert sprigcore.engine_choice() == "native"  # still asked for by name (CI's engine checks)
-    fresh.delenv("SPRIGCAST_ENGINE")
-    fresh.setattr(sprigcore, "_software", [])
-    card = {"name": "NVIDIA GeForce", "vendor_id": 0x10DE, "device_id": 0x2684, "software": False}
-    fresh.setattr(sprigcore, "adapters", lambda: [card, basic])
-    assert sprigcore.engine_choice() == "native"
-
-
-def test_mac_and_linux_draw_with_the_engine_on_a_real_card(fresh, tmp_path):
-    """Step 2d (user 2026-12-06 "go ahead"): off Windows the engine draws by default when its library is there
-    and OpenGL's renderer is a real card. Apple's software renderer goes to Python (first frames stuck 3 s on the
-    Mac CI runners, build 10); Linux's llvmpipe draws with the engine (test_engine_warning)."""
-    fresh.setattr(sys, "platform", "darwin")
-    fresh.setattr(sprigcore, "_python_only", False)
-    fresh.setenv("SPRIGCAST_MEDIA_LIB", str(tmp_path / "libsprigcore.dylib"))
-    assert sprigcore.engine_choice() == "python"  # no library
-    assert sprigcore.why_python().startswith("the engine's library isn't there")
-    (tmp_path / "libsprigcore.dylib").write_bytes(b"")
-    fresh.setattr(sprigcore, "_opengl_card", lambda: [{"name": "AMD Radeon Pro 555X", "software": False}])
-    assert sprigcore.engine_choice() == "native"
-    fresh.setattr(sprigcore, "_software", [])
-    fresh.setattr(sprigcore, "_opengl_card", lambda: [{"name": "Apple Software Renderer", "software": True}])
-    assert sprigcore.engine_choice() == "python"
-    assert sprigcore.why_python() == "no graphics driver here, only a software renderer"
-    fresh.setattr(sprigcore, "_software", [])
-    fresh.setattr(sprigcore, "_opengl_card", lambda: [])  # no OpenGL at all: the engine is tried, and falls back
-    assert sprigcore.engine_choice() == "native"
-
-
-def test_a_missing_dll_means_the_python_engine(fresh, tmp_path):
+def test_a_missing_dll_is_no_engine(fresh, tmp_path):
     fresh.setenv("SPRIGCAST_CORE_DLL", str(tmp_path / "nope.dll"))
     fresh.setattr(sprigcore, "_gl_lib", lambda: None)  # macOS and Linux: no OpenGL compositor either
     fresh.setenv("SPRIGCAST_ENGINE", "native")

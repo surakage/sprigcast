@@ -12,6 +12,7 @@ from sprigcast import sprigcore
 from sprigcast.core.scene import Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig, item_key
 from sprigcast.render import native_bridge
 from sprigcast.render.engine import Engine
+from sprigcast.render.pictures import Pictures
 
 
 def _collection():
@@ -67,23 +68,18 @@ def test_a_transitions_outgoing_bloom_is_in_the_snapshot():
     assert shows["h"] == "canvas:h"
 
 
-def test_which_transitions_the_native_engine_draws(monkeypatch):
+def test_which_transitions_the_native_engine_draws():
     from sprigcast.core.scene import Transition
     from sprigcast.render.engine import Running
 
     def running(kind, began=1.0, stinger=None):
         return Running(None, began, 0.3, Transition(kind=kind), stinger=stinger)
 
-    for kind in ("fade", "slide", "swipe", "wipe", "leaf", "bloom"):
+    for kind in ("fade", "slide", "swipe", "wipe", "leaf", "bloom", "move"):
         assert native_bridge.native_transition(running(kind))
-    assert native_bridge.native_transition(running("move")) == sprigcore.use_native_move()  # every engine draws it, unless switched off
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MOVE", "1")
-    assert not native_bridge.native_transition(running("move"))  # left to Python, as before
-    assert not native_bridge.native_transition(running("stinger", stinger=object()))  # a clip Python decodes
+    assert not native_bridge.native_transition(running("stinger", stinger=object()))  # no player of the engine's: a fade
     clip = SimpleNamespace(id="stinger:x", engine_player=object())
     assert native_bridge.native_transition(running("stinger", stinger=clip))  # its clip plays in the engine
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_STINGER", "1")
-    assert not native_bridge.native_transition(running("stinger", stinger=clip))
     assert not native_bridge.native_transition(running("fade", began=None))  # waiting for a camera
     spec = sprigcore.transition_spec(Transition(kind="wipe", direction="up", softness=2.0, duration_ms=500), "w")
     assert (spec.mode, round(spec.seconds, 3), tuple(spec.direction), spec.softness) == (4, 0.5, (0.0, -1.0), 1.0)
@@ -104,18 +100,14 @@ def test_a_sprig_is_drawn_as_its_live_state_shows_it():
 
 # ---- the render thread with a stand-in native engine -----------------------------------------------------------
 
-class FakeCompositor:
+class FakePictures(Pictures):
     def __init__(self):
-        self.rendered, self.parts, self.uploaded = [], {}, []
+        super().__init__()
+        self.uploaded = []
 
-    def upload(self, source_id, *a):
+    def put(self, source_id, *a):
+        super().put(source_id, *a)
         self.uploaded.append(source_id)
-
-    def render(self, canvas, scene, sizes, **extra):
-        self.rendered.append(canvas.id)
-
-    def read(self, key):
-        return b"x"
 
 
 class FakeNative:
@@ -124,7 +116,7 @@ class FakeNative:
     def __init__(self):
         self.failed = False
         self.uploads, self.watching, self.synced = [], {}, 0
-        self.outputs, self.python_served, self.clock = {}, [], 0.0
+        self.outputs, self.clock = {}, 0.0
         self.attached = {}
         self.lost = 0
         self.worn_parts, self.lists = set(), []
@@ -193,10 +185,6 @@ class FakeNative:
     def set_outputs(self, canvas_id, keys, scale="bilinear"):
         self.outputs[canvas_id] = (sorted(set(keys)), scale)
 
-    def pause_outputs(self, canvas_id, keys, scale="bilinear"):
-        self.set_outputs(canvas_id, keys, scale)
-        self.paused = getattr(self, "paused", 0) + 1
-
     def take_outputs(self, canvas_id, key):
         self.clock += 1.0  # one frame a tick, each drawn later than the last
         size, on_card = key
@@ -204,9 +192,6 @@ class FakeNative:
             return [native_bridge.CardFrame(canvas_id, size, self.clock, native_bridge.CardPool(1), 0xABC, 0,
                                             lambda *a: None)]
         return [(b"o" * (size[0] * size[1] * 3 // 2), self.clock)]
-
-    def served(self, canvas_id, size, drawn):
-        self.python_served.append((canvas_id, size))
 
     resets = 0
 
@@ -245,54 +230,23 @@ def _run(engine, fake, seconds=1.0, fps=60):
         engine._tick(fake, 10.0 + i / fps)
 
 
-def test_previews_come_from_the_native_engine_and_python_draws_nothing():
-    engine, fake = _engine(), FakeCompositor()
+def test_previews_come_from_the_engine():
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     _run(engine, fake)
-    assert fake.rendered == [] and engine.readbacks == 0
     frame = engine.frames["h"].take()
     assert frame is not None and frame.data[:1] == b"n" and frame.canvas_size == (64, 36)
     assert engine._native.watching == {"h": (64, 36), "v": None}  # an unwatched preview isn't copied back
     assert engine._native.synced == 60
 
 
-def test_a_full_size_rgba_output_is_still_drawn_by_python_while_the_preview_is_native():
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    got = []
-    engine.add_frame_tap("h", got.append)
-    _run(engine, fake)
-    assert len(got) == 60 and fake.rendered.count("h") == 60
-    assert engine.frames["h"].take().data[:1] == b"n"  # the preview is the native engine's
-    assert engine._native.outputs["h"] == ([], "bicubic")
-
-
-def test_the_log_says_when_python_draws_and_when_the_native_engine_takes_the_picture_back(caplog):
-    """PC 2026-11-30: Python drew from the moment Filters opened, and nothing in the log said whether the native
-    engine ever took the picture back."""
-    caplog.set_level("INFO", logger="sprigcast.render.engine")
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    got = []
-    engine.add_frame_tap("h", got.append)  # full size RGBA: only Python's compositor makes it
-    _run(engine, fake, 0.5)
-    assert "Python draws the picture too, for h" in caplog.text
-    assert "carries the picture again" not in caplog.text
-    engine.remove_frame_tap("h", got.append)
-    _run(engine, fake, 11.0)
-    assert not engine._python_drew
-    assert "the native engine carries the picture again" in caplog.text
-    assert caplog.text.count("Python draws the picture too") == 1
-
-
 def test_recordings_and_streams_take_the_native_engines_frames():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     big, small = [], []
     engine.add_frame_tap("h", big.append, nv12_size=(64, 36))
     engine.add_frame_tap("h", small.append, nv12_size=(32, 18))
     _run(engine, fake)
-    assert fake.rendered == [] and engine.readbacks == 0  # Python draws and copies nothing
     assert len(big) == 60 and len(small) == 60
     assert (big[0].fmt, big[0].width, big[0].height, len(big[0].data)) == ("nv12", 64, 36, 64 * 36 * 3 // 2)
     assert [f.time for f in big] == sorted(f.time for f in big) and big[0].time < big[-1].time
@@ -309,15 +263,14 @@ def _build_engine():
 
 
 def test_the_bloom_build_edits_comes_from_the_native_engine():
-    """Build with a bloom open that isn't on air: Python's compositor drew it, and with it every sprig in use a
-    second time (the imported garden's Build, 86% of the graphics card, 2026-11-19)."""
-    engine, fake = _build_engine(), FakeCompositor()
+    """Build with a bloom open that isn't on air: it was drawn a second time, and with it every sprig in
+    use (the imported garden's Build, 86% of the graphics card, 2026-11-19)."""
+    engine, fake = _build_engine(), FakePictures()
     engine.previews = frozenset({"h", "next:h"})
     engine.preview_sizes = {"next:h": (32, 18)}
     engine.staged = {"h": "next-h"}
     _run(engine, fake, 0.5)
     native = engine._native
-    assert fake.rendered == [] and engine.readbacks == 0 and not engine._python_drew
     canvas, scene = native.views["~next:h"]
     assert (canvas.id, scene.id) == ("h", "next-h")
     assert native.watching["view:~next:h"] == (32, 18)  # copied back at the size Build shows it
@@ -328,16 +281,15 @@ def test_the_bloom_build_edits_comes_from_the_native_engine():
     assert native.watching["view:~next:h"] is None
     engine.staged = {"h": "show-h"}  # the bloom on air is open in Build: its canvas's own picture, no view
     _run(engine, fake, 0.1)
-    assert "~next:h" not in native.views and fake.rendered == []
+    assert "~next:h" not in native.views
 
 
 def test_the_sprig_open_in_build_comes_from_the_native_engine():
-    engine, fake = _build_engine(), FakeCompositor()
+    engine, fake = _build_engine(), FakePictures()
     engine.previews = frozenset({"h", "part"})
     engine.editing_part = "p-cam"
     _run(engine, fake, 0.5)
     native = engine._native
-    assert fake.rendered == [] and engine.readbacks == 0 and not engine._python_drew
     canvas, scene = native.views["~part"]
     assert canvas.id == "h" and scene is next(s for s in engine._collection.scenes if s.id == "p-cam")
     assert native.watching["view:~part"] == (64, 36)
@@ -349,13 +301,12 @@ def test_the_sprig_open_in_build_comes_from_the_native_engine():
 
 
 @pytest.mark.parametrize("what", ["sprig", "bloom"])
-def test_opening_something_in_build_mid_tick_never_has_python_draw_it(what):
-    """The window sets what is open in Build at any moment. Set just after a tick's views went to the engine, that
-    tick had Python draw every sprig in use: one frame of 460 ms on the user's PC (Dew, 2026-12-30)."""
-    engine, fake = _build_engine(), FakeCompositor()
+def test_opening_something_in_build_mid_tick_is_the_engines_from_the_next_tick(what):
+    """The window sets what is open in Build at any moment, also just after a tick's views went to the engine."""
+    engine, fake = _build_engine(), FakePictures()
     engine.previews = frozenset({"h", "part", "next:h"})
     _run(engine, fake, 0.1)
-    native, sync, drew = engine._native, engine._native.sync, []
+    native, sync = engine._native, engine._native.sync
 
     def opens_now(*args, **kwargs):
         sync(*args, **kwargs)
@@ -366,33 +317,12 @@ def test_opening_something_in_build_mid_tick_never_has_python_draw_it(what):
 
     native.sync = opens_now
     engine._tick(fake, 11.0)
-    drew.append(engine._python_drew)
     native.sync = sync
     for i in range(1, 6):
         engine._tick(fake, 11.0 + i / 60)
-        drew.append(engine._python_drew)
-    assert not any(drew) and fake.rendered == [] and engine.readbacks == 0
-    assert ("~part" if what == "sprig" else "~next:h") in native.views  # the engine's from the next tick on
+    assert ("~part" if what == "sprig" else "~next:h") in native.views
     got = (engine.part_frames if what == "sprig" else engine.frames["next:h"]).take()
     assert got is not None and got.data[:1] == b"n"
-
-
-def test_python_still_draws_builds_pictures_when_the_engine_has_no_slot_for_them():
-    class Full(FakeNative):
-        def draws(self, canvas_id):
-            return not canvas_id.startswith("view:")
-
-    class Sprigs(FakeCompositor):
-        def render_part(self, part_id, size, scene, sizes, fades=None):
-            return part_id
-
-    engine, fake = _build_engine(), Sprigs()
-    engine._native = Full()
-    engine.previews = frozenset({"h", "next:h"})
-    engine.staged = {"h": "next-h"}
-    engine._tick(fake, 10.0)
-    assert engine._python_drew and "next:h" in fake.rendered
-    assert "view:~next:h" not in engine._native.watching
 
 
 class CardRecorder:
@@ -409,12 +339,11 @@ class CardRecorder:
 
 
 def test_an_encoder_on_the_card_gets_the_native_engines_textures():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     card, memory = CardRecorder(), []
     engine.add_frame_tap("h", card.push_frame, nv12_size=(64, 36))
     engine.add_frame_tap("h", memory.append, nv12_size=(64, 36))  # the same size through memory: its own output
     _run(engine, fake, seconds=0.25)
-    assert fake.rendered == [] and engine.readbacks == 0
     assert card.frames and all(f.fmt == "gpu" and f.data is None and f.texture == 0xABC for f in card.frames)
     assert (card.frames[0].width, card.frames[0].height, card.frames[0].key) == (64, 36, ("native", 1, 0))
     assert memory and all(f.fmt == "nv12" for f in memory)
@@ -429,7 +358,7 @@ def test_a_switch_waiting_for_a_camera_keeps_the_engines_outputs(monkeypatch):
     """While a switch waits for a camera the engine draws the bloom held and its outputs go on. Dropped and made
     again each switch, every switch made new texture pools, and the writer on the card keeps each texture it was
     handed: graphics memory grew ~10 MB a minute with a switch every 15 s (PC soak 2026-11-18)."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.add_frame_tap("h", lambda f: None, nv12_size=(64, 36))
     _run(engine, fake, seconds=0.1)
     kept = engine._native.outputs["h"]
@@ -456,53 +385,36 @@ def test_the_bloom_held_is_drawn_in_place_of_the_one_on_air():
     assert [d.scene.id for d in draws] == ["a"] and shows["h"] == native_bridge.canvas_key("h")
 
 
-def test_outputs_go_back_to_python_while_it_draws_the_canvas(monkeypatch):
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MOVE", "1")
-    engine, fake = _engine(), FakeCompositor()
-    got = []
-    engine.add_frame_tap("h", got.append, nv12_size=(64, 36))
-    _switch(engine, "move")  # a transition only Python draws
-    engine._transitions["h"].began = 10.0
-    fake.read_nv12_later = lambda canvas_id, size, tag, now: (b"p", now)
-    fake.read_nv12 = lambda canvas_id, size: b"p"
-    _run(engine, fake, seconds=0.25)
-    assert got and all(f.data == b"p" for f in got)
-    # kept (not stopped and made again) while Python draws it: the engine's frames are let go meanwhile
-    assert engine._native.outputs["h"] == ([((64, 36), False)], "bicubic") and engine._native.paused > 0
-    assert ("h", (64, 36)) in engine._native.python_served
-
-
-def test_more_output_sizes_than_the_native_engine_has_room_for_stay_with_python():
+def test_more_output_sizes_than_the_engine_has_room_for():
     keys = [((2 * n, 2 * n), False) for n in range(1, sprigcore.ENGINE_OUTPUTS + 2)]
     fake = FakeNative()
     assert not fake.serves("h", keys) and fake.serves("h", keys[:-1])
-    assert not fake.serves("h", [None]) and not fake.serves("h", [])
-    assert fake.output_key(None, True) is None and fake.output_key((4, 4), True) == ((4, 4), True)
+    assert not fake.serves("h", [])
+    assert fake.output_key((4, 4), True) == ((4, 4), True)
     fake.can_share = False
     assert fake.output_key((4, 4), True) == ((4, 4), False)
 
 
 def test_the_virtual_camera_showing_the_bloom_on_air_rides_on_its_canvas():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.set_view("camera", "h", "bloom", "a")
     got = []
     engine.add_frame_tap("view:camera", got.append, nv12_size=(32, 18))
     _run(engine, fake)
-    assert fake.rendered == [] and engine.readbacks == 0  # Python draws and copies nothing
     assert len(got) == 60 and got[0].fmt == "nv12" and (got[0].width, got[0].height) == (32, 18)
     assert engine._native.outputs["h"] == ([((32, 18), False)], "bicubic")
     assert engine._native.views == {}  # no slot of its own: the same picture as the canvas
 
 
 def test_instant_replay_keeping_a_camera_is_drawn_by_the_engine_in_a_slot_of_its_own():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
+    engine.previews = frozenset()
     engine._collection.sources.append(SourceConfig(id="cam", kind="color", name="Cam",
                                                    settings={"width": 8, "height": 8}))
     engine.set_view("replay", "h", "source", "cam")
     got = []
     engine.add_frame_tap("view:replay", got.append, nv12_size=(64, 36))
     _run(engine, fake)
-    assert "view:replay" not in fake.rendered and engine.readbacks == 0
     canvas, scene = engine._native.views["replay"]
     assert canvas.id == "h" and [item.source for item in scene.items] == ["cam"]
     assert engine._native.outputs["view:replay"] == ([((64, 36), False)], "bicubic")
@@ -516,14 +428,14 @@ def test_instant_replay_keeping_a_camera_is_drawn_by_the_engine_in_a_slot_of_its
 def test_a_source_tap_hands_one_source_at_its_own_size_from_a_slot_of_its_own():
     """Source record per source (Root, 2026-12-15): a capture card or camera into a file of its own, at its own size
     with its looks on, drawn by the engine in a slot of its own and nothing drawn when no tap is set."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
+    engine.previews = frozenset()
     engine._collection.sources.append(SourceConfig(id="card", kind="color", name="Card",
                                                    settings={"width": 47, "height": 20}))
     got = []
     name = engine.add_source_tap("card", got.append, nv12_size=(48, 20))
     assert engine.views[name] == ("h", "own", "card")  # the first enabled canvas's rate
     _run(engine, fake)
-    assert not any(r.startswith("view:") for r in fake.rendered) and engine.readbacks == 0
     canvas, scene = engine._native.views[name]
     assert [(item.source, item.x, item.y, item.scale) for item in scene.items] == [("card", 0.0, 0.0, 1.0)]
     assert engine._native.outputs[f"view:{name}"] == ([((48, 20), False)], "bicubic")
@@ -541,25 +453,23 @@ def test_a_source_tap_hands_one_source_at_its_own_size_from_a_slot_of_its_own():
 
 def test_a_projector_watching_a_view_is_drawn_by_the_engine():
     """User 2026-12-01: nothing else may slow SprigCast down the way Filters did. A projector (full-size RGBA, a
-    screen) had Python's compositor draw the whole picture every frame; the engine draws it in a slot of its own
+    screen) had the whole picture drawn a second time every frame; the engine draws it in a slot of its own
     and it is copied back like a preview."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.set_view("screen", "h", "bloom", "a")
     got = []
     engine.add_frame_tap("view:screen", got.append)  # full-size RGBA: a screen
     _run(engine, fake, seconds=0.25)
     assert set(engine._native.views) == {"screen"}
     assert got and got[-1].data[:1] == b"n" and (got[-1].width, got[-1].height) == (64, 36)
-    assert not any(str(r).startswith("view:") for r in fake.rendered)
 
 
-def test_a_bloom_pictured_off_air_is_the_engines_and_python_draws_nothing():
-    """PC 2026-11-21: a screenshot of a bloom off air had Python's compositor draw every sprig of it in one tick (a
-    late frame of 35 to 57 ms). Its view is handed to the native engine, which draws it in a slot of its own; the
-    screenshot reads it there. Nothing taps it, so Python draws nothing."""
+def test_a_bloom_pictured_off_air_is_the_engines():
+    """PC 2026-11-21: a screenshot of a bloom off air had every sprig of it drawn in one tick (a late frame of 35 to
+    57 ms). Its view is handed to the engine, which draws it in a slot of its own; the screenshot reads it there."""
     from types import SimpleNamespace
 
-    engine, fake = _build_engine(), FakeCompositor()
+    engine, fake = _build_engine(), FakePictures()
     native = engine._native
     native._slots = {"view:apishot": 2}
     native.engine = SimpleNamespace(_sizes={2: (64, 36)}, read_bgra=lambda slot: b"e" * (64 * 36 * 4))
@@ -568,18 +478,17 @@ def test_a_bloom_pictured_off_air_is_the_engines_and_python_draws_nothing():
     assert engine.native_view_ready("apishot") is False  # the engine hasn't taken it yet
     _run(engine, fake, seconds=0.1)
     assert set(native.views) == {"apishot"} and native.views["apishot"][1].id == "next-h"
-    assert fake.rendered == [] and engine.native_view_ready("apishot") is True
     data, w, h = engine.native_shot("view:apishot")
     assert (w, h) == (64, 36) and data[:1] == b"e"
     engine.set_view("apishot", None)
     _run(engine, fake, seconds=0.1)
-    assert native.views == {} and engine.native_shot("view:apishot") is None and fake.rendered == []
+    assert native.views == {} and engine.native_shot("view:apishot") is None
 
 
 def test_frames_the_engine_let_go_of_count_as_the_recordings_drops():
     from sprigcast.output.recorder import Recorder
 
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
 
     class Counting:
         def __init__(self):
@@ -605,7 +514,7 @@ def test_frames_the_engine_let_go_of_count_as_the_recordings_drops():
 def test_the_engine_is_told_how_big_a_color_is():
     """A color's picture is 2 x 2 pixels stretched over its size. Sent without the size, the engine drew a dot:
     a purple 1920 x 1080 Color in a sprig showed nothing in Build or Live (build 44650482934, 2026-11-20)."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     from sprigcast.sources.color import ColorSource
 
     engine.previews = frozenset({"h"})
@@ -615,66 +524,22 @@ def test_the_engine_is_told_how_big_a_color_is():
     assert engine._native.upload_sizes["wall"] == (1920, 1080)
 
 
-def test_pictures_go_only_to_the_engine_while_python_draws_nothing():
-    engine, fake = _engine(), FakeCompositor()
+def test_each_picture_goes_to_the_engine_once_and_the_newest_is_kept():
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     camera = engine._sources["cam"] = EngineVideo()
     camera.engine_player = None  # a camera: Python takes its pictures and hands them on
     engine._collection.scenes[0].items.append(SceneItem(source="cam"))
     _run(engine, fake, seconds=0.5)
     assert engine._native.uploads.count("cam") == 30
-    assert fake.uploaded.count("cam") == 1  # the first tick only, before Python knew it draws nothing
-    got = []
-    engine.add_frame_tap("h", got.append)  # a full-size RGBA tap: Python draws again, with the newest picture
-    engine._tick(fake, 20.0)
-    assert fake.uploaded.count("cam") == 2 and fake.rendered == ["h"] and engine._held_back == {}
-    engine._tick(fake, 20.1)
-    assert fake.uploaded.count("cam") == 3  # while it draws, every picture goes to both
-
-
-def test_a_held_back_picture_that_fails_to_copy_is_let_go_and_the_frame_goes_on():
-    """Native simple run (2026-11-18): a held-back Local time picture failed to copy on every tick, the graphics
-    restarted once a minute for 5 minutes, and the stream got 0 frames: the same picture was copied again each
-    time. Now it's let go; the tick (and the outputs after it) go on, and a sleeping source's picture isn't kept."""
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    camera = engine._sources["cam"] = EngineVideo()
-    camera.engine_player = None
-    engine._collection.scenes[0].items.append(SceneItem(source="cam"))
-    _run(engine, fake, seconds=0.2)
-    assert "cam" in engine._held_back
-    resting = engine._rest_sources
-    engine._rest_sources = lambda compositor, now: None  # it stays asleep for this tick (its bloom went off air)
-    camera.asleep = True
-    engine._tick(fake, 20.0)
-    assert "cam" not in engine._held_back  # asleep: nothing kept for it
-    engine._rest_sources = resting
-    camera.asleep = False
-    _run(engine, fake, seconds=0.1)
-    assert "cam" in engine._held_back
-
-    failures = []
-
-    def broken(source_id, *a):  # the held-back picture is broken; the camera's next ones are fine
-        if source_id == "cam" and not failures:
-            failures.append(source_id)
-            raise OSError("exception: access violation reading 0x000002662D259040")
-
-    fake.upload = broken
-    got = []
-    engine.add_frame_tap("h", got.append)  # Python draws again: the held-back picture is copied, and fails
-    engine._tick(fake, 30.0)
-    assert failures and engine._held_back == {} and got  # let go, and the frame still reached its tap
-    engine._tick(fake, 30.1)
-    assert len(got) == 2
+    assert [source_id for source_id, _one in fake.waiting()] == ["cam"]  # given again if the engine starts over
 
 
 def test_an_output_that_gets_no_frames_is_made_again():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     got = []
     engine.add_frame_tap("h", got.append, nv12_size=(64, 36))
     _run(engine, fake, seconds=0.1)
-    fake.prune = lambda idle_s=3.0: 2
     engine.refresh_outputs()  # Recorder.check_flow found no frames arriving
     engine._tick(fake, 20.0)
     assert engine._native.resets == 1 and engine._native.outputs["h"] == ([((64, 36), False)], "bicubic")
@@ -684,19 +549,17 @@ def test_an_output_that_gets_no_frames_is_made_again():
 
 def test_outputs_are_made_again_only_once_a_stuck_engine_frame_is_going_again():
     """Stuck-frame crash run (2026-11-17): outputs made again under a stuck frame froze the stream for good."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.add_frame_tap("h", [].append, nv12_size=(64, 36))
     _run(engine, fake, seconds=0.1)
-    pruned = []
-    fake.prune = lambda idle_s=3.0: pruned.append(idle_s) or 0
     engine._native.stuck = True
     engine.refresh_outputs()
     engine._tick(fake, 20.0)
     engine._tick(fake, 20.1)
-    assert engine._native.resets == 0 and 0.0 not in pruned  # waits, and keeps asking
+    assert engine._native.resets == 0  # waits, and keeps asking
     engine._native.stuck = False
     engine._tick(fake, 20.2)
-    assert engine._native.resets == 1 and 0.0 in pruned
+    assert engine._native.resets == 1
     engine._tick(fake, 20.3)
     assert engine._native.resets == 1
 
@@ -725,7 +588,7 @@ class EngineVideo:
 def test_a_camera_on_a_shared_feed_is_laid_out_at_its_own_size():
     """PC 2026-11-21: the HD60 X saved at 720p shared the feed another source opened at 1080p, and the engine drew
     it 1080p big, past its selection border. The render thread tells the engine each such source's own size."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
 
     class SharedCamera(EngineVideo):
@@ -752,37 +615,29 @@ def test_the_bridge_tells_the_engine_a_media_size_once():
 
 
 def test_a_video_the_engine_plays_never_passes_through_python():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     video = engine._sources["clip"] = EngineVideo()
     engine._collection.scenes[0].items.append(SceneItem(source="clip"))
     _run(engine, fake, seconds=0.5)
     native = engine._native
     assert native.attached == {"clip": video.engine_player}
-    assert video.asked <= 1 and video.ticked >= 29  # only the first tick, before Python knew it draws nothing
+    assert video.asked == 0 and video.ticked >= 29
     assert "clip" not in native.uploads  # the engine takes them itself
-    # Python's compositor draws again (a screenshot): it takes the picture too, the engine keeps taking its own.
-    before = video.asked
-    engine._python_drew = True
-    engine._tick(fake, 20.0)
-    assert video.asked == before + 1 and "clip" in fake.uploaded and "clip" not in native.uploads
     # Off screen it sleeps: the engine keeps the picture it has.
     engine._collection.scenes[0].items.clear()
-    fake.forget = lambda source_id: None
     engine._tick(fake, 20.1)
     assert video.asleep and native.attached == {}
     engine._collection.scenes[0].items.append(SceneItem(source="clip"))
-    # The native engine failed: every picture is Python's again.
-    native.failed, before = True, video.asked
     engine._tick(fake, 20.2)
-    assert not video.asleep and video.asked == before + 1
+    assert not video.asleep and native.attached == {"clip": video.engine_player} and video.asked == 0
 
 
 def test_a_switch_waiting_on_one_source_leaves_the_engines_videos_alone(monkeypatch):
-    """While a switch waited for a picture, every source was copied for Python's compositor again, on every
+    """While a switch waited for a picture, every source was copied again, on every
     canvas: a vertical-only switch cost the streamed horizontal canvas a read-back of its background video each
     frame (PC soak 2026-11-19). Only the sources the switch waits for are copied."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     video = engine._sources["clip"] = EngineVideo()
     awaited = engine._sources["cam"] = EngineVideo()
@@ -794,7 +649,7 @@ def test_a_switch_waiting_on_one_source_leaves_the_engines_videos_alone(monkeypa
     for i in range(10):
         engine._tick(fake, 20.0 + i / 60)
     assert video.asked == asked and video.ticked == ticked + 10  # stays with the engine
-    assert awaited.asked == cam_asked + 10  # Python's compositor gets the one it waits for
+    assert awaited.asked == cam_asked + 10  # the one it waits for
 
 
 class EngineCapture(EngineVideo):
@@ -808,15 +663,13 @@ class EngineCapture(EngineVideo):
 
 
 def test_a_switch_waiting_on_an_engine_capture_never_reads_it_back():
-    """A switch waiting for a capture had its picture read back from the card and copied to Python's compositor
-    every tick, only to learn it had one (PC soak 2026-11-19: display capture 22 to 130 ms on a switch frame).
+    """A switch waiting for a capture had its picture read back from the card every tick, only to learn it had one (PC soak 2026-11-19: display capture 22 to 130 ms on a switch frame).
     The engine's own count of pictures shown ends the wait."""
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     screen = engine._sources["screen"] = EngineCapture()
     engine._collection.scenes[0].items.append(SceneItem(source="screen"))
     _run(engine, fake, seconds=0.2)
-    fake.textures = {}
     engine._waking["h"] = (engine._collection.scenes[0], 1e9, {"screen"})
     asked, ticked = screen.asked, screen.ticked
     for i in range(5):
@@ -907,15 +760,6 @@ def test_a_frozen_page_is_held_not_let_go(monkeypatch):
     assert calls == []
 
 
-def test_a_failed_native_engine_hands_the_previews_back_to_python():
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    engine._native.failed = True
-    _run(engine, fake)
-    assert 29 <= fake.rendered.count("h") <= 31
-    assert engine.frames["h"].take().data == b"x"
-
-
 def _switch(engine, kind):
     from sprigcast.core.scene import Transition
 
@@ -928,38 +772,24 @@ def _switch(engine, kind):
 
 
 def test_a_fade_stays_in_the_native_engine():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     _switch(engine, "fade")
     engine._transitions["h"].began = 10.0
     _run(engine, fake, seconds=0.25)
-    assert fake.rendered == []  # Python draws nothing: the native engine runs the fade
     assert "h" in engine._native.transitions
 
 
-@pytest.mark.skipif(not sprigcore.use_native_move(), reason="SPRIGCAST_NO_NATIVE_MOVE is set")
 def test_a_move_transition_is_drawn_by_the_native_engine():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     _switch(engine, "move")
     engine._transitions["h"].began = 10.0
     _run(engine, fake, seconds=0.25)
-    assert fake.rendered == []  # Python draws nothing: the engine works out every frame itself
     assert "h" in engine._native.transitions
     canvas = engine._collection.canvases[0]
     old, new = engine._native.move_pieces(engine._native.transitions["h"], canvas)
     assert isinstance(old, list) and isinstance(new, list)
-
-
-def test_a_move_transition_is_drawn_by_python_when_asked(monkeypatch):
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MOVE", "1")
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    _switch(engine, "move")
-    engine._transitions["h"].began = 10.0
-    _run(engine, fake, seconds=0.25)
-    assert fake.rendered.count("h") >= 7
-    assert engine.frames["h"].take().data == b"x"
 
 
 class _EngineClip:
@@ -999,24 +829,21 @@ def _stinger_switch(engine, monkeypatch, clip, matte="none"):
 
 
 def test_a_stinger_is_drawn_by_the_native_engine_from_its_player(monkeypatch):
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     clip = _EngineClip()
     _stinger_switch(engine, monkeypatch, clip)
     _run(engine, fake, seconds=0.5)
-    assert fake.rendered == []  # Python draws nothing and reads no picture: the engine plays the clip itself
     assert clip.played > 0 and "h" in engine._native.transitions
     assert engine._native.attached.get("stinger:x") is clip.engine_player
-    fake.end_transition = fake.forget = lambda key: None
     for i in range(40):  # over (the clip is a second long): it is let go
         engine._tick(fake, 10.5 + i / 60)
     assert clip.closed and "h" not in engine._transitions
 
 
 def test_a_stinger_waiting_for_its_clip_stays_with_the_native_engine(monkeypatch):
-    """Until the clip's first picture is there the engine shows the old bloom; Python's compositor drew it (and
-    every sprig) for that wait and took the outputs over, at every switch."""
-    engine, fake = _engine(), FakeCompositor()
+    """Until the clip's first picture is there the engine shows the old bloom."""
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     got = []
     engine.add_frame_tap("h", got.append, nv12_size=(64, 36))
@@ -1025,26 +852,13 @@ def test_a_stinger_waiting_for_its_clip_stays_with_the_native_engine(monkeypatch
     _stinger_switch(engine, monkeypatch, clip)
     _run(engine, fake, seconds=0.25)
     native = engine._native
-    assert fake.rendered == [] and not engine._python_drew and getattr(native, "paused", 0) == 0
     assert native.held["h"].id == "a" and clip.played == 0
     assert not native_bridge.native_transition(native.transitions["h"])  # not handed to the engine yet
     assert len(got) == 15 and native.outputs["h"][0] == [((64, 36), False)]  # the stream's frames go on
     clip.ready.set()  # the clip is there: the engine draws the transition
     for i in range(6):
         engine._tick(fake, 10.25 + i / 60)
-    assert fake.rendered == [] and "h" not in native.held and clip.played > 0
     assert native_bridge.native_transition(native.transitions["h"])
-
-
-def test_a_stinger_is_drawn_by_python_when_asked(monkeypatch):
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_STINGER", "1")
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    clip = _EngineClip()
-    clip.frame_at = lambda t: None
-    _stinger_switch(engine, monkeypatch, clip)
-    _run(engine, fake, seconds=0.25)
-    assert fake.rendered.count("h") >= 7 and "stinger:x" not in engine._native.attached
 
 
 def test_a_stinger_hands_the_engine_its_clip_cut_and_matte(monkeypatch):
@@ -1125,7 +939,6 @@ def test_an_item_frozen_on_its_own_is_drawn_from_a_still_copy(monkeypatch):
     assert calls == [("snapshot",), ("forget", "hold:show-h/red:3")] and not bridge._item_holds
 
 
-@pytest.mark.skipif(not sprigcore.use_native_move(), reason="SPRIGCAST_NO_NATIVE_MOVE is set")
 def test_a_move_hands_the_engine_its_pieces_once(monkeypatch):
     """The bridge lays a Move out once, when it starts: every piece with its sprig's drawing or its filters, and
     which old piece each new one moves from (render/move.py pair)."""
@@ -1182,7 +995,7 @@ def test_a_move_hands_the_engine_its_pieces_once(monkeypatch):
 
 
 def test_preview_pictures_are_the_size_shown():
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     engine.previews = frozenset({"h"})
     engine.preview_sizes = {"h": (32, 18)}
     _run(engine, fake, seconds=0.1)
@@ -1245,8 +1058,7 @@ def test_an_output_keeps_its_slot_and_its_frames_never_go_backwards(monkeypatch)
     bridge.set_outputs("h", [big, tiny], "area")  # one gone, one new: the kept one isn't touched
     assert bridge.engine.set[2:] == [(0, 0, 0, 0), (0, 0, 16, 8)]
     bridge.engine.queue = [(b"a", 5.0, 0), (b"b", 6.0, 0), (b"c", 7.0, 3)]
-    bridge.served("h", (64, 36), 5.5)  # Python handed on a frame drawn at 5.5: the one from 5.0 is let go
-    assert bridge.take_outputs("h", big) == [(b"b", 6.0), (b"c", 7.0)]
+    assert bridge.take_outputs("h", big) == [(b"a", 5.0), (b"b", 6.0), (b"c", 7.0)]
     assert bridge.output_drops == 3 and bridge.lost == 3 and bridge.take_outputs("h", big) == []
     assert bridge.lost == 0
     assert bridge._late == {"h 64x36": 3}  # the log names the picture ("3 of h 64x36"), not just a count
@@ -1256,36 +1068,11 @@ def test_an_output_keeps_its_slot_and_its_frames_never_go_backwards(monkeypatch)
     bridge.set_outputs("h", ())
     assert bridge.engine.set[-1] == (0, 0, 0, 0) and not bridge.failed
     bridge.set_outputs("h", [big])
-    bridge.served("h", (64, 36), 9.0)
     bridge.engine.hung, before = 1, len(bridge.engine.set)
     assert bridge.reset_outputs() is False and len(bridge.engine.set) == before  # never under a stuck frame
     bridge.engine.hung = 0
     assert bridge.reset_outputs()  # a feed that stopped: every output starts over, nothing remembered
     assert bridge.engine.set[-1] == (0, 0, 0, 0) and bridge._outputs[0] == {} and bridge._last_out == {}
-
-
-def test_a_python_drawn_transition_keeps_the_outputs_and_their_textures(monkeypatch):
-    """A Move or stinger transition: the recording is unlinked and its frames come from Python meanwhile, but the
-    engine's output stays (its texture pool too) and its frames are let go. Dropped and made again each time,
-    each transition made a new pool the writer on the card kept (PC soak 2026-11-18)."""
-    monkeypatch.setattr(sprigcore, "Engine", FakeEngine)
-    monkeypatch.setattr(sprigcore, "com_release", lambda pointer: None)
-    bridge = native_bridge.NativeCanvases(_collection())
-    bridge._slots["h"] = 0
-    card = bridge.output_key((64, 36), True)
-    bridge.set_outputs("h", [card])
-    unlinked = []
-    owner = SimpleNamespace(unlinked=unlinked.append)
-    bridge.engine.unlink_output = lambda slot, out: (41, True)
-    bridge._links[(0, 0)] = (owner, object(), ("settings",))
-    bridge.engine.queue = [(1, (0xA, 7, 2, 5.0), 0), (1, (0xB, 7, 3, 6.0), 0)]
-    bridge.pause_outputs("h", [card])
-    assert bridge.engine.set == [(0, 0, 64, 36, "card")]  # never stopped and made again: the same textures
-    assert unlinked == [41] and (0, 0) not in bridge._links  # the recording takes Python's frames meanwhile
-    assert bridge._paused[(0, 0)][0] is owner  # linked again afterwards without saying so again in the log
-    assert sorted(bridge.engine.back) == [(0, 0, 7, 2), (0, 0, 7, 3)] and bridge.lost == 0  # let go
-    bridge.set_outputs("h", [card])  # the engine draws it again: nothing changes
-    assert bridge.engine.set == [(0, 0, 64, 36, "card")]
 
 
 def test_frames_on_the_card_go_back_to_the_engine_when_let_go(monkeypatch):
@@ -1579,24 +1366,22 @@ def test_views_take_the_free_canvas_slots_and_give_them_back(monkeypatch, caplog
     assert "view:replay" not in bridge._slots and bridge.engine.shows[2] is None
     assert bridge.engine.canvases[2] == (0, 0) and bridge.engine.set[-1] == (2, 0, 0, 0)
     assert not bridge.draws("view:replay") and 2 not in bridge._outputs
-    many = {f"v{n}": (h, camera) for n in range(sprigcore.ENGINE_CANVASES)}
-    bridge.sync(col, {}, _plain_state, False, views=many)  # more than there are slots: the rest stay with Python
+    many = {f"v{n:02}": (h, camera) for n in range(sprigcore.ENGINE_CANVASES)}
+    bridge.sync(col, {}, _plain_state, False, views=many)  # more than there are slots: the rest wait for one
     assert sum(key.startswith("view:") for key in bridge._slots) == sprigcore.ENGINE_CANVASES - 2
-    assert "no canvas slot left for v6, v7" in caplog.text  # the log says which view Python draws, and why
+    assert "no canvas slot left for v14, v15 " in caplog.text  # the log says which
 
 
 def test_filters_two_views_fit_beside_both_canvases_build_and_instant_replay():
     """PC 2026-11-30: with four slots, Filters' Before and After beside the two canvases and one more view left a
-    view to Python's compositor, which then drew every source and sprig while Filters was open."""
+    view without one."""
     from sprigcast import sprigcore
 
     assert sprigcore.ENGINE_CANVASES >= 2 + 2 + 2
 
 
 def test_a_screenshot_of_a_canvas_the_engine_draws_is_read_from_the_engine():
-    """PC heavy run (2026-11-17): each Control API screenshot woke Python's compositor to draw the whole canvas
-    (573-602 ms held, then the graphics restarted). Now it's read from the engine; Python draws only what the
-    engine doesn't."""
+    """PC heavy run (2026-11-17): each Control API screenshot had the whole canvas drawn again (573-602 ms held). It's read from the engine."""
     from types import SimpleNamespace
 
     from PySide6.QtGui import QImage
@@ -1615,23 +1400,15 @@ def test_a_screenshot_of_a_canvas_the_engine_draws_is_read_from_the_engine():
 
     native.engine = SimpleNamespace(_sizes={0: (64, 36)}, read_bgra=read_bgra)
     assert engine.native_shot("h")[1:] == (64, 36) and engine.native_shot("v") is None
-    taps = []
-    engine.add_frame_tap = lambda key, tap: taps.append(key)
-    engine.remove_frame_tap = lambda key, tap: None
     images = screenshot.grab(engine, ["h"], timeout=0.1)
-    assert taps == [] and reads == [0, 0]  # never asked Python to draw it
+    assert reads == [0, 0]
     image = images["h"]
     assert (image.width(), image.height()) == (64, 36)
     assert image.pixelColor(3, 3).getRgb() == (30, 20, 10, 255)  # BGRA in, the right colours out
     assert isinstance(image, QImage)
-    screenshot.grab(engine, ["h", "v"], timeout=0.05)
-    assert taps == ["shot:v"]  # the one the engine doesn't draw comes from Python, as before
+    assert list(screenshot.grab(engine, ["h", "v"], timeout=0.05)) == ["h"]  # one it doesn't draw is left out
     engine._sources["snap"] = SimpleNamespace(in_screenshots=False)
-    # PC run 2026-11-18: a Snap source anywhere sent every screenshot to Python's compositor. Only one on air in
-    # the canvas does now; one inside a sprig still has Python draw the canvas without it.
-    assert engine.native_shot("h") is not None
-    engine._on_air_sources = lambda collection, canvas_id=None: {"snap"} if canvas_id == "h" else set()
-    assert engine.native_shot("h") is None
+    assert engine.native_shot("h") is not None  # not on air: the canvas as it is
 
 
 def _ticking(engine, fake, until, seconds=2.0):
@@ -1669,13 +1446,13 @@ def _fake_engine_reads(native, sizes):
     native.sync = sync
 
 
-def test_a_sources_picture_is_drawn_by_the_engine_and_python_draws_nothing():
+def test_a_sources_picture_is_drawn_by_the_engine():
     """Windows leftovers (user 2026-12-05): a single-source screenshot or a plugin's grab_picture woke Python's
     compositor to draw the whole tick next to the engine. The engine draws the source alone in a view of its own,
     at its own size (its longest side at most the limit), read back once; the view goes away after."""
     from types import SimpleNamespace
 
-    engine, fake = _build_engine(), FakeCompositor()
+    engine, fake = _build_engine(), FakePictures()
     native = engine._native
     native._slots = {}
     _fake_engine_reads(native, {})
@@ -1686,7 +1463,6 @@ def test_a_sources_picture_is_drawn_by_the_engine_and_python_draws_nothing():
     assert got, "no picture"
     picture = got[0]
     assert picture.shape == (10, 20, 4) and tuple(picture[0, 0]) == (30, 20, 10, 255)  # RGBA out
-    assert "grab" not in fake.rendered and not engine._grabs
     _ticking(engine, fake, lambda: not native.views, 0.5)
     assert not any(name.startswith("~grab") for name in native.views) and not engine._shot_views
 
@@ -1695,7 +1471,7 @@ def test_a_sources_picture_is_drawn_by_the_engine_and_python_draws_nothing():
 def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
     """Leftovers (user 2026-12-30, one engine): a picture without the source's looks, or with looks not applied yet,
     was Python's. The view gets the looks asked for, only while it is pictured, and the Filters window's stay."""
-    engine, fake = _build_engine(), FakeCompositor()
+    engine, fake = _build_engine(), FakePictures()
     native = engine._native
     native._slots = {}
     _fake_engine_reads(native, {})
@@ -1706,7 +1482,7 @@ def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
     got = []
     engine.grab_source("red", got.append, limit=20, room=0.5, **more)
     _ticking(engine, fake, lambda: got and len(seen) == 2)
-    assert got[0].shape == (10, 20, 4) and not engine._grabs and fake.rendered == []
+    assert got[0].shape == (10, 20, 4)
     (key, look, during), (_key, gone, after) = seen
     name, (_canvas, scene) = next((n, v) for n, v in native.seen_views.items() if n.startswith("~grab"))
     assert key == item_key(scene.id, "red") and scene.items[0].effects  # the snapshot looks its item's own look up
@@ -1716,27 +1492,19 @@ def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
     assert (item.scale, item.x, item.y) == (0.25, 5, 2.5)  # half the room, in the middle
 
 
-def test_a_placed_sprigs_picture_is_drawn_by_the_engine_while_it_is_on_air():
-    engine, fake = _build_engine(), FakeCompositor()
+def test_a_placed_sprigs_picture_is_drawn_by_the_engine_on_air_or_not():
+    engine, fake = _build_engine(), FakePictures()
     native = engine._native
     native._slots = {}
     _fake_engine_reads(native, {})
     got = []
     engine.grab_source("cam", got.append, limit=32)
     _ticking(engine, fake, lambda: got)
-    assert got[0].shape == (18, 32, 4) and not engine._grabs and fake.rendered == []  # its layout's canvas, 64 x 36
+    assert got[0].shape == (18, 32, 4)  # its layout's canvas, 64 x 36
     engine._collection.active_scenes = {}
-    engine.grab_source("cam", got.append)  # not on air: Python's compositor answers, as before
-    assert [g[0] for g in engine._grabs] == ["cam"]
-
-
-def test_a_picture_is_drawn_by_python_when_told_to(monkeypatch):
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_SHOTS", "1")
-    engine, seen = _build_engine(), []
-    engine.grab_source("red", seen.append, raw=True)
-    engine.grab_source("cam", seen.append)
-    engine.grab_source("red", seen.append)
-    assert [g[0] for g in engine._grabs] == ["red", "cam", "red"]
+    engine.grab_source("cam", got.append, limit=32)  # not on air: just the same
+    _ticking(engine, fake, lambda: len(got) == 2)
+    assert got[1].shape == (18, 32, 4)
 
 
 def test_what_stays_out_of_a_screenshot_is_left_out_inside_sprigs_too():
@@ -1756,11 +1524,11 @@ def test_what_stays_out_of_a_screenshot_is_left_out_inside_sprigs_too():
 
 
 def test_a_screenshot_with_snaps_polaroid_up_is_drawn_by_the_engine_without_it():
-    """Windows leftovers: with Snap's polaroid on air every screenshot was drawn by Python's compositor. The engine
+    """Windows leftovers: with Snap's polaroid on air every screenshot was drawn a second time. The engine
     draws the bloom on air without it in a view of its own."""
     from types import SimpleNamespace
 
-    engine, fake = _build_engine(), FakeCompositor()
+    engine, fake = _build_engine(), FakePictures()
     native = engine._native
     native._slots = {"h": 0}
     sizes = {0: (64, 36)}
@@ -1775,7 +1543,6 @@ def test_a_screenshot_with_snaps_polaroid_up_is_drawn_by_the_engine_without_it()
     assert result and result[0] is not None and result[0][1:] == (64, 36)
     _canvas, scene = native.seen_views["~shot-clean:h"]
     assert [(i.source, i.visible) for i in scene.items] == [("cam", True), ("red", False)]  # without the polaroid
-    assert "shot:h" not in fake.rendered
     assert native.without == {"~shot-clean:h": frozenset({"red"})}  # inside sprigs too
 
 
@@ -1792,9 +1559,9 @@ def test_thread_times_come_without_psutil_on_windows():
     assert whole >= 0 and isinstance(threads, list)
 
 
-def test_a_frame_stuck_for_good_hands_drawing_back_to_python(monkeypatch):
+def test_a_frame_stuck_for_good_gives_the_engine_up(monkeypatch):
     """A frame that never ends (a call into Windows that never came back, PC test 2026-11-18): after the engine's
-    own 2 s and 3 s more, Python draws everything again rather than showing nothing."""
+    own 2 s and 3 s more, it's given up on and started again (render/native_again.py)."""
 
     class Stuck(FakeEngine):
         ticks = 100
@@ -1907,7 +1674,7 @@ def _resting(monkeypatch, native=Linking):
 
 
 def test_ticks_rest_between_previews_while_the_engine_hands_every_frame_on(monkeypatch):
-    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine, fake = _resting(monkeypatch), FakePictures()
     engine.previews = frozenset({"h"})
     out = _Output()
     engine.add_frame_tap("h", out.push, nv12_size=(64, 36))
@@ -1918,7 +1685,7 @@ def test_ticks_rest_between_previews_while_the_engine_hands_every_frame_on(monke
         engine._tick(fake, 10.5 + i / 60)
         shown += engine.frames["h"].take() is not None
     assert 28 <= engine.rested_ticks <= 31 and 28 <= shown <= 31, (engine.rested_ticks, shown)
-    assert out.got == [] and fake.rendered == []  # linked: no frame came through Python at all
+    assert out.got == []  # linked: no frame came through Python at all
     engine._native.pace = (5.0, 300, 0, 3.0)
     assert engine._engine_pace() == (5.0, 300, 0, 3.0)  # the frame rate shown is the engine's own
     engine.previews = frozenset()  # the window is hidden: a working tick only every 70 ms
@@ -1943,7 +1710,7 @@ class _Paints:
 def _painting(monkeypatch):
     from sprigcast.sources.color import ColorSource
 
-    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine, fake = _resting(monkeypatch), FakePictures()
     engine.previews = frozenset()  # a whole tick only every 70 ms
     _run(engine, fake, seconds=0.6)
     source = engine._sources["wall"] = ColorSource("wall", {"color": "#aa00ffff", "width": 32, "height": 32})
@@ -2003,7 +1770,7 @@ def test_anything_asked_or_made_in_python_ends_the_rest_at_once(monkeypatch):
     from sprigcast.core.events import SwitchBlooms
     from sprigcast.render import engine as engine_module
 
-    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine, fake = _resting(monkeypatch), FakePictures()
     engine.previews = frozenset()
     _run(engine, fake, seconds=0.6)
     now = 10.6
@@ -2026,11 +1793,10 @@ def test_anything_asked_or_made_in_python_ends_the_rest_at_once(monkeypatch):
     assert works(engine_module.stir)  # a recording paused or went on
     assert works(lambda: engine.add_frame_tap("v", _Output().push, nv12_size=(36, 64)))
     assert works(lambda: engine.hold(["cam"], 1.0))
-    assert works(lambda: engine.grab_source(None, lambda picture: None))
 
 
 def test_frames_that_pass_through_python_keep_every_tick_working(monkeypatch):
-    engine, fake = _resting(monkeypatch, FakeNative), FakeCompositor()  # no links: Python hands the frames on
+    engine, fake = _resting(monkeypatch, FakeNative), FakePictures()  # no links: Python hands the frames on
     engine.previews = frozenset({"h"})
     out = _Output()
     engine.add_frame_tap("h", out.push, nv12_size=(64, 36))
@@ -2041,7 +1807,7 @@ def test_frames_that_pass_through_python_keep_every_tick_working(monkeypatch):
 
 
 def test_the_off_switch_keeps_every_tick_working(monkeypatch):
-    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine, fake = _resting(monkeypatch), FakePictures()
     monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
     engine.previews = frozenset()
     _run(engine, fake, seconds=2.0)
@@ -2057,14 +1823,13 @@ def _clean_engine():
     return engine
 
 
-def test_source_records_copy_is_an_engine_view_and_python_draws_nothing():
-    engine, fake = _clean_engine(), FakeCompositor()
+def test_source_records_copy_is_an_engine_view():
+    engine, fake = _clean_engine(), FakePictures()
     engine.previews = frozenset({"h"})
     got = []
     engine.set_clean("h", {"cam"})
     engine.add_frame_tap("clean:h", got.append, nv12_size=(64, 36))
     _run(engine, fake, seconds=0.5)
-    assert fake.rendered == [] and engine.readbacks == 0  # Python's compositor drew and copied nothing
     assert len(got) == 30 and got[0].fmt == "nv12" and got[0].canvas_id == "view:~clean:h"
     canvas, scene = engine._native.views["~clean:h"]
     assert canvas.id == "h" and [i.visible for i in scene.items if i.source == "cam"] == [False]
@@ -2077,20 +1842,6 @@ def test_source_records_copy_is_an_engine_view_and_python_draws_nothing():
     assert "~clean:h" not in engine._native.views and engine._clean_scenes == {}
 
 
-def test_source_records_copy_stays_pythons_when_switched_off(monkeypatch):
-    class Copies(FakeCompositor):
-        def read_nv12_later(self, key, size, now, drawn):
-            return None, 0.0  # its first copy arrives a tick later
-
-    engine, fake = _clean_engine(), Copies()
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_CLEAN", "1")
-    got = []
-    engine.set_clean("h", {"cam"})
-    engine.add_frame_tap("clean:h", got.append, nv12_size=(64, 36))
-    _run(engine, fake, seconds=0.1)
-    assert "clean:h" in fake.rendered and "~clean:h" not in engine._native.views
-
-
 def test_the_filters_window_views_draw_small_with_looks_of_their_own():
     """PC 2026-11-22: the Filters window's After showed nothing with Backdrop. Its Before and After are two small
     views the engine draws, with the window's unapplied filters as their items' looks, and the same scene each
@@ -2098,7 +1849,7 @@ def test_the_filters_window_views_draw_small_with_looks_of_their_own():
     from sprigcast.core.filters import VideoEffects, video_effects
     from sprigcast.core.scene import Filter, item_key
 
-    engine, fake = _engine(), FakeCompositor()
+    engine, fake = _engine(), FakePictures()
     fake.effects = {}
     engine._collection.sources.append(SourceConfig(id="cam", kind="color", name="Cam",
                                                    settings={"width": 8, "height": 8}))
@@ -2178,7 +1929,7 @@ def test_frames_let_go_while_every_taker_rests_are_not_counted_or_warned_about()
 def test_a_picture_for_the_window_only_is_taken_when_due_and_the_ticks_between_rest(monkeypatch):
     """The Filters window's Before and After: handed over 60 times a second they kept every tick working, and the
     previews fell to 17-24 a second while it was open (the user's stream, 2026-11-27)."""
-    engine, fake = _resting(monkeypatch, FakeNative), FakeCompositor()  # no links: Python hands the frames on
+    engine, fake = _resting(monkeypatch, FakeNative), FakePictures()  # no links: Python hands the frames on
     engine.previews = frozenset()
     got = []
 
@@ -2196,23 +1947,6 @@ def test_a_picture_for_the_window_only_is_taken_when_due_and_the_ticks_between_r
     # failed with "'tuple' object has no attribute 'data'" and showed no picture (a tester's PC, 2026-11-28).
     assert all((f.width, f.height, f.fmt) == (64, 36, "nv12") and len(f.data) == 64 * 36 * 3 // 2 for f in got)
     assert engine.rested_ticks >= 60, engine.rested_ticks
-
-
-def test_stream_doctor_hears_what_python_draws_and_since_when(monkeypatch):
-    """Stream doctor says it when Python draws next to the native engine for a while (app/doctor.py)."""
-    from sprigcast.render import engine as engine_module
-
-    engine, fake = _engine(), FakeCompositor()
-    engine.previews = frozenset({"h"})
-    assert engine.slow_drawing() is None
-    got = []
-    engine.add_frame_tap("h", got.append)  # full size RGBA: only Python's compositor makes it
-    _run(engine, fake, 0.5)
-    monkeypatch.setattr(engine_module.time, "perf_counter", lambda: 40.0)
-    assert engine.slow_drawing() == ("h", 30.0)  # since the first tick it drew, at 10.0
-    engine.remove_frame_tap("h", got.append)
-    _run(engine, fake, 0.5)
-    assert engine.slow_drawing() is None
 
 
 def test_stream_doctor_hears_which_sources_are_drawn_less_often():

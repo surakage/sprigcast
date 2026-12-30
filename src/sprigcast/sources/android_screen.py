@@ -756,7 +756,7 @@ class AndroidScreenSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         engine = self._engine
-        if engine is not None:  # read back for a frame Python draws itself
+        if engine is not None:  # read back for a picture Python needs itself
             if engine.shape is None:
                 return None
             try:

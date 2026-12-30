@@ -188,22 +188,6 @@ def test_types_from_a_sound_menu_and_rename(window, monkeypatch):
     assert w.sound_strips.strips["game"].group == "Music bed"
 
 
-def test_ducking_save_keeps_the_other_audio_settings():
-    from PySide6.QtWidgets import QApplication
-
-    from sprigcast.app.ducking_dialog import DuckingDialog
-
-    QApplication.instance() or QApplication([])
-    c = _collection()
-    c.audio.track_names = ["All", "VOD", "Voice", "4", "5"]
-    c.audio.sound_types = [{"name": "Only", "color": "gray"}]
-    c.audio.push_mode = "talk"
-    d = DuckingDialog(c)
-    d.apply_to(c)
-    assert c.audio.track_names[0] == "All" and c.audio.push_mode == "talk"
-    assert c.audio.sound_types == [{"name": "Only", "color": "gray"}]
-
-
 def test_find_a_sound_and_this_bloom(window):
     w = window
     strips = w.sound_strips

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from test_native_media import player_lib  # noqa: F401 (builds or finds the engine's media library)
 
-from sprigcast.audio.mixer import BLOCK, Mixer
+from tests.sound import Mixer
 from sprigcast.core.scene import AudioSettings, Canvas, SceneCollection, SourceConfig
 
 

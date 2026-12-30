@@ -31,7 +31,7 @@ TYPED_MS = 120  # search once typing pauses
 def _go_words(opens: str) -> str:
     kind, _, where = opens.partition(":")
     if kind == "settings":
-        return tr("Open Settings → {tab}", tab=tr(where))
+        return tr("Open Settings › {tab}", tab=tr(where))
     if kind == "screen":
         return tr("Go to Live") if where == "live" else tr("Go to Build")
     return tr("Open It")
@@ -141,7 +141,7 @@ class HelpWindow(CardDialog):
         buttons.addWidget(self.online)
         buttons.addStretch(1)
         page.addLayout(buttons)
-        self.none = pop_look.text("Nothing found. Try another word, or ask on Discord (Help → Get Help on Discord).",
+        self.none = pop_look.text("Nothing found. Try another word, or ask on Discord (Help › Get Help on Discord).",
                                   pop_look.NOTE)
         self.none.setWordWrap(True)
         self.none.hide()

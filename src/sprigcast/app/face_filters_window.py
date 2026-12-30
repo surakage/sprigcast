@@ -33,13 +33,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog, screen_room, section
-from sprigcast.app.ducking_dialog import _slider
 from sprigcast.app.media_dialog import Choice
 from sprigcast.core.lang import tr, tt
 
@@ -54,6 +54,33 @@ LOOK_MS = 200  # the Preview's pace: 5 pictures a second
 SHOWN_FOR_S = 1.0  # the camera was drawn this lately: it's on, so its picture is the Preview
 PICTURES: dict[str, QImage] = {}  # filter -> its tile picture, drawn once a run
 BACKGROUNDS = (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))
+
+
+def _value_box(fmt, value: int, widest: str) -> QLabel:
+    from sprigcast.app.sound_pop import VALUE_BOX, _value_width
+
+    box = QLabel(fmt(value))
+    box.setStyleSheet(f"QLabel {{ {VALUE_BOX} }} QLabel:disabled {{ color: {theme.LABEL}; }}")
+    box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (as the sound pop-up's)
+    box.setFixedWidth(_value_width(widest))  # one width for all: the sliders line up
+    return box
+
+
+def _slider(low: int, high: int, value: float, fmt, name: str = "") -> tuple[QWidget, QSlider]:
+    """fmt(value) is what its box says."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(14)
+    slider = QSlider(Qt.Orientation.Horizontal)
+    slider.setRange(low, high)
+    slider.setValue(int(round(value)))
+    slider.setAccessibleName(name)
+    label = _value_box(fmt, slider.value(), "3000 ms")
+    slider.valueChanged.connect(lambda v: label.setText(fmt(v)))
+    layout.addWidget(slider, 1)
+    layout.addWidget(label)
+    return row, slider
 
 
 def plugin():

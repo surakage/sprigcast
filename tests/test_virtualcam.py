@@ -359,21 +359,6 @@ def test_camera_version_is_bumped_when_the_camera_changes():
     assert (root / "sprigcast_camera.rc").read_text().count("SPRIGCAST_CAMERA_VERSION,0,0,0") == 2
 
 
-def test_a_30_fps_camera_takes_every_other_frame_of_a_60_fps_canvas():
-    """Rows 192/198 (Mac build 32): each 60 fps frame was read back for a 30 fps camera."""
-    from sprigcast.render.engine import Engine
-
-    engine = Engine.__new__(Engine)
-    engine._tap_last = {}
-    owner = types.SimpleNamespace(tap_fps=30)
-    tap = types.SimpleNamespace(__self__=owner)
-    taken = [engine._tap_due(tap, 60, n / 60) for n in range(12)]
-    assert taken == [True, False] * 6
-    assert all(engine._tap_due(tap, 30, n / 30) for n in range(4))  # a 30 fps canvas: every frame
-    every = types.SimpleNamespace(__self__=types.SimpleNamespace())
-    assert all(engine._tap_due(every, 60, n / 60) for n in range(4))
-
-
 def test_windows_looks_for_the_camera_block_off_the_window_thread(monkeypatch):
     """Once a second with no app watching, the look-up ran on the window's thread and held it 788 ms on a PC at
     98% CPU (user's PC, build 34): on Windows it runs on a worker and the next poll picks the block up."""

@@ -7,7 +7,10 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021).
+
+In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
+Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
 
 Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train and ad controls (#2223, #2261).
 
@@ -23,9 +26,10 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
 
-- Holiday Effects: snow, hearts, eggs, petals, fall leaves, bats or confetti drift through the top bar, by the
-  calendar or one you pick. They rest while live or recording. Set your birthday for a small surprise that day
-  (Settings > Look).
+- Holiday Effects: small pieces drift through the top bar, a different mix for each of 14 holidays and seasons
+  (snowflakes, candy canes, clovers, butterflies, fireworks, pumpkins...), by the calendar or one you pick. They rest
+  while live or recording. Fireworks wish you a Happy New Year the first time SprigCast opens in the year. Set your
+  birthday for a small surprise that day (Settings > Look).
 - Tools > Lights: control Wi-Fi lights (Elgato, Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) from SprigCast, with
   viewer colours through !light and rewards, Control API lights.set/lights.color/lights.list, a Stream Deck Light
   key and phone Deck light keys (#2149).
@@ -113,8 +117,34 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   Helpers for raids, ads (!nextad), !timer, !soall and !fact (#2797, #2801). One poll everywhere, Twitch predictions,
   pins and announcements (#2793). A Points Shop grown from Viewer Requests (#2796).
 - The official YouTube chat reader, and Video Requests on YouTube's own API with requests by link (#2813, #2815).
+- One sprig can sit in many places: join sprigs with the same name, and link a vertical sprig or group with a
+  horizontal one from the inspector; a rename reaches every bloom (#2875, #2876, #2882, #2890).
+- New Live and Build screens as cards, ten Settings pages as cards, a shorter Hotkeys page, My Setup, Stream Setup
+  (channels, title, picture and checks in one window), one Sign In pop-up for every platform, a new chat panel and a
+  new Alerts page with a card per alert and its versions as tiles (#2894, #2897, #2900, #2904, #2911, #2927, #2931,
+  #2944).
+- Pages and plugins show only the platforms you're signed in to (Twitch, YouTube, Kick, and TikTok with TikFinity
+  connected); sign-in pages still list them all (#2972, #2978). Plugins that take a Twitch reward take a Kick one too
+  (#2970, #2972).
+- TikTok gifts through TikFinity can play a Streamer Punishment, set a Critter Faces filter, an Acorn Toss or a Chat
+  Walkers action, and Goal Tracker has a TikTok Coins goal (#2956, #2958, #2967, #2977).
+- Chat Walkers: Who Walks picks the test critters with viewers, only viewers active in chat, or everyone in chat
+  until they leave (Twitch) (#2968). Critter Catch: one !catch attacks and then throws the Basket, Overlay can be
+  "Hide, Chat Only", and with no reward picked chat says to type !catch (#2963). Plugins can run chat only, with
+  nothing drawn (#2966).
+- Go Live on the phone has Effects: a voice changer and a sound board (#2899, #2903, #2954, #2955).
+- When x264 on its lightest setting still can't keep up, SprigCast offers 480p (#2980).
+- Buttons look raised and pressable (#2914). The update pop-up shows what changed since your build (#2881).
 
 ### Changed
+
+- The older engine is gone: Sapwood draws and mixes everything on every system, also on Windows PCs with no
+  working graphics card, in safe mode and on software-drawn Macs (#2998, #2999, #3003, #3004, #3006). After
+  Sapwood starts again, encoders go back on the graphics card and sound keeps its time (#3005).
+- Sprigs that are off screen aren't read for sound until they're back (#3015).
+- One Twitch page, one Ducking page and one way to close a window; look, order and wording fixes from the
+  build 12 window check (#3011, #3017). Tier Vote gets a right-click Preview (#3009); Preview menus in
+  Spanish and French (#3010).
 
 - Sign in with TikTok is back in Settings → Stream and Accounts: TikTok approved the app (as "SlothBloom"), so
   SprigCast now uses its production key. If you signed in with TikTok during testing, sign in again.
@@ -179,8 +209,31 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 - Critter Faces can be worn on several cameras and gives a filter its own reward (#2859). Pond Cast's Test plays a
   catch, a fish fight or a Bits event with sound (#2863). YouTube viewers' names are read again within 30 days or
   deleted (#2855). The update pop-up opens by itself only when SprigCast starts (#2858).
+- Faster: opening reads SprigCast's code from one file (#2922); the window rests on a weak PC when nobody is at it
+  (#2985); the update pop-up waits until start-up is done (#2975); a mic's sound filters run once (#2979); sound
+  settings are read only when they change (#2923); quiet plugins cost the sound engine nothing (#2983); Chat Walkers
+  draws its first frame lighter (#2984).
+- More moves to the engine: Critter Catch's critters, Pond Cast's pond, chat's moving emotes, on-screen critters,
+  pictures and screenshots, and web page sound are drawn or played by the engine, and the engine restarts itself if
+  it stops (#2981, #2982, #2986, #2987, #2988, #2990, #2991).
+- Clips come from Twitch Enhanced Broadcasting's own picture while live (#2951).
+- Nothing downloads or installs while you're live or recording (#2881). Spanish and French cover the new pages
+  (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Holiday Effects: more stars for Black History Month and Veterans Day, and nothing drifts over the SprigCast name.
+- Build 12: once a plugin had used a redemption queue, Critter Catch catches, Baskets, critter health and Acorn
+  Toss extras stopped being saved and were lost at close; a redeem right after a restart could be missed (#3000).
+- Phone & Guests > Guest Link no longer starts a guest link by itself; a plugin's Settings button opens the right
+  window; Brand Kit > Lights no longer holds; Optimize, Sap, Bot Account, Garden Check and plugin pop-ups no longer
+  cut off or jump (#3017).
+- No hold just after start or when switching gardens (#2995, #3001). Tier Vote's closed settings and Tier Board are
+  let go (#2993); Acorn Toss settings open in about a quarter of the time (#2994).
+- Linking a vertical sprig keeps both placements' filters (#3018).
+- API: plugins.simulate says when busy, record.stop lists its files with a record.saved event, a plugin's own
+  sound counts on the native door, a media sprig takes "file" as its path (#2997, #3002, #3008). A recording's
+  start line says the stream's bitrate when it shares the stream's encoder (#3007).
 
 - Chat Bot: the raffle's !join only works while a raffle is open, and situational commands are left out of the
   command lists (#2156).
@@ -233,6 +286,19 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   the window, also on a slow PC (#2871, #2872). Plugin sprigs, Text, Color, pictures and groups get the right size
   (#2864, #2870). Acorn Toss opens its settings and draws again (#2842), and Sprout steps on The Bloom on Air work
   (#2848).
+- Twitch sign-in can be saved on Windows again, and chat Sign In works with the box empty (#2878). Ungrouped blooms
+  stay ungrouped after a restart (#2880). An event sound's Play works on Windows (#2879).
+- Enhanced Broadcasting: no more late frames with Clips on both canvases or a recording beside the stream, clip
+  sound is in time, and a recording keeps all its frames after the stream ends (#2951, #2952, #2953, #2962,
+  #2965).
+- No window freezes: opening the Voice Store, switching gardens, viewer chat saves, End Stream, Go Live, opening a
+  sprig in Build, the critter film, and four from a low-end PC's log (#2887, #2932, #2939, #2957, #2971, #2973,
+  #2976). The Mac no longer stutters after opening (#2935). A sprig near the engine's time limit keeps an even pace
+  (#2974).
+- Build 11 test fixes: no false crash note on a normal close (#2933), safety copies don't show up as gardens
+  (#2934), Acorn Toss prices and Test (#2936, #2938), removing several sprigs also asks about the vertical ones,
+  unused plugin sprigs can be deleted (#2940), clips.set answers the new state (#2947), Critter Battles test
+  (#2949), a swapped stinger plays at once (#2989), the volume fader works on plugin sounds (#2901).
 
 ## Beta 0.6.1 (2026-12-20)
 

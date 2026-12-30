@@ -41,6 +41,18 @@ def _encoders(streamers, recording, replay) -> list[tuple[str, object]]:
     return found
 
 
+def _counts(enc):
+    """What to read frames and encoding time from. Enhanced Broadcasting counts the frames it sent: with Twitch not
+    taking any for 5 s, the time went on and the frames didn't, so an idle encoder "can't keep up" beside every
+    network hang and a lighter one was offered (Dew, 0.7 build 13). Its main quality's own encoder counts all."""
+    tracks = getattr(enc, "tracks", None)
+    if isinstance(tracks, list) and tracks:
+        own = getattr(tracks[0], "encoder", None)
+        if own is not None and hasattr(own, "encode_seconds"):
+            return own
+    return enc
+
+
 def _queue_fill(enc) -> float:
     q = getattr(enc, "_video", None)
     try:
@@ -66,9 +78,12 @@ class EncoderWatch:
     def tick(self, streamers=None, recording=None, replay=None) -> None:
         now = self.clock()
         live = _encoders(streamers, recording, replay)
-        samples = [(kind, enc, (now, int(getattr(enc, "frames", 0)), float(getattr(enc, "encode_seconds", 0.0)),
-                                int(getattr(enc, "eased", 0)), _queue_fill(enc), int(getattr(enc, "fps", 30) or 30)))
-                   for kind, enc in live]
+        samples = []
+        for kind, enc in live:
+            count = _counts(enc)
+            samples.append((kind, enc, (
+                now, int(getattr(count, "frames", 0)), float(getattr(count, "encode_seconds", 0.0)),
+                int(getattr(count, "eased", 0)), _queue_fill(enc), int(getattr(enc, "fps", 30) or 30))))
         with self._lock:
             self._add(now, live, samples)
 

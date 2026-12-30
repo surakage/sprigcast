@@ -178,8 +178,12 @@ class WalkOnsPage(QWidget):
         name.setFixedWidth(220)
         panel.row("Name", name)
         place = QComboBox()
+        from sprigcast.app import shown_places
+
+        gone = shown_places.chat_hidden()
         for key, words_ in PLACES:
-            place.addItem(tr(words_), key)
+            if key not in gone or key == start["platform"]:
+                place.addItem(tr(words_), key)
         place.setCurrentIndex(max(0, place.findData(start["platform"])))
         place.setFixedSize(QSize(220, 34))
         panel.row("Place", place)

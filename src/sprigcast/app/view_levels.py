@@ -161,10 +161,14 @@ class LevelsTab(QWidget):
         vip_on.setAccessibleName(tr("Twitch VIP at a Level"))
         vip_on.toggled.connect(lambda on: (vip.setVisible(bool(on)),
                                            self._set_place("twitch", vip_level=int(vip.value()) if on else 0)))
-        card.row("Twitch VIP at Level", vip, vip_on)
-        chips = [place_chip(place, name, levels["platforms"][place]["enabled"],
-                            lambda on, p=place: self._set_place(p, enabled=bool(on))) for place, name in PLACE_NAMES.items()]
-        card.row("Places", *chips, last=True)
+        from sprigcast.app import shown_places
+
+        line = card.row("Twitch VIP at Level", vip, vip_on)
+        line.setHidden("twitch" in shown_places.chat_hidden())
+        chips = {place: place_chip(place, name, levels["platforms"][place]["enabled"],
+                                   lambda on, p=place: self._set_place(p, enabled=bool(on))) for place, name in PLACE_NAMES.items()}
+        card.row("Places", *chips.values(), last=True)
+        shown_places.show_mine(chips)
         return card
 
     def _set_place(self, place: str, **changes) -> None:

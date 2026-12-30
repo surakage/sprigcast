@@ -5,7 +5,8 @@ import types
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import BLOCK, FLOOR_DB, Mixer, levels, mix, to_db
+from sprigcast.audio.mixer import BLOCK, FLOOR_DB, levels, to_db
+from tests.sound import Mixer
 from sprigcast.core.source import create_source
 from sprigcast.sources.audio import AudioRing, to_stereo
 
@@ -44,14 +45,6 @@ def test_levels_and_db():
     block = np.full((BLOCK, 2), 0.5, dtype=np.float32)
     peak, rms = levels(block)
     assert peak == pytest.approx(-6.02, abs=0.01) and rms == pytest.approx(-6.02, abs=0.01)
-
-
-def test_mix_applies_gain_and_clips():
-    a = np.full((BLOCK, 2), 0.6, dtype=np.float32)
-    out = mix([(a, 1.0), (a, 1.0)])
-    assert out.max() == 1.0  # 1.2 clipped
-    out = mix([(a, 0.5), (a, 0.0)])
-    assert out[0, 0] == pytest.approx(0.3)
 
 
 class FakeSource:

@@ -10,7 +10,6 @@ from test_native_media import player_lib  # noqa: F401 (builds or finds the engi
 
 from sprigcast import sprigcore
 from sprigcast.audio import native_mixer
-from sprigcast.audio.mixer import Mixer
 from sprigcast.audio.monitor import Monitor
 from sprigcast.audio.native_mixer import EngineMonitor, NativeMixer, make_monitor
 
@@ -96,8 +95,7 @@ def test_python_plays_it_when_the_engine_cant(player_lib, monkeypatch):  # noqa:
         mixer._engine.close()
 
 
-def test_python_mixer_or_switched_off_keeps_pythons_monitor(player_lib, monkeypatch):  # noqa: F811
-    assert type(make_monitor(Mixer(lambda levels: None))) is Monitor
+def test_switched_off_keeps_pythons_monitor(player_lib, monkeypatch):  # noqa: F811
     mixer = NativeMixer(lambda levels: None, clocked=False)
     try:
         monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MONITOR", "1")

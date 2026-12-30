@@ -63,6 +63,7 @@ class _Mic:
         return (self.device, False)
 
     def engine_captures(self, on):
+        self._engine_has_it = on
         self.handed.append(on)
 
     def read_block(self, n):
@@ -89,6 +90,27 @@ def test_a_microphone_is_read_by_the_engine_and_never_pushed_from_python(player_
         mic.audio_chain = object()  # a filter: Python makes its sound again
         m.tick()
         assert mic.handed == [True, False] and sound.capture is None
+    finally:
+        m.stop()
+
+
+def test_a_microphone_that_leaves_is_not_opened_by_python_on_its_way_out(player_lib, monkeypatch):  # noqa: F811
+    """Dew, 0.7 test build 13: at every garden change each desktop sound and App Sound that was leaving was handed back
+    to Python, which could open its device just to close it."""
+    monkeypatch.setattr(native_mixer, "source_tracks", lambda s: ("stream",))
+    m = NativeMixer(lambda levels: None, clocked=False)
+    try:
+        mic = _Mic(sprigcore.CAPTURE_TEST_TONE)
+        m.set_sources([mic])
+        m.tick()
+        capture = next(iter(m._known.values())).capture
+        m.set_sources([])
+        m.tick()
+        assert not m._known and mic.handed == [True] and capture.stats()["state"] == "closed"
+        monkeypatch.setenv("SPRIGCAST_NO_NATIVE_CAPTURE", "1")  # the same one back, and now Python has to read it
+        m.set_sources([mic])
+        m.tick()
+        assert mic.handed == [True, False] and mic.pushed >= 1
     finally:
         m.stop()
 

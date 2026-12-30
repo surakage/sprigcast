@@ -28,11 +28,12 @@ import 'ui/viewer_home.dart';
 import 'ui/viewer_start.dart';
 import 'viewer/guide.dart' show critterGuide;
 import 'viewer/viewer.dart';
+import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
 import 'i18n.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = pictureCacheBytes;
   // Phones: upright everywhere; only the Deck tab turns the app sideways (user 2026-12-10). Tablets and open
@@ -41,8 +42,14 @@ void main() {
   // the installed version first (an iPhone reads it from the system), so the log's first line names the right one
   Future.wait([PhoneLog.start(), readAppVersion()])
       .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
-  // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
-  Future.wait([loadLanguage(), feel.load(), loadDevice()]).whenComplete(() {
+  await phoneUnlocked();
+  // before the first frame: the saved language, look and feel, so nothing flips after it, and the opening logos'
+  // pictures. The look and pictures get a second at most.
+  final saved = SecurePairingStore().look().then((v) => look.value = v ?? 'system', onError: (_) => 'system');
+  final opening = Future.wait([saved, Splash.ready()])
+      .timeout(const Duration(seconds: 1))
+      .then((_) {}, onError: (_) {});
+  Future.wait([loadLanguage(), feel.load(), loadDevice(), opening]).whenComplete(() {
     liveCard.look(); // from the start: this phone may go live with no PC paired
     runApp(CompanionApp());
   });
@@ -257,9 +264,10 @@ class _RootState extends State<Root> {
     super.initState();
     phoneLive.addListener(_phoneLive);
     _phoneLive();
-    // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
+    // once each time the app opens, behind the opening logos: a newer copy in Google Play / the App Store is their
+    // third page, or a pop-up when they're gone
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) checkForUpdate(context);
+      if (mounted) checkForUpdate(context, onOpening: Splash.update);
     });
     pairAnotherPc = _another;
     openCrittersSide = _toCritters;
@@ -374,7 +382,6 @@ class _RootState extends State<Root> {
   void _watch() {
     final m = model;
     if (m == null) return;
-    if (m.live) Splash.aside.value = true; // the PC is live: no opening logos in the way
     if (m.link == Link.connected) _before = null;
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {

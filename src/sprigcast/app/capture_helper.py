@@ -77,7 +77,7 @@ class Feed(str):
         return self._state
 
     def read(self):
-        """The newest picture the engine took, as BGRA rows, or None: for a frame Python draws itself."""
+        """The newest picture the engine took, as BGRA rows, or None: for a picture Python needs itself."""
         link = self._link
         if link is None:
             return None

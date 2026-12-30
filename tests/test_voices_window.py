@@ -224,6 +224,42 @@ def test_viewer_voices_keeps_the_switch_the_seconds_and_each_price(window):
     pick("robot", 250)
     pick("deep", 25)
     pick("ghost", 0)
-    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 250, "deep": 25, "ghost": 0}}
+    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 250, "deep": 25, "ghost": 0}, "gifts": {}}
     pick("robot", 50)  # back to the usual: not kept
     assert voice_viewers.load()["bits"] == {"deep": 25, "ghost": 0}
+
+
+def test_viewer_voices_keep_a_tiktok_gift_where_tikfinity_runs(app, monkeypatch):
+    """(user 2026-12-30) on Windows each voice has a TikTok Gift box beside its price; picked, it's kept in small
+    letters, and a gift saved on another PC stays picked. Elsewhere there is no box and saved gifts stay saved."""
+    from sprigcast import voice_viewers
+    from sprigcast.app import voices_window as vw
+
+    QSettings().remove("voices")
+    voice_viewers.save({"on": False, "seconds": 30, "bits": {}, "gifts": {"deep": "my own gift"}})
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    from sprigcast.chat import tikfinity
+
+    monkeypatch.setattr(voice_viewers, "GIFTS_ON", True)
+    for on in (False, True):  # (only while TikFinity is on: the places you're connected to)
+        monkeypatch.setattr(tikfinity, "enabled", lambda on=on: on)
+        card = vw.VoicesWindow(col, "store", changed=lambda: None, try_voice=lambda voice, seconds: None)
+        try:
+            card.ensure("store")
+            card.open_page("viewers")
+            _filled(card)
+            if not on:
+                assert not card.viewer_gifts
+                card.viewers_seconds.setValue(40)
+                assert voice_viewers.load()["gifts"] == {"deep": "my own gift"}
+                continue
+            assert card.viewer_gifts["deep"].currentText() == "my own gift"
+            box = card.viewer_gifts["robot"]
+            assert box.itemText(0) == "None" and box.findData("rose") > 0
+            box.setCurrentIndex(box.findData("rose"))
+            box.activated.emit(box.currentIndex())
+            assert voice_viewers.load()["gifts"] == {"deep": "my own gift", "robot": "rose"}
+        finally:
+            card.close()
+    QSettings().remove("voices")

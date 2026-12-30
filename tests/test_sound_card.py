@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtWidgets import QApplication
 
-from sprigcast.audio.mixer import BLOCK, shape
+from sprigcast.audio.mixer import BLOCK
 
 
 @pytest.fixture
@@ -15,24 +15,8 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def test_shape_mono_balance_and_delay():
-    block = np.zeros((BLOCK, 2), dtype=np.float32)
-    block[:, 0] = 1.0  # a mic only in the left ear
-    mono = shape(block, {"mono": True}, {}, "m")
-    assert np.allclose(mono, 0.5)
-    right = shape(np.ones((BLOCK, 2), np.float32), {"balance": 0.5}, {}, "b")
-    assert np.allclose(right[:, 0], 0.5) and np.allclose(right[:, 1], 1.0)
-    pending: dict = {}
-    first = shape(np.ones((BLOCK, 2), np.float32), {"delay_ms": 10}, pending, "d")  # 480 samples
-    assert np.allclose(first[:480], 0.0) and np.allclose(first[480:], 1.0)
-    second = shape(np.full((BLOCK, 2), 2.0, np.float32), {"delay_ms": 10}, pending, "d")
-    assert np.allclose(second[:480], 1.0) and np.allclose(second[480:], 2.0)
-    shape(block, {}, pending, "d")
-    assert "d" not in pending
-
-
 def test_just_me_never_reaches_the_stream():
-    from sprigcast.audio.mixer import Mixer
+    from tests.sound import Mixer
 
     class Src:
         def __init__(self, sid, settings):
@@ -175,7 +159,7 @@ def test_dragging_a_sound_rows_bar_sets_its_volume(app):
 def test_ducking_filter_follows_another_sound_through_the_mixer():
     import numpy as np
 
-    from sprigcast.audio.mixer import Mixer
+    from tests.sound import Mixer
     from sprigcast.core.filters import AudioChain
     from sprigcast.core.scene import Filter
 

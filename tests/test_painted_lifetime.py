@@ -1,6 +1,6 @@
 """A painted source's picture keeps its own bytes alive (core/painted.Frame).
 
-PC run 2026-11-18 (build 44205709484): on the native engine, Python's compositor gets pictures held back for it
+PC run 2026-11-18 (build 44205709484): a picture was held back to be copied
 later; a Stream timer's held-back picture was a view of a QImage the next paint had already let go, and
 glBufferData read freed memory (an access violation every frame, then the graphics restarted)."""
 

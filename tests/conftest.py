@@ -9,7 +9,7 @@ import pytest
 # Browser pages are drawn in SprigCast itself in tests (the helper process has tests of its own, which start
 # one on purpose): a window test with a browser source doesn't start Chromium in another process.
 os.environ.setdefault("SPRIGCAST_BROWSER_IN_PROCESS", "1")
-# The native engine is the app's default on Windows. Tests use the Python engine unless they ask for the native one
+# The native engine draws everything in the app. Tests have nothing drawn unless they ask for the native one
 # (or check the default itself, tests/test_sprigcore.py).
 os.environ.setdefault("SPRIGCAST_ENGINE", "python")
 # Plugin sources run in SprigCast in tests, unless a test starts the plugin helper itself (test_plugin_helper.py).
@@ -21,6 +21,9 @@ os.environ.setdefault("SPRIGCAST_SETTINGS_COPY_HERE", "1")
 # Phones find the PC by mDNS while the API listens on the home network: tests don't answer on the machine's network
 # (tests/test_phone_mdns.py starts it itself).
 os.environ.setdefault("SPRIGCAST_NO_MDNS", "1")
+# The New Year fireworks would play over the first window a test opens in January (tests/test_holiday_effect.py
+# turns them on).
+os.environ.setdefault("SPRIGCAST_NO_FIREWORKS", "1")
 os.environ["SPRIGCAST_LANGUAGE"] = "en"  # tests read the English text (core/lang.py); tests of a language pick it
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
@@ -30,6 +33,19 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "real_accounts: plugin rewards checked per Twitch account")
     _collect_on_main_thread()
     _settings_in_a_folder()
+    _no_real_password_store()
+
+
+def _no_real_password_store():
+    """A test's worker can outlive it, and the fixture below has put keyring back by then: it asked for the machine's
+    own store and loaded its Linux code on that thread while the next test drew, and the whole run crashed
+    (Segmentation fault in shibokensupport, 2026-12-30). A store that holds nothing answers it instead."""
+    try:
+        import keyring
+        from keyring.backends import null
+    except ImportError:
+        return
+    keyring.set_keyring(null.Keyring())
 
 
 def _collect_on_main_thread():
@@ -445,3 +461,45 @@ def _every_starter_line_is_answered():
 
     partners._STARTED.clear()
     yield
+
+
+@pytest.fixture(scope="module")
+def drawing():
+    """Sapwood's drawing on its own, for tests that look at pixels (tests/drawing.py)."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.drawing_available():
+        pytest.skip("libsprigcore isn't built here")
+    from drawing import Drawing
+
+    made = Drawing()
+    yield made
+    made.close()
+
+
+@pytest.fixture
+def on_screen(monkeypatch):
+    """A garden drawn by the whole engine, one tick at a time (tests/drawing.py OnScreen): on_screen(collection)."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.drawing_available():
+        pytest.skip("libsprigcore isn't built here")
+    from drawing import OnScreen
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
+    monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
+    sprigcore._lib.cache_clear()  # looked for while SPRIGCAST_ENGINE said python
+    if sys.platform == "win32":  # there it is that same file
+        sprigcore._media_lib.cache_clear()
+    made = []
+
+    def show(collection) -> OnScreen:
+        made.append(OnScreen(collection))
+        return made[-1]
+
+    yield show
+    for one in made:
+        one.close()
+    sprigcore._lib.cache_clear()
+    if sys.platform == "win32":
+        sprigcore._media_lib.cache_clear()

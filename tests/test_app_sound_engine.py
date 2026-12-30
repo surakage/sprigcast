@@ -37,13 +37,51 @@ def test_windows_reads_apps_in_the_engine_but_not_an_output_or_an_old_windows(mo
     _windows(monkeypatch)
     source = app_audio.AppAudioSource("games", {"apps": ["game.exe"]})
     assert source.engine_reads_here and source.native_capture() == ("", sprigcore.APPS)
-    assert not app_audio.AppAudioSource("out", {"device": "Speakers"}).engine_reads_here
     monkeypatch.setenv("SPRIGCAST_NO_NATIVE_APP_SOUND", "1")
     assert not source.engine_reads_here
     _windows(monkeypatch, build=18363)
     assert not source.engine_reads_here
     monkeypatch.setattr(sys, "platform", "darwin")
     assert not source.engine_reads_here
+
+
+def test_an_outputs_sound_is_read_by_the_engine_too(monkeypatch):
+    """Dew, 0.7 test build 13: Music and SFX, each taken from an output of its own, were still read by Python."""
+    _windows(monkeypatch)
+    monkeypatch.setattr(audio.DesktopAudioSource, "start", lambda self: None)  # no sound card here
+    source = app_audio.AppAudioSource("music", {"device": "Music (Elgato Virtual Audio)"})
+    assert not source.engine_reads_here  # not started yet: nothing to hand over
+    source.start()
+    assert source.engine_reads_here and source.engine_apps is None
+    assert source.native_capture() == ("Music (Elgato Virtual Audio)", True)  # as Desktop Sound's device is read
+    source.engine_captures(True)
+    assert source._device._engine_has_it  # Python's own capture of it closes
+    source.engine_captures(False)
+    assert not source._device._engine_has_it
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_APP_SOUND", "1")
+    assert not source.engine_reads_here
+    source.stop()
+
+
+def test_an_outputs_sound_reaches_the_mix_and_says_its_device(player_lib, monkeypatch):  # noqa: F811
+    _windows(monkeypatch)
+    monkeypatch.setattr(audio.DesktopAudioSource, "start", lambda self: None)
+    source = app_audio.AppAudioSource("music", {"device": sprigcore.CAPTURE_TEST_TONE})
+    source.start()
+    mixer = native_mixer.NativeMixer(lambda levels: None, clocked=False)
+    try:
+        mixer.set_sources([source])
+        mixer.tick()
+        sound = next(iter(mixer._known.values()))
+        end = time.monotonic() + 3
+        while sound.capture.stats()["frames"] == 0 and time.monotonic() < end:
+            time.sleep(0.02)
+        mixer._watch_captures(mixer._sounds)
+        assert sound.capture.stats()["frames"] > 0 and source._device._engine_has_it
+        assert source.status == f"capturing {sprigcore.CAPTURE_TEST_TONE}"
+    finally:
+        mixer.stop()
+        source.stop()
 
 
 def test_with_the_engine_reading_python_opens_no_reader_and_names_the_apps(monkeypatch):

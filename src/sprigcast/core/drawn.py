@@ -4,8 +4,8 @@ A source's video_frame may hand back a Drawn instead of a frame: the same calls 
 rotate, scale, opacity, clip, draw a picture, fill a box), but nothing is painted. With the native engine, the
 pictures (the art) go to the graphics card once, and each frame only says where each one goes: the engine draws
 them (sc_engine_source_draws), so an animation costs Python a few microseconds a frame instead of a QPainter
-painting the whole box (which holds Python's lock all the while). Python's compositor gets the same list painted
-with a QPainter (Drawn.picture), the way the plugin painted it before.
+painting the whole box (which holds Python's lock all the while). Drawn.picture paints the same list with a QPainter (the plugins' own
+previews, tests).
 
     d = drawn.Drawn(W, H)
     d.save(); d.translate(cx, cy); d.rotate(5); d.opacity(0.8)
@@ -385,7 +385,7 @@ class Drawn:
         image = disc(self._brush)
         self.image(f"disc:{self._brush}", image, centre.x() - rx, centre.y() - ry, 2 * rx, 2 * ry)
 
-    # For Python's compositor -----------------------------------------------------------------------------------
+    # Painted by Qt instead -----------------------------------------------------------------------------------
 
     def paint(self):
         """The list painted with a QPainter (a QImage, premultiplied ARGB)."""
@@ -488,7 +488,7 @@ class Marquee(Drawn):
             float(px_per_s), float(clip_x0), float(clip_x1), float(period), float(t0))
 
     def at(self, now: float) -> Drawn:
-        """The same picture as a plain list at `now` (Python's compositor, tests): where the engine draws it."""
+        """The same picture as a plain list at `now` (previews, tests): where the engine draws it."""
         out = Drawn(self.width, self.height)
         out.places = self.places[: self.moving_from]
         moved = self.px_per_s * max(0.0, now - self.t0)

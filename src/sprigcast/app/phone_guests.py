@@ -406,7 +406,7 @@ class PhoneGuestsWindow(RailWindow):
         from sprigcast.app import co_stream_card
         from sprigcast.app.settings_window import _page, _scrolled
 
-        card = self._guest_card = co_stream_card.guest_card(self.window_)
+        card = self._guest_card = co_stream_card.guest_card(self.window_, start=False)
         card.hide()
         card.lent_to = self
         inner = self._guest_body = card._scroll.takeWidget()

@@ -5,9 +5,10 @@ import time
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import Mixer
+from tests.sound import Mixer
 from sprigcast.core.scene import Canvas, RecordingSettings, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.render.engine import Engine
+from test_native_bridge import FakeNative, FakePictures
 
 
 class Fake:
@@ -30,20 +31,6 @@ def test_clean_track_is_the_recording_without_the_left_out_sounds():
     assert recording[0, 0] == pytest.approx(0.75) and clean[0, 0] == pytest.approx(0.25)
 
 
-class FakeCompositor:
-    def __init__(self):
-        self.rendered, self.parts = [], {}
-
-    def upload(self, *a):
-        pass
-
-    def render(self, canvas, scene, sizes, **kw):
-        self.rendered.append((canvas.id, [i.source for i in scene.items if i.visible] if scene else []))
-
-    def read(self, key):
-        return key.encode()
-
-
 def _collection():
     return SceneCollection(
         canvases=[Canvas(id="h", width=64, height=36)],
@@ -54,21 +41,21 @@ def _collection():
 
 
 def test_engine_draws_a_copy_without_the_left_out_sources_for_its_taps():
-    engine, fake = Engine(_collection()), FakeCompositor()
+    engine, fake = Engine(_collection()), FakePictures()
+    native = engine._native = FakeNative()
     engine.previews = frozenset()
-    main, clean = [], []
-    engine.add_frame_tap("h", main.append)
-    engine.add_frame_tap("clean:h", clean.append)
+    clean = []
+    engine.add_frame_tap("clean:h", clean.append, (64, 36))
     engine._tick(fake, 10.0)
-    assert ("clean:h", ["game", "cam", "alerts"]) not in fake.rendered and not clean  # not asked for yet
+    assert native.views == {} and not clean  # not asked for yet
     engine.set_clean("h", {"alerts"})
     engine._tick(fake, 10.1)
-    assert ("clean:h", ["game", "cam"]) in fake.rendered and ("h", ["game", "cam", "alerts"]) in fake.rendered
-    assert clean[0].data == b"clean:h" and main[-1].data == b"h"
-    engine.set_clean("h", None)
-    fake.rendered.clear()
     engine._tick(fake, 10.2)
-    assert [r[0] for r in fake.rendered] == ["h"]
+    (_canvas, scene), = native.views.values()
+    assert [i.source for i in scene.items if i.visible] == ["game", "cam"] and clean
+    engine.set_clean("h", None)
+    engine._tick(fake, 10.3)
+    assert native.views == {}
 
 
 def test_settings_and_the_picker():

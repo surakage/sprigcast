@@ -210,7 +210,7 @@ def test_with_the_native_engine_the_pictures_go_to_it_and_python_copies_none(fak
         time.sleep(0.3)
         assert engine.said[-1][1:] == (2, 6, 4, 32, 32 * 4)  # the newest slot, its size, row length, slot size
         assert feed.state()[1:3] == (6, 4)
-        picture = feed.read()  # a frame Python draws itself still gets the newest picture
+        picture = feed.read()  # a picture Python needs itself still gets the newest picture
         assert picture is not None and picture[3, 5].tolist() == [2, 3, 5, 255]
     finally:
         grab.close()

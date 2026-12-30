@@ -1,5 +1,5 @@
 """Shader files (core/shader_files.py): read as streamers pass them around, written out for each engine,
-and drawn by the OpenGL compositor."""
+and drawn by the OpenGL drawing."""
 
 from pathlib import Path
 
@@ -9,6 +9,7 @@ import pytest
 from sprigcast.core import shader_files as sf
 from sprigcast.core.filters import VideoEffects
 from sprigcast.core.scene import Canvas, Scene, SceneItem
+
 
 SWAP = """
 // swaps red and blue, with the usual trimmings such files carry
@@ -155,21 +156,6 @@ def test_every_ready_made_look_reads_and_has_labelled_settings():
         assert sf.hlsl(shader)
 
 
-moderngl = pytest.importorskip("moderngl")
-
-
-@pytest.fixture(scope="module")
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
 def _draw(comp, fx, frame=None, order="RGBA"):
     canvas = Canvas(id="sh", width=16, height=8)
     frame = np.full((8, 16, 4), (255, 0, 0, 255), dtype=np.uint8) if frame is None else frame
@@ -177,75 +163,45 @@ def _draw(comp, fx, frame=None, order="RGBA"):
     comp.effects = {"pic": fx} if fx is not None else {}
     comp.render(canvas, Scene(id="s", name="s", canvas="sh", items=[SceneItem(source="pic")]), {"pic": (16, 8)})
     comp.effects = {}
-    return np.frombuffer(comp.read("sh"), dtype=np.uint8).reshape(8, 16, 4)
+    return comp.read("sh")
 
 
-def test_every_look_compiles_for_opengl_and_draws(compositor):
+def test_every_look_compiles_and_draws(drawing):
     for name, _label in sf.LOOKS:
-        img = _draw(compositor, VideoEffects(shader=f"look:{name}", active=True))
-        assert f"look:{name}" not in compositor.load_errors, compositor.load_errors
+        img = _draw(drawing, VideoEffects(shader=f"look:{name}", active=True))
+        assert f"look:{name}" not in drawing.load_errors, drawing.load_errors
         assert img[4, 8, 3] == 255  # still a picture there
 
 
-def test_a_streamers_file_is_drawn_with_its_settings(compositor, tmp_path):
+def test_a_streamers_file_is_drawn_with_its_settings(drawing, tmp_path):
     path = tmp_path / "swap.shader"
     path.write_text(SWAP, encoding="utf-8")
     shader, _ = sf.load(str(path))
-    img = _draw(compositor, VideoEffects(shader=str(path), shader_values=sf.values(shader, {}), active=True))
-    assert str(path) not in compositor.load_errors, compositor.load_errors
+    img = _draw(drawing, VideoEffects(shader=str(path), shader_values=sf.values(shader, {}), active=True))
+    assert str(path) not in drawing.load_errors, drawing.load_errors
     assert tuple(img[4, 8]) == (0, 0, 255, 255)  # red came out blue
-    left = _draw(compositor, VideoEffects(shader=str(path), shader_values=sf.values(shader, {"u_mode": "1"}),
+    left = _draw(drawing, VideoEffects(shader=str(path), shader_values=sf.values(shader, {"u_mode": "1"}),
                                           active=True))
     assert tuple(left[4, 8]) == (255, 0, 0, 255)  # "Leave" leaves it
-    bgra = _draw(compositor, VideoEffects(shader=str(path), shader_values=sf.values(shader, {}), active=True),
+    bgra = _draw(drawing, VideoEffects(shader=str(path), shader_values=sf.values(shader, {}), active=True),
                  np.full((8, 16, 4), (0, 0, 255, 255), dtype=np.uint8), "BGRA")
     assert tuple(bgra[4, 8]) == (0, 0, 255, 255)  # a BGRA source's red is still red to the shader
 
 
-def test_the_top_of_the_picture_is_the_top_to_a_shader(compositor, tmp_path):
+def test_the_top_of_the_picture_is_the_top_to_a_shader(drawing, tmp_path):
     path = tmp_path / "top.shader"
     path.write_text("float4 mainImage(VertData v_in) : TARGET {\n"
                     "    return v_in.uv.y < 0.5 ? float4(1, 1, 1, 1) : image.Sample(textureSampler, v_in.uv);\n}\n")
-    img = _draw(compositor, VideoEffects(shader=str(path), active=True))
+    img = _draw(drawing, VideoEffects(shader=str(path), active=True))
     assert tuple(img[1, 8]) == (255, 255, 255, 255) and tuple(img[6, 8]) == (255, 0, 0, 255)
 
 
-def test_a_file_the_card_will_not_take_leaves_the_picture_alone_and_says_why(compositor, tmp_path):
+def test_a_file_the_card_will_not_take_leaves_the_picture_alone_and_says_why(drawing, tmp_path):
     path = tmp_path / "bad.shader"
     path.write_text("float4 mainImage(VertData v_in) : TARGET { return not_a_thing(v_in.uv); }\n")
-    img = _draw(compositor, VideoEffects(shader=str(path), active=True))
+    img = _draw(drawing, VideoEffects(shader=str(path), active=True))
     assert tuple(img[4, 8]) == (255, 0, 0, 255)
-    assert "can't read yet" in compositor.load_errors[str(path)]
-
-
-def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(compositor, tmp_path, monkeypatch):
-    """A very long loop per pixel held every frame, and the window, for 10 to 70 s (Dew's row 98, 2026-11-28)."""
-    import os
-
-    from sprigcast.render import compositor as comp
-
-    path = tmp_path / "slow.shader"
-    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 1.0, 0.0, 1.0); }\n")
-    fx = VideoEffects(shader=str(path), active=True)
-    # (a busy CI runner timed the first draw past the real limit) "quick" here means under any limit
-    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 60.0)
-    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 255, 0, 255)  # quick: drawn
-    assert str(path) not in compositor.load_errors
-    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 0.0, 1.0, 1.0); }\n")
-    os.utime(path, (1, 1))  # the file changed: read and timed again
-    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", -1.0)  # every frame counts as too slow
-    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # the picture as it is
-    assert "too slow" in compositor.load_errors[str(path)]
-    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 60.0)
-    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # stays off: not tried again every frame
-    os.utime(path, (2, 2))
-    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 0, 255, 255)  # changed again: tried again, and quick
-    assert str(path) not in compositor.load_errors
-    for frame in range(comp.SHADER_TIMED_FRAMES + 2):
-        compositor.time = 1.0 + frame  # a new frame each time
-        _draw(compositor, fx)
-    compositor.time = 0.0
-    assert compositor._shader_timed[str(path)][1] == comp.SHADER_TIMED_FRAMES  # then no more waiting on the card
+    assert "can't read yet" in drawing.load_errors[str(path)]
 
 
 def test_the_native_opengl_text_reads_every_number_from_the_direct3d_slots():

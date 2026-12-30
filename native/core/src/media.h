@@ -36,4 +36,8 @@ void media_card_gone(void *device);
 // The engine couldn't use a picture on the card: pictures come in memory until the next media_card.
 void media_card_refused();
 
+// How far behind its own schedule the block being mixed on this thread is, in seconds (0 anywhere else): a mixer
+// that was held up mixes its missed blocks in a burst, each for the moment it was due, not for the moment it's read.
+inline thread_local double mix_behind_s = 0;
+
 }  // namespace sc

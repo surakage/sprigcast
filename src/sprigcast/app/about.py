@@ -121,7 +121,6 @@ def show_about(parent: QWidget | None = None) -> None:
     from sprigcast.app.card import CardDialog
 
     dialog = CardDialog("About SprigCast", parent, width=540)
-    dialog.add_close()
     dialog.body.addWidget(about_page())
     dialog.done_button = dialog.add_buttons("Done", None)
     modal(dialog)

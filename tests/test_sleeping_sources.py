@@ -5,23 +5,21 @@ import numpy as np
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.core.source import Source
 from sprigcast.render.engine import CAMERA_SLEEP_AFTER, SLEEP_AFTER, UNTAKEN_SLEEP_AFTER, Engine
+from sprigcast.render.pictures import Pictures
 
 
-class FakeCompositor:
+class FakePictures(Pictures):
     def __init__(self):
-        self.parts, self.uploaded, self.forgotten, self.targets, self.effects = {}, [], [], {}, {}
+        super().__init__()
+        self.uploaded, self.forgotten = [], []
 
-    def upload(self, source_id, *a):
+    def put(self, source_id, *a):
+        super().put(source_id, *a)
         self.uploaded.append(source_id)
 
     def forget(self, source_id):
+        super().forget(source_id)
         self.forgotten.append(source_id)
-
-    def render(self, *a, **k):
-        pass
-
-    def read(self, key):
-        return b"x"
 
 
 class Sleeper(Source):
@@ -66,7 +64,7 @@ def _engine():
 
 def test_only_sources_on_screen_work_and_the_rest_sleep_after_a_moment():
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._tick(fake, 100.0)
     assert set(fake.uploaded) == {"game", "cam"}  # off air (its bloom isn't on screen): asleep at once
     assert engine._sources["soon"].asleep and fake.forgotten == ["soon"]
@@ -82,7 +80,7 @@ def test_only_sources_on_screen_work_and_the_rest_sleep_after_a_moment():
 
 def test_an_eye_off_source_on_air_sleeps_after_a_moment():
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     col.scenes[0].items[0].visible = False  # game's eye off, in the bloom on air
     engine._tick(fake, 100.0)
     assert not engine._sources["game"].asleep  # a quick hide and show stays instant
@@ -95,7 +93,7 @@ def test_an_eye_off_source_on_air_sleeps_after_a_moment():
 
 def test_policy_all_pauses_cameras_and_off_wakes_everything():
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     col.active_scenes["h"] = "b"
     engine.sleep_policy = "all"
     engine._tick(fake, 1.0)
@@ -113,7 +111,7 @@ def test_live_cameras_stay_open_off_screen():
     """PC 2026-11-21: a camera reopened at each switch held the switch up to 2 s and came up in another format.
     Live, a camera that is open stays open; other sources still rest."""
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine.sleep_policy = "all"
     engine._tick(fake, 1.0)  # on air: open
     engine.live = True
@@ -133,7 +131,7 @@ def test_a_source_not_on_screen_is_never_started(monkeypatch):
     engine, _ = _engine()
     engine._sources = {}
     monkeypatch.setattr(module, "create_source", lambda kind, sid, settings: Sleeper(sid))
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._sync_sources(fake)
     assert engine._sources["soon"].log == ["sleep"] and engine._sources["soon"].asleep
     assert engine._sources["game"].log == ["start"]
@@ -159,7 +157,7 @@ def test_image_is_decoded_only_when_asked_and_again_after_waking(tmp_path):
 
 def test_a_camera_set_to_pause_off_screen_sleeps_like_the_rest():
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._sources["cam"].settings = {}  # cameras made before the setting existed pause too
     col.active_scenes["h"] = "b"
     engine._tick(fake, 1.0)
@@ -182,20 +180,20 @@ def test_a_removed_plugins_sources_stop_now_not_at_restart(monkeypatch):
     from sprigcast.core import source as source_module
 
     engine, _col = _engine()
-    compositor = FakeCompositor()
-    engine._sync_sources(compositor)  # real colour sources in place of the test sleepers
-    compositor.forgotten.clear()
+    pictures = FakePictures()
+    engine._sync_sources(pictures)  # real colour sources in place of the test sleepers
+    pictures.forgotten.clear()
     game = engine._sources["game"]
     stopped = []
     monkeypatch.setattr(game, "stop", lambda: stopped.append("game"))
     monkeypatch.setitem(source_module._REGISTRY, "color", None)  # as if its plugin was taken out
     monkeypatch.delitem(source_module._REGISTRY, "color")
-    engine._sync_sources(compositor)
+    engine._sync_sources(pictures)
     from sprigcast.core import retire
 
     assert retire.RETIRER.wait(2.0)  # closed on the closing helper, not the render thread
-    assert stopped and "game" not in engine._sources and "game" in compositor.forgotten
-    engine._sync_sources(compositor)  # no new attempt (and no error) every time the blooms change
+    assert stopped and "game" not in engine._sources and "game" in pictures.forgotten
+    engine._sync_sources(pictures)  # no new attempt (and no error) every time the blooms change
     assert "game" not in engine._sources and engine.events.empty()
 
 
@@ -204,18 +202,14 @@ def test_a_switch_waits_for_a_closed_camera_to_open(monkeypatch):
     from sprigcast.render import engine as module
 
     engine, col = _engine()
-    fake = FakeCompositor()
-    fake.textures, fake.rendered = {}, []
-    fake.upload = lambda sid, *a: fake.textures.setdefault(sid, 1)
-    fake.forget = lambda sid: fake.textures.pop(sid, None)
-    fake.render = lambda canvas, scene, *a, **k: fake.rendered.append(scene.id if scene else None)
+    fake = FakePictures()
     engine.previews = None
     col.scenes[1].items.append(SceneItem(source="cam"))  # "Starting soon" shows the camera too
     col.scenes[0].items = [SceneItem(source="game")]
     engine._tick(fake, 1.0)
     engine._tick(fake, 1.0 + CAMERA_SLEEP_AFTER + 0.1)
     cam = engine._sources["cam"]
-    assert cam.asleep and "cam" not in fake.textures
+    assert cam.asleep and "cam" not in fake
     cam.video_frame = lambda: None  # opening: no picture yet
     new = col.model_copy(deep=True)
     new.active_scenes["h"] = "b"
@@ -224,10 +218,10 @@ def test_a_switch_waits_for_a_closed_camera_to_open(monkeypatch):
     clock = [module.time.perf_counter()]
     monkeypatch.setattr(module.time, "perf_counter", lambda: clock[0])
     engine._tick(fake, 40.0)
-    assert fake.rendered[-1] == "a" and not cam.asleep  # still the old bloom, camera opening
+    assert "h" in engine._waking and not cam.asleep  # still the old bloom, camera opening
     cam.video_frame = lambda: np.zeros((8, 8, 4), dtype=np.uint8)
     engine._tick(fake, 40.1)
-    assert fake.rendered[-1] == "b"  # its first picture is in: switch
+    assert "h" not in engine._waking  # its first picture is in: switch
 
 
 class caplog_at:
@@ -278,7 +272,7 @@ def test_a_slow_source_is_drawn_less_often(monkeypatch):
     from sprigcast.render import engine as module
 
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     calls = []
     clock = [0.0]
     slow = engine._sources["game"]
@@ -310,7 +304,7 @@ def test_a_camera_needed_again_soon_stays_open_longer_each_time():
     from sprigcast.render.engine import CAMERA_BACK_SOON_S, CAMERA_SLEEP_MAX
 
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine.sleep_policy = "all"
     t = 1.0
 
@@ -352,11 +346,7 @@ def test_a_switch_waits_for_a_slow_waking_source_too(monkeypatch):
     from sprigcast.render import engine as module
 
     engine, col = _engine()
-    fake = FakeCompositor()
-    fake.textures, fake.rendered = {}, []
-    fake.upload = lambda sid, *a: fake.textures.setdefault(sid, 1)
-    fake.forget = lambda sid: fake.textures.pop(sid, None)
-    fake.render = lambda canvas, scene, *a, **k: fake.rendered.append(scene.id if scene else None)
+    fake = FakePictures()
     engine.previews = None
     col.scenes[1].items = [SceneItem(source="soon")]
     tuber = engine._sources["soon"]
@@ -372,10 +362,10 @@ def test_a_switch_waits_for_a_slow_waking_source_too(monkeypatch):
     clock = [module.time.perf_counter()]
     monkeypatch.setattr(module.time, "perf_counter", lambda: clock[0])
     engine._tick(fake, 40.0)
-    assert fake.rendered[-1] == "a" and not tuber.asleep
+    assert "h" in engine._waking and not tuber.asleep
     tuber.video_frame = lambda: np.zeros((8, 8, 4), dtype=np.uint8)
     engine._tick(fake, 40.1)
-    assert fake.rendered[-1] == "b"
+    assert "h" not in engine._waking
 
 
 def test_a_source_near_its_budget_settles_instead_of_flapping(monkeypatch):
@@ -384,7 +374,7 @@ def test_a_source_near_its_budget_settles_instead_of_flapping(monkeypatch):
     from sprigcast.render import engine as module
 
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     clock = [0.0]
     slow = engine._sources["game"]
     cost = [0.0053]
@@ -435,20 +425,7 @@ def test_a_bloom_coming_back_spreads_its_first_pictures_over_a_few_ticks(caplog)
     engine._sources = {i: Big(i) for i in ids} | {"other": Sleeper("other")}
     col = engine._collection
 
-    class Comp(FakeCompositor):
-        def __init__(self):
-            super().__init__()
-            self.textures = {}
-
-        def upload(self, source_id, *a):
-            super().upload(source_id)
-            self.textures[source_id] = object()
-
-        def forget(self, source_id):
-            super().forget(source_id)
-            self.textures.pop(source_id, None)
-
-    fake = Comp()
+    fake = FakePictures()
     engine._tick(fake, 1.0)
     assert set(ids) <= set(fake.uploaded)  # starting up: everything at once, as before
     col.active_scenes["h"] = "calm"
@@ -481,16 +458,16 @@ def test_a_plugins_settings_reach_the_engine_without_a_whole_garden(monkeypatch)
     updated = []
     engine._sources["game"].update = lambda settings: updated.append(dict(settings))
     engine.send(UpdateSourceSettings({"game": {"seconds": 5}}))
-    assert engine._drain_commands(FakeCompositor())
+    assert engine._drain_commands(FakePictures())
     assert next(s for s in engine._collection.sources if s.id == "game").settings == {"seconds": 5}
     assert updated == [{"seconds": 5}]
     # A whole garden queued before newer settings: the settings still win.
     older = engine._collection.model_copy(deep=True)
     next(s for s in older.sources if s.id == "game").settings = {"seconds": 1}
-    monkeypatch.setattr(engine, "_sync_sources", lambda comp: None)
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures: None)
     engine.send(ReplaceCollection(older))
     engine.send(UpdateSourceSettings({"game": {"seconds": 9}}))
-    engine._drain_commands(FakeCompositor())
+    engine._drain_commands(FakePictures())
     assert next(s for s in engine._collection.sources if s.id == "game").settings == {"seconds": 9}
 
     light, full = [], []
@@ -499,30 +476,13 @@ def test_a_plugins_settings_reach_the_engine_without_a_whole_garden(monkeypatch)
     assert light == [[1]] and full == ["timer"]  # hosts without it (apps' test hosts) get the whole commit
 
 
-def test_a_held_switch_draws_the_new_blooms_sprigs_only_once_it_shows():
-    """While the old bloom is held for a waking source, the new bloom's sources wake but its sprigs aren't
-    drawn (both blooms' sprigs each held tick: "sprigs 51.9 ms" on the PC, 2026-11-18)."""
-    engine, col = _engine()
-    old = col.scenes[0]
-    col.active_scenes["h"] = "b"
-    engine._waking["h"] = (old, 1e9, {"soon"})
-    assert {s.id for s in engine._drawn_scenes(col)} == {"a", "b"}  # its sources wake
-    assert {s.id for s in engine._drawn_scenes(col, frozenset({"h"}))} == {"a"}  # its sprigs wait
-    fake = FakeCompositor()
-    fake.textures = {"soon": 1}
-    engine._sprigs_held = frozenset({"h"})  # left out this tick: it shows from the next one, sprigs drawn
-    assert engine._still_waking(fake, "h", 0.0) is old
-    engine._sprigs_held = frozenset()
-    assert engine._still_waking(fake, "h", 0.0) is None
-
-
 def test_slow_wakes_are_spread_over_ticks(monkeypatch):
     """A bloom's sources waking all in one tick held that frame for every canvas (PC soak 2026-11-19): once waking
     has taken WAKE_BUDGET_S of a tick, the rest wake on the next ticks."""
     from sprigcast.render import engine as module
 
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     col.scenes[1].items = [SceneItem(source=i) for i in ("game", "soon", "cam")]
     col.scenes[0].items = []
     col.active_scenes["h"] = "a"
@@ -621,7 +581,7 @@ def test_a_leaf_changed_off_screen_sleeps_before_its_update():
     """A garden switch gives an id to another garden's leaf: changed while awake and off screen, it goes to sleep
     first, so a Sleep page isn't opened (starting the page helper) only to be put to sleep the next tick."""
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     for source in engine._sources.values():
         source.kind = "color"
         source.update = lambda settings, source=source: source.log.append("update")
@@ -640,7 +600,7 @@ def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
     from sprigcast.core.scene import Transition
 
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._tick(fake, 100.0)
     new = col.model_copy(deep=True)
     new.transition = Transition(kind="fade", duration_ms=300)
@@ -661,7 +621,7 @@ def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
 
 def test_sources_on_a_canvas_nobody_shows_or_sends_rest_after_a_while_and_wake_when_it_is_shown(caplog):
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine.previews = frozenset()  # the window minimised, nothing going out
     caplog.set_level("INFO", logger="sprigcast.render.engine")
     engine._tick(fake, 1.0)
@@ -680,7 +640,7 @@ def test_sources_on_a_canvas_nobody_shows_or_sends_rest_after_a_while_and_wake_w
 
 def test_a_recording_or_stream_of_the_canvas_keeps_its_sources_awake():
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine.previews = frozenset()
     engine.add_frame_tap("h", lambda frame: None)
     engine._tick(fake, 1.0)
@@ -700,7 +660,7 @@ def test_staged_previews_and_clean_copies_count_as_taking_the_canvas():
 def test_the_off_switch_keeps_sources_on_an_untaken_canvas_awake(monkeypatch):
     monkeypatch.setenv("SPRIGCAST_NO_SLEEP_UNTAKEN", "1")
     engine, _col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine.previews = frozenset()
     engine._tick(fake, 1.0)
     engine._tick(fake, 1.0 + UNTAKEN_SLEEP_AFTER + 0.1)
@@ -711,7 +671,7 @@ def test_go_live_does_not_open_a_paused_camera():
     """Maple, build 9 Mac, 2026-12-11: Go Live turned the FaceTime camera on with no camera on air. A paused
     camera stays paused live until its bloom shows, then stays open."""
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     col.active_scenes["h"] = "b"
     engine.sleep_policy = "all"
     engine._tick(fake, 1.0)
@@ -741,14 +701,14 @@ def test_a_camera_added_live_off_screen_is_not_opened(monkeypatch):
             source.kind = "camera"
         return source
     monkeypatch.setattr(module, "create_source", make)
-    engine._sync_sources(FakeCompositor())
+    engine._sync_sources(FakePictures())
     assert engine._sources["cam"].log == ["sleep"] and engine._sources["cam"].asleep
 
 
 def test_a_web_page_with_its_eye_off_sleeps_at_once_and_opens_fresh_when_shown():
     """(user 2026-12-15) the eye works like a bloom switch for web pages: off sleeps the page now, on loads it again."""
     engine, col = _engine()
-    fake = FakeCompositor()
+    fake = FakePictures()
     engine._sources["game"].eye_off_sleeps_now = True
     engine._tick(fake, 100.0)
     col.scenes[0].items[0].visible = False

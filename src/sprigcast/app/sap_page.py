@@ -285,13 +285,25 @@ class SapPage(QWidget):
         self.rows.addStretch(1)
         from sprigcast.app.chat_bot_window import _scroller
 
-        box.addWidget(_scroller(inner), 1)
-        self.empty = label(tr("No Saps yet. Press + to pull live data into your commands, like your rank or the "
-                              "song playing."), WORDS, wrap=True)
-        box.addWidget(self.empty)
-        hint = label(tr("Tap a field to copy it, like {sap:apex.rp}. Any command or timed message can use it. "
-                        "A Sap only asks the website when a reply needs it."), WORDS, wrap=True)
-        box.addWidget(hint)
+        self.list = _scroller(inner)
+        box.addWidget(self.list, 1)
+        self.hint = label(tr("Tap a field to copy it, like {sap:apex.rp}. Any command or timed message can use it. "
+                             "A Sap only asks the website when a reply needs it."), WORDS, wrap=True)
+        box.addWidget(self.hint)
+        self.empty = QWidget()  # (Dew, build 12: an empty page didn't say what a Sap is) one line and the way to start
+        self.empty.setStyleSheet("background: transparent;")
+        middle = QVBoxLayout(self.empty)
+        middle.setSpacing(14)
+        middle.addStretch(1)
+        what = label(tr("A Sap puts live data in your chat replies, like your rank or the song playing."), BRIGHT,
+                     wrap=True)
+        what.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        middle.addWidget(what)
+        self.first = pill("Add a Sap", theme.SAVE_COLORS)
+        self.first.clicked.connect(self.add_sap)
+        middle.addWidget(self.first, 0, Qt.AlignmentFlag.AlignCenter)
+        middle.addStretch(1)
+        box.addWidget(self.empty, 1)
         row.addWidget(frame, 1)
 
         frame, box = section("", 10)
@@ -407,6 +419,8 @@ class SapPage(QWidget):
         for sap in saps:
             self.rows.insertWidget(self.rows.count() - 1, self._card(sap))
         self.empty.setVisible(not saps)
+        for part in (self.list, self.hint, self.add):  # (one Add at a time)
+            part.setVisible(bool(saps))
         names = [s["name"] for s in saps]
         self.pick(self.picked if self.picked in names else (names[0] if names else None))
 
@@ -1022,7 +1036,7 @@ def insert_menu(button: QPushButton, saps: Callable[[], list[dict]], put: Callab
 
 def insert_button(saps: Callable[[], list[dict]], put: Callable[[str], None],
                   add: Callable[[], None] | None = None) -> QPushButton:
-    button = pill("Insert Sap", theme.SAP_COLORS, "Put in live data from a website: one of your Saps' fields")
+    button = plain_pill("Insert Sap", "Put in live data from a website: one of your Saps' fields")
     button.setStyleSheet(button.styleSheet() + "QPushButton::menu-indicator { width: 0; }")
     button.setAccessibleName(tr("Insert Sap"))
     insert_menu(button, saps, put, add)

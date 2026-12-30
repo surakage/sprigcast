@@ -49,6 +49,10 @@ VIDEO_QUEUE = 15  # frames waiting for the encoder (a quarter second at 60 fps);
 AUDIO_QUEUE = 256  # mixer blocks (about 5 s)
 WRITER_QUEUE = 8  # pictures the engine's writer keeps waiting (sprigcore.Writer): its own copies, on top of VIDEO_QUEUE
 WRITER_ROOM_S = 1.0  # longest wait for room in the writer's queue before a picture is handed over anyway
+CARD_BACK_S = 3.0  # after the engine lost its graphics device: how long before an encoder goes back to it (faults
+#                    can come several in a row, and each move opens an encoder)
+CARD_MOVE_S = 15.0  # an encoder that isn't there by then stays where it is
+CARD_BACK_MOST = 5  # times a recording's encoder goes back
 WRITER_OPEN_S = 10.0  # the writer's encoder and file opening (a graphics card's encoder can take a second)
 WRITER_FINISH_S = 30.0  # what's queued written and the file closed, at stop
 CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "mov": "mov", "flv": "flv"}
@@ -223,7 +227,7 @@ class DirectVideo:
     """
 
     def __init__(self, width: int, height: int, fps: int, bitrate_kbps: int, enc, codec: str = "h264_nvenc",
-                 shared: bool = False, device=None):
+                 device=None):
         import io
 
         import av
@@ -240,11 +244,11 @@ class DirectVideo:
             max_kbps=max_kbps, buffer_kbits=buffer_kbits, cq_level=enc.cq_level,
             gop_frames=fps * (enc.keyint_sec or 2), tuning=enc.tuning, adaptive_quant=enc.adaptive_quant,
             filler=getattr(enc, "steady_bitrate", True),
-            multipass=enc.multipass, codec=raw, shared=shared, device=device,
+            multipass=enc.multipass, codec=raw, device=device,
         )
-        # Can also take frames on the card (encode_texture): the OpenGL hand-off's (render/gpu_share.py) or,
+        # Can also take frames on the card (encode_texture): 
         # opened on the native engine's device, the native engine's (render/native_bridge.py CardFrame).
-        self.shared = shared or device is not None
+        self.shared = device is not None
         self.device = getattr(device, "value", None)  # the native engine's device it was opened on (a pointer)
         self._enc = enc
         try:
@@ -275,7 +279,7 @@ class DirectVideo:
         return [packet]
 
     def encode_texture(self, frame, pts: int, keyframe: bool) -> list:
-        """Like encode, for a GpuFrame (an NV12 texture on the card): nothing is copied through memory."""
+        """Like encode, for a CardFrame (an NV12 texture on the card): nothing is copied through memory."""
         import av
 
         data, is_key = self.encoder.encode_texture(frame, keyframe)
@@ -941,7 +945,8 @@ class Recorder:
         self.name_tracks = len(self.tracks) > 1  # one track is named too when set (a Leaf Record file's sound)
         self.path = path
         self.width, self.height, self.fps = width, height, fps  # canvas size; fps of the output
-        self.out_width, self.out_height = out_size or (width, height)  # encoded size (scaled if different)
+        # Encoded size (scaled if different), even: 4:2:0 video has one colour sample for two pixels each way
+        self.out_width, self.out_height = (max(2, side // 2 * 2) for side in out_size or (width, height))
         self.bitrate_kbps = bitrate_kbps
         self.codec = codec
         self.container_kind = container_for(codec, container)
@@ -1363,23 +1368,17 @@ class Recorder:
             from sprigcast.render import gpu_share
 
             # With the native engine drawing, the encoder opens on its device and takes its frames there.
-            device = gpu_share.native_device() if self.gpu_size is not None else None
-            shared = device is not None or (gpu_share.usable() and self.gpu_size is not None)
+            device = gpu_share.native_device()
             try:
                 try:
                     self._direct = DirectVideo(self.out_width, self.out_height, self.fps, self.bitrate_kbps,
-                                               self.encoder, self.codec, shared=shared and device is None,
-                                               device=device)
+                                               self.encoder, self.codec, device=device)
                     log.info("%s: SprigCast's own NVENC%s", self.path.stem,
-                             ", frames on the graphics card" + (" (native engine)" if device is not None else "")
-                             if shared else "")
+                             ", frames on the graphics card (native engine)" if device is not None else "")
                 except Exception as exc:
-                    if not shared:
+                    if device is None:
                         raise
-                    if device is not None:
-                        gpu_share.native_give_up(f"NVENC on the native engine's device: {exc}")
-                    else:
-                        gpu_share.give_up(f"NVENC on the shared device: {exc}")
+                    gpu_share.native_give_up(f"NVENC on the native engine's device: {exc}")
                     self._direct = DirectVideo(self.out_width, self.out_height, self.fps, self.bitrate_kbps,
                                                self.encoder, self.codec)
             except Exception as exc:  # fall back to FFmpeg's encoder for this recording
@@ -1391,7 +1390,7 @@ class Recorder:
             return container, video, self._add_audio(container)
         video = container.add_stream(self.codec, rate=self.fps, hwaccel=encoder_hwaccel(self.codec))
         video.width, video.height = self.out_width, self.out_height
-        # NV12 is what the GPU hands over (render/compositor.py read_nv12); x264 takes it too. SVT-AV1 takes
+        # NV12 is what the engine hands over; x264 takes it too. SVT-AV1 takes
         # planar 4:2:0 only: each picture is converted in _encode_video.
         video.pix_fmt = "yuv420p" if self.codec == "libsvtav1" else "nv12"
         video.bit_rate = self.bitrate_kbps * 1000
@@ -1508,7 +1507,7 @@ class Recorder:
             return False
         # SprigCast's own NVENC: through the writer too, with FFmpeg's NVENC taking the native engine's frames on
         # the card (_card_device), unless SPRIGCAST_NO_CARD_WRITER keeps it in Python (DirectVideo).
-        return not self.uses_direct() or (self.gpu_size is not None and not os.environ.get("SPRIGCAST_NO_CARD_WRITER"))
+        return not self.uses_direct() or not os.environ.get("SPRIGCAST_NO_CARD_WRITER")
 
     def _card_device(self):
         """For SprigCast's own NVENC through the writer: the native engine's device (a c_void_p with a reference
@@ -1522,7 +1521,7 @@ class Recorder:
             # Twitch's two encoders started). On a Direct3D device it needs none. Its frames still come from
             # memory and the writer copies them up: look-ahead holds more frames than the engine's pool of
             # textures has. SPRIGCAST_NO_CARD_UPLOAD=1: as before.
-            if not self.codec.endswith("_nvenc") or self.gpu_size is None or self._no_card_upload or \
+            if not self.codec.endswith("_nvenc") or self._no_card_upload or \
                     os.environ.get("SPRIGCAST_NO_CARD_UPLOAD"):
                 return None
             device, self._device_held = gpu_share.encoder_device()
@@ -1693,13 +1692,72 @@ class Recorder:
 
     _card_lost = False  # an encoder on the card through the writer, whose frames now come from memory
 
-    def card_lost(self, why: str) -> None:
+    _card_off = False  # its frames stay in memory for good (shared with another output, or the card refused them)
+    _card_back_at = 0.0  # when to put its encoder back on the card, 0: nothing to do (_card_again)
+    _card_moving = 0.0  # since when it's on its way there
+    _card_tries = 0
+    _card_left = 0  # Writer.left_card() last seen
+
+    def card_lost(self, why: str, back: bool = False) -> None:
         """The native engine can't hand this recording's writer its frames on the card any more (render thread):
-        from now on they come from memory, and the writer copies them up to its encoder's card."""
+        from now on they come from memory, and the writer copies them up to its encoder's card. back: only until the
+        engine has a graphics device again (_card_again)."""
+        if back:
+            self._card_back_at, self._card_moving = time.monotonic() + CARD_BACK_S, 0.0
+        else:
+            self._card_off = True
         if not self._card_lost:
             self._card_lost = True
             _stir_render()
             log.warning("%s: frames on the card stopped (%s); they come from memory now", self.path.stem, why)
+
+    def _card_again(self, writer, stats) -> None:
+        """The engine let go of the graphics device this encoder was on (a fault, or it was started again) and the
+        encoder went on without it. A few seconds later it opens again on the device the engine has now, beside the
+        one in use, and takes the engine's frames there as before. Left as it was, every picture went through memory
+        until the file ended, and each encoder kept about 50 MB of the card of its own (Dew's fault run on 0.7 test
+        build 12, 2026-12-30: +205 MB). SPRIGCAST_NO_CARD_BACK=1: never."""
+        now = time.monotonic()
+        left = getattr(writer, "left_card", int)()
+        if left > self._card_left:
+            self._card_left = left
+            if self.card_upload or self._device_held is not None:  # its frames come from memory anyway
+                self._card_back_at, self._card_moving = now + CARD_BACK_S, 0.0
+            else:
+                self.card_lost("the engine let go of its graphics device", back=True)
+        if self._card_moving:
+            if stats.on_card:
+                self._card_moving = self._card_back_at = 0.0
+                if self._device_held is None and not self.card_upload and not self._card_off:
+                    self._card_lost = False
+                    _stir_render()
+                    log.info("%s: takes the engine's frames on the card again", self.path.stem)
+            elif now - self._card_moving > CARD_MOVE_S:  # it didn't open there: the log says why
+                self._card_moving = self._card_back_at = 0.0
+            return
+        if not self._card_back_at or now < self._card_back_at:
+            return
+        if self._card_tries >= CARD_BACK_MOST or os.environ.get("SPRIGCAST_NO_CARD_BACK"):
+            self._card_back_at = 0.0
+            return
+        from sprigcast.render import gpu_share
+
+        beside = self.card_upload or self._device_held is not None
+        device, held = gpu_share.encoder_device() if beside else (gpu_share.native_device(), None)
+        if device is None:  # the engine isn't back yet
+            self._card_back_at = now + 1.0
+            return
+        try:
+            moving = writer.to_card(device.value)
+        except Exception as exc:  # noqa: BLE001 - the recording goes on as it is
+            log.warning("%s: its encoder stays off the engine's graphics device (%s)", self.path.stem, exc)
+            moving = False
+        finally:
+            gpu_share._release(device)
+        self._card_tries += 1
+        self._card_back_at, self._card_moving = 0.0, now if moving else 0.0
+        if moving:
+            self._device_held = held
 
     def leave_engines_device(self) -> bool:
         """Twitch Enhanced Broadcasting starts beside this encoder: it goes on on the device Twitch's encoders have
@@ -1839,7 +1897,9 @@ class Recorder:
         self.peak_queue = max(self.peak_queue, self._writer_held + self._video.qsize())
         if stats.state_name == "failed":
             raise RuntimeError(stats.error_text or "the engine's writer failed")
-        if getattr(writer, "on_card", False) and not getattr(stats, "on_card", 1):
+        if getattr(writer, "on_card", False):
+            self._card_again(writer, stats)
+        if getattr(writer, "on_card", False) and not getattr(stats, "on_card", 1) and not self._card_lost:
             # Its encoder on the card failed (a driver reset) and goes on from memory: frames come from memory.
             self.card_lost("its encoder on the graphics card failed and went on from memory")
         if getattr(stats, "recoveries", 0) and not getattr(self, "_recovery_said", False):
@@ -1868,8 +1928,8 @@ class Recorder:
     _gpu_failed = False  # a frame on the card failed to encode: frames come through memory from then on
 
     def wants_gpu_frames(self) -> bool:
-        """Asked by the render thread each tick: hand this output its frames on the card (render/gpu_share.py)?
-        Only once SprigCast's NVENC is open on the shared device, and never after one failed."""
+        """Asked by the render thread each tick: hand this output its frames on the card?
+        Only once its encoder is open on the engine's device, and never after one failed."""
         writer = self.writer
         if writer is not None and getattr(writer, "on_card", False):
             # The engine hands them to the writer itself (native_bridge link_taps): only once it's open and
@@ -1906,12 +1966,9 @@ class Recorder:
             self.bytes_out += packet.size
 
     @property
-    def gpu_size(self) -> tuple[int, int] | None:
-        """The size to ask the engine for NV12 frames at (converted and scaled on the GPU); None = RGBA."""
-        if os.environ.get("SPRIGCAST_CPU_CONVERT"):
-            return None  # escape hatch: convert on the CPU as before, in case a driver gets NV12 wrong
-        w, h = self.out_width, self.out_height
-        return (w, h) if w % 2 == 0 and h % 2 == 0 else None
+    def gpu_size(self) -> tuple[int, int]:
+        """The size to ask the engine for NV12 frames at (converted and scaled on the graphics card)."""
+        return self.out_width, self.out_height
 
     def _nv12_frame(self, frame):
         """An av.VideoFrame from the GPU's NV12 bytes, copying row by row only if the planes are padded."""
@@ -1980,7 +2037,7 @@ class Recorder:
         self.encode_seconds += (time.perf_counter() - began) - (self.mux_seconds - muxed)
 
     def _encode_on_card(self, container, stream, frame, pts: int) -> bool:
-        """Encode a GpuFrame. False (the frame is lost, counted as dropped) when it can't be: the next frames
+        """Encode a CardFrame. False (the frame is lost, counted as dropped) when it can't be: the next frames
         come through memory instead (wants_gpu_frames turns False)."""
         direct = self._direct
         if direct is None or not direct.shared or self._gpu_failed or \
@@ -1992,10 +2049,7 @@ class Recorder:
         try:
             packets = direct.encode_texture(frame, pts, key)
         except Exception as exc:  # noqa: BLE001 (the driver refused the texture: back to the read-back path)
-            from sprigcast.render import gpu_share
-
-            native = str(getattr(frame, "key", ("",))[0]) == "native"
-            if native and self._reopen_on_native_device(str(exc)):
+            if self._reopen_on_native_device(str(exc)):
                 try:  # the same frame again, on the encoder opened on the engine's new device
                     packets = self._direct.encode_texture(frame, pts, True)
                 except Exception as again:  # noqa: BLE001
@@ -2006,11 +2060,8 @@ class Recorder:
                     self._mux(container, packets)
                     return True
             self._gpu_failed, self._force_key = True, True
-            if native:  # this recording only: the engine may have
-                log.warning("NVENC couldn't take the native engine's frame on the card (%s); this output's "
-                            "frames go through memory", str(exc))  # rebuilt its device since the encoder opened
-            else:
-                gpu_share.give_up(f"NVENC couldn't take a frame on the card: {exc}")
+            log.warning("NVENC couldn't take the engine's frame on the card (%s); this output's frames go through "
+                        "memory", str(exc))  # this recording only: the engine may have rebuilt its device since
             if self._counts_drops():
                 self.dropped += 1
             return False

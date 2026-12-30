@@ -177,7 +177,7 @@ class Card(QFrame):
         self.ringed = on
         edge = f"2px solid {theme.ACCENT}" if on else f"1px solid {theme.EDGE_STRONG}"
         self.setStyleSheet(f"#stepCard {{ background: {theme.RAISED}; border: {edge}; border-radius: 12px; }}"
-                           f" #stepCard:hover, #stepCard:focus {{ border-color: {theme.ACCENT}; }}")
+                           f" #stepCard:hover, #stepCard:focus {{ border-color: {theme.ACCENT if on else theme.MUTED}; }}")
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -286,7 +286,8 @@ class Grid(QFrame):
         self.dealt = shown
         for card in self.cards:
             self.lay.removeWidget(card)
-        across = 2 if len(shown) in (2, 4) else 3
+        across = 2 if len(shown) in (2, 4) or self.kind == "place" and len(shown) < 4 else 3  # (Petal: a platform
+        # alone keeps the width it has beside the others)
         for col in range(3):
             self.lay.setColumnStretch(col, 1 if col < across else 0)
         for n, card in enumerate(shown):
@@ -353,7 +354,7 @@ class _Tile(QAbstractButton):
             painter.fillRect(QRectF(7, 0, 1, self.height()), line)
             painter.restore()
         lit = self.picked or self.hasFocus() or self.underMouse()
-        painter.setPen(QPen(QColor(theme.ACCENT if lit else theme.EDGE_STRONG), wide))
+        painter.setPen(QPen(QColor(theme.ACCENT if self.picked else theme.MUTED if lit else theme.EDGE_STRONG), wide))
         painter.drawPath(shape)
         font = self.font()
         font.setPixelSize(13)
@@ -501,6 +502,9 @@ class Step:
         self.switches, self.places = _spec(cls, "switch_cards"), tuple(getattr(cls, "place_cards", None) or ())
         self.picks, self.pairs = _spec(cls, "pick_cards"), _spec(cls, "number_pairs")
         self.words, self.opens, self.pages = (_spec(cls, "edit_words"), _spec(cls, "opens"), _spec(cls, "page_cards"))
+        # (app/shown_places) a page's first setting can be a hidden platform's: the cards stand at the next one's place
+        self.pages = {next((k for card in cards for k in card[2] if k in made), lead): cards
+                      for lead, cards in self.pages.items()}
         self.setups, self.tiles = _spec(cls, "setups"), _spec(cls, "tile_grid")
         self.word_tiles = _spec(cls, "word_tiles")
         self.away = {k for keys in self.words.values() for k in keys}

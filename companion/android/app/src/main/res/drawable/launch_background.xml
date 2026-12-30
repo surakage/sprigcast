@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launch screen: the S on the look's own background (Morning Canopy in Light, Night Canopy in Dark). -->
+<!-- Launch screen: the look's own background only (Morning Canopy in Light, Night Canopy in Dark); the SlothBloom
+     logo comes first in the app, so no SprigCast logo flashes before it (matches the iPhone). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/launch_background" />
-    <item>
-        <bitmap android:gravity="center" android:src="@mipmap/launch_logo" />
-    </item>
 </layer-list>

@@ -1,8 +1,8 @@
 """A place's own pop-up over Live (Version 1 mockup "placePop"): the gear on a Destinations row opens it.
 
 It is Settings › Going Live › Destinations's form for that one place (StreamPage, so every row, rule and save is the same), laid out
-as the mockup draws it: the logo, the name with a ▾ to switch places, Active and Twitch's Test only, a round ×;
-Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the right; Remove and Save at the foot.
+as the mockup draws it: the logo, the name with a ▾ to switch places, Active and Twitch's Test only;
+Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the right; Remove, Cancel and Save at the foot.
 Twitch, YouTube and Kick have two pages (0.7): Details (title, category, tags: Stream Details' own fields, read only
 when that page is opened) and Stream, everything above. One Save keeps both; Details only sends what was changed.
 """
@@ -43,8 +43,8 @@ class PlaceDialog(CardDialog):
     """modal(PlaceDialog(collection, output_id)); accepted means saved into the collection (apply_to)."""
 
     def __init__(self, collection: SceneCollection, output_id: str | None, parent: QWidget | None = None,
-                 live_ids=(), other_paths_ids=(), tab: str | None = None):
-        """tab: "details" or "stream"; None opens Details when you're signed in there and the place is ready."""
+                 live_ids=(), other_paths_ids=(), tab: str | None = None, places: StreamPage | None = None):
+        """places: Settings' own list, its unsaved switches, order and new place included. tab: "details" or "stream"; None opens Details when you're signed in there and the place is ready."""
         width = max(640, min(WIDE, _room()))
         super().__init__("Place", parent, width=width)
         self.collection = collection
@@ -53,6 +53,9 @@ class PlaceDialog(CardDialog):
         page.chip_in_head = True
         page.hide()  # its list of places stays behind (the ▾ switches places); only the form is shown
         page.other_paths_ids = set(other_paths_ids)
+        if places is not None:
+            page.outputs = [o.model_copy() for o in places.outputs]
+            page._list_again()
         if live_ids:
             page.set_live(live_ids)
         page.set_expert(bool(QSettings().value(EXPERT, False, bool)))
@@ -68,7 +71,7 @@ class PlaceDialog(CardDialog):
         groups = form.layout()
         groups.setContentsMargins(0, 0, 0, 0)
 
-        # The heading: logo, name, ▾ | Active, Test only | ×
+        # The heading: logo, name, ▾ | Active, Test only
         hero = groups.itemAt(0).layout()
         hero.setStretchFactor(page.hero, 0)
         self.switch = QPushButton("")
@@ -88,11 +91,6 @@ class PlaceDialog(CardDialog):
         self.account.hide()
         hero.insertWidget(hero.indexOf(self.switch) + 1, self.account)
         hero.addStretch(1)
-        close = theme.make_cross(QPushButton(), 32, red=True)
-        close.setToolTip(tt("Close"))
-        close.setAccessibleName(tt("Close"))
-        close.clicked.connect(self.reject)
-        hero.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
 
         # Two columns: Connection and Enhanced Broadcasting | Picture
         at = groups.indexOf(page._connection)
@@ -138,6 +136,13 @@ class PlaceDialog(CardDialog):
         foot.takeAt(foot.count() - 1)  # (the note is the stretch now)
         foot.setSpacing(14)
         foot.addWidget(self.note, 1)
+        cancel = self.cancel_button = QPushButton(tt("Cancel"))  # (Dew, build 12) as every window with a Save, no ×
+        cancel.setStyleSheet(PRIMARY_PILL + "QPushButton { font-size: 15px; font-weight: 800;"
+                             " padding: 9px 30px; border-radius: 19px; }" + theme.CANCEL_COLORS)
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        foot.addWidget(cancel)
         foot.addWidget(self.save_button)
         last = groups.itemAt(groups.count() - 1)
         if last is not None and last.spacerItem() is not None:  # no stretch under the foot: just as tall as needed
@@ -162,7 +167,7 @@ class PlaceDialog(CardDialog):
     def _as_mockup(self, page: StreamPage, hero) -> None:
         """The cards as the V1 mockup draws them (placePop), in the app's own card, field and switch styles:
         titles without the leaf, labels on the left in a short column, the account line across the card, no
-        helper lines; the Service picker stays in Settings › Going Live › Destinations (a place's service is set when it's added)."""
+        helper lines; no Service picker (a place's service is set when it's added)."""
         form = page.form_widget
         for leaf in form.findChildren(QLabel, "streamLeaf"):
             leaf.setParent(page._spare)
@@ -189,7 +194,7 @@ class PlaceDialog(CardDialog):
         page.canvas_seg.setFixedWidth(CANVAS_W)  # the two halves even, as wide as the mockup's
         for button in page.canvas_seg.buttons.values():
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        # Left out, as in the mockup: the Service row and the helper lines (they stay in Settings → Stream).
+        # Left out, as in the mockup: the Service row and the helper lines.
         # (A place with no sign-in keeps where to find its key: its Connection card has the room.)
         for widget in (page.service, page.limits, page.video_note, page.enhanced_intro,
                        page.enhanced_note):

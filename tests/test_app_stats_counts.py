@@ -15,7 +15,7 @@ def test_app_stats_has_the_engines_ticks_and_canvas_draws(tmp_path):
     out = host.stats()
     assert out["engineTicks"] == 600 and out["canvasDraws"] == 12
     assert out["engineLate"] == 0 and out["gardenSources"] == 0
-    window.engine._native = None  # Python's engine draws: nothing to say
+    window.engine._native = None  # nothing draws: nothing to say
     assert "canvasDraws" not in host.stats()
 
 

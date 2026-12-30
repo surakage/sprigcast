@@ -393,7 +393,7 @@ class Shelf:
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         retired = collection.retire_leaves()  # a plugin that became a tool: its leaves go, its settings are kept
         if retired:
-            log.info("garden %s: now a tool in Tools > Plugins, so its leaves were removed: %s", entry.name, ", ".join(retired))
+            log.info("garden %s: now a tool in Tools › Plugins, so its leaves were removed: %s", entry.name, ", ".join(retired))
             try:
                 backup = path.with_suffix(".before-tools.bak")  # (not .json: this folder's .json files are gardens)
                 if not backup.exists():

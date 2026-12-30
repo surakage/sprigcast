@@ -194,6 +194,7 @@ constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
 constexpr double SYNC_S = 0.08;          // sound further off the clock than this is skipped or waited for
+constexpr double SOUND_EXACT_S = 0.004;  // after a gap: closer than this is on time (a mixer block comes that unevenly)
 // A live input with sound (a phone's stream): played as it comes, no clock. More than this past its start wait and
 // whole pieces go (a gap you hear: only after a long stall); a little over it plays 1% fast until it's back (heard
 // as nothing), since the phone's clock and the computer's drift and a stall leaves a backlog (Hawthorn 2026-12-09:
@@ -507,6 +508,11 @@ struct Core : std::enable_shared_from_this<Core> {
     uint64_t health_window_n = 0;
     double health_behind = 0;                       // the sound behind its picture, smoothed
     bool health_behind_said = false;
+
+    // A file's sound had a gap (its decoder was held up, or it was asleep): what comes next starts exactly on the
+    // clock. Within SYNC_S of it was good enough before, and the sound then stayed that far off its picture for good:
+    // 90 ms late after Sapwood started again (Dew, 0.7 build 13).
+    bool sound_gap = false;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -2630,7 +2636,7 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
         out->how.height = pic.height * 3 / 2;
         out->data = nullptr;
     }
-    // render/compositor.py YUV_MATRICES: Kr, Kb, then 1 for full range.
+    // sprigcore.py YUV_MATRICES: Kr, Kb, then 1 for full range.
     out->how.yuv[0] = pic.matrix == 709 ? 0.2126f : pic.matrix == 2020 ? 0.2627f : 0.299f;
     out->how.yuv[1] = pic.matrix == 709 ? 0.0722f : pic.matrix == 2020 ? 0.0593f : 0.114f;
     out->how.yuv[2] = pic.full ? 1.0f : 0.0f;
@@ -3006,6 +3012,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         std::memset(out, 0, static_cast<size_t>(count) * 2 * sizeof(float));
         Core &c = *media->core;
         std::lock_guard<std::mutex> hold(c.lock);
+        if (c.state == SC_MEDIA_PLAYING && asleep) c.sound_gap = true;
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
         if (c.live) {
             c.live_last_read = now_s();  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
@@ -3111,7 +3118,8 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
             return SC_OK;
         }
         c.run_clock();
-        const double now = c.position();
+        static const bool loose = switched_off("SPRIGCAST_LOOSE_FILE_SOUND");  // =1: as before, up to SYNC_S off
+        const double now = loose ? c.position() : std::max(c.base, c.position() - sc::mix_behind_s * c.speed);
         const double step = static_cast<double>(c.speed) / RATE;  // timeline seconds per sample
         size_t filled = 0;
         const size_t want = static_cast<size_t>(count);
@@ -3125,10 +3133,32 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
             const double cursor = now + static_cast<double>(filled) * step;
             const size_t have = chunk.frames();
             if (chunk.start + static_cast<double>(have) * step < cursor - SYNC_S) {  // fell behind the clock: skip it
+                c.sound_gap = true;
                 drop();
                 continue;
             }
             if (chunk.start > cursor + SYNC_S) break;  // ahead of the clock: silence until it's due
+            if (c.sound_gap && !loose) {
+                const double off = cursor - chunk.start;  // over 0: late
+                if (off > SOUND_EXACT_S) {  // the part that was due in the gap is left out
+                    const size_t skip = std::min(have, static_cast<size_t>(off / step));
+                    if (skip == have) {
+                        drop();
+                        continue;
+                    }
+                    chunk.at += skip;
+                    chunk.start += static_cast<double>(skip) * step;
+                    c.audio_s -= static_cast<double>(skip) / RATE;
+                    c.sound_gap = false;
+                    continue;
+                }
+                if (off < -SOUND_EXACT_S) {  // a little early: silence until it's due
+                    filled += std::min(want - filled, static_cast<size_t>(-off / step));
+                    c.sound_gap = filled >= want;
+                    continue;
+                }
+                c.sound_gap = false;
+            }
             const size_t take = std::min(want - filled, have);
             std::memcpy(out + filled * 2, chunk.samples->data() + chunk.at * 2, take * 2 * sizeof(float));
             filled += take;
@@ -3140,6 +3170,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                 c.audio_s -= static_cast<double>(take) / RATE;
             }
         }
+        if (filled < want) c.sound_gap = true;
         if (!c.has_video) c.check_end();
         return SC_OK;
     });

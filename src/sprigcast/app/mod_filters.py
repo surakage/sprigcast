@@ -12,7 +12,7 @@ import logging
 from typing import Any, Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -140,7 +141,7 @@ class FilterCard(QFrame):
         self.rule = rule
         self.setObjectName("modCard")
         self.setStyleSheet(card_style())
-        self.setMinimumHeight(122)  # (Petal) 122 on a short window, up to 150 on a tall one
+        self.setMinimumHeight(110)  # (Petal) 122 on a short window, up to 150 on a tall one (110: 677 high, Dew)
         self.setMaximumHeight(150)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         box = QVBoxLayout(self)
@@ -174,7 +175,23 @@ class FilterCard(QFrame):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().resizeEvent(event)
+        self._fit_name()
         self._fit_foot()
+
+    def _fit_name(self) -> None:
+        """Narrow cards keep their names whole ("Stretched Letters"): all of them in the size the longest one needs."""
+        narrow = self.width() < 200
+        self.layout().setContentsMargins(12 if narrow else 16, 12, 10 if narrow else 14, 12)
+        room = self.width() - (22 if narrow else 30) - 8 - self.switch.sizeHint().width()
+        font = QFont(self.name.font())
+        for px in range(15, 10, -1):
+            font.setPixelSize(px)
+            metrics = QFontMetrics(font)
+            if max(metrics.horizontalAdvance(tt(entry[0])) for entry in FILTERS.values()) <= room + 2:  # (columns differ by 1 px)
+                break
+        if self.name.font().pixelSize() != px:
+            self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: {px}px; font-weight: 800;"
+                                    " background: transparent;")
 
     def _fit_foot(self) -> None:
         """A narrow card (1024) keeps its action whole ("Hide on Stream", "Timeout 10 min"): Settings becomes its gear."""
@@ -315,10 +332,25 @@ class FiltersPage(ModPage):
             card = FilterCard(rule, self.open_settings, self._switched)
             grid.addWidget(card, i // 4, i % 4)
             self.cards[rule] = card
-        self.well.addLayout(grid, 1)
+        # (Dew, build 12: at the window's smallest the rows of cards touched) the gap stays, and the page scrolls
+        inside = QWidget()
+        inside.setObjectName("filtersInside")
+        inside.setStyleSheet("#filtersInside { background: transparent; }")
+        cards = QVBoxLayout(inside)
+        cards.setContentsMargins(14, 14, 14, 14)
+        cards.setSpacing(CARD_GAP)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }" + theme.SCROLL_BARS)
+        scroll.setWidget(inside)
+        scroll.viewport().setStyleSheet("background: transparent;")
+        self.well.setContentsMargins(0, 0, 0, 0)
+        self.well.addWidget(scroll)
+        cards.addLayout(grid, 1)
         self.ladder = LadderCard(self.open_ladder, lambda on: self._apply(ladder=on))
-        self.well.addWidget(self.ladder)
-        self.well.addStretch(0)
+        cards.addWidget(self.ladder)
 
     def refresh(self) -> None:
         s = settings()

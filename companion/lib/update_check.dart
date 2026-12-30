@@ -7,6 +7,8 @@
 // iPhone, App Store copy: the App Store's newest version for this app; "Update Now" opens its App Store page (Apple
 //   doesn't let an app install itself). TestFlight copies never ask: TestFlight updates its testers itself.
 // Looks on every open (Play's own check is cheap), so a build that came out an hour ago is offered on the next open.
+// It looks while the opening logos show, and a newer copy found by then is the third opening page (user 2026-12-30).
+// A slower answer gets the pop-up.
 // Later keeps that one build quiet until tomorrow; a newer build is still offered. Menu > Updates always answers.
 import 'dart:async';
 import 'dart:convert';
@@ -63,8 +65,9 @@ bool _checked = false;
 @visibleForTesting
 void resetUpdateCheck() => _checked = false;
 
-/// Looks once per app open and shows the pop-up when there's a newer copy. [platform] and [storeName] only change
-/// in tests.
+/// Looks once per app open and asks when there's a newer copy: on the opening pages if they still show ([onOpening]
+/// answers what was tapped, or null when they can't take it), else in the pop-up. [platform] and [storeName] only
+/// change in tests.
 Future<void> checkForUpdate(
   BuildContext context, {
   TargetPlatform? platform,
@@ -72,6 +75,7 @@ Future<void> checkForUpdate(
   UpdateSources sources = const UpdateSources(),
   UpdateDays days = const UpdateDays(),
   DateTime Function() now = DateTime.now,
+  Future<String?> Function(UpdateOffer)? onOpening,
 }) async {
   if (_checked || !feel.tellUpdates) return;
   _checked = true;
@@ -86,6 +90,11 @@ Future<void> checkForUpdate(
   final quiet = '${offer.version}|${now().toIso8601String().substring(0, 10)}';
   if (await days.read() == quiet) {
     PhoneLog.add('update check: Later was tapped on ${offer.version} today');
+    return;
+  }
+  final opening = await onOpening?.call(offer);
+  if (opening != null) {
+    if (opening == 'later') await days.write(quiet);
     return;
   }
   if (!context.mounted) return;
@@ -167,15 +176,36 @@ Future<String?> showUpdateOffer(BuildContext context, UpdateOffer offer) => show
   builder: (context) => _UpdateSheet(offer: offer),
 );
 
-class _UpdateSheet extends StatefulWidget {
+class _UpdateSheet extends StatelessWidget {
   const _UpdateSheet({required this.offer});
   final UpdateOffer offer;
 
   @override
-  State<_UpdateSheet> createState() => _UpdateSheetState();
+  Widget build(BuildContext context) => Container(
+    key: const Key('updateSheet'),
+    constraints: const BoxConstraints(maxWidth: 560),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+    decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+    child: SafeArea(
+      top: false,
+      child: UpdateAsk(offer: offer, onDone: (said) => Navigator.pop(context, said)),
+    ),
+  );
 }
 
-class _UpdateSheetState extends State<_UpdateSheet> {
+/// What's ready, Update Now and Later. [onDone] gets 'updating' or 'later'. [page]: the third opening page, in the
+/// middle under a big picture.
+class UpdateAsk extends StatefulWidget {
+  const UpdateAsk({super.key, required this.offer, required this.onDone, this.page = false});
+  final UpdateOffer offer;
+  final ValueChanged<String> onDone;
+  final bool page;
+
+  @override
+  State<UpdateAsk> createState() => _UpdateAskState();
+}
+
+class _UpdateAskState extends State<UpdateAsk> {
   bool going = false;
   String? problem;
 
@@ -189,7 +219,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     PhoneLog.add('update check: Update Now ${why == null ? 'handed over' : 'failed: $why'}');
     if (!mounted) return;
     if (why == null) {
-      Navigator.pop(context);
+      widget.onDone('updating');
     } else {
       setState(() {
         going = false;
@@ -201,63 +231,62 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   @override
   Widget build(BuildContext context) {
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
-    return Container(
-      key: const Key('updateSheet'),
-      constraints: const BoxConstraints(maxWidth: 560),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    t('Update Ready'),
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              t('{0} of SprigCast Companion is out. {1}', [
-                widget.offer.version,
-                ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
-              ]),
-              style: TextStyle(color: Canopy.text, fontSize: 15),
-            ),
-            if (problem != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                problem!,
-                style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
-              ),
+    final page = widget.page, align = page ? TextAlign.center : TextAlign.start;
+    final title = Text(
+      t('Update Ready'),
+      textAlign: align,
+      style: TextStyle(fontWeight: FontWeight.w800, fontSize: page ? 26 : 20, color: Canopy.bright),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (page) ...[
+          Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 72),
+          const SizedBox(height: 14),
+          title,
+        ] else
+          Row(
+            children: [
+              Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
+              const SizedBox(width: 10),
+              Expanded(child: title),
             ],
-            const SizedBox(height: 14),
-            CanopyButton.job(
-              Canopy.apply,
-              key: const Key('updateNow'),
-              label: going ? t('Starting…') : t('Update Now'),
-              onTap: going ? null : _go,
-            ),
-            const SizedBox(height: 8),
-            CanopyButton(
-              key: const Key('updateLater'),
-              label: t('Later'),
-              onTap: () {
-                PhoneLog.add('update check: Later');
-                Navigator.pop(context, 'later');
-              },
-            ),
-          ],
+          ),
+        const SizedBox(height: 6),
+        Text(
+          t('{0} of SprigCast Companion is out. {1}', [
+            widget.offer.version,
+            ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
+          ]),
+          textAlign: align,
+          style: TextStyle(color: Canopy.text, fontSize: 15),
         ),
-      ),
+        if (problem != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            problem!,
+            textAlign: align,
+            style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ],
+        SizedBox(height: page ? 24 : 14),
+        CanopyButton.job(
+          Canopy.apply,
+          key: const Key('updateNow'),
+          label: going ? t('Starting…') : t('Update Now'),
+          onTap: going ? null : _go,
+        ),
+        const SizedBox(height: 8),
+        CanopyButton(
+          key: const Key('updateLater'),
+          label: t('Later'),
+          onTap: () {
+            PhoneLog.add('update check: Later');
+            widget.onDone('later');
+          },
+        ),
+      ],
     );
   }
 }

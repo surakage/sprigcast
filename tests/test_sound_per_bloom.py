@@ -5,7 +5,8 @@ import os
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import BLOCK, BLOOM_FADE_S, Mixer
+from sprigcast.audio.mixer import BLOCK, BLOOM_FADE_S
+from tests.sound import Mixer
 from sprigcast.core.scene import (
     Canvas,
     Output,
@@ -87,7 +88,7 @@ def test_mixer_fades_a_sound_out_and_back_in():
     assert back[0, 0] == pytest.approx(0.0) and back[-1, 0] > 0.0
     for _ in range(blocks):
         out = mixer.tick()
-    assert out[0, 0] == pytest.approx(0.5) and mixer._bloom_gates == {}
+    assert out[0, 0] == pytest.approx(0.5)
 
 
 # Build's Sound list ---------------------------------------------------------------------

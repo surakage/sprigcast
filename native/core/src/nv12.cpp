@@ -1,5 +1,5 @@
 // NV12 for encoders (phase 2): a canvas scaled to an output's size and turned into BT.709 limited-range Y and CbCr
-// planes, line for line as render/compositor.py's NV12_FRAGMENT does (top-left uv origin in both, so no flips).
+// planes, line for line as shader_gl.h's GLSL_NV12_FRAGMENT does (top-left uv origin in both, so no flips).
 #include "internal.h"
 
 #include <cstring>

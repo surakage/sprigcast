@@ -46,26 +46,15 @@ def test_a_linked_twin_counts_as_its_main_bloom():
     assert col.bloom_settings(col.source("bg"))["color"] == "#00ff00ff"
 
 
-@pytest.fixture(scope="module")
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL here: {exc}")
-    yield comp
-    comp.release()
-
-
-def test_the_engine_follows_the_bloom_on_air(compositor):
+def test_the_engine_follows_the_bloom_on_air():
     from sprigcast.render.engine import Engine
+    from sprigcast.render.pictures import Pictures
 
     col = _collection()
     col.canvases[1].enabled = False
     col.sources = [col.source("bg")]  # the colour only: no video decoder needed
     engine = Engine(col)
-    engine._sync_sources(compositor)
+    engine._sync_sources(Pictures())
     assert engine._sources["bg"].settings["color"] == "#ff0000ff"
     engine._switch_blooms({"horizontal": "soon", "vertical": "v-chat"})
     assert engine._sources["bg"].settings["color"] == "#0000ffff"

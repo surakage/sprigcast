@@ -477,9 +477,12 @@ class RunNowPage(QWidget):
         run = pop.panel("Run It")
         lasts = number_box(max(1, int(start.get("seconds", 120)) // 60), 1, polls.SECONDS_MOST // 60)
         run.row("Lasts", lasts, unit(tr("min")))
-        places = set(start.get("places") or [p for p, _n in PLACES])
+        from sprigcast.app import shown_places
+
+        shown = [(p, n) for p, n in PLACES if p not in shown_places.chat_hidden()]  # (a poll runs now: nothing to keep)
+        places = {p for p, _n in shown if p in (start.get("places") or [p])} or {p for p, _n in shown}
         chips = [place_chip(place, name, place in places,
-                            lambda on, p=place: places.add(p) if on else places.discard(p)) for place, name in PLACES]
+                            lambda on, p=place: places.add(p) if on else places.discard(p)) for place, name in shown]
         run.row("Places", *chips, last=True)
 
         def picked() -> list[str]:

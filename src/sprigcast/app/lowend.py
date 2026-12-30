@@ -55,7 +55,7 @@ class PcFacts:
     codec: str
     cpu_name: str = ""
     gpus: tuple[str, ...] = ()  # display adapter names, as Windows lists them
-    renderer: str = ""  # what OpenGL draws with (render/compositor.py RENDERER); "" before the first frame
+    renderer: str = ""  # what draws (render/card.py RENDERER); "" before the first frame
 
 
 def cpu_name() -> str:
@@ -129,9 +129,9 @@ def gpu_names_shown() -> tuple[str, ...]:
         return gpu_names()
     names: list[str] = []
     try:
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        renderer = compositor.RENDERER or ""
+        renderer = card.RENDERER or ""
     except Exception:  # noqa: BLE001
         renderer = ""
     drawing = re.sub(r"\s*(OpenGL Engine|\(0x[0-9a-f]+\))\s*$", "", renderer, flags=re.IGNORECASE).strip()
@@ -231,9 +231,9 @@ def pc_facts(codec: str = "") -> PcFacts:
     except Exception:
         gpus = ()
     try:
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        renderer = compositor.RENDERER
+        renderer = card.RENDERER
     except Exception:
         renderer = ""
     from sprigcast.core import systems
@@ -251,10 +251,7 @@ def weak_reasons(facts: PcFacts) -> list[str]:
     if facts.codec == "libx264" and not cpu_encodes(facts):  # older AMD graphics: said by older_reasons
         reasons.append("no graphics-card encoder, so the CPU encodes")
     if software_drawing(facts.renderer):
-        from sprigcast.render import software_gl
-
-        what = "graphics without OpenGL 3.3" if software_gl.ACTIVE else "no graphics driver"  # Windows: Qt's Mesa
-        reasons.append(f"{what}, so the CPU draws the picture too ({software_drawing(facts.renderer)})")
+        reasons.append(f"no graphics driver, so the CPU draws the picture too ({software_drawing(facts.renderer)})")
     return reasons + older_reasons(facts)
 
 
@@ -409,9 +406,9 @@ def older_changes(collection: SceneCollection, apply: bool = False, hdd: bool = 
     from sprigcast.sources.media import is_sound_file
 
     try:
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        no_card = bool(software_drawing(compositor.RENDERER))
+        no_card = bool(software_drawing(card.RENDERER))
     except Exception:
         no_card = False
     # No graphics driver (llvmpipe): there is no card to decode on, so the engine decodes on the CPU anyway

@@ -240,14 +240,12 @@ def _check_graphics(p: PcProfile) -> str:
     found = ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"
     try:  # what really draws: with no graphics driver it is the CPU, whatever card is fitted
         from sprigcast.app.lowend import software_drawing
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        p.extra["renderer"] = compositor.RENDERER
-        if software_drawing(compositor.RENDERER):
-            from sprigcast.render import software_gl
-
-            what = tr("Graphics without OpenGL 3.3") if software_gl.ACTIVE else tr("No graphics driver")
-            return tr("{what}: the CPU draws the picture ({how})", what=what, how=software_drawing(compositor.RENDERER))
+        p.extra["renderer"] = card.RENDERER
+        if software_drawing(card.RENDERER):
+            what = tr("No graphics driver")
+            return tr("{what}: the CPU draws the picture ({how})", what=what, how=software_drawing(card.RENDERER))
     except Exception:
         pass
     return found
@@ -1293,7 +1291,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
         notes.append("No stream set up yet. Add one in Settings › Going Live › Destinations, then run this again.")
     held = p.extra.get(HELD) or []
     if held:
-        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "
+        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings › "
                      "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")

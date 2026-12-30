@@ -1,15 +1,15 @@
 {
  "acorn_toss": [
-  101,
-  "a9b66715cbde85b9400fc8dfa13f1acbadfa69502f71a5ef47fcab855526e913"
+  104,
+  "ff1f9b6ef749988b310620bded0ef91603ced6b9ab43930a517836c461fddd64"
  ],
  "ad_break": [
   73,
   "74de415130f7d8e990963dfa42d0a54dd9e64b45deb32fd11ba518b29130d02b"
  ],
  "alerts": [
-  85,
-  "3800262cc7f3ce352da01465f3c5b94ced8c910868305bb16f662d617b497827"
+  86,
+  "340686a5c058b8ba2cd9b80589fa0a7b8bbc111e62f3c5a66646dd1e42297188"
  ],
  "audio_visualizer": [
   72,
@@ -24,8 +24,8 @@
   "3d089e093b80eb0509f754d54f67a34ab10f579f66d01a7ad250e43c7fc24cc3"
  ],
  "chat_walkers": [
-  92,
-  "d1f6abe25ac8cc6fd4398baded9b0b6e66f076b6cff93eaef68e31d1ab48ccc9"
+  93,
+  "85cd301b1900fb56aa21faa08526c0ebc0b626e061049f93b2237fde9b9be35e"
  ],
  "clip_player": [
   75,
@@ -52,20 +52,20 @@
   "069837b9ca4c9b281b04fc9664879f223f0115a22cbcc8891511791b1ee8c56b"
  ],
  "critter_faces": [
-  82,
-  "11ed24bfd81c0755d2a63922269e5eeee1f9d11d3b95a34bc028dd3e627db31f"
+  83,
+  "1d7776f59c769ba1775b298ccea1d20e8f750c2730d1642a8b54081143348a52"
  ],
  "critter_memes": [
-  81,
-  "58268b05a5fbd803c30bab1ab19316a5d38a0b79036196b2ae0e343c204092dc"
+  82,
+  "3743d5c2dc661d402a9471768916f4c09704bdfbdce17314ef84b18a4f044e1e"
  ],
  "death_count": [
   72,
   "0b06041f5ffc59fc6916a0b4cbfcde3989f69eb3db9aa4cd0c6934b8d26de73c"
  ],
  "doodle_patch": [
-  2,
-  "c243bcb3ea1872febf9328500c055f6e66522a628ef88222561852bd52d2cde3"
+  3,
+  "c9aa69a9479d2f15e919851a4a6598365d42f5d6b666bbe94199f719c3000e7a"
  ],
  "emote_wall": [
   72,
@@ -80,12 +80,12 @@
   "d89661b8d6f563035e60a8f87fc047d9e236660d15ac5b300633d72cc48bb4ff"
  ],
  "first_five": [
-  78,
-  "4f0e304cc2f1d6fc8156c1c2ced90e7229616445207d451ae6da669391eb0f6d"
+  79,
+  "86ae7b91fb8120c65bdb1b128582246720cf25ce94473aec43ef7c593a8d48cf"
  ],
  "goal_tracker": [
-  77,
-  "c2c5718e7332c06ec6a4e6fb7102cf77ca1f1534e36cbb0c0d96810b84f6611a"
+  78,
+  "69e902404337d04e2dee632dd49144c754c58d06766c03d9203277b8e2a56648"
  ],
  "hydration": [
   72,
@@ -144,8 +144,8 @@
   "6fc88c09dbbd575c6e278fe0f22e53b65fa9dd499acc7b218975628bd614cbcc"
  ],
  "pond_cast": [
-  118,
-  "44f0890f7a45e8b5cf22259a1d7e76c2fd45b48aed95576dd2bbdfb7f5b48afd"
+  119,
+  "565c7be72986089550ff2ec30f8cea314ec55d5bb250cc8e878599edd911d3b8"
  ],
  "punishments": [
   83,
@@ -184,8 +184,8 @@
   "1edb888de1d8b775fc85db80ef4a5978253ce952928a58f0b58d3b613272cae3"
  ],
  "tier_vote": [
-  82,
-  "fead953ff90ec916d08f91c33a87470e61dd90905858165b39f6d89dc10e399a"
+  84,
+  "6f94cfde439d68f190dffb9cca4d6cda0e1998ebcc2d961b7f3e0cfff883f9ec"
  ],
  "video_requests": [
   76,

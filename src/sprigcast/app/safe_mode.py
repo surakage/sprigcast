@@ -1,5 +1,5 @@
-"""Safe mode: one start with plugins and web panels off and the old (Python) engine, after SprigCast didn't close
-properly.
+"""Safe mode: one start with plugins and web panels off, after SprigCast didn't close properly. The engine is
+the usual one (user 2026-12-30: one engine for everything), and starts again by itself if it stops.
 
 A plugin or web panel that crashes SprigCast while it starts would otherwise do it again on every start.
 After an unexpected close the next start asks first (not when it starts minimized with Windows). Starting
@@ -165,8 +165,8 @@ def ask(seconds: int | None = None) -> bool:
                         f" border-bottom: 1px solid {theme.PANE_LINE};")
     box.body.addWidget(words)
     normal, count = _choice(tr("Start Normally"), tr("Everything on, just like last time."), ("play", "green"))
-    safe, _right = _choice(tr("Safe Mode"), tr("Plugins and web panels off, and the old engine, for this one "
-                                               "start. Nothing is removed."), ("shield", "teal"))
+    safe, _right = _choice(tr("Safe Mode"), tr("Plugins and web panels off for this one start. Nothing is "
+                                               "removed."), ("shield", "teal"))
     for row in (normal, safe):
         row.picked.connect(lambda r=row: (normal.set_checked(r is normal), safe.set_checked(r is safe)))
         box.body.addWidget(row)
