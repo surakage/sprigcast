@@ -484,13 +484,13 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `source.get` | A source's settings. | `source`: name or id |
-| `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. A web page from a known service (Streamlabs, StreamElements, Sound Alerts, TikFinity...) gets its usual size and sound unless you send them, as the web page card does, and the answer's `recognized` says which (`{page, service}`, or null). | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
+| `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. A web page from a known service (Streamlabs, StreamElements, Sound Alerts, TikFinity...) gets its usual size and sound unless you send them, as the web page card does, and the answer's `recognized` says which (`{page, service}`, or null). A media leaf takes `file` as its `path`. Settings the kind doesn't have are kept but named in `unknown` (a misspelling, most likely). | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
 | `source.rename` | Give a source a new name. | `source`: name or id, `name`: new name |
 | `source.refresh` | Load a web page source again, now. `not_allowed` while the page isn't open (off screen): it loads fresh when it's shown. | `source`: name or id |
 | `source.standBy` | Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down (`on`, default: switch it). The stream goes on; the camera stays open, so it comes back at once. `source.changed` says when it changes (`settings.stand_by`). Hotkey `stand-by:<source id>` does the same. | `source`, `on?` |
 | `source.remove` | Remove a source, taking it out of every bloom and sprig it's in. Answers `removed`, `places`. | `source`: name or id |
 | `source.rotate` | Turn a source to an angle wherever it's shown (0: upright again). | `source`: name or id, `degrees`: clockwise, -3600 to 3600 |
-| `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
+| `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... Answers `unknown` naming settings the kind doesn't have, as `source.new` does. | `source`: name or id, `settings`: {key: value} |
 | `sources.list` | Every source (cameras, text, browser pages, images, sounds...). | none |
 
 A Color source's settings: `color`, `width`, `height` and `fill` (solid, straight, round). A straight or round fill fades from `color` to `end_color`, through `middle_color` when it isn't empty; `angle` (0 to 360) turns a straight one. A garden's old Gradient plugin sources are Colors now: their `shape` is `fill` and their `start_color` is `color`.
