@@ -666,7 +666,7 @@ class GettingStartedDialog(QDialog):
         chrome = h - self.pages_scroll.height()
         self.resize(w, min(h, need + chrome))
         # (user 12-27 size limits) laid out for this width once: never narrower than it opened
-        self.setMinimumWidth(self.width())
+        self.setMinimumSize(self.width(), min(self.height(), 640))  # (Dew: at 246 its choices were cut)
 
     # Step 1: your show ----------------------------------------------------------------------------------
 

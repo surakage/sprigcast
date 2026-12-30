@@ -241,7 +241,7 @@ The plugins that are added (enabled) and the store's others (not enabled), each 
 
 #### `plugins.simulate`
 
-Show a made-up event on a plugin leaf, as right-click > Preview does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
+Show a made-up event on a plugin leaf, as right-click › Preview does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
 
 ```json
 {"id": "1", "do": "plugins.simulate"}
@@ -249,7 +249,7 @@ Show a made-up event on a plugin leaf, as right-click > Preview does: {"source",
 
 #### `plugins.simulations`
 
-The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers: {"source"} answers {"simulations": [{"id", "label", "platform"}]}.
+The made-up Twitch, YouTube and Kick events a plugin leaf's right-click › Preview offers: {"source"} answers {"simulations": [{"id", "label", "platform"}]}.
 
 ```json
 {"id": "1", "do": "plugins.simulations"}
@@ -272,7 +272,7 @@ Put an app in an App Split channel (out of any other): its sound plays there and
 
 #### `audioSplit.get`
 
-App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
+App Split (Tools › Sound › App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -360,7 +360,7 @@ Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since
 
 #### `automod.get`
 
-Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
+Auto Mod's settings (Tools › Chat › Chat Bot › Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -789,7 +789,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → Chat → TikFinity sends TikTok chat) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools › Chat › TikFinity sends TikTok chat) |
 | `room` | no | string | YouTube: one live stream's chat (a chat.received line's room); without it each live stream's (a YouTube video id (chat.received's room)) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
@@ -948,7 +948,7 @@ One Sap field's value as chat would show it, e.g. {sap: "apex", field: "rp.gaine
 
 #### `chatbot.saps`
 
-The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.
+The Chat Bot's Saps (live data from a website, Chat Bot › Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -1041,7 +1041,7 @@ Save the last seconds as a clip (gets clips ready first if they're off). Answers
 
 #### `clips.set`
 
-Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks.
+Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps (Settings › Recording › Clips). Clips that are ready start again with the new length or tracks.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -6161,7 +6161,7 @@ High volume: only when asked for by name.
 | `not_mine` | Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one. |
 | `needs_affiliate` | The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions). |
 | `missing_scope` | The sign-in is missing a permission; scope names it, and Settings › Going Live › Destinations reconnects. |
-| `not_paired` | Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in. |
+| `not_paired` | Only a paired device (Settings › Connections) may ask this, not a web link or password sign-in. |
 
 ## Close codes
 

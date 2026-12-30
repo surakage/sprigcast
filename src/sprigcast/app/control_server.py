@@ -376,7 +376,7 @@ class WindowHost:
         """None: live now. A problem (text), or {"warnings": [...]} when the doctor says wait (nothing started).
         {"warnings": [...], "started": True} when force went live past them."""
         if not any(o.type == "stream" and o.enabled for o in self.w.collection.outputs):
-            return "No place to stream to is switched on (Live → Destinations)."
+            return "No place to stream to is switched on (Live › Destinations)."
         if self.w.streaming is not None:
             return None
         log.info("stream: go live asked (from an app)")
@@ -391,7 +391,7 @@ class WindowHost:
         """Like start_stream, for recording (the warning is low space on the drive)."""
         col = self.w.collection
         if not any(c.enabled and c.id in col.recording.canvases for c in col.canvases):
-            return "No canvas is ticked for recording (Settings → Recording)."
+            return "No canvas is ticked for recording (Settings › Recording)."
         if self.w.recording is not None:
             return None
         return _outcome(self.w._start_recording(remote=True, force=force))

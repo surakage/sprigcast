@@ -173,7 +173,7 @@ class SeedsWindow(CardDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         done = QPushButton(tt("Done"))
-        done.setStyleSheet(PRIMARY_PILL)
+        done.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS)
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.setDefault(True)
         done.clicked.connect(self.accept)

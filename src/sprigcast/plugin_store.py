@@ -178,8 +178,8 @@ def needs_sign_in(platforms: tuple[str, ...]) -> str:
 
         if not tikfinity.SUPPORTED:  # TikTok comes through TikFinity's Windows app only
             return f"Sign in to {said}" if said else "TikTok needs the TikFinity app, which runs on Windows only"
-        return (f"Sign in to {said} or turn on Tools → Chat → TikFinity" if said
-                else "Get TikFinity and turn it on in Tools → Chat → TikFinity")
+        return (f"Sign in to {said} or turn on Tools › Chat › TikFinity" if said
+                else "Get TikFinity and turn it on in Tools › Chat › TikFinity")
     return f"Sign in to {said}"
 
 

@@ -286,7 +286,7 @@ class RecordingCards(PageCards):
         page.what_card.add(
             line("Sound tracks", self.record_tracks,
                  tip="Each track picked is its own track in the file, so an editor shows them apart.\nWhat goes on each "
-                     "track is set in Tools → Sound → Tracks."),
+                     "track is set in Tools › Sound › Tracks."),
             line("Sound only", self.sound_only,
                  tip="Record just the sound, with no picture: lighter, and ready for a podcast.\nWAV is the best quality, "
                      "FLAC is smaller with nothing lost, MP3 is smallest."),
@@ -442,7 +442,7 @@ class RecordingCards(PageCards):
             line("Sound", self.clip_tracks,
                  tip="Which sound a clip keeps. Clips mix is everything clips hear as one track; each track picked is\nits "
                      "own track in the file, so an editor shows them apart (game and mic only: pick those tracks).\nWhat "
-                     "goes on each track is set in Tools → Sound → Tracks."),
+                     "goes on each track is set in Tools › Sound › Tracks."),
             folder_row,
             line("Start when SprigCast opens", self.clips_on_start,
                  tip="Otherwise the first press of Clips on Live gets them ready"),

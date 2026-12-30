@@ -25,7 +25,7 @@ class TrackPicker(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         self.buttons: dict = {}
-        choices = [(0, tt("Clips mix"), tr("Everything clips hear, mixed into one track (Tools → Sound)"))] if with_mix else []
+        choices = [(0, tt("Clips mix"), tr("Everything clips hear, mixed into one track (Tools › Sound)"))] if with_mix else []
         choices += [(n, track_label(collection, n), tr("Track {n} as its own track in the file", n=n))
                     for n in range(1, len(AUDIO_TRACKS) + 1)]
         for number, label, tip in choices:

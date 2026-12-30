@@ -48,11 +48,12 @@ def test_name_dialog_keeps_or_renames(monkeypatch):
 
 def test_only_a_sound_name_sprigcast_made_follows_the_device():
     assert sound_name("audio_input", "default") == "Mic"
-    assert sound_name("audio_output", "default") == "Desktop audio"
+    assert sound_name("audio_output", "default") == "Desktop Sound"
     assert sound_name("audio_input", "Microphone (Voicemod)") == "Microphone"
     for made in ("Mic", "Mic (UG-08S)", short_name("UG-08S", "Mic")):
         assert sound_name_is_ours(made, "audio_input", "UG-08S")
-    assert sound_name_is_ours("Desktop audio", "audio_output", "default")
+    assert sound_name_is_ours("Desktop Sound", "audio_output", "default")
+    assert sound_name_is_ours("Desktop audio", "audio_output", "default")  # (its name until 0.7 build 12)
     assert not sound_name_is_ours("[AIC] Microphone", "audio_input", "UG-08S")
     assert not sound_name_is_ours("Mic (Microphone (Voicemod))", "audio_input", "UG-08S")
 

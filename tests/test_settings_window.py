@@ -269,31 +269,70 @@ def test_stream_quality_tiles_set_every_place_the_same(app):
     w.close()
 
 
-def test_add_place_asks_which_one_then_opens_it_filled_in(app):
-    """(0.7) Never a blank "New place": the pick makes the place, a menu closed without one adds nothing."""
+def _place_pops(monkeypatch, answer):
+    """Every place pop-up Settings opens, answered by `answer(dialog)` (True: saved)."""
+    from sprigcast.app import modal
+
+    seen = []
+
+    def run(dialog):
+        seen.append(dialog)
+        return answer(dialog)
+
+    monkeypatch.setattr(modal, "modal", run)
+    return seen
+
+
+def test_add_place_asks_which_one_then_opens_it_filled_in(app, monkeypatch):
+    """(0.7) Never a blank "New place": the pick makes the place, a menu closed without one adds nothing. The place
+    opens in the same pop-up as Live's (Dew, build 12); Cancel there adds nothing."""
     from sprigcast.app import settings_window as sw
 
     col = _collection()
     w = _window(col, tab="Stream/Destinations")
     w.show()
     app.processEvents()
-    picks = []
+    picks, save = [], []
+
+    def answer(dialog) -> bool:
+        assert dialog.page.hero.text() == "Kick" and dialog.cancel_button.isVisibleTo(dialog)
+        if save:
+            dialog._save()
+        return bool(save)
+
+    seen = _place_pops(monkeypatch, answer)
 
     def pick(menu, _at):
         if picks:
             next(a for a in menu.actions() if a.text() == picks[0]).trigger()
 
-    real, sw.V1Menu.popup = sw.V1Menu.popup, pick
-    try:
-        w.place_grid.add_wanted.emit()
-        assert not w.stream_page.outputs and w.places_stack.currentIndex() == 0
-        picks.append("Kick")
-        w.place_grid.add_wanted.emit()
-        w._flush_slices()
-    finally:
-        sw.V1Menu.popup = real
-    assert [o.service for o in w.stream_page.outputs] == ["kick"] and w.places_stack.currentIndex() == 1
-    assert w.stream_page.hero.text() == "Kick"
+    monkeypatch.setattr(sw.V1Menu, "popup", pick)
+    w.place_grid.add_wanted.emit()
+    assert not w.stream_page.outputs and not seen
+    picks.append("Kick")
+    w.place_grid.add_wanted.emit()
+    assert len(seen) == 1 and not w.stream_page.outputs and not col.outputs
+    save.append(True)
+    w.place_grid.add_wanted.emit()
+    assert [o.service for o in w.stream_page.outputs] == ["kick"] == [o.service for o in col.outputs]
+    w.close()
+
+
+def test_a_destination_opens_lives_own_pop_up_and_keeps_your_unsaved_switches(app, monkeypatch):
+    """(Dew, build 12) Twitch's settings stood twice, laid out two ways: Settings opens the pop-up Live opens."""
+    from sprigcast.app.place_dialog import PlaceDialog
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs = [Output(id=n, type="stream", service=n, canvas="horizontal", key_ref=f"k/{n}", enabled=False)
+                   for n in ("twitch", "kick")]
+    w = _window(col, tab="Stream/Destinations")
+    w.show()
+    seen = _place_pops(monkeypatch, lambda dialog: False)
+    w.stream_page.outputs[1].enabled = True  # switched here, Settings not saved yet
+    w.place_grid.place_opened.emit("twitch")
+    assert isinstance(seen[0], PlaceDialog) and [o.enabled for o in seen[0].page.outputs] == [False, True]
+    assert w.stream_page.outputs[1].enabled and not col.outputs[1].enabled  # Cancel: nothing kept, nothing lost
     w.close()
 
 
@@ -781,8 +820,8 @@ def test_going_live_is_made_in_parts_and_shows_whole(app):
     w = _window(_collection(), tab="Stream", fill_after_show=True)
     w.show()
     w._fill()
-    w._show_place_form()
-    assert w.places_stack.currentIndex() == 1 and w.places_stack.count() == 2
+    w._to_places()
+    assert w.live_cards.isVisible() and not w._slices
     w.close()
 
 
@@ -1522,9 +1561,9 @@ def test_sound_only_and_mic_files_picks(app):
     assert col.recording.sound_only == "flac" and col.recording.mic_files
 
 
-def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
+def test_stream_place_cards_fit_their_words(app):
     """User 2026-12-10: "Horizontal · Enhanced · Test" was cut off by the card's edge, Add Place was a green tile glued
-    to it, and the Server, Size, fps, Bitrate and Extra Canvas boxes stretched across their cards."""
+    to it."""
     import time
 
     from sprigcast.core.scene import Output
@@ -1535,7 +1574,6 @@ def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
     w.resize(1280, 800)
     w.show()
     w.open_tab("Stream/Destinations")
-    page = w.stream_page
 
     def settle(seconds: float = 0.3) -> None:
         end = time.monotonic() + seconds
@@ -1545,12 +1583,6 @@ def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
     settle()
     card = w.place_grid.cards[0]
     assert card.isVisible() and card.sizeHint().width() <= card.width()  # its name and state whole
-    card.opened.emit("tw")
-    settle()
-    assert w.places_stack.currentIndex() == 1 and not page.list.isVisible()  # the cards do the picking
-    for box in (page.size_box, page.fps, page.bitrate, page.extra_canvas, page.server):
-        assert box.minimumWidth() == box.maximumWidth() < 440, box  # snug, not stretched
-    assert page.key.width() == page.server.width()
     w.close()
 
 
@@ -1627,40 +1659,6 @@ def test_sound_is_still_in_settings_and_each_card_opens_its_page(app):
     page.wanted.emit("tracks")
     assert asked == ["tracks"]
     w.close()
-
-
-def test_enhanced_broadcasting_keeps_its_column(app):
-    """(Dew, build 7) Turning Enhanced Broadcasting off showed Picture's Sound row, and the Enhanced card jumped from
-    the right column to the left: each card now keeps its own column."""
-    from sprigcast.core.scene import Output
-
-    col = _collection()
-    col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw"))
-    w = _window(col)
-    w.open_place("tw")
-    w.show()
-    w._v1_stream_places()
-    cards, page = w.stream_cards, w.stream_page
-    cards.setFixedWidth(1400)  # room for two columns
-    app.processEvents()
-
-    def columns() -> list[int | None]:
-        found = []
-        for card in (page._connection, page.video_box, page.enhanced_box):
-            at = None
-            for i in range(cards.grid.count()):
-                inner = cards.grid.itemAt(i).layout()
-                if inner is not None and inner.indexOf(card) >= 0:
-                    at = cards.grid.getItemPosition(i)[1]
-            found.append(at)
-        return found
-
-    assert cards.count == 2 and columns() == [0, 1, 1]
-    for on in (False, True, False):
-        page.enhanced.setChecked(on)
-        app.processEvents()
-        app.processEvents()
-        assert columns() == [0, 1, 1]
 
 
 def test_destinations_made_again_on_screen_are_never_cut(app):

@@ -669,7 +669,7 @@ class VideoRequestsWindow(CardDialog):
         _setting_row(box, "Who Can Skip", self.who_skips, tip="Mods can type !skip in chat")
 
         reward, _note = _card_head("Reward")  # (flat) its own tinted bar
-        reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here"))
+        reward.setToolTip(tr("Make rewards in Tools › Chat › Rewards, then pick one here"))
         box.addWidget(reward)
         self.rewards: dict[str, Any] = {}
         from sprigcast.app import shown_places
@@ -687,7 +687,7 @@ class VideoRequestsWindow(CardDialog):
         rows["youtube"] = self._place_row(box, "youtube", "YouTube", youtube)
         shown_places.show_mine(rows)
         self.fill_rewards()
-        self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs → Plugins) to change these."))
+        self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs › Plugins) to change these."))
         self.no_leaf.setWordWrap(True)
         self.no_leaf.setContentsMargins(EDGE, 8, EDGE, 0)
         self.no_leaf.setStyleSheet(f"color: {theme.WARN}; font-size: 13px; font-weight: 800; background: transparent;")

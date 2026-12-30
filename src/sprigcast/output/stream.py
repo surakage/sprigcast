@@ -76,19 +76,19 @@ class Service:
 
 SERVICES: dict[str, Service] = {
     "twitch": Service("Twitch", "rtmp://live.twitch.tv/app", 6000, "horizontal",
-                      "Key: Twitch Creator Dashboard → Settings → Stream → Primary Stream key.",
+                      "Key: Twitch Creator Dashboard › Settings › Stream › Primary Stream key.",
                       1920, 60, 6000, bandwidth_test=True),
     # RTMPS on 443, as Kick and Facebook (which never dropped) go: plain RTMP on 1935 is the port networks shape.
     "youtube": Service("YouTube", "rtmps://a.rtmps.youtube.com:443/live2", 20000, "horizontal",
-                       "Key: YouTube Studio → Go live → Stream → Stream key.", 1920, 60, 9000),
+                       "Key: YouTube Studio › Go live › Stream › Stream key.", 1920, 60, 9000),
     "kick": Service("Kick", "", 8000, "horizontal",
-                    "Key: Kick dashboard → Settings → Stream URL & Key.",
+                    "Key: Kick dashboard › Settings › Stream URL & Key.",
                     1920, 60, 8000, default_server="rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/"),
     "tiktok": Service("TikTok", "", 6000, "vertical",
                       "Copy the Server URL and Stream Key from TikTok LIVE Producer (needs LIVE access).",
                       1280, 30, 4000),
     "x": Service("X", "", 9000, "horizontal",
-                 "Server and key: X Media Studio → Producer → Sources → Create source.", 1920, 30, 6000),
+                 "Server and key: X Media Studio › Producer › Sources › Create source.", 1920, 30, 6000),
     # Places beyond the everyday ones (the "Show all" list). Each was checked to still take streams from
     # streaming software in 2026. Where the server is the same for everyone it's filled in (default_server);
     # the rest give their own server address and key to paste, so none is guessed there.
@@ -96,13 +96,13 @@ SERVICES: dict[str, Service] = {
     # Nimo TV's global site in 2022) and video hosting sold to companies. Starting quality is a safe one where
     # the site's own numbers weren't found; the limit is then left open (50000) rather than made up.
     "facebook": Service("Facebook", "", 50000, "horizontal",
-                        "Key: Facebook Live Producer → Go live → Streaming software.",
+                        "Key: Facebook Live Producer › Go live › Streaming software.",
                         1920, 60, 6000, default_server="rtmps://live-api-s.facebook.com:443/rtmp/"),
     # Instagram Live (user 2026-12-02): no open API; a professional account's Live Producer on instagram.com gives an
     # RTMPS server and a key that are new every time, and the streamer still presses Go live on Instagram. Its
     # picture is the phone's: 9:16, 720x1280 at 30 fps (Instagram's own advice), so the vertical canvas.
     "instagram": Service("Instagram", "", 6000, "vertical",
-                         "Server and key: instagram.com → Create → Live → Streaming software (professional "
+                         "Server and key: instagram.com › Create › Live › Streaming software (professional "
                          "accounts). The key is new each time: paste the new one, then press Go live on "
                          "Instagram too.", 1280, 30, 3500),
     # BEAM and SharePlay: asked for by name (user, 2026-11-20). Their pages could not be read for the menu path,
@@ -110,30 +110,30 @@ SERVICES: dict[str, Service] = {
     "beam": Service("BEAM", "", 50000, "horizontal", "Server and key: from your BEAM stream settings.",
                     1920, 60, 6000),
     "chzzk": Service("CHZZK", "", 50000, "horizontal",
-                     "Key: CHZZK Creator Dashboard → Broadcasting settings → Stream key.",
+                     "Key: CHZZK Creator Dashboard › Broadcasting settings › Stream key.",
                      1920, 60, 6000, default_server="rtmp://global-rtmp.lip2.navercorp.com:8080/relay"),
     "mixcloud": Service("Mixcloud", "", 50000, "horizontal",
-                        "Key: Mixcloud → Go live → Streaming software (needs Mixcloud Pro).",
+                        "Key: Mixcloud › Go live › Streaming software (needs Mixcloud Pro).",
                         1920, 30, 3500, default_server="rtmp://rtmp.mixcloud.com/broadcast"),
     "niconico": Service("Niconico", "", 50000, "horizontal",
-                        "Key: Niconico Live → Broadcast → Start broadcast, copy the Stream key.",
+                        "Key: Niconico Live › Broadcast › Start broadcast, copy the Stream key.",
                         1280, 30, 3000, default_server="rtmp://liveorigin.dlive.nicovideo.jp/live/input"),
     "restream": Service("Restream", "", 50000, "horizontal",
-                        "Key: Restream → New stream → Encoder | RTMP.",
+                        "Key: Restream › New stream › Encoder | RTMP.",
                         1920, 60, 6000, default_server="rtmp://live.restream.io/live"),
     "shareplay": Service("SharePlay", "", 50000, "horizontal",
                          "Key: from your SharePlay stream settings.",
                          1920, 60, 6000, default_server="rtmp://stream.shareplay.tv"),
     "showroom": Service("SHOWROOM", "", 50000, "horizontal",
-                        "Server and key: SHOWROOM → Go live → External encoder settings.", 1280, 30, 2500),
+                        "Server and key: SHOWROOM › Go live › External encoder settings.", 1280, 30, 2500),
     "soop": Service("SOOP", "", 50000, "horizontal",
-                    "Key: SOOP BJ Center → Broadcasting settings → Stream key.",
+                    "Key: SOOP BJ Center › Broadcasting settings › Stream key.",
                     1920, 60, 6000, default_server="rtmp://stream.soop.live/app/"),
     "vimeo": Service("Vimeo", "", 50000, "horizontal",
-                     "Key: Vimeo event → Use an external encoder (needs a paid plan).",
+                     "Key: Vimeo event › Use an external encoder (needs a paid plan).",
                      1920, 30, 6000, default_server="rtmp://rtmp.cloud.vimeo.com/live"),
     "whowatch": Service("Whowatch", "", 50000, "horizontal",
-                        "Key: Whowatch → Go live → Use an external encoder.",
+                        "Key: Whowatch › Go live › Use an external encoder.",
                         1280, 30, 2500, default_server="rtmps://ingest.global-contribute.live-video.net:443/app"),
     "custom": Service("Custom RTMP", "", 50000, "horizontal", "Any RTMP or RTMPS server URL plus its stream key.",
                       1920, 60, 6000),

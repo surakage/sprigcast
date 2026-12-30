@@ -205,9 +205,8 @@ class LoudnessWindow(CardDialog):
 
     def __init__(self, mixer, parent: QWidget | None = None, meter: LoudnessMeter | None = None):
         super().__init__(tt("Loudness"), parent, width=440)
-        self.add_close()
         self.panel = LoudnessPanel(mixer, meter=meter)
-        done = pop_look.button("Done", pop_look.GO_PILL)
+        done = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.clicked.connect(self.accept)
         self.panel.buttons.addWidget(done)
         self.body.addWidget(self.panel)

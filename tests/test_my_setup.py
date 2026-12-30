@@ -113,14 +113,16 @@ def test_more_than_four_destinations_and_none(app, tmp_path):
     w.close()
 
 
-def test_a_destination_that_needs_its_key_says_so_and_opens_it(app, tmp_path):
+def test_a_destination_that_needs_its_key_says_so_and_opens_it(app, tmp_path, monkeypatch):
     col = _col("youtube")
     col.outputs[0].key_ref = "none"
     w = _open(app, col, tmp_path)
     button = w.setup_page.places["o0"].control
     assert button.text() == "Add Key"
+    opened = []
+    monkeypatch.setattr(w, "_place_pop", lambda place: opened.append(place))
     button.click()
-    assert w.current_tab() == "Going Live" and w.places_stack.currentIndex() == 1
+    assert w.current_tab() == "Going Live" and opened == ["o0"]
     w.close()
 
 
