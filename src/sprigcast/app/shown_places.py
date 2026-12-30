@@ -145,3 +145,11 @@ def start() -> list[str]:
     streamer never starts on Twitch alone, where they couldn't see it)."""
     gone = chat_hidden()
     return [next((p for p in PLACES if p not in gone), "twitch")]
+
+
+def with_mine(places) -> list[str]:
+    """These places as they are, and one of yours as well when none of them shows (a Kick streamer's new command, whose
+    shared start is still Twitch, answers on Kick)."""
+    gone = chat_hidden()
+    places = list(places or ())
+    return places if any(p not in gone for p in places) else [*places, *start()]

@@ -3152,7 +3152,11 @@ class ChatBotWindow(CardDialog):
         try:
             if command is None:
                 self.edit_title.setText(tt("New Command"))
-                command = {"name": "", "aliases": [], "reply": "", **_bot().shared(),
+                from sprigcast.app import shown_places
+
+                start = _bot().shared()
+                command = {"name": "", "aliases": [], "reply": "", **start,
+                           "places": shown_places.with_mine(start.get("places")),
                            "cost": 0, "location": "start",
                            "send_as": _answer_as()}
             else:

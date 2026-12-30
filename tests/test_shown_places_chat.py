@@ -126,3 +126,24 @@ def test_simulate_lists_the_events_of_your_places(mine):
     assert listed(sims[:1]) == ["Follow"]  # a plugin for another platform alone keeps its own
     mine()
     assert listed(sims) == ["Follow", "Gift", "Raid"]
+
+
+def test_something_new_answers_on_a_place_you_are_on(mine):
+    from sprigcast.app import shown_places
+
+    mine("kick")
+    assert shown_places.with_mine(["twitch"]) == ["twitch", "kick"]  # kept, and one that shows
+    assert shown_places.with_mine(["kick", "tiktok"]) == ["kick", "tiktok"]
+    mine("twitch", "kick")
+    assert shown_places.with_mine(["twitch"]) == ["twitch"]
+    mine()
+    assert shown_places.with_mine(["twitch"]) == ["twitch"]
+
+
+def test_twitchs_quick_modes_show_with_twitch(mine):
+    from sprigcast.app import moderation_pages
+
+    mine("kick")
+    assert moderation_pages.HomePage(run=lambda *a, **k: None).quick_card.isHidden()
+    mine("twitch")
+    assert not moderation_pages.HomePage(run=lambda *a, **k: None).quick_card.isHidden()

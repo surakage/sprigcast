@@ -881,10 +881,13 @@ def shop_sample(v: dict[str, Any], unit: str):
     price = tr("free") if not cost else f"{cost:,} {unit}"
     answer = (tr("@CozyFern sent! The streamer will say yes or no.") if v.get("ok") == "ask"
               else tr("@CozyFern got {name}!", name=name))
-    return chat_picture([("CozyFern", "twitch", "!shop"),
-                         ("sprout_helper", "twitch", tr("1. {name}: {price}", name=name, price=price)),
-                         ("CozyFern", "twitch", "!buy 1"),
-                         ("sprout_helper", "twitch", answer)])
+    from sprigcast.app import shown_places
+
+    place = shown_places.start()[0]
+    return chat_picture([("CozyFern", place, "!shop"),
+                         ("sprout_helper", place, tr("1. {name}: {price}", name=name, price=price)),
+                         ("CozyFern", place, "!buy 1"),
+                         ("sprout_helper", place, answer)])
 
 
 # Queues -------------------------------------------------------------------------------------------------------
