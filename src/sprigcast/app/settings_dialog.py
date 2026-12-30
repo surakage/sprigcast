@@ -1097,6 +1097,10 @@ class SettingsDialog(CardDialog):
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
+            # (Dew, build 12: Acorn Toss took a second to open) a grid of things makes the picked one's rows only
+            self.grid_later = plugin_steps.grid_later(
+                cls, [k for k in defaults if k not in hidden], {*beside, *later, *self.reward_picks})
+            later |= {k for own in self.grid_later.values() for k in own}
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
                     continue

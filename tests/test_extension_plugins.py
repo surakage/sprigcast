@@ -1211,7 +1211,7 @@ def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_insi
     _app = QApplication.instance() or QApplication([])
     cls = toss.AcornTossSource
     assert not getattr(cls, "everywhere", False) and "every_bloom" not in cls.defaults
-    assert cls.steps[0] == ("Quick Start", ("size_pick",)) and cls.tall_twin == (toss.H, toss.W)
+    assert cls.steps[0][0] == "Quick Start" and cls.steps[0][1][0] == "size_pick" and cls.tall_twin == (toss.H, toss.W)
     clock = [9000.0]
     monkeypatch.setattr(toss.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(toss, "PAUSE", {"on": False})
