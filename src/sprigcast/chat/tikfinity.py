@@ -280,7 +280,7 @@ def message_from(event: str, data: dict) -> ChatMessage | None:
         gift = str(data.get("giftName") or "a gift")
         text = f"{name} sent {gift}" + (f" ×{count}" if count > 1 else "")
         return ChatMessage(platform="tiktok", user="", text=text, notice=True, kind="Gift", user_id=uid,
-                           amount=f"{coins:,} coins" if coins else "")
+                           amount=f"{coins:,} coins" if coins else "", count=coins)  # (a TikTok Coins goal)
     return None
 
 
