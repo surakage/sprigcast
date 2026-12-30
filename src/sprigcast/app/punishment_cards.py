@@ -55,6 +55,31 @@ MORE = "more:"  # the pick that opens the sprig's Filters window
 PICK_W = 260
 
 
+
+class _ElideEdit(QLineEdit):
+    """The typing line of the gift box: while it isn't being typed in, a name longer than the box ends in "…"
+    instead of being cut through a letter (Petal, 2026-12-30). The whole name stays its text and its tooltip."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self.hasFocus() or self.fontMetrics().horizontalAdvance(self.text()) <= self._room().width():
+            super().paintEvent(event)
+            return
+        from PySide6.QtGui import QPainter
+        from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+        p = QPainter(self)
+        frame = QStyleOptionFrame()
+        self.initStyleOption(frame)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, frame, p, self)
+        room = self._room()
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+
+    def _room(self):
+        m = self.textMargins()
+        return self.contentsRect().adjusted(m.left() + 2, m.top(), -m.right() - 2, -m.bottom())
+
 class _Lines(QStyledItemDelegate):
     """The drop-down's lines between its groups, in the theme's own line colour (Qt's was lost on the dark one)."""
 
@@ -219,6 +244,7 @@ class PunishmentCards:
         self.gift = combo(9, ElideCombo)
         self.gift.setFixedWidth(PICK_W)
         self.gift.setEditable(True)
+        self.gift.setLineEdit(_ElideEdit(self.gift))
         self.gift.lineEdit().setTextMargins(-2, 0, 0, 0)  # (Petal) its words line up with the other drop-downs
         self.gift.addItem(tt("None"), "")
         from sprigcast.chat import tikfinity
