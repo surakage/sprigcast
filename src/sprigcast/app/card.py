@@ -611,9 +611,13 @@ class FitScroll(QScrollArea):
             window.layout().activate()
 
     def _room(self) -> int:
-        room = screen_room(self.window())
+        window = self.window()
+        room = screen_room(window)
         if room is None or room.isEmpty():
             return 100_000
+        top = getattr(window, "kept_top", None)  # (a plugin's pop-up: its top stays where the others' are)
+        if top is not None and room.top() <= top < room.bottom():
+            return room.bottom() + 1 - top - self.around()
         return room.height() - self.around()
 
     def around(self) -> int:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFormLayout,
@@ -473,6 +473,18 @@ class PictureCard(QFrame):
 
     opened = Signal()
     HEAD = PIC_HEAD
+    found = False
+
+    def show_found(self, ms: int = 1800) -> None:
+        """Its edge in the accent colour for a moment: the card a search went to."""
+        self.found = True
+        self.update()
+
+        def off() -> None:
+            self.found = False
+            self.update()
+
+        QTimer.singleShot(ms, self, off)
 
     def __init__(self, icon: str, name: str, parent: QWidget | None = None):
         from sprigcast.app import icons
@@ -590,8 +602,13 @@ class PictureCard(QFrame):
         p.fillRect(QRectF(0, 0, self.width(), self.HEAD), QColor(theme.RAISED if warm else theme.PANE_TITLE))
         p.fillRect(QRectF(0, self.HEAD - 1, self.width(), 1), QColor(theme.WARN if self.need else theme.PANE_LINE))
         p.restore()
-        p.setPen(QPen(QColor(theme.WARN if self.need else theme.TEXT_BRIGHT if self.head.hasFocus()
-                             else theme.PANE_LINE), wide))
+        if self.found:  # (Dew, build 13: a search's card wasn't clear) the card a search found, for a moment
+            wide = 2
+            edge = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            path = QPainterPath()
+            path.addRoundedRect(edge, PIC_RADIUS, PIC_RADIUS)
+        p.setPen(QPen(QColor(theme.ACCENT if self.found else theme.WARN if self.need
+                             else theme.TEXT_BRIGHT if self.head.hasFocus() else theme.PANE_LINE), wide))
         p.drawPath(path)
         p.end()
 
