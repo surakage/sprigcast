@@ -106,3 +106,27 @@ def test_brand_kits_lights_come_in_parts():
     _pump(400)
     assert w._lights_made is not None and not w._light_steps
     w.close()
+
+def test_guest_link_card_is_wide_enough_once_its_link_comes(monkeypatch):
+    from sprigcast.app import co_stream_card, guest
+
+    app = QApplication.instance() or QApplication([])
+    room = dict(room="abcdefghijklmnop", key="k" * 32, guest_url="https://guest.slothbloom.com/g/abc",
+                host_url="https://guest.slothbloom.com/h#x")
+    monkeypatch.setattr(guest, "state", lambda s: {"state": "waiting", "words": "Waiting"})
+    win = QWidget()
+    win._guest_session = None
+    wait = []
+    win.start_guest_link_soon = wait.append
+    win.start_guest_link = lambda: None
+    card = co_stream_card.guest_card(win)
+    card._card.setFixedWidth(330)  # (wide enough with no link: Windows' wider font, 444 px of buttons in 416)
+    card.show()
+    _pump()
+    wait[0](guest.Session(**room, ask=True))
+    _pump()
+    scroll = card._scroll
+    assert scroll.widget().width() <= scroll.viewport().width() + 1
+    card.close()
+    win.deleteLater()
+    app.processEvents()

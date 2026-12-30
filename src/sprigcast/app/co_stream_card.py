@@ -326,6 +326,9 @@ class GuestLinkCard(CardDialog):
             self.reader = None
             self.quiet = None
             self.idle_note.hide()
+        if self.isVisible() and self.lent_to is None:
+            # A link's own buttons came while the card was up: it was as wide as they need only when it opened with one
+            QTimer.singleShot(0, self, self._widen_to_fit)
 
     def _draw_qr(self, text: str) -> None:
         """The link's QR code, worked out on a worker (1.3 s on the window's thread on an AMD E2 laptop), then drawn
