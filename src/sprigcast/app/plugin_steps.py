@@ -1368,7 +1368,13 @@ def paint_panel_card(frame) -> None:
             continue
     rows.sort(key=lambda r: r[0])
     p.setPen(QPen(QColor(theme.PANE_LINE), 1))
-    for y, _row in rows[:-1]:
+    lines = [y for y, _row in rows[:-1]]
+    for holder in getattr(frame, "panel_grids", ()):  # (Petal, Acorn Toss) and between the picked thing's own rows
+        for wrap in holder.grid_editors.values():
+            if wrap.isVisibleTo(frame):
+                own = [r for r in wrap.findChildren(QWidget, "setSubRow") if r.isVisibleTo(frame) and r.height() > 0]
+                lines += sorted(r.mapTo(frame, r.rect().bottomLeft()).y() for r in own)[:-1]
+    for y in lines:
         p.drawLine(14, y + 1, frame.width() - 14, y + 1)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
@@ -1450,6 +1456,12 @@ def panel_rows(root: QWidget) -> None:
             rows = up.__dict__.setdefault("panel_rows", [])
             if row not in rows:
                 rows.append(row)
+    for holder in root.findChildren(QWidget, "thingHolder"):
+        up = holder.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        if up is not None and holder not in up.__dict__.setdefault("panel_grids", []):
+            up.panel_grids.append(holder)
 
 
 MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the card's edges (only the middle scrolls)

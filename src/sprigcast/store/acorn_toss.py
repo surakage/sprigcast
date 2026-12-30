@@ -1738,7 +1738,7 @@ class AcornTossSource(Source):
               **{f"cost_sp_{sid}": f"{name} for Leaves" for sid, name, *_r in SPECIALS},
               **{f"vol_sp_{sid}": f"{name} Volume" for sid, name, *_r in SPECIALS},
               "blocked": "Words Chimeling Never Says (commas)", "bundles": "Bundles (into the Pouch)",
-              "bundle_10": "10 of One: Off", "bundle_25": "25 of One: Off", "stamps": "Stamp Card",
+              "bundle_10": "Discount for 10 of One", "bundle_25": "Discount for 25 of One", "stamps": "Stamp Card",
               "stamp_goal": "Stamps in a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
               "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
@@ -1792,7 +1792,7 @@ class AcornTossSource(Source):
     # (Petal 2026-12-27, the rule for every plugin's pop-up) step 1 is Quick Start: only what gets it running, already
     # filled in. The throwables ship turned on with prices, so the whole grid waits on step 2.
     steps = (("Quick Start", ("size_pick", "stay", "on_screen", "show_names", "sound", "sound_level")),
-             ("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
+             ("Viewer Throws", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
                                      "folder", "pay_custom", "custom_cost", "bits_custom")),
              # (Dew, 0.7 test build 6: 45 rows in one step ran off the screen) the specials, a kind to a step
              ("Specials and Shows", (*_special_rows("special", "show"), "blocked")),
@@ -1822,7 +1822,7 @@ class AcornTossSource(Source):
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     grid_rest = {"Specials and Shows": "For Chimeling Says", "Scares and Memes": "For All Face Memes"}  # the bar over the rest
-    step_tabs = {"Quick Start": "Start", "What Viewers Throw": "Throw", "Specials and Shows": "Specials",
+    step_tabs = {"Quick Start": "Start", "Viewer Throws": "Throw", "Specials and Shows": "Specials",
                  "Scares and Memes": "Memes", "Pranks and Messes": "Pranks", "TikTok Gifts": "Gifts", "Prices for All": "Prices",
                  "Goals and Extras": "Extras"}
     hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
