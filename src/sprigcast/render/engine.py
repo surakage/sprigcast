@@ -376,6 +376,10 @@ class Engine:
         self._box_changed = False  # one changed: said at once, not with the next second's report
         # SPRIGCAST_ENGINE=native: the native engine draws the canvases for the previews (render/native_bridge.py).
         self._native = None
+        self._drawing_rate = 0
+        self._again = None  # render/native_again.py Again: the engine stopped and is being started again
+        self._engine_starts: list[float] = []  # when that was, within its WINDOW_S
+        self._drawing_on = None  # this tick's compositor (it may hold pictures the next engine needs)
         self._engine_edits = False  # this tick the native engine draws the sprig open in Build (PART_VIEW)
         self._build_asked: dict[str, str | None] | None = None  # Build's views asked for this tick (_native_views)
         self._python_drew = True  # last tick Python's compositor drew something (always, without the native engine)
@@ -1014,6 +1018,7 @@ class Engine:
         early_card.close()  # macOS: the first frame is drawn, so the native engine keeps the card awake itself
         fps = drawing_fps(self._collection.canvases)
         interval = self._interval = 1.0 / fps
+        self._drawing_rate = fps
         next_tick = time.perf_counter()
         render_times: deque[float] = deque(maxlen=fps)
         log.info("drawing %d times a second", fps)
@@ -1181,6 +1186,9 @@ class Engine:
             if gpu is not None:
                 gpu.release()
             compositor.release()
+            if self._again is not None:
+                self._again.drop()
+                self._again = None
             if self._native is not None:
                 from sprigcast.render import gpu_share
 
@@ -1196,17 +1204,94 @@ class Engine:
         from sprigcast.render.native_bridge import NativeCanvases
 
         try:
-            self._native = NativeCanvases(self._collection)
-            from sprigcast.render import gpu_share
-
-            gpu_share.set_native(self._native)  # encoders opened from now on take its frames on the card
-            from sprigcast.core import memory_map
-
-            native = self._native  # the memory map line says what the engine holds for its sources
-            memory_map.engine_holds = lambda: native.engine.memory_note()
+            self._use_native(NativeCanvases(self._collection))
         except Exception as exc:  # no native engine: Python's compositor draws everything
             log.warning("native engine: couldn't start (%s); the Python compositor draws everything", exc)
         sprigcore.drain_log()
+
+    def _use_native(self, native) -> None:
+        self._native = native
+        native.on_stop = self._engine_stopped
+        from sprigcast.render import gpu_share
+
+        gpu_share.set_native(native)  # encoders opened from now on take its frames on the card
+        from sprigcast.core import memory_map
+
+        memory_map.engine_holds = lambda: native.engine.memory_note()  # what the memory map line says it holds
+
+    def _engine_stopped(self, why: str) -> bool:
+        """The engine gave up (NativeCanvases.fail). True when it's started again: every picture it had been sent and
+        that Python still has is kept for the next one."""
+        from sprigcast.render import native_again
+
+        if self._again is not None or not native_again.allowed(self._engine_starts, time.monotonic(), why):
+            return False
+        waiting = getattr(self._drawing_on, "textures", None) or {}
+        pictures = {sid: (one.frame, one.order, one.layout) for sid, one in list(waiting.items())
+                    if getattr(one, "frame", None) is not None and hasattr(one, "order")}
+        pictures.update(list(self._held_back.items()))
+        self._again = native_again.Again(self._native, self._collection, pictures, len(self._engine_starts))
+        self._engine_starts.append(time.monotonic())
+        return True
+
+    def _engine_again(self, compositor, now: float) -> bool:
+        """The engine stopped: take over its replacement once that's ready. True while this tick waits for it (the
+        last picture stays, a stream and a recording repeat it): that's shorter than opening Python's drawing."""
+        again = self._again
+        if not again.ready():
+            return again.worth_waiting()
+        self._again = None
+        if again.native is None:
+            from sprigcast.render import native_again
+
+            if native_again.allowed(self._engine_starts, time.monotonic(), again.problem):
+                self._again = native_again.Again(None, self._collection, again.pictures, len(self._engine_starts))
+                self._engine_starts.append(time.monotonic())
+            else:
+                from sprigcast import sprigcore
+
+                sprigcore.note_engine_failed(again.problem)
+            return False
+        for canvas_id in list(self._transitions):
+            self._finish_transition(canvas_id, compositor)
+        with self._taps_lock:
+            takers = [callback for callbacks in self._taps.values() for callback, _size in callbacks]
+        for taker in takers:  # an encoder on the last engine's device can't take this one's textures
+            owner = getattr(taker, "__self__", None)
+            writer = getattr(owner, "writer", None)
+            if getattr(writer, "on_card", False) and hasattr(owner, "card_lost"):
+                owner.card_lost("the engine started again")
+        self._use_native(again.native)
+        self._follow_rate(self._drawing_rate or again.native.fps)
+        self._worn = WornFeed()
+        self._caught.clear()
+        textures = getattr(compositor, "textures", {})
+        for source_id, source in list(self._sources.items()):
+            if source_id in again.pictures or getattr(source, "engine_player", None) is not None \
+                    or source_id not in textures or now - self._painting.get(source_id, float("-inf")) < REST_CALM_S \
+                    or (source.asleep and not getattr(source, "keeps_picture", False)):
+                continue
+            self._retire(source)  # its picture came once and only the card had it: opened again, it sends it again
+            del self._sources[source_id]
+        for source_id, (frame, order, layout) in again.pictures.items():
+            source = self._sources.get(source_id)
+            if source is not None:
+                self._to_engine(self._native, source_id, source, frame, order, layout)
+                self._held_back.setdefault(source_id, (frame, order, layout))
+        self._sync_sources(compositor)
+        self._stirred = True
+        log.warning("Sapwood started again %.1f s after it stopped (%s)", again.took(), again.why)
+        return False
+
+    @staticmethod
+    def _to_engine(native, source_id: str, source, frame, order: str, layout) -> None:
+        if isinstance(frame, drawn.Drawn):
+            native.draw_list(source_id, frame)
+        else:
+            # (One color is a few pixels stretched over its size: the engine has to be told the size,
+            # or it draws a 2 x 2 dot. Python's compositor knows it from the layout.)
+            stretched = size_of(source) if getattr(source, "stretched", False) else None
+            native.upload(source_id, frame, order, layout or stretched)
 
     def _new_compositor(self):
         """Python's compositor, on this thread (its OpenGL context lives here). Beside a working native engine it opens
@@ -3336,6 +3421,7 @@ class Engine:
 
     def _follow_rate(self, fps: int) -> None:
         """The native engine and captures follow the drawing rate when it changes."""
+        self._drawing_rate = fps
         native = self._native
         if native is not None and not native.failed and getattr(native, "fps", fps) != fps:
             try:
@@ -3517,13 +3603,9 @@ class Engine:
                     self._held_back.pop(source_id, None)
                     self._upload(compositor, source_id, frame, source.channel_order, layout)
                 if native is not None and not direct:
-                    if isinstance(frame, drawn.Drawn):
-                        native.draw_list(source_id, frame)
-                    else:
-                        # (One color is a few pixels stretched over its size: the engine has to be told the size,
-                        # or it draws a 2 x 2 dot. Python's compositor knows it from the layout.)
-                        stretched = size_of(source) if getattr(source, "stretched", False) else None
-                        native.upload(source_id, frame, source.channel_order, layout or stretched)
+                    self._to_engine(native, source_id, source, frame, source.channel_order, layout)
+                elif self._again is not None and not direct:  # the engine is being started again: it gets this one
+                    self._again.pictures[source_id] = (frame, source.channel_order, layout)
             spent = time.perf_counter() - began
             self._charge(source_id, source, spent)
             if spent > slowest[1]:
@@ -3560,6 +3642,9 @@ class Engine:
         self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
         self._window_at = ""
         self._tick_now = now
+        self._drawing_on = compositor
+        if self._again is not None and self._engine_again(compositor, now):
+            return
         if self._rests(now):
             if self._light_tick(compositor, now):
                 return
@@ -3655,6 +3740,8 @@ class Engine:
                         worn=self._worn.layers, **self._left_out_deep())
             native.check(now)
             sprigcore_drain()
+            if self._again is not None:
+                return  # it just stopped: the next tick looks for the new one
             self._mark("native engine")
         else:
             self._engine_views, self._riders = {}, {}
@@ -3745,6 +3832,8 @@ class Engine:
                     self._served_views.update(self._riders.get(canvas.id, ()))
                     self._mark(f"{canvas.id} streams and recordings")  # the engine's finished frames, handed on
                     outputs = ()
+            if self._again is not None and native is not None:
+                return  # it stopped on this canvas: the next tick has the new one, before Python's drawing is opened
             if not self._engine_staged(native, canvas, now):
                 self._render_staged(compositor, canvas, sizes, now)
             self._render_clean(compositor, canvas, sizes, now, taps.get(f"clean:{canvas.id}", ()), native)

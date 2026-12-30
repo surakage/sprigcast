@@ -158,8 +158,15 @@ To try the gates on a real PC, start SprigCast with `SPRIGCAST_ENGINE_FAULT` set
 `kind@seconds` items separated by commas, each optionally `xN` to repeat. `3@60` loses the graphics card a minute
 in (expect "rebuilding the device" then "the device is rebuilt" in the log, and the picture back within a
 moment); `2@60` is an access violation; `4@60` a stuck frame (the log says so, then that it is going again);
-`1@60x7` faults seven times running, so the engine stops and the log says the Python compositor draws again.
+`1@60x7` faults seven times running, so the engine stops and is started again.
 Recordings and streams should carry on through all of them.
+
+An engine that stopped is started again by itself (`render/native_again.py`): the old one is closed and a new one made
+on a thread of their own, then the render thread takes it over (`Engine._engine_again`) with the newest picture of every
+source. The canvas stands still meanwhile, about 0.2 s, and recordings and streams repeat the last frame; when it takes
+longer than 1.5 s the Python compositor draws until it is there. Up to five times in ten minutes, each after a longer
+wait, and at most twice after a frame that never ended (that engine can't be closed). After that Python draws until
+SprigCast is restarted. `SPRIGCAST_NO_ENGINE_RESTART=1` never starts it again.
 
 **A card that is behind.** Nothing in the frame waits on the graphics card, so the frame thread could hand a
 slow card more work than it finishes. Each drawn frame ends with a mark (an event query); when work handed over

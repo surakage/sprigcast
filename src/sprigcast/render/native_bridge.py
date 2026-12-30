@@ -267,7 +267,10 @@ class NativeCanvases:
     """The native engine as the render thread uses it. Every call is safe: a failure turns it off (``failed``)
     and the Python compositor carries on alone."""
 
-    def __init__(self, collection: SceneCollection, warp: bool = False):
+    why = ""  # why it stopped
+    on_stop = None  # told why it stopped; True when it gets another engine started (render/engine.py)
+
+    def __init__(self, collection: SceneCollection, warp: bool = False, again: bool = False):
         from sprigcast.core.scene import drawing_fps
 
         self.fps = drawing_fps(collection.canvases)
@@ -325,7 +328,7 @@ class NativeCanvases:
         # build 14), and Python's compositor would be slower still there, so it gets the start-up wait too.
         self._on_cpu = sys.platform != "win32" and _software_here()
         self._hung_said = False
-        self._faults = planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
+        self._faults = [] if again else planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
         self._began: float | None = None
         if self._faults:
             log.warning("native engine: SPRIGCAST_ENGINE_FAULT is set: %d deliberate faults planned", len(self._faults))
@@ -381,10 +384,14 @@ class NativeCanvases:
     def fail(self, why: str) -> None:
         if not self.failed:
             self.failed = True
+            self.why = why
             drawn.ENGINE = drawn.FACES = drawn.BEAUTY = drawn.WARP = False
+            self._unlink_all()
+            if self.on_stop is not None and self.on_stop(why):
+                log.error("native engine: %s; starting it again", why)
+                return
             log.error("native engine: %s; the Python compositor draws the previews again", why)
             sprigcore.note_engine_failed(why)  # the window says the old engine is in use (app/main.py)
-            self._unlink_all()
 
     def upload(self, source_id: str, frame, channel_order: str, size) -> None:
         """A source's new picture. The first picture after a quiet spell is kept by the engine (a still picture
@@ -1279,10 +1286,10 @@ class NativeCanvases:
             self._hung_said = False
         self._hung_ticks = stats.get("ticks", 0)
 
-    def close(self) -> None:
+    def close(self, settle: float = 0.0) -> None:
         drawn.ENGINE = drawn.FACES = drawn.BEAUTY = drawn.WARP = False
         self._unlink_all()
         try:
-            self.engine.close()
+            self.engine.close(settle) if settle else self.engine.close()
         except Exception:
             log.exception("native engine: closing failed")

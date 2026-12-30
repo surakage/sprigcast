@@ -20,6 +20,7 @@ import functools
 import logging
 import os
 import sys
+import time
 import threading
 import weakref
 from pathlib import Path
@@ -1708,14 +1709,17 @@ class Engine:
         """Crash gate checks (tests only): 1 exception, 2 access violation, 3 lost card, 4 a 3 s stuck frame."""
         _check(_need().sc_engine_debug_fault(self.handle, kind))
 
-    def close(self) -> None:
+    def close(self, settle: float = 0.0) -> None:
+        """``settle``: SprigCast runs on, so other threads get this long to finish a call they are in."""
         if self._handle:
             lib = _need()
             for preview in list(self._previews):
                 lib.sc_engine_preview_detach(self._handle, preview)
             self._previews.clear()
-            lib.sc_engine_destroy(self._handle)
-            self._handle = ctypes.c_void_p()
+            handle, self._handle = self._handle, ctypes.c_void_p()  # no call finds it from here on
+            if settle:
+                time.sleep(settle)
+            lib.sc_engine_destroy(handle)
             drain_log()
 
     def __enter__(self):
