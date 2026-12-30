@@ -457,7 +457,8 @@ messages you sent stay on Twitch, YouTube or Kick under those services' own rule
 settings with you. You must be 13 or older to make an account (or older where your local law requires).</p>
 <p><strong>What we keep</strong></p>
 <ul>
-  <li>A random account ID, the date you made the account, and the display name you choose.</li>
+  <li>A random account ID, the date you made the account, the last day you used it, and the display name you
+  choose.</li>
   <li>For each sign-in you link (Twitch, YouTube, Kick, TikTok or Discord): the platform's name for it, your user or
   channel ID on that platform, your display name there, and the address of your public profile picture there. We
   refresh the name and picture address each time you sign in, and we delete them if they haven't been refreshed in 30
@@ -465,8 +466,9 @@ settings with you. You must be 13 or older to make an account (or older where yo
   streaming; no other Google permission is asked for.</li>
   <li>A profile picture, if you upload one. SprigCast resizes it and removes any hidden details such as location
   data before it's sent, and we keep only that copy. It's shown only to you in SprigCast.</li>
-  <li>Settings backups, if you turn them on: your blooms, sprig layouts, plugin settings and Look. We keep the last 3
-  backups, up to 1 MB each.</li>
+  <li>Settings backups, if you turn them on: your blooms, sprig layouts, plugin settings and Look, with the name of
+  the computer each backup came from, when it was made and how many blooms and plugins it holds. We keep the last 3
+  backups, up to 256 KB each.</li>
   <li>If you turn on two-step sign-in: the authenticator secret, and your recovery codes in a form that can't be
   turned back into the codes.</li>
 </ul>
@@ -480,14 +482,14 @@ your settings. We don't sell it, share it, use it for ads or use it to train AI.
 <p><strong>How it's protected and where:</strong> on Cloudflare (Workers and D1) at account.slothbloom.com, always
 over HTTPS. Everything in your account is encrypted with its own key, and that key is locked with another one that is
 kept apart from the database. Sign-ins are found by a one-way code, so your platform IDs aren't stored in readable
-form either. We don't log what you send.</p>
+form either. We keep no logs of requests or of what you send.</p>
 <p><strong>Your choices</strong></p>
 <ul>
   <li><strong>Download My Data</strong> gives you a copy of everything in your account as a JSON file.</li>
   <li><strong>Remove Picture</strong> deletes your uploaded picture right away.</li>
   <li><strong>Delete Account</strong> deletes your account, linked sign-ins, picture, backups and recovery codes right
   away. Cloudflare's database recovery copies are gone within 30 days, and we never restore from them for any other
-  reason.</li>
+  reason. An account nobody has used for 2 years is deleted the same way.</li>
   <li>You can unlink a sign-in, turn two-step sign-in on or off, and Sign Out Everywhere. You can also remove
   SprigCast's Google access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
 </ul>

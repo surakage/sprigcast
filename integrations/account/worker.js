@@ -9,8 +9,13 @@
 // pictures are checked again here (picture.js), and nothing is logged: no bodies, names or ids.
 //
 // Free plan rules (Cypress, 2026-12-30): one D1 database, no R2, no polling; the app backs up after a change, at
-// most every 10 minutes and never while live; per-account storage cap; "last seen" written at most once a day;
-// rate limits are bindings (no D1 writes).
+// most every 10 minutes and never while live; three fixed backup slots per account (so racing uploads can't grow
+// it) and a guard on the database's own size; "last seen" written at most once a day; rate limits are bindings.
+//
+// Security review (2026-12-30): careful actions (link, unlink, new recovery codes, two-step changes, delete) need a
+// two-step code when two-step is on, or a sign-in in the last 15 minutes when it's off, so a stolen session can't be
+// turned into lasting control; sessions end 90 days after the real sign-in however often they're renewed; ten wrong
+// codes lock two-step for an hour; a code works once even when two requests race.
 
 import { cleanName, cleanPicture, readIdentityPass } from "../signin-helper/pass.js";
 import { checkPicture, MAX_PICTURE } from "./picture.js";
@@ -20,9 +25,15 @@ import {
 } from "./seal.js";
 import { checkCode, cleanRecoveryCode, newRecoveryCodes, newSecret, otpauthUri } from "./totp.js";
 
-export const MAX_BACKUP = 1024 * 1024;
-export const MAX_STORED = 2 * 1024 * 1024; // backups + picture, per account
+export const MAX_BACKUP = 256 * 1024; // gzip settings are tens of KB; this keeps the free 500 MB database roomy
 export const KEEP_BACKUPS = 3;
+export const MAX_STORED = KEEP_BACKUPS * MAX_BACKUP + MAX_PICTURE; // per account, by construction (fixed slots)
+export const DB_FULL = 400 * 1024 * 1024; // refuse new data past this, well before D1's 500 MB per database
+export const RECENT_SIGN_IN = 15 * 60;
+export const SESSION_MAX_AGE = 90 * 24 * 60 * 60;
+export const MAX_FAILS = 10;
+export const LOCK_FOR = 60 * 60;
+export const UNUSED_DAYS = 730; // accounts unused for 2 years are deleted
 export const BACKUP_GAP_MS = 10 * 60 * 1000;
 export const MAX_LINKS = 10;
 const SESSION_LIFE = 30 * 24 * 60 * 60;
@@ -93,7 +104,7 @@ async function loadAccount(env, id) {
   const key = await openAccountKey(env, id, row.wrapped);
   const profile = await openJson(key, id, "profile", row.profile);
   const totp = row.totp ? await openJson(key, id, "totp", row.totp) : null;
-  return { id, row, key, profile, totp };
+  return { id, row, key, profile, totp, step: Number(row.totp_step ?? -1) };
 }
 
 async function linksOf(env, account) {
@@ -182,28 +193,55 @@ async function refreshLink(env, account, existing, lookup, identity) {
     .bind(sealed.shown, now(), lookup).run();
 }
 
-async function sessionFor(env, account) {
-  const exp = now() + SESSION_LIFE;
-  return { session: await makeSession(env, account.id, account.row.gen, exp), session_expires_in: SESSION_LIFE };
+// at = when the person really signed in. A renewal keeps it, and no session outlives at + 90 days.
+async function sessionFor(env, account, at = now()) {
+  const exp = Math.min(now() + SESSION_LIFE, at + SESSION_MAX_AGE);
+  return { session: await makeSession(env, account.id, account.row.gen, at, exp), session_expires_in: exp - now() };
+}
+
+// Is the database close to D1's free size? Every D1 answer says how big the database is now.
+async function dbFull(env) {
+  const probe = await env.DB.prepare("SELECT 1").run();
+  return Number((probe.meta && probe.meta.size_after) || 0) > DB_FULL;
 }
 
 // Two-step check for sign-in and for the careful actions. A recovery code works in place of an app code.
 // true when it passed (or two-step is off); otherwise the reply to send.
-async function secondStep(env, account, fields, { required = false } = {}) {
-  const on = !!(account.totp && account.totp.on);
-  if (!on && !required) return true;
+async function secondStep(env, account, fields) {
+  const totp = account.totp;
+  if (!totp || !totp.on) return true;
+  if (totp.locked_until && totp.locked_until > now()) return fail("locked", 429, { until: totp.locked_until });
   if (await limited(env.CODE_LIMITER, `acc:${account.id}`)) return fail("slow_down", 429);
   const code = String(fields.code || "").trim();
   if (!code) return fail("code_needed", 401);
-  if (on && /^\d{6}$/.test(code)) {
-    const step = await checkCode(account.totp.secret, code, account.totp.last ?? -1);
-    if (step === null) return fail("wrong_code", 401);
-    await saveTotp(env, account, { ...account.totp, last: step });
+  let passed = false;
+  if (/^\d{6}$/.test(code)) {
+    const step = await checkCode(totp.secret, code, account.step);
+    // the code's step is claimed in one conditional write, so two racing requests can't both use it
+    if (step !== null) {
+      const claimed = await env.DB.prepare("UPDATE accounts SET totp_step = ? WHERE id = ? AND totp_step < ?")
+        .bind(step, account.id, step).run();
+      passed = !!(claimed.meta && claimed.meta.changes);
+    }
+  } else {
+    const recovery = cleanRecoveryCode(code);
+    passed = !!recovery && (await spendRecovery(env, account.id, recovery));
+  }
+  if (passed) {
+    if (totp.fails) await saveTotp(env, account, { ...totp, fails: 0, locked_until: 0 });
     return true;
   }
-  const recovery = cleanRecoveryCode(code);
-  if (recovery && (await spendRecovery(env, account.id, recovery))) return true;
-  return fail("wrong_code", 401);
+  const fails = (totp.fails || 0) + 1;
+  await saveTotp(env, account, fails >= MAX_FAILS ? { ...totp, fails: 0, locked_until: now() + LOCK_FOR }
+    : { ...totp, fails });
+  return fail(fails >= MAX_FAILS ? "locked" : "wrong_code", fails >= MAX_FAILS ? 429 : 401);
+}
+
+// Careful actions: a two-step code when two-step is on, otherwise a real sign-in in the last 15 minutes.
+async function careful(env, account, fields) {
+  if (account.totp && account.totp.on) return secondStep(env, account, fields);
+  if (now() - account.session.at > RECENT_SIGN_IN) return fail("sign_in_again", 401);
+  return true;
 }
 
 async function spendRecovery(env, accountId, code) {
@@ -231,7 +269,7 @@ function randomId() {
 
 // POST /v1/session {identity, code?, create?}: sign in, or (create: true, after the app showed the 13+ line) make
 // the account. A sign-in that isn't linked yet answers "no_account" so the app can show the create step.
-async function signIn(env, fields) {
+async function signIn(env, fields, ip) {
   const identity = await readIdentityPass(env.ACCOUNT_PASS_SECRET, fields.identity);
   if (!identity) return fail("signed_out", 401);
   const lookup = await lookupOf(env, identity.sub);
@@ -246,6 +284,8 @@ async function signIn(env, fields) {
     return json({ ...(await sessionFor(env, account)), account: await view(env, account, links) });
   }
   if (fields.create !== true) return fail("no_account", 404);
+  if (await limited(env.NEW_LIMITER, ip)) return fail("slow_down", 429);
+  if (await dbFull(env)) return fail("storage_full", 503);
   const id = randomId();
   const { key, wrapped } = await newAccountKey(env, id);
   const account = { id, key, row: { created: now(), gen: 0 }, profile: { name: identity.n || "Streamer", pic: "none" },
@@ -274,12 +314,13 @@ async function recover(env, fields, ip) {
   const hash = await recoveryHash(env, code);
   const found = await env.DB.prepare("SELECT account FROM recovery WHERE hash = ?").bind(hash).first();
   if (!found) return fail("wrong_code", 401);
-  const lookup = await lookupOf(env, identity.sub);
-  const taken = await env.DB.prepare("SELECT account FROM links WHERE lookup = ?").bind(lookup).first();
-  if (taken && taken.account !== found.account) return fail("linked_elsewhere", 409);
+  // spent first, so a code can't be tested without using it up
+  if (!(await spendRecovery(env, found.account, code))) return fail("wrong_code", 401);
   const account = await loadAccount(env, found.account);
   if (!account) return fail("wrong_code", 401);
-  if (!(await spendRecovery(env, account.id, code))) return fail("wrong_code", 401);
+  const lookup = await lookupOf(env, identity.sub);
+  const taken = await env.DB.prepare("SELECT account FROM links WHERE lookup = ?").bind(lookup).first();
+  if (taken && taken.account !== account.id) return fail("linked_elsewhere", 409);
   if (!taken) {
     const sealed = await linkRow(account, lookup, identity);
     await env.DB.prepare("INSERT INTO links (lookup, account, who, shown, linked, refreshed) VALUES (?, ?, ?, ?, ?, ?)")
@@ -306,7 +347,10 @@ async function signedIn(env, request) {
 
 async function me(env, account) {
   const out = await view(env, account, await linksOf(env, account));
-  if (account.session.exp - now() < RENEW_BEFORE) Object.assign(out, await sessionFor(env, account));
+  const { at, exp } = account.session;
+  if (exp - now() < RENEW_BEFORE && at + SESSION_MAX_AGE - now() > RENEW_BEFORE) {
+    Object.assign(out, await sessionFor(env, account, at));
+  }
   return json(out);
 }
 
@@ -336,6 +380,7 @@ async function putPicture(env, account, request) {
   if (!bytes) return fail("too_big", 413, { max: MAX_PICTURE });
   const found = checkPicture(bytes);
   if (found.refused) return fail(found.refused, 400);
+  if (await dbFull(env)) return fail("storage_full", 503);
   const old = await env.DB.prepare("SELECT size, ver FROM pictures WHERE account = ?").bind(account.id).first();
   const stored = (await storedBytes(env, account.id)) - Number((old && old.size) || 0);
   if (stored + bytes.length > MAX_STORED) return fail("storage_full", 413, { max: MAX_STORED });
@@ -375,6 +420,8 @@ async function removePicture(env, account) {
 }
 
 async function addLink(env, account, fields) {
+  const passed = await careful(env, account, fields);
+  if (passed !== true) return passed;
   const identity = await readIdentityPass(env.ACCOUNT_PASS_SECRET, fields.identity);
   if (!identity) return fail("signed_out", 401);
   const lookup = await lookupOf(env, identity.sub);
@@ -397,7 +444,7 @@ async function removeLink(env, account, id, fields) {
   const link = links.find((one) => one.id === id);
   if (!link) return fail("not_found", 404);
   if (links.length < 2) return fail("last_link", 400);
-  const passed = await secondStep(env, account, fields);
+  const passed = await careful(env, account, fields);
   if (passed !== true) return passed;
   if (account.profile.pic === id) {
     account.profile.pic = "none";
@@ -411,36 +458,25 @@ async function putBackup(env, account, request) {
   const bytes = await readCapped(request, MAX_BACKUP);
   if (!bytes) return fail("too_big", 413, { max: MAX_BACKUP });
   if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return fail("not_gzip", 400);
-  const last = await env.DB.prepare("SELECT MAX(made) AS made FROM backups WHERE account = ?").bind(account.id).first();
+  const { results } = await env.DB.prepare("SELECT slot, made FROM backups WHERE account = ? ORDER BY made")
+    .bind(account.id).all();
+  const rows = results || [];
   const made = Date.now();
-  if (last && last.made && made - last.made < BACKUP_GAP_MS) return fail("too_soon", 429);
+  const newest = rows.length ? rows[rows.length - 1].made : 0;
+  if (newest && made - newest < BACKUP_GAP_MS) return fail("too_soon", 429);
+  if (await dbFull(env)) return fail("storage_full", 503);
   const label = cleanName(request.headers.get("x-backup-label") || "") || "SprigCast";
   const count = (name) => Math.max(0, Math.min(99999, Number.parseInt(request.headers.get(name) || "0", 10) || 0));
   const blooms = count("x-backup-blooms");
   const plugins = count("x-backup-plugins");
-  const { results } = await env.DB.prepare("SELECT made, size FROM backups WHERE account = ? ORDER BY made DESC")
-    .bind(account.id).all();
-  const picture = await env.DB.prepare("SELECT size FROM pictures WHERE account = ?").bind(account.id).first();
-  // keep the newest ones that fit beside the new backup: at most 3 in all, inside the account's storage cap
-  let room = MAX_STORED - Number((picture && picture.size) || 0) - bytes.length;
-  if (room < 0) return fail("storage_full", 413, { max: MAX_STORED });
-  const drop = [];
-  let kept = 1;
-  for (const row of results || []) {
-    if (kept < KEEP_BACKUPS && row.size <= room) {
-      kept += 1;
-      room -= row.size;
-    } else drop.push(row.made);
-  }
-  const statements = [
-    env.DB.prepare("INSERT INTO backups (account, made, size, label, data) VALUES (?, ?, ?, ?, ?)").bind(
-      account.id, made, bytes.length, await sealJson(account.key, account.id, `label:${made}`, { label, blooms, plugins }),
-      await seal(account.key, account.id, `backup:${made}`, bytes)),
-  ];
-  for (const old of drop) {
-    statements.push(env.DB.prepare("DELETE FROM backups WHERE account = ? AND made = ?").bind(account.id, old));
-  }
-  await env.DB.batch(statements);
+  // a free slot, else the oldest backup's: never more than three rows, even when uploads race
+  const used = new Set(rows.map((row) => row.slot));
+  const free = [0, 1, 2].find((slot) => !used.has(slot));
+  const slot = free !== undefined ? free : rows[0].slot;
+  await env.DB.prepare("INSERT OR REPLACE INTO backups (account, slot, made, size, label, data) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(account.id, slot, made, bytes.length,
+      await sealJson(account.key, account.id, `label:${made}`, { label, blooms, plugins }),
+      await seal(account.key, account.id, `backup:${made}`, bytes)).run();
   return json({ id: String(made), made, size: bytes.length, label, blooms, plugins }, 201);
 }
 
@@ -458,10 +494,12 @@ async function removeBackup(env, account, made) {
 }
 
 // POST /v1/me/two-step/setup: a new secret to show as a QR code; not on until confirmed with a code from the app.
-async function twoStepSetup(env, account) {
+async function twoStepSetup(env, account, fields) {
   if (account.totp && account.totp.on) return fail("already_on", 400);
+  const passed = await careful(env, account, fields);
+  if (passed !== true) return passed;
   const secret = newSecret();
-  await saveTotp(env, account, { secret, last: -1, on: false });
+  await saveTotp(env, account, { secret, on: false, fails: 0, locked_until: 0 });
   return json({ secret, otpauth: otpauthUri(secret, account.profile.name) });
 }
 
@@ -471,9 +509,10 @@ async function twoStepConfirm(env, account, fields) {
   if (await limited(env.CODE_LIMITER, `acc:${account.id}`)) return fail("slow_down", 429);
   const step = await checkCode(account.totp.secret, String(fields.code || "").trim(), -1);
   if (step === null) return fail("wrong_code", 401);
-  await saveTotp(env, account, { ...account.totp, last: step, on: true }, true);
+  await env.DB.prepare("UPDATE accounts SET totp_step = ? WHERE id = ?").bind(step, account.id).run();
+  await saveTotp(env, account, { ...account.totp, on: true }, true);
   const codes = await newCodes(env, account);
-  return json({ two_step: true, recovery_codes: codes, ...(await sessionFor(env, account)) });
+  return json({ two_step: true, recovery_codes: codes, ...(await sessionFor(env, account, account.session.at)) });
 }
 
 async function twoStepOff(env, account, fields) {
@@ -481,12 +520,12 @@ async function twoStepOff(env, account, fields) {
   const passed = await secondStep(env, account, fields);
   if (passed !== true) return passed;
   await saveTotp(env, account, null, true);
-  return json({ two_step: false, ...(await sessionFor(env, account)) });
+  return json({ two_step: false, ...(await sessionFor(env, account, account.session.at)) });
 }
 
 // POST /v1/me/recovery-codes {code?}: 10 new codes (the old ones stop working). Needs a code when two-step is on.
 async function recoveryCodes(env, account, fields) {
-  const passed = await secondStep(env, account, fields);
+  const passed = await careful(env, account, fields);
   if (passed !== true) return passed;
   return json({ recovery_codes: await newCodes(env, account) });
 }
@@ -496,31 +535,17 @@ async function signOutEverywhere(env, account) {
   return json({ ok: true });
 }
 
-function base64Of(bytes) {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192));
-  return btoa(text);
-}
-
-// GET /v1/me/export: everything in the account, opened, as one JSON file (backups as base64 gzip).
+// GET /v1/me/export: everything in the account, opened, as one JSON file. Backups and the picture are listed with
+// the address that downloads each one as it is (base64 of 1 MB would go past the free plan's CPU limit).
 async function exportData(env, account) {
   const links = await linksOf(env, account);
   const out = await view(env, account, links);
   out.links = links.map(({ place, sub, name, pic, linked }) => ({ place, id: sub.split(":").slice(1).join(":"), name,
     picture: pic, linked }));
-  const row = await env.DB.prepare("SELECT data FROM pictures WHERE account = ?").bind(account.id).first();
-  if (row) {
-    const plain = await open(account.key, account.id, "picture", row.data);
-    out.uploaded_picture = { type: PICTURE_TYPES[plain[0]], base64: base64Of(plain.subarray(1)) };
-  }
-  for (const backup of out.backups) {
-    const data = await env.DB.prepare("SELECT data FROM backups WHERE account = ? AND made = ?")
-      .bind(account.id, backup.made).first();
-    if (!data) continue;
-    backup.gzip_base64 = base64Of(await open(account.key, account.id, `backup:${backup.made}`, data.data));
-  }
+  if (out.has_upload) out.uploaded_picture = { download: "/v1/me/picture" };
+  for (const backup of out.backups) backup.download = `/v1/me/backups/${backup.id}`;
   out.exported = new Date().toISOString();
-  return new Response(JSON.stringify(out, null, 2), {
+  return new Response(JSON.stringify(out), {
     headers: { "content-type": "application/json", "cache-control": "no-store",
       "content-disposition": 'attachment; filename="sprigcast-account.json"' },
   });
@@ -528,11 +553,9 @@ async function exportData(env, account) {
 
 // DELETE /v1/me {code?}: everything goes at once, the wrapped key with it.
 async function deleteAccount(env, account, fields) {
-  const passed = await secondStep(env, account, fields);
+  const passed = await careful(env, account, fields);
   if (passed !== true) return passed;
-  await env.DB.batch(["backups", "pictures", "links", "recovery"].map((table) =>
-    env.DB.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account.id))
-    .concat([env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(account.id)]));
+  await env.DB.batch(removeStatements(env, account.id));
   return json({ deleted: true });
 }
 
@@ -542,8 +565,22 @@ export async function wipeStaleShown(env, at = now()) {
     .bind(at - SHOWN_LIFE).run();
 }
 
+// Daily: delete accounts nobody used for 2 years (a few at a time, to stay light).
+export async function deleteUnused(env, at = now()) {
+  const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE seen_day < ? LIMIT 20")
+    .bind(Math.floor(at / DAY) - UNUSED_DAYS).all();
+  for (const { id } of results || []) await env.DB.batch(removeStatements(env, id));
+}
+
+function removeStatements(env, id) {
+  return ["backups", "pictures", "links", "recovery"].map((table) =>
+    env.DB.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(id))
+    .concat([env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id)]);
+}
+
 function ready(env) {
-  return !!(env.DB && env.ACCOUNT_PASS_SECRET && env.SESSION_KEY && env.DATA_KEY && env.LOOKUP_KEY);
+  const long = (value) => typeof value === "string" && value.length >= 32;
+  return !!(env.DB && long(env.ACCOUNT_PASS_SECRET) && long(env.SESSION_KEY) && env.DATA_KEY && long(env.LOOKUP_KEY));
 }
 
 async function route(request, env) {
@@ -559,7 +596,7 @@ async function route(request, env) {
   const fields = bodyless ? {} : await readFields(request);
   if (!fields) return fail("invalid_request", 400);
 
-  if (path === "/v1/session" && method === "POST") return signIn(env, fields);
+  if (path === "/v1/session" && method === "POST") return signIn(env, fields, ip);
   if (path === "/v1/recover" && method === "POST") return recover(env, fields, ip);
   if (!path.startsWith("/v1/me")) return fail("not_found", 404);
 
@@ -582,7 +619,7 @@ async function route(request, env) {
   const backupMatch = path.match(/^\/v1\/me\/backups\/(\d{10,16})$/);
   if (backupMatch && method === "GET") return getBackup(env, account, backupMatch[1]);
   if (backupMatch && method === "DELETE") return removeBackup(env, account, backupMatch[1]);
-  if (path === "/v1/me/two-step/setup" && method === "POST") return twoStepSetup(env, account);
+  if (path === "/v1/me/two-step/setup" && method === "POST") return twoStepSetup(env, account, fields);
   if (path === "/v1/me/two-step/confirm" && method === "POST") return twoStepConfirm(env, account, fields);
   if (path === "/v1/me/two-step/off" && method === "POST") return twoStepOff(env, account, fields);
   if (path === "/v1/me/recovery-codes" && method === "POST") return recoveryCodes(env, account, fields);
@@ -601,6 +638,8 @@ export default {
     }
   },
   async scheduled(_event, env) {
-    if (env.DB) await wipeStaleShown(env);
+    if (!env.DB) return;
+    await wipeStaleShown(env);
+    await deleteUnused(env);
   },
 };

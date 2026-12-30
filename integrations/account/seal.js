@@ -5,8 +5,8 @@
 // key: the profile, every linked sign-in, the picture, every backup and the 2FA secret. Each sealed value carries
 // the account id and the field it belongs to as extra checked data, so a sealed value copied into another row or
 // another account fails to open. Sign-ins are found by an HMAC of "place:id" with LOOKUP_KEY (another secret), so
-// the database holds no platform ids in the clear either. Delete Account drops the wrapped key with the rows, so
-// even Cloudflare's 30-day recovery copies hold nothing that can be opened without DATA_KEY.
+// the database holds no platform ids in the clear either. Delete Account drops the rows and the wrapped key at once.
+// Cloudflare's database recovery copies (up to 30 days) still hold them sealed; we never restore from those.
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -101,8 +101,10 @@ export async function recoveryHash(env, code) {
   return toBase64Url(await hmac(env.LOOKUP_KEY, `recovery:${code}`));
 }
 
-// The account session the app keeps in the system keychain: "sba1.<payload>.<signature>", payload {acc, g, exp}.
+// The account session the app keeps in the system keychain: "sba1.<payload>.<signature>", payload {acc, g, at, exp}.
 // g is the account's sign-in generation: Sign Out Everywhere and 2FA changes raise it, which ends every session.
+// at is when the person really signed in (renewals keep it), so careful actions can ask for a recent sign-in and a
+// session can't be renewed forever.
 const SESSION_PREFIX = "sba1";
 
 async function sessionKey(env) {
@@ -111,8 +113,8 @@ async function sessionKey(env) {
     ["sign", "verify"]);
 }
 
-export async function makeSession(env, acc, g, exp) {
-  const body = `${SESSION_PREFIX}.${toBase64Url(encoder.encode(JSON.stringify({ acc, g, exp })))}`;
+export async function makeSession(env, acc, g, at, exp) {
+  const body = `${SESSION_PREFIX}.${toBase64Url(encoder.encode(JSON.stringify({ acc, g, at, exp })))}`;
   const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), encoder.encode(body));
   return `${body}.${toBase64Url(new Uint8Array(signature))}`;
 }
@@ -126,7 +128,8 @@ export async function readSession(env, token, now = Math.floor(Date.now() / 1000
       encoder.encode(`${parts[0]}.${parts[1]}`));
     if (!good) return null;
     const note = JSON.parse(decoder.decode(fromBase64Url(parts[1])));
-    if (typeof note.acc !== "string" || typeof note.g !== "number" || typeof note.exp !== "number") return null;
+    if (typeof note.acc !== "string" || typeof note.g !== "number" || typeof note.exp !== "number" ||
+      typeof note.at !== "number") return null;
     return note.exp > now ? note : null;
   } catch {
     return null;

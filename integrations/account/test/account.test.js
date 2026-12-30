@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 
-import worker, { BACKUP_GAP_MS, MAX_STORED, wipeStaleShown } from "../worker.js";
+import worker, { BACKUP_GAP_MS, DB_FULL, MAX_BACKUP, MAX_STORED, RECENT_SIGN_IN, deleteUnused, wipeStaleShown }
+  from "../worker.js";
 import { makeIdentityPass } from "../../signin-helper/pass.js";
 import { checkPicture } from "../picture.js";
 import { codeAt } from "../totp.js";
@@ -41,8 +42,8 @@ async function newAccount(e, sub) {
 
 // a tiny real PNG: 2 x 2, no text chunks
 const PNG = Buffer.from(
-  "89504e470d0a1a0a0000000d49484452000000020000000208020000fdd49a730000001049444154789c63f8cf00044c0c0c0c0c00" +
-  "0f02010061e6b80b0000000049454e44ae426082", "hex");
+  "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a730000001049444154789c63f8cfc000440c100a001f" +
+  "ee03fd8b5f14d40000000049454e44ae426082", "hex");
 
 test("a sign-in that isn't linked asks to make an account; create makes one with the sign-in's name and picture", async () => {
   const e = env();
@@ -105,6 +106,9 @@ test("pictures with hidden details, wrong type or too big are refused", () => {
   assert.equal(checkPicture(withText).refused, "hidden_details");
   const exifJpeg = Buffer.from("ffd8ffe100104578696600004d4d002a00000008ffd9", "hex");
   assert.equal(checkPicture(exifJpeg).refused, "hidden_details");
+  assert.equal(checkPicture(Buffer.concat([PNG, Buffer.from("trailing secret")])).refused, "hidden_details");
+  const timed = Buffer.concat([PNG.subarray(0, 33), Buffer.from("0000000774494d4507ea0c1e000000deadbeef", "hex"), PNG.subarray(33)]);
+  assert.equal(checkPicture(timed).refused, "hidden_details");
   const big = Buffer.from(PNG);
   big.writeUInt32BE(4000, 16);
   assert.equal(checkPicture(big).refused, "too_big");
@@ -149,7 +153,7 @@ test("safety net: backups are kept encrypted, the newest 3, with counts; too soo
     assert.equal((await call(e, "PUT", "/v1/me/backups", { session, raw: file })).status, 429);
     clock += BACKUP_GAP_MS;
     assert.equal((await call(e, "PUT", "/v1/me/backups", { session, raw: Buffer.from("{}") })).status, 400);
-    const big = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(1024 * 1024)]);
+    const big = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(MAX_BACKUP)]);
     assert.equal((await call(e, "PUT", "/v1/me/backups", { session, raw: big })).status, 413);
     const listed = (await (await call(e, "GET", "/v1/me", { session })).json()).backups;
     assert.equal(listed.length, 3);
@@ -178,31 +182,83 @@ test("one account can't read another's backup", async () => {
   assert.equal((await call(e, "GET", `/v1/me/backups/${id}`, { session: two.session })).status, 500);
 });
 
-test("the storage cap is kept", async () => {
+test("racing uploads can't make more than three backups, and a full database refuses new data", async () => {
   const e = env();
   const { session } = await newAccount(e);
-  assert.equal(MAX_STORED, 2 * 1024 * 1024);
+  const chunk = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(MAX_BACKUP - 2, 1)]);
   const realNow = Date.now;
   let clock = realNow();
   Date.now = () => clock;
   try {
-    const chunk = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.alloc(900 * 1024, 1)]);
-    for (let made = 0; made < 3; made += 1) {
-      assert.equal((await call(e, "PUT", "/v1/me/backups", { session, raw: chunk })).status, 201);
-      clock += BACKUP_GAP_MS + 1;
-    }
+    // ten at once: all may pass the gap check, but there are only three slots
+    await Promise.all(Array.from({ length: 10 }, () => {
+      clock += 1;
+      return call(e, "PUT", "/v1/me/backups", { session, raw: chunk });
+    }));
+    assert.ok(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM backups").get().n <= 3);
     const me = await (await call(e, "GET", "/v1/me", { session })).json();
     assert.ok(me.stored <= MAX_STORED);
-    assert.equal(me.backups.length, 2);
+    clock += BACKUP_GAP_MS + 1;
+    e.DB.sizeAfter = DB_FULL + 1;
+    assert.equal((await call(e, "PUT", "/v1/me/backups", { session, raw: chunk })).status, 503);
+    const made = await call(e, "POST", "/v1/session", { body: { identity: await identity("kick:9"), create: true } });
+    assert.equal((await made.json()).error, "storage_full");
   } finally {
     Date.now = realNow;
   }
 });
 
+test("a stolen session can't take over: careful actions need a recent sign-in, and sessions don't live forever", async () => {
+  const e = env();
+  const { session } = await newAccount(e);
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    clock += (RECENT_SIGN_IN + 60) * 1000;
+    const link = await call(e, "POST", "/v1/me/links", { session, body: { identity: await identity("kick:66") } });
+    assert.equal((await link.json()).error, "sign_in_again");
+    assert.equal((await call(e, "POST", "/v1/me/recovery-codes", { session, body: {} })).status, 401);
+    assert.equal((await call(e, "DELETE", "/v1/me", { session, body: {} })).status, 401);
+    assert.equal((await call(e, "POST", "/v1/me/two-step/setup", { session, body: {} })).status, 401);
+    // a fresh sign-in allows them again
+    const fresh = await (await call(e, "POST", "/v1/session", { body: { identity: await identity() } })).json();
+    assert.equal((await call(e, "POST", "/v1/me/recovery-codes", { session: fresh.session, body: {} })).status, 200);
+    // renewals keep the first sign-in's time, so after 90 days the session is gone
+    let kept = fresh.session;
+    for (let day = 25; day <= 75; day += 25) {
+      clock += 25 * 86400 * 1000;
+      const renewed = await (await call(e, "GET", "/v1/me", { session: kept })).json();
+      if (renewed.session) kept = renewed.session;
+    }
+    assert.notEqual(kept, fresh.session);
+    clock += 16 * 86400 * 1000; // day 91 after the real sign-in
+    assert.equal((await call(e, "GET", "/v1/me", { session: kept })).status, 401);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("ten wrong two-step codes lock it for an hour", async () => {
+  const e = env();
+  const { session } = await newAccount(e);
+  const setup = await (await call(e, "POST", "/v1/me/two-step/setup", { session, body: {} })).json();
+  const step = Math.floor(Date.now() / 30000);
+  await call(e, "POST", "/v1/me/two-step/confirm", { session, body: { code: await codeAt(setup.secret, step) } });
+  let last;
+  for (let tries = 0; tries < 10; tries += 1) {
+    last = await call(e, "POST", "/v1/session", { body: { identity: await identity(), code: "123456" } });
+  }
+  assert.equal((await last.json()).error, "locked");
+  const right = await codeAt(setup.secret, step + 1);
+  const locked = await call(e, "POST", "/v1/session", { body: { identity: await identity(), code: right } });
+  assert.equal(locked.status, 429);
+});
+
 test("two-step: set up, confirm, sign-in needs a code, a code works once, a recovery code works once", async () => {
   const e = env();
   const { session } = await newAccount(e);
-  const setup = await (await call(e, "POST", "/v1/me/two-step/setup", { session })).json();
+  const setup = await (await call(e, "POST", "/v1/me/two-step/setup", { session, body: {} })).json();
   assert.match(setup.otpauth, /^otpauth:\/\/totp\/SprigCast/);
   const step = Math.floor(Date.now() / 30000);
   assert.equal((await call(e, "POST", "/v1/me/two-step/confirm", { session, body: { code: "000000" } })).status, 401);
@@ -255,9 +311,9 @@ test("export opens everything; delete removes every row", async () => {
   await call(e, "PUT", "/v1/me/backups", { session, raw: gzipSync("layout") });
   const exported = await (await call(e, "GET", "/v1/me/export", { session })).json();
   assert.equal(exported.links[0].id, "4242");
-  assert.equal(exported.uploaded_picture.type, "image/png");
+  assert.equal(exported.uploaded_picture.download, "/v1/me/picture");
   assert.equal(exported.backups.length, 1);
-  assert.ok(exported.backups[0].gzip_base64);
+  assert.equal(exported.backups[0].download, `/v1/me/backups/${exported.backups[0].id}`);
   assert.equal((await call(e, "DELETE", "/v1/me", { session, body: {} })).status, 200);
   for (const table of ["accounts", "links", "pictures", "backups", "recovery"]) {
     assert.equal(e.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
@@ -287,4 +343,14 @@ test("not set up answers 503 and an error never echoes details", async () => {
   const broken = await call(e, "POST", "/v1/session", { body: { identity: await identity(), create: true } });
   assert.equal(broken.status, 500);
   assert.deepEqual(await broken.json(), { error: "busy" });
+});
+
+test("accounts unused for 2 years are deleted by the daily job", async () => {
+  const e = env();
+  await newAccount(e, "twitch:1");
+  await newAccount(e, "twitch:2");
+  e.DB.raw.prepare("UPDATE accounts SET seen_day = 1 WHERE rowid = 1").run();
+  await deleteUnused(e);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM accounts").get().n, 1);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM links").get().n, 1);
 });

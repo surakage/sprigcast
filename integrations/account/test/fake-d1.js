@@ -16,10 +16,11 @@ export function fakeD1() {
     bind: (...more) => statement(sql, more),
     first: async () => shape(db.prepare(sql).get(...args)),
     all: async () => ({ results: db.prepare(sql).all(...args).map(shape) }),
-    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes), size_after: fake.sizeAfter } }),
     _run: () => db.prepare(sql).run(...args),
   });
-  return {
+  const fake = {
+    sizeAfter: 1024,
     raw: db,
     prepare: (sql) => statement(sql),
     batch: async (statements) => {
@@ -34,4 +35,5 @@ export function fakeD1() {
       }
     },
   };
+  return fake;
 }

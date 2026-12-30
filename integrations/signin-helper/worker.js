@@ -231,7 +231,9 @@ async function identity(fields, env) {
   if (!check || typeof token !== "string" || !token || token.length > MAX_FIELD) {
     return json({ error: "invalid_request" }, 400);
   }
-  if (!env.ACCOUNT_PASS_SECRET) return json({ error: "not_set_up", error_description: "Accounts aren't set up yet." }, 503);
+  if (String(env.ACCOUNT_PASS_SECRET || "").length < 32) {
+    return json({ error: "not_set_up", error_description: "Accounts aren't set up yet." }, 503);
+  }
   let note;
   try {
     note = await identityNote(await check(token, env), env);
@@ -352,7 +354,7 @@ export default {
     // Only a sign-in that asked to stay signed in (or a refresh, when the service hands out a new one) gets it.
     if (ok && body.refresh_token && (refresh || fields.keep === "1")) out.refresh_token = body.refresh_token;
     // An account sign-in (identity=1): this token was just made with SprigCast's own secret, so it is ours.
-    if (ok && fields.identity === "1" && env.ACCOUNT_PASS_SECRET) {
+    if (ok && fields.identity === "1" && String(env.ACCOUNT_PASS_SECRET || "").length >= 32) {
       try {
         const note = await identityNote(await whoFromFreshToken(fields.service, body.access_token, env), env);
         if (!note.error) Object.assign(out, note);

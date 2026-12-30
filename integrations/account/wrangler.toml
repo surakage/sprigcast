@@ -11,10 +11,10 @@ routes = [{ pattern = "account.slothbloom.com", custom_domain = true }]
 [triggers]
 crons = ["17 9 * * *"]
 
-# Logs carry status and timing only (Cedar's rule 8): the Worker writes no logs of its own.
+# No Workers Logs at all (Cedar's rule 8): they would keep each request's address, country and headers. The
+# Worker writes no logs of its own either. The dashboard's request counts and CPU charts still work without them.
 [observability]
-enabled = true
-head_sampling_rate = 1
+enabled = false
 
 # Secrets (never here), set with npx wrangler secret put <NAME>:
 #   ACCOUNT_PASS_SECRET  the same value as on the sign-in helper (it signs identity notes, this checks them)
@@ -37,6 +37,15 @@ namespace_id = "4470"
 
   [ratelimits.simple]
   limit = 60
+  period = 60
+
+# At most 3 new accounts a minute from one address.
+[[ratelimits]]
+name = "NEW_LIMITER"
+namespace_id = "4472"
+
+  [ratelimits.simple]
+  limit = 3
   period = 60
 
 # At most 5 two-step or recovery code tries a minute, per account and per address.

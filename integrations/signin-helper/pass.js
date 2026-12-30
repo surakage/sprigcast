@@ -112,6 +112,7 @@ export function cleanName(name) {
 }
 
 export async function makeIdentityPass(secret, sub, name, picture, exp) {
+  if (!secret || String(secret).length < 32) throw new Error("ACCOUNT_PASS_SECRET too short");
   const payload = toBase64Url(encoder.encode(JSON.stringify({
     aud: IDENTITY_AUD, sub, n: cleanName(name), pic: cleanPicture(picture), exp })));
   const body = `${IDENTITY_PREFIX}.${payload}`;
@@ -121,7 +122,7 @@ export async function makeIdentityPass(secret, sub, name, picture, exp) {
 
 // The note's {sub, n, pic, exp} when it is ours, meant for accounts, unchanged and not run out yet; otherwise null.
 export async function readIdentityPass(secret, pass, now = Math.floor(Date.now() / 1000)) {
-  if (!secret || typeof pass !== "string" || pass.length > 2048) return null;
+  if (!secret || String(secret).length < 32 || typeof pass !== "string" || pass.length > 2048) return null;
   const parts = pass.split(".");
   if (parts.length !== 3 || parts[0] !== IDENTITY_PREFIX) return null;
   try {
