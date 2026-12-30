@@ -622,6 +622,13 @@ def test_plugins_simulate_finds_the_running_leaf_through_the_host():
                                                              "platform": "twitch"}]}
     assert _fails(api, "plugins.simulate", source="cam", simulation="twitch:fight") == "busy"
     assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
+    # Asleep: running but on no bloom on screen, so nobody sees the Preview (Dew, build 13: Pond Cast said "shown")
+    sleeper = Running()
+    sleeper.asleep = True
+    host.source_instance = lambda source_id: sleeper
+    with pytest.raises(ApiError) as info:
+        api.run("plugins.simulate", {"source": "cam", "simulation": "twitch:follow"})
+    assert info.value.code == "not_allowed" and info.value.extra.get("reason") == "not_on_screen"
 
 
 def test_a_sound_goes_in_and_out_of_the_vod_safe_mix():

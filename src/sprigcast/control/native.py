@@ -978,7 +978,7 @@ class NativeApi:
 
     @action("plugins.simulate", "Show a made-up event on a plugin leaf, as right-click › Preview does: "
             "{\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no "
-            "count changes.")
+            "count changes. A leaf no bloom on screen shows is refused (not_allowed, reason not_on_screen).")
     def plugins_simulate(self, data):
         source_id, simulation = str(data.get("source") or ""), str(data.get("simulation") or "")
         # (The host is the window's Control API view, with no engine of its own: asking it for one found nothing,
@@ -987,6 +987,9 @@ class NativeApi:
         source = instance(source_id) if instance is not None else None
         if source is None:
             raise ApiError("not_found", "That leaf isn't showing now (put it on a bloom first).")
+        if getattr(source, "asleep", False):  # running, but no bloom on screen shows it: nobody sees or hears it
+            raise ApiError("not_allowed", f"{source_id} isn't on screen in any bloom, so nobody would see or hear "
+                                          "the Preview: show a bloom it's in first.", reason="not_on_screen")
         if not source.simulate(simulation):
             # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
             # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
