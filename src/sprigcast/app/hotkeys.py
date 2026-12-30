@@ -274,7 +274,9 @@ class Hotkeys(QObject):
 
     def apply(self, hotkeys: dict[str, str]) -> None:
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
-        if bindings and sys.platform == "win32" and self._swap(bindings):
+        # Windows: a garden with no hotkeys keeps the listener too, with nothing to listen for, so the next garden
+        # with some doesn't make a new one on the window's thread (Dew, build 13: 409-812 ms on Test Garden -> Main).
+        if sys.platform == "win32" and self._swap(bindings):
             return
         self.stop()
         if not bindings:
@@ -323,6 +325,7 @@ class Hotkeys(QObject):
         except Exception:  # noqa: BLE001 - a key pynput can't parse: start afresh the usual way
             return False
         listener._hotkeys = fresh  # one assignment: its thread sees the old list or the new one, never half
+        self.mode = "global" if fresh else "off"
         return True
 
     def _apply_native(self, bindings: dict[str, str]) -> None:
