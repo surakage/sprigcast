@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -138,6 +138,14 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- The older engine is gone: Sapwood draws and mixes everything on every system, also on Windows PCs with no
+  working graphics card, in safe mode and on software-drawn Macs (#2998, #2999, #3003, #3004, #3006). After
+  Sapwood starts again, encoders go back on the graphics card and sound keeps its time (#3005).
+- Sprigs that are off screen aren't read for sound until they're back (#3015).
+- One Twitch page, one Ducking page and one way to close a window; look, order and wording fixes from the
+  build 12 window check (#3011, #3017). Tier Vote gets a right-click Preview (#3009); Preview menus and
+  Optimize in Spanish and French (#3010).
+
 - Sign in with TikTok is back in Settings → Stream and Accounts: TikTok approved the app (as "SlothBloom"), so
   SprigCast now uses its production key. If you signed in with TikTok during testing, sign in again.
 
@@ -213,6 +221,18 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Build 12: once a plugin had used a redemption queue, Critter Catch catches, Baskets, critter health and Acorn
+  Toss extras stopped being saved and were lost at close; a redeem right after a restart could be missed (#3000).
+- Phone & Guests > Guest Link no longer starts a guest link by itself; a plugin's Settings button opens the right
+  window; Brand Kit > Lights no longer holds; Optimize, Sap, Bot Account, Garden Check and plugin pop-ups no longer
+  cut off or jump (#3017).
+- No hold just after start or when switching gardens (#2995, #3001). Tier Vote's closed settings and Tier Board are
+  let go (#2993); Acorn Toss settings open in about a quarter of the time (#2994).
+- Linking a vertical sprig keeps both placements' filters (#3018).
+- API: plugins.simulate says when busy, record.stop lists its files with a record.saved event, a plugin's own
+  sound counts on the native door, a media sprig takes "file" as its path (#2997, #3002, #3008). A recording's
+  start line says the stream's bitrate when it shares the stream's encoder (#3007).
 
 - Chat Bot: the raffle's !join only works while a raffle is open, and situational commands are left out of the
   command lists (#2156).
