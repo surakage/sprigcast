@@ -358,7 +358,7 @@ class Capture:
                             log.info("Mac screens: the helper's pictures are offered to the engine")
                         else:
                             log.info("Mac screens: Python copies the helper's pictures (%s)", "switched off"
-                                     if os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN") else "the Python engine")
+                                     if os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN") else "no engine to take them")
                     try:
                         os.unlink(path)  # mapped: the file needn't stay in the folder
                     except OSError:

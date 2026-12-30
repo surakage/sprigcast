@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import faulthandler
 import logging
-import os
 import sys
 import threading
 from importlib import resources
@@ -442,7 +441,7 @@ def run() -> None:
     if sprigcore.engine_choice() == "native":  # the default on Windows (docs/native-engine.md)
         cards = sprigcore.adapters()
         logging.info("native engine: %s, cards %s",
-                     "loaded" if sprigcore.available() else "not available, using the Python engine",
+                     "loaded" if sprigcore.available() else "not available",
                      [c["name"] + (f" ({c['screens']} screen{'s' if c['screens'] != 1 else ''})"
                                    if c.get("screens") else "") for c in cards])
         picked = graphics_card.chosen()
@@ -454,7 +453,7 @@ def run() -> None:
             logging.info("hybrid laptop: SprigCast draws on %s, the screen is on %s: previews at 15 a second, "
                          "at most 1280x720", *split)
     else:
-        logging.info("Python engine (%s)", sprigcore.why_python())
+        logging.info("the engine is off (SPRIGCAST_ENGINE=python)")
         from sprigcast.core import systems
 
         if systems.is_linux() or systems.is_mac():
@@ -603,10 +602,6 @@ def run() -> None:
         return safe_mode.ask(*args, **kwargs)
 
     safe = safe_mode.choose(sys.argv, crashed, autostart.start_minimized(sys.argv), ask_safe)
-    if safe and os.environ.get("SPRIGCAST_SAFE_MODE_PYTHON", "0") not in ("", "0") \
-            and sprigcore.engine_choice() == "native":
-        sprigcore.use_python_engine()  # nothing has started yet: this start draws, captures and mixes the old way
-        logging.warning("safe mode: the Python engine for this start")
 
     from sprigcast.app import priority
     from sprigcast.app.theme import apply_theme
@@ -822,7 +817,7 @@ def run() -> None:
     QTimer.singleShot(20_000, pacing.trim_working_set_later)  # start-up's one-time pages (imports, shaders) go back
     from sprigcast.app import engine_warning
 
-    engine_warning.install(window)  # says when the old engine draws on a PC that could run the new one
+    engine_warning.install(window)  # says when the picture stopped
     if plugins.failed:
         names = ", ".join(plugins.failed)
         window.statusBar().showMessage(tr("Some plugins failed to load: {names} (details in the console)", names=names), 20000)

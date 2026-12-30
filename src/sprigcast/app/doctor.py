@@ -113,8 +113,6 @@ class Checkup:
     camera_sizes: dict[str, tuple[tuple[int, int], tuple[int, int]]] = field(default_factory=dict)
     busy_apps: list[tuple[str, float]] | None = None  # other programs' CPU, (name, % of the whole PC); None: not asked
     unreachable: list[str] = field(default_factory=list)  # places whose server wouldn't connect (output/preflight.py)
-    # (what, seconds): what has had Python draw the picture next to the native engine (render/engine.py slow_drawing)
-    slow_drawing: tuple[str, float] | None = None
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
     # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
     set_sound: Callable[[str, dict], None] | None = None
@@ -158,7 +156,6 @@ def examine(c: Checkup) -> list[Finding]:
     found += _oversized(c, small)  # a card read too small isn't told to send less as well (Dew, build 18)
     found += soft
     found += _busy(c)
-    found += _slow_drawing(c)
     found += _slow_sources(c)
     found += [Finding("warning", tr("Places"), tr(line)) for line in c.unreachable]
     from sprigcast.app.garden_check import disk_low, recording_hours
@@ -530,30 +527,6 @@ def _undersized_cards(c: Checkup, flagged: set[str] | None = None) -> list[Findi
                        lambda sid=sid, want=want: c.set_source(sid, {"width": want[0], "height": want[1]}))
             found.append(Finding("warning", tr("Sources"), tr("{name} is read at {w} x {h} but filled into a {ow} x {oh} picture, so it looks soft and smeared: set its Size to {bigger}.", name=cards[sid].name, w=w, h=h, ow=out[0], oh=out[1], bigger=bigger), act=act))
     return found
-
-
-SLOW_LASTS_S = 10.0  # Python drawing next to the native engine this long is worth saying (a screenshot is a blink)
-PASSING = ("a picture asked for", "a transition")  # over by themselves in a moment
-
-
-def _slow_drawing(c: Checkup) -> list[Finding]:
-    """Part of the picture drawn by Python next to the native engine, the way a filter window once made every
-    preview lag (2026-11-30): it only showed in the log. Said in plain words, with what to close."""
-    if c.slow_drawing is None:
-        return []
-    why, seconds = c.slow_drawing
-    if seconds < SLOW_LASTS_S or why in PASSING:
-        return []
-    canvases = {canvas.id for canvas in c.collection.canvases}
-    if why in ("the sprig open in Build", "Build's edited bloom"):
-        text = tr("Build makes SprigCast work harder while it's open: close Build before you go live.")
-    elif why.startswith("view:"):
-        text = tr("A projector or preview window makes SprigCast work harder: close the ones you don't need while live.")
-    elif why in canvases:
-        text = tr("The {canvas} canvas makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.", canvas=why)
-    else:
-        text = tr("Part of the picture makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.")
-    return [Finding("warning", tr("PC"), text)]
 
 
 def _slow_sources(c: Checkup) -> list[Finding]:

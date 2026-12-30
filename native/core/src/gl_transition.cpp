@@ -1,7 +1,7 @@
 // The engine's OpenGL side (macOS and Linux), step 2b: transitions and the NV12 pictures for encoders, as
-// transition.cpp and nv12.cpp do them with Direct3D 11. The shaders are render/compositor.py's own
-// (TRANSITION_FRAGMENT, NV12_FRAGMENT, both drawn by NV12_VERTEX's one triangle), from shader_gl.h, so the
-// picture is the Python engine's. Canvas row 0 is framebuffer row 0 here as in the Python engine: no flips.
+// transition.cpp and nv12.cpp do them with Direct3D 11. The shaders are in shader_gl.h
+// (GLSL_TRANSITION_FRAGMENT, GLSL_NV12_FRAGMENT, both drawn by GLSL_NV12_VERTEX's one triangle). Canvas row 0 is
+// framebuffer row 0: no flips.
 #include "compose_math.h"
 #include "gl_internal.h"
 #include "shader_gl.h"
@@ -84,7 +84,7 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
     const float shown = std::max(0.0f, progress);
     float dir[2] = {how.direction[0], how.direction[1]};
     if (dir[0] == 0 && dir[1] == 0) dir[0] = -1;  // left, as Python's default
-    // render/compositor.py MODES: the same numbers, but the stinger is 7 there (7 is the Move here)
+    // The shader's modes are the same numbers, but the stinger is 7 there (7 is the Move here)
     glUniform1i(p.where("mode"), how.mode == SC_TRANSITION_STINGER ? 7 : how.mode);
     glUniform2f(p.where("out_size"), static_cast<float>(w), static_cast<float>(h));
     glUniform1f(p.where("progress"), shown);
@@ -101,7 +101,7 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
         if (found != dev.comp.sources.end() && found->second.texture.id && !found->second.planar) {
             const Source &src = found->second;
             clip = src.texture.id;  // its swizzle gives the shader RGBA whatever the order it came in
-            // render/compositor.py: the clip (or its picture half, beside a matte) covers the canvas, centred
+            // The clip (or its picture half, beside a matte) covers the canvas, centred
             const double tw = std::max(1, src.pic_w), th = std::max(1, src.pic_h);
             const double half_w = how.matte == SC_STINGER_MATTE_RIGHT ? tw / 2 : tw;
             const double half_h = how.matte == SC_STINGER_MATTE_BELOW ? th / 2 : th;
@@ -137,7 +137,7 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
     bind(1, canvas.incoming.texture.id);
     bind(2, clip ? clip : canvas.outgoing.texture.id);
     bind(3, map ? map : canvas.outgoing.texture.id);
-    if (map) wrap(GL_REPEAT);  // as the Python engine samples a wipe picture (masks on items clamp)
+    if (map) wrap(GL_REPEAT);  // a wipe picture repeats (masks on items clamp)
     draw_triangle(p, canvas.target.fbo, w, h);
     if (map) {
         bind(3, map);

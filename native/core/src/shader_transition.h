@@ -1,4 +1,4 @@
-// Transitions (transition.cpp): render/compositor.py's, line for line.
+// Transitions (transition.cpp), in HLSL: GLSL_TRANSITION_FRAGMENT in shader_gl.h is the same, line for line.
 // Baked into bytecode when the engine is built (tools/shader_bake.cpp): nothing is compiled at run time.
 #pragma once
 
@@ -93,7 +93,7 @@ float4 ps_main(float4 pos : SV_Position) : SV_Target {
     }
     if (mode == 5) return blend(a, b, reveal(leaf_level(q, LEAF_TURN + LEAF_SPIN * p) / level_max, p));
     if (mode == 6) return blend(a, b, reveal(bloom_level(q, BLOOM_SPIN * p) / level_max, p));
-    if (mode == 8) {  // render/compositor.py's stinger, line for line
+    if (mode == 8) {  // a stinger
         float2 st = overlay_rect.xy + uv * overlay_rect.zw;
         float4 base;
         if (matte_offset.x != 0.0 || matte_offset.y != 0.0) {

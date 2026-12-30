@@ -1001,7 +1001,7 @@ int main() {
     print_stats("after a stuck frame", st);
     CHECK(st.late > 0 && st.faulted == 0);
     engine_draws_it("after a stuck frame");
-    // Faulting over and over: the engine gives up (Python's engine takes over) and says so.
+    // Faulting over and over: the engine gives up (render/native_again.py starts another) and says so.
     for (int i = 0; i < 10 && !st.faulted; ++i) {
         const int before = st.rebuilds;
         sc_engine_debug_fault(eng, 3);

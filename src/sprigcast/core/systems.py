@@ -1,6 +1,6 @@
 """What SprigCast needs to know about itself on Linux and macOS.
 
-On both it runs on the Python engine. Parts that talk to Windows (sound devices, screen capture, graphics card
+Parts that talk to Windows (sound devices, screen capture, graphics card
 encoders, the virtual camera) get their own versions phase by phase; until then each says so in the same words,
 from here. Nothing in this file changes what SprigCast does on Windows.
 """

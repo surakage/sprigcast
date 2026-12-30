@@ -8,9 +8,8 @@ This module is the only place Python talks to the DLL. ctypes lets go of the GIL
 the engine never calls back into Python: its log lines wait in a queue that :func:`drain_log` moves into
 SprigCast's own log.
 
-Which engine runs is chosen per start: the native one on Windows, unless ``SPRIGCAST_ENGINE=python`` asks for the
-old one or safe mode starts (:func:`use_python_engine`). Parts that have moved check :func:`use_native`; a missing
-or older DLL always means the Python engine, so the app keeps working whatever happens to the DLL.
+The engine (Sapwood) is the only thing that draws. A missing or older DLL means no picture, and the window says to
+install SprigCast again (:func:`missing_message`). ``SPRIGCAST_ENGINE=python`` is for the tests: the engine stays off.
 """
 
 from __future__ import annotations
@@ -40,10 +39,10 @@ UPLOAD_KEEP = 1
 # Screen capture in the engine (sc_engine_source_capture): flags, then how a capture is doing.
 SCREEN_CURSOR, SCREEN_BORDER, SCREEN_OPAQUE = 1, 2, 4
 SCREEN_NONE, SCREEN_STARTING, SCREEN_RUNNING, SCREEN_ENDED, SCREEN_REFUSED = 0, 1, 2, 3, 4
-ENGINE_CANVASES = 8  # SC_ENGINE_CANVASES: was 4, and Filters' two views with Build or Instant replay left one out (PC 2026-11-30)
-ENGINE_OUTPUTS = 4  # NV12 outputs per canvas (SC_ENGINE_OUTPUTS)
+ENGINE_CANVASES = 16  # SC_ENGINE_CANVASES: was 4, and Filters' two views with Build or Instant replay left one out (PC 2026-11-30)
+ENGINE_OUTPUTS = 8  # NV12 outputs per canvas (SC_ENGINE_OUTPUTS)
 OUTPUT_SHARE = 1  # an output whose frames stay on the card as NV12 textures (SC_OUTPUT_SHARE)
-SCALE_MODES = {"bilinear": 0, "area": 1, "bicubic": 2, "lanczos": 3}  # render/compositor.py SCALE_MODES
+SCALE_MODES = {"bilinear": 0, "area": 1, "bicubic": 2, "lanczos": 3}
 FORMATS = {"RGBA": 0, "BGRA": 1, "RGB": 2, "BGR": 3, "BGRX": 4, "pBGRA": 5, "I420": 6, "I420A": 7, "NV12": 8}
 MAX_HALOS = 4
 _LEVELS = {10: logging.DEBUG, 20: logging.INFO, 30: logging.WARNING, 40: logging.ERROR}
@@ -281,22 +280,8 @@ def move_frame(spec: MoveSpec, progress: float, width: int, height: int) -> list
     return [(p.source, p.part, [tuple(p.quad[c]) for c in range(4)], p.opacity, p.effects) for p in out[:count]]
 
 
-def use_native_move() -> bool:
-    """True when the engine draws Move transitions itself; SPRIGCAST_NO_NATIVE_MOVE=1 leaves them to Python. The
-    OpenGL engine (macOS, Linux) draws them too, with the same arithmetic (move.cpp)."""
-    if os.environ.get("SPRIGCAST_NO_NATIVE_MOVE"):
-        return False
-    return True
-
-
 STINGER_MODE = 8  # SC_TRANSITION_STINGER
 STINGER_MATTES = ("none", "right", "below")  # SC_STINGER_MATTE_*
-
-
-def use_native_stinger() -> bool:
-    """True when the engine draws stinger transitions itself (their clip played by the engine's own player);
-    SPRIGCAST_NO_NATIVE_STINGER=1 leaves them to Python."""
-    return not os.environ.get("SPRIGCAST_NO_NATIVE_STINGER")
 
 
 def transition_spec(transition, wipe_map: str | None = None, overlay: str | None = None) -> TransitionSpec | None:
@@ -417,16 +402,16 @@ def _lib():
         return None
     path = parts_path() if unix else dll_path()
     if not path.is_file():
-        log.info("native engine: %s isn't there; using the Python engine", path)
+        log.info("native engine: %s isn't there", path)
         return None
     _tell_shader_cache()
     try:
         lib = ctypes.CDLL(str(path))
     except OSError as e:
-        log.warning("native engine: couldn't load %s (%s); using the Python engine", path, e)
+        log.warning("native engine: couldn't load %s (%s)", path, e)
         return None
     if unix and not hasattr(lib, "sc_engine_create"):
-        log.warning("native engine: %s has no frame loop; using the Python engine", path)
+        log.warning("native engine: %s has no frame loop", path)
         return None
     c_int, c_float, vp = ctypes.c_int, ctypes.c_float, ctypes.c_void_p
     out = ctypes.POINTER(vp)
@@ -548,11 +533,11 @@ def _lib():
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except AttributeError as e:
-        log.warning("native engine: %s is missing a function (%s); using the Python engine", path, e)
+        log.warning("native engine: %s is missing a function (%s)", path, e)
         return None
     version = lib.sc_interface_version()
     if version != INTERFACE_VERSION:
-        log.warning("native engine: %s has interface %d, SprigCast needs %d; using the Python engine",
+        log.warning("native engine: %s has interface %d, SprigCast needs %d",
                     path, version, INTERFACE_VERSION)
         return None
     log.info("native engine: %s", lib.sc_build_info().decode("utf-8", "replace"))
@@ -563,37 +548,9 @@ def available() -> bool:
     return _lib() is not None
 
 
-_python_only = False  # safe mode: the old engine for this start (app/safe_mode.py)
-
-
 def engine_choice() -> str:
-    """"native" or "python": as SPRIGCAST_ENGINE asks, else native on Windows (where the engine is built) and
-    python elsewhere. Safe mode always means python."""
-    if _python_only:
-        return "python"
-    asked = os.environ.get("SPRIGCAST_ENGINE", "").strip().lower()
-    if asked in ("native", "python"):
-        return asked
-    # macOS and Linux (step 2d, user 2026-12-06 "go ahead" after the 2018 MacBook Pro idled at 31% CPU on it
-    # against 57% on the Python engine): the engine too, unless its library isn't there or only a software
-    # renderer draws (as on Windows).
-    if sys.platform != "win32" and not Path(parts_path()).is_file():
-        return "python"
-    return "python" if _python_for_software() else "native"
-
-
-def _python_for_software() -> bool:
-    """Whether only a software renderer here sends the Python engine to draw. Only when asked:
-    SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1. macOS (Apple Software Renderer): the engine's first frames were given up on
-    after 3 s in 0.6 test build 10; slow frames get 30 s now, as on Linux. Windows (the
-    Basic Render Driver): early frames took 5-47 s on CI, but on 2026-12-30 the engine recorded 720p at 30 fps
-    there with 2 to 3 of 4 cores, while the Python engine couldn't start its OpenGL at all, or took 1.6 s a picture
-    with Mesa put beside it. Linux (llvmpipe): the engine beat Python by far (Hemlock 2026-12-10, llvmpipe LLVM 20, 34 plugins: Control API up in
-    2.1 s against 17 s, 10% of a core at rest against 42%, 717 MB against ~970 MB; the Python engine on the CI
-    runner drew one frame in 3.5 s)."""
-    if not software_only():
-        return False
-    return os.environ.get("SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
+    """"native", or "python" with SPRIGCAST_ENGINE=python (the tests: nothing draws; app/main.py drops it)."""
+    return "python" if os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() == "python" else "native"
 
 
 def parts_path() -> Path:
@@ -607,55 +564,47 @@ def parts_path() -> Path:
 
 
 def native_parts() -> bool:
-    """Whether the engine's own player, mixer, sound filters and writers do their work (not Python's). Windows: with
-    the native engine. macOS and Linux (user 2026-12-05: "transfer ... whatever needs to move over"): Python still
-    draws, but sound, files, recordings and streams run on the engine's threads, out of Python's lock. Safe mode,
-    SPRIGCAST_ENGINE=python or SPRIGCAST_NO_NATIVE_PARTS=1: all Python, as before."""
-    if sys.platform == "win32" or _python_only:
-        return engine_choice() == "native"
-    if os.environ.get("SPRIGCAST_NO_NATIVE_PARTS"):
-        return False
-    return os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() != "python"
+    """Whether the engine's own player, mixer, sound filters and writers do their work (not Python's).
+    SPRIGCAST_ENGINE=python or, on macOS and Linux, SPRIGCAST_NO_NATIVE_PARTS=1: not."""
+    return engine_choice() == "native" and (sys.platform == "win32" or not os.environ.get("SPRIGCAST_NO_NATIVE_PARTS"))
 
 
-def why_python() -> str:
-    """Why engine_choice() said python, for the log."""
-    if _python_only:
-        return "safe mode"
-    if os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() == "python":
-        return "SPRIGCAST_ENGINE=python"
-    if sys.platform != "win32" and not Path(parts_path()).is_file():
-        return f"the engine's library isn't there ({parts_path()})"
-    if _python_for_software():
-        return "no graphics driver here, only a software renderer"
-    return "the engine didn't load"
+def missing_message() -> str:
+    """The engine's file isn't there, or is another version's: for the user."""
+    return ("SprigCast can't draw: its engine's file is missing or damaged.\n\nInstall SprigCast again to put it back. "
+            "Your gardens and settings stay.")
 
 
-_engine_failed = ""  # why the engine stopped drawing during this run (render/native_bridge.py fail)
+def graphics_message(detail: str) -> str:
+    """The engine couldn't start on this computer's graphics: for the user."""
+    from sprigcast.core.systems import MACHINE
+
+    card = drawing_card()
+    return (f"SprigCast couldn't start its graphics{f' ({card})' if card else ''}.\n\nUpdate the graphics driver from "
+            f"your {MACHINE}'s maker, Intel, AMD or NVIDIA, then open SprigCast again. Until then it keeps trying by "
+            f"itself.\n\nDetails: {detail}")
 
 
-def note_engine_failed(why: str) -> None:
+_engine_failed = ""  # why the engine isn't drawing during this run (render/native_bridge.py fail)
+_engine_trying = False  # ...and whether another start is on its way
+
+
+def note_engine_failed(why: str, trying: bool = False) -> None:
+    global _engine_failed, _engine_trying
+    _engine_failed, _engine_trying = str(why) or "it stopped", trying
+
+
+def note_engine_works() -> None:
     global _engine_failed
-    _engine_failed = _engine_failed or str(why) or "it stopped"
+    _engine_failed = ""
 
 
-def old_engine_warning() -> str:
-    """Why the old (Python) engine draws on a PC whose graphics card could run the new one, in a few words for
-    the window's warning; "" when the new engine draws, or when this PC has no graphics card for it (the old
-    engine is kept for those, user 2026-11-19, and nothing is said there)."""
-    if sys.platform != "win32" or software_only():
-        return ""
-    if _python_only:
-        return "Safe mode"
-    if os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() == "python":
-        return "Turned off"
-    if not available():
-        return "Engine file missing"
+def engine_warning() -> str:
+    """What the window says while the engine isn't drawing after it stopped (app/engine_warning.py), or ""."""
     if not _engine_failed:
         return ""
-    if "stuck" in _engine_failed or "fell behind" in _engine_failed:
-        return "Engine paused: the graphics card fell behind"
-    return "Engine stopped"
+    return "The picture stopped. SprigCast is starting it again" if _engine_trying else \
+        "The picture stopped. Restart SprigCast to bring it back"
 
 
 _software: list[bool] = []  # worked out once: whether Windows has only a software renderer
@@ -689,18 +638,15 @@ def software_only() -> bool:
         _cards[:] = found
         _software.append(bool(found) and all(_is_software(card) for card in found))
         if _software[0]:
-            log.info("native engine: only a software renderer here (%s); %s",
-                     ", ".join(card["name"] for card in found),
-                     "the Python engine draws" if os.environ.get(
-                         "SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
-                     else "the engine draws on the CPU (lighter than the Python engine there)")
+            log.info("native engine: only a software renderer here (%s); it draws on the CPU",
+                     ", ".join(card["name"] for card in found))
     return _software[0]
 
 
 def _opengl_card() -> list[dict]:
     """macOS and Linux: the renderer OpenGL gives the engine ([{"name", "software"}]), or [] when none could be
     made. Asked on a thread of its own, from its own handle on the library: making a context current (and letting
-    it go) on a thread knocks off the context Python's compositor may have there, and _lib() isn't decided yet."""
+    it go) on a thread knocks off one another may have there, and _lib() isn't decided yet."""
     found: list[dict] = []
 
     def look() -> None:
@@ -736,15 +682,8 @@ def _is_software(card: dict) -> bool:
     return bool(card.get("software")) or (card.get("vendor_id") == 0x1414 and card.get("device_id") == 0x8C)
 
 
-def use_python_engine() -> None:
-    """The old (Python) engine for the rest of this start, whatever SPRIGCAST_ENGINE says: safe mode, before any
-    part has started."""
-    global _python_only
-    _python_only = True
-
-
 def use_native() -> bool:
-    """True when the native engine was asked for and loads. Parts that have moved check this once at start."""
+    """True when the engine is on and loads. Parts check this once at start."""
     return engine_choice() == "native" and available()
 
 
@@ -969,6 +908,22 @@ def hybrid_split(cards: list[dict], chosen: str = "") -> tuple[str, str] | None:
     return blind[0]["name"], shown[0]["name"]
 
 
+# Colour matrices for planar YUV sources: Kr, Kb.
+YUV_MATRICES = {"601": (0.299, 0.114), "709": (0.2126, 0.0722), "2020": (0.2627, 0.0593)}
+
+
+def planar_layout(channel_order: str) -> tuple[int, tuple[float, float, float]] | None:
+    """For a planar source ("I420/709/tv", "I420A/601/pc"): (mode, (Kr, Kb, full)); else None.
+
+    Made by sources.media.pack_i420."""
+    if not channel_order.startswith("I420"):
+        return None
+    kind, _, rest = channel_order.partition("/")
+    matrix, _, rng = rest.partition("/")
+    kr, kb = YUV_MATRICES.get(matrix, YUV_MATRICES["601"])
+    return (2 if kind == "I420A" else 1), (kr, kb, 1.0 if rng == "pc" else 0.0)
+
+
 def _upload_args(frame, channel_order: str, size):
     """A picture as the engine takes it: contiguous bytes and their description."""
     import numpy as np
@@ -985,8 +940,6 @@ def _upload_args(frame, channel_order: str, size):
     if size and size[0] > 0 and size[1] > 0:
         how.layout_width, how.layout_height = int(size[0]), int(size[1])
     if kind.startswith("I420") or kind == "NV12":  # NV12: Y rows, then UVUV rows (the engine repacks it)
-        from sprigcast.render.compositor import planar_layout
-
         how.yuv[:] = planar_layout("I420/" + _rest if kind == "NV12" else channel_order)[1]
     return pixels, how
 
@@ -1070,7 +1023,7 @@ class Device:
         return d
 
     def upload(self, source_id: str, frame, channel_order: str = "RGBA", size: tuple[int, int] | None = None) -> None:
-        """A source's new picture, as render/compositor.py Compositor.upload takes it (a NumPy array H x W x C, or
+        """A source's new picture, (a NumPy array H x W x C, or
         H x W for planar video). The copy to the card happens in the engine, without Python's lock."""
         pixels, how = _upload_args(frame, channel_order, size)
         _check(_draw_lib().sc_source_upload(self.handle, key(source_id), pixels.ctypes.data, ctypes.byref(how)))
@@ -1185,7 +1138,7 @@ class Canvas:
                                                    ctypes.byref(spec), float(progress)))
 
     def read_nv12(self, width: int, height: int, scale: str = "bilinear") -> bytes:
-        """The canvas scaled to width x height (even) as NV12, as render/compositor.py read_nv12 gives it.
+        """The canvas scaled to width x height (even) as NV12.
         Waits for the card: tests only."""
         out = ctypes.create_string_buffer(width * height * 3 // 2)
         _check(_draw_lib().sc_canvas_read_nv12(self.handle, out, int(width), int(height), SCALE_MODES.get(scale, 0)))
@@ -1323,7 +1276,7 @@ class Engine:
     """The engine's own frame loop (phase 2): a frame thread in the DLL draws every canvas at the frame rate and
     shows them in preview windows. Every call only hands work over and returns at once; the frame thread takes it
     at the start of its next frame. A fault or a lost graphics card is rebuilt from the engine's own copies; when
-    :meth:`stats` says ``faulted`` the engine has given up and SprigCast's Python engine should take over."""
+    :meth:`stats` says ``faulted`` the engine has given up (another one is started: render/native_again.py)."""
 
     def __init__(self, adapter: int = -1, warp: bool = False, fps: tuple[int, int] = (60, 1)):
         lib = _need()

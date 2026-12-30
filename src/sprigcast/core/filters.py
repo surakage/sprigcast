@@ -228,11 +228,6 @@ OLD_LABELS = {
 }
 
 
-# Filter kinds only the native engine draws (the Background filter's Backdrop). The Filters window's After
-# picture for a source with one of these comes from the native engine, not Python's compositor.
-NATIVE_DRAWN: set[str] = set()
-
-
 def kind_for_label(text: str) -> str | None:
     """The filter kind a name means, today's or the old one, any case ("chroma key" -> "chroma_key")."""
     wanted = text.strip().lower()
@@ -383,7 +378,6 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
     Field("edge", "Soft Edges", 30, 0, 100, 1, "%"),
     Field("steady", "Steadiness", 30, 0, 100, 1, "%"),
 ], status=_background_status)
-NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
 # Looks a Sprout, a hotkey or an app puts on for a few seconds (quick_looks.py), each its own kind so the streamer's own Mist
@@ -467,7 +461,7 @@ class VideoEffects:
     # A flash (quick_looks.py): (the white it reaches 0..1, fade in, whole length, fade out in seconds, run). See flash_share.
     flash: tuple[float, float, float, float, int] = (1.0, 0.0, 0.0, 0.0, 0)
     shake: tuple[float, float, int] = (0.0, 0.0, 0)  # (how far, a share of the short side; seconds; run). See shaken.
-    veil_level: float = 0.0  # what blackout covers with, 0 black .. 1 white: set by Python's compositor (see veil)
+    veil_level: float = 0.0  # what blackout covers with, 0 black .. 1 white: see veil
     bg_mode: int = 0  # the Background filter: BACKGROUND_MODES, 0 off
     bg_blur: float = 0.6  # 0 .. 1
     bg_edge: float = 0.3  # 0 .. 1, how soft the person's edge is
@@ -613,7 +607,7 @@ def tilted(points, center: tuple[float, float], size: float, tilt, seconds: floa
     in depth: each as (x, y, w), where it lands on the canvas and how far it sits (w = 1 on the canvas's own
     plane, more behind it, less in front). `size` is the picture's longer side: with depth 100 the eye sits that
     far away, with 0 there is no depth at all. Drawing with w keeps the picture straight across the lean. Both
-    engines do exactly this (native/core/src/compositor.cpp tilt_point)."""
+    engine does exactly this (native/core/src/compositor.cpp tilt_point)."""
     lean, turn, roll, depth, spin = tilt
     ax, ay, az = math.radians(lean), math.radians(turn) + math.tau * spin * seconds, math.radians(roll)
     away = max(1.0, size) * 100.0 / depth if depth > 0.01 else 0.0

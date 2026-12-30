@@ -134,7 +134,7 @@ jobs:
         shell: pwsh
         run: |
           $py = "packaging\build\python\python.exe"
-          & $py -c "import sprigcast, av, moderngl, PySide6.QtWidgets, numpy; print('imports OK', sprigcast.__file__)"
+          & $py -c "import sprigcast, av, PySide6.QtWidgets, numpy; print('imports OK', sprigcast.__file__)"
           & $py -m sprigcast.tools.check
           & $py -c "from sprigcast import sprigcore; assert sprigcore.available(), sprigcore.dll_path(); print('native engine OK', sprigcore.adapters())"
           if ($LASTEXITCODE -ne 0) { throw "The installed copy can't load the native engine" }
@@ -178,33 +178,27 @@ jobs:
         run: |
           # The whole app, started the way a person starts it (packaging/smoke.py): it must stay open, draw,
           # play a video and log no errors. Catches what only breaks when everything starts at once.
-          # This runner has no graphics driver (OpenGL 1.1 only), so for this check only, Qt's software
-          # OpenGL (Mesa) sits beside SprigCast.exe as opengl32.dll. It's removed straight after: the
-          # installer was built before this step and never has it.
+          # This runner has no graphics driver: Windows' own software renderer draws.
           $home_ = "packaging\build\python"
           $env:SPRIGCAST_DUMP_MEMORY = "1"  # a crash dump here also holds what the crash pointed at
-          $gl = Join-Path $home_ "opengl32.dll"
-          Copy-Item (Join-Path $home_ "Lib\site-packages\PySide6\opengl32sw.dll") $gl
           try {
             & "$home_\python.exe" packaging\smoke.py 30 (Resolve-Path "$home_\SprigCast.exe").Path
             $code = $LASTEXITCODE
             if ($code -eq 0) {
-              # Again with the new engine, which this runner (no graphics driver) wouldn't pick by itself, on
-              # small canvases: catches an engine change that makes the frame wait or hang.
+              # Again on small canvases: catches an engine change that makes the frame wait or hang.
               # Three times: an access violation showed in one run of two (2026-11-19, run 44635754229), and one
               # run says little about a fault that comes and goes.
-              $env:SPRIGCAST_ENGINE = "native"; $env:SMOKE_LIGHT = "1"
+              $env:SMOKE_LIGHT = "1"
               foreach ($round in 1..3) {
                 & "$home_\python.exe" packaging\smoke.py 30 (Resolve-Path "$home_\SprigCast.exe").Path
                 $code = $LASTEXITCODE
                 if ($code -ne 0) { break }
               }
-              Remove-Item Env:SPRIGCAST_ENGINE, Env:SMOKE_LIGHT
+              Remove-Item Env:SMOKE_LIGHT
             }
           } finally {
             Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith((Resolve-Path $home_).Path) } | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
-            Remove-Item $gl -Force
           }
           if ($code -ne 0) { throw "SprigCast didn't start cleanly (see the log above)" }
       # The soak test (user, 2026-12-09, S1): the built app runs for a while with a web page drawing every frame, a
@@ -228,17 +222,12 @@ jobs:
             gh release download $tags --repo "${{ github.repository }}" --pattern soak-windows.json --output $before 2>$null
             if (Test-Path $before) { "Comparing with $tags" }
           }
-          $gl = Join-Path $home_ "opengl32.dll"
-          Copy-Item (Join-Path $home_ "Lib\site-packages\PySide6\opengl32sw.dll") $gl
-          $env:SPRIGCAST_ENGINE = "native"
           try {
             & "$home_\python.exe" packaging\soak.py $env:SOAK_MINUTES (Resolve-Path "$home_\SprigCast.exe").Path --out packaging\out\soak-windows.json --compare $before
             $code = $LASTEXITCODE
           } finally {
             Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith((Resolve-Path $home_).Path) } | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
-            Remove-Item $gl -Force
-            Remove-Item Env:SPRIGCAST_ENGINE
           }
           if ($code -ne 0) { throw "The soak test failed: something kept climbing (see above). Nothing was published." }
       - name: Where a start that crashed was

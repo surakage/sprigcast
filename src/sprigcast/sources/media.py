@@ -88,7 +88,7 @@ COLOR_MATRICES = {1: "709", 5: "601", 6: "601", 9: "2020", 10: "2020"}  # FFmpeg
 
 def pack_i420(frame, size: tuple[int, int], crop: tuple[int, int, int, int] | None = None) \
         -> tuple[np.ndarray, str] | None:
-    """A decoded 4:2:0 picture as one 1-channel array for the GPU to convert (render/compositor.py src()):
+    """A decoded 4:2:0 picture as one 1-channel array for the GPU to convert (the engine's shaders):
     Y rows, then rows of U | V side by side, then the alpha rows. ("I420A/709/tv", ...) says how to read it.
 
     About 40% of the RGBA picture it replaces (1080p: 5 MB with alpha instead of 8), and the CPU skips
@@ -408,7 +408,7 @@ class MediaSource(Source):
 
     @property
     def engine_player(self):
-        """The engine's player of a file with a picture: the native engine's compositor takes its pictures from
+        """The engine's player of a file with a picture: the engine that draws takes its pictures from
         it directly (render/engine.py), and the render thread only calls :meth:`engine_tick`."""
         return self._native if self.has_video else None
 

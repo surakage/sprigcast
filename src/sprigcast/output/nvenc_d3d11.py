@@ -377,37 +377,6 @@ def d3d11_device(card: int | None = None) -> c_void_p:
     return device
 
 
-_shared_device: c_void_p | None = None
-_shared_lock = threading.Lock()
-MULTITHREAD_IID = (0x9B7E4E00, 0x342C, 0x4106, (0xA1, 0x9F, 0x4F, 0x27, 0x04, 0xF6, 0x89, 0xF0))  # ID3D10Multithread
-
-
-def shared_device() -> c_void_p:
-    """The process's one Direct3D 11 device for frames handed over on the card (render/gpu_share.py): OpenGL
-    writes into its textures and the NVENC sessions that read them are opened on it. Safe to use from several
-    threads (multithread protection on), made once and kept for the run. Each caller gets its own reference."""
-    global _shared_device
-    with _shared_lock:
-        if _shared_device is None:
-            device = d3d11_device()
-            try:
-                guard = c_void_p()
-                iid = _guid(*MULTITHREAD_IID)
-                vtable = ctypes.cast(device, POINTER(POINTER(c_void_p))).contents
-                hr = ctypes.WINFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p)(vtable[0])(device, byref(iid), byref(guard))
-                if hr < 0 or not guard:
-                    raise NvencError(f"no multithread guard on the Direct3D device (0x{hr & 0xFFFFFFFF:08x})")
-                gtable = ctypes.cast(guard, POINTER(POINTER(c_void_p))).contents
-                ctypes.WINFUNCTYPE(c_int, c_void_p, c_int)(gtable[5])(guard, 1)  # SetMultithreadProtected(TRUE)
-                _release(guard)
-            except Exception:
-                _release(device)
-                raise
-            _shared_device = device
-        _add_ref(_shared_device)
-        return c_void_p(_shared_device.value)
-
-
 def _add_ref(com: c_void_p) -> None:
     """IUnknown::AddRef (vtable slot 1)."""
     vtable = ctypes.cast(com, POINTER(POINTER(c_void_p))).contents
@@ -435,16 +404,15 @@ class D3D11Encoder:
 
     Never uses B-frames, so every packet comes out as soon as its frame went in, in order.
 
-    shared=True opens it on the process's shared device (shared_device), so it can also encode NV12 textures
-    handed over on the card (encode_texture, render/gpu_share.py) besides bytes. device (a c_void_p holding a
-    reference this encoder takes over) opens it on that Direct3D 11 device instead: the native engine's, whose
-    frames it then takes on the card (render/native_bridge.py CardFrame).
+    device (a c_void_p holding a reference this encoder takes over) opens it on that Direct3D 11 device instead: the
+    engine's, whose frames (NV12 textures, render/native_bridge.py CardFrame) it then takes on the card too
+    (encode_texture).
     """
 
     def __init__(self, width: int, height: int, fps: int, preset: GUID | str = PRESET_P4, *,
                  bitrate_kbps: int = 0, rate_control: str = "vbr", max_kbps: int = 0, buffer_kbits: int = 0,
                  cq_level: int = 23, gop_frames: int = 0, tuning: str = "ll", adaptive_quant: bool = False,
-                 multipass: str = "disabled", codec: str = "h264", shared: bool = False,
+                 multipass: str = "disabled", codec: str = "h264",
                  device: c_void_p | None = None, filler: bool = True):
         self.filler = filler  # with cbr: pad still pictures up to the bitrate (Settings: Steady bitrate)
         self.device = device if device is not None else c_void_p()  # ours to let go from here on
@@ -454,13 +422,13 @@ class D3D11Encoder:
         self._pool = None
         try:
             self._start(width, height, fps, preset, bitrate_kbps, rate_control, max_kbps, buffer_kbits, cq_level,
-                        gop_frames, tuning, adaptive_quant, multipass, codec, shared, device is not None)
+                        gop_frames, tuning, adaptive_quant, multipass, codec, device is not None)
         except Exception:
             self.close()
             raise
 
     def _start(self, width, height, fps, preset, bitrate_kbps, rate_control, max_kbps, buffer_kbits, cq_level,
-               gop_frames, tuning, adaptive_quant, multipass, codec, shared, given) -> None:
+               gop_frames, tuning, adaptive_quant, multipass, codec, given) -> None:
         if codec not in CODECS:
             raise NvencError(f"no {codec} in SprigCast's own NVENC encoder")
         self.codec = codec
@@ -470,7 +438,7 @@ class D3D11Encoder:
         self._settings = self._init = None
         self.frame = 0
         self.api = (API_MAJOR, API_MINOR)
-        self.shared = shared or given
+        self.shared = given
         # (pool id, texture index) -> (registered resource, the texture with a reference held), for encode_texture
         self._registered: dict = {}
         self._pool = None  # the texture pool those belong to (kept alive while registered)
@@ -478,7 +446,7 @@ class D3D11Encoder:
         preset = PRESETS.get(preset, PRESET_P4) if isinstance(preset, str) else preset
         tuning_info = TUNINGS.get(tuning, TUNINGS["ll"])
         if not given:
-            self.device = shared_device() if shared else d3d11_device()
+            self.device = d3d11_device()
         try:
             self._open_session()
             config = None
@@ -633,7 +601,7 @@ class D3D11Encoder:
             _fn(F_UNLOCK_BITSTREAM, c_void_p, c_void_p)(self.encoder, self.output)
 
     def encode_texture(self, frame, keyframe: bool = False) -> tuple[bytes, bool]:
-        """Encode a GpuFrame (an NV12 texture on the shared device, render/gpu_share.py), like encode_frame.
+        """Encode a CardFrame (an NV12 texture on the device this was opened on), like encode_frame.
 
         Each texture is registered with this session once; a frame from another pool (the output's size
         changed) lets go of the old pool's registrations first."""

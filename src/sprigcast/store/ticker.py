@@ -305,7 +305,7 @@ def places(drawn_bar: Pieces, slid: int) -> list[tuple[int, int, int, int]]:
 
 
 def frame(drawn_bar: Pieces, slid: int) -> np.ndarray:
-    """The bar after the words slid `slid` pixels, as a pBGRA picture (Python's compositor)."""
+    """The bar after the words slid `slid` pixels, as a pBGRA picture."""
     out = drawn_bar.base.copy()
     for i, x, c0, c1 in places(drawn_bar, slid):
         out[:, x: x + (c1 - c0)] = drawn_bar.pieces[i][:, c0:c1]
