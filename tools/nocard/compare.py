@@ -7,6 +7,12 @@ which, size, fps = sys.argv[1], tuple(int(n) for n in sys.argv[2].split("x")), i
 os.environ["SPRIGCAST_ENGINE"] = which
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", stream=sys.stdout)
+CORES = int(os.environ.get("TRIAL_CORES", "0"))  # act like a smaller PC: only this many of the machine's cores
+if CORES and sys.platform == "win32":
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    print("affinity", k.SetProcessAffinityMask(k.GetCurrentProcess(), (1 << CORES) - 1), flush=True)
 import numpy as np
 from PySide6.QtGui import QGuiApplication, QImage
 app = QGuiApplication([])
@@ -56,7 +62,7 @@ path = rec.recorders[0][1].path
 pts = [float(p.pts * p.time_base) for p in av.open(str(path)).demux(video=0) if p.pts is not None]
 pts.sort()
 gaps = sorted(b - a for a, b in zip(pts, pts[1:]))
-result = dict(engine=which, drew="native" if stats else "python", failed=getattr(native, "failed", None), size=sys.argv[2], fps=fps,
+result = dict(engine=which, label=os.environ.get("TRIAL_LABEL", ""), only_cores=CORES, drew="native" if stats else "python", failed=getattr(native, "failed", None), size=sys.argv[2], fps=fps,
               cores=os.cpu_count(), first_picture=first, cpu_cores=round(cpu / wall, 2), frames=len(pts),
               wanted=int(wall * fps), worst_gap=max(gaps, default=None), p99_gap=gaps[int(len(gaps) * .99)] if gaps else None,
               dropped=getattr(rec.recorders[0][1], "dropped", None), adapters=[c.get("name") for c in sprigcore._cards or sprigcore.adapters() if isinstance(c, dict)] if sys.platform == "win32" else "",

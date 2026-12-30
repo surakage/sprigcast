@@ -17,8 +17,23 @@ jobs:
         run: |
           $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
           $env:PYTHONPATH = "src"
-          foreach ($size in "1280x720", "1920x1080") { foreach ($engine in "native", "python") {
+          function Try-It($label, $engine, $size, $cores) {
+            $env:TRIAL_LABEL = $label; $env:TRIAL_CORES = $cores
             uv run --frozen python tools/nocard/compare.py $engine $size 30
             Write-Output "exit $LASTEXITCODE"
-          } }
+          }
+          Try-It "sapwood" native 1280x720 0
+          Try-It "sapwood, 2 cores" native 1280x720 2
+          Try-It "sapwood, 2 cores, 480p" native 854x480 2
+          $env:QT_QPA_PLATFORM = "windows"
+          Try-It "python as shipped, real windows" python 1280x720 0
+          Remove-Item Env:QT_QPA_PLATFORM
+          # Mesa as opengl32.dll beside python.exe, the way the installer check does it
+          $from = uv run --frozen python -c "import PySide6, pathlib; print(pathlib.Path(PySide6.__file__).parent / 'opengl32sw.dll')"
+          $home1 = uv run --frozen python -c "import sys; print(sys.base_prefix)"
+          Copy-Item $from (Join-Path $home1 "opengl32.dll")
+          Copy-Item $from ".venv/Scripts/opengl32.dll"
+          Try-It "python with Mesa put beside it" python 1280x720 0
+          Try-It "python with Mesa put beside it, 2 cores" python 1280x720 2
+          Try-It "python with Mesa put beside it" python 1920x1080 0
           exit 0
