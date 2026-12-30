@@ -1,0 +1,20 @@
+name: Trial (hand-over of Python's lock)
+on:
+  push:
+    branches: [claude/project-thread-d3fcld]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python tests/diag_burst.py 0 0
+          python tests/diag_burst.py 2 0
+          python tests/diag_burst.py 2 3
+          python tests/diag_burst.py 4 4
