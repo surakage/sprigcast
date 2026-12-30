@@ -1803,7 +1803,7 @@ class AcornTossSource(Source):
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
              ("Pick a Look", ("on_screen", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods")))
     tables = {"tiktok_gifts": (("Gift", "choice", lambda: gift_choices()),
-                               ("Throws", "choice", lambda: throw_choices()))}
+                               ("Throws||gift", "choice", lambda: throw_choices()))}
     quiet_names = ("tiktok_gifts",)  # (Petal: less text) the card's "TikTok Gifts" names the table
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
