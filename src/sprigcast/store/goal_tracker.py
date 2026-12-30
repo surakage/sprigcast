@@ -7,6 +7,7 @@ Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
     Follows     new follows (Twitch, Kick) and subscribers (YouTube)
     Subs        new subs and resubs (Twitch, Kick) and members (YouTube); five gifted subs count five
     Bits        Twitch bits cheered
+    TikTok Coins  coins from TikTok gifts, through the TikFinity app (Windows; Tools → TikFinity): a Rose ×10 adds 10
     My own      what you count yourself: hotkeys, a right-click, or an app (below)
 from All your places together, or from one of Twitch, YouTube or Kick. Count is where it is now (set it to start
 from where you are), Target where it's going, Name the words on its line (20 letters at
@@ -47,6 +48,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 from typing import Any
 
 import numpy as np
@@ -60,10 +62,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 76, "adds": "Source",
-          "works_with": "Twitch, YouTube and Kick, or your own count",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 77, "adds": "Source",
+          "works_with": "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
+          "new": "A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: simpler settings, each goal one line with + Add a Goal."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -80,13 +82,20 @@ NAME_PX, COUNT_PX = 30, 34
 NAME_MOST = 20  # (user 2026-12-11 "limit title characters so that it does not get clipped") letters in a goal's Name
 LEAST_PX = 15  # a long goal name (or place counts line) gets this small before it is ever cut
 
-TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
-NAMES = {key: label for key, label in TRACKS if key}
-FROM = [("all", "All Places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]
+# (user 2026-12-30 "make all things that might benefit from gifts be integrated with tiktok", optional) TikTok gift
+# coins, heard through TikFinity: its app runs on Windows only, so elsewhere the choice isn't offered (a saved one
+# still shows and keeps its count)
+GIFTS_ON = sys.platform == "win32"
+_ALL_TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("gifts", "TikTok Coins"),
+               ("own", "My own")]
+TRACKS = [t for t in _ALL_TRACKS if t[0] != "gifts" or GIFTS_ON]
+NAMES = {key: label for key, label in _ALL_TRACKS if key}
+FROM = [("all", "All Places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok")]
 KINDS_OF = {  # what each goal hears: the chat event kinds (chat.ChatMessage.kind)
     "follows": {"Follow"},
     "subs": {"Sub", "Gift Subs", "Member", "Gift Memberships"},
     "bits": {"Cheer"},
+    "gifts": {"Gift"},  # (a TikTok gift's chat notice: its count is the coins)
 }
 
 
@@ -104,6 +113,8 @@ def from_choices(tracks: Any) -> list[tuple[str, str]]:
     count); Subs: Twitch and Kick (YouTube's members can't be read); Bits: Twitch only; My own: every place."""
     if tracks == "bits":
         return [("twitch", "Twitch")]
+    if tracks == "gifts":
+        return [("tiktok", "TikTok")]
     places = [p for p in PLACES if (p, tracks) not in CANT]
     from sprigcast.core.lang import tr  # (Poppy) a follows list isn't translated by the form, so it's done here
 
@@ -173,7 +184,7 @@ def heard(settings: dict[str, Any], kind: str, platform: str, amount: int) -> di
         if kind not in KINDS_OF.get(tracks, ()):
             continue
         where = settings.get(_key(n, "from"), "all") or "all"
-        if where not in ("all", platform):
+        if where not in ("all", platform) or tracks == "gifts" and platform != "tiktok":
             continue
         changed = changed or dict(settings)
         changed[_key(n, "count")] = min(MOST, _int(changed.get(_key(n, "count"))) + amount)
@@ -346,6 +357,12 @@ def _sim_kind(simulation: str) -> str:
     return SIMULATED[simulation][1]
 
 
+def _sim_tracks(simulation: str) -> str:
+    """The goal kind a made-up event counts toward: a TikTok gift's coins are TikTok Coins, not bits."""
+    tracks = SIM_COUNTS.get(_sim_kind(simulation), ("", 0))[0]
+    return "gifts" if tracks == "bits" and simulation.startswith("tiktok:") else tracks
+
+
 def simulated_rows(settings: dict[str, Any], simulation: str) -> list[dict[str, Any]]:
     """The goals with that made-up event counted (nothing saved): the matching goal one step on."""
     from sprigcast.events import SIMULATED
@@ -355,7 +372,7 @@ def simulated_rows(settings: dict[str, Any], simulation: str) -> list[dict[str, 
     if found is None:
         return rows
     platform, kind = simulation.split(":")[0], found[1]
-    tracks, amount = SIM_COUNTS.get(kind, ("", 0))
+    tracks, amount = _sim_tracks(simulation), SIM_COUNTS.get(kind, ("", 0))[1]
     if kind == "cheer":
         amount = int(found[2].get("amount") or amount)
     for goal in rows:
@@ -493,24 +510,24 @@ class GoalTrackerSource(Source):
     row_list = {"step": "Quick Start", "details": "Goal Details", "rows": tuple((_key(n, ""), _key(n, "target")) for n in GOALS),
                 "detail_rows": tuple(tuple(_key(n, p) for p in ("from", "name", "real", "count", "raise")) for n in GOALS),
                 "named": tuple(_key(n, "name") for n in GOALS), "joiner": "to", "add": "+ Add a Goal", "remove": "Remove This Goal", "off": ""}
-    shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
-                  "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
+    shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_1_name": ("goal_1", ("follows", "subs", "bits", "gifts", "own")),
                   "goal_1_real": ("goal_1", REAL_TRACKS),
-                  "goal_1_count": ("goal_1", ("follows", "subs", "bits", "own")),
-                  "goal_1_target": ("goal_1", ("follows", "subs", "bits", "own")),
-                  "goal_1_raise": ("goal_1", ("follows", "subs", "bits", "own")),
-                  "goal_2_from": ("goal_2", ("follows", "subs", "bits", "own")),
-                  "goal_2_name": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_1_count": ("goal_1", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_1_target": ("goal_1", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_1_raise": ("goal_1", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_2_from": ("goal_2", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_2_name": ("goal_2", ("follows", "subs", "bits", "gifts", "own")),
                   "goal_2_real": ("goal_2", REAL_TRACKS),
-                  "goal_2_count": ("goal_2", ("follows", "subs", "bits", "own")),
-                  "goal_2_target": ("goal_2", ("follows", "subs", "bits", "own")),
-                  "goal_2_raise": ("goal_2", ("follows", "subs", "bits", "own")),
-                  "goal_3_from": ("goal_3", ("follows", "subs", "bits", "own")),
-                  "goal_3_name": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_2_count": ("goal_2", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_2_target": ("goal_2", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_2_raise": ("goal_2", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_3_from": ("goal_3", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_3_name": ("goal_3", ("follows", "subs", "bits", "gifts", "own")),
                   "goal_3_real": ("goal_3", REAL_TRACKS),
-                  "goal_3_count": ("goal_3", ("follows", "subs", "bits", "own")),
-                  "goal_3_target": ("goal_3", ("follows", "subs", "bits", "own")),
-                  "goal_3_raise": ("goal_3", ("follows", "subs", "bits", "own"))}
+                  "goal_3_count": ("goal_3", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_3_target": ("goal_3", ("follows", "subs", "bits", "gifts", "own")),
+                  "goal_3_raise": ("goal_3", ("follows", "subs", "bits", "gifts", "own"))}
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if a number changed meanwhile
     sharp = True  # drawn at the size it's shown
@@ -557,8 +574,10 @@ class GoalTrackerSource(Source):
         s = {**cls.defaults, **settings}
         want = {(g["tracks"], g["from"]) for g in goals(s)}
         out = []
-        for sid, label, place in simulations_for(SIM_COUNTS):
-            tracks = SIM_COUNTS[_sim_kind(sid)][0]
+        for sid, label, place in simulations_for(SIM_COUNTS, ("twitch", "youtube", "kick", "tiktok")):
+            tracks = _sim_tracks(sid)
+            if place == "tiktok" and tracks != "gifts":
+                continue  # (TikTok's own made-up event here is a gift, for a TikTok Coins goal)
             if tracks == "bits" and place != "twitch":  # Super Chats and Kicks are money, not bits
                 continue
             if (tracks, "all") in want or (tracks, place) in want:

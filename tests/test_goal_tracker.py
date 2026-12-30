@@ -397,3 +397,25 @@ def test_raising_the_target_is_a_switch(gt):
     second.setChecked(False)
     assert dialog.values()["goal_1_raise"] == 5 and dialog.values()["goal_2_raise"] == 0
     dialog.close()
+
+
+def test_a_tiktok_coins_goal_counts_gift_coins_from_tiktok_only(gt):
+    """(user 2026-12-30) TikTok gifts, through TikFinity: a goal counts their coins, a Rose ×10 adds 10; bits and
+    other places' gifts don't count toward it, and it's only offered where TikFinity runs (Windows)."""
+    from sprigcast.chat import tikfinity
+
+    s = {**gt.GoalTrackerSource.defaults, "goal_1": "gifts", "goal_1_from": "all", "goal_1_count": 5,
+         "goal_2": "bits", "goal_3": ""}
+    message = tikfinity.message_from("gift", {"uniqueId": "fern", "giftName": "Rose", "diamondCount": 1,
+                                              "repeatCount": 10, "giftType": 1, "repeatEnd": True})
+    assert (message.kind, message.count) == ("Gift", 10)
+    after = gt.heard(s, message.kind, message.platform, message.count)
+    assert (after["goal_1_count"], after["goal_2_count"]) == (15, 0)
+    assert gt.heard(s, "Gift", "twitch", 3) is None and gt.heard(s, "Cheer", "tiktok", 3)["goal_1_count"] == 5
+    assert gt.from_choices("gifts") == [("tiktok", "TikTok")]
+    assert gt.goals(s)[0]["name"] == "TikTok Coins"  # a saved one shows on every system
+    assert ("gifts" in dict(gt.TRACKS)) == (sys.platform == "win32")
+    ids = [sid for sid, _l, _p in gt.GoalTrackerSource.simulations(s)]
+    assert ids == ["twitch:cheer", "tiktok:cheer"]
+    rows = gt.simulated_rows(s, "tiktok:cheer")
+    assert (rows[0]["count"], rows[1]["count"]) == (10, 0)
