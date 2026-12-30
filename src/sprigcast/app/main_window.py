@@ -13076,7 +13076,7 @@ class MainWindow(QMainWindow):
             self._send_whole()
         note = plugin_store.update_note(done)
         if note is not None:
-            self._saved_note(tr(note[0]), detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
+            self._saved_note(note[0], detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
                              ms=8000)
 
     @staticmethod

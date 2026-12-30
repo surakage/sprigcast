@@ -25,6 +25,7 @@ from pathlib import Path
 
 from sprigcast import art_packs, codepack
 from sprigcast.core import systems as _systems
+from sprigcast.core.lang import tr, tt
 from sprigcast.plugins import PluginReport, load_plugin_file
 
 log = logging.getLogger(__name__)
@@ -478,6 +479,16 @@ def adopt_built_in(collection) -> list[str]:
     return off + gradients
 
 
+BEFORE = " Before: "  # in a "new" line: the newest change first, then what earlier updates changed
+
+
+def whats_new(text: str) -> str:
+    """A plugin's "new" line in the chosen language. Each change has its own translation, so a new one put in front
+    doesn't turn the whole note back to English (Poppy, es/fr 2026-12-30)."""
+    first, *earlier = text.split(BEFORE)
+    return " ".join([tr(first), *(tr("Before: {what}", what=tr(change)) for change in earlier)])
+
+
 def update_note(plugin_ids: list[str]) -> tuple[str, str] | None:
     """The note after store plugins updated: ("Death count updated", what's new), or a count with the names."""
     plugins = {p.id: p for p in catalog()}
@@ -485,9 +496,9 @@ def update_note(plugin_ids: list[str]) -> tuple[str, str] | None:
     if not found:
         return None
     if len(found) == 1:
-        return f"{found[0].name} updated", found[0].new
-    names = sorted(p.name for p in found)
-    return f"{len(found)} plugins updated", ", ".join(names[:-1]) + " and " + names[-1]
+        return tr("{name} updated", name=tt(found[0].name)), whats_new(found[0].new)
+    names = sorted(tt(p.name) for p in found)
+    return tr("{n} plugins updated", n=len(found)), tr("{names} and {last}", names=", ".join(names[:-1]), last=names[-1])
 
 
 def remove(plugins_dir: Path, plugin_id: str, report: PluginReport | None = None) -> None:
