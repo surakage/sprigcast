@@ -6485,6 +6485,8 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if another_garden and hasattr(self, "sound_strips"):
+            self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
             self._garden_left = True
             self._settle_blooms = None
