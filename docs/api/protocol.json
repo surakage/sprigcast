@@ -6418,7 +6418,7 @@
     {
       "name": "item.add",
       "group": "item",
-      "about": "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
+      "about": "Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
       "fields": [
         {
           "name": "source",

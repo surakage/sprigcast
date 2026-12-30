@@ -448,6 +448,14 @@ def _type_problem(usual: Any, value: Any) -> str:
     return ""
 
 
+# Settings any leaf may carry whatever its kind (its sound in the Sound card, its look, Live states...), so they're
+# never named as unknown: a media's "muted" is real though media's defaults don't list it (Dew, build 13).
+SHARED_SETTINGS = frozenset((
+    "monitor_db", "monitor_low_delay", "duck_voice", "muted_talk_off", "in_split", "split_made", "split_held",
+    "music_mode", "apps_own", "capture_of", "hide", "stand_by_style", "stand_by_line", "leaf_record", "look",
+    "custom_look", "keep_running", "follows", "sound_id"))
+
+
 def _unknown_settings(kind: str, sent: dict[str, Any]) -> list[str]:
     """Settings an app sent that the kind doesn't have (kept, but nothing reads them), so the answer can say so.
     Only for kinds that list their settings and check none themselves (a plugin's check_settings may take more)."""
@@ -457,7 +465,9 @@ def _unknown_settings(kind: str, sent: dict[str, Any]) -> list[str]:
     defaults = getattr(cls, "defaults", None) or {}
     if not defaults or getattr(cls, "check_settings", None) is not None:
         return []
-    known = set(defaults) | ({"sound"} if kind == "browser" else set()) | ({"file"} if "path" in defaults else set())
+    from sprigcast.control.who import SOUND_KEYS
+
+    known = set(defaults) | set(SOUND_KEYS) | SHARED_SETTINGS | ({"sound"} if kind == "browser" else set()) | ({"file"} if "path" in defaults else set())
     return sorted(k for k in sent if k not in known)
 
 
@@ -1159,7 +1169,7 @@ class NativeApi:
             return holder, layouts
         inner: list[Scene] = []
         for layout in layouts:
-            sprig = self.col.give_sprig(layout)  # an empty bloom made in Build gets its sprig now
+            sprig = self.col.sprig_for_leaf(layout)  # as Build's + picks it (an empty bloom gets its sprig now)
             shape = self.col.shape_for(sprig, layout.canvas)
             if shape.canvas != layout.canvas:
                 shape = self.col.add_shape(sprig, layout.canvas, self.col.new_id(f"{sprig.id}-{layout.canvas}"))
@@ -1167,7 +1177,7 @@ class NativeApi:
                 inner.append(shape)
         return holder, inner
 
-    @action("item.add", "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
+    @action("item.add", "Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
             source="name or id", bloom="?bloom to add to", sprig="?sprig to add to",
             shape="?both (default), horizontal or vertical", visible="?true (default) or false")
     def item_add(self, data):

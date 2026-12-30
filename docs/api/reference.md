@@ -1621,7 +1621,7 @@ Do what a hotkey does (hotkey.list shows them). note says why when it couldn't.
 
 #### `item.add`
 
-Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. *(can be in one_step)*
+Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

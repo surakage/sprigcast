@@ -8,7 +8,7 @@ import pytest
 
 from sprigcast.control.native import ApiError, NativeApi, NativeSession
 from sprigcast.control.protocol import Close, auth_string
-from sprigcast.core.scene import Filter
+from sprigcast.core.scene import HUG, HUG_THING, PART_KIND, Filter, Scene, SceneItem, SourceConfig
 from test_control_api import FakeHost, _collection, _qt, _wait
 
 
@@ -726,3 +726,25 @@ def test_a_media_leaf_takes_file_as_its_path_and_unknown_settings_are_named():
     assert again["settings"]["path"] == "C:/outro.mp4" and "unknown" not in again
     assert "unknown" not in _ok(api, "source.new", name="Page", kind="browser",
                                 settings={"url": "https://example.com", "sound": "off"})
+    shared = _ok(api, "source.set", source="Intro", settings={"muted": True, "volume_db": -6.0, "monitor_db": -3.0})
+    assert "unknown" not in shared  # Dew, build 13: a leaf's sound settings are real for any kind
+
+
+def test_item_add_to_a_bloom_skips_its_group_and_plugin_sprigs():
+    """Dew, build 13: item.add {bloom} put a video in the bloom's top sprig, a chat group cropped to a thin strip."""
+    api, host = _api()
+    col = host.collection
+    bloom = Scene(id="tp", name="T Plugins", canvas=col.scenes[0].canvas, kind="show")
+    chat = Scene(id="grp", name="Chat Group", canvas=bloom.canvas, kind="part")
+    col.scenes += [bloom, chat]
+    col.sources.append(SourceConfig(id="grp-src", kind=PART_KIND, name="Chat Group",
+                                    settings={"scene": "grp", HUG: [0, 900, 0, 0], HUG_THING: True}))
+    bloom.items.append(SceneItem(source="grp-src", crop=(0, 900, 0, 0)))
+    _ok(api, "source.new", name="Clip", kind="media", settings={"path": "C:/clip.mp4"})
+    out = _ok(api, "item.add", source="Clip", bloom="T Plugins")
+    holder = next(s for s in col.scenes if any(i.source == next(c.id for c in col.sources if c.name == "Clip") for i in s.items))
+    assert holder.id != "grp" and holder.name == "T Plugins", out
+    assert col.source(bloom.items[0].source).settings["scene"] == holder.id  # under the group, not over it
+    assert len(bloom.items) == 2
+    again = _ok(api, "item.add", source="Clip", bloom="T Plugins")  # the bloom's own sprig now: no third one
+    assert len(bloom.items) == 2, again

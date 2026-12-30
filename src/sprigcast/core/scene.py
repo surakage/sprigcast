@@ -3284,6 +3284,28 @@ class SceneCollection(BaseModel):
         found = self.bloom_sprig(bloom)
         if found is not None:
             return found
+        return self._new_bloom_sprig(bloom)
+
+    def sprig_for_leaf(self, bloom: Scene) -> Scene:
+        """The sprig a leaf an app adds to a bloom goes in, as Build's + does (leaf_sprig): the one named after it,
+        else its top one that is neither a plugin's sprig nor a group hugging its things; else a new one named after
+        the bloom, under the others, full canvas. give_sprig took the top sprig, so a video added to a bloom went in
+        a chat group and was squeezed to its thin strip (Dew, build 13)."""
+        found = self.leaf_sprig(bloom)
+        if found is not None and (found.name == bloom.name or not self._hugged_in(bloom, found)):
+            return found
+        return self._new_bloom_sprig(bloom, under=True)
+
+    def _hugged_in(self, bloom: Scene, part: Scene) -> bool:
+        """The bloom places this sprig cropped to what it holds (a group, a card): not the whole canvas."""
+        for item in bloom.items:
+            config = next((c for c in self.sources if c.id == item.source), None)
+            if config is not None and config.kind == PART_KIND and config.settings.get("scene") in {
+                    s.id for s in self.shapes(part)}:
+                return bool(config.settings.get(HUG) or config.settings.get(HUG_THING) or any(item.crop))
+        return False
+
+    def _new_bloom_sprig(self, bloom: Scene, under: bool = False) -> Scene:
         family = self.linked_with(bloom.id)
         taken = {p.name for p in self.parts()}
         name, n = bloom.name, 2
@@ -3299,7 +3321,10 @@ class SceneCollection(BaseModel):
                                          canvas=member.canvas, kind="part", shape_of=part.id))
             placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=name, settings={"scene": part.id})
             self.sources.append(placement)
-            member.items.append(SceneItem(source=placement.id))
+            if under:  # under the sprigs already there (last is on top), so it doesn't cover their cards
+                member.items.insert(0, SceneItem(source=placement.id))
+            else:
+                member.items.append(SceneItem(source=placement.id))
         return part
 
     def remove_bloom(self, bloom: Scene) -> None:
