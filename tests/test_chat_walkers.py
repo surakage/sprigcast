@@ -393,7 +393,10 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     from sprigcast.store import chat_walkers
 
     monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's card is Windows only: the page as it is there)
+<<<<<<< HEAD
     monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
+=======
+>>>>>>> origin/claude/kick-faces
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
     assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
