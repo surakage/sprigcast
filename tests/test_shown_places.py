@@ -1,6 +1,7 @@
 """(user 2026-12-30) a plugin's settings show the signed-in platforms only: "if twitch only show twitch, if kick only
 that, tiktok if signed in and connected to tikfinity"."""
 import itertools
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,12 +34,16 @@ def sign_in(monkeypatch):
     return signed
 
 
+MODULES = {}
+
+
 def classes():
     for path in sorted((Path(sprigcast.__file__).parent / "store").glob("[a-z]*.py")):
         module = _plugin(path.stem)
         if len((getattr(module, "PLUGIN", None) or {}).get("platforms") or ()) > 1 or path.stem in ("live_count", "goal_tracker"):
             for cls in vars(module).values():
                 if isinstance(cls, type) and cls.__module__ == module.__name__ and isinstance(getattr(cls, "defaults", None), dict):
+                    MODULES[path.stem] = module
                     yield path.stem, cls
                     break
 
@@ -53,8 +58,10 @@ PLUGINS = list(classes())
 
 
 @pytest.mark.parametrize("name, cls", PLUGINS, ids=[n for n, _ in PLUGINS])
-def test_only_signed_in_platforms_show_and_the_rest_stay_saved(sign_in, name, cls):
+def test_only_signed_in_platforms_show_and_the_rest_stay_saved(sign_in, monkeypatch, name, cls):
     from sprigcast.app import shown_places
+
+    monkeypatch.setitem(sys.modules, cls.__module__, MODULES[name])  # (another test may have taken it out since)
 
     picks = {k: f"r-{k}" for k in getattr(cls, "reward_picks", None) or {}}
     for mine in ({"twitch"}, {"kick"}, {"youtube"}, {"tiktok"}, {"twitch", "kick"}, set(ALL), set()):
