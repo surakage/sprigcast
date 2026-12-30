@@ -42,10 +42,12 @@ import logging
 import math
 import random
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from sprigcast import art_packs
 from sprigcast import community
 from sprigcast import plugin_store
 from sprigcast import pond_game as pg
@@ -59,12 +61,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 114, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 116, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
+          "new": "The day's free Worms no longer make SprigCast pause when a viewer first chats. "
+                 "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -193,9 +196,7 @@ def daily_bait(key: str, name: str, settings: dict[str, Any], now: float) -> int
     mine = acorn_extras.pouch(key)
     if mine.get(BAIT_DAY) == today:
         return 0
-    for _ in range(mine.get(BAIT_DAY, 0)):
-        acorn_extras.pouch_take(key, BAIT_DAY)
-    acorn_extras.pouch_add(key, BAIT_DAY, today, name)
+    acorn_extras.pouch_set(key, BAIT_DAY, today, name)  # (one save, not one for each day of the old number)
     given = bag_add(key, name, pg.REGULAR_BAIT, count)
     if given:
         if not _DAILY["names"]:
@@ -1823,7 +1824,8 @@ VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3
          "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0), "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0)}
 ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
 # From SprigCast, not from beside this file: adding a plugin copies only its .py, so its pictures were never found
-ANGLER = plugin_store.STORE_DIR / "assets" / "pond_cast" / "angler"
+def angler_art() -> Path:
+    return art_packs.folder("pond_cast/angler")
 ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 286, 310 / 314), 314, 150 / 2.3  # its feet in the picture; dots a game unit
 ANGLER_HAND = (0.62, 1.55)  # where it holds the rod, in front of its body: game units right of and above its feet
 # The rod's tip with nothing on the line, per view: seen close from behind, the angler holds it lower and further out.
@@ -1858,7 +1860,7 @@ def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
         return kept
     if key[1:] in _NO_VIEW:
         return None
-    image = QImage(str(PONDS / f"{spot}-{season}-{time}-{view}.webp"))
+    image = QImage(str(ponds_art() / f"{spot}-{season}-{time}-{view}.webp"))
     if image.isNull():
         _NO_VIEW.add(key[1:])
         return None
@@ -1919,7 +1921,9 @@ def angler_of(key: str) -> str:
         return ""
     critter = critter.split("-glimmer")[0]
     if critter and critter not in _HAS_SET:
-        _HAS_SET[critter] = (ANGLER / f"{critter}-stand0.webp").is_file()
+        _HAS_SET[critter] = (angler_art() / f"{critter}-stand0.webp").is_file()
+    if not _HAS_SET[critter] and not (angler_art() / f"{ANGLER_DEFAULT}-stand0.webp").is_file():
+        return ""  # (the pictures aren't downloaded yet: the rod stands in its holder)
     return critter if _HAS_SET[critter] else ANGLER_DEFAULT
 
 
@@ -1963,7 +1967,7 @@ def fishing_set(critter: str) -> dict:
         try:
             import json
 
-            found = json.loads((ANGLER / f"{critter}-fishing.json").read_text(encoding="utf-8"))
+            found = json.loads((angler_art() / f"{critter}-fishing.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
         if not isinstance(found, dict):
@@ -1981,11 +1985,11 @@ def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: floa
 
     image = _ANGLERS.get((critter, pose))
     if image is None:
-        image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+        image = QImage(str(angler_art() / f"{critter}-{pose}.webp"))
         move = pose.rstrip("0123456789")
         if image.isNull() and move in POSE_STAND_INS:
             pose = POSE_STAND_INS[move] + pose[len(move):]
-            image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+            image = QImage(str(angler_art() / f"{critter}-{pose}.webp"))
         if len(_ANGLERS) > 60:  # a couple of critters' sets at most are kept
             _ANGLERS.clear()
         _ANGLERS[(critter, pose)] = image
@@ -2160,7 +2164,18 @@ def _rgb(text: str) -> tuple[int, int, int]:
     return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
 
 
-PONDS = plugin_store.STORE_DIR / "assets" / "pond_cast" / "ponds"
+def ponds_art() -> Path:
+    return art_packs.folder("pond_cast/ponds")
+
+
+def _art_here(pack: str) -> None:
+    """The big pictures were downloaded: what was drawn without them is made again."""
+    if pack == "pond_cast":
+        for kept in (_HAS_SET, _SETS, _ANGLERS, _SCENES, _NO_VIEW, _BASES, _ROUND):
+            kept.clear()
+
+
+art_packs.on_ready(_art_here)
 
 
 def _keep_scene(key: tuple, image):
@@ -2175,7 +2190,7 @@ def _real_pond(detail: float, spot: str, season: str, time: str):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
 
-    image = QImage(str(PONDS / f"{spot}-{season}-{time}.webp"))
+    image = QImage(str(ponds_art() / f"{spot}-{season}-{time}.webp"))
     if image.isNull():
         return None
     _x, _y, w, h = SCENE

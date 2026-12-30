@@ -55,6 +55,7 @@ from sprigcast.app.chat_bot_window import (
 from sprigcast.app.leaf_pops import _number
 from sprigcast.app.media_dialog import Choice
 from sprigcast.app.rewards_window import TEXT_BOX, _Runner, _switch_row
+from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -257,6 +258,14 @@ class AIWindow(CardDialog):
         self.ai_on.toggled.connect(self._changed)
         self.state_words = _words_label()
         box.addWidget(self.state_words)
+        names = QHBoxLayout()
+        names.setSpacing(12)
+        self.name = _line("Example: Sprout")
+        self.name.setMaxLength(_ai().NAME_LEN)
+        self.name.setToolTip(tr("What the AI is called. Empty: your bot account's name."))
+        self.name.editingFinished.connect(self._changed)
+        names.addLayout(_column("Name", self.name, fill=True), 1)
+        box.addLayout(names)
         self.persona = QPlainTextEdit()
         self.persona.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
         self.persona.setFixedHeight(96)  # the four lines it starts with, none cut
@@ -265,11 +274,11 @@ class AIWindow(CardDialog):
                                    "sentence."))
         self.persona.textChanged.connect(self._changed)
         box.addLayout(_column("Persona", self.persona, fill=True))
-        self.names = _line("Example: sprout, sproutbot")
+        self.names = _line("Example: sprout, bot")
         self.names.setToolTip(tr("Other names it answers to, split by commas (up to 5). Your bot account's name "
                                  "always counts."))
         self.names.editingFinished.connect(self._changed)
-        box.addLayout(_column("Also Answers To", self.names, fill=True))
+        names.addLayout(_column("Also Answers To", self.names, fill=True), 1)
         line = QHBoxLayout()
         line.setSpacing(12)
         self.who = combo(8)
@@ -479,7 +488,7 @@ class AIWindow(CardDialog):
         from sprigcast import slothbloom_ai
         from sprigcast.app.signin_dialog import SignInDialog
 
-        dialog = SignInDialog("discord", self, begin=slothbloom_ai.begin, hint="", label="Discord")
+        dialog = SignInDialog("discord", self, begin=slothbloom_ai.begin, label="Discord")
         try:
             done = dialog.exec() and dialog.fetched is not None
         finally:
@@ -859,12 +868,11 @@ class AIWindow(CardDialog):
 
     def _show_auto(self) -> None:
         """The newest summary made by itself, unless one you asked for is shown."""
-        import time
 
         last = _ai().AUTO
         if not last or self.summary.text():
             return
-        at = time.strftime("%I:%M %p", time.localtime(last["at"])).lstrip("0")
+        at = lang.clock(last["at"])
         if last.get("summary"):
             self.summary.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
             self.summary.setText(last["summary"].replace("- ", "•  "))
@@ -894,6 +902,7 @@ class AIWindow(CardDialog):
             self.own_model.addItem(model)
             self.own_model.setCurrentText(model)
             self.ai_on.setChecked(d["enabled"])
+            self.name.setText(d["name"])
             self.persona.setPlainText(d["persona"])
             self.names.setText(", ".join(d["names"]))
             self.who.setCurrentIndex(max(0, self.who.findData(d["who"])))
@@ -936,6 +945,7 @@ class AIWindow(CardDialog):
                 "provider": provider if self._own() else _ai().SLOTHBLOOM if self._member() else _ai().LOCAL,
                 "accounts": accounts,
                 "model": self.model.currentText().strip(), "persona": self.persona.toPlainText().strip(),
+                "name": self.name.text().strip(),
                 "names": [n.strip() for n in self.names.text().split(",") if n.strip()],
                 "who": self.who.currentData(), "places": self.places.places(),
                 "cooldown_s": self.cooldown.value(), "timeout_s": self.timeout.value(),

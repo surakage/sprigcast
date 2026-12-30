@@ -47,8 +47,11 @@ def test_button_edge_and_fill_read_on_every_surface(surface):
 
 def test_shared_styles_all_draw_an_edge():
     for style in (theme.PILL_STYLE, theme.SMALL_PILL_STYLE, theme.LINK_STYLE, theme.button_style()):
-        assert f"border: 1px solid {theme.BUTTON_RIM}" in style  # (V1: raised buttons wear the darker rim)
+        # (user 2026-12-29 "whole button 3d") the shape is the edge: no drawn rim, its 1 px of room kept, a face well
+        # apart from the pane and the 3D finish over it (high contrast keeps the rim)
+        assert theme.MARK_3D in style and "border: 1px solid transparent" in style
         assert "border: none" not in style
+    assert _ratio(theme.BUTTON_FILL, theme.PANEL) >= MIN_EDGE
 
 
 def _edge_contrast(top, button: QPushButton) -> float:
@@ -75,7 +78,7 @@ def test_sign_in_error_cancel_stands_out(app):
     dialog = SignInDialog("youtube", begin=refused, open_url=lambda u: True)
     dialog.show()
     app.processEvents()
-    assert dialog.message.text() == "Sign-in was refused."
+    assert dialog.why.text() == "Sign-in was refused."
     assert _edge_contrast(dialog, dialog.cancel_button) >= MIN_EDGE
     dialog.reject()
 

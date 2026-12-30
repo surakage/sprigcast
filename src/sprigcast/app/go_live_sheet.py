@@ -67,6 +67,8 @@ def with_shared(service: str, details: sd.Details, title: str, category: str, ta
             split = sd.split_tags(tags)
             if not sd.youtube_tag_problem(split):
                 new.tags = split
+        elif service == "kick":
+            new.tags = sd.split_tags(tags)
     same = (new.title, new.category_id, new.category, new.tags) == \
         (details.title, details.category_id, details.category, list(details.tags))
     return None if same else new

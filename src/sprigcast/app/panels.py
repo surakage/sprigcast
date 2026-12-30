@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QPushButton,
-    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -38,14 +37,16 @@ SETTINGS_KEY = "panels/state"
 MODES = ("live", "build")
 WHERE = {"live": "Live: right column", "build": "Build: left rail"}
 
+HEAD = 48  # the card's one head row
+# (user 12-29 "look cleaner") plain words, the picked one with a green line under it
 TAB_STYLE = (
-    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: 1px solid transparent;"
-    f" border-radius: 12px; padding: 5px 12px; font-weight: 700; }}"
+    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 0px;"
+    f" border-top: 3px solid transparent; border-bottom: 3px solid transparent; padding: 0px 3px;"
+    f" min-height: {HEAD - 6}px; max-height: {HEAD - 6}px; font-size: 14px; font-weight: 700; }}"
     f"QPushButton:hover {{ color: {theme.TEXT}; }}"
-    # (user 2026-12-04) the same silver pick as Live | Build
-    + theme.pick_checked("QPushButton")
+    f"QPushButton:checked {{ color: {theme.TEXT_BRIGHT}; border-bottom-color: {theme.ACCENT}; font-weight: 900; }}"
+    f"QPushButton:focus {{ color: {theme.TEXT_BRIGHT}; }}"
 )
-TIGHT_TAB = "QPushButton { padding: 5px 8px; }"
 
 
 PANEL_ICONS = {"chat": "chat", "activity": "star", "transitions": "fade"}  # a panel's line icon in the + menu
@@ -91,45 +92,25 @@ class PanelCard(QFrame):
         super().__init__()
         self.manager, self.mode = manager, mode
         self.setObjectName("panelCard")
-        # (0.8 flat layout, user OK 12-23) a flat pane: its tabs on the tinted title bar with a line under it (paintEvent)
-        self.setStyleSheet(theme.flat_pane("panelCard"))
+        self.rounded = mode == "live"  # a card on Live's dark well; Build's rail is flat (paintEvent)
+        self.setStyleSheet("#panelCard { background: transparent; border: none; }" if self.rounded else theme.flat_pane("panelCard"))
         root = self.root_box = QVBoxLayout(self)
-        root.setContentsMargins(12, 8, 12, 12)
-        root.setSpacing(16)
+        root.setContentsMargins(1, 0, 1, 1)
+        root.setSpacing(1)
         top = self.top_row = QHBoxLayout()
-        top.setSpacing(6)
+        top.setContentsMargins(14, 0, 8, 0)
+        top.setSpacing(2)
         self.tight = False
-        # Version 1: the tabs share one dark pill that fills the row, with + at its end (the panels this screen
-        # can show, ticked when shown: what the Panels menu had), then ↗ and × as round buttons.
-        pill = self.tab_pill = QFrame()
-        pill.setObjectName("panelTabs")
-        pill.setStyleSheet(f"#panelTabs {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
-                           f" border-radius: 16px; }}")
-        pill_row = QHBoxLayout(pill)
-        pill_row.setContentsMargins(3, 3, 3, 3)
-        pill_row.setSpacing(2)
         self.tabs = QHBoxLayout()
-        self.tabs.setSpacing(2)
-        pill_row.addLayout(self.tabs, 1)
-        self.add = QPushButton("+")
-        self.add.setToolTip(tr("Panels to show here"))
-        self.add.setAccessibleName(tr("Add a panel"))
-        self.add.setStyleSheet(TAB_STYLE + "QPushButton { padding: 5px 10px; font-size: 15px; }")
-        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tabs.setSpacing(14)
+        top.addLayout(self.tabs)
+        self.add = self._line_button("plus", tr("Panels to show here"), tr("Add a panel"))
         self.add.clicked.connect(self._open_add)
-        pill_row.addWidget(self.add)
-        top.addWidget(pill, 1)
-        self.pop = QPushButton()
-        self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setAccessibleName(tr("Pop out"))
-        # (user 2026-12-04) the pearl pop-out of Build's canvas, a dark arrow
-        self.pop.setIcon(icons.icon("pop-out", theme.PEARL_INK, 15))
-        self.pop.setIconSize(QSize(15, 15))
-        self.pop.setStyleSheet(theme.pearl_mute_disc(30))
-        self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
-        self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_button = theme.make_cross(QPushButton(), 30)
-        self.close_button.setToolTip(tr("Hide this panel (Panels menu brings it back)"))
+        top.addWidget(self.add)
+        top.addStretch(1)
+        self._tools: QWidget | None = None  # the picked panel's own tools (Chat's logos, shield and menu)
+        self.pop = self._line_button("pop-out", tr("Pop out to its own window"), tr("Pop out"))
+        self.close_button = self._line_button("close", tr("Hide this panel (Panels menu brings it back)"), tr("Hide"))
         for button in (self.pop, self.close_button):
             top.addWidget(button)
         self.pop.clicked.connect(lambda: self.current and manager.pop_out(self.current))
@@ -137,7 +118,9 @@ class PanelCard(QFrame):
         root.addLayout(top)
         self.stack = QStackedWidget()
         self.stack.setStyleSheet("QStackedWidget { background: transparent; }")
-        root.addWidget(self.stack, 1)
+        self.hold = QVBoxLayout()  # Chat runs to the card's edges; any other panel keeps some air
+        self.hold.addWidget(self.stack)
+        root.addLayout(self.hold, 1)
         self.setMinimumHeight(240)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
@@ -145,17 +128,50 @@ class PanelCard(QFrame):
         self.current: str | None = None
         self.hide()
 
+    @staticmethod
+    def _line_button(icon: str, tip: str, name: str) -> QPushButton:
+        """(user 12-29) a plain line icon: no button behind it."""
+        button = QPushButton()
+        button.setIcon(icons.icon(icon, theme.TEXT, 16))
+        button.setIconSize(QSize(16, 16))
+        button.setStyleSheet(theme.line_button_style(28))
+        button.setFixedSize(28, 28)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(tip)
+        button.setAccessibleName(name)
+        return button
+
+    def _place_tools(self, widget: QWidget | None) -> None:
+        """Chat's own tools sit in this head while Chat is picked (its menu has Pop Out and Close Chat)."""
+        old = self._tools
+        if old is not None and old is not widget:
+            self._tools = None
+            old.take_tools()
+        if widget is not None and hasattr(widget, "give_tools"):
+            key = self.current
+            tools = widget.give_tools(lambda: self.manager.pop_out(key), lambda: self.manager.set_shown(key, False, self.mode))
+            self.top_row.insertWidget(self.top_row.indexOf(self.pop), tools)
+            tools.show()
+            self._tools = widget
+        own = self._tools is not None
+        self.pop.setVisible(not own)
+        self.close_button.setVisible(not own)
+        side = 0 if own else 8 if self.tight else 12
+        self.hold.setContentsMargins(side, 0 if own else 12, side, 0 if own else 11)
+
     def paintEvent(self, event) -> None:  # noqa: N802
         """(0.8) the tinted bar behind the tabs, with the line under it; plain fills only."""
-        super().paintEvent(event)
-        under = self.top_row.geometry().bottom() + 8
-        if under <= 8:
+        if self.rounded:
+            from sprigcast.app.live_stage import CARD_ROUND, paint_card
+
+            paint_card(self, CARD_ROUND, HEAD)
             return
+        super().paintEvent(event)
         from PySide6.QtGui import QColor, QPainter
 
         p = QPainter(self)
-        p.fillRect(0, 0, self.width(), under, QColor(theme.PANE_TITLE))
-        p.fillRect(0, under, self.width(), 1, QColor(theme.PANE_LINE))
+        p.fillRect(0, 0, self.width(), HEAD, QColor(theme.PANE_TITLE))
+        p.fillRect(0, HEAD, self.width(), 1, QColor(theme.PANE_LINE))
         p.end()
 
     def set_tight(self, tight: bool) -> None:
@@ -163,14 +179,9 @@ class PanelCard(QFrame):
         if tight == self.tight:
             return
         self.tight = tight
-        edge = 8 if tight else 12
-        self.root_box.setContentsMargins(edge, 8, edge, 12 if not tight else 8)
-        self.top_row.setSpacing(4 if tight else 6)
-        self.add.setStyleSheet(TAB_STYLE + f"QPushButton {{ padding: 5px {6 if tight else 10}px; font-size: 15px; }}")
-        for button in self.buttons.values():
-            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if tight else ""))
-            button.setMinimumWidth(0)
-            button.setMinimumWidth(button.sizeHint().width())
+        self.top_row.setContentsMargins(10 if tight else 14, 0, 4 if tight else 8, 0)
+        self.tabs.setSpacing(10 if tight else 14)
+        self._place_tools(self._tools)
 
     def _open_add(self) -> None:
 
@@ -183,6 +194,7 @@ class PanelCard(QFrame):
             menu.deleteLater()
 
     def show_panels(self, panels: list[Panel], active: str | None) -> None:
+        self._place_tools(None)
         for button in self.buttons.values():
             self.group.removeButton(button)
             self.tabs.removeWidget(button)
@@ -196,16 +208,19 @@ class PanelCard(QFrame):
         for panel in panels:
             button = QPushButton(tt(panel.title))
             button.setCheckable(True)
-            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if self.tight else ""))
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)  # tabs share the pill
+            button.setStyleSheet(TAB_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, k=panel.key: self.manager.select(k, self.mode))
-            self.group.addButton(button)
             self.tabs.addWidget(button)
             self.buttons[panel.key] = button
+            button.setChecked(True)  # (measured at its picked weight, so picking one never moves the next)
             button.setMinimumWidth(button.sizeHint().width())  # a tab's name is never cut ("Cha", ":tivi")
+            button.setChecked(False)
+            self.group.addButton(button)
             self.stack.addWidget(panel.widget)
             panel.widget.show()
+        # (Petal, user OK 2026-12-29) beside Chat the + is Add a Page Tab in Chat's own menu; Panels lists the rest
+        self.add.setVisible("chat" not in self.buttons)
         self.current = None
         self.setVisible(bool(panels))
         if panels:
@@ -219,6 +234,7 @@ class PanelCard(QFrame):
         self.current = key
         self.buttons[key].setChecked(True)
         self.stack.setCurrentWidget(panel.widget)
+        self._place_tools(panel.widget)
         for i in range(self.stack.count()):  # the tabs behind stay hidden (fill shows each one it shelves back)
             self.stack.widget(i).setVisible(self.stack.widget(i) is panel.widget)
         if panel.on_show is not None and self.isVisible():

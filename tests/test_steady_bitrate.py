@@ -34,13 +34,13 @@ def test_the_switch_shows_only_where_it_does_something():
     from sprigcast.app.output_page import EncoderForm
 
     QApplication.instance() or QApplication([])
-    form = EncoderForm("Video", EncoderSettings(encoder="libx264", steady_bitrate=False), "libx264")
+    form = EncoderForm(EncoderSettings(encoder="libx264", steady_bitrate=False))
     form.set_expert(True)
     assert not form.steady_bitrate.isChecked()
-    assert not form.steady_bitrate.isHidden()
+    assert not form.fine_rows["steady_bitrate"].isHidden()
     assert not form.values().steady_bitrate
     form.rate_control.setCurrentIndex(form.rate_control.findData("vbr"))
-    assert form.steady_bitrate.isHidden()
+    assert form.fine_rows["steady_bitrate"].isHidden()
     form.rate_control.setCurrentIndex(form.rate_control.findData("cbr"))
     form.reset_to_defaults()
     assert form.values().steady_bitrate

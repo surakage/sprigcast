@@ -51,8 +51,8 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **shop**: [`shop.answer`](#shopanswer), [`shop.get`](#shopget), [`shop.set`](#shopset)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
-  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
-  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
+  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.join`](#sprigjoin), [`sprig.link`](#spriglink), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprig.unlink`](#sprigunlink), [`sprigs.list`](#sprigslist)
+  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.setValue`](#sproutssetvalue), [`sprouts.signal`](#sproutssignal), [`sprouts.stop`](#sproutsstop), [`sprouts.values`](#sproutsvalues)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **twitch**: [`twitch.pin`](#twitchpin), [`twitch.unpin`](#twitchunpin)
@@ -61,7 +61,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 - [Store plugin actions](#store-plugin-actions)
   - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.special`](#acornsspecial), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
-  - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
+  - **[Alerts](#alerts)**: [`alerts.get`](#alertsget), [`alerts.pause`](#alertspause), [`alerts.play`](#alertsplay), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.answers`](#quizanswers), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart), [`quiz.undo`](#quizundo)
@@ -1538,8 +1538,8 @@ Black out a source for a while (no seconds: its usual time; 0: until hide.show).
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `seconds` | no | number | how long |
 
 ```json
@@ -1553,8 +1553,8 @@ Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `seconds` | no | number | how long |
 | `size` | no | integer | block size in pixels |
 
@@ -1569,8 +1569,8 @@ Show a hidden source again.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 
 ```json
 {"id": "1", "do": "hide.show"}
@@ -1583,8 +1583,8 @@ Hide a source until toggled again, or show it if it's hidden.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | no | string | name or id |
-| `sprig` | no | string | with in: that sprig placed in there (name or id) |
-| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `how` | no | `pixelate` \| `blackout`, default `"pixelate"` | pixelate (default) or blackout |
 
 ```json
@@ -2210,7 +2210,7 @@ Send a Twitch chatter a warning in your chat: they can't chat again until they a
 
 #### `move.camera`
 
-Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).
+Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2225,7 +2225,7 @@ Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back)
 
 #### `move.play`
 
-Move something in a bloom the way its Move filter says (or back where it was).
+Move something in a bloom the way its Glide filter says (or back where it was).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2254,7 +2254,7 @@ Move something there if it's home, or back home if it's there (one key for both)
 
 #### `move.value`
 
-Slide a setting the way the thing's Move Value filter says (or back).
+Slide a setting the way the thing's Slide filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2809,7 +2809,7 @@ Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first. *(lo
 
 #### `roll.spin`
 
-Barrel roll a sprig (every place it's shown) or one thing in a bloom.
+Spin a sprig (every place it's shown) or one thing in a bloom.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -3176,6 +3176,32 @@ Give one bloom (and its twins) its own copy of a sprig, so changing it there lea
 {"id": "1", "do": "sprig.copyForBloom", "sprig": "Name", "bloom": "Name"}
 ```
 
+#### `sprig.join`
+
+Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id (goes) |
+| `into` | yes | string | name or id (stays) |
+
+```json
+{"id": "1", "do": "sprig.join", "sprig": "Name", "into": "Name"}
+```
+
+#### `sprig.link`
+
+Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs or groups holding the same kinds of things, in the same order, can be linked.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id (vertical) |
+| `horizontal` | yes | string | name or id |
+
+```json
+{"id": "1", "do": "sprig.link", "sprig": "Name", "horizontal": "Name"}
+```
+
 #### `sprig.remove`
 
 Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. *(can be in one_step)*
@@ -3214,6 +3240,18 @@ Switch a sprig to one of its Live states (null: as built).
 {"id": "1", "do": "sprig.state", "sprig": "Name", "state": "Name"}
 ```
 
+#### `sprig.unlink`
+
+A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id of the vertical one |
+
+```json
+{"id": "1", "do": "sprig.unlink", "sprig": "Name"}
+```
+
 #### `sprigs.list`
 
 Every sprig, its Live states and the state showing. *(looks only)*
@@ -3244,11 +3282,12 @@ Your Sprouts (when this happens, do these things): id, name and on; what's runni
 
 #### `sprouts.run`
 
-Start a Sprout, or put it in the line.
+Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `sprout` | yes | string | name or id |
+| `values` | no | object | an object, like {"color": "red"} |
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -3257,6 +3296,40 @@ Start a Sprout, or put it in the line.
 
 ```json
 {"id": "1", "do": "sprouts.run", "sprout": "Name"}
+```
+
+#### `sprouts.setValue`
+
+Set a value your Sprouts keep. Sprouts that wait for it to change start.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the value's name |
+| `words` | yes | string | what it is now |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `now` | string | what it is now, as its kind holds it |
+
+```json
+{"id": "1", "do": "sprouts.setValue", "name": "Name", "words": "Name"}
+```
+
+#### `sprouts.signal`
+
+Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the signal's name |
+| `words` | no | string | what it says |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `started` | integer | how many it started |
+
+```json
+{"id": "1", "do": "sprouts.signal", "name": "Name"}
 ```
 
 #### `sprouts.stop`
@@ -3274,6 +3347,18 @@ Stop a Sprout (none named: all of them): what it changed goes back at once.
 
 ```json
 {"id": "1", "do": "sprouts.stop"}
+```
+
+#### `sprouts.values`
+
+The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `values` | array | {name, kind, start, each, lasts, now (null when each viewer has one), viewers} |
+
+```json
+{"id": "1", "do": "sprouts.values"}
 ```
 
 ### stream
@@ -3546,12 +3631,34 @@ Push Twitch's next ad break back 5 minutes (while you have snoozes left).
 
 ### Alerts
 
+#### `alerts.get`
+
+My Alerts: each one's name and whether it's on, and whether the queue is paused. *(looks only)*
+
+```json
+{"id": "1", "do": "alerts.get"}
+```
+
 #### `alerts.pause`
 
 Hold the alerts waiting (the one showing finishes).
 
 ```json
 {"id": "1", "do": "alerts.pause"}
+```
+
+#### `alerts.play`
+
+Play one of My Alerts, by its name.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the alert's name |
+| `viewer` | no | string | who started it, shown on the alert |
+| `text` | no | string | their message |
+
+```json
+{"id": "1", "do": "alerts.play", "name": "Name"}
 ```
 
 #### `alerts.resume`
@@ -3572,7 +3679,7 @@ End the alert showing now.
 
 #### `alerts.test`
 
-Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
+Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -5730,6 +5837,7 @@ Change the streamer's voice for a while. One at a time: one asked for while anot
 | `voice` | yes | string | a voice's id or name, or Surprise |
 | `seconds` | no | number, 3.0 to 600.0, default `30` | 3 to 600 (30) |
 | `source` | no | string | a sound's name or id (without it: the mics) |
+| `by` | no | string | who asked for it (a viewer's name) |
 
 ```json
 {"id": "1", "do": "voice.set", "voice": "Name"}

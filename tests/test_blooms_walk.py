@@ -82,6 +82,26 @@ def test_delete_takes_every_picked_sprig(shown, monkeypatch):  # noqa: F811
     assert [i.source for i in next(s for s in col.scenes if s.id == "b2").items] == ["s_frame"]
 
 
+@pytest.mark.parametrize("at, stays", [(0, False), (1, True), (None, True)])
+def test_delete_several_asks_once_for_both_canvases(linked, monkeypatch, at, stays):
+    """(Dew, build 11: five went, their copies on Vertical stayed and nothing said so)"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    col, w, app, twin = linked
+    asked = _answers(monkeypatch, at)
+    bloom = next(s for s in col.scenes if s.id == "b2")
+    had = [i.source for i in bloom.items]
+    _press(w, app, lambda: _sprig(w, "s_cam"), "name")
+    there = w.scene_tree.visualItemRect(_sprig(w, "bd")).center()  # (Backdrop is on Horizontal only)
+    QTest.mouseClick(w.scene_tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, there)
+    app.processEvents()
+    w._delete_key_in_list()
+    assert asked == [("Remove 2 Sprigs", ["Both Horizontal and Vertical", "Only Horizontal"])]
+    assert [i.source for i in bloom.items] == (had if at is None else ["s_frame"])
+    assert [i.source for i in twin.items] == (["s_frame", "s_cam"] if stays else ["s_frame"])
+
+
 @pytest.mark.parametrize("source_id", ["s_cam", "s_frame"])
 def test_rename_in_the_menu_renames_on_the_row(shown, source_id):  # noqa: F811
     from PySide6.QtCore import Qt
@@ -110,3 +130,30 @@ def test_a_double_click_on_a_group_opens_it(shown):  # noqa: F811
         press(w.scene_tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
     QTest.qWait(100)
     assert (w.in_place is not None, _sprig(w, "s_frame").isExpanded()) == (True, True), was
+
+
+def test_a_folded_blooms_arrow_opens_it_with_one_press(shown):  # noqa: F811
+    """(user 2026-12-29, build 8: "i have to press it twice each time") a bloom folded earlier came back folded, its
+    arrow pointing down over no sprigs: the first press only picked it."""
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    _col, w, app, _message = shown
+
+    def bloom(scene_id):
+        return next(r for r in w._library_rows() if r.data(0, ROLE_ROW) == "bloom" and r.data(0, ROLE_ID) == scene_id)
+
+    def press(scene_id, part="arrow"):
+        _press(w, app, lambda: bloom(scene_id), part)
+        app.processEvents()
+
+    assert w._open_bloom_id() == "b2" and bloom("b2").isExpanded()
+    press("b2")
+    assert not bloom("b2").isExpanded()
+    press("b1")
+    assert bloom("b1").isExpanded() and w._open_bloom_id() == "b1"
+    press("b2")
+    assert w._open_bloom_id() == "b2" and bloom("b2").isExpanded()
+    press("b2")
+    press("b1")
+    press("b2", "name")  # its name opens it with its sprigs showing, too
+    assert bloom("b2").isExpanded()

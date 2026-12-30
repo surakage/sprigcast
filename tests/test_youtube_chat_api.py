@@ -164,11 +164,12 @@ def test_the_panel_says_sign_in_and_the_pause_above_chat(app):
 
     from sprigcast.app.chat_panel import ChatPanel
 
-    for state, shown in (("offline: " + youtube.SIGN_IN, youtube.SIGN_IN),
+    for state, shown in (("offline: " + youtube.SIGN_IN, "Sign"),
                          ("offline: " + youtube.paused_words(youtube.next_youtube_day()), "YouTube's daily limit"),
                          ("offline: couldn't reach YouTube", ""), ("live", "")):
         fake = SimpleNamespace(hub=SimpleNamespace(states={"youtube": state}, readers={"youtube": object()}))
-        assert ChatPanel._youtube_note(fake).startswith(shown) and bool(ChatPanel._youtube_note(fake)) == bool(shown)
+        why = ChatPanel.needs(fake).get("youtube", ("", False))[0]
+        assert why.startswith(shown) and bool(why) == bool(shown)
 
 
 def test_youtube_is_asked_only_while_sending_to_youtube(monkeypatch):
@@ -184,3 +185,18 @@ def test_youtube_is_asked_only_while_sending_to_youtube(monkeypatch):
     assert youtube.sending_to_youtube()
     monkeypatch.setattr(plugin_hooks, "output_since", lambda what: None)
     assert not youtube.sending_to_youtube()
+
+
+def test_the_log_says_how_much_of_youtubes_limit_this_sprigcast_used(monkeypatch, caplog):
+    """Dew 12-29: the limit ran out 24 minutes before a stream ended; the log couldn't say how much this PC used."""
+    from sprigcast.output import stream_details as sd
+
+    monkeypatch.setattr(sd, "_youtube_spent", {})
+    monkeypatch.setattr(sd, "_call", lambda *a, **k: {})
+    with caplog.at_level("INFO"):
+        for _ in range(99):
+            sd.youtube_spent(5, "chat")
+        sd._yt("t", "GET", "liveBroadcasts?part=snippet")
+        sd._yt("t", "GET", "search?part=id")
+    assert sd.youtube_spent_total() == 596 and sd.youtube_spent_words() == "chat 495, search 100, liveBroadcasts 1"
+    assert any("about 596 units" in r.getMessage() for r in caplog.records)

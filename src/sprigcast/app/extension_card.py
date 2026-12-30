@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from sprigcast import acorn_extras, extension_link, viewer_requests
@@ -46,65 +46,17 @@ def status_words() -> tuple[bool, str]:
     return status.startswith("connected"), "" if status in PLAIN else status[:1].upper() + status[1:]
 
 
-class ExtensionCard(BadgedGroup):
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(tt("Twitch extension"), "", theme.SELECT_TEXT, parent, chip=True)
-        box = QVBoxLayout(self)
-        box.setSpacing(12)
-        self.about = QLabel()
-        self.about.setWordWrap(True)
-        self.about.setObjectName("setRowHint")  # (Soft Panels, Petal) the row's hint: muted, on the title's edge
-        self.about.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding-left: 2px;")
-        box.addWidget(self.about)
+class ExtensionLink:
+    """What pairing does, for a card with `code`, `connect_button`, `disconnect_button` and refresh()."""
 
-        self.code_row = QWidget()
-        row = QHBoxLayout(self.code_row)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        self.code = QLineEdit()
-        self.code.setPlaceholderText(tr("6-letter code"))  # (Lichen, build 19: the long one was cut; the card says where it comes from)
-        self.code.setAccessibleName(tr("Twitch extension code"))
-        self.code.setMaxLength(12)  # "K7M-2QX" and spaces are fine: the link keeps the letters
+    def start_link(self) -> None:
         self.code.returnPressed.connect(self._connect)
-        row.addWidget(self.code, 1)
-        self.connect_button = _pill("Connect", theme.PILL_STYLE + theme.SAVE_COLORS)  # (Petal 12-23) a connect job: green
-        self.connect_button.setToolTip(tr("Pair SprigCast with the extension on your channel"))
         self.connect_button.clicked.connect(self._connect)
-        row.addWidget(self.connect_button)
-        box.addWidget(self.code_row)
-
-        self.disconnect_button = _pill("Disconnect", theme.REMOVE_PILL)
-        self.disconnect_button.setToolTip(tr("The extension shows nothing new until you connect again"))
         self.disconnect_button.clicked.connect(self._disconnect)
-        self.disconnect_button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # its own width
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
-        self.line = QLabel()
-        self.line.setWordWrap(True)
-        self.line.setStyleSheet(f"color: {theme.WARN}")
-        bottom.addWidget(self.line, 1)
-        bottom.addStretch(0)  # with no line shown, Disconnect still keeps to the right at its own width
-        bottom.addWidget(self.disconnect_button, 0, Qt.AlignmentFlag.AlignTop)
-        box.addLayout(bottom)
-
         self._wait = QTimer(self, interval=WAIT_MS)
         self._wait.timeout.connect(self._waited)
         self._until = 0.0
         self.refresh()
-
-    def refresh(self) -> None:
-        paired, line = status_words()
-        self.badge.set_on(paired)
-        self.set_badge("Connected" if paired else "Not Connected")
-        self.about.setText(tr(
-            "While you're live, viewers see your leaderboards, Chat Bot points and commands in the SprigCast"
-            " extension on Twitch." if paired else
-            "Show viewers your leaderboards, Chat Bot points and commands on Twitch: add the SprigCast extension"
-            " to your channel, get a code on its setup page, type it here and press Connect."))
-        self.code_row.setVisible(not paired)
-        self.disconnect_button.setVisible(paired)
-        self.line.setText(tr(line))
-        self.line.setVisible(bool(line))
 
     def _connect(self) -> None:
         extension_link.LINK.pair(self.code.text())
@@ -127,6 +79,61 @@ class ExtensionCard(BadgedGroup):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.refresh()  # paired in Chat Walkers' card meanwhile, or the helper said something new
+
+
+class ExtensionCard(ExtensionLink, BadgedGroup):
+    def __init__(self, parent: QWidget | None = None):
+        BadgedGroup.__init__(self, tt("Twitch extension"), "", theme.SELECT_TEXT, parent, chip=True)
+        box = QVBoxLayout(self)
+        box.setSpacing(12)
+        self.about = QLabel()
+        self.about.setWordWrap(True)
+        self.about.setObjectName("setRowHint")  # (Soft Panels, Petal) the row's hint: muted, on the title's edge
+        self.about.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding-left: 2px;")
+        box.addWidget(self.about)
+
+        self.code_row = QWidget()
+        row = QHBoxLayout(self.code_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.code = QLineEdit()
+        self.code.setPlaceholderText(tr("6-letter code"))  # (Lichen, build 19: the long one was cut; the card says where it comes from)
+        self.code.setAccessibleName(tr("Twitch extension code"))
+        self.code.setMaxLength(12)  # "K7M-2QX" and spaces are fine: the link keeps the letters
+        row.addWidget(self.code, 1)
+        self.connect_button = _pill("Connect", theme.PILL_STYLE + theme.SAVE_COLORS)  # (Petal 12-23) a connect job: green
+        self.connect_button.setToolTip(tr("Pair SprigCast with the extension on your channel"))
+        row.addWidget(self.connect_button)
+        box.addWidget(self.code_row)
+
+        self.disconnect_button = _pill("Disconnect", theme.REMOVE_PILL)
+        self.disconnect_button.setToolTip(tr("The extension shows nothing new until you connect again"))
+        self.disconnect_button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # its own width
+        bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        self.line = QLabel()
+        self.line.setWordWrap(True)
+        self.line.setStyleSheet(f"color: {theme.WARN}")
+        bottom.addWidget(self.line, 1)
+        bottom.addStretch(0)  # with no line shown, Disconnect still keeps to the right at its own width
+        bottom.addWidget(self.disconnect_button, 0, Qt.AlignmentFlag.AlignTop)
+        box.addLayout(bottom)
+
+        self.start_link()
+
+    def refresh(self) -> None:
+        paired, line = status_words()
+        self.badge.set_on(paired)
+        self.set_badge("Connected" if paired else "Not Connected")
+        self.about.setText(tr(
+            "While you're live, viewers see your leaderboards, Chat Bot points and commands in the SprigCast"
+            " extension on Twitch." if paired else
+            "Show viewers your leaderboards, Chat Bot points and commands on Twitch: add the SprigCast extension"
+            " to your channel, get a code on its setup page, type it here and press Connect."))
+        self.code_row.setVisible(not paired)
+        self.disconnect_button.setVisible(paired)
+        self.line.setText(tr(line))
+        self.line.setVisible(bool(line))
 
 
 class RequestsCard(BadgedGroup):

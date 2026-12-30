@@ -31,14 +31,14 @@ def level_word() -> str:
     try:
         s = mp.automod().get()
     except Exception:  # noqa: BLE001
-        return tt("Off")
+        return tt("Off||state")
     if not s.get("on"):
-        return tt("Off")
+        return tt("Off||state")
     return tt(dict(mp.LEVELS).get(str(s.get("level") or ""), "Custom"))
 
 
 class ShieldButton(QPushButton):
-    """A raised pill in place of the old Mod pill: shield, level word, amber count."""
+    """In place of the old Mod pill: shield, level word, amber count."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -60,17 +60,33 @@ class ShieldButton(QPushButton):
         self.toggled.connect(lambda _on: self.show_state())
         self.show_state()
 
+    _short = False
+
+    def set_short(self, short: bool) -> None:
+        """Just the shield, without its word: a narrow chat panel with many logos."""
+        if short != self._short:
+            self._short = short
+            self.show_state()
+
+    def full_width(self) -> int:
+        """How wide it is with its word."""
+        count = self.count.sizeHint().width() + 6 if not self.count.isHidden() else 0
+        return 10 + 16 + 6 + self.word.sizeHint().width() + count + (6 if count else 12)
+
     def show_state(self, waiting: int | None = None) -> None:
         if waiting is None:
             waiting = mp.needs_count()
         word = level_word()
-        off = word == tt("Off")
+        off = word == tt("Off||state")
         picked = self.isChecked()
-        # (Petal) the normal raised pill while closed, the picked fill only while its card is open; Off is muted
+        # (Petal) plain while closed, the picked fill only while its card is open; Off is muted
         ink = theme.PICK_TEXT if picked else (theme.MUTED if off else theme.TEXT)
         self.setStyleSheet(
-            theme.button_style(14, "0px", "QPushButton#shieldPill")
-            + "QPushButton#shieldPill { min-height: 26px; max-height: 26px; }"
+            # (user 2026-12-29 "smaller icons ... remove the buttons") the plain line shield and its word
+            "QPushButton#shieldPill { background: transparent; border: 1px solid transparent; border-radius: 14px;"
+            " padding: 0px; min-height: 26px; max-height: 26px; }"
+            "QPushButton#shieldPill:hover { background: rgba(128, 128, 128, 46); }"
+            "QPushButton#shieldPill:pressed { background: rgba(128, 128, 128, 90); }"
             + theme.pick_checked("QPushButton#shieldPill"))
         self.mark.setPixmap(icons.pixmap("outline:shield", ink, 16))
         self.mark.setFixedSize(16, 16)
@@ -80,7 +96,8 @@ class ShieldButton(QPushButton):
                                 " font-weight: 800; background: transparent;")
         self.count.setText(str(waiting))
         self.count.setVisible(bool(waiting))
-        self.layout().setContentsMargins(10, 0, 6 if waiting else 12, 0)
+        self.word.setVisible(not self._short)
+        self.layout().setContentsMargins(10, 0, 6 if waiting else 10 if self._short else 12, 0)
         self.setAccessibleDescription(tr("{count} waiting", count=waiting) if waiting else "")
         self.setMinimumWidth(self.layout().sizeHint().width())
 

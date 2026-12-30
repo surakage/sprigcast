@@ -98,38 +98,6 @@ def test_sign_in_is_only_offered_once_registered(monkeypatch):
         service_signin.youtube(open_url=lambda u: None)
 
 
-def test_get_started_signs_in_on_connect_only():
-    pytest.importorskip("PySide6.QtWidgets")
-    from PySide6.QtWidgets import QApplication
-
-    from sprigcast.app import getting_started as gs
-
-    QApplication.instance() or QApplication([])
-    asked = []
-
-    def sign_in(service, parent):
-        asked.append(service)
-        return service_signin.Fetched(account="Sloth Bloom", key="k")
-
-    d = gs.GettingStartedDialog(can_sign_in=lambda s: s == "youtube", sign_in=sign_in)
-    d.content["gaming"].click()
-    d.shapes["horizontal"].click()
-    d.modes["live"].click()
-    d.go.click()
-    d.places["youtube"].click()
-    d.places["kick"].click()
-    assert asked == []  # switching on never opens a sign-in
-    d.connect_rows["youtube"].connect_button.click()
-    # every picked place is listed: Kick (no sign-in here) gets a key box, its server already filled in
-    assert asked == ["youtube"] and list(d.connect_rows) == ["youtube", "kick"]
-    assert d.connect_rows["kick"].connect_button.isHidden() and d.connect_rows["kick"].server_box is None
-    d.places["youtube"].click()
-    d.places["youtube"].click()  # off and on again: still signed in, no second sign-in
-    assert asked == ["youtube"]
-    assert d._account("youtube") == "Sloth Bloom"  # the sign-in is kept
-    assert not d.place_rows["youtube"].chip.isHidden() and "Sloth Bloom" in d.place_rows["youtube"].state.text()
-
-
 def test_no_secret_ships_in_the_app():
     import inspect
 

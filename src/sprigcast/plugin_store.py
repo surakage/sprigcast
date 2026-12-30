@@ -15,6 +15,7 @@ Each store plugin starts with a PLUGIN dict, read without running the file:
 from __future__ import annotations
 
 import ast
+import copy
 import logging
 import re
 import shutil
@@ -22,6 +23,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from sprigcast import art_packs, codepack
 from sprigcast.core import systems as _systems
 from sprigcast.plugins import PluginReport, load_plugin_file
 
@@ -133,6 +135,10 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
 
 
 def _headers_in(store_dir: Path) -> list[tuple[Path, dict]]:
+    pack = codepack.current() if store_dir == STORE_DIR else None  # an installed SprigCast has them in one file
+    if pack is not None and pack.headers:
+        return [(store_dir / name, copy.deepcopy(head)) for name, head in sorted(pack.headers.items())
+                if not name.startswith("_")]
     found = []
     for path in sorted(store_dir.glob("*.py")):
         if not path.name.startswith("_") and (head := read_header(path)) is not None:
@@ -357,6 +363,8 @@ def install(plugins_dir: Path, plugin: StorePlugin, report: PluginReport | None 
                 report.loaded.append(target.name)
         else:
             report.failed[target.name] = error
+    if error is None:
+        art_packs.added(plugin.id)
     return error
 
 

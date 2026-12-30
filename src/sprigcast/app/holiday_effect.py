@@ -337,9 +337,9 @@ class HolidayEffect(QWidget):
                 and not self._busy():
             self._maybe_birthday(window)
         if wanted and not self._timer.isActive():
-            from sprigcast.app import lowend
+            from sprigcast.core import engine_level
 
-            self._timer.setInterval(WEAK_TICK_MS if lowend.weak_now() else TICK_MS)
+            self._timer.setInterval(WEAK_TICK_MS if engine_level.light() else TICK_MS)
             self._timer.start()
         elif not wanted and self._timer.isActive():
             self._timer.stop()

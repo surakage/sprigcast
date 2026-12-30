@@ -738,7 +738,8 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump.") + " " + tr(
              # (PR 2818) one list of blooms: each bloom's own Show on Live in place of Live folders
-             "Show on Live, in a bloom's right-click menu in Build, picks which blooms are here."),
+             "Only blooms with Show on Live ticked are here. It's in each bloom's right-click menu in Build, so if one "
+             "is missing, tick it there."),
              _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
@@ -750,7 +751,9 @@ def _stops() -> list[Stop]:
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
-             "Details sets your title and category on each place, and YouTube's privacy and latency."),
+             "Details sets your title and category on each place, and YouTube's privacy and latency.") + " " + tr(
+             # (Stream Setup) + and Add a Destination open it; the old add menu is gone
+             "The + opens Stream Setup, which adds a place in four steps: Channels, Your Stream, Picture and Ready."),
              _attr("live_side", "where_card"), mode="live"),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
              "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
@@ -770,7 +773,7 @@ def _stops() -> list[Stop]:
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Sprigs and groups"), tr("The bloom you're editing lists its sprigs right under it, front "
-             "at the top: your camera, your screen, a plugin. A group opens with its arrow to the things in it. The eye "
+             "at the top: your camera, your screen, a plugin. A group's arrow shows the things in it. The eye "
              "hides one, and the lock keeps it in place.") + " " + tr(
              # (user 12-27 "highlighting multiple sprigs then right clicking gives you the group option")
              "Group, beside + Add a Sprig under them, puts tick boxes on the sprigs: tick two or more, name the group and "
@@ -780,8 +783,8 @@ def _stops() -> list[Stop]:
              # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
              "The Search at the top of this column finds a bloom or sprig by name."),
              _open_bloom_rows, mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open a group"), tr("Try it: open a group under your bloom with its arrow, then click "
-             "something inside it. The canvas lets you edit just that group. Next lights up once it's open."),
+        Stop(tr("Build"), tr("Open a group"), tr("Try it: pick a group under your bloom, then press Inside on its "
+             "card, or double-click the group. The canvas lets you edit just that group. Next lights up once it's open."),
              _open_bloom_rows, mode="build", done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add a Sprig under your bloom. Pick Camera "
              "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
@@ -813,9 +816,12 @@ def _stops() -> list[Stop]:
              "Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click."),
              _attr("center"), mode="build"),
         # (Petal inspector2, user 12-27) the leaf's own card first, then Place and Crop
-        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows its own card first: its device "
-             "or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its "
-             "size and turn, and its crop."),
+        Stop(tr("Build"), tr("Its Card, Place and Crop"), tr("Pick a sprig and this side shows one card, its name on top: its "
+             "device or file, its Filters (like a background remover or color fixes) and its settings, then Place and "
+             "Crop for where it sits, its size and turn, and its crop.") + " " + tr(
+             # (BUILD3-SPEC) with nothing picked, the open bloom's own card
+             "With nothing picked, it shows the open bloom's card: Show on Live, Overlay, Link With, Transitions and "
+             "Projector."),
              # (Lichen, 0.7 build 4: an empty side lit up) the first leaf is picked if none is
              _named("inspectorCard"), mode="build", prepare=_pick_a_leaf),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("The Sprigs card keeps the sprigs and groups you share, in folders. "
@@ -870,11 +876,11 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,
              work=_attr("live_stage", "card")),
         # Settings
-        Stop(tr("Settings"), tr("My Setup"), tr("What's ready and what still needs setting up: going live, canvas, "
-             "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page.") + " " + tr(
-             # (PR 2562) the big My Setup: six areas with their facts, then what Optimize found
-             "In a big window each one also shows its main settings, and the bar under them shows what Optimize found "
-             "on this {computer}.", computer=_computer()) + " " + tr(
+        Stop(tr("Settings"), tr("My Setup"), tr("The line on top says Ready to Stream, or what's still left, with "
+             "Optimize Now beside it to check this {computer}.", computer=_computer()) + " " + tr(
+             # (PR 2911) six cards you change right here; a card's head opens its page
+             "Six cards hold your main settings: going live, canvas, recording, sound, look and connections. Change "
+             "them right here, or press a card's title to open its whole page.") + " " + tr(
              # (PR 2762) Settings > Look > Holiday Effects, on by default; rests while live or recording
              "Holiday Effects, in Look, drifts snow, hearts and more behind the top bar by the calendar, and can wish you "
              "a happy birthday."),
@@ -902,14 +908,20 @@ def _stops() -> list[Stop]:
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
                         "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugins",)),
-        # (0.8) Sprouts, PRs 2220-2223/2308
-        Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. Each one has When, like a reward, a "
-             "!command, a gift or going live, and Do, its steps from top to bottom, like a flash, a sound, a bloom "
-             "switch, your lights or words in chat."), _menu(tr("Tools")),
+        # (0.8) Sprouts, PRs 2220-2223/2308; its new page, PR 2888
+        Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. When there's a reward, a !command, "
+             "a gift or a hotkey, its steps run from top to bottom: sounds, pictures, sprigs that move and grow, even "
+             "If / Else. Test tries it, and Ready-Made has some to start with.") + " " + tr(
+             # (PR 2888) the new Sprouts page: My Values and History beside Sprouts
+             "My Values keeps text, numbers and lists for your stream or each viewer, and History says what ran and "
+             "why something didn't."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
              "ones, Your Voices picks one, and Make a Voice builds your own.") + " " + tr(
+             # (PR 2908) fourth page, off by default
+             "Viewer Voices lets viewers change your voice from your Twitch extension, for Bits or free, for as long "
+             "as you set.") + " " + tr(
              # (PR 2710) the mic picker and one on/off switch at the top right, in place of Turn Off
              "Its window has the mic it changes and an on/off switch at the top right."),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),

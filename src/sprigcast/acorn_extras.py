@@ -64,7 +64,7 @@ def save() -> None:
                 if not data["pouch"].get(key):
                     for part in ("names", "thrown", "stamps", "golden", "seen"):
                         data[part].pop(key, None)
-        community.save_json(_file(), {k: v for k, v in data.items()})
+        community.save_soon(_file(), {k: v for k, v in data.items()})  # (often from the window's thread, in chat)
 
 
 def forget() -> None:
@@ -128,6 +128,14 @@ def pouch_add(key: str, item: str, n: int = 1, name: str = "") -> int:
         _seen(key, name)
         save()
         return mine[item]
+
+
+def pouch_set(key: str, item: str, n: int, name: str = "") -> None:
+    """The viewer has exactly n of `item` from now on, in one save."""
+    with _LOCK:
+        load()["pouch"].setdefault(key, {})[item] = max(0, min(POUCH_MOST, int(n)))
+        _seen(key, name)
+        save()
 
 
 def pouch_take(key: str, item: str) -> bool:

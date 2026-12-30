@@ -65,12 +65,12 @@ def load_collection(path: Path) -> SceneCollection:
             logging.warning("could not read %s (%s); moved it to %s", path, exc, backup)
             collection = _from_backup(path)
             if collection is not None:
-                collection.wrap_blooms()
+                collection.wrap_old_blooms()
                 collection.sound_files_off_leaves()
                 return collection
             logging.warning("no backup of %s could be read: starting fresh", path.name)
         else:
-            if collection.wrap_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
+            if collection.wrap_old_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
                 backup = path.with_suffix(".before-sprigs.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
@@ -105,6 +105,13 @@ def load_collection(path: Path) -> SceneCollection:
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
                 logging.info("garden: %d bloom folder%s became one list of blooms", flat, "" if flat == 1 else "s")
+            joined = collection.join_same_named()  # same-named sprigs that look the same are one (user 2026-12-29)
+            if joined:
+                backup = path.with_suffix(".before-one-sprig.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d same-named sprig%s joined into one", joined, "" if joined == 1 else "s")
             twins = collection.tall_twins()
             if twins:
                 backup = path.with_suffix(".before-vertical-twins.json")
@@ -827,6 +834,9 @@ def run() -> None:
     crash_test.schedule(QTimer.singleShot)  # SPRIGCAST_CRASH_TEST: crash on purpose, for testing the crash guard
     code = app.exec()
     window.engine.finish_stopping()  # the window is gone: now wait for drawing and sound to stop
+    from sprigcast import community
+
+    community.finish_saves()  # before a new copy reads them
     if app.property("sprigcast_restart"):  # Settings' Restart now
         if server is not None:
             server.close()  # let go first, or the new copy would only bring this closing one forward

@@ -83,6 +83,15 @@ class TwitchAuthError(Exception):
     """Something the user has to act on, worded for them."""
 
 
+class NotSaved(TwitchAuthError):
+    """Twitch said yes but the password store refused to keep the sign-in. str(): for the streamer; detail: the
+    technical words (for Send Report)."""
+
+    def __init__(self, detail: str):
+        super().__init__("Twitch said yes, but this computer wouldn't keep the sign-in. Try again, or send a report.")
+        self.detail = detail
+
+
 class NotFound(TwitchAuthError):
     """Twitch has no such thing (404): a reward deleted on Twitch, say. Trying again won't help."""
 
@@ -199,6 +208,40 @@ def poll_device_flow(code: DeviceCode, cid: str | None = None) -> dict:
     return _save_tokens(reply, cid)
 
 
+# Sign-in in the browser, no code (user 2026-12-29 13:30Z: "go straight to authorize, to save a step") ---------------
+# Twitch's PKCE flow for Public apps: the browser opens Twitch's Authorize page (no page at all for someone who already
+# approved these permissions) and comes back to SprigCast on localhost. Twitch matches the redirect exactly, so the
+# port is fixed and BROWSER_REDIRECT is registered under OAuth Redirect URLs on SprigCast's Twitch app. The device
+# flow above stays for Use a Code (another device, a browser that didn't open) and the phone.
+AUTH_URL = "https://id.twitch.tv/oauth2/authorize"
+BROWSER_PORT = 51588  # (Kick's is 51587)
+BROWSER_REDIRECT = f"http://localhost:{BROWSER_PORT}/callback"
+BROWSER_WAIT_S = 600.0
+
+
+def browser_ready() -> bool:
+    """Whether Sign In can use the browser way (else the pop-up uses the device code, filled in)."""
+    return bool(client_id())
+
+
+def browser_params(state: str, challenge: str) -> dict:
+    """The Authorize page's address fields (service_signin.begin("twitch"))."""
+    return {"client_id": client_id(), "redirect_uri": BROWSER_REDIRECT, "response_type": "code", "scope": SCOPES,
+            "state": state, "code_challenge": challenge, "code_challenge_method": "S256"}
+
+
+def swap_browser_code(code: str, verifier: str) -> dict:
+    """The code the browser brought back, for the sign-in, saved like a device sign-in. Raises TwitchAuthError."""
+    cid = client_id()
+    reply = _post(TOKEN_URL, {"client_id": cid, "code": code, "code_verifier": verifier,
+                              "grant_type": "authorization_code", "redirect_uri": BROWSER_REDIRECT})
+    if "error" in reply:
+        message = str(reply["error"].get("message", "") or reply["error"])
+        log.warning("twitch: browser sign-in refused when swapping the code (%s)", message)
+        raise TwitchAuthError(f"Twitch sign-in failed: {message}")
+    return _save_tokens(reply, cid, by="a browser sign-in")
+
+
 def _mark(token: str) -> str:
     """A short mark for a refresh token in the log: the same token always gets the same mark, and the token can't
     be read back from it."""
@@ -239,7 +282,13 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None, by: str = "
     tokens.update(login=account["login"], user_id=account["user_id"])
     global _turned_down
     _turned_down = ""  # a fresh sign-in (or renewal): not expired any more
-    set_key(TOKEN_REF, json.dumps(tokens))
+    text = _dump(tokens)
+    try:
+        set_key(TOKEN_REF, text)
+    except Exception as exc:  # (Dew 12-29: CredWrite 1783 showed only in the pop-up; Twitch stayed signed out 4 h)
+        log.warning("twitch: the sign-in couldn't be saved (%s chars, by %s): %s: %s", len(text), by,
+                    type(exc).__name__, exc)
+        raise NotSaved(f"{type(exc).__name__}: {exc}") from exc
     _announce(account["login"])
     return tokens
 
@@ -297,14 +346,51 @@ def _announce(login: str) -> None:
         _events.changed.emit(login)
 
 
+# Windows Credential Manager keeps at most 2560 bytes an entry, and keyring saves it as UTF-16: 1280 characters.
+# With the moderation and poll scopes of Dec 28 the sign-in's scope list alone was about 800 of them, and saving a
+# new sign-in failed with "(1783, 'CredWrite', 'The stub received bad data.')" (user's PC, build 8). So the scopes
+# are kept short ("~mm:warnings" for "moderator:manage:warnings") and the JSON without spaces.
+WINDOWS_MAX_CHARS = 1280
+_SHORT = (("moderator:manage:", "~mm:"), ("moderator:read:", "~mr:"), ("channel:manage:", "~cm:"),
+          ("channel:read:", "~cr:"), ("channel:edit:", "~ce:"), ("user:", "~u:"))
+
+
+def _short(scope: str) -> str:
+    for long, short in _SHORT:
+        if scope.startswith(long):
+            return short + scope[len(long):]
+    return scope
+
+
+def _long(scope: str) -> str:
+    for long, short in _SHORT:
+        if scope.startswith(short):
+            return long + scope[len(short):]
+    return scope
+
+
+def _dump(tokens: dict) -> str:
+    """The saved sign-in as it goes in the password store: short scopes, no spaces."""
+    out = {k: v for k, v in tokens.items() if k != "scope"}
+    out["scopes"] = " ".join(_short(s) for s in tokens.get("scope") or [])
+    text = json.dumps(out, separators=(",", ":"))
+    if len(text) > WINDOWS_MAX_CHARS:  # still too long for Windows: the notes on who saved it can go
+        out = {k: v for k, v in out.items() if k not in ("saved_at", "saved_pid", "saved_by", "renewing")}
+        text = json.dumps(out, separators=(",", ":"))
+    return text
+
+
 def _load() -> dict | None:
     raw = get_key(TOKEN_REF)
     if not raw:
         return None
     try:
-        return json.loads(raw)
+        tokens = json.loads(raw)
     except ValueError:
         return None
+    if isinstance(tokens, dict) and "scopes" in tokens:  # saved by _dump; older builds saved the "scope" list
+        tokens["scope"] = [_long(s) for s in str(tokens.pop("scopes") or "").split()]
+    return tokens
 
 
 _turned_down = ""  # the refresh token Twitch last turned down: every call then failed on it again (build 18 PC log)
@@ -391,7 +477,7 @@ def _note_renewal(tokens: dict, note: dict) -> None:
     """Saves the sign-in with a renewal under way noted in it (best effort: the renewal goes ahead regardless)."""
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
-            set_key(TOKEN_REF, json.dumps({**tokens, "renewing": note}))
+            set_key(TOKEN_REF, _dump({**tokens, "renewing": note}))
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't note the renewal before asking (%s)", exc)
 
@@ -399,7 +485,7 @@ def _note_renewal(tokens: dict, note: dict) -> None:
 def _clear_renewal(tokens: dict) -> None:
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
-            set_key(TOKEN_REF, json.dumps({k: v for k, v in tokens.items() if k != "renewing"}))
+            set_key(TOKEN_REF, _dump({k: v for k, v in tokens.items() if k != "renewing"}))
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't clear the renewal note (%s)", exc)
 
@@ -413,7 +499,7 @@ def _check_saved(saved: dict) -> None:
             return
         log.warning("twitch: the renewed sign-in didn't read back as saved (token %s read, %s saved); saving it "
                     "again", _mark(str(back.get("refresh_token") or "")), _mark(saved["refresh_token"]))
-        set_key(TOKEN_REF, json.dumps(saved))
+        set_key(TOKEN_REF, _dump(saved))
     except Exception as exc:  # noqa: BLE001
         log.warning("twitch: couldn't read the renewed sign-in back (%s)", exc)
 

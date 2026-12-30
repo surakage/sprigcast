@@ -1770,6 +1770,7 @@
     "places.ready",
     "app_audio.pids",
     "sprig.remove",
+    "sprig.link",
     "app.protocol",
     "events.by_name",
     "errors.field",
@@ -2213,10 +2214,47 @@
       "plugin": "Ad Break Countdown"
     },
     {
+      "name": "alerts.get",
+      "group": "alert",
+      "about": "My Alerts: each one's name and whether it's on, and whether the queue is paused.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "alerts.pause",
       "group": "alert",
       "about": "Hold the alerts waiting (the one showing finishes).",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.play",
+      "group": "alert",
+      "about": "Play one of My Alerts, by its name.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the alert's name",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who started it, shown on the alert",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "their message",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Alerts"
@@ -2242,7 +2280,7 @@
     {
       "name": "alerts.test",
       "group": "alert",
-      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).",
       "fields": [
         {
           "name": "kind",
@@ -6079,14 +6117,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6115,14 +6153,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -6157,14 +6195,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         }
@@ -6187,14 +6225,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -8181,7 +8219,7 @@
     {
       "name": "move.camera",
       "group": "move",
-      "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+      "about": "Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -8217,7 +8255,7 @@
     {
       "name": "move.play",
       "group": "move",
-      "about": "Move something in a bloom the way its Move filter says (or back where it was).",
+      "about": "Move something in a bloom the way its Glide filter says (or back where it was).",
       "fields": [
         {
           "name": "source",
@@ -8283,7 +8321,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
+      "about": "Slide a setting the way the thing's Slide filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -10028,7 +10066,7 @@
     {
       "name": "roll.spin",
       "group": "roll",
-      "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+      "about": "Spin a sprig (every place it's shown) or one thing in a bloom.",
       "fields": [
         {
           "name": "sprig",
@@ -10730,6 +10768,50 @@
       "oneStep": false
     },
     {
+      "name": "sprig.join",
+      "group": "sprig",
+      "about": "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (goes)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "into",
+          "required": true,
+          "about": "name or id (stays)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.link",
+      "group": "sprig",
+      "about": "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". Only sprigs or groups holding the same kinds of things, in the same order, can be linked.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (vertical)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "horizontal",
+          "required": true,
+          "about": "name or id",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprig.remove",
       "group": "sprig",
       "about": "Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay.",
@@ -10793,6 +10875,22 @@
       "oneStep": false
     },
     {
+      "name": "sprig.unlink",
+      "group": "sprig",
+      "about": "A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place).",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id of the vertical one",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprigs.list",
       "group": "sprig",
       "about": "Every sprig, its Live states and the state showing.",
@@ -10835,7 +10933,7 @@
     {
       "name": "sprouts.run",
       "group": "sprout",
-      "about": "Start a Sprout, or put it in the line.",
+      "about": "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
       "fields": [
         {
           "name": "sprout",
@@ -10843,6 +10941,12 @@
           "about": "name or id",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "values",
+          "required": false,
+          "about": "an object, like {\"color\": \"red\"}",
+          "type": "object"
         }
       ],
       "looksOnly": false,
@@ -10857,6 +10961,62 @@
           "name": "waiting",
           "type": "array",
           "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.setValue",
+      "group": "sprout",
+      "about": "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the value's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": true,
+          "about": "what it is now",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "now",
+          "type": "string",
+          "about": "what it is now, as its kind holds it"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.signal",
+      "group": "sprout",
+      "about": "Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the signal's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": false,
+          "about": "what it says",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "started",
+          "type": "integer",
+          "about": "how many it started"
         }
       ]
     },
@@ -10886,6 +11046,21 @@
           "name": "stopped",
           "type": "integer",
           "about": "how many were running"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.values",
+      "group": "sprout",
+      "about": "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "values",
+          "type": "array",
+          "about": "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}"
         }
       ]
     },
@@ -11760,6 +11935,12 @@
           "about": "a sound's name or id (without it: the mics)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "by",
+          "required": false,
+          "about": "who asked for it (a viewer's name)",
+          "type": "string"
         }
       ],
       "looksOnly": false,

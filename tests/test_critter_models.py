@@ -31,9 +31,9 @@ def test_every_film_has_every_picture_of_every_move():
         assert r is not None, name
         assert {a: n for a, n in known["actions"]} == {a: len(critter_rig.poses(r, a)) for a in critter_rig.ACTIONS}, name
         assert len(known["heads"]) == sum(n for _a, n in known["actions"])
-        assert (critter_models.FOLDER / f"{name}.webm").stat().st_size < 320 * 1024, f"{name}'s film is too big"
-    assert len(names) == 151 and sum(f.stat().st_size for f in critter_models.FOLDER.glob("*.webm")) < 24e6
-    assert {f.stem for f in critter_models.FOLDER.glob("*.webm")} == set(names)
+        assert (critter_models.folder() / f"{name}.webm").stat().st_size < 320 * 1024, f"{name}'s film is too big"
+    assert len(names) == 151 and sum(f.stat().st_size for f in critter_models.folder().glob("*.webm")) < 24e6
+    assert {f.stem for f in critter_models.folder().glob("*.webm")} == set(names)
 
 
 def test_every_film_can_be_read():

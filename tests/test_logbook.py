@@ -252,3 +252,22 @@ def test_stream_report_counts_late_ticks_from_the_stream_and_the_computers_own_c
     text = report.path.read_text(encoding="utf-8")
     assert "0 late ticks" in text and "4 late ticks" in text and "5000 late ticks" not in text
     assert "computer CPU 50%" in text and "PC CPU" not in text
+
+
+def test_a_closing_com_note_is_taken_out_of_crash_log():
+    """Dew, 0.7 build 11: pressing Close wrote COM's handled 0x8001010d just before the notes were turned off."""
+    from sprigcast.app import logbook
+
+    run = ("\n=== SprigCast run 0.7 pid 1 started 2026-12-29 12:00:00\n"
+           "Windows fatal exception: code 0x8001010d\n\nStack (most recent call first):\n"
+           '  File "main.py", line 835 in run\n  File "main.py", line 860 in <module>\n'
+           "closing: crash notes off from here (the crash guard still writes a dump)\n")
+    real = ("\n=== SprigCast run 0.7 pid 2 started 2026-12-29 13:00:00\n"
+            "Windows fatal exception: code 0x8001010d\n\nStack (most recent call first):\n"
+            '  File "main.py", line 835 in run\n'
+            "\n=== SprigCast run 0.7 pid 3 started 2026-12-29 14:00:00\n"
+            "Windows fatal exception: access violation\n"
+            "closing: crash notes off from here (the crash guard still writes a dump)\n")
+    tidy, gone = logbook.drop_closing_notes(run + real)
+    assert gone == 1 and "pid 1 started" in tidy and tidy.count("0x8001010d") == 1  # pid 2's stays (no close after)
+    assert "access violation" in tidy and tidy.count("closing: crash notes off") == 2

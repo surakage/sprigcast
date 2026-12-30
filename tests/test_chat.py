@@ -133,30 +133,35 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel.use_link()  # the saved link is one click away
     assert panel.source()[0] == "link"
 
-    panel.ask_names()  # just names: YouTube joins the same chat
-    assert panel.name_fields["twitch"].placeholderText() == "surakage (connected)"
-    panel.name_fields["youtube"].setText("youtube.com/@SlothBloom")
-    panel._use_names()
+    from PySide6.QtWidgets import QLabel
+
+    from sprigcast.app.chat_connect import ChatNames
+
+    names = ChatNames(panel)  # just names: YouTube joins the same chat
+    assert "twitch" not in names.fields and "surakage" in [t.text() for t in names.findChildren(QLabel)]  # yours: fixed
+    names.fields["youtube"].setText("youtube.com/@SlothBloom")
+    names.accept()
     assert panel.source() == ("chat", {"twitch": "surakage", "youtube": "@SlothBloom"})
     assert set(panel.readers) == {"twitch", "youtube"} and panel.view.mixed
     # Version 1: logos only (one each, named for screen readers), the channels in the tooltip
-    logos = [panel.logos.itemAt(i).widget().accessibleName() for i in range(panel.logos.count())]
-    assert logos == ["Twitch", "YouTube"] and "Twitch" in panel.where.toolTip() and "YouTube" in panel.where.toolTip()
+    chips = [panel.logos.itemAt(i).widget() for i in range(panel.logos.count())]
+    assert [c.accessibleName() for c in chips] == ["Twitch", "YouTube"]
+    assert "surakage" in chips[0].toolTip() and "@SlothBloom" in chips[1].toolTip()
 
     panel.ask_link()  # a pasted YouTube video link reads that stream's chat
     panel.link_field.setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     panel._use_link()
     assert panel.source()[1]["youtube"] == "v:dQw4w9WgXcQ"
 
-    panel.ask_names()
-    panel.name_fields["youtube"].setText("")
-    panel._use_names()
+    names = ChatNames(panel)
+    names.fields["youtube"].setText("")
+    names.accept()
     assert set(panel.readers) == {"twitch"} and not panel.view.mixed  # the others stop
 
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link
     assert panel.source()[0] == "link"
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert "Sign In…" in texts and "Channels…" in texts
+    assert texts == ["Your Channels", "Change Link", "Add a Page Tab", "Hide From Chat", "Chat Settings"]
 
 
 def test_mixed_lines_carry_a_platform_mark_and_mods_clear_per_platform(app):
@@ -209,7 +214,10 @@ def test_mentions_stand_out_and_scrolling_up_shows_a_jump_pill(app):
     view.add(ChatMessage("twitch", "a", "plain"))
     view.flush()
     last = view.document().lastBlock()
-    # (the line is washed in SELECT_SOFT; a theme where it matched SELECT_BG now keeps each its own value)
+    # (user 12-29: Classic paints its tint behind the line, with more room over it; the other looks wash it)
+    assert last.previous().blockFormat().topMargin() > last.blockFormat().topMargin()
+    view.set_look(chat_panel.Look(style="compact"))
+    last = view.document().lastBlock()
     assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_SOFT
     assert not last.blockFormat().hasProperty(last.blockFormat().Property.BackgroundBrush)
 
@@ -324,7 +332,8 @@ def test_chat_back_on_twitch(app, monkeypatch):
     monkeypatch.setattr(twitch_auth, "send_chat", lambda channel, text: sent.append((channel, text)))
     QSettings().setValue(twitch_auth.LOGIN_SETTING, "")
     connects = []
-    panel = chat_panel.ChatPanel(lambda: connects.append(1))
+    panel = chat_panel.ChatPanel()
+    monkeypatch.setattr(panel, "sign_in", connects.append)
     panel.activate()
     assert panel.say_row.isHidden()  # no chat yet: nothing to answer
     twitch_auth._announce("surakage")
@@ -343,7 +352,7 @@ def test_chat_back_on_twitch(app, monkeypatch):
     monkeypatch.setattr(twitch_auth, "can_send_chat", lambda: False)  # connected before sending was asked for
     panel.say.setText("again")
     panel.send()
-    assert connects == [1] and len(sent) == 1
+    assert connects == ["twitch"] and len(sent) == 1
 
     # (user 2026-12-19) a slash command runs through Twitch's own API and never goes into chat as words
     import time
@@ -394,17 +403,17 @@ def test_a_dropped_chat_says_it_is_reconnecting(app, monkeypatch):
     panel.activate()
     panel.view.resize(300, 400)
     panel.hub._state("twitch", "connecting")
-    assert panel.view.notice.isHidden()  # first connect: nothing has dropped
+    assert panel.fix_bar.isHidden()  # first connect: nothing has dropped
     panel.hub._state("twitch", "live")
     panel.hub._state("twitch", "offline: network blip")
-    assert not panel.view.notice.isHidden() and "Twitch chat reconnecting" in panel.view.notice.text()
-    assert "reconnecting" in panel.where.toolTip()
+    assert not panel.fix_bar.isHidden() and panel.fix_bar.text.text() == "Twitch Chat Reconnecting…"
+    assert "reconnecting" in panel.chips["twitch"].toolTip()
     panel.hub._state("twitch", "connecting")
-    assert not panel.view.notice.isHidden()
+    assert not panel.fix_bar.isHidden()
     panel.hub._state("twitch", "live")
-    assert panel.view.notice.isHidden()
+    assert panel.fix_bar.isHidden()
     panel.hub._state("twitch", "waiting: stream ended")  # ended, not dropped
-    assert panel.view.notice.isHidden()
+    assert panel.fix_bar.isHidden()
 
 
 def test_a_busy_chat_is_drawn_in_batches_and_clears_only_remove_their_lines(app):
@@ -529,14 +538,21 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     panel.view.flush()
     assert [m.text for m in panel.view.messages] == ["hello", "hi fern", "Nightbot subscribed"]
 
-    # The list in the ⋯ menu: edit it, add the usual bots, take one back out
-    assert "Hidden Accounts (1)…" in [a.text() for a in panel.build_menu().actions()]
-    panel.ask_hidden()
-    assert panel.hidden_field.toPlainText() == "nightbot"
-    panel._add_common_bots()
-    assert "streamelements" in panel.hidden_field.toPlainText().split("\n")
-    panel.hidden_field.setPlainText("oak")
-    panel._use_hidden()
+    # Hide From Chat in the ⋯ menu: edit the list, add the usual bots, take one back out
+    from sprigcast.app import menu_look
+    from sprigcast.app.chat_connect import HideFromChat
+
+    entry = next(a for a in panel.build_menu().actions() if a.text() == "Hide From Chat")
+    assert entry.property(menu_look.NOTE) == "1"
+    dialog = HideFromChat(panel.hub)
+    assert dialog.names.items == ["nightbot"]
+    dialog.add_all.click()
+    assert "streamelements" in dialog.names.items and not dialog.add_all.isEnabled()
+    for name in list(dialog.names.items):
+        dialog.names.drop(name)
+    dialog.names.add.click()
+    dialog.names.box.setText("@Oak")  # typed and never entered: Save still takes it
+    dialog.accept()
     assert hidden.load() == ["oak"] and [m.user for m in panel.view.messages] == ["fern", ""]
     panel.hub._message(ChatMessage("twitch", "Nightbot", "back"))
     panel.view.flush()
@@ -737,7 +753,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     # Writing back: Twitch by default, Kick too once signed in; replying to a line picks that line's chat
     panel._show_say()
     assert panel._say_targets() == [("twitch", "surakage"), ("kick", "moss")] and not panel.say_where.isHidden()
-    assert panel._say_target() == ("twitch", "surakage") and panel.say_where.text() == "Twitch"
+    assert panel._say_target() == ("twitch", "surakage") and panel.say_where.accessibleName() == "Twitch"
     panel.reply_to(oak)
     assert panel._say_target() == ("kick", "moss") and panel.say.text() == "@Oak "
     said = []
@@ -748,7 +764,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     panel._pick_say("twitch")  # (the chat button's menu: All, Twitch, YouTube, Kick)
     assert panel._say_target() == ("twitch", "surakage") and panel.say.placeholderText() == "Message"
     panel._pick_say("all")  # All: one message to each chat you can write in
-    assert panel.say_where.text() == "All"
+    assert panel.say_where.accessibleName() == "All Chats"
     said.clear()
     monkeypatch.setattr(twitch_auth_mod(), "can_send_chat", lambda: True)
     panel.say.setText("hi all")
@@ -782,29 +798,3 @@ def twitch_auth_mod():
     from sprigcast.output import twitch_auth
 
     return twitch_auth
-
-
-def test_a_short_chat_card_lets_the_sloth_step_aside(qapp_or_none=None):
-    """Dew, V1 build 5: at 1024 wide and 125% "Chat shows up here" sat on the sloth and Paste a Link was cut."""
-    from PySide6.QtWidgets import QApplication
-
-    _app = QApplication.instance() or QApplication([])
-    from sprigcast.app import chat_panel
-
-    panel = chat_panel.ChatPanel()
-    panel.resize(300, 600)
-    panel.show()
-    panel.pages.setCurrentWidget(panel.empty)
-    page = panel.empty
-    page.setFixedSize(300, 420)
-    QApplication.processEvents()
-    assert not page.sloth.isHidden()  # room for it all
-    page.setFixedSize(220, 200)
-    QApplication.processEvents()
-    assert page.sloth.isHidden()
-    for button in page.row._shown():  # both buttons whole and inside the page
-        bottom = button.mapTo(page, button.rect().bottomLeft()).y()
-        assert bottom <= page.height() and button.width() >= button.sizeHint().width()
-    page.setFixedSize(300, 420)
-    QApplication.processEvents()
-    assert not page.sloth.isHidden()  # and back

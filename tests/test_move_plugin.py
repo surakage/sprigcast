@@ -94,7 +94,7 @@ def test_each_item_with_a_move_gets_a_key_and_a_key_back(move_added):
     col = _collection()
     col.source("alert").filters.append(Filter(id="f-move", kind="move", name="Move", settings={}))
     keys = dict(plugin_hooks.hotkey_actions(col))
-    assert "Move Alert in Chatting" in keys.values() and "Move back Alert in Chatting" in keys.values()
+    assert "Glide Alert in Chatting" in keys.values() and "Glide back Alert in Chatting" in keys.values()
 
 
 def test_an_obs_move_source_filter_comes_over_as_a_move():
@@ -213,7 +213,7 @@ def test_two_items_trade_places_and_also_comes_along(move_added):
     from sprigcast import plugin_hooks
 
     keys = dict(plugin_hooks.hotkey_actions(col)).values()
-    assert "Move Cam in Chatting" in keys and "Move Alert in Chatting" not in keys  # the partner has no key of its own
+    assert "Glide Cam in Chatting" in keys and "Glide Alert in Chatting" not in keys  # the partner has no key of its own
 
 
 def test_a_value_move_slides_a_setting_there_and_back(move_added):
@@ -409,7 +409,7 @@ def test_a_move_toggle_key_is_offered(move_added):
     col = _collection()
     col.source("alert").filters.append(Filter(id="f-move", kind="move", name="Move", settings={}))
     keys = dict(plugin_hooks.hotkey_actions(col))
-    hid = next(k for k, v in keys.items() if v == "Move there or back Alert in Chatting")
+    hid = next(k for k, v in keys.items() if v == "Glide there or back Alert in Chatting")
     api = NativeApi(Host(col))
     said = []
     assert plugin_hooks.run_hotkey(api, hid, said.append) and said == []

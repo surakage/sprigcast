@@ -209,6 +209,7 @@ def look(signed_in: bool, now: float, asks: Callable[[list[str]], dict] = ask) -
     missing = {k: float(v) for k, v in (state.get("missing") or {}).items() if isinstance(v, (int, float))}
     since = float(state.get("since") or now)
     held, last, said = _ledger_file()
+    community.finish_saves()  # (a Pouch saved a moment ago is a file to look in)
     in_files: dict[Path, dict[str, set[str]]] = {}
     pouch = community.account_file(acorn_extras.FILE)
     for path in [*_files(), *([pouch] if pouch is not None and pouch.exists() else [])]:

@@ -1075,7 +1075,7 @@ class SettingsDialog(CardDialog):
             drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
                        | {w for w, _ in self.shows_when.values()}
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
-            later = plugin_steps.event_list.lazy_keys(cls) - drivers - hidden
+            later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
@@ -1249,6 +1249,8 @@ class SettingsDialog(CardDialog):
             text.setFocus()
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
         self._shown_values = self.values()
+        if getattr(self, "alerts_page", None) is not None:
+            self.alerts_page.ready()
         if getattr(self, "step_lines", None):  # the Steps card's ✓ now there's a "before" to compare with
             from sprigcast.app import plugin_steps as steps_page
 
@@ -1970,6 +1972,9 @@ class SettingsDialog(CardDialog):
         made-up event: a place's tab, then one of its alerts, picks the simulation with that place and name."""
         if getattr(self, "_grab", None) is None and not _store_plugin(self._cls):
             return
+        if getattr(self, "alerts_page", None) is not None:  # (Alerts) the page knows which alert is open
+            self.alerts_page.focus()
+            return
         path = self._tab_path()
         focus = None
         # (Dew, V1 build 10: Punishments showed "10 Pushups" on Screen Effects) a plugin may name a sample per tab:
@@ -2514,6 +2519,8 @@ class SettingsDialog(CardDialog):
                     button = getattr(self, "note_actions", {}).get(key)  # `note_buttons`: its own small button (Pair)
                     if button is not None:
                         button.setVisible(bool(words) and bool(button.wanted(values)))
+        for grid in getattr(self, "thing_grids", []):  # its prices are the shown rows' (Dew, build 11: all said 1000)
+            grid.refresh()
         parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             want = any(shown.get(k, True) for k in keys) or not keys
@@ -2691,10 +2698,10 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if key == "text_scale":  # snug, the number in the middle
-            box = _number(min(200, max(50, int(value or 100))), 50, 200, "%")
+            box = _number(min(200, max(50, int(value or 100))), 50, 200, "" if self.stepped else "%")
             box.setSingleStep(10)
             self.fields[key] = box
-            return box
+            return box  # (with steps, plugin_steps._row puts the % beside the box, as on every other row)
         live = dict(getattr(self._cls, "live_choices", None) or {})
         if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
             box = combo()

@@ -68,7 +68,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import acorn_extras, acorn_pranks, acorn_specials, acorn_trouble
+from sprigcast import acorn_extras, acorn_pranks, acorn_specials, acorn_trouble, art_packs
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, motion, painted
@@ -78,7 +78,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 99, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 101, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -345,11 +345,14 @@ def bits_of(settings: dict[str, Any], item: str) -> int:
     return bits if bits in BITS_TIERS else 0
 
 
-def throw(item: str, x: float, y: float, name: str = "", now: float | None = None, tag: bool = True) -> Throw:
-    now = time.monotonic() if now is None else now
+def _made(item: str, x: float, y: float, name: str, born: float, tag: bool = True) -> Throw:
     rnd = random.Random()
-    t = Throw(item, min(1.0, max(0.0, x)), min(1.0, max(0.0, y)), now, name, rnd.uniform(-1, 1), rnd.randrange(1 << 30),
-              rnd.uniform(-1, 1), tag=tag)
+    return Throw(item, min(1.0, max(0.0, x)), min(1.0, max(0.0, y)), born, name, rnd.uniform(-1, 1),
+                 rnd.randrange(1 << 30), rnd.uniform(-1, 1), tag=tag)
+
+
+def throw(item: str, x: float, y: float, name: str = "", now: float | None = None, tag: bool = True) -> Throw:
+    t = _made(item, x, y, name, time.monotonic() if now is None else now, tag)
     with _LOCK:
         THROWS.append(t)
     return t
@@ -460,13 +463,10 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
     if kind in acorn_trouble.ENGINE:
         _TROUBLE_WAITING.append((kind, sp.seconds, sp.born))
         _soon()
-    if kind == "barrage":  # two dozen of what viewers throw here, one after another, all over the view
-        settings = {**AcornTossSource.defaults, **_SETTINGS}
-        things = [i for i, _name, _c, _s in ITEMS if settings.get(f"on_{i}", True)] or ["acorn"]
-        rnd = random.Random(sp.seed)
-        for n in range(acorn_trouble.BARRAGE):
-            throw(rnd.choice(things), rnd.uniform(0.06, 0.94), rnd.uniform(0.1, 0.9), name,
-                  now + 0.2 + acorn_trouble.BARRAGE_S * n / acorn_trouble.BARRAGE, tag=False)
+    if kind == "barrage":
+        flying = barrage_throws({**AcornTossSource.defaults, **_SETTINGS}, sp.seed, name, now)
+        with _LOCK:
+            THROWS.extend(flying)
     if _SETTINGS.get("sound", True):  # its sounds made here, before it plays: never on the sound's own thread
         for _at, sound in acorn_specials.CUES.get(kind, ()):
             acorn_specials.sfx(sound)
@@ -1034,18 +1034,11 @@ def _thumb(path: Path) -> str:
     return ""
 
 
-ART = Path(__file__).parent / "assets" / "acorn_toss"
 SPLATS_EACH = 3  # <item>-splat-<n>.webp
 
 
 def _art_folder() -> Path:
-    if ART.exists():
-        return ART
-    from sprigcast import (
-        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
-    )
-
-    return plugin_store.STORE_DIR / "assets" / "acorn_toss"
+    return art_packs.folder("acorn_toss")
 
 
 def drawn_art(kind: str, item: str, px: int, seed: int = 0):
@@ -1100,6 +1093,17 @@ def _squashed(image):
 
 
 PICTURES = _Pictures()
+
+
+def _here(pack: str) -> None:
+    """The throwables' pictures were downloaded: what was painted in their place is made again from them."""
+    if pack == "acorn_toss":
+        PICTURES._made.clear()
+        acorn_specials._PAINTED.clear()
+        acorn_trouble._PAINTED.clear()
+
+
+art_packs.on_ready(_here)
 
 
 def spot(t: Throw, size: tuple[int, int] = (W, H), keep: float = 0.0,
@@ -1489,6 +1493,200 @@ PREVIEW_GROUPS = (("special", "A Critter Special"), ("show", "A Screen Show"), (
 PREVIEW_MESS_S = 8.0  # a sticky mess in a preview goes by itself
 
 
+def draw_all(d, shown: list[Throw], scenes: list, look: dict[str, Any], now: float, box: tuple[int, int] = (W, H),
+             view: tuple[float, float, float, float] | None = None, shown_at: float = 1.0) -> None:
+    """The throws, who threw them, and the specials over them, as they are at `now` (the sprig, and a Test in its
+    settings). `view`: what is in view of the sprig; `shown_at`: how small it is shown."""
+    stay = _n(look, "stay", 8, 1, 30)
+    view = view or (0.0, 0.0, float(box[0]), float(box[1]))
+    folder = custom_pictures(look) if any(t.item.startswith("my:") for t in shown) else []
+    size = max(40.0, min(size_px(look), (view[2] - view[0]) / 2, (view[3] - view[1]) / 2))  # a whole splat fits what's in view
+    keep = size * KEEP
+    grow = min(4.0, max(1.0, TAG_LEAST_PX / (TAG_FONT_PX * max(shown_at, 0.01))))  # names stay readable
+    names = bool(look.get("show_names", True))
+    tags = []
+    for t in shown:
+        what, x, y, scale, turn, opacity = place(t, now, stay, box, keep, view)
+        if not what or opacity <= 0:
+            continue
+        px = int(size * (2 if what == "splat" else 1))
+        picture = PICTURES.get(what, t.item, px, folder, t.seed)
+        if picture is None:
+            continue
+        iw, ih = picture.width(), picture.height()
+        side = px * scale
+        w, h = (side * iw / ih, side) if ih >= iw else (side, side * ih / iw)
+        d.save()
+        d.translate(x, y)
+        if turn:
+            d.rotate(turn)
+        d.opacity(opacity)
+        d.image(f"acorn:{what}:{t.item}:{px}:{t.seed % 4}", picture, -w / 2, -h / 2, w, h)
+        d.restore()
+        if names and what == "splat" and t.tag and t.name:
+            tags.append((t, px))
+    for t, px in tags:  # who threw it, over every splat so a later one never hides a name
+        tag = name_tag(t.name)
+        tw, th = (tag.width() * grow, tag.height() * grow) if tag is not None else (0, 0)
+        at = tag_place(t, now, stay, px, tw, th, box, keep, view) if tag is not None else None
+        if at is None:
+            continue
+        d.save()
+        d.opacity(at[2])
+        d.image(f"acorn:tag:{t.name}", tag, at[0], at[1], tw, th)
+        d.restore()
+    for sp in scenes:  # the specials over the splats
+        acorn_specials.draw(d, sp, now, *box)
+
+
+def barrage_throws(settings: dict[str, Any], seed: int, name: str, born: float) -> list[Throw]:
+    """A Barrage's two dozen of what viewers throw here, one after another, all over the view."""
+    things = [i for i, _name, _c, _s in ITEMS if settings.get(f"on_{i}", True)] or ["acorn"]
+    rnd = random.Random(seed)
+    return [_made(rnd.choice(things), rnd.uniform(0.06, 0.94), rnd.uniform(0.1, 0.9), name,
+                  born + 0.2 + acorn_trouble.BARRAGE_S * n / acorn_trouble.BARRAGE, tag=False)
+            for n in range(acorn_trouble.BARRAGE)]
+
+
+def pick_preview(simulation: str, settings: dict[str, Any], rnd: random.Random) -> tuple[list[str], str]:
+    """What a Preview or Test plays: (three things thrown, "") or ([], the special), or ([], "") for neither."""
+    if simulation == "twitch:throw":  # three of the things viewers throw here (never a special: those have
+        things = [i for i, _name, _c, _s in ITEMS if settings.get(f"on_{i}", True)] or ["acorn"]  # no picture to throw)
+        return [rnd.choice(things) for _ in range(3)], ""
+    kind = ""
+    if simulation.startswith("twitch:sp:"):
+        kind = simulation[len("twitch:sp:"):]
+    elif simulation.startswith("twitch:group:"):
+        group = simulation[len("twitch:group:"):]
+        kind = rnd.choice([sid for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group] or [""])
+    return [], kind if kind in acorn_specials.IDS else ""
+
+
+class Film:
+    """A Test in the settings, played in their own Preview (Dew, build 11: every pick showed one still picture): the
+    throws or the special as they look on stream, over a made-up stream, with their sounds. It touches nothing of the
+    real one: no throw lands there, the face finder isn't started, and the bloom isn't shaken."""
+
+    steady = True  # the whole screen, always: a throw flies in instead of the picture zooming to it
+    DETAIL = 0.4
+
+    def __init__(self, simulation: str, settings: dict[str, Any]):
+        self.settings = settings
+        rnd = random.Random()
+        things, kind = pick_preview(simulation, settings, rnd)
+        self.throws = [_made(item, x, rnd.uniform(0.25, 0.65), "Tester", 0.2 + n * 0.7)
+                       for n, (item, x) in enumerate(zip(things, rnd.sample((0.22, 0.5, 0.78), 3)))]
+        self.special = None
+        self.seconds = 4.5
+        self._behind = _stand_in(int(W * self.DETAIL), int(H * self.DETAIL), kind == "blurry")
+        if kind:
+            on_face = acorn_specials.GROUP[kind] == "meme"
+            x, y = STAND_IN_FACE if on_face else (rnd.uniform(0.35, 0.65), rnd.uniform(0.35, 0.55))
+            size = 1.0 if kind in acorn_trouble.STICKY else acorn_pranks.MEME_SIZES.get(str(settings.get("meme_size")), 1.0)
+            sp = self.special = acorn_specials.make(kind, x, y, 0.0, "Tester", "", size)
+            sp.track["off"] = True  # stays on the made-up streamer: never the webcam
+            if kind in acorn_trouble.STICKY:
+                sp.lasts = PREVIEW_MESS_S
+            self.seconds = sp.seconds
+            if kind == "barrage":
+                self.throws = barrage_throws(settings, sp.seed, "Tester", 0.0)
+                self.seconds = 5.0
+
+    def picture(self, t: float):
+        t = max(0.0, min(t, self.seconds))
+        w, h = int(W * self.DETAIL), int(H * self.DETAIL)
+        d = drawn.Drawn(w, h)
+        kind = self.special.kind if self.special is not None else ""
+        d.save()
+        if kind == "quake":  # what the engine does to the bloom on stream, done to the made-up one
+            far = acorn_trouble.QUAKE_SIZE * h * min(1.0, (self.seconds - t) / 0.5)
+            d.translate(far * math.sin(t * 47) - 0.04 * w, far * math.sin(t * 61 + 1) - 0.04 * h)
+            d.scale(1.08, 1.08)  # its edges stay out of sight
+        elif kind == "flip":
+            d.translate(w, h)
+            d.rotate(180)
+        d.image("acorn:stand-in", self._behind, 0, 0, w, h)
+        d.restore()
+        d.scale(self.DETAIL, self.DETAIL)
+        shown = [x for x in self.throws if x.born <= t and alive(x, t, _n(self.settings, "stay", 8, 1, 30))]
+        most = int(_n(self.settings, "on_screen", 24, 1, 60))
+        draw_all(d, shown[-most:], [self.special] if self.special is not None else [], self.settings, t,
+                 shown_at=0.15)  # about what a settings window shows it at: names stay readable
+        return d.paint()
+
+    def sound(self) -> np.ndarray | None:
+        """All of it, 48 kHz stereo, at the settings' own volumes. None with Sounds off."""
+        from sprigcast.sources.audio import SAMPLE_RATE
+
+        if not self.settings.get("sound", True):
+            return None
+        out = np.zeros((int(self.seconds * SAMPLE_RATE), 2), dtype=np.float32)
+        cues = [cue for t in self.throws for cue in throw_cues(t, self.settings)]
+        if self.special is not None:
+            cues += [(at, acorn_specials.sfx, name, _n(self.settings, f"vol_sp_{self.special.kind}", 100, 0, 200) / 100)
+                     for at, name in acorn_specials.CUES.get(self.special.kind, ())]
+        for at, make, name, volume in cues:
+            start = int(at * SAMPLE_RATE)
+            part = make(name)[:max(0, len(out) - start)]
+            out[start:start + len(part)] += part * volume
+        return _loudness(out, self.settings)
+
+
+def throw_cues(t: Throw, look: dict[str, Any]) -> list[tuple]:
+    """A throw's sounds: (when, what makes it, its name, how loud)."""
+    land = t.born + FLY_S
+    out = [(t.born, sfx, "whoosh", 1.0), (land, sfx, LAND_SOUND.get(t.item, "splat"), _n(look, f"vol_{t.item}", 100, 0, 200) / 100)]
+    return out + [(land, acorn_specials.sfx, "sparkle", 1.0)] if t.item == "golden" else out
+
+
+def _loudness(block: np.ndarray, look: dict[str, Any]) -> np.ndarray:
+    level = _n(look, "sound_level", 100, 0, 200) / 100
+    out = np.tanh(block * (1.3 * level)) / np.tanh(1.3)  # loud, and never breaking up when sounds pile on
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
+STAND_IN_FACE = (0.5, 0.5)  # the made-up streamer's face, 0 to 1 of the screen
+
+
+def _stand_in(w: int, h: int, blurred: bool = False):
+    """A made-up stream for a Test: hills, a sun and a streamer in plain colors, light enough for ink and tar to show."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+
+    if blurred:
+        sharp = _stand_in(w, h)
+        smooth, whole = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
+        image = sharp.scaled(max(1, w // 24), max(1, h // 24), whole, smooth).scaled(w, h, whole, smooth)
+    else:
+        image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        p = QPainter(image)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        sky = QLinearGradient(0, 0, 0, h)
+        sky.setColorAt(0, QColor("#6fa9c9"))
+        sky.setColorAt(1, QColor("#cfe3cf"))
+        p.fillRect(0, 0, w, h, sky)
+        p.setBrush(QColor("#f6dc8c"))
+        p.drawEllipse(QPointF(0.84 * w, 0.2 * h), 0.08 * h, 0.08 * h)
+        for colour, x, y, rx, ry in (("#8fbd8a", 0.15, 1.0, 0.5, 0.42), ("#79ad78", 0.88, 1.05, 0.55, 0.42)):
+            p.setBrush(QColor(colour))
+            p.drawEllipse(QPointF(x * w, y * h), rx * w, ry * h)
+        fx, fy = STAND_IN_FACE[0] * w, STAND_IN_FACE[1] * h
+        p.setBrush(QColor("#4f7f8f"))  # shoulders
+        p.drawRoundedRect(QRectF(fx - 0.36 * h, fy + 0.24 * h, 0.72 * h, 0.6 * h), 0.2 * h, 0.2 * h)
+        p.setBrush(QColor("#6b4a34"))  # hair
+        p.drawEllipse(QPointF(fx, fy - 0.06 * h), 0.19 * h, 0.2 * h)
+        p.setBrush(QColor("#e8bf9a"))
+        p.drawRect(QRectF(fx - 0.06 * h, fy + 0.12 * h, 0.12 * h, 0.16 * h))
+        p.drawEllipse(QPointF(fx, fy + 0.02 * h), 0.165 * h, 0.19 * h)
+        p.setBrush(QColor("#3a2a20"))
+        for side in (-1, 1):
+            p.drawEllipse(QPointF(fx + side * 0.066 * h, fy - 0.036 * h), 0.013 * h, 0.018 * h)
+        p.drawChord(QRectF(fx - 0.05 * h, fy + 0.05 * h, 0.1 * h, 0.08 * h), 180 * 16, 180 * 16)
+        p.end()
+    return image
+
+
 @register(KIND)
 class AcornTossSource(Source):
     label = "Acorn Toss"
@@ -1665,23 +1863,18 @@ class AcornTossSource(Source):
                 *((f"twitch:sp:{sid}", name, "twitch") for sid, name in PREVIEWS),
                 *((f"twitch:group:{group}", name, "twitch") for group, name in PREVIEW_GROUPS)]
 
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        full = {**cls.defaults, **settings}
+        return Film(simulation, full) if simulation in {sid for sid, _n, _p in cls.simulations(full)} else None
+
     def simulate(self, simulation: str) -> bool:
         rnd = random.Random()
-        look = {**self.defaults, **self.look}
-        if simulation == "twitch:throw":  # three of the things viewers throw here (never a special: those have
-            things = [i for i, _name, _c, _s in ITEMS if look.get(f"on_{i}", True)] or ["acorn"]  # no picture to throw)
-            for i in range(3):
-                throw(rnd.choice(things), rnd.uniform(0.2, 0.8), rnd.uniform(0.2, 0.7), "Tester",
-                      time.monotonic() + i * 0.35)
-            return True
-        kind = ""
-        if simulation.startswith("twitch:sp:"):
-            kind = simulation[len("twitch:sp:"):]
-        elif simulation.startswith("twitch:group:"):
-            group = simulation[len("twitch:group:"):]
-            kind = rnd.choice([sid for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group] or [""])
-        if kind not in acorn_specials.IDS:
-            return False
+        things, kind = pick_preview(simulation, {**self.defaults, **self.look}, rnd)
+        for i, item in enumerate(things):
+            throw(item, rnd.uniform(0.2, 0.8), rnd.uniform(0.2, 0.7), "Tester", time.monotonic() + i * 0.35)
+        if not kind:
+            return bool(things)
         sp = special(kind, rnd.uniform(0.3, 0.7), rnd.uniform(0.3, 0.6), "Tester")
         if kind in acorn_trouble.STICKY:
             sp.lasts = PREVIEW_MESS_S
@@ -1758,48 +1951,10 @@ class AcornTossSource(Source):
             return None
         self._last, self._empty_sent, self._shown_at = now, False, now
         self.status = f"{len(shown) + len(scenes)} on screen"
-        size = size_px(look)
-        folder = custom_pictures(look) if any(t.item.startswith("my:") for t in shown) else []
         d = drawn.Drawn(W, H)
         box = BOXES.get(self.id)  # what the streamer left in view of the sprig, and how small they made it
         view, shown_at = (box[:4], box[4]) if box else ((0.0, 0.0, float(W), float(H)), 1.0)
-        size = max(40.0, min(size, (view[2] - view[0]) / 2, (view[3] - view[1]) / 2))  # a whole splat fits what's in view
-        keep = size * KEEP
-        grow = min(4.0, max(1.0, TAG_LEAST_PX / (TAG_FONT_PX * max(shown_at, 0.01))))  # names stay readable
-        names = bool(look.get("show_names", True))
-        tags = []
-        for t in shown:
-            what, x, y, scale, turn, opacity = place(t, now, stay, (W, H), keep, view)
-            if not what or opacity <= 0:
-                continue
-            px = int(size * (2 if what == "splat" else 1))
-            picture = PICTURES.get(what, t.item, px, folder, t.seed)
-            if picture is None:
-                continue
-            iw, ih = picture.width(), picture.height()
-            side = px * scale
-            w, h = (side * iw / ih, side) if ih >= iw else (side, side * ih / iw)
-            d.save()
-            d.translate(x, y)
-            if turn:
-                d.rotate(turn)
-            d.opacity(opacity)
-            d.image(f"acorn:{what}:{t.item}:{px}:{t.seed % 4}", picture, -w / 2, -h / 2, w, h)
-            d.restore()
-            if names and what == "splat" and t.tag and t.name:
-                tags.append((t, px))
-        for t, px in tags:  # who threw it, over every splat so a later one never hides a name
-            tag = name_tag(t.name)
-            tw, th = (tag.width() * grow, tag.height() * grow) if tag is not None else (0, 0)
-            at = tag_place(t, now, stay, px, tw, th, (W, H), keep, view) if tag is not None else None
-            if at is None:
-                continue
-            d.save()
-            d.opacity(at[2])
-            d.image(f"acorn:tag:{t.name}", tag, at[0], at[1], tw, th)
-            d.restore()
-        for sp in scenes:  # the specials over the splats
-            acorn_specials.draw(d, sp, now, W, H)
+        draw_all(d, shown, scenes, look, now, (W, H), view, shown_at)
         bar = storm_bar(look, now)
         top, mid = view[1] + 24, (view[0] + view[2]) / 2
         if bar is not None:
@@ -1852,9 +2007,7 @@ class AcornTossSource(Source):
             block[:len(part)] += part if volume == 1.0 else part * volume
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
-        level = _n(look, "sound_level", 100, 0, 200) / 100
-        out = np.tanh(block * (1.3 * level)) / np.tanh(1.3)  # loud, and never breaking up when sounds pile on
-        return np.clip(out, -1.0, 1.0).astype(np.float32)
+        return _loudness(block, look)
 
 
 # Moderators: !toss in chat (user 2026-12-23, from Viewer Attack's "moderators can enable or disable attacks and

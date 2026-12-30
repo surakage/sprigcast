@@ -89,6 +89,7 @@ FEATURES = (
     "places.ready",        # places.list name, ready, problem ("Needs a stream key"): why a place can't go live yet
     "app_audio.pids",      # app_audio settings pids: [process id, ...] catches those processes' trees instead of apps
     "sprig.remove",        # sprig.remove: a sprig in every shape; sounds always stay
+    "sprig.link",          # sprig.link, sprig.unlink, sprig.join: one sprig in many places (same things, own placing)
     "app.protocol",        # app.protocol and /api/protocol.json: every action's typed fields, events, errors
     "events.by_name",      # events takes single events by name ("place.changed"); welcome lists unknown ones
     "errors.field",        # bad_request (and a taken name's busy) errors carry field and reason
@@ -1590,6 +1591,42 @@ class NativeApi:
         self.host.commit("scenes")
         return {"removed": part.name, "sources_removed": removed}
 
+    @action("sprig.link", "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal "
+            "sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". "
+            "Only sprigs or groups holding the same kinds of things, in the same order, can be linked.", sprig="name or id (vertical)",
+            horizontal="name or id")
+    def sprig_link(self, data):
+        part, to = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "horizontal", str)})
+        try:
+            self.col.link_sprig(part, to)
+        except ValueError as exc:
+            raise ApiError("not_allowed", f"{part.name} can't be linked with {to.name}.", reason="kind") from exc
+        self.host.commit("scenes")
+        return {"sprig": part.name, "to": to.name}
+
+    @action("sprig.unlink", "A linked vertical sprig becomes its own again, with its own copy of each thing "
+            "(same settings, same place).", sprig="name or id of the vertical one")
+    def sprig_unlink(self, data):
+        wanted = _get(data, "sprig", str)
+        part = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
+            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+        if self.col.linked_sprig(part) is None:
+            raise ApiError("not_allowed", f"{part.name} isn't linked.", reason="not_linked")
+        self.col.unlink_sprig(part)
+        self.host.commit("scenes")
+        return {"sprig": part.name}
+
+    @action("sprig.join", "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows "
+            "`into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+            sprig="name or id (goes)", into="name or id (stays)")
+    def sprig_join(self, data):
+        part, into = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "into", str)})
+        if part is into:
+            raise ApiError("not_allowed", "That's the same sprig.", reason="same")
+        self.col.join_sprig(part, into)
+        self.host.commit("scenes")
+        return {"joined": part.name, "into": into.name}
+
     @action("sprig.state", "Switch a sprig to one of its Live states (null: as built).", sprig="name or id",
             state="state name or null")
     def sprig_state(self, data):
@@ -2658,14 +2695,42 @@ class NativeApi:
             raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
         return found["id"]
 
-    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    @action("sprouts.run", "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
+            sprout="name or id", values="?an object, like {\"color\": \"red\"}")
     def sprouts_run(self, data):
         from sprigcast import sprouts
 
-        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        values = _get(data, "values", dict, optional=True) or {}
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)), values=dict(list(values.items())[:50]))
         if why:
             raise ApiError("not_allowed", why)
         return sprouts.state()
+
+    @action("sprouts.signal", "Send a signal: every Sprout that waits for it starts (or goes on), with words as its "
+            "{message}.", name="the signal's name", words="?what it says")
+    def sprouts_signal(self, data):
+        from sprigcast import sprouts
+
+        name = _get(data, "name", str)
+        return {"started": sprouts.send_signal(name, (_get(data, "words", str, optional=True) or "")[:300])}
+
+    @action("sprouts.values", "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, "
+            "each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.")
+    def sprouts_values(self, data):
+        from sprigcast import sprout_values
+
+        return {"values": sprout_values.rows()}
+
+    @action("sprouts.setValue", "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+            name="the value's name", words="what it is now")
+    def sprouts_set_value(self, data):
+        from sprigcast import sprouts
+        from sprigcast.chat_actions import ActionError
+
+        try:
+            return {"now": sprouts.set_value(_get(data, "name", str), _get(data, "words", str))}
+        except ActionError as exc:
+            raise ApiError("not_allowed", str(exc)) from None
 
     @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
             sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
@@ -4133,7 +4198,13 @@ class NativeApi:
             problem = self.host.set_clips(on)
             if problem:
                 raise ApiError("not_allowed", problem)
-        return self.clips_status({})
+        out = self.clips_status({})
+        if on is not None:
+            # The window turns clips on or off a moment later, so clips_ready() still says the old state here: the
+            # answer is what was asked, as camera.set's is (Dew, build 11: off was answered on: true). clips.changed
+            # follows.
+            out["on"] = on
+        return out
 
     @action("camera.status", "Whether SprigCast Camera (the virtual camera) is on.")
     def camera_status(self, data):

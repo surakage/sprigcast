@@ -350,6 +350,9 @@ def test_set_aside_files_are_not_gardens(setup):
     file.with_suffix(".broken.json").write_text("{", encoding="utf-8")
     file.with_suffix(".before-sprigs.json").write_text("{}", encoding="utf-8")
     file.with_suffix(".before-sound-files.json").write_text("{}", encoding="utf-8")  # (Maple, Mac build 22)
+    for kind in ("tools", "sprig-only", "one-list", "one-sprig", "vertical-twins", "vertical-cards",
+                 "built-in-plugins"):  # every copy app/main.py makes on open (Dew, 0.7 build 11)
+        file.with_suffix(f".before-{kind}.json").write_text("{}", encoding="utf-8")
     shelf.index_path.unlink()  # a lost list is rebuilt from the files: the set-aside copies stay out of it
     again = Shelf(folder)
     assert sorted(g.name for g in again.gardens()) == ["Gaming", "Main"]
@@ -501,7 +504,31 @@ def test_a_garden_switch_writes_the_garden_out_once(window, monkeypatch):
     assert w.gardens.do("garden", "switch", "Other") is None
     assert len(written) == 2  # the garden left (saved) and the one coming in
     assert w._undo_current == real(w.collection) and not w._undo
+    import time
+
+    end = time.monotonic() + 5  # (written on a worker: Dew, 0.7 build 11, 1.1 s held on the window's thread)
+    while w.scenes_path.read_text(encoding="utf-8") != real(w.collection) and time.monotonic() < end:
+        time.sleep(0.02)
     assert w.scenes_path.read_text(encoding="utf-8") == real(w.collection)
+
+
+def test_the_garden_switched_to_is_written_off_the_windows_thread(window, monkeypatch):
+    import threading
+
+    from sprigcast.core import scene
+
+    w = window
+    w.gardens.do("garden", "new", "Other")
+    threads = []
+    real = scene.write_garden
+    monkeypatch.setattr(scene, "write_garden", lambda *a: threads.append(threading.current_thread()) or real(*a))
+    assert w.gardens.do("garden", "switch", "Other") is None
+    import time
+
+    end = time.monotonic() + 5
+    while len(threads) < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert threads[0] is threading.main_thread() and threads[1] is not threading.main_thread()
 
 
 def test_window_restores_an_earlier_version_of_the_garden(window):

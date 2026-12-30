@@ -68,11 +68,10 @@ def test_the_recording_page_says_when_nothing_is_ticked():
 
     settings = RecordingSettings()
     settings.canvases = []
-    page = RecordingPage(settings, "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
-    form = page.what_form
-    assert form.isRowVisible(page.none_ticked)
+    page = RecordingPage(settings, "", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    assert page.canvases_row.sub.text()
     page.canvas_boxes["horizontal"].setChecked(True)
-    assert not form.isRowVisible(page.none_ticked)
+    assert not page.canvases_row.sub.text()
     page.deleteLater()
 
 
@@ -105,10 +104,10 @@ def test_no_warning_when_sound_only_records_without_a_canvas():
 
     settings = RecordingSettings()
     settings.canvases, settings.sound_only = [], "wav"
-    page = RecordingPage(settings, "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
-    assert not page.what_form.isRowVisible(page.none_ticked)
+    page = RecordingPage(settings, "", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    assert not page.canvases_row.sub.text()
     page.follow_sound_only("off")
-    assert page.what_form.isRowVisible(page.none_ticked)
+    assert page.canvases_row.sub.text()
     page.follow_sound_only("mp3")
-    assert not page.what_form.isRowVisible(page.none_ticked)
+    assert not page.canvases_row.sub.text()
     page.deleteLater()

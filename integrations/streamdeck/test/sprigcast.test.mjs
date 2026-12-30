@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -212,7 +212,7 @@ test("every key style has a picture for every key state", async () => {
 	const manifest = JSON.parse(readFileSync(new URL("manifest.json", root), "utf8"));
 	const plugin = readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8");
 	const styles = [...plugin.match(/STYLES = new Set\(\[([^\]]+)\]/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
-	assert.deepEqual(styles, ["app", "canopy", "colour", "graphite"]);
+	assert.deepEqual(styles, ["app", "flat", "canopy", "colour", "graphite"]);
 	for (const action of manifest.Actions) {
 		const suffix = action.UUID.split(".").pop();
 		const states = Number(plugin.match(new RegExp(`super\\("${suffix}"(?:, (\\d))?\\)`))?.[1] ?? 2);
@@ -486,7 +486,7 @@ test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for upd
 		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
 		for (let n = 0; n < states; n++) {
 			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
-			for (const style of ["canopy", "colour", "graphite"]) {
+			for (const style of ["flat", "canopy", "colour", "graphite"]) {
 				assert.ok(existsSync(new URL(`imgs/styles/${style}/${variant}/key${n}@2x.png`, root)), `${style} ${variant} ${n}`);
 			}
 		}
@@ -558,8 +558,17 @@ test("the SprigCast key has a second picture for every job (lit while a light is
 	const { existsSync } = await import("node:fs");
 	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
 	for (const job of ["app", "updates", "break", "goal", "light"]) {
-		for (const style of ["actions", "styles/canopy", "styles/colour", "styles/graphite"]) {
+		for (const style of ["actions", "styles/flat", "styles/canopy", "styles/colour", "styles/graphite"]) {
 			assert.ok(existsSync(new URL(`imgs/${style}/${job}/key1@2x.png`, root)), `${style} ${job}`);
 		}
 	}
+});
+
+test("every key state has a line icon for the base key style", () => {
+	const maker = readFileSync(new URL("../tools/make_images.py", import.meta.url), "utf8");
+	const icons = readFileSync(new URL("../tools/v1_icons.py", import.meta.url), "utf8");
+	const block = maker.slice(maker.indexOf("APP = {"), maker.indexOf("def pack_lines"));
+	const names = new Set([...block.matchAll(/\("([\w-]+)", (?:"\w+"|None)\)/g)].map((m) => m[1]));
+	assert.ok(names.size > 40);
+	for (const name of names) assert.ok(icons.includes(`'${name}':`), name);
 });

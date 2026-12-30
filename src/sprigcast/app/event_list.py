@@ -250,22 +250,16 @@ def _with_play(dialog, key: str, widget: QWidget, event: dict) -> QWidget:
         path = sound_path(dialog._cls, value())
         if not path:
             return
-        from PySide6.QtCore import QUrl
-        from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+        from sprigcast.app.needs_you_alert import play_file_to_me
 
-        player = getattr(dialog, "_event_player", None)
-        if player is None:  # made the first time Play is pressed, kept with the pop-up
-            player = QMediaPlayer(dialog)
-            player.setAudioOutput(QAudioOutput(player))
-            dialog._event_player = player
         loud = dialog.values().get(event.get("volume") or "", 100)
         try:
-            player.audioOutput().setVolume(max(0.0, min(1.0, float(loud) / 100)))
+            volume = max(0.0, min(1.0, float(loud) / 100))
         except (TypeError, ValueError):
-            player.audioOutput().setVolume(1.0)
-        player.stop()
-        player.setSource(QUrl.fromLocalFile(path))
-        player.play()
+            volume = 1.0
+        # Through SprigCast's own sound (PyAV and the headphone monitor), not Qt Multimedia, which the
+        # Windows build leaves out: Play stopped with "No module named 'PySide6.QtMultimedia'" (build 8 log).
+        play_file_to_me(path, volume, None)
     play.clicked.connect(hear)
     combo = _inner(widget, QComboBox)
     edit = _inner(widget, QLineEdit)
@@ -482,7 +476,7 @@ class EventList:
         held = QWidget()
         held.setStyleSheet("background: transparent;")
         wrap = QVBoxLayout(held)
-        wrap.setContentsMargins(0, 0, 0, 0)  # (the event panel's own foot is the gap)
+        wrap.setContentsMargins(0, plugin_steps.LINKED_GAP, 0, 0)  # (user 2026-12-29 "too close") clear of the event's own panel
         panel, box, head = plugin_steps._step_card(None, "More")
         fold = _arrow("chevron-up", tr("Fold More"))  # (Petal) the folded row becomes this bar: it folds it again
         fold.clicked.connect(lambda _=False: bar.setChecked(False))

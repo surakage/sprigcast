@@ -81,8 +81,8 @@ for 30 days, then deleted.
 - **TikTok:** stream with TikTok LIVE Studio, using SprigCast Camera as its camera. TikTok chat isn't in
   SprigCast.
 - **Kick chat** is being rebuilt.
-- SprigCast checks for updates by itself, but test builds aren't offered as updates. I'll send you a new link
-  for each test build.
+- SprigCast looks for a newer test build when it opens and offers it with what changed. It never updates while
+  you're live or recording.
 
 ## 7. If something goes really wrong
 

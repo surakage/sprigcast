@@ -804,6 +804,10 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
             # as it's done and keep two input surfaces instead of FFmpeg's default pool. Measured on an
             # RTX card: 26 MB less for two 1080p60 encoders, no extra dropped frames.
             opts.update(delay="0", surfaces="2")
+            if os.environ.get("SPRIGCAST_NVENC_AHEAD") == "1":
+                # A trial: each packet is taken once the next picture is in, so the thread never waits for the card
+                # (one picture later, about 7 MB more). The writer's "a picture took" log line says what it saves.
+                opts.update(delay="1", surfaces="3")
         return opts
     if codec in _plain:
         return dict(BASE_OPTIONS.get(codec, {}))
@@ -1237,6 +1241,16 @@ class Recorder:
         if count > 0 and self.error is None and not self._stop.is_set() and self.paused_since is None \
                 and not self._opening and self._counts_drops():
             self.dropped += count
+
+    _sound_from: int | None = None  # samples: where this encoder's first sound goes (sound_begins_now)
+
+    def sound_begins_now(self) -> None:
+        """Call just before the mixer first hands this encoder sound when its picture has been running without: sound
+        is stamped by how much was written, so it would sit at the picture's start, early by all that time (clips
+        from Enhanced Broadcasting's picture had it 0.8 s early on the PC, 2026-12-29)."""
+        if self._samples == 0 and self._audio.empty() and self._sound_tap is None:
+            now = self.paused_since if self.paused_since is not None else time.perf_counter()
+            self._sound_from = max(0, round((now - self.start_time) * SAMPLE_RATE))
 
     def push_audio(self, block) -> None:
         """block is float32 of shape (n, 2) at 48 kHz, or a tuple of them, one per track in self.tracks."""
@@ -1750,6 +1764,9 @@ class Recorder:
                 log.debug("%s: the mixer's sound wasn't let through: %s", self.path.stem, exc)
 
     def _writer_queued_audio(self, writer) -> None:
+        begins, self._sound_from = self._sound_from, None
+        if begins and writer.sound_from(begins):
+            self._samples = begins
         for _ in range(self._audio.qsize()):  # only what is queued now, so sound can never starve pictures
             try:
                 block = self._audio.get_nowait()

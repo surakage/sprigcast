@@ -49,7 +49,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap" | "bait" | "team", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap" | "bait" | "team" | "face", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -121,7 +121,7 @@ export const DRAWING_KEEP_MS = 10 * 60 * 1000;
 const DRAWING_URL = /^data:image\/(webp|png);base64,[A-Za-z0-9+/]+={0,2}$/;
 export const DRAWING_STYLES = ["corner", "card", "spotlight"];  // Small Corner (points), Big Card, Spotlight (Bits)
 // games that offer a named boost for Bits (a hint, a cast): SprigCast's extension_perks.BOOST_PARTS
-export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments"];
+export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments", "critter_faces", "voices"];
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
 const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-", drawing: "draw-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
@@ -135,7 +135,7 @@ export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", 
                       "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
                       "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo",
                       "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch", "canopy_quiz",
-                      "wheel_puzzle"];
+                      "wheel_puzzle", "critter_faces", "voices"];
 // Lists viewers pick from (POST /v1/extras), each hidden with its switch
 const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -247,6 +247,8 @@ export function without(text, hide) {
   if (hide.includes("wheel_puzzle")) delete shown.wheel;
   if (hide.includes("pond_cast")) delete shown.pond;
   if (hide.includes("canopy_quiz")) delete shown.quiz;
+  if (hide.includes("critter_faces")) delete shown.faces;
+  if (hide.includes("voices")) delete shown.voices;
   if (hide.includes("chat_walkers")) { delete shown.starters; delete shown.fight; }
   return JSON.stringify(shown);
 }
@@ -715,7 +717,8 @@ export class ChannelData {
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
           wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers",
-          bait: "pond_cast", team: "chat_walkers" }[kind];
+          bait: "pond_cast", team: "chat_walkers", face: "critter_faces",
+          voice: "voices" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -865,6 +868,14 @@ export class ChannelData {
                              && typeof t[1] === "boolean")) return "pick one to three critters";
       if (new Set(team.map(([num, glimmer]) => `${num}:${glimmer}`)).size < team.length) return "each critter once";
       row.team = team.map(([num, glimmer]) => [num, glimmer]);
+    } else if (kind === "face") {  // a free face filter (Critter Faces checks it's free, one at a time and the wait)
+      if (bits) return "that one is free";
+      row.id = short(body.id, 20);
+      if (!/^[a-z]{1,20}$/.test(row.id)) return "pick a filter";
+    } else if (kind === "voice") {  // a free voice (Viewer Voices checks it is free; voices wait their turn)
+      if (bits) return "that one is free";
+      row.id = short(body.id, 20);
+      if (!/^[a-z_]{1,20}$/.test(row.id)) return "pick a voice";
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";

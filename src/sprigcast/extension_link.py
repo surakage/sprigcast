@@ -222,6 +222,10 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
                       ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
+    if live and live.get("faces") is not None:  # Critter Faces: a webcam tool, on while its Viewers Can Pick is
+        shown["faces"] = live["faces"]
+    if live and live.get("voices") is not None:  # Viewer Voices (Tools → Voices): on while its switch is
+        shown["voices"] = live["voices"]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
         shown["subs"] = live["subs"]
     text = json.dumps(shown, separators=(",", ":"))
@@ -1366,6 +1370,33 @@ def _loaded(kind: str):
         return None
 
 
+def faces_view(view: dict, now_wall: float) -> dict:
+    """Critter Faces for the Face & Voice page, kept small: names and pictures are in the zip (faces.json), so only
+    each filter's Bits (0: free), the one on now [id, by, ends], when the next free pick can go on, and whether the
+    camera is showing. "ready" is a time, not a countdown, so the snapshot doesn't change every second."""
+    on = view.get("on")
+    ready = int(now_wall + int(view.get("wait") or 0)) if view.get("wait") else 0
+    if ready and abs(ready - _FACES_READY[0]) <= 1:  # (Marigold) "wait" is rounded up: a second either way is the same
+        ready = _FACES_READY[0]
+    _FACES_READY[0] = ready
+    return {"b": [[str(row[0]), int(row[3])] for row in view.get("faces") or []][:80],
+            "on": [str(on[0]), str(on[1])[:40], int(on[2])] if on else None,
+            "ready": ready, "shown": bool(view.get("shown", True))}
+
+
+_FACES_READY = [0]
+
+
+def voices_view(view: dict) -> dict:
+    """Viewer Voices for the Face & Voice page's Voices tab, kept small: names, groups and pictures are in the zip
+    (voices.json), so only each voice's Bits (0: free), the one on now [id, by, ends] and how many wait their turn.
+    Voices queue (one after another), so a pick while one is on waits instead of being refused."""
+    on = view.get("on")
+    return {"b": [[str(row[0]), int(row[5])] for row in view.get("voices") or []][:80],
+            "on": [str(on[0]), str(on[1] or "")[:40], int(on[2])] if on else None,
+            "waiting": int(view.get("waiting") or 0)}
+
+
 def live_parts(found: dict[str, dict]) -> dict:
     """Streamer Punishments' and Break & End Guard's state now, for the extension's tabs (only those added)."""
     now_mono, now_wall = time.monotonic(), time.time()
@@ -1376,6 +1407,25 @@ def live_parts(found: dict[str, dict]) -> dict:
                                     now_mono, now_wall)
         if boosts := p.extension_boosts(settings):  # and SprigCast's own ones for Bits
             out["punish"]["boosts"] = boosts
+    from sprigcast.extension_acts import faces
+
+    if (f := faces()) is not None:  # Critter Faces: a tool on the webcam, never in `found`
+        try:
+            view = f.extension_view(f.settings())
+        except Exception:  # noqa: BLE001 (the page waits for the next round)
+            log.info("twitch extension: the face filters couldn't be read", exc_info=True)
+            view = None
+        if view:
+            out["faces"] = faces_view(view, now_wall)
+    try:
+        from sprigcast import voice_viewers
+
+        voice = voice_viewers.extension_view(now_wall)
+    except Exception:  # noqa: BLE001 (the page waits for the next round)
+        log.info("twitch extension: viewer voices couldn't be read", exc_info=True)
+        voice = None
+    if voice:
+        out["voices"] = voices_view(voice)
     if "break_guard" in found and (b := _loaded("break_guard")) is not None:
         settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
         g = b.GUARD
@@ -1499,6 +1549,24 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         out["catch_button"] = [False, "Needs Critter Catch. " + out["critter_catch"][1]]
     if out["next_stream"][0] and not str(found["next_stream"].get("when", "")).strip():
         out["next_stream"] = [False, "No times yet. Add When in Next Stream's settings."]
+    from sprigcast.extension_acts import faces
+
+    if (f := faces()) is None:
+        out["critter_faces"] = [False, "Not installed. Add Critter Faces in Tools → Plugins → Store."]
+    else:
+        try:
+            picking = bool(f.settings().get("extension", False))
+        except Exception:  # noqa: BLE001 (reads as off)
+            picking = False
+        out["critter_faces"] = [True, ""] if picking else \
+            [False, "Turn on Viewers Can Pick in Critter Faces' settings."]
+    try:
+        from sprigcast import voice_viewers
+
+        voicing = voice_viewers.load()["on"]
+    except Exception:  # noqa: BLE001 (reads as off)
+        voicing = False
+    out["voices"] = [True, ""] if voicing else [False, "Turn on Viewers Change Your Voice in Tools → Voices → Viewer Voices."]
     out[REQUESTS] = [True, ""] if requests else \
         [False, "No requests yet. Turn on Viewer Requests and write your list in Tools → Twitch Extension."]
     where = "in Tools → Chat → Chat Bot"

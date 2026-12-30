@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872).
 
 Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train and ad controls (#2223, #2261).
 
@@ -173,6 +173,12 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 - One Blooms list with no bloom folders: Add a Sprig and Group under the open bloom, groups made by ticking, and Show
   on Live for each bloom (#2809, #2818, #2824). YouTube chat and new subscribers are read only while sending to
   YouTube (#2811, #2827). Raids & Ads and Garden Check tiles (#2802, #2823).
+- SprigCast lets go of memory it no longer needs: the Build list's old rows, gardens no one uses, closed app
+  connections, a long chat with emotes, and pictures that cards and games keep after 3 minutes unused, also while
+  live (#2833, #2840, #2845, #2846, #2857). Twitch Enhanced stays within your bandwidth limit (#2837, #2856).
+- Critter Faces can be worn on several cameras and gives a filter its own reward (#2859). Pond Cast's Test plays a
+  catch, a fish fight or a Bits event with sound (#2863). YouTube viewers' names are read again within 30 days or
+  deleted (#2855). The update pop-up opens by itself only when SprigCast starts (#2858).
 
 ### Fixed
 
@@ -222,6 +228,11 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   blinks, picked names in settings cards wrap, Save always shows, and the Bottom Ticker no longer freezes in big
   gardens (#2814, #2816, #2822, #2828, #2831, #2805). Fixes from build 6 testing (#2803, #2807, #2817, #2820, #2821,
   #2825, #2826, #2830).
+- Build 7's Blooms list: + Add a Sprig under a bloom, Group, Ungroup, dragging, the lock and bin on a row, and Show
+  on Live for a linked bloom all work (#2838, #2843, #2860, #2871). Plugins and plugin settings open without freezing
+  the window, also on a slow PC (#2871, #2872). Plugin sprigs, Text, Color, pictures and groups get the right size
+  (#2864, #2870). Acorn Toss opens its settings and draws again (#2842), and Sprout steps on The Bloom on Air work
+  (#2848).
 
 ## Beta 0.6.1 (2026-12-20)
 

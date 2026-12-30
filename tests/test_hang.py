@@ -37,7 +37,7 @@ def test_each_way_flips_the_picture_flat(added):
     added("hang")
     kind = filter_kind("hang")
     assert kind.label == "Flip" and [f.label for f in kind.fields] == ["How", "Flip Back After"]
-    assert [label for _v, label in kind.fields[0].choices] == ["Flip Sideways", "Hang Upside Down", "Both"]
+    assert [label for _v, label in kind.fields[0].choices] == ["Flip Sideways", "Flip Upside Down", "Both"]
     tl, tr, bl, br = (0.0, 0.0), (100.0, 0.0), (0.0, 100.0), (100.0, 100.0)
     sideways = video_effects([_hang("sideways")])
     assert sideways.active and _corners(sideways) == [tr, tl, br, bl]  # left is right
@@ -99,7 +99,7 @@ def test_hang_hotkeys_and_right_click(added):
     col = _collection()
     actions = dict(hotkeys.actions(col))
     assert actions["plugin:hang:sprig:p-frame:sideways"] == "Flip Frame sideways"
-    assert actions["plugin:hang:sprig:p-frame:upside_down"] == "Hang Frame upside down"
+    assert actions["plugin:hang:sprig:p-frame:upside_down"] == "Flip Frame upside down"
     api = NativeApi(FakeHost(col))
     assert plugin_hooks.run_hotkey(api, "plugin:hang:sprig:p-frame:sideways")
     flt = plugin_hooks.find_filter(col.source("frame-h"), "hang")

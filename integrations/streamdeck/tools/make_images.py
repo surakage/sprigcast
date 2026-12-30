@@ -192,7 +192,7 @@ APP = {
     "record": (("record", None), ("record", "rose")), "place": (("dest", None), ("dest", "rose")),
     "clip": (("clip", "violet"),), "volume": (("mixer", "orange"),), "clips": (("clips", None), ("clips", "violet")),
     "camera": (("vcam", None), ("vcam", "teal")), "media": (("play", "orange"), ("pause", "orange")),
-    "filter": (("filters", None), ("filters", "violet")), "transition": (("fade", None), ("fade", "blue")),
+    "filter": (("wand", None), ("wand", "violet")), "transition": (("fade", None), ("fade", "blue")),
     "garden": (("garden", None), ("garden", "green")), "path": (("path", None), ("path", "green")),
     "screenshot": (("shot", "blue"),), "sprig-state": (("sprig", "green"),), "deaths": (("deaths", "slate"),),
     "timer": (("clock", None), ("clock", "amber")), "timer-reset": (("timer-reset", "amber"),),
@@ -250,8 +250,61 @@ GROUP_TILE = {"scene": ("#1f7a4d", "#0b3322"), "sound": ("#1f6f86", "#0a2b38"), 
 APP_KEY_PICTURES = ("app", "updates", "break", "end", "alerts", "tts", "hydrate", "clipnext", "nametag", "emotes", "goal",
                     "chat", "reward", "light", "points", "battles", "acorns", "poll", "prediction")
 
-# Key styles the user can pick in the key settings (Key style). The first is the one in the manifest.
-STYLES = ("app", "canopy", "colour", "graphite")
+# Key styles the user can pick in the key settings (Key style). The first is the one in the manifest:
+# "app" is one base for every key (user 2026-12-29: "one base style like how all other deck icons work", picked
+# "Dark key, colour glow"): the same raised dark key, the app's own white line icon, a soft glow in its colour while on.
+# "flat" is the V1 icons on coloured tiles.
+STYLES = ("app", "flat", "canopy", "colour", "graphite")
+
+
+def line_icon(name: str, colour: str, width: float = 1.7) -> str:
+    """A V1 icon as plain line art (its bodies outlined, its small parts solid), in a 24 x 24 box."""
+    import re
+
+    paths = re.sub(r"<([a-z]+) T_", r"<\1", v1_icons.PATHS[name]).replace("S_", f'fill="{colour}" stroke="none"')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="{colour}" '
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{paths}</g></svg>')
+
+
+def rounded_mask(size: int, inset: float, radius: float):
+    from PIL import Image, ImageDraw
+
+    big = Image.new("L", (size * 4, size * 4))  # drawn big, shrunk: smooth corners
+    ImageDraw.Draw(big).rounded_rectangle([inset * 4, inset * 4, (size - inset) * 4 - 1, (size - inset) * 4 - 1], radius * 4, fill=255)
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def deck_key(action: str, n: int, size: int):
+    """The base key: a raised graphite face (lit top lip, shaded bottom lip) with the white line icon pressed a little
+    into it. On, the icon glows in its key's colour (pink only for live and recording); off, the icon is grey."""
+    from PIL import Image, ImageFilter
+
+    name, colour = APP[action][min(n, len(APP[action]) - 1)]
+    glow = v1_icons.TILE[colour][1] if colour else None
+    y, x = np.mgrid[0:size, 0:size] / size
+    face = Image.fromarray(np.clip(gradient(size, "#3a3e45", "#22252a"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    face.alpha_composite(layer((255, 255, 255), np.clip(1 - np.hypot(x - 0.5, y + 0.1), 0, 1) ** 2 * 255 * 0.22, size))
+    mask = rounded_mask(size, size * 0.045, size * 0.17)
+    inside = np.asarray(mask).astype(float) / 255
+    soft = np.asarray(mask.filter(ImageFilter.GaussianBlur(size * 0.03))).astype(float) / 255
+    step = max(1, int(size * 0.02))
+    face.alpha_composite(layer((255, 255, 255), np.clip(inside - np.roll(soft, step, 0), 0, 1) * 255 * 0.55, size))
+    face.alpha_composite(layer((0, 0, 0), np.clip(inside - np.roll(soft, -step, 0), 0, 1) * 255 * 0.55, size))
+    face.putalpha(mask)
+    out = Image.fromarray(np.clip(gradient(size, "#17181b", "#0b0c0d"), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    drop = np.asarray(mask.filter(ImageFilter.GaussianBlur(size * 0.025))).astype(float) * 0.6
+    out.alpha_composite(layer((0, 0, 0), drop, size), (0, step))
+    out.alpha_composite(face)
+    inset = size * 0.26
+    icon = to_pil(raster(line_icon(name, WHITE), size, (inset, inset, size - 2 * inset, size - 2 * inset))).getchannel("A")
+    if glow:
+        out.alpha_composite(layer(rgb(glow), np.asarray(icon.filter(ImageFilter.GaussianBlur(size * 0.05))).astype(float) * 0.9, size))
+    out.alpha_composite(layer((0, 0, 0), np.asarray(icon.filter(ImageFilter.GaussianBlur(size * 0.012))).astype(float) * 0.45, size),
+                       (0, max(1, round(size * 0.015))))
+    out.alpha_composite(layer(rgb(WHITE if glow else "#9aa0a8"), np.asarray(icon).astype(float), size))
+    key = Image.new("RGBA", (size, size), (0, 0, 0, 255))
+    key.paste(out, (0, 0), rounded_mask(size, 0, size * 0.2))
+    return key.convert("RGB")
 
 
 def rgb(colour: str) -> tuple[int, int, int]:
@@ -443,6 +496,8 @@ def offline_image(glyph: str, size: int):
 
 def key_image(style: str, action: str, glyph: str, colour: str, size: int, n: int = 0):
     if style == "app":
+        return deck_key(action, n, size)
+    if style == "flat":
         name, tile = APP[action][n]
         return app_key(name, tile, size)
     return DRAW[style](glyph, colour != DIM, colour == PINK, GROUP[action], size)
@@ -511,7 +566,7 @@ def main() -> None:
         for style in STYLES:
             folder = key_folder(style, job)
             for small in ("", "@2x"):
-                if not (folder / f"key1{small}.png").exists():
+                if len(APP.get(job, ())) < 2 or not (folder / f"key1{small}.png").exists():  # one picture: both states
                     shutil.copyfile(folder / f"key0{small}.png", folder / f"key1{small}.png")
     tile = (BRAND / "sprigcast-app-icon.svg").read_text(encoding="utf-8")
     both(tile, 256, IMGS / "plugin" / "marketplace")

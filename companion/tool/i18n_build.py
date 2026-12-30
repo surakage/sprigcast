@@ -52,6 +52,12 @@ def dart_keys():
     for item in json.loads(guide.read_text(encoding='utf-8')).get('items', []):
         for key in (item['name'], item['does']):
             keys.setdefault(key, 'assets/critters/guide.json')
+    # Go Live Effects: voice and sound names (tool/fun_pack.py), through t() as a variable
+    for name, field in (('voices.json', 'voices'), ('sounds.json', 'sounds')):
+        pack = ROOT / 'assets/fun' / name
+        if pack.exists():
+            for row in json.loads(pack.read_text(encoding='utf-8')).get(field, []):
+                keys.setdefault(row['name'], f'assets/fun/{name}')
     return keys
 
 

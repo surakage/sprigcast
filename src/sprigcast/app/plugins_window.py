@@ -53,6 +53,10 @@ class PluginsWindow(RailWindow):
         self._after: list = []  # what runs once the window has closed (a preview, a plugin's own window)
         super().__init__(page if page in ("yours", "store") else "yours", parent or window)
         self._side.hide()  # (Petal) no rail: the bar's pick says where you are
+        from sprigcast.app import art_fetch
+
+        if art_fetch.running() is not None:
+            art_fetch.running().changed.connect(self._pictures_moved)
         self._make_bar()
 
     def _set_compact(self, compact: bool) -> None:
@@ -285,6 +289,7 @@ class PluginsWindow(RailWindow):
         self._where = None  # (the garden may have changed: walked again for these cards)
         self._placed = None
         self._sort_leaves()
+        whole = bool(self._cards) and not self._cards_waiting  # every card was there already
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
@@ -292,7 +297,7 @@ class PluginsWindow(RailWindow):
         # app over a second on the PC); later (a plugin added or removed), all of them at once.
         make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
         make += [self._own_cards, lambda: [self._more_card()]]
-        now = len(make) if self._shown_whole else self._first_screen()
+        now = len(make) if whole else self._first_screen()
         self._cards, self._cards_waiting = [], make[now:]
         try:
             for one in make[:now]:
@@ -373,7 +378,8 @@ class PluginsWindow(RailWindow):
                                  (lambda value, p=plugin, t=tool: self._switch(p, t, value)) if on is not None else None)
         card.setProperty("words", f"{tt(plugin.name)} {plugin.name}".lower())
         card.setProperty("plugin", plugin.id)
-        card.state.setText(self._state_line(plugin, tool, leaves, on))
+        card.say_state = lambda p=plugin, t=tool, c=leaves, o=on: self._state_line(p, t, c, o)
+        card.state.setText(card.say_state())
         settings = _foot_button(tt("Settings"), "pluginSettings")
         if tool is not None:
             settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
@@ -411,6 +417,13 @@ class PluginsWindow(RailWindow):
         trash.clicked.connect(lambda _=False, p=plugin: self._remove(p))
         foot.addWidget(trash)
         return card
+
+    def _pictures_moved(self) -> None:
+        """A game's big pictures are coming (app/art_fetch.py): its card's state line says how far."""
+        for card in self._cards:
+            say = getattr(card, "say_state", None)
+            if say is not None and card.state.text() != (now := say()):
+                card.state.setText(now)
 
     def _own_cards(self) -> list:
         """Plugins you made yourself (.py files in the plugins folder): a card each, with no switch or trash."""
@@ -495,7 +508,8 @@ class PluginsWindow(RailWindow):
         card = next((c for c in self._cards if c.property("plugin") == plugin.id), None)
         if card is not None:
             leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
-            card.state.setText(self._state_line(plugin, tool, leaves, bool(on)))
+            card.say_state = lambda: self._state_line(plugin, tool, leaves, bool(on))
+            card.state.setText(card.say_state())
             switch = getattr(card, "switch", None)
             if switch is not None and switch.isChecked() != bool(on):  # (switched from its pop-up's head)
                 switch.blockSignals(True)
@@ -520,6 +534,12 @@ class PluginsWindow(RailWindow):
 
     def _state_line(self, plugin, tool, leaves, on) -> str:
         """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
+        from sprigcast.app import art_fetch
+
+        fetcher = art_fetch.running()
+        pictures = fetcher.status(plugin.id) if fetcher is not None else ""
+        if pictures:
+            return pictures
         parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
         if tool is not None:
             say = getattr(tool, "state_line", None)

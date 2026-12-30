@@ -53,6 +53,12 @@ final class AudioEncoder {
   /// The same for the mic mixed in (Screen's mic), so the live screen's mic meter shows the voice, not the game.
   var micMeter: Float = 0
 
+  /// Go Live, Camera: the voice changer, on the mic only (48 kHz stereo, in place). Nil in the extension.
+  var changeVoice: ((AVAudioPCMBuffer) -> Void)?
+  /// Go Live, Camera: the sound board, added to everything that goes out, the filler's silence too (so sounds play
+  /// while the mic is muted).
+  var addSounds: ((AVAudioPCMBuffer) -> Void)?
+
   func encode(_ sample: CMSampleBuffer) {
     guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
       let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)
@@ -151,6 +157,7 @@ final class AudioEncoder {
         for i in 0..<Int(out.frameLength) { p[i] = Self.softLimit(p[i] * 2) }
       }
     }
+    changeVoice?(out)
     // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
     var loudest: Float = 0
     for ch in 0..<Int(pcm.channelCount) {
@@ -460,7 +467,7 @@ final class AudioEncoder {
   }
 
   /// Straight up to 0.7, then bends smoothly toward 1 (no hard clipping).
-  private static func softLimit(_ x: Float) -> Float {
+  static func softLimit(_ x: Float) -> Float {
     let a = abs(x)
     guard a > 0.7 else { return x }
     return (x < 0 ? -1 : 1) * (0.7 + 0.3 * tanh((a - 0.7) / 0.3))
@@ -468,6 +475,7 @@ final class AudioEncoder {
 
   private func append(_ buffer: AVAudioPCMBuffer) {
     mixMic(into: buffer)
+    addSounds?(buffer)
     let have = pending?.frameLength ?? 0
     guard let joined = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: have + buffer.frameLength) else { return }
     for ch in 0..<Int(pcm.channelCount) {

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import event_list, settings_parts, step_cards, theme
+from sprigcast.app import alerts_page, event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
 
@@ -90,7 +90,8 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     rest = [k for k in have if k not in placed]
     out.append((MORE_TITLE, rest))
     tiles = bool(getattr(cls, "looks", None) or getattr(cls, "tile_key", None))  # Pick a Look's ready-made looks
-    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles)]
+    drawn = getattr(cls, "own_pages", None) or ()  # steps the plugin's own page draws (alerts_page): no keys here
+    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
 
 
 def _number(n: int) -> QLabel:
@@ -333,6 +334,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     listed = getattr(frame, "event_list", None)
     if listed is not None and listed.shown is not None:  # (Petal plugins10) a step's line goes back to its list
         listed.back()
+    if getattr(getattr(frame, "alert_step", None), "opened", None) is not None:
+        frame.alert_step.back()
     stack = getattr(dialog, "step_stack", None)
     page = frame.parentWidget()
     if stack is not None and page is not None and stack.indexOf(page) >= 0:
@@ -851,7 +854,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # Preview and Test in a column at the right; under FOLD_BELOW wide the Preview folds under the Steps list
     dialog.preview_right = bool(getattr(dialog, "_flat", False)) and (room is None or room.width() >= FOLD_BELOW)
     steps_w = STEPS_W if dialog.preview_right else side
-    right_w = (RIGHT_W + 1) if dialog.preview_right else 0
+    dialog.right_w = alerts_page.SIDE_W if alerts_page.wanted(cls) else RIGHT_W
+    right_w = (dialog.right_w + 1) if dialog.preview_right else 0
     _Wide.WIDTH = TAB_RIGHT + TAB_LEFT - side - 70  # a row's inside: the page less the cards' and rows' padding
     keys = [k for k in made if k not in off_form]
     if any(hasattr(made[k], "pick_value") for k in keys) and "every_bloom" in keys:
@@ -941,6 +945,14 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 link_inner.addWidget(_row(dialog, key, made[key], _label))
             dialog.linked_panel = (link_frame, frame)
 
+        if alerts_page.wanted(cls) and title in cls.own_pages:  # (Petal, Alerts' makeover) its alerts as cards
+            frame.alert_step = alerts_page.build(dialog, title, column, frame, head, inner)
+            rows.board = True
+            built.append((title, frame, rows, inner, False))
+            frame.step_keys = ()
+            dialog.step_cards[title] = frame
+            tabbed.append((title, frame))
+            continue
         listed = event_list.lists_of(cls).get(title) if not more else None
         if listed:  # (Petal plugins10) the step is a list of events, each opens to its own rows
             from sprigcast.app.settings_dialog import _label as _lbl
@@ -1408,6 +1420,7 @@ class _MidScroll(QScrollArea):
         self.cap = cap
         self.stack = stack
         self.steady = 0
+        self.keeps_room = False  # the scroll bar's room is always kept (a page that grows and shrinks as it's used)
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1428,7 +1441,7 @@ class _MidScroll(QScrollArea):
         """(Petal 12-28) where one step scrolls, the scroll bar's room is kept on the others too, so the panels'
         right edge doesn't shift from step to step."""
         bar = self.verticalScrollBar()
-        spare = bar.sizeHint().width() if self.steady >= self.cap and bar.maximum() == 0 else 0
+        spare = bar.sizeHint().width() if (self.keeps_room or self.steady >= self.cap) and bar.maximum() == 0 else 0
         if self.viewportMargins().right() != spare:
             self.setViewportMargins(0, 0, spare, 0)
 
@@ -1641,7 +1654,7 @@ def _preview_column(dialog, row: QHBoxLayout) -> None:
     side = QWidget()
     side.setObjectName("previewSide")
     side.setStyleSheet("#previewSide { background: transparent; }")
-    side.setFixedWidth(RIGHT_W)
+    side.setFixedWidth(getattr(dialog, "right_w", RIGHT_W))
     box = QVBoxLayout(side)
     box.setContentsMargins(0, 0, 0, 0)
     box.setSpacing(0)
@@ -1771,7 +1784,9 @@ def place_test(dialog) -> None:
         # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
         QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
-    if len(sims) > 1:  # several events (by platform): pick one
+    if alerts_page.of(dialog) is not None:  # the open alert, as it's set now
+        test.clicked.connect(lambda _=False: alerts_page.of(dialog).test())
+    elif len(sims) > 1:  # several events (by platform): pick one
         test.setMenu(small.sim_menu)
         small.sim_menu.triggered.connect(played)
     elif sims and hasattr(grab, "simulate"):  # one event: Test plays it (or the opened card), no menu
@@ -1954,7 +1969,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         return widget
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
-    unit = (getattr(dialog._cls, "units", None) or {}).get(key)
+    unit = (getattr(dialog._cls, "units", None) or {}).get(key) or ("%" if key == "text_scale" else None)
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
         holder = QWidget()
         line = QHBoxLayout(holder)
@@ -2117,6 +2132,9 @@ class _Cell(QPushButton):
         return hint
 
     def show_value(self, text: str, on: bool) -> None:
+        if (text, on) == getattr(self, "_said", None):  # asked on every change in the pop-up: only a new one is drawn
+            return
+        self._said = (text, on)
         self.value.setText(text.split(" ")[0] if on else text)  # (Petal's drawing) the number; its words in the tip
         self.setToolTip(f"{self.name.text()}: {text}" if text else self.name.text())
         colour = theme.TEXT_BRIGHT if on else theme.MUTED
@@ -2270,8 +2288,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     picks.idClicked.connect(pick)
     fit_across(_Wide.WIDTH + 40)
     cells[leads[0]].setChecked(True)
-    QTimer.singleShot(0, holder, refresh)
     refresh()
+    holder.refresh = refresh  # again each time rows show or hide (`_show_rows`): a hidden price isn't the thing's own
     holder.grid_cells = cells
     holder.grid_editors = editors
     dialog.thing_grids = [*getattr(dialog, "thing_grids", []), holder]
@@ -2469,7 +2487,7 @@ def no_preview(dialog) -> None:
     if side is not None:  # the right column goes, and the pop-up is that much narrower
         side[0].hide()
         side[2].hide()
-        dialog._card.setFixedWidth(dialog._card.width() - RIGHT_W - 1)
+        dialog._card.setFixedWidth(dialog._card.width() - getattr(dialog, "right_w", RIGHT_W) - 1)
     if getattr(dialog, "step_lines", None):
         return  # (Petal) the Steps card has the column: it lists the steps, nothing empty is left
     holder.hide()

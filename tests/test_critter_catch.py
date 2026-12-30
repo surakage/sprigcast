@@ -730,7 +730,7 @@ def test_every_critter_and_basket_has_its_stage_film(cc):
     critter_models.info("-")
     baskets = {f"basket-{kind}" for kind in cc.BASKETS}
     assert set(index) == {n for n in critter_models._INDEX if n != "-"} | baskets
-    files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
+    files = {f.stem: f.stat().st_size for f in critter_stage.folder().glob("*.webm")}
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
     plain_moves = {move: count for move, count in moves[plain()].items() if move != "stand"}
@@ -1457,6 +1457,7 @@ def test_everyone_starts_as_new_once_and_a_copy_is_kept(cc, tmp_path):
     journal = cc.Journal(path)
     assert journal.keepers == {} and journal.guardians == 0 and journal.hall == old["hall"]
     assert json.loads((path.parent / "critter-catch.json.before-season-2").read_text("utf-8")) == old
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
     assert json.loads((path.parent / "extension-forget.json").read_text("utf-8")) == {"ids": ["11"]}
 
@@ -1497,6 +1498,7 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert book.partner("twitch:12") is None
     book.choose_starter("twitch:12", "Ash", 1)
     book.flush()
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8")) == old and not (tmp_path / "extension-forget.json").exists()
     assert "twitch:12" in json.loads(mates.read_text("utf-8"))["viewers"] and "season" not in mates.read_text("utf-8")
     monkeypatch.undo()
@@ -1509,6 +1511,7 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert journal.keepers == {} and journal.path == path
     assert json.loads((tmp_path / "critter-catch.json.before-season-2").read_text("utf-8")) == old
     assert json.loads((tmp_path / "critter-catch.json.before-season-2-b").read_text("utf-8")) == again
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
 
 

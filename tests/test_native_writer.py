@@ -3,6 +3,7 @@ file out, all on a thread of the engine's. Built with the media player on Linux 
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 
@@ -958,3 +959,27 @@ def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, 
         assert path.stat().st_size < 4 << 20  # the reserved room isn't left in the file's size
     data = (tmp_path / "faststart.mp4").read_bytes()
     assert data.index(b"moov") < data.index(b"mdat")  # the index was moved to the front
+
+
+def test_a_writer_says_at_its_end_what_a_picture_cost_and_where(player_lib, tmp_path, caplog):  # noqa: F811
+    """Its thread was among the three busiest on every computer in the reports of 0.7 test builds 5 to 8, and nothing
+    said with what."""
+    caplog.set_level("INFO")
+    writer = sprigcore.Writer(str(tmp_path / "cost.mkv"), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=1, queue_frames=120)
+    tone = np.zeros((1600, 2), np.float32)
+    try:
+        for n in range(330):
+            while writer.video(nv12(16 + n % 200), n) != sprigcore.SC_OK:
+                time.sleep(0.005)
+            writer.audio(tone, 0)
+        assert finished(writer).state_name == "finished"
+    finally:
+        writer.close()
+    said = [r.getMessage() for r in caplog.records if "writer: a picture took" in r.getMessage()]
+    assert len(said) == 1, [r.getMessage() for r in caplog.records]
+    shares = [int(s) for s in re.findall(r"(\d+)%", said[0])]
+    assert "(libx264)" in said[0] and len(shares) == 5 and 97 <= sum(shares) <= 103 and shares[0] > 0, said[0]
+    waits = re.search(r"handing a picture to the encoder took ([\d.]+) ms and taking its video ([\d.]+) ms, the "
+                      r"longest picture (\d+) ms", said[0])
+    assert waits and float(waits[1]) + float(waits[2]) > 0, said[0]

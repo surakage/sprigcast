@@ -49,23 +49,23 @@ from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
 from sprigcast.core.lang import tr
 
-LEFT_WIDTH = 290
+LEFT_WIDTH = 276
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
 # so the canvas and Sound keep theirs. NARROW_UNDER is the stage's width where that starts.
 # NARROW_RIGHT: the Place rows (snug X/Y/W/H boxes, 271) beside the scroll bar and the card's edges (Lichen, 0.6
 # test build 2: 284 cut "Only Here", "Look" and "Vertical" on Ubuntu, beside its dock); the blooms list gives 8 of it
-NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 208, 312, 12
+NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 212, 272, 12
 SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 # (0.8, Petal pc-08 at 1280) under MID_UNDER both side panes give the picture room: the lists MID_LEFT wide, the
 # inspector NARROW_RIGHT
-MID_UNDER, MID_LEFT = 1600, 232
-FLAT_GAP = 1  # (0.8) the line between panes
-WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
-NARROW_PAD = 8  # its sides in a narrow window
+MID_UNDER, MID_LEFT, MID_RIGHT = 1600, 232, 300
+# (Petal BUILD3-SPEC, user 12-29 "looks good") Blooms, Sound and the picked thing are rounded cards on the dark well, GAP
+# apart and GAP from the window's edges; the bar and the picture sit on the well itself.
+GAP = 10
 LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
-RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
+RIGHT_WIDTH = 320  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
 class BuildBar(QWidget):
@@ -192,17 +192,16 @@ class BuildStage(QWidget):
     def __init__(self, library: QWidget, bar: BuildBar):
         super().__init__()
         self.setObjectName("buildStage")
-        # (0.8 flat layout, user 12-23 "New flat layout") panes sit 1 px apart on the line colour, flush with the
-        # window: the line between them is this background. No cards, edges or corners.
-        self.setStyleSheet(f"#buildStage {{ background: {theme.PANE_LINE}; }}")
+        # the well the cards and the picture sit on; the line is the header's foot
+        self.setStyleSheet(f"#buildStage {{ background: {theme.BG}; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         body = self.body = QHBoxLayout(self)
-        body.setContentsMargins(0, 1, 0, 0)
-        body.setSpacing(FLAT_GAP)
+        body.setContentsMargins(GAP, 1 + GAP, GAP, GAP)
+        body.setSpacing(GAP)
         self.narrow = False
         self.right_need = 0  # what the inspector's rows need beside its scroll bar (fit_right), 0: not measured
         self.bar = bar
-        from sprigcast.app.live_stage import FlatPane
+        from sprigcast.app.live_stage import CARD_ROUND, FlatPane
 
         # Left: both lists in working order (Petal pc-08): Blooms or Sprigs on top, then what's inside the open one
         # under it ("Sprigs in <Bloom>", "Leaves in <Sprig>"). The line between them drags and remembers its spot.
@@ -213,7 +212,7 @@ class BuildStage(QWidget):
         rail_box.setSpacing(0)
         self.left_split = QSplitter(Qt.Orientation.Vertical)
         self.left_split.setChildrenCollapsible(False)
-        self.left_split.setHandleWidth(FLAT_GAP)
+        self.left_split.setHandleWidth(1)
         self.left_split.setStyleSheet(f"QSplitter::handle {{ background: {theme.PANE_LINE}; }}")
         rail_box.addWidget(self.left_split)
         self.rail = rail_box
@@ -259,16 +258,16 @@ class BuildStage(QWidget):
         # foot (user 2026-12-26 "bring the inspector down and shorten back the sound area ... not lopsided")
         work = QHBoxLayout()
         work.setContentsMargins(0, 0, 0, 0)
-        work.setSpacing(FLAT_GAP)
+        work.setSpacing(GAP)
         upper = QVBoxLayout()  # the picture over Sound
         upper.setContentsMargins(0, 0, 0, 0)
-        upper.setSpacing(FLAT_GAP)
+        upper.setSpacing(GAP)
         self.well = QWidget()  # the work area: the well colour, the bar over the picture on it
         self.well.setObjectName("buildWell")
         self.well.setStyleSheet(f"#buildWell {{ background: {theme.BG}; }}")
         self.well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         middle = self.middle = QVBoxLayout(self.well)
-        middle.setContentsMargins(*WELL_MARGINS)
+        middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(10)
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
@@ -309,20 +308,20 @@ class BuildStage(QWidget):
         upper.addWidget(self.well, 1)
         # Right: only what's picked (the inspector). A sound picked swaps it for that sound's controls.
         inspector = FlatPane()
-        inspector.titled = False
+        inspector.round, inspector.bar = CARD_ROUND, 0  # (its head is as tall as what it names: MainWindow)
         inspector.setObjectName("inspectorCard")
-        inspector.setStyleSheet(theme.flat_pane("inspectorCard"))
+        inspector.setStyleSheet("#inspectorCard { background: transparent; border: none; }")
         self.right = QVBoxLayout(inspector)
-        self.right.setContentsMargins(14, 12, 6, 6)
-        self.right.setSpacing(10)
+        self.right.setContentsMargins(1, 0, 1, 1)  # (its thin edge)
+        self.right.setSpacing(0)
         self.right_panel = inspector
         self.right_stack = QStackedWidget()
         self.right_stack.setFixedWidth(RIGHT_WIDTH)
         self.right_panel.setFixedWidth(RIGHT_WIDTH)
-        self.sound_page = QWidget()
+        self.sound_page = FlatPane()
+        self.sound_page.round, self.sound_page.bar = CARD_ROUND, 0
         self.sound_page.setObjectName("soundPage")
-        self.sound_page.setStyleSheet(theme.flat_pane("soundPage"))
-        self.sound_page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.sound_page.setStyleSheet("#soundPage { background: transparent; border: none; }")
         self.sound_slot = QVBoxLayout(self.sound_page)
         self.sound_slot.setContentsMargins(14, 12, 6, 6)
         self.sound_slot.setSpacing(12)
@@ -358,7 +357,7 @@ class BuildStage(QWidget):
         left = self.rail_panel.width() if self.rail_panel.minimumWidth() == self.rail_panel.maximumWidth() else 0
         saved = 0
         if not self.narrow:
-            saved += 2 * (WELL_MARGINS[0] - NARROW_PAD) + RIGHT_WIDTH - NARROW_RIGHT
+            saved += max(0, RIGHT_WIDTH - max(NARROW_RIGHT, self.right_need))
         saved += max(0, (left or self.rail_panel.minimumWidth()) - SMALL_LEFT)  # down to the small list
         return QSize(hint.width() - saved, hint.height())
 
@@ -384,6 +383,7 @@ class BuildStage(QWidget):
         self._right_width()
 
     mid = False
+    on_right = None  # told whether the picked thing's card is its small one (shorter labels)
 
     def _left_width(self) -> int:
         if self.width() < SMALL_UNDER and self.width() > 0:
@@ -442,11 +442,11 @@ class BuildStage(QWidget):
             return
         least = 0
         if not self.sound_beside and sound.isVisibleTo(self) and self.card.maximumHeight() < 16777215 and self.height() > 0:
-            m = self.middle.contentsMargins()
-            need = m.top() + m.bottom() + self.head.sizeHint().height() + self.middle.spacing() + self.card.maximumHeight()
+            need = self.head.sizeHint().height() + self.middle.spacing() + self.card.maximumHeight()
             if not self.edit_once.isHidden():
                 need += self.edit_once.sizeHint().height() + self.middle.spacing()
-            least = self.height() - self.body.contentsMargins().top() - FLAT_GAP - need
+            m = self.body.contentsMargins()
+            least = self.height() - m.top() - m.bottom() - GAP - need
             if least <= sound.minimumSizeHint().height():
                 least = 0
         if sound.minimumHeight() != least:
@@ -478,13 +478,15 @@ class BuildStage(QWidget):
             self.below_card.addWidget(sound)
 
     def _gaps(self) -> None:
-        """The room round the bar and the picture in the work area: less in a narrow or short window."""
-        side = NARROW_PAD if self.narrow else WELL_MARGINS[0]
-        top, bottom = (6, 6) if self.short else (WELL_MARGINS[1], WELL_MARGINS[3])
-        self.middle.setContentsMargins(side, top, side, bottom)
+        """The room round the cards and the picture: less in a short window."""
+        gap = SHORT_GAP if self.short else GAP
+        self.body.setContentsMargins(GAP, 1 + gap, GAP, gap)
+        self.below_card.setSpacing(gap)
 
     def _right_width(self) -> None:
-        width = max(NARROW_RIGHT if self.narrow or self.mid else RIGHT_WIDTH, self.right_need)
+        width = max(NARROW_RIGHT if self.narrow else MID_RIGHT if self.mid else RIGHT_WIDTH, self.right_need)
+        if self.on_right is not None:
+            self.on_right(self.narrow)
         for panel in (self.right_panel, self.right_stack):
             if panel.width() != width or panel.minimumWidth() != width:
                 panel.setFixedWidth(width)

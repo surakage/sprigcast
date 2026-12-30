@@ -13,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../feel.dart';
 import '../log.dart';
 import 'card_picks.dart';
+import 'fun.dart';
 import 'my_pictures.dart';
 import 'privacy_card.dart';
 import 'sign_in.dart';
@@ -505,6 +506,9 @@ class PhoneLive extends ChangeNotifier {
     _ch.setMethodCallHandler(_onCall);
   }
   final MethodChannel _ch, _direct, _device, _bubble;
+
+  /// Effects on the live screen (voice, sounds; beauty and face filters later).
+  late final GoFun fun = GoFun(_ch);
   final KeySignIn Function() _signIn;
 
   bool live = false;
@@ -659,6 +663,9 @@ class PhoneLive extends ChangeNotifier {
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
         lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
+      case 'sound':
+        fun.onSound(e);
+        return;
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
@@ -810,6 +817,7 @@ class PhoneLive extends ChangeNotifier {
       deadZoneMain = '';
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
+      unawaited(fun.load(source).then((_) => fun.send()));
       awayPaused = false;
       _away?.dispose();
       _away = AppLifecycleListener(onHide: () => appAway(true), onShow: () => appAway(false));
@@ -887,6 +895,7 @@ class PhoneLive extends ChangeNotifier {
 
   void _finish(Map<String, dynamic> s) {
     if (!live) return;
+    fun.ended();
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
     // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so

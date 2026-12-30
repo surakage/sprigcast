@@ -838,6 +838,9 @@ class SceneCollection(BaseModel):
     sources: list[SourceConfig] = Field(default_factory=list)
     scenes: list[Scene] = Field(default_factory=list)
     folders: list[SceneFolder] = Field(default_factory=list)
+    # Blooms were wrapped into one sprig each (wrap_blooms) once: from then on a bloom may hold loose things, as
+    # Ungroup leaves them (user 2026-12-28: "sprigcast keep creating new groups I ungroup").
+    blooms_wrapped: bool = False
     active_scenes: dict[str, str] = Field(default_factory=dict)  # canvas id -> scene id
     outputs: list[Output] = Field(default_factory=list)
     recording: RecordingSettings = Field(default_factory=RecordingSettings)
@@ -1450,6 +1453,212 @@ class SceneCollection(BaseModel):
         if copy.settings.get("keep_running") and not original.settings.get("keep_running"):
             original.settings = {**original.settings, "keep_running": True}
         self.sources = [s for s in self.sources if s.id != copy.id]
+
+    # One sprig in many places (user 2026-12-29) -------------------------------------------------------------
+    # "if the same sprig share the same name in another bloom treat it as one in multiple places so that what
+    # affects one affects all ... moving it does not affect the other placements". A sprig is a main part; each
+    # bloom places it with its own SceneItem (place, size, crop), so one part shown in many blooms already runs
+    # once. Same-named copies are joined into one, and a vertical sprig can become a horizontal one's layout.
+
+    def _things(self, part: Scene) -> list[SourceConfig] | None:
+        """The sources a sprig holds, in order, or None when one is missing."""
+        by_id = self._by_id()[0]
+        found = [by_id.get(i.source) for i in part.items]
+        return None if any(c is None for c in found) else found
+
+    def same_things(self, a: Scene, b: Scene, depth: int = 0) -> bool:
+        """Two sprigs or groups holding the same kinds of things in the same order (user 2026-12-29 "can it work
+        for groups?"). A sprig nested inside counts as the same when it is the same one, or holds the same things."""
+        ta, tb = self._things(a), self._things(b)
+        if not ta or not tb or len(ta) != len(tb) or depth > 16:
+            return False
+        for x, y in zip(ta, tb):
+            if x.kind != y.kind:
+                return False
+            if x.kind == PART_KIND:
+                px, py = self.part_of(x), self.part_of(y)
+                if px is None or py is None or (px is not py and not self.same_things(
+                        self.shape_for(px, a.canvas), self.shape_for(py, b.canvas), depth + 1)):
+                    return False
+        return True
+
+    def _placements_of(self, part: Scene) -> list[SourceConfig]:
+        return [c for c in self.sources if c.kind == PART_KIND and c.settings.get("scene") == part.id]
+
+    def _retarget(self, old: Scene, new: Scene) -> None:
+        """Every placement of `old` in a bloom or sprig shows `new` there instead, where it was."""
+        for config in self._placements_of(old):
+            config.settings = {**config.settings, "scene": new.id}
+
+    def _same_layout(self, a: SceneItem, b: SceneItem) -> bool:
+        keys = ("x", "y", "scale", "scale_y", "rotation", "flip_x", "flip_y", "align", "crop", "bounds",
+                "bounds_size", "bounds_align")
+        return all(getattr(a, k) == getattr(b, k) for k in keys)
+
+    def same_name_groups(self) -> tuple[list[list[Scene]], list[list[Scene]]]:
+        """Main sprigs on one canvas with the same name and the same kinds of things: (join, differ). join: the
+        same settings and filters, and the thing sits the same way inside each (where each bloom places the sprig
+        never counts: that stays its own), so joining them changes nothing on screen. differ: anything else; they
+        stay apart until you choose (Garden check → Make One)."""
+        groups: dict[tuple[str, str], list[Scene]] = {}
+        for part in self.scenes:
+            if part.kind == "part" and part.shape_of is None and part.name.strip():
+                groups.setdefault((part.canvas, part.name.strip().casefold()), []).append(part)
+        join, differ = [], []
+        for parts in groups.values():
+            first = parts[0]
+            alike = [p for p in parts if p is first or self.same_things(first, p)]
+            if len(alike) < 2:
+                continue
+            if all(self._joins_quietly(first, p) for p in alike[1:]):
+                join.append(alike)
+            else:
+                differ.append(alike)
+        return join, differ
+
+    def _joins_quietly(self, a: Scene, b: Scene) -> bool:
+        ta, tb = self._things(a), self._things(b)
+        if ta is None or tb is None or not self.same_things(a, b) or self.shapes(b)[1:]:
+            return False
+        return all(x.id == y.id or (_same_setup(x, y) and [f.model_dump() for f in x.filters] ==
+                                    [f.model_dump() for f in y.filters] and x.canvas_filters == y.canvas_filters)
+                   for x, y in zip(ta, tb)) and all(self._same_layout(i, j) for i, j in zip(a.items, b.items))
+
+    def join_sprig(self, copy: Scene, original: Scene) -> None:
+        """The copy's placements show the original instead, each where it was; the copy and the things only it
+        held go. The original's settings win (Garden check → Make One picks which one that is)."""
+        if copy is original or copy.kind != "part" or original.kind != "part":
+            return
+        self._retarget(copy, original)
+        held = [i.source for s in self.shapes(copy) for i in s.items]
+        gone = {s.id for s in self.shapes(copy)}
+        self.scenes = [s for s in self.scenes if s.id not in gone]
+        self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") in gone)]
+        for source_id in dict.fromkeys(held):
+            self.remove_source_if_unused(source_id)
+
+    def join_same_named(self) -> int:
+        """On load: same-named sprigs that would look the same become one (same_name_groups' join). Returns how
+        many copies went; ones that differ are left as they are."""
+        join, _differ = self.same_name_groups()
+        gone = 0
+        for parts in join:
+            for copy in parts[1:]:
+                self.join_sprig(copy, parts[0])
+                gone += 1
+        return gone
+
+    def link_choices(self, part: Scene) -> list[Scene]:
+        """Horizontal sprigs a vertical sprig can become the layout of: main ones holding the same kinds of things,
+        with no layout on its canvas yet."""
+        part = self.main_part(part)
+        canvas = self.canvas(part.canvas)
+        if canvas.height <= canvas.width or self.shapes(part)[1:]:
+            return []
+        out = []
+        for other in self.scenes:
+            if other.kind != "part" or other.shape_of is not None or other is part:
+                continue
+            there = self.canvas(other.canvas)
+            if (there.width >= there.height and other.canvas != part.canvas and self.same_things(part, other)
+                    and not any(s.canvas == part.canvas for s in self.shapes(other))):
+                out.append(other)
+        return out
+
+    def linked_sprig(self, part: Scene) -> Scene | None:
+        """The horizontal sprig this one is the vertical layout of, or None."""
+        return None if part.shape_of is None else self._by_id()[1].get(part.shape_of)
+
+    def link_sprig(self, part: Scene, to: Scene) -> None:
+        """(user 2026-12-29) A vertical sprig becomes `to`'s layout for its canvas: it takes `to`'s settings (its
+        things are `to`'s things now), keeps where and how big each thing is, and is called "<to> (Vertical)".
+        Every placement of it shows `to` there instead, where it was. What only it held goes. A sprig nested inside
+        is linked with the one in its place in `to` first, so it keeps its own layout here; one whose partner has a
+        layout for this canvas already shows that."""
+        if not any(c is to for c in self.link_choices(part)):
+            raise ValueError(f"{part.name!r} can't be linked with {to.name!r}")
+        held = [i.source for i in part.items]
+        now = {}  # what it held -> what it holds, for the things a bloom hides in it
+        for item, thing in zip(part.items, self._things(to) or []):
+            nested = self.part_of(self.source(item.source)) if thing.kind == PART_KIND else None
+            if nested is not None and nested.canvas == part.canvas:
+                partner = self.part_of(thing)
+                if any(c is partner for c in self.link_choices(nested)):
+                    self.link_sprig(nested, partner)
+            now[item.source] = item.source = thing.id
+        for config in self._placements_of(part):
+            if config.settings.get("hide"):
+                config.settings = {**config.settings, "hide": [now.get(i, i) for i in config.settings["hide"]]}
+            if config.name == part.name:  # its other blooms call it by the new name too
+                config.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
+        self._retarget(part, to)
+        self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
+        part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
+        part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
+        for source_id in dict.fromkeys(held):
+            self.remove_source_if_unused(source_id)
+
+    def _own_copy(self, thing: SourceConfig, canvas: str, depth: int = 0) -> SourceConfig:
+        """A copy of a thing as it shows on a canvas, sharing nothing with it: a nested sprig's things are copied too."""
+        def tall(name: str) -> str:
+            return name if name.lower().endswith("(vertical)") else f"{name} (Vertical)"
+
+        own = thing.model_copy(deep=True, update={"id": self.new_source_id(thing.kind), "name": tall(thing.name),
+                                                  "canvas_filters": {}, "canvas_names": {}, "former_ids": {}})
+        own.filters = [f.model_copy(deep=True) for f in self.filters_for(thing, canvas)]
+        self.sources.append(own)
+        nested = self.part_of(thing)
+        if nested is None or depth > 16:
+            return own
+        copy = self.shape_for(nested, canvas).model_copy(
+            deep=True, update={"id": self.new_id("part"), "name": tall(nested.name), "shape_of": None, "folder": None,
+                               "states": [s.model_copy(deep=True) for s in nested.states], "state": nested.state})
+        self.scenes.append(copy)
+        now: dict[str, str] = {}
+        for item in copy.items:
+            inner = self._by_id()[0].get(item.source)
+            if inner is not None:
+                if inner.id not in now:
+                    now[inner.id] = self._own_copy(inner, canvas, depth + 1).id
+                item.source = now[inner.id]
+        for state in copy.states:
+            state.hide = [now.get(i, i) for i in state.hide]
+        own.settings = {**own.settings, "scene": copy.id}
+        if own.settings.get("hide"):
+            own.settings["hide"] = [now.get(i, i) for i in own.settings["hide"]]
+        return own
+
+    def unlink_sprig(self, part: Scene) -> Scene:
+        """A linked vertical sprig goes back to being its own: a copy of each thing with the same settings, in the
+        same place, and the blooms on its canvas place it as before. A sprig nested inside is copied whole, so nothing
+        in it is shared any more. Returns it."""
+        main = self.linked_sprig(part)
+        if main is None:
+            return part
+        by_id = self._by_id()[0]
+        made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
+        for item in part.items:
+            thing = by_id.get(item.source)
+            if thing is None:
+                continue
+            if thing.id in made:
+                item.source = made[thing.id]
+                continue
+            own = self._own_copy(thing, part.canvas)
+            made[thing.id] = item.source = own.id
+        part.shape_of = None
+        placement = SourceConfig(id=self.new_source_id(PART_KIND), kind=PART_KIND, name=part.name,
+                                 settings={"scene": part.id})
+        self.sources.append(placement)
+        by_id = self._by_id()[0]
+        for scene in self.scenes:
+            if scene.canvas != part.canvas:
+                continue
+            for item in scene.items:
+                config = by_id.get(item.source)
+                if config is not None and config.kind == PART_KIND and config.settings.get("scene") == main.id:
+                    item.source = placement.id
+        return part
 
     def named_for_canvas(self, name: str) -> tuple[SourceConfig, str] | None:
         """The source a copy's old name reaches now, and the canvas it means (share_copy)."""
@@ -2158,6 +2367,15 @@ class SceneCollection(BaseModel):
                 made.append(twin.name)
         return made
 
+    def wrap_old_blooms(self) -> list[Scene]:
+        """wrap_blooms once for a garden, the first time a build with this opens it (it then wraps what is loose,
+        as every start did before). From then on a garden opened again keeps what's in its blooms: things a group
+        was taken apart into (Ungroup, 2026-12-27) stay loose, where every start had put them back in a new group
+        named after the bloom ("Video Request 2")."""
+        if self.blooms_wrapped:
+            return []
+        return self.wrap_blooms()
+
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
@@ -2188,6 +2406,7 @@ class SceneCollection(BaseModel):
             part.folder = folder.id
             by_bloom[show.id] = part
             made.append(part)
+        self.blooms_wrapped = True
         return made
 
     def plugins_folder(self, canvas_id: str | None = None) -> SceneFolder:
@@ -3419,8 +3638,15 @@ class SceneCollection(BaseModel):
         A newer save of the same file, now or later, wins over this one."""
         from sprigcast.core import workers
 
-        text, ticket = self.to_text(), next_save(path)
-        workers.run(write_garden, path, text, ticket, name="garden-save")
+        save_text_later(path, self.to_text())
+
+
+def save_text_later(path: Path, text: str):
+    """Write a garden's text on a worker (it's taken as it is now); a newer save of the same file wins over it.
+    Returns the worker's Future (True when it wrote)."""
+    from sprigcast.core import workers
+
+    return workers.run(write_garden, path, text, next_save(path), name="garden-save")
 
 
 # Saves of a garden file: one at a time, newest wins. A save queued on a worker (save_later) that a newer one

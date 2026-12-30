@@ -176,7 +176,7 @@ def test_audio_page_has_tabs_and_bitrate_lives_with_each_encoder():
     col.stream_encoder.audio_kbps = 128
     page.apply_to(col)
     assert col.stream_encoder.audio_kbps == 128  # the Audio page leaves the encoders alone
-    form = EncoderForm("Encoder", col.recording.encoder)
+    form = EncoderForm(col.recording.encoder)
     form.audio.setCurrentIndex(form.audio.findData(320))
     assert form.values().audio_kbps == 320
 
