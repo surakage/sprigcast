@@ -113,8 +113,11 @@ def test_stopping_several_outputs_rests_once(window, monkeypatch):
 def test_one_hitch_in_a_second_does_not_read_busy(window):
     from types import SimpleNamespace
 
+    from sprigcast.app.health_word import HealthJudge
+
     w, _col = window
     w._late_before = 0
+    w._judge = HealthJudge(settle_s=0)  # past the start-up seconds, where the drawing alone says nothing
     w._show_render_health(SimpleNamespace(fps=60, dropped_ticks=1, render_ms=3.0))
     assert "Smooth" in w.status.text()
     w._show_render_health(SimpleNamespace(fps=60, dropped_ticks=3, render_ms=3.0))

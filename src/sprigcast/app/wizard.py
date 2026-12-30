@@ -933,6 +933,7 @@ class OptimizeWizard(CardWindow):
         from PySide6.QtCore import QSettings
 
         self.profile.extra["proven_kbps"] = optimize.load_proven(QSettings())  # what your last clean stream carried
+        self.profile.extra["stream_history"] = optimize.load_history(QSettings())  # what the last streams did
         self.check_list.clear()
         self._rows.clear()
         self._pending = list(optimize.CHECKS)
