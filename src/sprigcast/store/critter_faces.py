@@ -90,7 +90,7 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 82, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 83, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1439,7 +1439,7 @@ def heard(event) -> str | None:
 
 
 def gift(event, settings: dict[str, Any], now: float | None = None) -> str | None:
-    """A TikTok gift a Filter Rewards row names puts that filter on (one of them, when several name it), as a paid
+    """A TikTok gift a Filter Rewards row names puts that filter on (the first, when several name it), as a paid
     pick: nothing cuts it short, and one sent while another paid pick is on waits its turn (GIFTS_WAITING at most).
     A streak ("Rose ×10") is one pick. None: no row names that gift."""
     sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip().lower()
@@ -1455,7 +1455,7 @@ def gift(event, settings: dict[str, Any], now: float | None = None) -> str | Non
             _GIFTS_SEEN.clear()
         _GIFTS_SEEN.add(ref)
     now = time.monotonic() if now is None else now
-    name, by = random.choice(names), str(event.user or "")
+    name, by = names[0], str(event.user or "")  # (Peony: a paid gift is never left to chance) the first row wins
     paid_on = bool(_pick(now).get("bits"))  # (Marigold) a paid pick run out lets the next one waiting on first
     with _LOCK:
         if paid_on:
