@@ -627,7 +627,6 @@ def hellos(live: bool) -> list[StreamEvent]:
     return out
 
 
-PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
 def tag_of(event: StreamEvent) -> tuple[str, str]:
