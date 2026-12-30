@@ -935,6 +935,55 @@ class StreamPage(QWidget):
             return
         self.list.setCurrentRow(row)
 
+    def load_from(self, collection: SceneCollection) -> None:
+        """The places as they're saved now (one was changed in its pop-up over this page)."""
+        self.collection = collection
+        self.outputs = [o.model_copy() for o in collection.outputs if o.type == "stream"]
+        self.keys, self._saved_keys = {}, {}
+        self._unpicked.clear()
+        self._list_again()
+
+    def _list_again(self) -> None:
+        shown = self.list.currentRow()
+        self._loading = True
+        self.list.clear()
+        for each in self.outputs:
+            item = QListWidgetItem(self._card_icon(each), self._card_text(each))
+            item.setData(Qt.ItemDataRole.UserRole, each.id)
+            self.list.addItem(item)
+        self.list.setCurrentRow(min(max(0, shown), len(self.outputs) - 1))
+        self._loading = False
+        if self._built:
+            self._load(self.list.currentRow())
+
+    def add_place(self, key: str) -> str:
+        """A new place on `key`'s platform with its usual settings, on and not saved yet: its id. (Settings: its
+        pop-up fills in the rest.)"""
+        from sprigcast.output import twitch_auth
+
+        output_id, service = self._new_id(), SERVICES[key]
+        canvases = self.collection.canvases
+        canvas = next((c for c in canvases if c.id == service.canvas), canvases[0])
+        size = preset_size(service, canvas)
+        self.outputs.append(Output(
+            id=output_id, type="stream", service=key, canvas=canvas.id, key_ref=f"sprigcast/{output_id}", enabled=True,
+            size=None if size == (canvas.width, canvas.height) else size, fps=None if service.fps >= canvas.fps else service.fps,
+            bitrate_kbps=service.kbps, twitch_account=key == "twitch" and bool(twitch_auth.connected_account())))
+        self._list_again()
+        return output_id
+
+    def drop(self, output_id: str) -> None:
+        """Take a place that was never saved off the list."""
+        self.outputs = [o for o in self.outputs if o.id != output_id]
+        self._list_again()
+
+    def _new_id(self) -> str:
+        taken = {o.id for o in self.outputs} | {o.id for o in self.collection.outputs} | self.other_paths_ids
+        n = 1
+        while f"out-{n}" in taken:
+            n += 1
+        return f"out-{n}"
+
     def add_output(self) -> None:
         if not self._built:
             self._add_when_built = True  # (a new place needs the form: added as soon as it's made)
@@ -943,11 +992,7 @@ class StreamPage(QWidget):
 
     def _add(self) -> None:
         self.finish()
-        taken = {o.id for o in self.outputs} | {o.id for o in self.collection.outputs} | self.other_paths_ids
-        n = 1
-        while f"out-{n}" in taken:
-            n += 1
-        output_id = f"out-{n}"
+        output_id = self._new_id()
         # Blank: no service until you pick one (it then fills in that service's usual settings).
         self.outputs.append(Output(id=output_id, type="stream", service=None, canvas="horizontal",
                                    key_ref=f"sprigcast/{output_id}", enabled=False))
@@ -1138,8 +1183,7 @@ class StreamPage(QWidget):
             self.signin_error.hide()
         if is_twitch:
             # V1: a green dot and the account, or "Not connected"
-            # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
-            # Connect button alone when not connected; a green chip with the account when it is.)
+            # The Connect Account button alone when not connected; a green chip with the account when it is.
             from sprigcast.output import twitch_auth
 
             expired = bool(account) and twitch_auth.renew_refused()
@@ -1153,9 +1197,10 @@ class StreamPage(QWidget):
                 self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_label.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(expired or bool(account) and not self.chip_in_head)
-            self.twitch_button.setText(tr("Connect Account (recommended)"))
+            # (Dew, build 12) green, a thing to do: in red it read as Remove
+            self.twitch_button.setText(tt("Connect Account"))
             self.twitch_button.setToolTip(tr("Not connected"))
-            self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
+            self.twitch_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
             self.twitch_reconnect.setVisible(bool(account))

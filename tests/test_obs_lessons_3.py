@@ -193,6 +193,7 @@ def _window(**kw):
         POLL_SHOWN_MS, POLL_HIDDEN_MS = MainWindow.POLL_SHOWN_MS, MainWindow.POLL_HIDDEN_MS
         POLL_WEAK_MS = MainWindow.POLL_WEAK_MS
         _may_ease = False
+        _untouched = False
         _pace_poll = MainWindow._pace_poll
         _record_with_stream = MainWindow._record_with_stream
         _may_close = MainWindow._may_close

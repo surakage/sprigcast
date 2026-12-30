@@ -62,6 +62,7 @@ WHEN_GROUPS: dict[str, tuple[str, ...]] = {
     "Screen": ("bloom",),
     "This PC": ("hotkey", "clock", "value", "signal", "sap", "opens", "program"),
 }
+WHEN_ONLY = {"gift": "tiktok", "share": "tiktok", "likes": "tiktok", "hype": "twitch", "ad": "twitch"}  # one platform's own
 # + Add Step: a kind, or (its name here, icon, kind, what's already picked)
 _VALUE_TILES = (("Random Number", "random", "value", {"how": "random", "to": "1-100"}), ("Round||number", "target", "value", {"how": "round", "to": ""}),
                 ("Join Words", "link", "value", {"how": "join", "to": ""}), ("Pick From List", "list", "value", {"how": "pick", "to": ""}))

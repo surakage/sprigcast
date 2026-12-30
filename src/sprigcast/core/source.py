@@ -41,6 +41,11 @@ class Source(ABC):
     # come back quickly set `sleeps = True`. A sleeping source may never have been started.
     sleeps = False
 
+    # Where the mix plays its sound now (set by the mixer): its tracks and whether you hear it; () while it's silent
+    # (muted, or its blooms are off air). None: no mixer has it. A plugin that gives each sound once for all its
+    # sources gives it once for each different answer, so a silent one never takes a sound from one that's heard.
+    heard_on: tuple | None = None
+
     # (user 2026-12-05 "see it in the canvas so you can move it around") a plugin that shows nothing until something
     # happens: True while its last picture was painted.clear_frame (set by the engine). Build then shows its sample.
     idle = False

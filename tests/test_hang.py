@@ -106,19 +106,7 @@ def test_hang_hotkeys_and_right_click(added):
     assert flt.enabled and flt.settings["how"] == "sideways"
 
 
-@pytest.fixture
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
-def test_the_drawn_picture_is_flipped(compositor, added):
+def test_the_drawn_picture_is_flipped(drawing, added):
     """Quarters red, green, blue and white: each way puts them where the flip says."""
     added("hang")
     col = SceneCollection(canvases=[Canvas(id="h", width=64, height=36)],
@@ -128,12 +116,12 @@ def test_the_drawn_picture_is_flipped(compositor, added):
     frame = np.zeros((36, 64, 4), np.uint8)
     frame[:18, :32], frame[:18, 32:] = (255, 0, 0, 255), (0, 255, 0, 255)
     frame[18:, :32], frame[18:, 32:] = (0, 0, 255, 255), (255, 255, 255, 255)
-    compositor.upload("game", frame)
+    drawing.upload("game", frame)
 
     def corners(how):
-        compositor.effects = {"game": video_effects([_hang(how)])} if how else {}
-        compositor.render(col.canvases[0], col.scenes[0], {"game": (64, 36)})
-        img = np.frombuffer(compositor.read("h"), dtype=np.uint8).reshape(36, 64, 4)
+        drawing.effects = {"game": video_effects([_hang(how)])} if how else {}
+        drawing.render(col.canvases[0], col.scenes[0], {"game": (64, 36)})
+        img = drawing.read("h")
         names = {(255, 0, 0): "red", (0, 255, 0): "green", (0, 0, 255): "blue", (255, 255, 255): "white"}
         return [names.get(tuple(int(v) for v in img[y, x][:3]), "?") for y, x in ((8, 8), (8, 56), (28, 8), (28, 56))]
 

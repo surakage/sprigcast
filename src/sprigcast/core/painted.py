@@ -7,7 +7,7 @@ recording's encoder into dropping frames. So:
 
 - art(): an SVG is drawn to a picture once per size and reused; drawing a picture is cheap.
 - Frame: hands the painted QImage to the GPU exactly as QPainter left it (premultiplied BGRA, "pBGRA"),
-  without a conversion or a NumPy copy; the compositor draws it like a sprig's texture.
+  without a conversion or a NumPy copy; the engine draws it like a sprig's texture.
 - Stills: once a show stops moving (a held polaroid, a gravestone standing still) a source returns
   None, so nothing is painted or uploaded until it moves again.
 """
@@ -224,7 +224,7 @@ class Frame:
             image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
         w, h = image.width(), image.height()
         # The array is a view of the image, and keeps it alive itself: a picture the render thread holds back
-        # (the native engine draws, Python's compositor gets it later) outlives the next one painted. Kept only
+        # (for an engine that starts again, render/pictures.py) outlives the next one painted. Kept only
         # here before, a held-back Stream timer read freed memory in glBufferData (PC run 2026-11-18, 18:37).
         rows = np.frombuffer(_Kept(image), dtype=np.uint8).reshape(h, image.bytesPerLine())[:, : w * 4]
         self._held = image
@@ -263,6 +263,7 @@ class Aside:
         self._shown = None
 
     def picture(self, key, paint, *args) -> np.ndarray | None:
+        """(`paint` may also give a core/drawn.Drawn: it's handed over as it is.)"""
         job = self._job
         if job is not None:
             if not job[1].done():
@@ -291,6 +292,8 @@ class Aside:
 
     def _paint(self, paint, args):
         image = paint(*args)
+        if hasattr(image, "places"):  # a list of pictures for the engine (core/drawn.py): nothing to turn into a frame
+            return image, (image.width, image.height)
         return self._frame(image), box_of(image)
 
     def width(self, frame: np.ndarray) -> int:

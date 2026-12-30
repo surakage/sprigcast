@@ -270,7 +270,7 @@ class SoundPage(PageCards):
         self._ids: list[str] = []
         self._device_lines: list = []
         self.same_line = line("Same in Every Bloom", self.same, tip="Off: they stay closed and leave the Sound list; "
-                                                                    "add your own in Build → + Add")
+                                                                    "add your own in Build › + Add")
         self.listen_line = line("Listen Through", self.listen, tip="Sounds with Monitor On or Only play here")
         card.add(self.listen_line, self.same_line,
                  line("All Sounds", self.all_sounds, tip="Volume, balance and delay of every sound"))

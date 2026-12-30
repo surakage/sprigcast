@@ -119,13 +119,12 @@ def support_page(open_url) -> QWidget:
 
 
 def support_dialog(parent: QWidget | None = None, open_url=None):
-    """The pop-up: the message, three ways to give, and Close (call .exec() on it)."""
+    """The pop-up: the message, three ways to give, and Done (call .exec() on it)."""
     from sprigcast.app.card import CardDialog
 
     open_url = open_url or (lambda url: QDesktopServices.openUrl(QUrl(url)))
     dialog = CardDialog("Support SprigCast", parent, width=700)
-    dialog.add_close()
     dialog.body.addWidget(support_page(open_url))
-    dialog.close_button = dialog.done_button = dialog.add_buttons("Close", None, close=True)
+    dialog.close_button = dialog.done_button = dialog.add_buttons("Done", None)
     dialog.way_buttons = {w.key: dialog.findChild(QPushButton, f"way_{w.key}") for w in WAYS}
     return dialog

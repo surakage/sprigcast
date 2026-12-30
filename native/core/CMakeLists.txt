@@ -45,7 +45,7 @@ configure_file(${FACE_HEADER}.tmp ${FACE_HEADER} COPYONLY)
 
 if(NOT WIN32)
   # macOS and Linux: the engine's parts that need no Direct3D (docs/native-engine.md "Mac and Linux"): the media
-  # player, sound mixer, sound filters, writers (recordings, streams, clips) and their senders. Python still draws.
+  # player, sound mixer, sound filters, writers (recordings, streams, clips) and their senders.
   # packaging/build_unix.sh puts libsprigcore.dylib / libsprigcore.so in sprigcast/engine.
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp

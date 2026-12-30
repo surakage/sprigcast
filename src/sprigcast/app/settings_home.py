@@ -236,7 +236,7 @@ def set_shared_device(collection, kind: str, device: str) -> None:
             audio.global_sources = [i for i in audio.global_sources if i != source.id]
             collection.remove_source_if_unused(source.id, sounds_too=True)
         return
-    base = "Desktop audio" if kind == "audio_output" else "Mic"
+    base = "Desktop Sound" if kind == "audio_output" else "Mic"
     name = base if device == "default" else f"{base} ({device})"
     if source is None:
         source = SourceConfig(id=collection.new_source_id(kind), kind=kind, name=name,

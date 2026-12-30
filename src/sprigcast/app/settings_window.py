@@ -1157,6 +1157,8 @@ class SettingsWindow(SimplePages, QDialog):
         self._side_panel.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDTH)
         self._side_layout.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
         self._expert_label.setVisible(not compact)
+        more = self._expert_label.toolTip()
+        self.expert.setToolTip(f"{tt('Expert')}: {more}" if compact else more)  # (its name isn't beside it then)
         self._say_page()
         for row, name in enumerate(TABS):
             item = self.tabs.item(row)
@@ -1211,7 +1213,7 @@ class SettingsWindow(SimplePages, QDialog):
         tab, sub = where_is(tab)
         if sub:
             self._subs[tab] = sub
-            if tab in self._built:
+            if tab in self._built and not self._stand_in(TABS.index(tab)):  # (put in place later, it shows it then)
                 self._show_sub(tab)
         row = TABS.index(tab)
         if self.tabs.currentRow() == row:
@@ -1342,8 +1344,6 @@ class SettingsWindow(SimplePages, QDialog):
         sub = self._subs.pop(tab, "")
         if not sub:
             return
-        if tab == "Going Live" and sub.lower() != "destinations":  # (a destination's own form may be over the cards)
-            self.show_all_places()
         page = self.stack.widget(TABS.index(tab)).findChild(PageCards)
         if page is not None:  # (12-29) one page, no tabs: to the card that was its tab
             self._show_card(page, sub)
@@ -1445,6 +1445,8 @@ class SettingsWindow(SimplePages, QDialog):
             raise AttributeError(name)
         if page is not None and page not in self._built:
             self.ensure(page)
+            if name not in self.__dict__:  # in a part of it that waits for its tick
+                self._flush_slices()
             if name not in self.__dict__:
                 self._make_tabs_for(name)
         else:  # page by page, stopping at the one that has it
@@ -1455,6 +1457,7 @@ class SettingsWindow(SimplePages, QDialog):
                 if name in self.__dict__:
                     break
                 self.ensure(page)
+                self._flush_slices()
                 self._make_tabs_for(name)
         return object.__getattribute__(self, name)
 
@@ -1466,6 +1469,7 @@ class SettingsWindow(SimplePages, QDialog):
         import time
 
         began = time.perf_counter()
+        self._in_parts = False  # (a maker that leaves parts of its page for the next ticks says so)
         page = self._makers[name]()
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
@@ -1491,7 +1495,7 @@ class SettingsWindow(SimplePages, QDialog):
         if self.isVisible():
             # Made now, put in its place (titled, styled, laid out) first thing next tick: both at once were the
             # General page's 106-131 ms and the Sound gear's 62-122 ms on the PC while live (2026-11-18).
-            self._slice_first(put_in)
+            (self._slice if self._in_parts else self._slice_first)(put_in)  # (its own parts first: it shows whole)
         else:
             put_in()
         took = 1000 * (time.perf_counter() - began)
@@ -1675,136 +1679,6 @@ class SettingsWindow(SimplePages, QDialog):
 
     # Pages -------------------------------------------------------------------------
 
-    def _v1_stream_places(self) -> None:
-        """One place's form as V1 mockup 28 (user's Settings layout, 2026-12-02): its logo, name and a ▾ for its service, Active, Test only
-        and a red Remove; Connection, Picture and Enhanced Broadcasting in two columns of same-height cards. The
-        rows, rules and saving are StreamPage's own (and the place pop-up's)."""
-        import shiboken6
-
-        page = self.__dict__.get("stream_page")
-        if page is None or not shiboken6.isValid(page) or getattr(page, "_v1", False):
-            return
-        page.finish()
-        page._v1 = True
-        from sprigcast.app import icons
-
-        # The places along the top
-        root = page.layout()
-        left = root.itemAt(0).layout()
-        for i in range(root.count()):
-            item = root.itemAt(i)
-            if item.widget() is not None and item.widget().objectName() == "streamDivider":
-                item.widget().hide()
-        scroll = next(root.itemAt(i).widget() for i in range(root.count())
-                      if root.itemAt(i).widget() is not None and root.itemAt(i).widget().objectName() == "streamScroll")
-        root.removeWidget(scroll)
-        while left.count():
-            item = left.takeAt(0)
-            if item.widget() is not None and item.widget().objectName() == "streamListTitle":
-                item.widget().hide()
-        root.removeItem(left)
-        while root.count():
-            root.takeAt(0)
-        # (0.7) the places are cards of their own on Destinations (settings_places.py), which this form opens from: the
-        # list and its button stay out of sight, still what says which place is shown
-        for widget in (page.list, page.add_button):
-            widget.setParent(page)
-            widget.hide()
-        root.addWidget(scroll, 1)
-
-        # The picked place's heading: logo, name ▾ (its service), Active, Test only … Remove
-        form = page.form_widget
-        groups = form.layout()
-        hero = groups.itemAt(0).layout()
-        hero.setStretchFactor(page.hero, 0)
-        pick = QPushButton("")
-        pick.setIcon(icons.icon("chevron-down", theme.MUTED, 16))
-        pick.setFixedSize(26, 26)
-        pick.setCursor(Qt.CursorShape.PointingHandCursor)
-        pick.setToolTip(tr("Service"))
-        pick.setAccessibleName(tr("Service"))
-        pick.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0; }")
-        pick.clicked.connect(lambda: self._service_menu(pick))
-        self.service_pick = pick
-        hero.insertWidget(hero.indexOf(page.hero) + 1, pick)
-        hero.insertSpacing(hero.indexOf(pick) + 1, 18)
-        for label in (page.enabled_label, page.bandwidth_label):
-            label.setWordWrap(False)
-            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-        hero.addStretch(1)
-        foot = next(groups.itemAt(i).layout() for i in range(groups.count()) if groups.itemAt(i).layout() is not None
-                    and groups.itemAt(i).layout().indexOf(page.remove_button) >= 0)
-        foot.removeWidget(page.remove_button)
-        page.remove_button.setStyleSheet(theme.REMOVE_PILL)
-        hero.addWidget(page.remove_button)
-        font = page.hero.font()
-        font.setPixelSize(22)
-        font.setWeight(font.Weight.Black)
-        page.hero.setFont(font)
-
-        # The cards: titles without the leaf, labels on the left, no helper lines (their words become tooltips)
-        for leaf in form.findChildren(QLabel, "streamLeaf"):
-            leaf.setParent(page._spare)
-        cards = (page._connection, page.video_box, page.enhanced_box)
-        for card in cards:
-            head = card.layout().itemAt(0).layout()
-            head.setContentsMargins(20, 16, 20, 0)
-            for i in range(head.count()):
-                title = head.itemAt(i).widget()
-                if isinstance(title, QLabel) and title.text():
-                    font = title.font()
-                    font.setPixelSize(SECTION_TITLE_PX)
-                    font.setWeight(font.Weight.ExtraBold)
-                    title.setFont(font)
-                    title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        for layout in form.findChildren(QFormLayout):
-            layout.setContentsMargins(20, 0, 20, 0)
-            layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        for label in form.findChildren(QLabel, "streamLabel"):
-            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT if theme.mode_in_use == 'light' else theme.LABEL};"
-                                " background: transparent;")
-        page.enhanced.setToolTip(page.enhanced_intro.text().split("<a")[0].strip())
-        page.key.setToolTip(page.key.toolTip())
-        for widget in (page.service, page.help, page.limits, page.video_note, page.enhanced_intro, page.enhanced_note):
-            for layout in form.findChildren(QFormLayout):
-                if layout.indexOf(widget) >= 0:
-                    row = layout.takeRow(widget)
-                    for item in (row.labelItem, row.fieldItem):
-                        if item is not None and item.widget() is not None:
-                            item.widget().setParent(page._spare)
-                    break
-        for combo in (page.size_box, page.fps):
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(8)
-        groups.setContentsMargins(0, 2, 8, 12)  # its cards line up with the tabs above
-        at = groups.indexOf(page._connection)
-        for card in cards:
-            groups.removeWidget(card)
-        columns = CardColumns()
-        # (Dew, build 7) Enhanced Broadcasting went to whichever column was shorter, so turning it off (Picture then
-        # shows its Sound row) moved it across: Connection left, Picture and Enhanced right, whatever is shown
-        for card, column in zip(cards, (0, 1, 1)):
-            card.setProperty("pinColumn", column)
-            columns.add(card)
-        groups.insertWidget(at, columns)
-        self.stream_cards = columns
-
-    def _service_menu(self, button: QPushButton) -> None:
-        """The ▾ beside a place's name: its service (Stream's Service list, the same choices)."""
-
-        page = self.stream_page
-        menu = V1Menu("", self)
-        theme.rounded_menus(menu)
-        for i in range(page.service.count()):
-            if not page.service.itemData(i):
-                continue  # ("Pick a service": a new place's starting line)
-            action = menu.addAction(page.service.itemIcon(i), page.service.itemText(i))
-            action.setCheckable(True)
-            action.setChecked(i == page.service.currentIndex())
-            action.triggered.connect(lambda _=False, i=i: page.service.setCurrentIndex(i))
-        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
     def _optimize(self) -> None:
         self.optimize_requested.emit()
         self.reject()
@@ -1816,11 +1690,25 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _stream_page(self) -> QWidget:
         """Destinations (settings_places.py), Picture and Delay (going_live_cards.py), Ask Me First and Also Start. A
-        destination's line opens its own form over the cards (StreamPage, made the first time one is opened)."""
-        from sprigcast.app.going_live_cards import StreamPicture
+        destination's line opens its pop-up, the same one as Live's (place_dialog.py).
+
+        On screen it's made in parts, a tick apart, and put in its place once they're all there: at once it held
+        everything 0.4 s on the PC, the stream too (Dew, build 12)."""
+        stack = QStackedWidget()  # (its parts come a tick apart, the cards last)
+        parts = (self._make_places, self._make_picture, lambda: self._make_live_cards(stack))
+        if self.isVisible():
+            self._in_parts = True
+            for part in parts:
+                self._slice(part)
+        else:
+            for part in parts:
+                part()
+        return stack
+
+    def _make_places(self) -> None:
         from sprigcast.app.settings_places import PlacesCard
 
-        self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list; its form when wanted
+        self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list, unsaved
         self.stream_page.hide()
         self.stream_page.set_expert(self._expert)
         gardens = getattr(self.parent(), "gardens", None)
@@ -1834,11 +1722,19 @@ class SettingsWindow(SimplePages, QDialog):
         grid.setup_wanted.connect(self._stream_setup)
         grid.switched.connect(self._place_switched)
         grid.moved.connect(self._place_moved)
+
+    def _make_picture(self) -> None:
+        from sprigcast.app.going_live_cards import StreamPicture
+
+        grid = self.place_grid
         q = self.stream_quality = StreamPicture(self.collection, streaming=self.streaming, parent=self)
         q.live_ids = self.live_places
         q.looks_changed = lambda: (self.stream_page.show_outputs(), grid.show_places(self.stream_page, q.audio_kbps()))
         q.optimize.setEnabled(not (self.streaming or self.recording))
         q.optimize.clicked.connect(self._optimize)
+
+    def _make_live_cards(self, stack: QStackedWidget) -> None:
+        grid, q = self.place_grid, self.stream_quality
         ask, also, delay = self._start_and_stop()
         self._live_cards = ([grid, delay], [q.card], [ask, also])
         self._live_expert = ([grid, also], [q.card, delay, ask], [q.stream_form.fine, q.sound])
@@ -1846,25 +1742,7 @@ class SettingsWindow(SimplePages, QDialog):
         self._show_live_expert()
         self.show_places()
         self._show_encoder_room()
-
-        form = self._place_form = QWidget()
-        col = QVBoxLayout(form)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(10)
-        back = self.all_places = QPushButton(tt("All places"))
-        from sprigcast.app import icons
-
-        back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
-        back.setStyleSheet(theme.SMALL_PILL_STYLE)
-        back.setCursor(Qt.CursorShape.PointingHandCursor)
-        back.setAutoDefault(False)
-        back.clicked.connect(self.show_all_places)
-        col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
-        col.addWidget(self.stream_page, 1)
-        stack = self.places_stack = QStackedWidget()
         stack.addWidget(_scrolled(cards))
-        stack.addWidget(form)
-        return stack
 
     def _show_live_expert(self) -> None:
         self.stream_quality.set_expert(self._expert)
@@ -1881,9 +1759,29 @@ class SettingsWindow(SimplePages, QDialog):
         QTimer.singleShot(0, self, self.show_places)  # (once its click is over: the lines are made again)
 
     def open_place(self, output_id: str) -> None:
-        """That place's own form, over the cards."""
-        self._show_place_form()
-        self.stream_page.select_output(output_id)
+        """That place's pop-up, the one Live opens (Dew, build 12: Settings had a page of its own for it, laid out
+        another way). Its Save keeps this window's place list too: what was switched or moved here."""
+        self._to_places()
+        if self._place_pop(output_id):
+            self.stream_page.load_from(self.collection)
+        self.show_places()
+
+    def _to_places(self) -> None:
+        self.open_tab("Going Live/Destinations")
+        self.ensure("Going Live")
+        if "live_cards" not in self.__dict__:
+            self._flush_slices()  # (its parts still waited for their ticks)
+
+    def _place_pop(self, output_id: str) -> bool:
+        main = self.parent()
+        if hasattr(main, "_open_place"):  # (it keeps the path, the canvases and Live's own cards right)
+            return main._open_place(output_id, "stream", self, self.stream_page)
+        from sprigcast.app.modal import modal
+        from sprigcast.app.place_dialog import PlaceDialog
+
+        return bool(modal(PlaceDialog(self.collection, output_id, self, live_ids=self.live_places,
+                                      other_paths_ids=self.stream_page.other_paths_ids, tab="stream",
+                                      places=self.stream_page)))
 
     def _place_moved(self, output_id: str, to: int) -> None:
         self.stream_page.place_at(output_id, to)
@@ -1891,12 +1789,11 @@ class SettingsWindow(SimplePages, QDialog):
         self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def add_place(self) -> None:
-        """Add Place: which one first (the everyday places, then every place), then its own page, filled in for it."""
+        """Add Place: which one first (the everyday places, then every place), then its pop-up, filled in for it."""
         from sprigcast.app import platform_logos
         from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES
 
-        self.open_tab("Stream/Destinations")
-        self.show_all_places()
+        self._to_places()
         button = self.place_grid.add_button
         menu = V1Menu("", self)
         theme.rounded_menus(menu)
@@ -1916,30 +1813,15 @@ class SettingsWindow(SimplePages, QDialog):
             key = pick_place(self)
             if not key:
                 return
-        page = self.stream_page
-        page.finish()  # (the form is made a part a tick when a card opens it: all of it now)
-        self._show_place_form()
-        page.add_output()
-        page.service.setCurrentIndex(page._service_row(key))
-
-    def _show_place_form(self) -> None:
-        self.open_tab("Going Live/Destinations")
-        self.ensure("Going Live")
-        if not getattr(self, "_form_asked", False):
-            self._form_asked = True
-            if self.isVisible():  # a part a tick: the window answers in between
-                for _part in range(StreamPage.PARTS):
-                    self._slice(self.stream_page.take_part)
-                self._slice(self._v1_stream_places)  # once the form is all made: laid out as mockup 28
-            else:
-                self._v1_stream_places()
-        self.stream_page.setHidden(False)
-        self.places_stack.setCurrentIndex(1)
-
-    def show_all_places(self) -> None:
-        if "places_stack" in self.__dict__:
+        made = self.stream_page.add_place(key)
+        self.open_place(made)
+        if all(o.id != made for o in self.collection.outputs):  # closed without Save: it was never wanted
+            self.stream_page.drop(made)
             self.show_places()
-            self.places_stack.setCurrentIndex(0)
+        elif hasattr(self.parent(), "_settle_new_place"):
+            self.parent()._settle_new_place(made, True)  # still without its key: kept, switched off
+            self.stream_page.load_from(self.collection)
+            self.show_places()
 
     def _show_encoder_room(self) -> None:
         """The encoder's load (Garden check's last reading) on Picture's Load line; hidden when there is none."""
@@ -2318,7 +2200,6 @@ class SettingsWindow(SimplePages, QDialog):
             self.hotkeys_page.saved()
         if "Going Live" in built:
             if not self.stream_page.apply_to(self.collection):
-                self._show_place_form()
                 return False
             self.stream_quality.apply_to(self.collection)
         if "Recording" in built:

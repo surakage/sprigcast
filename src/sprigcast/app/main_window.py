@@ -76,7 +76,6 @@ from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
 from sprigcast.app.health_word import START_S, HealthJudge, Second
 from sprigcast.app.camera_dialog import CameraDialog
 from sprigcast.app.destinations import live_line
-from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
 from sprigcast.app.filters_dialog import FiltersDialog
 from sprigcast.app.fit import FitButton
 from sprigcast.app.hotkeys import (
@@ -219,9 +218,9 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     p.drawEllipse(1, 1, size - 2, size - 2)
     p.end()
     return QIcon(pix)
-from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, type_of, use_types
+from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, is_voice, type_of, use_types
 from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_name, short_status, sound_name,
-                                 sound_name_is_ours, status_summary, window_name)
+                                 sound_name_is_ours, status_summary, status_words, window_name)
 
 log = logging.getLogger(__name__)
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
@@ -749,7 +748,13 @@ def recording_start_words(session, settings) -> str:
         if kbps:
             sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
     sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
-    return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
+    # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
+    # 12000 kbps" for files at 7,500 and 5,000)
+    lent = getattr(session, "borrowed", None) or {}
+    rates = dict.fromkeys(
+        f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
+        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+    return (f"{' and '.join(rates)}, {settings.container}, size {size}, encoder "
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
@@ -1454,6 +1459,9 @@ class MainWindow(QMainWindow):
             from sprigcast import voice_actions
 
             voice_actions.register_actions()  # voice.set, voice.stop, voice.list
+            from sprigcast import voice_viewers
+
+            voice_viewers.listen()  # (TikTok gifts a voice names, through TikFinity: Windows only)
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -3942,14 +3950,15 @@ class MainWindow(QMainWindow):
         else:
             self._open_place(output_id)
 
-    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None) -> bool:
-        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
+    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None) -> bool:
+        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved.
+        places: Settings' own list with what's changed there and not saved yet."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
-                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab)
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab, places=places)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
@@ -5373,7 +5382,7 @@ class MainWindow(QMainWindow):
         if files:
             self.repot(files)
 
-    def repot(self, files: list[Path], delete_original: bool = False):
+    def repot(self, files: list[Path], delete_original: bool = False, then=None):
         """Remux each file into an MP4 next to it on a background thread (no re-encoding, so it takes seconds
         and keeps the quality), then say how it went in the status bar."""
         from sprigcast.output.naming import remux_later
@@ -5381,12 +5390,14 @@ class MainWindow(QMainWindow):
         word = "file" if len(files) == 1 else "files"
         self.statusBar().showMessage(tr("Repotting {value} {word} as MP4…", value=len(files), word=word))
         reporter = _Repotted(self)
-        reporter.done.connect(lambda made: self._repotted(files, made, reporter),
+        reporter.done.connect(lambda made: self._repotted(files, made, reporter, then),
                               Qt.ConnectionType.QueuedConnection)  # emitted on the repot thread
         return remux_later(files, delete_original, done=reporter.done.emit)
 
-    def _repotted(self, files: list[Path], made: list, reporter) -> None:
+    def _repotted(self, files: list[Path], made: list, reporter, then=None) -> None:
         reporter.deleteLater()
+        if then is not None:
+            then(made)
         missed = len(files) - len(made)
         if not missed:
             text = f"Repotted {made[0].name}" if len(made) == 1 else f"Repotted {len(made)} files as MP4"
@@ -5528,9 +5539,9 @@ class MainWindow(QMainWindow):
         hot = (gpu is not None and gpu >= PREVIEW_EASE_PCT) or behind
         calm = (gpu is None or gpu < PREVIEW_CALM_PCT) and undrawn < PREVIEW_CALM_UNDRAWN
         from sprigcast.app.lowend import software_drawing
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        cpu_draws = software_drawing(getattr(compositor, "RENDERER", ""))  # llvmpipe: no card, the CPU draws
+        cpu_draws = software_drawing(card.RENDERER)  # llvmpipe: no card, the CPU draws
         drawer = f"the CPU's drawing ({cpu_draws})" if cpu_draws else "graphics card"
         why = (f"{drawer} behind ({100 * undrawn:.0f}% of frames not drawn)" if behind
                else f"graphics card at {gpu or 0:.0f}%")
@@ -5803,6 +5814,7 @@ class MainWindow(QMainWindow):
         if self._may_ease != may_ease:
             self._may_ease = may_ease
             self._pace_poll()
+        self._rest_untouched()
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
         # while holding Python's lock, which the render thread was seen waiting for (PC soak 2026-11-19).
         measured = time.monotonic()
@@ -5928,7 +5940,7 @@ class MainWindow(QMainWindow):
                     self._show_spin_values(selected)
                     self._updating = False
             elif isinstance(event, EngineError):
-                graphics = event.graphics or "compositor" in event.message
+                graphics = event.graphics
                 # No picture at all stays said until SprigCast closes (it went after 10 s, and a virtual PC with
                 # no graphics driver showed a black preview and nothing else, test build 16, 2026-11-28).
                 self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
@@ -6481,6 +6493,8 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if another_garden and hasattr(self, "sound_strips"):
+            self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
             self._garden_left = True
             self._settle_blooms = None
@@ -7184,11 +7198,11 @@ class MainWindow(QMainWindow):
         row.setData(ROLE_KIND, kind)  # a sprig: what it shows (camera, chat...), so it reads at a glance
         row.setData(ROLE_SWATCH, swatch)
         row.setData(ROLE_CHILDREN, [])  # a sprig is one row, its icon and name: what's inside shows when it's open
-        detail = "" if status in ("ok", "", "idle") else f"\n{status}"
+        detail = "" if status in ("ok", "", "idle") else f"\n{status_words(status)}"
         if hidden:
-            detail += f"\n{hidden} hidden here"
+            detail += "\n" + tr("{n} hidden here", n=hidden)
         if "filters" in tags:
-            detail += "\nHas filters"
+            detail += "\n" + tr("Has filters")
         what = PART if config.kind == PART_KIND else KIND_NAMES.get(self._look_kind(config), config.kind)
         row.setToolTip(tr("{name}  ({what}){detail}", name=config.name, what=what, detail=detail))
 
@@ -7879,7 +7893,7 @@ class MainWindow(QMainWindow):
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
-        self.prop_status.setToolTip(tr(status))
+        self.prop_status.setToolTip(status_words(status))
         config = self.collection.source(source_id)
         text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
         # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
@@ -8041,14 +8055,14 @@ class MainWindow(QMainWindow):
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
             problem = plain_problem(self._problem_for[1], config.kind)
             note = plugin_note(self._problem_for[1], config.kind)  # (Dew, V1 build 9) a plugin's calm word
-            self.prop_note_text.setText(tr(note))
+            self.prop_note_text.setText(note)
             self.prop_note.setVisible(bool(note))
             self.prop_problem.setVisible(problem is not None)
             if problem is not None:
-                self.prop_problem_text.setText(tr(problem[0]))
+                self.prop_problem_text.setText(problem[0])
                 self._problem_fix = problem[1]
                 self.prop_fix.setVisible(bool(problem[1]))
-                self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
+                self.prop_fix.setText({"pick": tr("Pick it again"), "retry": tr("Try again")}.get(problem[1], tr("Fix")))
             self.prop_vcam.setVisible(self._vcam_tip_due(config))
             part = self.collection.part_of(config) if config.kind == PART_KIND else None
             self.leaf_card.show_row(self.prop_sprig, False)  # (a group opens by its Inside row)
@@ -8442,15 +8456,6 @@ class MainWindow(QMainWindow):
         """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
         self._on_audio_changed(source_id, changes)
         self._refresh_audio_soon()
-
-    def _open_ducking(self, parent: QWidget | None = None) -> None:
-        # Owned by a window, never a widget inside one (Tools → Sound's page): owned by the page it was missing
-        # for Windows' UI Automation (PC 2026-11-20).
-        dialog = DuckingDialog(self.collection, parent.window() if parent is not None else self)
-        if modal(dialog):
-            dialog.apply_to(self.collection)
-            self._changed()
-            self._refresh_audio()
 
     def _mac_devices_now(self, kind: str) -> tuple[list, bool]:
         """A Mac's mics (or loopback inputs) from the last listing, at once: (devices, fresh enough). A stale or
@@ -9276,7 +9281,7 @@ class MainWindow(QMainWindow):
             return
         if scene.kind == "part":
             self.statusBar().showMessage(
-                tr("{value} don't go on air by themselves: add them to {value2} with Sources → + → {value3}.", value=cap(PARTS), value2=a(SHOW), value3=cap(PART)), 6000)
+                tr("{value} don't go on air by themselves: add them to {value2} with Sources › + › {value3}.", value=cap(PARTS), value2=a(SHOW), value3=cap(PART)), 6000)
             return
         self.collection.set_active(scene.id)
         self._changed()
@@ -10911,7 +10916,7 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
-            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels) to fill it."), 8000)
+            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ › Channels) to fill it."), 8000)
 
     def _interact(self, source_id: str, parent: QWidget | None = None):
         """Open a browser source's page on screen so you can click and type in it. From the page's settings card
@@ -13045,7 +13050,7 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your sprigs to work", value=titles),
-                         detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
+                         detail=tr("Tools › Plugins › Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
@@ -13609,10 +13614,21 @@ class MainWindow(QMainWindow):
         repot, delete = repot_choice()
         repot = repot and not errors and not low_disk  # a repotted copy needs room the drive hasn't got
         movs = [p for p in session.paths if p.suffix.lower() == ".mov"] if repot else []
+        mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
+        # record.saved names the files on disk once every step below is done (Dew, build 12: record.stop said the
+        # .mkv, then "save as MP4" left only the .mp4s, and an app opening the answer found nothing)
+        steps = {"left": 1 + (1 if repot and mkvs and not errors else 0), "made": []}
+
+        def step_done(made) -> None:
+            steps["made"] += list(made or [])
+            steps["left"] -= 1
+            if steps["left"] == 0:
+                self._recording_saved(session.paths, steps["made"])
 
         # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
         whole = _Repotted(self)  # carries "finished" back to the window
-        whole.done.connect(lambda _done: movs and self.repot(movs, delete), Qt.ConnectionType.QueuedConnection)
+        whole.done.connect(lambda _done: self.repot(movs, delete, then=step_done) if movs else step_done([]),
+                           Qt.ConnectionType.QueuedConnection)
         # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
         if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
             whole.done.emit([])
@@ -13625,9 +13641,15 @@ class MainWindow(QMainWindow):
             if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
                 self._saved_note(tr("Recording saved"), file=session.paths[0],
                                  detail=names if len(session.paths) > 1 else "")
-            mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
-                self.repot(mkvs, delete)
+                self.repot(mkvs, delete, then=step_done)
+
+    def _recording_saved(self, paths: list, made: list) -> None:
+        """Every file of a stopped recording is closed, finished and repotted: record.saved names those on disk."""
+        files = [str(p) for p in dict.fromkeys([*map(Path, paths), *map(Path, made)]) if Path(p).exists()]
+        control = getattr(self, "control", None)
+        if control is not None:
+            control.native_broadcast("record.saved", {"files": files})
 
     def _step_down_recording(self, session, missing: float) -> None:
         """A recording that lost much of its picture: the next one is a whole step lighter by itself (smaller,
@@ -14900,38 +14922,6 @@ class MainWindow(QMainWindow):
                              on_click=lambda: QTimer.singleShot(0, self, self.restart_app), ms=20000)
         return bool(saved)
 
-    WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
-
-    def warm_settings(self) -> None:
-        """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
-        it go. Qt then has the style rules, fonts and icons it needs ready, and opening Settings later takes about
-        half as long (268 ms the first time, 149 ms after, measured 2026-11-18)."""
-        if self.streaming is not None or self.recording is not None or not self.isVisible():
-            return
-        if any(isinstance(w, SettingsWindow) and w.isVisible() for w in QApplication.topLevelWidgets()):
-            return
-        from sprigcast.core import warm
-
-        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
-        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
-            self._warm_waits = getattr(self, "_warm_waits", 0) + 1
-            if self._warm_waits <= self.WARM_SETTINGS_TRIES:
-                QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
-            return
-        try:
-            window = SettingsWindow(self.collection, default_recordings_folder=self._default_recordings_folder(),
-                                    encoder="", tab="Stream", parent=self, fill_after_show=True)
-            window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-            window.show()  # made in parts a tick apart, like a real open (all at once: 111 ms on the PC)
-
-            def done() -> None:
-                window.hide()
-                window._drop_loose()  # its never-placed widgets too (they kept it alive)
-                window.deleteLater()
-            QTimer.singleShot(self.WARM_SETTINGS_MS, window, done)
-        except Exception:  # only a warm-up: Settings still opens as before
-            log.warning("settings warm-up failed", exc_info=True)
 
     def export_settings(self, path: str | None = None, over: QWidget | None = None) -> bool:
         """Export settings: your choices in one file (never keys, sign-ins or passwords). over: the open Settings,
@@ -15329,7 +15319,7 @@ class MainWindow(QMainWindow):
                     time.sleep(0.1)
                 if not virtualcam.installed():
                     if systems.is_mac():
-                        return ("Setup didn't finish. In System Settings > General > Login Items & Extensions, "
+                        return ("Setup didn't finish. In System Settings › General › Login Items & Extensions, "
                                 "switch on SprigCast Camera, then try again.")
                     return systems.on_windows("Setup didn't finish. Try again and allow Windows' prompt.",
                                               "Setup didn't finish. Try again and enter your password.")
@@ -15649,12 +15639,16 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
+    # ...and 4 times a second once the pointer hasn't moved over it for this long: 1.8 to 1.0% of a core in the cloud, live
+    # screen with the meters moving. Back to the usual pace within one poll of the pointer moving over it.
+    REST_AFTER_S = 60.0
+    _untouched = False
     _may_ease = False  # no preview shows and nothing moves to the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
         updates a second: the window looks for news 4 times a second instead (OBS stops its preview too).
-        A weak PC with the previews off: about 8 times. SPRIGCAST_FULL_POLL=1: always 30.
+        A weak PC with the previews off: about 8 times, and 4 while nobody touches it. SPRIGCAST_FULL_POLL=1: always 30.
         Shown again, it's back to 30 at once."""
         timer = getattr(self, "timer", None)
         if timer is None:
@@ -15671,9 +15665,30 @@ class MainWindow(QMainWindow):
 
             if engine_level.light():
                 wanted, why = self.POLL_WEAK_MS, "shown, previews off"
+                if self._untouched:
+                    wanted, why = self.POLL_HIDDEN_MS, "shown, previews off, nobody at it"
         if timer.interval() != wanted:
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", why, wanted)
+
+    def _rest_untouched(self) -> None:
+        """Whether the pointer moved over the window (or a pop-up or menu of ours is open) in the last REST_AFTER_S.
+        Asked on each poll that may be slow anyway: a filter on every event would cost more than it saves."""
+        now = time.monotonic()
+        if self._may_ease:
+            at = QCursor.pos()
+            app = QApplication.instance()
+            moved = at != self.__dict__.get("_pointer_at") and self.frameGeometry().contains(at)
+            self._pointer_at = at
+            if not moved and app.activeModalWidget() is None and app.activePopupWidget() is None:
+                untouched = now - self.__dict__.setdefault("_touched_at", now) >= self.REST_AFTER_S
+            else:
+                self._touched_at, untouched = now, False
+        else:
+            self._touched_at, untouched = now, False
+        if untouched != self._untouched:
+            self._untouched = untouched
+            self._pace_poll()
 
     def _load_now(self) -> dict:
         """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
@@ -15813,7 +15828,7 @@ class MainWindow(QMainWindow):
                     self.stats_strip.is_open(), also=" ".join(dict.fromkeys(("stats", tr("Stats").lower())))),
             Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
             Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
-            Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
+            Command(tr("Ducking"), tr("Sound"), lambda: self.open_sound("ducking")),
             # pages of the one Sound window (#2234), still found by their own names
             Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
             Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),
@@ -16010,10 +16025,10 @@ class MainWindow(QMainWindow):
         accepted = modal(wizard) == QDialog.DialogCode.Accepted
         plan = getattr(wizard, "plan", None)
         height, fps_q = getattr(plan, "quality", (0, 0))
-        log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d change(s) ticked",
+        log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d of %d change(s) set",
                  "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
                  ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
-                 len(wizard.chosen) if accepted else 0)
+                 len(wizard.chosen) if accepted else 0, len(wizard.plan.changes) if wizard.plan else 0)
         self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False
@@ -16443,12 +16458,42 @@ class MainWindow(QMainWindow):
             return
         self._lighter_offered = now
 
+        smaller = self._stream_480_offer(busy)
+        if smaller:
+            def use_480() -> None:
+                for _place, apply in smaller:
+                    apply()
+                self._changed()
+                log.info("encoder: %d place(s) set to 480p from the next stream (the streamer's pick)", len(smaller))
+                self._saved_note(tr("480p saved for your next stream"))
+
+            self._saved_note(tr("The stream can't keep up"), detail="480p is lighter, a little softer",
+                             link="Use 480p", on_click=use_480, kind="warn", ms=30000)
+            return
+
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
         self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
                          detail="Frames are going missing. A faster preset fixes it", link="Make it lighter",
                          on_click=tap, kind="warn", ms=30000)
+
+    def _stream_480_offer(self, busy: list[str]) -> list:
+        """The streams to offer 480p: only when the processor's encoder (x264) is behind on the stream while already
+        on its lightest preset, so a faster preset can't help any more (Hemlock, Mike's build 11 log)."""
+        from sprigcast.app import optimize
+        from sprigcast.output.encoder_load import lighter
+
+        watch = getattr(self, "_encoder_watch", None)
+        if "stream" not in busy or watch is None or watch.codecs.get("stream") != "libx264":
+            return []
+        if lighter(self.collection.stream_encoder, "libx264"):
+            return []  # a faster preset first: it doesn't soften the picture
+        try:
+            return optimize.to_480(self.collection)
+        except Exception as exc:  # noqa: BLE001 (only an offer)
+            log.debug("480p offer: %s", exc)
+            return []
 
     def _overload_text(self) -> str:
         watch = getattr(self, "_encoder_watch", None)
@@ -16940,7 +16985,6 @@ class MainWindow(QMainWindow):
             upload_kbps=doctor.usable_upload(QSettings()),
             unreachable=[] if self.streaming is not None else list(getattr(self, "_unreachable_lines", [])),
             camera_sizes=self._camera_sizes(),
-            slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
             set_sound=self._on_audio_changed_now,
             set_source=self._set_source_now,

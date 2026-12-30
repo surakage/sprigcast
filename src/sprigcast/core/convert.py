@@ -913,7 +913,7 @@ def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], global
                     sources[key] = target
             col.sources.remove(config)
             mine.pop(config.kind)  # one OBS sound per device of yours
-            notes.append(f"{config.name}: uses your {target.name} from Tools → Sound.")
+            notes.append(f"{config.name}: uses your {target.name} from Tools › Sound.")
         elif unmatched:
             config.settings["muted"] = True
             notes.append(f"{config.name}: muted until you pick its sound device (that device wasn't found).")
@@ -1211,7 +1211,7 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                                            settings=_move_settings(s, obs_item, (scales or {}).get(id(scene), 1.0))))
                 starts = item.effects[-1].settings["when"] != "asked"
                 notes.append(f"{label}: now a Glide on {target.name} in {here.name}"
-                             + ("" if starts else "; give it a hotkey in Settings → Hotkeys") + ".")
+                             + ("" if starts else "; give it a hotkey in Settings › Hotkeys") + ".")
                 continue
             if kind == "move_source_swap_filter" and here is not None:
                 a = sources.get(id(by_name.get(str(s.get("source_a", "")), {})))

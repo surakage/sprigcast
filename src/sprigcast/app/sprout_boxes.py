@@ -139,6 +139,13 @@ def switch_box(value: bool, on: Callable[[bool], None]) -> Switch:
     return box
 
 
+def _mine(options: list, picked: Any) -> list:
+    """A pick of platforms: the ones shown now and the one picked; any other pick as it is."""
+    from sprigcast.app import shown_places
+
+    return shown_places.offered(options, picked, gone=shown_places.chat_hidden())
+
+
 class _Platforms(QWidget):
     """A pill for each: a platform's logo, or a day's name."""
 
@@ -166,6 +173,9 @@ class _Platforms(QWidget):
             pill.toggled.connect(lambda _on: on([p for p, b in self.pills.items() if b.isChecked()]))
             line.addWidget(pill)
             self.pills[place] = pill
+        from sprigcast.app import shown_places
+
+        shown_places.show_mine(self.pills)  # (a day's pill always shows)
 
 
 def color_button(value: str, on: Callable[[str], None], window: Callable[[], QWidget]) -> QPushButton:
@@ -660,7 +670,7 @@ class Editor:
             unit = unit or words.UNITS.get(name, "") or ("%" if name in ("volume", "strength") else "")
             self.boxes.add(label, number_box(value, rest[0], rest[1], on, whole, NUMBER_W if rest[1] < 1e6 else 90), unit, name)
         elif kind == "pick":
-            self.boxes.add(label, pick_box([(c, words.choice(c)) for c in rest[0]], value, on), key=name)
+            self.boxes.add(label, pick_box(_mine([(c, words.choice(c)) for c in rest[0]], value), value, on), key=name)
         elif kind == "flag":
             self.boxes.add(label, switch_box(value, on), key=name)
         elif kind == "color":
@@ -973,7 +983,7 @@ class Editor:
     def _step_get(self) -> None:
         row, garden = self.row, self.ctx.garden
         self.boxes.add("Read", pick_box([(w, tt(words.READ_WORDS[w])) for w in self.fields["what"][2]], row["what"], self._what), key="what")
-        rows = {"volume": garden.sounds, "muted": garden.sounds, "title": [(p, words.choice(p)) for p in ("twitch", "youtube", "kick")]}
+        rows = {"volume": garden.sounds, "muted": garden.sounds, "title": _mine([(p, words.choice(p)) for p in ("twitch", "youtube", "kick")], row["of"])}
         rows.update({"category": rows["title"]}, **{w: garden.leaves for w in ("shown", "across", "down", "size", "turned")})
         if row["what"] in rows:
             self.boxes.add("Of", pick_box(rows[row["what"]], row["of"], lambda v: self.put("of", v)), key="of")
@@ -1337,7 +1347,7 @@ class QuestionRow(QWidget):
         if test == "role":
             box = pick_box([(r, tr(words.ROLE_WORDS[r])) for r in sprouts._WHO], right or "everyone", on)
         elif test == "platform":
-            box = pick_box([(p, words.choice(p)) for p in sprouts.PLACES], right or "twitch", on)
+            box = pick_box(_mine([(p, words.choice(p)) for p in sprouts.PLACES], right or "twitch"), right or "twitch", on)
         elif test == "bloom":
             box = pick_box(garden.blooms, right, on, tt("Pick a Bloom"))
         elif test == "shown":

@@ -112,7 +112,7 @@ def test_a_freeze_left_on_when_sprigcast_closed_has_run_out(added):
     engine = Engine(col)
     engine._freeze_filters = {"cam": (("filter", 3), stale.settings["until"])}
     engine._ticks = 5
-    assert engine._freezes(object()) == {}
+    assert engine._freezes() == {}
 
 
 def test_freeze_hotkeys_and_right_click(added):
@@ -194,21 +194,6 @@ def test_plugins_list_shows_freeze(added):
 
 # Drawing ---------------------------------------------------------------------------------------------
 
-moderngl = pytest.importorskip("moderngl")
-
-
-@pytest.fixture(scope="module")
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
 class Blinker:
     """A source whose colour is whatever it's told: red, then green..."""
 
@@ -216,6 +201,8 @@ class Blinker:
         self.id, self.kind, self.settings = source_id, "color", {}
         self.asleep, self.channel_order, self.size, self.colour = False, "RGBA", (8, 8), (255, 0, 0)
         self.in_screenshots, self.audio_chain = True, None
+
+    engine_player = None
 
     def video_frame(self):
         frame = np.zeros((8, 8, 4), dtype=np.uint8)
@@ -244,69 +231,62 @@ def _world():
     )
 
 
-def _engine(compositor, col):
-    from sprigcast.render.engine import Engine
-
-    engine = Engine(col)
-    engine._sync_sources(compositor)
+def _screen(on_screen, col):
+    screen = on_screen(col)
     for sid in ("game", "cam"):
-        engine._sources[sid].stop()
-        engine._sources[sid] = Blinker(sid)
-    return engine
+        screen.engine._sources[sid].stop()
+        screen.engine._sources[sid] = Blinker(sid)
+    return screen
 
 
-def _pixel(engine, compositor, x, y):
-    img = np.frombuffer(compositor.read("h"), dtype=np.uint8).reshape(36, 64, 4)
-    return tuple(int(v) for v in img[y, x][:3])
+def _pixel(screen, x, y):
+    return tuple(int(v) for v in screen.picture("h")[y, x][:3])
 
 
-def test_a_held_sprig_shows_its_frozen_picture_then_live_again(compositor):
-    engine = _engine(compositor, _world())
-    engine._tick(compositor, 1.0)
-    assert _pixel(engine, compositor, 4, 4)[0] > 200  # the game (red) inside the sprig
-    token = engine.hold(["main", "cam"], 30)
-    engine._tick(compositor, 1.1)  # caught: still red
-    engine._sources["game"].colour = engine._sources["cam"].colour = (0, 255, 0)
-    engine._tick(compositor, 1.2)
-    assert _pixel(engine, compositor, 4, 4)[0] > 200 and _pixel(engine, compositor, 44, 4)[0] > 200  # held
-    assert ("main", "h") in compositor.held
-    # The sprig itself still draws live for anything else showing it (the other placement isn't frozen).
-    assert ("other", "h") not in compositor.held
-    engine.let_go(token)
-    engine._tick(compositor, 1.3)
-    assert _pixel(engine, compositor, 4, 4)[1] > 200 and _pixel(engine, compositor, 44, 4)[1] > 200  # live
-    assert not compositor.held and not engine._caught
+def test_a_held_sprig_shows_its_frozen_picture_then_live_again(on_screen):
+    screen = _screen(on_screen, _world())
+    screen.drawn()
+    assert _pixel(screen, 4, 4)[0] > 200  # the game (red) inside the sprig
+    token = screen.engine.hold(["main", "cam"], 30)
+    screen.drawn()  # caught: still red
+    screen.engine._sources["game"].colour = screen.engine._sources["cam"].colour = (0, 255, 0)
+    screen.drawn()
+    assert _pixel(screen, 4, 4)[0] > 200 and _pixel(screen, 44, 4)[0] > 200  # held
+    screen.engine.let_go(token)
+    screen.drawn()
+    assert _pixel(screen, 4, 4)[1] > 200 and _pixel(screen, 44, 4)[1] > 200  # live
+    assert not screen.engine._caught
 
 
-def test_a_hold_ends_by_itself(compositor):
-    engine = _engine(compositor, _world())
-    engine._tick(compositor, 1.0)
-    engine.hold(["cam"], 0.05)
-    engine._tick(compositor, 1.1)
-    engine._sources["cam"].colour = (0, 255, 0)
-    engine._tick(compositor, 1.2)
-    assert _pixel(engine, compositor, 44, 4)[0] > 200
-    time.sleep(0.08)
-    engine._tick(compositor, 1.3)
-    assert _pixel(engine, compositor, 44, 4)[1] > 200 and not engine._holds
+def test_a_hold_ends_by_itself(on_screen):
+    screen = _screen(on_screen, _world())
+    screen.drawn()
+    screen.engine.hold(["cam"], 0.5)
+    screen.drawn()
+    screen.engine._sources["cam"].colour = (0, 255, 0)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[0] > 200
+    time.sleep(0.6)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[1] > 200 and not screen.engine._holds
 
 
-def test_a_freeze_filter_holds_until_it_goes(compositor, added):
+def test_a_freeze_filter_holds_until_it_goes(on_screen, added):
     added("freeze")
     col = _world()
     col.source("cam").filters.append(Filter(id="fz", kind="freeze", name="Freeze", settings={"run": 1, "until": 0}))
-    engine = _engine(compositor, col)
-    engine._tick(compositor, 1.0)
-    engine._sources["cam"].colour = (0, 255, 0)
-    engine._tick(compositor, 1.1)
-    assert _pixel(engine, compositor, 44, 4)[0] > 200
+    screen = _screen(on_screen, col)
+    screen.drawn()
+    screen.engine._sources["cam"].colour = (0, 255, 0)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[0] > 200
     col.source("cam").filters[0].enabled = False
-    engine._sync_filters(compositor, {s.id: s for s in col.sources})
-    engine._tick(compositor, 1.2)
-    assert _pixel(engine, compositor, 44, 4)[1] > 200
+    screen.sync_filters(col)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[1] > 200
 
 
-def test_one_item_freezes_while_its_source_stays_live_elsewhere(compositor, added):
+def test_one_item_freezes_while_its_source_stays_live_elsewhere(on_screen, added):
     """A Freeze among one item's effects: that item holds its picture (a source's or a sprig's) and the source
     goes on live for every other item that shows it."""
     added("freeze")
@@ -314,71 +294,70 @@ def test_one_item_freezes_while_its_source_stays_live_elsewhere(compositor, adde
     col.scene("p-main").items.append(SceneItem(source="cam", x=20))  # the same camera, inside the sprig too
     main, cam = col.scene("show").items
     cam.effects.append(Filter(id="fz", kind="freeze", name="Freeze", settings={"run": 1, "until": 0}))
-    engine = _engine(compositor, col)
-    wanted = {s.id: s for s in col.sources}
-    main, cam = engine._collection.scene("show").items  # (the engine's own copy of the layout)
-    engine._sync_filters(compositor, wanted)
-    engine._tick(compositor, 1.0)
-    engine._sources["game"].colour = engine._sources["cam"].colour = (0, 255, 0)
-    engine._tick(compositor, 1.1)
-    assert _pixel(engine, compositor, 44, 4)[0] > 200  # the item holds
-    assert _pixel(engine, compositor, 4, 4)[1] > 200 and _pixel(engine, compositor, 24, 4)[1] > 200  # the rest live
-    assert set(compositor.item_held) == {"show/cam"} and not engine._frozen
+    screen = _screen(on_screen, col)
+    main, cam = screen.engine._collection.scene("show").items  # (the engine's own copy of the layout)
+    screen.sync_filters(col)
+    screen.drawn()
+    screen.engine._sources["game"].colour = screen.engine._sources["cam"].colour = (0, 255, 0)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[0] > 200  # the item holds
+    assert _pixel(screen, 4, 4)[1] > 200 and _pixel(screen, 24, 4)[1] > 200  # the rest live
+    assert not screen.engine._frozen
     main.effects.append(Filter(id="fz2", kind="freeze", name="Freeze", settings={"run": 1, "until": 0}))
-    engine._sync_filters(compositor, wanted)
-    engine._tick(compositor, 1.2)  # the sprig placement is caught, green
-    engine._sources["game"].colour = engine._sources["cam"].colour = (0, 0, 255)
+    screen.sync_filters(col)
+    screen.drawn()  # the sprig placement is caught, green
+    screen.engine._sources["game"].colour = screen.engine._sources["cam"].colour = (0, 0, 255)
     cam.effects[0].settings["run"] = 2  # the camera's item frozen again: a new picture is caught
-    engine._sync_filters(compositor, wanted)
-    engine._tick(compositor, 1.3)
-    assert _pixel(engine, compositor, 4, 4)[1] > 200 and _pixel(engine, compositor, 24, 4)[1] > 200
-    assert _pixel(engine, compositor, 44, 4)[2] > 200
+    screen.sync_filters(col)
+    screen.drawn()
+    assert _pixel(screen, 4, 4)[1] > 200 and _pixel(screen, 24, 4)[1] > 200
+    assert _pixel(screen, 44, 4)[2] > 200
     cam.effects[0].enabled = main.effects[0].enabled = False
-    engine._sync_filters(compositor, wanted)
-    engine._tick(compositor, 1.4)
-    assert _pixel(engine, compositor, 4, 4)[2] > 200 and not compositor.item_held
+    screen.sync_filters(col)
+    screen.drawn()
+    assert _pixel(screen, 4, 4)[2] > 200
 
 
-def test_an_items_freeze_ends_by_itself(compositor, added):
+def test_an_items_freeze_ends_by_itself(on_screen, added):
     added("freeze")
     col = _world()
     col.scene("show").items[1].effects.append(
-        Filter(id="fz", kind="freeze", name="Freeze", settings={"run": 1, "until": time.time() + 0.05}))
-    engine = _engine(compositor, col)
-    engine._sync_filters(compositor, {s.id: s for s in col.sources})
-    engine._tick(compositor, 1.0)
-    engine._sources["cam"].colour = (0, 255, 0)
-    engine._tick(compositor, 1.1)
-    assert _pixel(engine, compositor, 44, 4)[0] > 200
-    time.sleep(0.08)
-    engine._tick(compositor, 1.2)
-    assert _pixel(engine, compositor, 44, 4)[1] > 200 and not compositor.item_held
+        Filter(id="fz", kind="freeze", name="Freeze", settings={"run": 1, "until": time.time() + 0.5}))
+    screen = _screen(on_screen, col)
+    screen.sync_filters(col)
+    screen.drawn()
+    screen.engine._sources["cam"].colour = (0, 255, 0)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[0] > 200
+    time.sleep(0.6)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[1] > 200
 
 
-def test_the_screenshot_is_the_frozen_frame(compositor):
+def test_the_screenshot_is_the_frozen_frame(on_screen):
     """Snap's freeze: a tick already being drawn when the hold was asked for doesn't count, for the hold or
     the screenshot, so the screenshot is exactly the picture that then stays on stream."""
     import threading
 
     from sprigcast.app import screenshot
 
-    engine = _engine(compositor, _world())
-    engine._tick(compositor, 1.0)
-    engine.hold(["main", "cam"], 30)
+    screen = _screen(on_screen, _world())
+    screen.drawn()
+    screen.engine.hold(["main", "cam"], 30)
     shots, images = [], {}
-    worker = threading.Thread(target=lambda: shots.extend(screenshot.take(engine, ["h"], None, None, False, images)))
+    worker = threading.Thread(target=lambda: shots.extend(screenshot.take(screen.engine, ["h"], None, None, False, images)))
     worker.start()
     for n in range(20):
         if n == 1:
-            engine._sources["game"].colour = engine._sources["cam"].colour = (0, 255, 0)  # after the catch
+            screen.engine._sources["game"].colour = screen.engine._sources["cam"].colour = (0, 255, 0)  # after the catch
         if not worker.is_alive():
             break
-        engine._tick(compositor, 2.0 + n / 30)
+        screen.drawn()
         worker.join(0.02)
     worker.join(2)
     image = images["h"]
     assert image.pixelColor(4, 4).red() > 200 and image.pixelColor(44, 4).red() > 200
-    assert _pixel(engine, compositor, 4, 4)[0] > 200  # and the stream holds the same
+    assert _pixel(screen, 4, 4)[0] > 200  # and the stream holds the same
 
 
 # Snap ------------------------------------------------------------------------------------------------
@@ -475,25 +454,25 @@ def test_snap_freeze_goes_inside_a_sprig_that_holds_snap(added):
     assert "frame-h" not in items and set(items) == {"cam", "alert"}  # Frame's insides instead of Frame
 
 
-def test_a_source_that_only_sends_changes_shows_its_newest_after_a_freeze(compositor):
+def test_a_source_that_only_sends_changes_shows_its_newest_after_a_freeze(on_screen):
     """A text or Death count sends a picture only when it changes. One that changed while frozen must show the
     change once it's let go, not stay on the frozen picture."""
-    engine = _engine(compositor, _world())
-    cam = engine._sources["cam"]
-    engine._tick(compositor, 1.0)
-    token = engine.hold(["cam"], 30)
-    engine._tick(compositor, 1.1)
+    screen = _screen(on_screen, _world())
+    cam = screen.engine._sources["cam"]
+    screen.drawn()
+    token = screen.engine.hold(["cam"], 30)
+    screen.drawn()
     cam.colour = (0, 255, 0)
-    engine._tick(compositor, 1.2)  # it sends green once...
+    screen.drawn()  # it sends green once...
     cam.video_frame = lambda: None  # ...then nothing more
-    engine._tick(compositor, 1.3)
-    assert _pixel(engine, compositor, 44, 4)[0] > 200
-    engine.let_go(token)
-    engine._tick(compositor, 1.4)
-    assert _pixel(engine, compositor, 44, 4)[1] > 200 and not engine._missed
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[0] > 200
+    screen.engine.let_go(token)
+    screen.drawn()
+    assert _pixel(screen, 44, 4)[1] > 200 and not screen.engine._missed
 
 
-def test_an_items_own_blackout_draws_through_the_engine(compositor):
+def test_an_items_own_blackout_draws_through_the_engine(on_screen):
     """The engine hands an item's own effects to the drawing under its item key (user 2026-11-20)."""
     from sprigcast import plugin_store
     from sprigcast.core.scene import item_key
@@ -508,10 +487,10 @@ def test_an_items_own_blackout_draws_through_the_engine(compositor):
 
     assert effects.load("hide_it") is None
     try:
-        engine = _engine(compositor, col)
-        engine._sync_filters(compositor, {s.id: s for s in col.sources})
-        assert item_key("show", "cam") in compositor.effects and "cam" not in compositor.effects
-        engine._tick(compositor, 1.0)
-        assert _pixel(engine, compositor, 44, 4) == (0, 0, 0) and _pixel(engine, compositor, 4, 4)[0] > 200
+        screen = _screen(on_screen, col)
+        screen.sync_filters(col)
+        assert item_key("show", "cam") in screen.pictures.effects and "cam" not in screen.pictures.effects
+        screen.drawn()
+        assert _pixel(screen, 44, 4) == (0, 0, 0) and _pixel(screen, 4, 4)[0] > 200
     finally:
         plugin_store.remove(folder, "hide_it")

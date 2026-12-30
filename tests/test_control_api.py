@@ -405,7 +405,6 @@ def test_server_end_to_end():
 
 
 def test_main_window_runs_the_server(tmp_path, monkeypatch):
-    pytest.importorskip("moderngl")
     app = _qt()
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings

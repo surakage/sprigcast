@@ -708,7 +708,6 @@ class SimplePages:
         from sprigcast.app.whats_new import whats_new
 
         dialog = CardDialog("What's new", self, width=460)
-        dialog.add_close()
         for words in (display_version(), *(tt(w) for w in whats_new())):
             label = QLabel(words)
             label.setWordWrap(True)
@@ -819,7 +818,7 @@ class SimplePages:
             see = _pill("Open")
             see.clicked.connect(lambda: numbers.is_open() or numbers.toggle())
             last.append(SetCard("bars", "All the Numbers", tr("CPU, memory, dropped frames")).add(
-                line("Ctrl + Shift + S", see)))
+                line("Show or Hide", see)))
         if now == "off":
             self.preview_speed_row.hide()
 
@@ -847,14 +846,16 @@ class SimplePages:
         found: list[str] = []
         workers.run(lambda: found.append(lowend.tier(lowend.pc_facts())), name="pc-tier")
 
+        label = self.tier
+        poll = QTimer(label, interval=100)  # (the label's own: closed before the answer, both go together)
+
         def show() -> None:
             if found:
-                self._tier_poll.stop()
+                poll.stop()
                 stored_now = lowend.stored_tier()  # Optimize may have run meanwhile (row 178)
-                self.tier.setText(tr(lowend.TIERS[stored_now] if stored_now else lowend.TIERS[found[0]]))
-                self.tier.setToolTip("" if stored_now else tr("Not optimized yet: Optimize again checks this PC "
-                                                              "and picks settings that fit it"))
+                label.setText(tr(lowend.TIERS[stored_now] if stored_now else lowend.TIERS[found[0]]))
+                label.setToolTip("" if stored_now else tr("Not optimized yet: Optimize again checks this PC "
+                                                           "and picks settings that fit it"))
 
-        self._tier_poll = QTimer(self, interval=100)
-        self._tier_poll.timeout.connect(show)
-        self._tier_poll.start()
+        poll.timeout.connect(show)
+        poll.start()

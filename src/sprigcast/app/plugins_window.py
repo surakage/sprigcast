@@ -386,8 +386,9 @@ class PluginsWindow(RailWindow):
         elif leaves:
             settings.clicked.connect(lambda _=False, c=leaves[0], p=plugin: self._settings(c, p))
         elif plugin.adds == "Source" and plugin_kind(plugin.id):
-            # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: Settings sets it up and puts
-            # it in the bloom you're on, as + Add would, once this window has closed
+            # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: it's set up and put in the bloom
+            # you're on, as + Add would, once this window has closed. So the button says Add (Dew, build 12)
+            settings.setText(tt("Add"))
             settings.clicked.connect(lambda _=False, p=plugin: self._place(p))
         else:  # an effect: set up in Filters, where it's used
             settings.setEnabled(False)

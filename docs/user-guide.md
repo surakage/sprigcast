@@ -53,7 +53,7 @@ Stream keys are kept in Windows Credential Manager, never in a file, and never i
 - If SprigCast closes unexpectedly, it offers to send a report the next time it starts.
 - **Help → Export report** saves the same report as a .zip on your Desktop, to send any way you like.
 - **Help → Open logs folder** shows the logs themselves (Documents\SprigCast\Logs).
-- After an unexpected close, SprigCast offers **safe mode** (the older, simpler engine, no plugins) on the
+- After an unexpected close, SprigCast offers **safe mode** (no plugins or web panels) on the
   next start.
 
 Still stuck? Ask in **#help** on the [SprigCast Discord](https://discord.gg/fgMD33XrhM). If you sent a report, paste

@@ -51,6 +51,38 @@ def _watch(clock, seconds, step=1.0, each=None, **outputs):
     return w
 
 
+def test_a_network_hang_on_enhanced_broadcasting_is_not_a_busy_encoder():
+    """Dew, 0.7 test build 13: "encoder can't keep up" came beside each 5 s Twitch took nothing."""
+    clock = _Clock()
+    own = _Enc()
+
+    class Track:
+        encoder = own
+
+    stream = _Enc()  # EnhancedStreamer: frames counts what was sent, encode_seconds what was encoded
+    stream.tracks = [Track()]
+
+    def each(s):
+        own.run(s, 3.0)
+        stream.encode_seconds = own.encode_seconds
+        if clock.now >= 14 or clock.now < 4:  # nothing sent for ten seconds
+            stream.frames += int(s * stream.fps)
+
+    w = EncoderWatch(clock=clock)
+    said = []
+    for _ in range(20):
+        each(1.0)
+        clock.now += 1.0
+        w.tick(streamers=[("horizontal", stream)])
+        said += w.overloaded()
+    assert said == []
+    for _ in range(12):  # really too slow: still said
+        own.run(1.0, 16.0)
+        clock.now += 1.0
+        w.tick(streamers=[("horizontal", stream)])
+    assert w.overloaded() == ["stream"]
+
+
 def test_a_fast_encoder_is_fine_and_a_slow_one_is_told_apart():
     clock = _Clock()
     fast, slow = _Enc(), _Enc()

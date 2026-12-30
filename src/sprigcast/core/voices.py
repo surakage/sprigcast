@@ -13,7 +13,7 @@ How it runs:
   Stretch, MIT), then the blocks as an FFmpeg graph, then the original mixed back in. About 32 ms later with a shift,
   no later without one, about 1.2% of one core for the shift (measured 2026-12-24 on a 2.1 GHz Xeon) plus 0.1 to 2%
   for the blocks.
-- Anything else (an older engine, Python's mixer): the blocks as an FFmpeg graph, the pitch moved the old way
+- Anything else (an older engine): the blocks as an FFmpeg graph, the pitch moved the old way
   (asetrate + atempo: the voice's character moves with it, so a deep voice sounds slowed), no mix with the original.
 
 The voice filter costs nothing until it is on a sound, as every filter. Voices viewers put on for a while are

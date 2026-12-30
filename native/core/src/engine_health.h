@@ -21,7 +21,7 @@ void give_up(sc_engine &e, const std::string &why) {
         e.masks.clear();
         e.shaders.clear();
     }
-    log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast's own engine takes over)");
+    log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast starts it again)");
     e.changed.notify_all();
 }
 

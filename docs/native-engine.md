@@ -28,14 +28,12 @@ frame.
   ctypes (which lets go of the GIL for each call). Every function returns `SC_OK` or an error code, with
   `sc_last_error()` saying what went wrong. No C++ exception crosses it. Bump `SC_INTERFACE_VERSION` and
   `sprigcore.INTERFACE_VERSION` together when it changes.
-- **The app always works.** Each part that moves has an old and a new path. The native engine is the default on
-  Windows with a graphics driver (with only the software renderer, the Python engine draws); `SPRIGCAST_ENGINE=python`, safe mode (asked for after SprigCast didn't close properly, or
-  `--safe-mode`), a missing DLL or an older one means the Python engine for that start. While it runs, a faulted
-  or stuck engine hands drawing back to Python by itself. The Python path for a part is deleted only after the
-  native one passes its PC tests.
-- **The backup waits.** Beside a working engine, Python's compositor (`render/compositor.py` `LateCompositor`) opens
-  OpenGL only when it first has something to draw: the engine failed, or a picture only Python can make was asked for.
-  The log then says "Python's drawing started". `SPRIGCAST_BACKUP_ENGINE_AT_START=1` opens it at every start.
+- **One engine draws.** Sapwood (this engine) draws on every PC, also with no graphics card (on the CPU: 720p at
+  30 fps took 2 to 3 of 4 cores on GitHub's Windows machines). The Python engine that drew before was removed for 0.7
+  test build 13 (user, 2026-12-30); it is in git history before that. A faulted or stuck engine is started again
+  (below). A missing or older library can't draw: the window says to install SprigCast again. Python only keeps the
+  books: `render/pictures.py` knows which source has a picture and holds the newest one, for a restart.
+  `SPRIGCAST_ENGINE=python` is for the tests: nothing draws.
 - **Spare copies are small.** The engine keeps every still picture for a lost graphics card, with runs of the same
   pixel kept as one (`still_pack.h`; `SPRIGCAST_STILLS_UNPACKED=1` keeps them whole). A plugin with nothing to show
   sends one see-through dot at its size, not a whole empty picture (`native_bridge.CLEAR_DOT`).
@@ -67,9 +65,8 @@ uv run pytest tests/test_sprigcore.py
 ```
 
 `tests/test_native_compositor.py` draws the cases in `tests/native_cases.py` with the engine and compares them
-with `tests/native_golden/`, today's compositor's drawing of the same cases. If a change to
-`render/compositor.py` is meant, remake those pictures with `python tests/native_cases.py` and change the engine's
-shader (`native/core/src/shader_compositor.h`) to match.
+with `tests/native_golden/`. If a change to the drawing is meant, change both systems' shaders
+(`native/core/src/shader_compositor.h`, `shader_gl.h`) and remake those pictures with `python tests/native_cases.py`.
 
 Every shader lives in its own `native/core/src/shader_*.h` and is compiled when the engine is built
 (`native/core/tools/shader_bake.cpp` writes `baked_shaders.h`), so nothing is compiled while SprigCast runs: one
@@ -150,16 +147,23 @@ and shown without waiting: a window that isn't ready skips that frame. `max_fps`
 Crash gates in the loop: a C++ exception, an access violation or a lost graphics card in a frame drops that
 device; the next frame builds a new one and hands it back everything kept (pictures uploaded with
 `SC_UPLOAD_KEEP`, looks, shapes, the snapshot; video sends its next frame anyway). More than five rebuilds in a
-minute, or no device after ten tries, and the engine stops and reports `faulted`, for Python to switch to its own
-engine. A watchdog thread reports `hung` while one frame has taken more than 2 s. `sc_engine_debug_fault`
+minute, or no device after ten tries, and the engine stops and reports `faulted`, for Python to start it
+again. A watchdog thread reports `hung` while one frame has taken more than 2 s. `sc_engine_debug_fault`
 triggers each of these in the checks.
 
 To try the gates on a real PC, start SprigCast with `SPRIGCAST_ENGINE_FAULT` set as well (never in normal use):
 `kind@seconds` items separated by commas, each optionally `xN` to repeat. `3@60` loses the graphics card a minute
 in (expect "rebuilding the device" then "the device is rebuilt" in the log, and the picture back within a
 moment); `2@60` is an access violation; `4@60` a stuck frame (the log says so, then that it is going again);
-`1@60x7` faults seven times running, so the engine stops and the log says the Python compositor draws again.
+`1@60x7` faults seven times running, so the engine stops and is started again.
 Recordings and streams should carry on through all of them.
+
+An engine that stopped is started again by itself (`render/native_again.py`): the old one is closed and a new one made
+on a thread of their own, then the render thread takes it over (`Engine._engine_again`) with the newest picture of every
+source. The canvas stands still meanwhile, about 0.2 s, and recordings and streams repeat the last frame. Each try after
+another waits longer (0, 3, 10, 30, then 60 s) and it never gives up, except after a second frame that never ended
+(that engine can't be closed): then the window says to restart SprigCast. `SPRIGCAST_NO_ENGINE_RESTART=1` never starts
+it again.
 
 **A card that is behind.** Nothing in the frame waits on the graphics card, so the frame thread could hand a
 slow card more work than it finishes. Each drawn frame ends with a mark (an event query); when work handed over
@@ -179,10 +183,10 @@ To try SprigCast.exe's own crash guard, which catches what nothing else does, st
 render/native_bridge.py: the render thread hands every new source picture to the native engine too, and a
 snapshot of what is on air (blooms and every sprig layout, as their Live state shows them) whenever that or the
 filters change. The native engine draws the canvases and copies preview-sized pictures back without waiting on
-the card (`sc_engine_canvas_watch` / `_take`); the screens show those, so Python's compositor no longer draws a
-canvas only to show it. Transitions (fade, slide, swipe, wipe, leaf, bloom) run in the native engine on its own
-clock (`sc_engine_canvas_transition`; the outgoing bloom is in the snapshot while one runs), drawn by a port of
-the Python transition shader and pixel-checked against it (tests/native_golden/t_*.png).
+the card (`sc_engine_canvas_watch` / `_take`); the screens show those, and Python draws
+nothing. Transitions (fade, slide, swipe, wipe, leaf, bloom) run in the native engine on its own
+clock (`sc_engine_canvas_transition`; the outgoing bloom is in the snapshot while one runs), pixel-checked
+(tests/native_golden/t_*.png).
 
 Recordings and streams take their frames from the native engine too (`sc_engine_output_set` / `_take`): each
 frame it scales the canvas to every output size wanted (up to four a canvas) and turns it into NV12, BT.709
@@ -206,18 +210,18 @@ ctypes one; it moves into the engine with recording and streaming (phase 4).
 
 Views something records (the virtual camera, Instant replay keeping a camera) are the engine's too: a view of
 the bloom on air rides on that canvas's outputs (the same picture, transitions included), any other view is
-drawn in a free canvas slot of its own (`view:<name>`, after the canvases; when none is free, Python draws it).
+drawn in a free canvas slot of its own (`view:<name>`, after the canvases; when none is free it gets no picture, and the log says so).
 
 Move transitions are the engine's too (`sc_engine_canvas_move`, `move.cpp`): when one starts, Python lays both
 blooms out as pieces (`render/move.py` flatten) and pairs them, and the bridge hands them over once, each with its
 sprig's drawing or its filters. The engine then works out every frame on its own clock with the same arithmetic as
 `move.frame` (`tests/test_native_move.py` checks them against each other) and draws the quads straight onto the
-canvas. `SPRIGCAST_NO_NATIVE_MOVE=1` leaves them to Python.
+canvas.
 
 Stinger transitions are the engine's too (`SC_TRANSITION_STINGER`): the clip's player is attached to the engine
 under the clip's id, so the frame thread takes each picture straight from it and draws it over the change, cover
 fitted to the canvas and swapping blooms at the cut point. A track matte clip shows its picture half and swaps
-through its matte half, as Python's compositor does. `SPRIGCAST_NO_NATIVE_STINGER=1` leaves them to Python.
+through its matte half.
 
 Resting ticks (`Engine._rests`): once the engine draws every canvas, takes its sources' pictures itself and hands
 every frame to the writers itself (all outputs linked), the render thread's tick has nothing to do each frame.
@@ -225,19 +229,21 @@ After half a second like that (`REST_CALM_S`) a tick works only when a preview c
 Preview while live: Light), or every 70 ms (`REST_MAX_S`) with no preview shown; the ticks between return at
 once. Anything asked ends the rest on the next tick: a command (a bloom switch, new settings), a new or removed
 output, a hold, a screenshot, a recording pausing or going on (`engine.stir()`). A picture made in Python (text
-that changed, a plugin's drawing), a frame that passes through Python, a transition, a fade, a waking bloom or
-anything Python's compositor draws keeps every tick working. `SPRIGCAST_NO_REST=1`: every tick works, as before.
+that changed, a plugin's drawing), a frame that passes through Python, a transition, a fade, or a waking
+bloom keeps every tick working. `SPRIGCAST_NO_REST=1`: every tick works, as before.
 
 Source record's copy of the bloom on air without the left-out sources is a view of the engine's too
-(`CLEAN_VIEW`, `Engine._native_views` / `_render_clean`): drawn in a canvas slot of its own, with its frames
+(`CLEAN_VIEW`, `Engine._native_views` ): drawn in a canvas slot of its own, with its frames
 handed straight to its writer. The bloom without those sources is kept as one object until the bloom or the list
-changes, so no new snapshot is made each frame. With no slot free, or with `SPRIGCAST_NO_NATIVE_CLEAN=1`, Python's
-compositor draws it as before. Build's edited bloom and the sprig open in Build are views of the engine's as well
-(`STAGED_VIEW`, `PART_VIEW`) while a slot is free.
+changes, so no new snapshot is made each frame. Build's edited bloom and the sprig open in Build are views of the engine's as well
+(`STAGED_VIEW`, `PART_VIEW`).
 
-Python's compositor still draws screenshots that leave something out, pictures of one source or of a bloom off
-air, full-size RGBA taps (a projector showing a view) and a canvas's outputs while it draws one of those (a frame older than one already handed on is never sent). If the native engine stops
-(faulted), Python's compositor draws the previews and outputs again by itself.
+A picture of one source (`grab_source`) is a view of its own, also without its looks, with looks not applied yet,
+or of a placed sprig. A screenshot that leaves something out draws the sprigs that hold it a second time,
+for that view only (`snapshot_draws`, `without`); mid-transition it is the bloom being switched to.
+
+A sprig placed with something hidden in it ("hide it here only") is drawn as a copy of its own for that placement
+(`placed_key`).
 
 ## Video, GIF and sound files (`sc_media_*`)
 
@@ -257,8 +263,7 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
 - **Straight to the compositor.** While the engine also draws the canvases, a video's source is attached to its
   player (`sc_engine_source_media`): each frame the frame thread takes the picture due from the player itself and
   sends it to the card, so pictures go from the decoder thread to the screen without touching Python or its lock,
-  at the engine's own frame times. Python's render thread asks for a picture only on ticks where its own
-  compositor still draws something (a screenshot, Build's edited bloom); each taker remembers the
+  at the engine's own frame times. Each taker remembers the
   picture it took last, so whoever starts looking gets the one on screen at once. A sleeping or frozen source is
   detached and keeps the picture it has. The engine holds the player for as long as it is attached, so a source
   closing its player first is safe.
@@ -307,7 +312,7 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   by name as `<block>-tex<n>` with a keyed mutex: key 0 the helper draws, key 1 a picture waits for the engine.
   The block's header says slot 2 ("on the card") and n; the engine's `sc::source_page` copies the picture on the
   card into the page's source (premultiplied). Chromium's picture never leaves the card. A resized page gets a
-  new texture on the same device. While SprigCast reads a page itself (its own compositor, a projector),
+  new texture on the same device. While SprigCast reads a page itself,
   `RemoteHost.take` asks for memory pictures (`memory`, every 0.5 s) and the page writes them to the block as
   before for 2 s at a time. A page the engine stops taking for 1 s gets a new texture. If the card can't be used
   (no Qt Quick WebEngine, the texture can't be made, Qt Quick doesn't start on the device) the page is a widget
@@ -442,15 +447,14 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
 ## Phase 5: sound (`native/core/src/mixer.cpp`, `capture.cpp`)
 
 - **Mixer** (`sc_mixer_*`): one 48 kHz stereo mix, a block of 1024 samples at a time, on a clocked thread of the
-  engine's own. It does the same mix as `audio/mixer.py`: mono, balance, delay, the fade of a sound per bloom,
+  engine's own. It does mono, balance, delay, the fade of a sound per bloom,
   volume, ducking, the eight tracks, the clean track and the monitor mix. `audio/native_mixer.py` (`NativeMixer`)
-  takes the same calls as Python's `Mixer`; `make_mixer` picks it with the switch on and logs "sound: mixed by the
-  engine". Video and sound files go straight from their engine player into the mix. `SPRIGCAST_NO_NATIVE_MIXER=1`
-  keeps Python's mixer.
+  feeds it and hands its blocks out; Python's own mixer was removed for 0.7 test build 13. The sums are written out in
+  numpy in `tests/plain_mixer.py`, which `tests/test_native_mixer_parity.py` compares it with. Video and sound files go straight from their engine player into the mix.
 - **Push to talk** (`sc_mixer_push_set`, `sc_mixer_push_key`): Tools → Sound's push to talk or push to mute
   on the mic is worked per block in the mixer: the key listener (`app/hotkeys.PushKey`, pynput) only says down or
   up, and the mixer holds a let-go for "Let go after" (`audio.push_release_ms`) and glides each change over one
-  block. Python's mixer does the same when it mixes.
+  block.
 - **Windows ducking** (`sc_audio_windows_ducking`, `audio.windows_ducking_off`, on by default): each mic the engine
   opens asks Windows not to turn other apps down for it (`SetDuckingPreference`). A mic Python captures can't ask.
 - **Capture** (`sc_capture_*`): a microphone or desktop sound with no Python-only filters, and no plugin listening to it, is
@@ -479,7 +483,7 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   `tests/test_native_voice.py`.
 - **Sound into the writers** (`sc_mixer_tap_writer`, interface 42): an output the engine's writer encodes
   (recordings, the shared stream and clips encoder, Source record) gets its sound straight from the mixer's
-  thread, with no thread of Python's between. Python's mixer thread asks the output (`Recorder.sound_writer`) once
+  thread, with no thread of Python's between. The feeder thread asks the output (`Recorder.sound_writer`) once
   its writer is open, switches the output's tap over and tells it (`sound_from_engine`); the tap's blocks wait
   until the writer's thread has written what Python took before (`sc_mixer_tap_go`), so no block changes places.
   A pause or a stop leaves blocks out (`sc_mixer_tap_pause`), as `push_audio` did. An output recorded through
@@ -510,11 +514,13 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   QPainter calls (save, translate, rotate, scale, opacity, clip, pictures, boxes, discs), but nothing is painted.
   Each picture (the art) goes to the card once, kept so it comes back after a rebuild; then each frame only says
   where each one goes (`Drawn.items`: its box, turn about its middle, crop and opacity, as snapshot items). The
-  engine draws the list into the source's own picture once per new list, before any canvas uses it. Python's
-  compositor gets the list painted (`Drawn.picture`), the same pixels the plugin painted before
+  engine draws the list into the source's own picture once per new list, before any canvas uses it. `Drawn.picture`
+  paints the list, the same pixels the plugin painted before
   (`tests/test_native_drawn.py`). A picture uploaded for the source (the show is over) replaces the list and lets
   its art go; a source keeps at most 16 spare pictures (48 MB) beyond those its newest list uses.
   `Drawn` keeps its transform as six numbers (crossing into Qt for every point cost more than painting).
+- **Chat's moving emotes** (`sources/chat.ChatBox.listed`): the box without them goes to the card once a message;
+  15 times a second only the emotes that moved on are sent, each at its own size (`tests/test_chat_source.py`).
 - **Now playing** (`store/now_playing.frame_listed`): the card's still part and its words are pictures made once
   per song; a sliding line is cut into thin upright slices on whole pixels, each with the opacity of the fade at
   the room's edges (the painted card faded them with a composition mask); the sound bars are two pieces of one
@@ -525,6 +531,9 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   is only where it's drawn. A fade between pictures of the same shape (mouth, eyes) sends just the box where they
   differ, blended, with the rest of the picture drawn as four crops of the art around it; a fade between
   different shapes sends the blended box they cover together (`tests/test_native_pngtuber.py`).
+- **Pond Cast** (`store/pond_cast.listed`): its painting code runs on a `drawn.Layered` instead of a QPainter: its
+  pictures go into the list, and the shapes and words between them are painted on small see-through pictures in the
+  same order. What holds still is a `part`, painted again only when what it shows changes.
 
 ## Phase 7: capture inside the engine (`native/core/src/capture_wgc.cpp`)
 
@@ -566,12 +575,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   about 0.3 s after a switch back, and a helper ended from outside is replaced in 1.2 s. The user chose to keep
   it.
 - A frame stuck anyway: Python's calls that wait for the frame (`sc_engine_capture_read`, `sc_engine_canvas_read`)
-  give up after 0.5 s, and once no frame has finished for 3 s after the watchdog's report, the bridge turns the
-  engine off and Python's compositor draws everything again.
+  give up after 0.5 s, and once no frame has finished for 3 s after the watchdog's report, the bridge has a
+  new engine started.
 - A freeze keeps the capture running, held: Windows' pictures are still taken, the source keeps its own. A device
   rebuild starts each capture again on the new device.
-- Frames Python draws itself (a screenshot, the Python engine) read the picture back (`sc_engine_capture_read`), as the package
-  copied every picture before.
 - `SPRIGCAST_NO_NATIVE_CAPTURE_VIDEO=1` captures in Python.
 - **Cameras** (`sc_media_set_device`): the engine's media player opens the camera through FFmpeg's input devices
   (`dshow`, from PyAV's libavdevice, `sc_media_ffmpeg_load_devices`), trying the modes `sources/camera.py` chose
@@ -620,26 +627,25 @@ parts that need no Direct3D are built off Windows too (`native/core/CMakeLists.t
 the media player, the sound mixer and its FFmpeg filters, the sound visualizer, and the writers (recordings,
 streams, clips, Twitch Enhanced's sender). `packaging/build_unix.sh` puts the library in `sprigcast/engine`, where
 `sprigcore.parts_path()` finds it. `sprigcore.native_parts()` turns them on (Windows: with the native engine);
-`SPRIGCAST_NO_NATIVE_PARTS=1`, `SPRIGCAST_ENGINE=python` and safe mode keep everything in Python.
+`SPRIGCAST_ENGINE=python` (tests) keeps files and writing in Python, with nothing drawn and no sound mixed.
 
-Python's compositor still draws, sound devices are still read and played by Python (the engine's capture and
+Sound devices are still read and played by Python (the engine's capture and
 playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in
-`av/.dylibs`). Next: an OpenGL drawing engine for Mac and Linux (step 2), then capture and cameras (step 3).
+`av/.dylibs`). Drawing is OpenGL (step 2); then capture and cameras (step 3).
 
 Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four parts, each behind a switch:
 
 | Part | What | State |
 | --- | --- | --- |
-| 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
+| 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL) |
 | 2b | Transitions (fade, slide, swipe, wipe, leaf, bloom, stinger) and NV12 for the encoders (every scaling choice) | Done (`gl_transition.cpp`): every transition and NV12 golden picture exact. Still to come: the Move transition, Prism's shader files, previews' scaled copies |
-| 2c | The frame loop, wired in but off by default | Done (`gl_engine.cpp`): the same `sc_engine_*` calls as Windows, so `render/native_bridge.py` drives both. Every OpenGL call runs on the engine's own frame thread (its context is never made current on Python's threads, where moderngl has its own). Previews and outputs are read back through pixel buffers with fences (held frames and `late` mean the same as on Windows). Off by default: `SPRIGCAST_ENGINE=native` turns it on. Still Python or Windows-only for now: the Move transition, Prism's shader files, the Backdrop filter, screen and window capture, cameras, browser page textures |
-| 2d | On by default, after a test on the user's Mac | Done: the user's 2018 MacBook Pro (Radeon Pro 555X) idled at 31% CPU on the engine against 57% on the Python engine, pictures the same (2026-12-06). Off Windows the engine draws by default when its library is there and OpenGL's renderer is a real card (`sprigcore._opengl_card`, asked once on a thread of its own); a software renderer (llvmpipe, Apple's) keeps the Python engine, as on Windows. `SPRIGCAST_ENGINE=python` and safe mode still choose the Python engine |
+| 2c | The frame loop, wired in but off by default | Done (`gl_engine.cpp`): the same `sc_engine_*` calls as Windows, so `render/native_bridge.py` drives both. Every OpenGL call runs on the engine's own frame thread (its context is never made current on Python's threads). Previews and outputs are read back through pixel buffers with fences (held frames and `late` mean the same as on Windows). Off by default: `SPRIGCAST_ENGINE=native` turns it on. Still Python or Windows-only for now: the Move transition, Prism's shader files, the Backdrop filter, screen and window capture, cameras, browser page textures |
+| 2d | On by default, after a test on the user's Mac | Done: the user's 2018 MacBook Pro (Radeon Pro 555X) idled at 31% CPU on the engine against 57% on the Python engine, pictures the same (2026-12-06). Off Windows the engine draws by default when its library is there and OpenGL's renderer is a real card (`sprigcore._opengl_card`, asked once on a thread of its own); a software renderer draws with the engine too |
 
 How it works: the system's OpenGL is loaded at run time (Linux: `libEGL.so.1` with no window: the EGL device
 platform, then Mesa's surfaceless one, then the default display; macOS: CGL from the OpenGL framework, 4.1 core). It
-needs OpenGL 3.3, the same as the Python engine, and draws with the Python engine's own GLSL, copied word for word
-into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_native_gl.py` fails while the copy is
-out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
+needs OpenGL 3.3. Its shaders are in `src/shader_gl.h`, the same drawing as the HLSL ones: change one, change the
+other. Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
 
 **The Backdrop filter** (Mac and Linux): the model Windows runs as compute shaders (`segmenter.cpp`) runs on the
@@ -671,7 +677,7 @@ and the camera is then drawn as a small sprig of its own at the camera's size, t
 `native_snapshot.build`'s `worn`). The leaf shows that sprig in the camera's place, so its crop, place, shape and colour
 filters work on both, what is over the camera stays over it, and one drawing serves every canvas. Background and the
 keys stay on the camera underneath (`worn_split`). The face finder then looks at the whole camera picture, not the
-leaf's crop. The engine has no calls of its own for it. Limits: Python's compositor draws the camera plain; faces are
+leaf's crop. The engine has no calls of its own for it. Limits: faces are
 looked for while the camera shows on a canvas; one camera item frozen on its own keeps the plain picture. Checked by
 `tests/test_worn.py`.
 
@@ -689,7 +695,7 @@ Ordered by how much heavy-run stalling each removes. The plan: https://claude.ai
 
 The move is complete (2026-11-19): the engine is the default on Windows (#619), and two 60-minute soaks on the
 user's PC, streaming and recording with a bloom switch every 15 s, sent every frame (0 skipped of 213,857 and of
-217,067). "Behind the switch" below means `SPRIGCAST_ENGINE`, which now defaults to the engine.
+217,067). "Behind the switch" below means `SPRIGCAST_ENGINE`, gone since.
 
 | Phase | What moves | State |
 | --- | --- | --- |
@@ -700,7 +706,7 @@ user's PC, streaming and recording with a bloom switch every 15 s, sent every fr
 | 5 | Sound: devices, mixer, filters, sync | Done: the mixer, device capture, built-in filters and monitor/Sound out playback; PC-tested |
 | 6 | Per-frame plugin painting (store plugins native, your Python plugins in a helper process) | Done: the audio visualizer is heard and drawn in the engine; Snap's, Death count's, Now playing's and PNGtuber's animations are drawn by the engine from lists of pictures; your own plugins' sources draw in the plugin helper process (`app/plugin_helper.py`) and reach the engine through shared memory |
 | 7 | Capture and camera inside the engine | Done: cameras in the engine; display, window and game capture in the capture helper (the engine itself when the helper can't); PC-tested |
-| 8 | Old Python engine kept only for PCs without a graphics card | Decided by the user 2026-11-19: the old engine stays so older systems (software renderer only) can run SprigCast. On a PC whose graphics card could run the new engine, the window warns when the old one draws (`app/engine_warning.py`: safe mode, `SPRIGCAST_ENGINE=python`, `sprigcore.dll` missing, or the engine stopped) |
+| 8 | Old Python engine removed | Done for 0.7 test build 13 (decided by the user 2026-12-30, replacing 2026-11-19): its drawing is gone (`render/compositor.py`, moderngl, Mesa in the Windows download). The window says when the picture stopped (`app/engine_warning.py`) |
 | 9 | Only if needed: Control API into the engine, screens to Qt C++ | On hold |
 
 ### GPU priority (Windows)

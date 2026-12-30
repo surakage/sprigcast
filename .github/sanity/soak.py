@@ -10,7 +10,7 @@ line that keeps going up, while a one-off step (a cache filling, a helper starti
 warm-up and isn't judged.
 
     python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
-                   [--engine native|python|""]
+                   [--engine native|""]
                    [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
 
 --python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
@@ -597,8 +597,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--launch", nargs=argparse.REMAINDER)
     ap.add_argument("--cores", default="0,1")
     ap.add_argument("--fail-on-worse", action="store_true")
-    ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default) or python; "
-                                                       "empty leaves SprigCast to choose")
+    ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default); empty "
+                                                       "leaves SprigCast to choose (the same engine)")
     ap.add_argument("--own-garden", action="store_true",
                     help="on someone's own PC: the soak gets a garden of its own and adds only the plugins they "
                          "don't have; afterwards their garden is back on and the soak's garden and plugins are gone")
@@ -629,9 +629,8 @@ def _soak(args, restore: dict) -> int:
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
-    # The engine streamers have. A cloud runner has only a software renderer, where SprigCast falls back to the Python
-    # engine (sprigcore.software_only): on ubuntu-22.04's llvmpipe that drew one frame in 3.5 s and left no time to
-    # answer the Control API at all (build 7). The soak tests the native engine, as on a PC with a graphics card.
+    # The engine streamers have, also in a build before 13, where a computer with only a software renderer (as a cloud
+    # runner) got the older Python engine: one frame in 3.5 s on ubuntu-22.04's llvmpipe (build 7).
     if args.engine:
         env["SPRIGCAST_ENGINE"] = args.engine
     prep = subprocess.run([args.python, "-c", PREP] + (["price"] if args.price_tags else [])

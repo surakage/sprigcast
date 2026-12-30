@@ -1,12 +1,10 @@
 // The compositor in OpenGL, for macOS and Linux (docs/native-engine.md "Mac and Linux", step 2): sources'
-// pictures, colour looks, shape pictures and a frozen snapshot of the blooms, drawn with the Python engine's own
-// shaders (render/compositor.py, copied into shader_gl.h by tools/make_gl_shaders.py) and the same layout
-// arithmetic as the Direct3D 11 compositor (compose_math.h). The scene walk below is compositor.cpp's, step for
+// pictures, colour looks, shape pictures and a frozen snapshot of the blooms, drawn with the shaders in
+// shader_gl.h and the same layout arithmetic as the Direct3D 11 compositor (compose_math.h). The scene walk below is compositor.cpp's, step for
 // step: change one, change the other (tests/test_native_compositor.py draws the same pictures with both).
 //
 // An item's own shader (the Prism plugin) is drawn here as in compositor.cpp, from the GLSL core/shader_files.py
-// glsl_engine writes. The Background filter's person is found on the processor (gl_person.h), not in compute shaders;
-// the Python engine doesn't draw that filter.
+// glsl_engine writes. The Background filter's person is found on the processor (gl_person.h), not in compute shaders.
 #include "compose_math.h"
 #include "memory_cap.h"
 #include "face_finder.h"
@@ -100,7 +98,7 @@ struct Piece {
     bool nothing = false;         // no pixel of it shows (sc::nothing_in)
 };
 
-// render/compositor.py SWIZZLES: a source's bytes as they came, read in the right order when sampled.
+// A source's bytes as they came, read in the right order when sampled.
 void set_swizzle(int format) {
     GLint rgba[4] = {GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA};
     switch (format) {
@@ -121,7 +119,7 @@ void sampling(GLenum target, GLint wrap) {
     glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
 }
 
-// The Python engine's blending (render/compositor.py _blend): "over", the canvas keeping premultiplied colour.
+// Blending: "over", the canvas keeping premultiplied colour.
 void set_compositor_state(sc_device &dev) {
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
@@ -1544,7 +1542,7 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         } else {
             upload_texture(s.texture, GL_RGBA8, GL_RGBA, w, h, stride, 4, data);
         }
-        if (fresh) sampling(GL_TEXTURE_2D, GL_REPEAT);  // moderngl's textures repeat at their edges
+        if (fresh) sampling(GL_TEXTURE_2D, GL_REPEAT);  // pictures repeat at their edges
         if (fresh || s.format != fmt) set_swizzle(fmt);
         s.data_w = w;
         s.data_h = h;

@@ -1286,7 +1286,6 @@ def test_each_bait_draws_its_own_creatures():
 
 def _own_pouch(pc, monkeypatch, tmp_path):
     """A Pouch file of the test's own (bait is kept there), and nobody has had the day's Worms yet."""
-    from sprigcast import acorn_extras
 
     monkeypatch.setattr(pc, "_DAILY", {"day": 0, "seen": set(), "names": [], "since": None, "place": "twitch", "count": 0})
 
@@ -1989,7 +1988,7 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
 
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
-    monkeypatch.setattr(pc, "_HEARD", {"cast": None, "done": set()})
+    monkeypatch.setattr(pc, "_HEARD", {})
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
     settings = {**pc.PondCastSource.defaults, "fights": False, "cast_cost": 0, "snaps": False, "spot": "garden",
                 "season": "summer"}
@@ -2036,7 +2035,7 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
     source = pc.PondCastSource.__new__(pc.PondCastSource)
     source.settings = {**pc.PondCastSource.defaults, "sound": False}
-    source._playing, source._quiet, source._heard_at = [], None, 0.0
+    source._playing, source._quiet, source._heard_at, source.asleep = [], None, 0.0, False
     assert not source.read_block(480).any() and source.read_block(480) is source.read_block(480)
     source.settings["sound"] = True
     block = source.read_block(480)
@@ -2301,9 +2300,12 @@ def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.chat import tikfinity
     from sprigcast.store import letter_race as plugin
 
     app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's card is Windows only: the page as it is there)
+    monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
     monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
     cls = plugin.LetterRaceSource
     d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
@@ -2423,6 +2425,100 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
 
 
+def test_tier_vote_has_a_right_click_preview(monkeypatch):
+    """Dew 2026-12-30: Tier Vote had no right-click Preview, so nobody could try its card before a vote. It offers
+    the card in a vote and while the streamer drags; the card shows the made-up list for a few seconds and nothing
+    of a real game changes."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.simulations(dict(cls.defaults)) == [("vote", "A Vote", ""), ("drag", "I Drag", "")]
+    game = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    shown = []
+    monkeypatch.setattr(tv.sg, "show_card", lambda src, view, awake, *a: shown.append((view, awake)))
+    leaf = cls("x", dict(cls.defaults))
+    assert not leaf.simulate("nope") and "preview" not in tv._STATE
+    assert leaf.simulate("drag")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "ranking" and shown[-1][0]["mine"] and shown[-1][1]
+    assert leaf.simulate("vote")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "voting" and game.state == "stopped" and not any(game.placed.values())
+    tv._STATE["preview"] = (False, 0.001)  # its few seconds are over: the card as it was
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "stopped" and "preview" not in tv._STATE
+    leaf.simulate("vote")
+    game.play("Snacks", ["Chips", "Cookies"], 0.0, dict(cls.defaults))
+    leaf.video_frame()
+    assert shown[-1][0]["topic"] == "Snacks" and "preview" not in tv._STATE  # a real list wins at once
+    assert leaf.simulate("vote") and "preview" not in tv._STATE  # with a list on, the card shows the real one
+    assert cls.sample(dict(cls.defaults), simulation="drag") is not None
+
+
+def test_tier_vote_settings_and_board_are_let_go_when_closed():
+    """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
+    editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a
+    closed Tier Board are let go."""
+    import gc
+    import weakref
+    from types import SimpleNamespace
+
+    import shiboken6
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert tv._tier_tiles_class() is tv._tier_tiles_class() and tv._board_class() is tv._board_class()
+
+    def drain():
+        for _ in range(4):
+            app.processEvents()
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            gc.collect()
+
+    def once():
+        d = SettingsDialog("Tier Vote", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        d.show()
+        app.processEvents()
+        tiles = d.fields["tiers"]
+        assert type(tiles) is tv._tier_tiles_class()
+        d.close()
+        d.deleteLater()
+        return weakref.ref(d), weakref.ref(tiles)
+
+    for _ in range(2):  # (what the first openings keep for good: caches, icons)
+        once()
+    drain()
+    before = len(app.allWidgets())
+    refs = [once() for _ in range(5)]
+    drain()
+    gone = [r() is None or not shiboken6.isValid(r()) for pair in refs for r in pair]
+    assert all(gone), gone
+    assert len(app.allWidgets()) <= before + 2, (before, len(app.allWidgets()))
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    boards = []
+    for _ in range(3):
+        window = tv.BoardWindow(api)
+        window.show()
+        app.processEvents()
+        boards.append(weakref.ref(window))
+        window.close()
+        window.deleteLater()
+        del window
+    drain()
+    assert all(r() is None or not shiboken6.isValid(r()) for r in boards)
+
+
 def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypatch):
     """Petal's Tier Vote spec: in I Drag, Quick Start asks which list comes first (from the lists as they are now)
     and has a Tier Board row with Open Board; Open Board shows in Chat Votes too. The first list plays once, then
@@ -2456,6 +2552,9 @@ def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypa
     tv.start_now({**settings, "mode": "chat"}, 4.0)
     assert game2.topic == "Snacks"  # chat's votes start at the top, whatever First List holds
 
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
     opened = []
     monkeypatch.setattr(tv, "open_board", lambda api: opened.append(api))
     d = SettingsDialog("Tier Vote", dict(cls.defaults), {**cls.defaults, "lists": lists, "pictures": False,
@@ -2727,3 +2826,107 @@ def test_a_settings_sound_plays_in_step_and_stops(monkeypatch):
     playing.stop()
     playing.thread.join(5)
     assert not playing.thread.is_alive() and sum(n for n in wrote if n != "stopped") < 48000
+
+
+def _pond_moments(pc):
+    base = {**pc.sample_view(), "clock": 3.0}
+    epic = {**base["caught"], "rarity": "epic"}
+    return base, {"cast": {"phase": "cast", "at": 0.6}, "wait": {"phase": "wait", "at": 3.0, "bite_in": 0.8},
+                  "bite": {"phase": "bite", "at": 0.3},
+                  "fight": {"phase": "fight", "at": 2.0, "fight": (2, 5, 8.0, 1, "rare"), "weather": "wind"},
+                  "leap": {"phase": "leap", "at": 0.35}, "card": {"phase": "leap", "at": 2.2},
+                  "rare card": {"phase": "leap", "at": 2.2, "caught": epic, "record": True},
+                  "lost": {"phase": "lost", "at": 0.4, "lost": ("snapped", "Trout", "rare")},
+                  "giant fish": {"phase": "wait", "at": 3.0, "bite_in": 4.0, "weather": "rain",
+                                 "prank": ("fish", 2.0, "Fern", "rainbow-trout")},
+                  "no critter": {"phase": "fight", "at": 2.0, "fight": (2, 5, 8.0, 1, "rare"), "angler": ""}}
+
+
+def test_the_engine_draws_the_pond_as_it_is_painted(monkeypatch):
+    """User 2026-12-30: what's still painted in Python moves to the engine. The list shows what the painter showed."""
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    base, moments = _pond_moments(pc)
+    parts, settings = drawn.Parts(), pc.PondCastSource.defaults
+    for name, more in moments.items():
+        for clock in (3.0, 3.4):
+            v = {**base, **more, "clock": clock}
+            was = np.asarray(painted.Frame()(pc.paint(v, settings))).astype(int)
+            now = pc.listed(parts, v, settings).picture().astype(int)
+            off = np.abs(was - now).max(axis=2)
+            assert (off > 24).mean() < 0.001 and off.mean() < 0.2, name
+
+
+def test_a_landed_catch_paints_its_card_once(monkeypatch):
+    from sprigcast.core import drawn
+    from sprigcast.store import pond_cast as pc
+
+    base, moments = _pond_moments(pc)
+    parts, settings = drawn.Parts(), pc.PondCastSource.defaults
+    keys = [{p.key for p in pc.listed(parts, {**base, **moments["card"], "at": at}, settings).places
+             if p.key.startswith("card ")} for at in (2.2, 2.3, 2.4)]
+    assert keys[0] == keys[1] == keys[2]
+    assert {k.partition(":")[0] for k in keys[0]} == {"card paper", "card halo", "card words"}
+
+
+def test_pond_cast_hands_the_engine_a_list(monkeypatch):
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import pond_cast as pc
+
+    base, moments = _pond_moments(pc)
+    monkeypatch.setattr(pc, "view", lambda now, small=False: {**base, **moments["wait"]})
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    source = pc.PondCastSource("pond-1", {})
+    assert isinstance(source.video_frame(), drawn.Drawn)
+    monkeypatch.setattr(pc, "PAINTED", True)  # SPRIGCAST_POND_PAINTED=1 goes back
+    assert isinstance(source.video_frame(), np.ndarray)
+
+
+def test_layered_paints_and_places_like_a_painter():
+    """Shapes, words, clips, turned and mirrored pictures, in their order."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+
+    from sprigcast.core import drawn, painted
+
+    art = QImage(30, 20, QImage.Format.Format_ARGB32_Premultiplied)
+    art.fill(QColor(200, 90, 40, 210))
+
+    def paint(p) -> None:
+        window = QPainterPath()
+        window.addRoundedRect(QRectF(10, 10, 180, 100), 20, 20)
+        p.setClipPath(window)
+        p.fillRect(QRectF(0, 0, 200, 60), QColor(20, 60, 90))
+        p.drawImage(QRectF(60, 30, 60, 40), art)  # over the box: after it
+        p.setPen(QPen(QColor(255, 255, 255, 180), 4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(90, 50), 40, 20)  # over the picture: after that
+        p.drawImage(QRectF(0, 80, 60, 40), art)  # the window's corner cuts it
+        p.save()
+        p.setClipRect(QRectF(140, 20, 30, 30), Qt.ClipOperation.IntersectClip)
+        p.translate(150, 40)
+        p.rotate(30)
+        p.setOpacity(0.5)
+        p.drawImage(QRectF(-20, -10, 40, 20), art)
+        p.restore()
+        p.save()
+        p.translate(160, 85)
+        p.scale(-1, 1)
+        p.drawImage(QRectF(-10, -8, 20, 16), art)
+        p.restore()
+        p.drawLine(QPointF(20, 100), QPointF(180, 100))
+
+    whole = QImage(200, 120, QImage.Format.Format_ARGB32_Premultiplied)
+    whole.fill(0)
+    q = QPainter(whole)
+    for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.SmoothPixmapTransform):
+        q.setRenderHint(hint)
+    paint(q)
+    q.end()
+    p = drawn.Layered(drawn.Parts(), 200, 120)
+    paint(p)
+    got = p.finish().picture().astype(int)
+    assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4

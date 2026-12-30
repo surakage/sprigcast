@@ -5,7 +5,7 @@
 //
 // Crash gates: a fault inside a frame, or a lost graphics card, ends that device, not the engine. The engine
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
-// stops trying and says so (faulted), and Python switches to its own engine.
+// stops trying and says so (faulted), and Python starts it again (render/native_again.py).
 #include "card_tidy.h"
 #include "frame_budget.h"
 #include "late_steps.h"

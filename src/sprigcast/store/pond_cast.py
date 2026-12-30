@@ -30,7 +30,9 @@ pondcast.clear, pondcast.pause, pondcast.resume, pondcast.move, pondcast.tournam
 !pond move [spot], !pond tournament [minutes|end], !pond frenzy.
 
 Light: each spot's picture is read once and kept, with the line and board; each moving picture copies it and draws only the
-bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). Nothing is drawn while the pond is quiet
+bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). With SprigCast's engine drawing, the pond, the
+angler, the rod, the fish and a landed catch's card are placed by it, and only the rings, drops, line and new words are
+painted (listed(); SPRIGCAST_POND_PAINTED=1 paints it all, as before). Nothing is drawn while the pond is quiet
 (rain and snow drift at 12 a second). Hide When Quiet takes the card away until the next cast.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -55,18 +58,20 @@ from sprigcast import pond_sounds
 from sprigcast import stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted, showing
+from sprigcast.core import drawn, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 117, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 119, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+          "new": "With two ponds in your garden, a muted one or one off air no longer keeps the other one silent. "
+                 "Before: Lighter: drawn by SprigCast's engine. "
+                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
                  "Before: The day's free Worms no longer make SprigCast pause when a viewer first chats. "
                  "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
@@ -1601,18 +1606,20 @@ def _cast_view(cast: dict[str, Any], now: float, out: dict[str, Any]) -> dict[st
 
 # Sound: what should be heard right now, each thing once (user 2026-12-24 "did u add sound effects") -----------------
 
-_HEARD: dict[str, Any] = {"cast": None, "done": set()}
+_HEARD: dict[Any, dict[str, Any]] = {}  # where it's heard (Source.heard_on) -> {"cast", "done", "prank"} given there
 JINGLES = {"junk": "", "common": "catch", "uncommon": "catch", "treasure": "rare", "rare": "rare", "epic": "rare",
            "legendary": "legend"}
 REEL_EVERY_S = 0.5  # the reel's clicks are half a second long and follow one another through a fight
 
 
-def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
+def sound_cues(now: float, lively: bool = True, where: Any = None) -> list[tuple[str, float]]:
     """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
     the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
-    quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
+    quiet pond. Each is given once for each `where` (Source.heard_on), so a pond on both canvases isn't twice as loud;
+    one whose moment has passed (the card was added mid-cast) is never played late."""
     cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
-    done: set = _HEARD["done"]
+    given = _HEARD.setdefault(where, {"cast": None, "done": set(), "prank": None})
+    done: set = given["done"]
     out: list[tuple[str, float]] = []
 
     def once(key, name: str, gain: float = 1.0) -> None:
@@ -1621,20 +1628,20 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
             out.append((name, gain))
 
     prank = _STATE.get("prank")
-    if prank and now - prank["at"] < 0.5 and _HEARD.get("prank") is not prank:  # a splash, or the giant fish's wake
-        _HEARD["prank"] = prank
+    if prank and now - prank["at"] < 0.5 and given["prank"] is not prank:  # a splash, or the giant fish's wake
+        given["prank"] = prank
         out.append(("splash", 1.0 if prank["kind"] == "splash" else 0.6))
     if cast is None:
-        if _HEARD["cast"] is not None or len(done) > 32:
+        if given["cast"] is not None or len(done) > 32:
             done.clear()
-            _HEARD["cast"] = None
+            given["cast"] = None
         frozen = POND.season == "winter" and POND.spot != "cove"
         if lively and not POND.paused and not frozen and now % JUMP_EVERY_S < 0.3:
             once(("jump", int(now // JUMP_EVERY_S)), "jump", 0.55)
         return out
-    if _HEARD["cast"] is not cast:
+    if given["cast"] is not cast:
         done.clear()
-        _HEARD["cast"] = cast
+        given["cast"] = cast
     _cast_cues(cast, now, once)
     return out
 
@@ -2900,11 +2907,29 @@ def _fish_image(caught: dict, width: int):
 
 _CURIOS: dict[tuple, Any] = {}
 CARD = (190.0, 122.0, 388.0, 446.0)  # the catch card, over the pond
+CARD_STILL_S = 1.65  # by then it has popped in, been stamped and its Leaves are counted
 
 
 def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, detail: float) -> None:
-    """The catch card: rarity, the fish's picture, its name, who caught it, its length, weight and stars, the
-    Leaves it gave (counting up) and the angler's Leaves now, with NEW! and Record! when they apply."""
+    """The catch card at one moment. Once it has popped in and counted up only its fish bobs (and a rare one's rays
+    turn), so when the engine draws the card its paper and its words are kept."""
+    x, y, w, h = CARD
+    still = at >= CARD_STILL_S and v.get("left", 9.0) >= FADE_S and isinstance(p, drawn.Layered)
+    shows = (repr(sorted(v["caught"].items())), (pen.text_color.rgba(), pen.accent.rgba(), pen.family),
+             *(repr(v.get(k)) for k in ("name", "total", "helped", "page", "new", "record")))
+    whole = (x - 0.17 * w - 4, y - 0.07 * h - 4, x + 1.17 * w + 4, y + 1.07 * h + 4)
+    for layer in ("paper", "rays", "halo", "fish", "words", "sparks"):
+        if still and layer in ("paper", "halo", "words"):
+            p.part(f"card {layer}", shows, whole,
+                   lambda q, layer=layer: _draw_card(q, sg.Pen(q, settings), v, at, detail, layer))
+        else:
+            _draw_card(p, pen, v, at, detail, layer)
+
+
+def _draw_card(p, pen, v: dict[str, Any], at: float, detail: float, layer: str) -> None:
+    """One layer of the catch card, back to front: its "paper" (with a glow round it), slow "rays" behind a rare fish,
+    a "halo", the "fish", the "words" (rarity, name, who caught it, its length, weight and stars, the Leaves it gave,
+    counting up, and the angler's Leaves now, with NEW! and Record! when they apply) and a rare one's "sparks"."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import (
         QColor,
@@ -2932,22 +2957,23 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     card = QRectF(x, y, w, h)
     shape = QPainterPath()
     shape.addRoundedRect(card, 28, 28)
-    glow = QRadialGradient(QPointF(cx, cy), w * 0.66)
-    glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 90))
-    glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(glow)
-    p.drawEllipse(QPointF(cx, cy), w * 0.66, h * 0.56)
-    paper = QLinearGradient(card.topLeft(), card.bottomLeft())
-    paper.setColorAt(0.0, QColor.fromRgbF(1 - (1 - tint.redF()) * 0.25, 1 - (1 - tint.greenF()) * 0.25,
-                                          1 - (1 - tint.blueF()) * 0.25))
-    paper.setColorAt(0.55, QColor(250, 248, 240))
-    paper.setColorAt(1.0, QColor(244, 240, 228))
-    p.setBrush(paper)
-    p.drawPath(shape)
+    if layer == "paper":
+        glow = QRadialGradient(QPointF(cx, cy), w * 0.66)
+        glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 90))
+        glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(cx, cy), w * 0.66, h * 0.56)
+        paper = QLinearGradient(card.topLeft(), card.bottomLeft())
+        paper.setColorAt(0.0, QColor.fromRgbF(1 - (1 - tint.redF()) * 0.25, 1 - (1 - tint.greenF()) * 0.25,
+                                              1 - (1 - tint.blueF()) * 0.25))
+        paper.setColorAt(0.55, QColor(250, 248, 240))
+        paper.setColorAt(1.0, QColor(244, 240, 228))
+        p.setBrush(paper)
+        p.drawPath(shape)
     rare = caught["rarity"] in ("epic", "legendary", "treasure")
     picture = QRectF(x + 22, y + 58, w - 44, 196)
-    if rare or caught["rarity"] == "rare":  # slow rays behind the fish
+    if layer == "rays" and (rare or caught["rarity"] == "rare"):  # slow rays behind the fish
         p.save()
         p.setClipRect(picture.adjusted(-10, -10, 10, 10))
         p.translate(picture.center())
@@ -2961,91 +2987,94 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
             ray.closeSubpath()
             p.drawPath(ray)
         p.restore()
-    halo = QRadialGradient(picture.center(), picture.width() * 0.5)
-    halo.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 140))
-    halo.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
-    p.setBrush(halo)
-    p.drawEllipse(picture.center(), picture.width() * 0.5, picture.height() * 0.55)
-    image = _fish_image(caught, int((picture.width() - 10) * detail))
-    if image is not None:
-        bob = math.sin(at * 2.4) * 4
-        room = picture.adjusted(4, 4, -4, -4)
-        tall = room.width() * image.height() / image.width()
-        p.drawImage(QRectF(room.x(), room.center().y() - tall / 2 + bob, room.width(), tall), image)
-    p.save()
-    p.setClipPath(shape)
-    p.fillRect(QRectF(x, y, w, 46), tint)
-    p.restore()
-    pen.text(QRectF(x, y + 4, w, 40), caught["rarity"].upper(), 24, QColor(24, 24, 22), Qt.AlignmentFlag.AlignCenter,
-             QFont.Weight.Black)
-    ink, soft = QColor(32, 36, 34), QColor(96, 100, 96)
-    pen.text(QRectF(x + 16, y + 258, w - 32, 44), caught["name"], 34, ink, Qt.AlignmentFlag.AlignCenter,
-             QFont.Weight.Black)
-    who = f"{'fished up' if caught.get('curio') else 'caught'} by {v.get('name', '')}"
-    pen.text(QRectF(x + 16, y + 300, w - 32, 26), who, 18, soft, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
-    chips = [] if caught.get("curio") else [f"{caught['cm']} cm", f"{caught.get('kg', 0)} kg",
-                                            "★" * caught.get("stars", 1) + "☆" * (3 - caught.get("stars", 1))]
-    if chips:
-        cw = (w - 56) / 3
-        for i, words in enumerate(chips):
-            chip = QRectF(x + 20 + i * (cw + 8), y + 334, cw, 34)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 22))
-            p.drawRoundedRect(chip, 17, 17)
-            gold = i == 2
-            pen.text(chip, words, 20, QColor(196, 140, 30) if gold else ink, Qt.AlignmentFlag.AlignCenter,
-                     QFont.Weight.Black)
-    count = min(1.0, max(0.0, (at - 0.8) / 0.8))
-    shown = round(caught["leaves"] * _ease_out(count))
-    pen.text(QRectF(x + 16, y + 376, w - 32, 36), "Landed by the chat!" if caught.get("monster") else f"+{shown} Leaves",
-             30, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    if v.get("total") and not v.get("helped"):
-        pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
-                 Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
-    if v.get("helped"):  # who reeled, and each one's share
-        for shown_n in (3, 2, 1):  # as many helpers as fit at a readable size, long names cut short
-            names = [(n if len(n) <= 14 else n[:13].rstrip(" _-") + "…", got) for n, _p, got in v["helped"][:shown_n]]
-            more = len(v["helped"]) - len(names)
-            words = "Helpers: " + " · ".join(f"{n} +{got}" for n, got in names) + (f" +{more} more" if more > 0 else "")
-            if pen.width(words, 14, QFont.Weight.Bold) <= w - 40:
-                break
-        pen.text(QRectF(x + 20, y + 408, w - 40, 22), words, 17, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter,
-                 QFont.Weight.Bold)
-    p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge goes on before the stamps, so it never cuts across them
-    p.setPen(QPen(tint, 5))
-    p.drawPath(shape)
-    if v.get("page") in pg.SPOTS:  # a ribbon on the card's bottom edge, inside the pond's picture
-        ribbon = QRectF(cx - 150, y + h - 14, 300, 30)
-        p.setPen(QPen(QColor(RARITY["legendary"][2]), 2))
-        p.setBrush(QColor(24, 28, 26, 240))
-        p.drawRoundedRect(ribbon, 15, 15)
-        pen.text(ribbon.adjusted(12, 0, -12, 0), f"{pg.SPOTS[v['page']]['name']} page done!", 19,
-                 QColor(RARITY["legendary"][2]), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    stamp = _pop((at - 0.9) / 0.3)
-    for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
-                                           ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
-        if not shown_ or stamp <= 0:
-            continue
+    if layer == "halo":
+        halo = QRadialGradient(picture.center(), picture.width() * 0.5)
+        halo.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 140))
+        halo.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setBrush(halo)
+        p.drawEllipse(picture.center(), picture.width() * 0.5, picture.height() * 0.55)
+    if layer == "fish":
+        image = _fish_image(caught, int((picture.width() - 10) * detail))
+        if image is not None:
+            bob = math.sin(at * 2.4) * 4
+            room = picture.adjusted(4, 4, -4, -4)
+            tall = room.width() * image.height() / image.width()
+            p.drawImage(QRectF(room.x(), room.center().y() - tall / 2 + bob, room.width(), tall), image)
+    if layer == "words":
         p.save()
-        p.translate(sx, y + 64)
-        p.rotate(turn)
-        p.scale(stamp, stamp)
-        width = 112 if words == "NEW!" else 156  # the burst is as wide as its word needs, so no letter is cut
-        star = QPainterPath()
-        for i in range(24):
-            r = (width / 2) * (1.0 if i % 2 == 0 else 0.84)
-            a = math.pi * 2 * i / 24
-            pt = QPointF(r * math.cos(a), r * 0.62 * math.sin(a))
-            star.moveTo(pt) if i == 0 else star.lineTo(pt)
-        star.closeSubpath()
-        p.setPen(QPen(QColor(255, 255, 255), 3))
-        p.setBrush(color)
-        p.drawPath(star)
-        room = width * 0.66
-        pen.text(QRectF(-width / 2, -20, width, 40), words, pen.fit(words, 22, room, QFont.Weight.Black),
-                 QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        p.setClipPath(shape)
+        p.fillRect(QRectF(x, y, w, 46), tint)
         p.restore()
-    if rare:  # sparkles round the card
+        pen.text(QRectF(x, y + 4, w, 40), caught["rarity"].upper(), 24, QColor(24, 24, 22), Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black)
+        ink, soft = QColor(32, 36, 34), QColor(96, 100, 96)
+        pen.text(QRectF(x + 16, y + 258, w - 32, 44), caught["name"], 34, ink, Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black)
+        who = f"{'fished up' if caught.get('curio') else 'caught'} by {v.get('name', '')}"
+        pen.text(QRectF(x + 16, y + 300, w - 32, 26), who, 18, soft, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+        chips = [] if caught.get("curio") else [f"{caught['cm']} cm", f"{caught.get('kg', 0)} kg",
+                                                "★" * caught.get("stars", 1) + "☆" * (3 - caught.get("stars", 1))]
+        if chips:
+            cw = (w - 56) / 3
+            for i, words in enumerate(chips):
+                chip = QRectF(x + 20 + i * (cw + 8), y + 334, cw, 34)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, 22))
+                p.drawRoundedRect(chip, 17, 17)
+                gold = i == 2
+                pen.text(chip, words, 20, QColor(196, 140, 30) if gold else ink, Qt.AlignmentFlag.AlignCenter,
+                         QFont.Weight.Black)
+        count = min(1.0, max(0.0, (at - 0.8) / 0.8))
+        shown = round(caught["leaves"] * _ease_out(count))
+        pen.text(QRectF(x + 16, y + 376, w - 32, 36), "Landed by the chat!" if caught.get("monster") else f"+{shown} Leaves",
+                 30, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        if v.get("total") and not v.get("helped"):
+            pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
+                     Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+        if v.get("helped"):  # who reeled, and each one's share
+            for shown_n in (3, 2, 1):  # as many helpers as fit at a readable size, long names cut short
+                names = [(n if len(n) <= 14 else n[:13].rstrip(" _-") + "…", got) for n, _p, got in v["helped"][:shown_n]]
+                more = len(v["helped"]) - len(names)
+                words = "Helpers: " + " · ".join(f"{n} +{got}" for n, got in names) + (f" +{more} more" if more > 0 else "")
+                if pen.width(words, 14, QFont.Weight.Bold) <= w - 40:
+                    break
+            pen.text(QRectF(x + 20, y + 408, w - 40, 22), words, 17, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter,
+                     QFont.Weight.Bold)
+        p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge goes on before the stamps, so it never cuts across them
+        p.setPen(QPen(tint, 5))
+        p.drawPath(shape)
+        if v.get("page") in pg.SPOTS:  # a ribbon on the card's bottom edge, inside the pond's picture
+            ribbon = QRectF(cx - 150, y + h - 14, 300, 30)
+            p.setPen(QPen(QColor(RARITY["legendary"][2]), 2))
+            p.setBrush(QColor(24, 28, 26, 240))
+            p.drawRoundedRect(ribbon, 15, 15)
+            pen.text(ribbon.adjusted(12, 0, -12, 0), f"{pg.SPOTS[v['page']]['name']} page done!", 19,
+                     QColor(RARITY["legendary"][2]), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        stamp = _pop((at - 0.9) / 0.3)
+        for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
+                                               ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
+            if not shown_ or stamp <= 0:
+                continue
+            p.save()
+            p.translate(sx, y + 64)
+            p.rotate(turn)
+            p.scale(stamp, stamp)
+            width = 112 if words == "NEW!" else 156  # the burst is as wide as its word needs, so no letter is cut
+            star = QPainterPath()
+            for i in range(24):
+                r = (width / 2) * (1.0 if i % 2 == 0 else 0.84)
+                a = math.pi * 2 * i / 24
+                pt = QPointF(r * math.cos(a), r * 0.62 * math.sin(a))
+                star.moveTo(pt) if i == 0 else star.lineTo(pt)
+            star.closeSubpath()
+            p.setPen(QPen(QColor(255, 255, 255), 3))
+            p.setBrush(color)
+            p.drawPath(star)
+            room = width * 0.66
+            pen.text(QRectF(-width / 2, -20, width, 40), words, pen.fit(words, 22, room, QFont.Weight.Black),
+                     QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+            p.restore()
+    if rare and layer == "sparks":  # sparkles round the card
         for i in range(8):
             a = at * 1.3 + i * math.pi / 4
             sx, sy = cx + math.cos(a) * w * 0.56, cy + math.sin(a) * h * 0.53
@@ -3349,19 +3378,50 @@ def _events(p, pen, box, v: dict[str, Any], detail: float) -> None:
             p.setOpacity(1.0)
 
 
+PAINTED = os.environ.get("SPRIGCAST_POND_PAINTED", "") == "1"  # paint the whole card even with the native engine
+
+
+def _known(v: dict[str, Any]) -> dict[str, Any]:
+    return {**v, "spot": v.get("spot") if v.get("spot") in pg.SPOTS else "garden",
+            "season": v.get("season") if v.get("season") in pg.SEASONS else "summer",
+            "time": v.get("time") if v.get("time") in pg.TIMES else "day"}
+
+
+def listed(parts: drawn.Parts, v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0) -> drawn.Drawn:
+    """The same card as paint(), as a list the engine draws: the pond, the angler, the rod and the fish are placed by
+    it, and only the rings, drops and words are painted (user 2026-12-30). `parts` keeps what holds still."""
+    v = _known(v)
+    p = drawn.Layered(parts, W, H, detail)
+    try:
+        base = _base(v, settings, detail)
+        p.drawn.image(f"base:{base.cacheKey()}", base, 0, 0, W, H)
+        _moving(p, v, settings, detail)
+        return p.finish()
+    finally:  # a painter left open on a picture brings SprigCast down
+        p.end()
+
+
+def _part(p, name: str, shows, box, paint) -> None:
+    """paint(p), a bit of the card that holds still while `shows` is the same: kept when the engine draws the card."""
+    if isinstance(p, drawn.Layered):
+        p.part(name, shows, box, paint)
+    else:
+        paint(p)
+
+
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     """The card at one moment: the still parts copied, the moving parts drawn over them."""
     from PySide6.QtGui import QPainter
 
-    v = {**v, "spot": v.get("spot") if v.get("spot") in pg.SPOTS else "garden",
-         "season": v.get("season") if v.get("season") in pg.SEASONS else "summer",
-         "time": v.get("time") if v.get("time") in pg.TIMES else "day"}
+    v = _known(v)
     if _small(settings):
         return _paint_small(v, settings, detail)
     image = _base(v, settings, detail).copy()
     p = QPainter(image)
     try:
-        _moving(p, v, settings, detail, image)
+        if detail != 1.0:
+            p.scale(image.width() / W, image.height() / H)
+        _moving(p, v, settings, detail)
     finally:  # a painter left open on a picture brings SprigCast down
         p.end()
     return image
@@ -3544,7 +3604,7 @@ def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float
     p.restore()
 
 
-def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
+def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float) -> None:
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
@@ -3553,10 +3613,10 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    if detail != 1.0:
-        p.scale(image.width() / W, image.height() / H)
     pen = sg.Pen(p, settings)
     box = QRectF(*SCENE)
+    inside = (box.x(), box.y(), box.right(), box.bottom())
+    look_of = (pen.text_color.rgba(), pen.accent.rgba(), pen.family)
     window = QPainterPath()
     window.addRoundedRect(box, 30, 30)
     p.save()
@@ -3570,11 +3630,16 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         if plate is None:
             view = ""
         else:
-            p.drawImage(box, plate)
             tint = {"fog": (226, 232, 230, 70), "rain": (40, 54, 70, 60), "storm": (40, 54, 70, 100),
                     "snow": (214, 226, 240, 44), "wind": (206, 214, 200, 22)}.get(v.get("weather", "clear"))
-            if tint:
-                p.fillRect(box, QColor(*tint))
+
+            def the_view(p) -> None:
+                p.setClipPath(window)
+                p.drawImage(box, plate)
+                if tint:
+                    p.fillRect(box, QColor(*tint))
+
+            _part(p, "view", (plate.cacheKey(), tint), inside, the_view)
     camera = _camera(view)
     near = view == "close"
     small = 0.55 if near else 1.0  # close at the float, things are drawn at their true size, not the sign-sized ones
@@ -3869,9 +3934,17 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             banner = [("The Pond Monster got away… it will be back", 24, gold, QFont.Weight.Bold)]
     if v.get("sheet"):
         banner = []
-        _sheet(p, pen, box, v["sheet"], detail)
+
+        def the_sheet(p) -> None:
+            p.setClipPath(window)
+            _sheet(p, sg.Pen(p, settings), box, v["sheet"], detail)
+
+        _part(p, "sheet", (repr(v["sheet"]), look_of), inside, the_sheet)
     if banner:
-        _hud(p, pen, box, banner, bar)
+        shows = ([(words, size, QColor(color).rgba(), weight) for words, size, color, weight in banner],
+                 bar and (*bar[:3], bar[3].rgba()), look_of)
+        _part(p, "words", shows, (box.x() + 12, box.bottom() - 180, box.right() - 12, box.bottom() - 12),
+              lambda p: _hud(p, sg.Pen(p, settings), box, banner, bar))
     _events(p, pen, box, v, detail)
     p.restore()
     if card:  # over everything, and free of the pond's edge: it pops a little past it
@@ -4037,6 +4110,7 @@ class PondCastSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._parts = drawn.Parts()  # what's painted of a card the engine draws, kept between frames
         self._size = _box({**self.defaults, **self.settings})  # of what is on screen, so nothing stretches on a change
         self._playing: list[list] = []  # [sound, how far in, how loud]
         self._quiet: np.ndarray | None = None
@@ -4061,10 +4135,12 @@ class PondCastSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         settings = self.settings
         now = time.monotonic()
-        if settings.get("sound", True) and not showing.chat_only(settings):
+        # A pond that's silent (muted, off air, asleep) takes no sound: another one may be heard (Dew, build 13)
+        unheard = self.asleep or self.heard_on == ()
+        if settings.get("sound", True) and not unheard and not showing.chat_only(settings):
             lively = bool(settings.get("idle_life", True)) and not settings.get("hide_idle") and not _small(settings)
             try:
-                cues = sound_cues(now, lively)
+                cues = sound_cues(now, lively, self.heard_on)
             except (KeyError, TypeError, AttributeError):  # the cast changed under us (another thread): next block
                 cues = []
             for name, gain in cues:
@@ -4108,7 +4184,10 @@ class PondCastSource(Source):
                 self._size = hidden[1]
                 return painted.clear_frame(*hidden[1])
         key = (repr(sorted(shown.items())), repr(sorted(settings.items())), self.detail)
-        frame = self._card.picture(key, paint, shown, settings, self.detail)
+        if drawn.wanted() and not PAINTED and not small:
+            frame = self._card.picture(("listed", key), listed, self._parts, shown, settings, self.detail)
+        else:
+            frame = self._card.picture(key, paint, shown, settings, self.detail)
         if frame is not None and self._card.box:
             self._size = self._card.box
         return frame

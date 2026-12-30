@@ -754,10 +754,9 @@ LEAN_ROOM = 0.7  # how big a leaned picture (Tilt) is drawn in Before and after:
 class EngineGrab:
     """The Filters window's pictures from the engine.
 
-    With the native engine both come from it, as two small views of the source alone (Engine.set_view): Before
-    with no looks at all and After with the window's unapplied filters (Engine.set_view_effects), so filters only
-    the native engine draws (Backdrop) show too, and the pictures come every frame, ready for the window to take
-    15 times a second. The Python engine draws them on request instead (Engine.grab_source), 5 times a second.
+    While the engine draws, both come from it as two small views of the source alone (Engine.set_view): Before
+    with no looks at all and After with the window's unapplied filters (Engine.set_view_effects), and the pictures come every frame, ready for the window to take
+    15 times a second. Opened before the engine runs, it asks for single pictures (Engine.grab_source), 5 a second.
     stop() lets go of the views when the window closes.
 
     PC 2026-11-22: After showed nothing with Backdrop. Asking for Before let go of After's view every time, and the
@@ -1492,7 +1491,7 @@ class FiltersDialog(CardWindow):
         self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
                                 " border-radius: 18px; }")
         # Preview first (user 2026-11-21): with a picture, the window edits a copy. Changes show only in the
-        # After side until Apply puts them on the source (and the stream); Cancel or × drops them. Sound filters
+        # After side until Save puts them on the source (and the stream); Cancel or × drops them. Sound filters
         # Sound filters too (user 2026-11-21): you hear the draft in the window (Listen After), not on the stream.
         self.real = source
         self.preview_first = picture or sound
@@ -1822,8 +1821,8 @@ class FiltersDialog(CardWindow):
         root.setSpacing(0)
         root.addWidget(head)
         root.addLayout(body, 1)
-        self.apply_button = QPushButton(tt("Apply"))
-        self.apply_button.setStyleSheet(theme.PRIMARY_STYLE + theme.APPLY_COLORS)
+        self.apply_button = QPushButton(tt("Save"))
+        self.apply_button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS)
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply)
@@ -1838,7 +1837,7 @@ class FiltersDialog(CardWindow):
             foot.setStyleSheet(f"#filtersFoot {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
             footer = QHBoxLayout(foot)
             footer.setContentsMargins(16, 10, 16, 10)
-            promise = QLabel(tr("Nothing changes on stream until you press Apply."))
+            promise = QLabel(tr("Nothing changes on stream until you press Save."))
             promise.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
             footer.addWidget(promise)
             footer.addStretch(1)
@@ -1850,7 +1849,7 @@ class FiltersDialog(CardWindow):
 
     def use_look(self, look) -> None:
         """A Quick Look: Tone (made if there's none, switched on) set to the look over its defaults; Crisp's sharpness
-        too for Crisp. Nothing else changes, and nothing goes on stream until Apply."""
+        too for Crisp. Nothing else changes, and nothing goes on stream until Save."""
         from sprigcast.app.filter_looks import CRISP, TONE, tone_for
 
         filters = self._editing()
@@ -1971,7 +1970,7 @@ class FiltersDialog(CardWindow):
         return flt
 
     def rename_selected(self) -> bool:
-        """F2 or a double-click: name the picked filter (the window's own copy; Apply keeps it)."""
+        """F2 or a double-click: name the picked filter (the window's own copy; Save keeps it)."""
         from sprigcast.app import card as popups
 
         flt = self._current()
@@ -1996,7 +1995,7 @@ class FiltersDialog(CardWindow):
             copy_filters(self._shown())
 
     def paste(self) -> int:
-        """The copied filters into this window's list (Apply still puts them on the stream)."""
+        """The copied filters into this window's list (Save still puts them on the stream)."""
         pasted = paste_filters(self._editing(), {self.media}, self._own_canvas())
         if pasted:
             self._refresh(len(self._shown()) - 1)
@@ -2089,7 +2088,7 @@ class FiltersDialog(CardWindow):
         if self.collection is not None:
             self.collection.set_shares_filters(self.real, on)
             if self.preview_first:
-                self._on_change(save=False)  # a choice about the source, not a filter change: no Apply needed
+                self._on_change(save=False)  # a choice about the source, not a filter change: no Save needed
             else:
                 self.on_change(save=False)
 

@@ -88,7 +88,7 @@ print(json.dumps({"garden": str(path), "logs": str(logbook.log_dir()), "bloom": 
 
 # In a WARNING line: trouble that must never happen at start-up.
 BAD = re.compile(r"partially initialized|circular import|ImportError|ModuleNotFoundError|DLL load failed"
-                 r"|could not be played|isn't available|OpenGL 3\.3 unavailable|Traceback", re.IGNORECASE)
+                 r"|could not be played|isn't available|couldn't start its graphics|Traceback", re.IGNORECASE)
 LEVEL = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ (ERROR|CRITICAL|WARNING) ")
 
 
@@ -107,10 +107,8 @@ print(command[0])
 
 
 def drew_with(text: str) -> bool:
-    """Whether the log names the graphics it drew with: the native engine's device and its frames started, or Python's
-    drawing. (Beside a working engine Python's graphics stay closed, so their line isn't there: PR 2318.)"""
-    native = re.search(r"engine: device: \S.*(?: on \S|, feature level \d)", text) and "engine: engine: started" in text
-    return bool(native or re.search(r"graphics: .*, OpenGL \S", text))
+    """Whether the log names the graphics it drew with: the engine's device and its frames started."""
+    return bool(re.search(r"engine: device: \S.*(?: on \S|, feature level \d)", text) and "engine: engine: started" in text)
 
 
 def problems(text: str) -> list[str]:

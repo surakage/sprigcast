@@ -1,6 +1,6 @@
 // The compositor's arithmetic, shared by the Direct3D 11 compositor (compositor.cpp) and the OpenGL one
 // (gl_compositor.cpp): where an item's corners go, its filters' defaults, eases and leans. Plain numbers only, so
-// both draw a bloom from exactly the same quads (render/compositor.py and core/scene.py, line for line).
+// both draw a bloom from exactly the same quads (core/scene.py, line for line).
 #pragma once
 
 #include "redraw.h"
@@ -187,7 +187,7 @@ inline float share_of(uint64_t bits) {
     return static_cast<float>(bits % 10007) / 10007.0f;
 }
 
-// render/compositor.py shape_reach: how big the leaf or bloom transition must grow to cover the canvas (its level
+// render/reach.py shape_reach: how big the leaf or bloom transition must grow to cover the canvas (its level
 // at the furthest of 64 points on each edge, centred, height 1), plus 2%.
 inline float shape_reach(int mode, int width, int height, float progress) {
     constexpr double LEAF_TURN = 0.785, LEAF_SPIN = 0.5, BLOOM_SPIN = 1.2;
@@ -446,7 +446,7 @@ inline bool moving_regions_on() {
 
 // Whether a w x h picture placed as `q` is drawn bigger than it is (and squeezed neither way): the shaders then read
 // it through a sharper curve, so it doesn't turn soft. At its own size or smaller it is read as always.
-// SPRIGCAST_SOFT_SCALING=1: never. (render/compositor.py drawn_bigger)
+// SPRIGCAST_SOFT_SCALING=1: never.
 inline bool drawn_bigger(const Corner (&q)[4], int w, int h) {
     static const bool off = env_says_off("SPRIGCAST_SOFT_SCALING");
     const double across = std::hypot(q[1].u - q[0].u, q[1].v - q[0].v) * w;

@@ -566,12 +566,12 @@ class CameraTab(SetCard):
         self.remove = pill("Remove", theme.REMOVE_COLORS, self._remove)  # (user 2026-12-02: Remove buttons are red)
         self.setup_row = line("Camera Driver", held(self.setup, self.remove))
         self.privacy = pill("Open settings", "", lambda: self.vc.open_privacy_settings())
-        self.privacy.setToolTip(tr("Windows Settings → Privacy & security → Camera"))
+        self.privacy.setToolTip(tr("Windows Settings › Privacy & security › Camera"))
         self.privacy_row = line("Privacy", self.privacy)
         # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
         # opens that page itself when it asks, and this button opens it again.
         self.allow = pill("Open System Settings", "", self._open_mac_settings)
-        self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
+        self.allow.setToolTip(tr("System Settings › General › Login Items & Extensions › Camera Extensions: "
                                  "turn SprigCast Camera on"))
         self.allow_row = line("Allow", self.allow)
         # (Lichen, Ubuntu build 21) each system's own setup: Program Files on Windows, a camera extension on a Mac,

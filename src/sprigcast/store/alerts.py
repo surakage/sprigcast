@@ -60,7 +60,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 85, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 86, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -627,7 +627,6 @@ def hellos(live: bool) -> list[StreamEvent]:
     return out
 
 
-PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
 def tag_of(event: StreamEvent) -> tuple[str, str]:

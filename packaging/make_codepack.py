@@ -19,7 +19,7 @@ LAST = (["store"], ["lang"])  # folders with nothing the start needs first
 PROBE = """
 import json, sys
 import sprigcast.app.main, sprigcast.app.main_window
-import av, moderngl, keyring  # loaded as the window is made
+import av, keyring  # loaded as the window is made
 keyring.get_keyring()
 found = [(n, m.__spec__.origin) for n, m in list(sys.modules.items()) if getattr(m, "__spec__", None)]
 print("PROBE" + json.dumps([(n, o) for n, o in found if isinstance(o, str) and o.endswith(".py")]))

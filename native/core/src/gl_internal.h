@@ -72,8 +72,8 @@ struct Target {
     int height() const { return texture.height; }
 };
 
-// Makes `out` a width x height RGBA8 picture to draw into (see-through), sampled repeating at its edges as the
-// Python engine's are. SC_ERR_DEVICE when the driver refuses.
+// Makes `out` a width x height RGBA8 picture to draw into (see-through), sampled repeating at its edges.
+// SC_ERR_DEVICE when the driver refuses.
 int make_target(int width, int height, Target &out);
 // The same with another texture format (an NV12 output's R8 Y plane, its RG8 CbCr plane).
 int make_target(int width, int height, GLenum internal, GLenum format, Target &out);
@@ -117,7 +117,7 @@ struct Snapshot {
     std::unordered_map<uint64_t, size_t> by_id;
 };
 
-// The compositor's program (render/compositor.py VERTEX_SHADER and FRAGMENT_SHADER, from shader_gl.h), its
+// The compositor's program (GLSL_VERTEX_SHADER and GLSL_FRAGMENT_SHADER, shader_gl.h), its
 // uniforms' places and the quad it draws.
 struct Program {
     GLuint id = 0, vao = 0, vbo = 0;

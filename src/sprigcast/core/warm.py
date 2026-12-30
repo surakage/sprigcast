@@ -12,7 +12,6 @@ from __future__ import annotations
 import importlib
 import logging
 import sys
-import threading
 import time
 
 log = logging.getLogger(__name__)
@@ -58,7 +57,7 @@ MODULES = [
     "sprigcast.app.lowend", "sprigcast.app.optimize", "sprigcast.app.connections_page",
     "sprigcast.app.getting_started", "sprigcast.app.media_dialog", "sprigcast.app.game_dialog",
     "sprigcast.app.camera_popup", "sprigcast.app.web_page_dialog",
-    "sprigcast.app.settings_cards", "sprigcast.app.going_live_cards", "sprigcast.app.recording_cards",
+    "sprigcast.app.settings_cards", "sprigcast.app.settings_places", "sprigcast.app.going_live_cards", "sprigcast.app.recording_cards",
     "sprigcast.app.sound_cards", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
     "sprigcast.app.projector", "sprigcast.app.stream_details_dialog",
     # A place's pop-up (Mike SC-QEEB52, live on an E2-7110): its first open held the window 8.5 s, inside the SVG
@@ -276,15 +275,9 @@ def _move_to_local(cred) -> int:
         return 0
 
 
-keyring_loading = threading.Event()  # set while warm_keyring is at it: a read from the window would wait for it
-
-
 def warm_keyring() -> None:
     """Load the saved-password store (keyring and its Windows backend) in the background: the first stream
-    key read loaded it on the window's thread, which froze 2.9 s on the PC (2026-11-16). Reads nothing.
-    While it loads, the off-screen Settings warm-up waits (it reads a place's key, and would wait here too:
-    16.6 s on a cold build machine, 2026-11-19)."""
-    keyring_loading.set()
+    key read loaded it on the window's thread, which froze 2.9 s on the PC (2026-11-16). Reads nothing."""
     try:
         began = time.perf_counter()
         windows_store_only()
@@ -297,5 +290,3 @@ def warm_keyring() -> None:
                  type(backend).__name__)
     except Exception as exc:  # noqa: BLE001 (no store here: reading a key says so when it happens)
         log.info("warm-up: password store unavailable: %s", exc)
-    finally:
-        keyring_loading.clear()

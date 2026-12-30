@@ -32,7 +32,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's copy of the garden
-WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
+WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake while no engine shows it
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
 ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15
@@ -662,13 +662,17 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
 
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     menu = V1Menu("", button)
+    from sprigcast.app import shown_places
+
+    gone = shown_places.chat_hidden()
+    listed = [s for s in sims if s[2] not in gone] or sims
     seen: list[str] = []
-    for _id, _label, platform in sims:
+    for _id, _label, platform in listed:
         if platform not in seen:
             seen.append(platform)
     for platform in seen:
         menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
-        for sim_id, label, where in sims:
+        for sim_id, label, where in listed:
             if where != platform:
                 continue
             action = menu.addAction(platform_logos.icon(platform, 18), tt(label))

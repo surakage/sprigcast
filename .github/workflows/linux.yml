@@ -81,6 +81,7 @@ jobs:
           tail -n 40 start.txt
           grep -q "start-up: window up" start.txt
           grep -q "Linux: not built yet here" start.txt
+          grep -q "its engine's file is missing" start.txt  # not built in this job: the window says so and stays up
 
   tests:  # one check to look at: green only when all four parts are
     needs: parts

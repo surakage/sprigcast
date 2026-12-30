@@ -2326,3 +2326,79 @@ def test_twitch_chat_names_a_reward_only_when_one_is_picked(cc, monkeypatch):
     monkeypatch.setattr(phone_viewers, "sharing", lambda: True)
     assert cc._how_throw(s) == "Type !catch to throw a Basket, or use the Twitch extension or the SprigCast app."
     assert not cc.twitch_typed({**s, "jar_rewards": False})  # both switched off by the streamer: left off
+
+
+def test_the_engine_draws_the_stage_as_it_is_painted(cc, monkeypatch):
+    """User 2026-12-30: the critters are drawn by the engine. The list shows what the painter showed, moves and all."""
+    from sprigcast.core import drawn
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    kind = next(iter(cc.critter_types.COLORS))
+    card = ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True, 0.7, True, (kind,), "")
+    told = f"moplet|1|#ff8800|12|{next(iter(cc.critter_battle.moves()))}|"
+    moments = [(), ("spawn", 0.5, "", "", ""), ("spawn", 1.8, "", "", ""), ("run", 1.4, "", "", ""),
+               ("throw", 0.3, "jar", "caught", "Fern"), ("throw", 1.3, "jar", "caught", "Fern"),
+               ("throw", 4.0, "jar", "caught", "Fern"), ("throw", cc.BROKE_OUT_S + 0.4, "jar", "fled", "Fern"),
+               ("help", 0.3, told, "hit back", "Fern"), ("help", cc.HELP_HIT_S + 0.1, told, "hit back", "Fern"),
+               ("help", cc.HELP_HIT_S + 1.5, told, "hit back", "Fern")]
+    parts = drawn.Parts()
+    for look in ("critter", "card"):
+        for move in moments:
+            for wild in (card, (*card[:1], True, *card[2:10], "Singed")):
+                was = np.asarray(painted.Frame()(cc.paint(wild, {"look": look}, 1.0, move, 3.0))).astype(int)
+                now = cc.listed(parts, wild, {"look": look}, 1.0, move, 3.0).picture().astype(int)
+                off = np.abs(was - now).max(axis=2)
+                assert (off > 24).mean() < 0.02, (look, move)
+                assert off.mean() < 1.0, (look, move)
+
+
+def test_a_waiting_critter_paints_its_plate_once(cc, monkeypatch):
+    from sprigcast.core import drawn
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    kind = next(iter(cc.critter_types.COLORS))
+    card = ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True, 0.7, True, (kind,), "")
+    parts = drawn.Parts()
+    lists = [cc.listed(parts, card, {"look": "card"}, 1.0, (), 2.0 + i / 12) for i in range(4)]
+    said = [{p.key for p in d.places if not p.key.startswith("art:")} for d in lists]
+    assert {k.partition(":")[0] for k in said[0]} == {"plate", "time left", "health", "shadow"}
+    assert said[0] == said[1] == said[2] == said[3]  # only its film moves on
+    later = cc.listed(parts, (*card[:5], 0.5, *card[6:]), {"look": "card"}, 1.0, (), 3.0)
+    assert {p.key.partition(":")[0] for p in later.places if p.key not in said[0] and p.key[:4] != "art:"} == {"time left"}
+
+
+def test_a_source_hands_the_engine_a_list(cc, monkeypatch):
+    from sprigcast.core import drawn
+
+    cc.spawn(cc._SETTINGS, time.monotonic() - 60, cc.find("Moplet"), rng=Rolls())
+    monkeypatch.setattr(cc.STATE, "card", ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True))
+    monkeypatch.setattr(cc.STATE, "visit", None)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    source = cc.CritterCatchSource("cc-1", {})
+    assert isinstance(source.video_frame(), drawn.Drawn)
+    monkeypatch.setattr(cc, "PAINTED", True)  # SPRIGCAST_CATCH_PAINTED=1 goes back
+    assert isinstance(source.video_frame(), np.ndarray)
+
+
+def test_a_mirrored_picture_is_flipped_for_the_engine():
+    """The engine turns pictures and never mirrors them: scale(-1, 1) came out upside down there."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from sprigcast.core import drawn
+
+    image = QImage(4, 2, QImage.Format.Format_ARGB32_Premultiplied)
+    for x in range(4):
+        for y in range(2):
+            image.setPixel(x, y, 0xFF000000 | (x * 60) << 16 | y * 200)
+    d, whole = drawn.Drawn(20, 10), QImage(20, 10, QImage.Format.Format_ARGB32_Premultiplied)
+    whole.fill(0)
+    p = QPainter(whole)
+    for on in (d, p):
+        on.translate(12, 3)
+        on.scale(-1, 1)
+        on.drawImage(QRectF(2, 1, 4, 2), image)
+    p.end()
+    ((_key, given, x, y, w, h, turn, crop, _op),) = d.items()
+    assert (x, y, w, h, turn, crop) == (6, 4, 4, 2, 0.0, (0, 0, 0, 0))
+    assert [given.pixel(i, 1) for i in range(4)] == [whole.pixel(6 + i, 5) for i in range(4)]

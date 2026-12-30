@@ -6,14 +6,14 @@
 // pictures by copies back that the frame thread never waits for (a pixel buffer per copy and a fence that says
 // when it is done), so neither side ever waits on the other's slow work, nor on the graphics card.
 //
-// What only Windows has stays out (each call says so and Python does that part as before): preview windows the
+// What only Windows has stays out (each call says so and Python does that part): preview windows the
 // engine shows itself (Python shows the copies), screen and window capture, the virtual camera's block, and frames
 // kept on the card for an encoder. Browser pages and helpers' pictures come from their shared memory (shm_open),
 // as on Windows. Move transitions (move.cpp) and items' own shaders (Prism, as GLSL) are drawn here as on Windows.
 //
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
-// Python's engine takes over.
+// render/native_again.py starts a new one.
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"
 #include "compose_math.h"
@@ -482,8 +482,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
-    // sc_engine_canvas_read, done by the frame thread (no OpenGL on Python's threads, whose own context it would
-    // knock off: Python's compositor draws there): the ask's number, the frame from which it is read, the answer.
+    // sc_engine_canvas_read, done by the frame thread (no OpenGL on Python's threads): the ask's number, the frame from which it is read, the answer.
     uint64_t read_asked[SC_ENGINE_CANVASES] = {}, read_done[SC_ENGINE_CANVASES] = {};
     uint64_t read_from[SC_ENGINE_CANVASES] = {};
     std::vector<uint8_t> read_pixels[SC_ENGINE_CANVASES];

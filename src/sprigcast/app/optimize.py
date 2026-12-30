@@ -240,14 +240,12 @@ def _check_graphics(p: PcProfile) -> str:
     found = ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"
     try:  # what really draws: with no graphics driver it is the CPU, whatever card is fitted
         from sprigcast.app.lowend import software_drawing
-        from sprigcast.render import compositor
+        from sprigcast.render import card
 
-        p.extra["renderer"] = compositor.RENDERER
-        if software_drawing(compositor.RENDERER):
-            from sprigcast.render import software_gl
-
-            what = tr("Graphics without OpenGL 3.3") if software_gl.ACTIVE else tr("No graphics driver")
-            return tr("{what}: the CPU draws the picture ({how})", what=what, how=software_drawing(compositor.RENDERER))
+        p.extra["renderer"] = card.RENDERER
+        if software_drawing(card.RENDERER):
+            what = tr("No graphics driver")
+            return tr("{what}: the CPU draws the picture ({how})", what=what, how=software_drawing(card.RENDERER))
     except Exception:
         pass
     return found
@@ -1031,6 +1029,37 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     return changes
 
 
+def to_480(c: SceneCollection) -> list:
+    """The streams that could go down to 480p (30 fps at most) when the processor's encoder can't keep up even on
+    its lightest preset (Mike, build 11: 960x540 on ultrafast was about a quarter of his PC). Only offered: the
+    picture gets softer, so the streamer says yes. Each item: (place, apply)."""
+    from sprigcast.output.recorder import shrink_to
+
+    canvases = {cv.id: cv for cv in c.canvases}
+    found = []
+    for o in _stream_outputs(c):
+        canvas = canvases.get(o.canvas)
+        if canvas is None:
+            continue
+        now_size = o.size or (canvas.width, canvas.height)
+        size = shrink_to(*now_size, 480)
+        if size is None:
+            continue  # already 480p or smaller
+        now_fps = o.fps or canvas.fps
+        fps, kbps = min(30, now_fps), min(o.bitrate_kbps, STEP_KBPS[(480, 30)])
+
+        # What Optimize may bring it back up to later (never past it): what it was before any cut of Optimize's.
+        before = _cut_from(o, now_size, now_fps)
+        was = list(before) if before is not None else [*now_size, now_fps, o.bitrate_kbps]
+
+        def apply(o=o, size=size, fps=fps, kbps=kbps, was=was):
+            o.size, o.fps, o.bitrate_kbps = size, fps, kbps
+            _note_cut(o, was, [*size, fps, kbps])
+
+        found.append((o, apply))
+    return found
+
+
 def _cut_from(o, now_size, now_fps) -> tuple | None:
     """(width, height, fps, kbps) Optimize lowered this place from, while it's still as Optimize left it."""
     cut = o.optimize_cut or {}
@@ -1262,7 +1291,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
         notes.append("No stream set up yet. Add one in Settings › Going Live › Destinations, then run this again.")
     held = p.extra.get(HELD) or []
     if held:
-        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "
+        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings › "
                      "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")

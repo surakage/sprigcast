@@ -86,7 +86,8 @@ class BrandKitWindow(RailWindow):
         self.window_ = window
         self._kit_card = None
         self._seeds = None
-        self._lights = None
+        self._lights_made = None
+        self._light_steps: list = []
         super().__init__(page, parent or window)
         self.share_button = QPushButton(tt("Share") + "  ▾")
         self.share_button.setObjectName("shareKit")
@@ -100,14 +101,14 @@ class BrandKitWindow(RailWindow):
 
     def page_shown(self, key: str) -> None:
         self.share_button.setVisible(key == "brand")
-        if self._lights is not None:
+        if self._lights_made is not None:
             if key == "lights":
                 from sprigcast import key_lights
 
                 key_lights.read_all()
-                self._lights.look_timer.start()
+                self._lights_made.look_timer.start()
             else:
-                self._lights.look_timer.stop()
+                self._lights_made.look_timer.stop()
 
     # My Brand -------------------------------------------------------------------------------------------------
 
@@ -440,11 +441,42 @@ class BrandKitWindow(RailWindow):
     # Lights ---------------------------------------------------------------------------------------------------
 
     def page_lights(self) -> QWidget:
-        from sprigcast.app.lights_window import LightsWindow
-        from sprigcast.app.settings_window import _page, _scrolled
+        """Made in parts, a tick apart: at once it held the window 0.3 s on the PC (Dew, build 12)."""
+        from sprigcast.app.rail_window import edge_page
 
-        lights = self._lights = LightsWindow(self)
-        lights.hide()
+        self._light_scroll, page = edge_page()
+
+        def make() -> None:
+            from sprigcast.app.lights_window import LightsWindow
+
+            self._lights_made = LightsWindow(self, fill=False)
+            self._lights_made.hide()
+
+        self._light_steps = [make, lambda: self._lights_made.refresh(), lambda: self._lay_lights(page)]
+        if self.isVisible():
+            QTimer.singleShot(0, self, self._light_step)
+        else:
+            self._finish_lights()
+        return self._light_scroll
+
+    def _light_step(self) -> None:
+        if self._light_steps:
+            self._light_steps.pop(0)()
+            if self._light_steps:
+                QTimer.singleShot(0, self, self._light_step)
+
+    def _finish_lights(self) -> None:
+        while self._light_steps:
+            self._light_steps.pop(0)()
+
+    @property
+    def _lights(self):
+        """The Lights page's parts (whatever is still to come is made now), or None before it's opened."""
+        self._finish_lights()
+        return self._lights_made
+
+    def _lay_lights(self, page: QWidget) -> None:
+        lights = self._lights_made
         lights.tabs.hide()
 
         def every_card(_page: str = "") -> None:
@@ -462,7 +494,6 @@ class BrandKitWindow(RailWindow):
         # (no clipping) Your Lights and Add Lights beside When on a wide window, one above the other on a narrow
         # one; Viewers, the widest, under them across the page
         from sprigcast.app.card import flatten_section
-        from sprigcast.app.rail_window import edge_page
 
         # (0.8 flat, Petal set 15-b) each part under its own tinted bar, flat on the pane, edge to edge
         flatten_section(lights.lights_frame, line_on_top=False, edge=True)  # its rows bring their own edge
@@ -478,7 +509,6 @@ class BrandKitWindow(RailWindow):
         right.setSpacing(0)
         right.addWidget(_lent(lights.rules_frame))
         right.addStretch(1)
-        scroll, page = edge_page()
         rows = page.layout()
         rows.setSpacing(0)
         columns = self._light_columns = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -491,9 +521,7 @@ class BrandKitWindow(RailWindow):
         every_card()  # after lending (lending shows a card): no lights = only Add Lights
         QTimer.singleShot(0, self, lambda: self.page_shown(self.current_page()))
         rows.addStretch(1)
-        self._light_scroll = scroll
-        QTimer.singleShot(0, self, self._fit_lights)
-        return scroll
+        self._fit_lights()
 
     def _fit_lights(self) -> None:
         """Side by side only when both columns fit whole in the page (no card cut at the right)."""
@@ -530,8 +558,9 @@ class BrandKitWindow(RailWindow):
                     signal.disconnect(slot)
                 except (RuntimeError, TypeError):
                     pass
-        if self._lights is not None:
-            self._lights.look_timer.stop()
+        self._light_steps.clear()
+        if self._lights_made is not None:
+            self._lights_made.look_timer.stop()
         super().done(result)
         refresh = getattr(self.window_, "_refresh_all", None)
         if self._kit_card is not None and callable(refresh):

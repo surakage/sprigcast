@@ -148,7 +148,7 @@ def test_faces_come_in_the_whole_cameras_picture_never_from_before_it_was_whole(
 
 
 def test_the_engine_hands_over_what_is_on_and_takes_it_off_again():
-    engine, fake = bridge_tests._engine(), bridge_tests.FakeCompositor()
+    engine, fake = bridge_tests._engine(), bridge_tests.FakePictures()
     engine._sources["cam"] = bridge_tests.EngineVideo()
     engine.previews = frozenset({"h"})
     engine._collection.scenes[0].items.append(SceneItem(source="cam"))
@@ -161,7 +161,7 @@ def test_the_engine_hands_over_what_is_on_and_takes_it_off_again():
     worn.put("hats", "cam", draw)
     bridge_tests._run(engine, fake, seconds=0.2)
     assert engine._native.worn == {"cam": ((8, 8), ((HAT, 8, 8),))} and set(asked) == {(8, 8)}
-    assert HAT in engine._native.lists and fake.rendered == []
+    assert HAT in engine._native.lists
     worn.take_off("hats")
     bridge_tests._run(engine, fake, seconds=0.2)
     assert engine._native.worn == {}

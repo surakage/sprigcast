@@ -39,18 +39,6 @@ def test_states_hide_items_and_round_trip():
     assert col.state_hidden(part) == set()
 
 
-class FakeCompositor:
-    def __init__(self):
-        self.parts, self.drawn = {}, []
-
-    def render_part(self, key, size, scene, sizes, fades=None):
-        self.drawn.append(([i.source for i in scene.items if i.visible], fades))
-        return key
-
-    def read(self, key):
-        return b""
-
-
 def test_engine_fades_between_states(monkeypatch):
     from sprigcast.render import engine as engine_mod
     from sprigcast.render.engine import Engine
@@ -60,25 +48,21 @@ def test_engine_fades_between_states(monkeypatch):
     col = _collection()
     col.set_state("p-cam", "Quiet")
     engine = Engine(col)
-    fake = FakeCompositor()
-    engine._render_parts(fake, {}, 0.0)
-    assert fake.drawn[-1] == (["frame"], None)  # Quiet hides the alert
+
+    def shown():
+        view, fades = engine._state_view(engine._collection, engine._collection.scene("p-cam"))
+        return [i.source for i in view.items if i.visible], fades
+
+    assert shown() == (["frame"], None)  # Quiet hides the alert
     new = col.model_copy(deep=True)
     new.set_state("p-cam", "Alert showing")
     engine._start_state_fades(engine._collection, new)
     engine._collection = new
     clock[0] += 0.15  # halfway through the fade
-    engine._render_parts(fake, {}, 0.0)
-    visible, fades = fake.drawn[-1]
+    visible, fades = shown()
     assert visible == ["frame", "alert"] and fades == {"alert": pytest.approx(0.5)}
     clock[0] += 1.0  # done
-    engine._render_parts(fake, {}, 0.0)
-    assert fake.drawn[-1] == (["frame", "alert"], None)
-    # Being edited: every item shows, whatever the state.
-    new.set_state("p-cam", "Quiet")
-    engine.editing_part = "p-cam"
-    engine._render_parts(fake, {}, 0.0)
-    assert fake.drawn[-1] == (["frame", "alert"], None)
+    assert shown() == (["frame", "alert"], None)
 
 
 def test_hotkey_actions_list_states():
@@ -86,9 +70,6 @@ def test_hotkey_actions_list_states():
 
     ids = [a for a, _ in actions(_collection())]
     assert "state:p-cam:" in ids and "state:p-cam:Quiet" in ids and "state:p-cam:Alert showing" in ids
-
-
-moderngl = pytest.importorskip("moderngl")
 
 
 def test_live_panel_and_dialog(tmp_path, monkeypatch):
@@ -138,45 +119,22 @@ def test_live_panel_and_dialog(tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_gpu_fading_item_is_drawn_at_its_opacity():
+def test_a_fading_item_is_drawn_at_its_opacity(drawing):
     import numpy as np
 
-    from sprigcast.render.compositor import Compositor
+    from sprigcast.core.scene import Scene, SceneItem
 
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
     col = _collection()
-    comp.upload("frame", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
-    comp.upload("alert", np.full((8, 8, 4), (0, 0, 255, 255), dtype=np.uint8))
+    drawing.upload("frame", np.full((8, 8, 4), (255, 0, 0, 255), dtype=np.uint8))
+    drawing.upload("alert", np.full((8, 8, 4), (0, 0, 255, 255), dtype=np.uint8))
     part = col.scene("p-cam").model_copy(deep=True)
     part.items[1].x = 20
-    comp.render_part("p-cam", (64, 36), part, {"frame": (8, 8), "alert": (8, 8)}, {"alert": 0.5})
-    img = np.frombuffer(comp.read("part:p-cam"), dtype=np.uint8).reshape(36, 64, 4)
+    sizes = {"frame": (8, 8), "alert": (8, 8)}
+    drawing.parts = {("cam", "h"): drawing.render_part("p-cam", (64, 36), part, sizes, {"alert": 0.5})}
+    show = Scene(id="show", name="Show", canvas="h", items=[SceneItem(source="cam")])
+    drawing.render(col.canvas("h"), show, {**sizes, "cam": (64, 36)})
+    img = drawing.read("h")
     assert tuple(img[4, 4]) == (255, 0, 0, 255)  # not fading: solid
     r, g, b, a = (int(v) for v in img[4, 24])
     assert abs(a - 128) <= 2 and abs(b - 128) <= 2  # half way, premultiplied
-    comp.release()
 
-
-def test_the_sprigs_pass_works_out_each_sprigs_look_once_per_collection():
-    """Heavy run 2026-11-17: 17 sprigs on two canvases cost 11-120 ms a frame, mostly a deep copy of every sprig
-    as its Live state shows it, every frame. It's kept until the collection changes."""
-    from sprigcast.render.engine import Engine
-
-    col = _collection()
-    col.set_state("p-cam", "Quiet")
-    engine = Engine(col)
-    fake = FakeCompositor()
-    seen = []
-    fake.render_part = lambda key, size, scene, sizes, fades=None: seen.append(scene) or key
-    engine._render_parts(fake, {}, 0.0)
-    engine._render_parts(fake, {}, 0.0)
-    assert len(seen) == 2 and seen[0] is seen[1]  # the same view, not a fresh copy each frame
-    assert [i.source for i in seen[0].items if i.visible] == ["frame"]
-    new = engine._collection.model_copy(deep=True)
-    new.set_state("p-cam", None)
-    engine._collection = new  # a change: worked out again
-    engine._render_parts(fake, {}, 0.0)
-    assert [i.source for i in seen[-1].items if i.visible] == ["frame", "alert"]
