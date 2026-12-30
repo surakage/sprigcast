@@ -209,9 +209,10 @@ _advert: Advert | None = None
 _refused: tuple | None = None  # (address, port) the mDNS port was refused for: not tried or logged again until it changes
 
 
-def sync(listening_on_lan: bool, port: int) -> None:
+def sync(listening_on_lan: bool, port: int, address: str | None = None) -> None:
     """Advertise while the Control API listens on the home network (on `port`), stop otherwise. Window thread; asked
-    again now and then (control_server HOME_LOOK_MS), so it follows a new home address."""
+    again now and then (control_server HOME_LOOK_MS), so it follows a new home address. `address`: the home address
+    already looked up on a worker."""
     global _advert, _refused
     import os
 
@@ -219,7 +220,10 @@ def sync(listening_on_lan: bool, port: int) -> None:
 
     if os.environ.get("SPRIGCAST_NO_MDNS"):  # (tests: no answering on the machine's network)
         listening_on_lan = False
-    address = lan_address() if listening_on_lan else None
+    if not listening_on_lan:
+        address = None
+    elif address is None:
+        address = lan_address()
     want = (address, int(port)) if address and port else None
     have = (_advert.address, _advert.port) if _advert is not None else None
     if want == have:

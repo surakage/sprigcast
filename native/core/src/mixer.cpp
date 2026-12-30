@@ -140,18 +140,41 @@ void ramp(float *b, int from, int count, double start, double end) {  // numpy l
     }
 }
 
+bool both_sides_asked() {
+#ifdef _MSC_VER
+    char *text = nullptr;
+    size_t n = 0;
+    const bool said = _dupenv_s(&text, &n, "SPRIGCAST_BOTH_SIDES") == 0 && text && *text && *text != '0';
+    std::free(text);
+    return said;
+#else
+    const char *text = std::getenv("SPRIGCAST_BOTH_SIDES");
+    return text && *text && *text != '0';
+#endif
+}
+
 // One of FFmpeg's audio filter chains (core/filters.py FFmpegAudioFilter: equalizer, RNNoise, low cut, ...), run
 // here on the mixer's thread instead of in Python a block at a time: a mic with one of these was pulled through
 // Python every 21 ms, and on a busy PC its sound ran dry (PC 2026-11-21). The same chain as Python's: abuffer, the
 // filters, aformat back to 48 kHz stereo float, abuffersink; a filter that holds sound back is padded with silence
 // at the start, so each block comes out the size it went in.
+//
+// Most microphones are one channel, handed on as two alike sides, and FFmpeg worked both out: RNNoise 1.5% of a core
+// for two, 0.6% for one. While a sound's sides have been the same in every sample, a chain of filters that treat the
+// sides alike (one_side_does) runs on one of them and the other is a copy: the same samples out, bit for bit. The
+// first block whose sides differ makes the chain again for both, fed with what it last heard so its filters know the
+// sound; it stays so from then on. SPRIGCAST_BOTH_SIDES=1: always both, as before.
 struct Stage {
+    static constexpr int KEPT = 12;  // blocks (about a quarter second) a chain is fed again when its sides part
     AVFilterGraph *graph = nullptr;
     AVFilterContext *src = nullptr, *sink = nullptr;
     AVFrame *in = nullptr, *out = nullptr;
     int64_t pts = 0;
     std::deque<float> pending;  // filtered, interleaved, not handed out yet
     size_t held = 0;            // samples (of each side) of silence put in so far: how late the chain is
+    bool one_side = false;      // the left side stands for both
+    std::string made_from;      // the chain, to make it again for both sides
+    std::deque<std::vector<float>> heard;  // one_side: the last KEPT blocks as they came in (one side)
 
     Stage() = default;
     Stage(const Stage &) = delete;
@@ -165,9 +188,34 @@ struct Stage {
         src = sink = nullptr;
     }
 
-    void make(const std::string &spec, std::string &why) {
+    // Every filter in the chain gives two alike sides the same samples as one alone (tests/test_native_filters.py).
+    static bool one_side_does(const std::string &spec) {
+        static const std::set<std::string> known{"acompressor", "afftdn", "agate", "arnndn", "bass", "deesser",
+                                                 "equalizer", "highpass", "treble"};
+        static const bool both = both_sides_asked();
+        bool any = false;
+        for (size_t at = 0; at < spec.size();) {
+            const size_t end = std::min(spec.find('\n', at), spec.size());
+            const std::string line = spec.substr(at, end - at);
+            at = end + 1;
+            if (line.empty()) continue;
+            if (!known.count(line.substr(0, line.find('\t')))) return false;
+            any = true;
+        }
+        return any && !both;
+    }
+
+    static bool alike(const float *b) {
+        for (int i = 0; i < BLOCK; ++i)
+            if (b[2 * i] != b[2 * i + 1]) return false;
+        return true;
+    }
+
+    void make(const std::string &spec, std::string &why, bool single) {
         using sc::ffm::fg;
         using sc::ffm::ff;
+        one_side = single;
+        made_from = spec;
         if (!sc::ffm::fg_ready.load() || !sc::ffm::ff_ready.load()) {
             why = "FFmpeg's filters aren't loaded";
             return;
@@ -195,7 +243,8 @@ struct Stage {
             }
             return true;
         };
-        if (!add("abuffer", "time_base=1/48000:sample_rate=48000:sample_fmt=fltp:channel_layout=stereo", &src)) return;
+        const std::string sides = one_side ? "mono" : "stereo";
+        if (!add("abuffer", "time_base=1/48000:sample_rate=48000:sample_fmt=fltp:channel_layout=" + sides, &src)) return;
         AVFilterContext *last = src;
         size_t at = 0;
         while (at < spec.size()) {
@@ -215,7 +264,7 @@ struct Stage {
             last = made;
         }
         AVFilterContext *shape = nullptr;
-        if (!add("aformat", "sample_fmts=fltp:channel_layouts=stereo:sample_rates=48000", &shape)) return;
+        if (!add("aformat", "sample_fmts=fltp:sample_rates=48000:channel_layouts=" + sides, &shape)) return;
         if (!add("abuffersink", "", &sink)) return;
         if (fg.avfilter_link(last, 0, shape, 0) < 0 || fg.avfilter_link(shape, 0, sink, 0) < 0) {
             why = "couldn't link the chain";
@@ -225,19 +274,57 @@ struct Stage {
         if (e < 0) why = "the chain couldn't be set up: " + sc::ffm::av_text(e);
     }
 
+    // The sides came apart: the chain for both, fed the last blocks it heard (what comes out of those is dropped).
+    bool widen() {
+        auto wide = std::make_unique<Stage>();
+        std::string why;
+        wide->make(made_from, why, false);
+        if (!why.empty()) return false;
+        std::array<float, static_cast<size_t>(BLOCK) * 2> block{};
+        for (const auto &one : heard) {
+            for (int i = 0; i < BLOCK; ++i) block[2 * i] = block[2 * i + 1] = one[i];
+            if (!wide->run(block.data())) return false;
+        }
+        std::swap(graph, wide->graph);
+        std::swap(src, wide->src);
+        std::swap(sink, wide->sink);
+        std::swap(in, wide->in);
+        std::swap(out, wide->out);
+        std::swap(pending, wide->pending);
+        pts = wide->pts;
+        held = wide->held;
+        one_side = false;
+        heard.clear();
+        return true;
+    }
+
     bool run(float *b) {
         using sc::ffm::fg;
         using sc::ffm::ff;
+        if (one_side) {
+            if (!alike(b)) {
+                if (!widen()) return false;
+            } else {
+                std::vector<float> one;
+                if (heard.size() >= KEPT) {  // (the oldest one's memory again)
+                    one = std::move(heard.front());
+                    heard.pop_front();
+                }
+                one.resize(static_cast<size_t>(BLOCK));
+                for (int i = 0; i < BLOCK; ++i) one[i] = b[2 * i];
+                heard.push_back(std::move(one));
+            }
+        }
         in->format = AV_SAMPLE_FMT_FLTP;
         in->sample_rate = RATE;
         in->nb_samples = BLOCK;
-        ff.av_channel_layout_default(&in->ch_layout, 2);
+        ff.av_channel_layout_default(&in->ch_layout, one_side ? 1 : 2);
         if (ff.av_frame_get_buffer(in, 0) < 0) return false;
         auto *l = reinterpret_cast<float *>(in->data[0]);
-        auto *r = reinterpret_cast<float *>(in->data[1]);
-        for (int i = 0; i < BLOCK; ++i) {
-            l[i] = b[2 * i];
-            r[i] = b[2 * i + 1];
+        for (int i = 0; i < BLOCK; ++i) l[i] = b[2 * i];
+        if (!one_side) {
+            auto *r = reinterpret_cast<float *>(in->data[1]);
+            for (int i = 0; i < BLOCK; ++i) r[i] = b[2 * i + 1];
         }
         in->pts = pts;
         pts += BLOCK;
@@ -282,7 +369,7 @@ struct Graph {
         const auto close = [&](bool rinse) {
             if (part.empty() || !why.empty()) return;
             auto stage = std::make_unique<Stage>();
-            stage->make(part, why);
+            stage->make(part, why, Stage::one_side_does(part));
             part.clear();
             if (!why.empty()) return;
             if (rinse) {
@@ -306,7 +393,7 @@ struct Graph {
         close(false);
         if (stages.empty() && why.empty()) {  // (nothing in it: FFmpeg's own copy, as before)
             auto stage = std::make_unique<Stage>();
-            stage->make(spec, why);
+            stage->make(spec, why, false);
             if (why.empty()) stages.push_back(std::move(stage));
         }
         if (!why.empty()) stages.clear();

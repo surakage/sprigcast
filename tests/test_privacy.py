@@ -196,6 +196,7 @@ def test_the_stream_report_is_scrubbed(tmp_path):
     report._start_writer()  # lines are written on a thread of their own
     report._write(f"  0:15  Twitch Enhanced: disconnected: 'rtmp://ingest.example.net/app/{ENHANCED_KEY}'")
     report.finish([])
+    report.wait_written()  # (finish no longer waits on the window's thread: Mike, build 11)
     assert not report._writer.is_alive() and "0:15  Twitch Enhanced" in report.path.read_text(encoding="utf-8")
     assert _leaks(report.path.read_text(encoding="utf-8")) == []
 

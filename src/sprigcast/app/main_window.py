@@ -164,7 +164,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake
+from sprigcast.core import awake, hurry
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -420,10 +420,11 @@ def sample_image(kind: str, settings: dict, simulation: str | None = None):
         full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
         # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
         make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
-        if simulation and cls is not None:
-            frame = cls.sample(full, simulation=simulation)
-        else:
-            frame = make(full) if make is not None else None
+        with hurry.unwaiting():
+            if simulation and cls is not None:
+                frame = cls.sample(full, simulation=simulation)
+            else:
+                frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
@@ -14712,7 +14713,8 @@ class MainWindow(QMainWindow):
         # worker. Asked once, after the first stream of a minute or more.
         from sprigcast.app import share_reports
 
-        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection)
+        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection,
+                                        written=getattr(report, "wait_written", None))
         if seconds >= share_reports.MIN_SECONDS and not share_reports.asked():
             QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds))
         health, self._health = getattr(self, "_health", None), None
@@ -14899,7 +14901,7 @@ class MainWindow(QMainWindow):
         return bool(saved)
 
     WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # while the password store loads: later, then never
+    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
 
     def warm_settings(self) -> None:
         """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
@@ -14911,7 +14913,8 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.core import warm
 
-        if warm.keyring_loading.is_set():  # the password store is still loading on its worker: not now
+        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
+        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
             self._warm_waits = getattr(self, "_warm_waits", 0) + 1
             if self._warm_waits <= self.WARM_SETTINGS_TRIES:
                 QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
