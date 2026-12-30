@@ -8,6 +8,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -28,6 +29,7 @@ from sprigcast.core.lang import tt
 ROW_GAP = 0  # (0.8 flat) rows touch: a hairline under each splits them
 ROW_H = 44
 BESIDE = 300  # a control wider than this goes under its name instead of beside it
+BESIDE_PICK = 310  # a drop-down's: 26 letters of its bold ink, the longest a plugin's pick asks for
 
 
 def style() -> str:
@@ -100,13 +102,15 @@ class SetRow(QFrame):
         self.label.setWordWrap(True)  # (longer in other languages: two lines, never cut)
         self.label.setMinimumHeight(0)
         self.control = _control(control)
+        self.control.setParent(self)  # (before it's measured: styled where it will stay, once)
         if tip:
             self.control.setToolTip(tip)
         self.setToolTip(self.control.toolTip())
         if not self.control.accessibleName():
             self.control.setAccessibleName(self.label.text())
         # A one-line name keeps its own words' width; a wide control goes under it
-        under = not beside and self.control.sizeHint().width() > BESIDE
+        most = BESIDE_PICK if isinstance(self.control, QComboBox) else BESIDE
+        under = not beside and self.control.sizeHint().width() > most
         box = QVBoxLayout(self) if under else QHBoxLayout(self)
         box.setContentsMargins(2, 7, 2, 9 if under else 7)  # (0.8: flat rows on the page, no card round them)
         box.setSpacing(6 if under else 12)

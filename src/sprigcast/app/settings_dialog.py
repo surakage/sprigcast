@@ -712,6 +712,12 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
     box.addLayout(row)
 
 
+def _bold_combos(part: QWidget) -> None:
+    for box in (*([part] if isinstance(part, QComboBox) else ()), *part.findChildren(QComboBox)):
+        if not box.styleSheet().endswith(BOLD_COMBO):
+            box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
+
+
 BOLD_COMBO = " QComboBox { font-size: 14px; font-weight: 700; }"
 CONNECT_WORDS = ("Connect", "Sign In", "Pair", "Link")  # a card button that makes a link: green
 DISCONNECT_WORDS = ("Disconnect", "Sign Out", "Unpair", "Unlink", "Forget")  # one that undoes it: red
@@ -1119,6 +1125,7 @@ class SettingsDialog(CardDialog):
                 if key in TIPS:
                     (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
                 made[key] = widget
+                _bold_combos(widget)  # before it has a row: styled again there, it cost a third of the boxes' time
             made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
             made.update(self._row_buttons())  # (Aster) a name and a plain button: "Tier Board"  [Open Board]
             plugin_steps.build(self, cls, made, off_form)
@@ -1238,8 +1245,7 @@ class SettingsDialog(CardDialog):
                 alert_list.build(self, cls, grab is not None and wants_preview(cls))
             else:
                 self._tabify(cls, grab is not None and wants_preview(cls))
-        for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
-            box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
+        _bold_combos(self)  # (user 2026-12-03) crisp and bolder, as the boxes
         # (Petal plugins6) the frame's one way to keep what you set: a slate Done (the red × at the top leaves it)
         # (user 12-27) the plugin pop-up's foot: Cancel (the head's × moved here) and Save, like every other pop-up
         self.ok = self.add_buttons(tr("Save"))
@@ -1264,7 +1270,7 @@ class SettingsDialog(CardDialog):
 
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
-                plugin_steps.fit_preview(self)
+                plugin_steps.fit_preview(self, grab)
                 plugin_steps.place_test(self)  # (Petal plugins6) a sky Test under it, its play menu
         if self.listed:
             alert_list.finish(self)
@@ -2643,7 +2649,7 @@ class SettingsDialog(CardDialog):
             if own is not None:
                 return own
         if key in self.camera_keys and isinstance(default, str):  # (Marigold 12-27, Critter Faces as a tool) a camera
-            box = combo()  # leaf of the garden by name; its id is what's kept
+            box = combo(more=BOLD_COMBO)  # leaf of the garden by name; its id is what's kept
             box.addItem(tt(str(getattr(self._cls, "camera_blank", "") or "No Camera")), "")  # (Marigold: "Any Camera")
             for leaf in camera_leaves(self.collection):
                 box.addItem(leaf.name, leaf.id)
@@ -2667,7 +2673,7 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if key in self.bloom_keys and isinstance(default, str):  # (user 2026-12-05) a bloom picker, not a text box
-            box = combo()
+            box = combo(more=BOLD_COMBO)
             box.setEditable(True)
             box.addItem("", "")
             for name in _bloom_names(self.collection):
@@ -2729,7 +2735,7 @@ class SettingsDialog(CardDialog):
         if key == "font" and isinstance(default, str) and not default.lower().endswith((".ttf", ".otf")):
             # (user 2026-12-22 "add all the fonts available to windows mac and linux") the short list, then every
             # installed font A-Z, added the first time the list opens or the box is typed in (fast to show)
-            box = combo(cls=FontBox)
+            box = combo(cls=FontBox, more=BOLD_COMBO)
             box.setEditable(True)
             box.addItem(tr("SprigCast's Own"), "")
             for family in style.FONTS[1:]:
@@ -2748,7 +2754,7 @@ class SettingsDialog(CardDialog):
             return box  # (with steps, plugin_steps._row puts the % beside the box, as on every other row)
         live = dict(getattr(self._cls, "live_choices", None) or {})
         if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
-            box = combo()
+            box = combo(more=BOLD_COMBO)
             try:
                 options = list(live[key](dict(getattr(self, "_opened_with", None) or {})))
             except Exception:  # noqa: BLE001 - nothing to offer yet
@@ -2772,9 +2778,9 @@ class SettingsDialog(CardDialog):
             if key in self.reward_picks:
                 from sprigcast.app.card import ElideCombo
 
-                box = combo(9, ElideCombo)
+                box = combo(9, ElideCombo, BOLD_COMBO)
             else:
-                box = combo()
+                box = combo(more=BOLD_COMBO)
             for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
@@ -2927,11 +2933,15 @@ class SettingsDialog(CardDialog):
 
             sliders = [r for k, r in self.ranges.items() if isinstance(self.defaults.get(k), (int, float))
                        and not isinstance(self.defaults.get(k), bool)]
-            widest = 0
+            widest, tried = 0, set()
             for k, r in self.ranges.items():
                 if r not in sliders:
                     continue
                 least, most, step, _suffix = r
+                alike = (isinstance(self.defaults.get(k), float), least, most, step)
+                if alike in tried:  # (a box as wide as one measured already: Acorn Toss made 200 to learn 8 widths)
+                    continue
+                tried.add(alike)
                 if isinstance(self.defaults.get(k), float):
                     probe, bar = _decimal_slider(float(least), float(least), least, most, step)
                     bar.deleteLater()
@@ -2999,7 +3009,8 @@ class SettingsDialog(CardDialog):
                 code.setCursorPosition(0)
             share = _solid_share(text)
             solid.setText(f"{share}%" if share is not None else "")
-            solid.setVisible(share is not None)
+            if share is None or solid.parentWidget() is not None:  # (not in the pill yet: it shows with it)
+                solid.setVisible(share is not None)
 
         def from_code(text: str) -> None:
             edit.setText(_with_alpha(text, edit.text()))

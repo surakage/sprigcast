@@ -385,13 +385,18 @@ class SampleGrab:
         if self.film is not None:
             back(self._film_picture(time.monotonic()))
             return
+        back(self.picture(settings))
+
+    def picture(self, settings: dict):
+        """The sample for these choices, painted when they've changed: a pop-up sizes its Preview by the same picture
+        it then shows (it was painted three times on each opening)."""
         simulation = self.simulation or self.focus
         key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
             self._key, self._frame = key, _with_air(_as_rgba(self.cls, settings, simulation))
             if sample_waiting(self.cls):  # part of it still being painted: painted again on the next look
                 self._key = None
-        back(self._frame)
+        return self._frame
 
     def stop(self) -> None:
         self._end_film()
@@ -622,6 +627,11 @@ def simulations_of(cls, settings: Callable[[], dict | None] | dict | None = None
         return []
 
 
+def shown(grab, cls, settings: dict):
+    """The sample the Preview shows for these choices: the grab's own picture, else one painted here."""
+    return grab.picture(settings) if isinstance(grab, SampleGrab) else _with_air(_as_rgba(cls, settings))
+
+
 WIDE = 1.7  # a sample this many times wider than tall goes across the top of the pop-up (Alerts, Live Captions;
 # Dew's sweep 53: the overlay family cards too, Roll Call and Fan Crown were drawn tiny in the left column)
 
@@ -636,7 +646,7 @@ def wide_shape(grab, settings: Callable[[], dict | None]) -> tuple[int, int] | N
         now = settings() or {}
     except Exception:  # noqa: BLE001
         now = {}
-    rgba = _with_air(_as_rgba(cls, now))
+    rgba = shown(grab, cls, now)
     if rgba is None:
         return None
     h, w = rgba.shape[:2]
