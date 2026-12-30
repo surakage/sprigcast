@@ -172,8 +172,12 @@ class _Row(QWidget):
                 # (a list read as it opens, named by its plugin: TikTok gifts) a long name ends in "…", whole on hover
                 box = combo(9, ElideCombo) if callable(extra) else combo(9)
                 if kind == "choice":
-                    for key, label in (extra() if callable(extra) else extra):
+                    from sprigcast.app.card import SHORT_ROLE
+
+                    for key, label, *short in (extra() if callable(extra) else extra):
                         box.addItem(str(label) if callable(extra) else tt(label), key)
+                        if short:  # (a gift's name without its coins, for the closed box when the label won't fit)
+                            box.setItemData(box.count() - 1, short[0], SHORT_ROLE)
                     if callable(extra):
                         box.currentTextChanged.connect(box.setToolTip)
                     at = box.findData(value.strip().lower())

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, settings_parts, theme
-from sprigcast.app.card import FIELD_STYLE, ElideCombo, combo
+from sprigcast.app.card import FIELD_STYLE, SHORT_ROLE, ElideCombo, combo
 from sprigcast.app.list_cards import CARD_H, Lines  # noqa: F401 (settings_dialog and tests take them from here)
 from sprigcast.app.list_cards import Card as _Card
 from sprigcast.app.list_cards import Short as _Short  # noqa: F401
@@ -72,9 +72,12 @@ class _ElideEdit(QLineEdit):
         self.initStyleOption(frame)
         self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, frame, p, self)
         room = self._room()
+        words, box = self.text(), self.parent()
+        if isinstance(box, QComboBox) and box.currentIndex() >= 0 and words == box.currentText():
+            words = str(box.itemData(box.currentIndex(), SHORT_ROLE) or words)  # (Petal) the name alone: no cut price
         p.setPen(self.palette().color(self.foregroundRole()))
         p.drawText(room, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+                   self.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, room.width()))
 
     def _room(self):
         m = self.textMargins()
@@ -252,6 +255,7 @@ class PunishmentCards:
         for gift, coins in tikfinity.gift_choices():
             self.gift.addItem(tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
                               else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift)
+            self.gift.setItemData(self.gift.count() - 1, gift, SHORT_ROLE)  # (Petal) never a cut price
         self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),

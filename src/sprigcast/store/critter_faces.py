@@ -1264,15 +1264,16 @@ def gift_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
     return [(name, gift.lower()) for name, _reward, gift in _rows(settings) if gift]
 
 
-def gift_choices() -> list[tuple[str, str]]:
-    """The TikTok Gift column's list: None, then every gift TikFinity knows or was seen, by its coins."""
+def gift_choices() -> list[tuple]:
+    """The TikTok Gift column's list: None, then every gift TikFinity knows or was seen, by its coins, each with its
+    name alone for the closed box when the whole label won't fit (a price never cut in half)."""
     from sprigcast.chat import tikfinity
     from sprigcast.core.lang import tr
 
     out = [("", "None")]
     for gift, coins in tikfinity.gift_choices():
         out.append((gift.lower(), tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
-                    else tr("{gift} (1 coin)", gift=gift) if coins else gift))
+                    else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift))
     return out
 
 

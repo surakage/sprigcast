@@ -1031,7 +1031,7 @@ def test_a_tiktok_gift_puts_its_filter_on_as_a_paid_pick(cf, monkeypatch):
     assert cf.on_now(s, 1031.0) == "fox" and cf.PICK["bits"] and cf.PICK["by"] == "Moss"
     monkeypatch.setattr(cf, "GIFTS_ON", False)
     assert cf.heard(sent("Rose", ref="d")) is None  # only where TikFinity runs
-    names = [label for _key, label in cf.gift_choices()]
+    names = [row[1] for row in cf.gift_choices()]
     assert names[0] == "None" and "Rose (1 coin)" in names
 
 
@@ -1046,3 +1046,21 @@ def test_a_saved_gift_stays_in_filter_rewards_where_it_isnt_offered(cf, monkeypa
     wide = TableEditor("", (*columns, ("TikTok Gift", "choice", cf.gift_choices)))
     wide.setText("fox | r2 | my own gift")
     assert wide.text().split("|")[2].strip() == "my own gift".lower()
+
+
+def test_a_long_gift_label_never_shows_a_cut_price(cf):
+    """(Petal) in the narrow table "Money Gun (50…" read as 50 coins: closed, a label that won't fit is the name."""
+    from PySide6.QtWidgets import QComboBox
+
+    from sprigcast.app.table_editor import TableEditor
+
+    table = TableEditor("", (*cf.CritterFaces.tables["filter_rewards"][:2], ("TikTok Gift", "choice", cf.gift_choices)))
+    table.setText("banana |  | money gun")
+    box = [b for b in table.findChildren(QComboBox) if b.currentData() == "money gun"][0]
+    assert box.currentText() == "Money Gun (500 coins)" and box.itemData(box.currentIndex(), cf_short()) == "Money Gun"
+
+
+def cf_short():
+    from sprigcast.app.card import SHORT_ROLE
+
+    return SHORT_ROLE
