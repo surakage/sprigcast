@@ -458,3 +458,17 @@ def _every_starter_line_is_answered():
 
     partners._STARTED.clear()
     yield
+
+
+@pytest.fixture(scope="module")
+def drawing():
+    """Sapwood's drawing on its own, for tests that look at pixels (tests/drawing.py)."""
+    from sprigcast import sprigcore
+
+    if not sprigcore.drawing_available():
+        pytest.skip("libsprigcore isn't built here")
+    from drawing import Drawing
+
+    made = Drawing()
+    yield made
+    made.close()

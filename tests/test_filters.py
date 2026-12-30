@@ -155,21 +155,6 @@ def test_mixer_applies_audio_filters():
 
 # GPU ----------------------------------------------------------------------------------------
 
-moderngl = pytest.importorskip("moderngl")
-
-
-@pytest.fixture(scope="module")
-def compositor():
-    from sprigcast.render.compositor import Compositor
-
-    try:
-        comp = Compositor()
-    except Exception as exc:
-        pytest.skip(f"no OpenGL context: {exc}")
-    yield comp
-    comp.release()
-
-
 def render_one(comp, rgba, filters, size=(16, 16)):
     canvas = Canvas(id="f", width=size[0], height=size[1])
     comp.upload("src", np.full((size[1], size[0], 4), rgba, dtype=np.uint8))
@@ -177,51 +162,51 @@ def render_one(comp, rgba, filters, size=(16, 16)):
     comp.effects = {"src": fx} if fx.active else {}
     scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src")])
     comp.render(canvas, scene, {"src": size})
-    img = np.frombuffer(comp.read("f"), dtype=np.uint8).reshape(size[1], size[0], 4)
+    img = comp.read("f")
     return tuple(int(v) for v in img[8, 8])
 
 
-def test_gpu_no_filter_is_identity(compositor):
-    assert render_one(compositor, (200, 100, 50, 255), []) == (200, 100, 50, 255)
+def test_gpu_no_filter_is_identity(drawing):
+    assert render_one(drawing, (200, 100, 50, 255), []) == (200, 100, 50, 255)
 
 
-def test_gpu_chroma_key_removes_green_and_keeps_red(compositor):
-    assert render_one(compositor, (0, 255, 0, 255), [flt("chroma_key")]) == (0, 0, 0, 0)  # empty canvas shows through
-    r, g, b, _ = render_one(compositor, (255, 0, 0, 255), [flt("chroma_key")])
+def test_gpu_chroma_key_removes_green_and_keeps_red(drawing):
+    assert render_one(drawing, (0, 255, 0, 255), [flt("chroma_key")]) == (0, 0, 0, 0)  # empty canvas shows through
+    r, g, b, _ = render_one(drawing, (255, 0, 0, 255), [flt("chroma_key")])
     assert r > 240 and g < 10 and b < 10
 
 
-def test_gpu_color_correction(compositor):
-    r, g, b, _ = render_one(compositor, (200, 100, 50, 255), [flt("color_correction", saturation=-1.0)])
+def test_gpu_color_correction(drawing):
+    r, g, b, _ = render_one(drawing, (200, 100, 50, 255), [flt("color_correction", saturation=-1.0)])
     assert abs(r - g) <= 2 and abs(g - b) <= 2  # grey
-    r, g, b, _ = render_one(compositor, (200, 100, 50, 255), [flt("color_correction", opacity=50)])
+    r, g, b, _ = render_one(drawing, (200, 100, 50, 255), [flt("color_correction", opacity=50)])
     assert 95 <= r <= 105  # half blended over black
-    r, g, b, _ = render_one(compositor, (100, 100, 100, 255), [flt("color_correction", brightness=0.2)])
+    r, g, b, _ = render_one(drawing, (100, 100, 100, 255), [flt("color_correction", brightness=0.2)])
     assert r == pytest.approx(151, abs=2)
-    r, g, b, _ = render_one(compositor, (255, 255, 255, 255), [flt("color_correction", color="#ff0000")])
+    r, g, b, _ = render_one(drawing, (255, 255, 255, 255), [flt("color_correction", color="#ff0000")])
     assert (r, g, b) == (255, 0, 0)
 
 
-def test_gpu_luma_key_removes_dark(compositor):
-    assert render_one(compositor, (10, 10, 10, 255), [flt("luma_key", luma_min=0.2)])[:3] == (0, 0, 0)
-    assert render_one(compositor, (200, 200, 200, 255), [flt("luma_key", luma_min=0.2)])[:3] == (200, 200, 200)
+def test_gpu_luma_key_removes_dark(drawing):
+    assert render_one(drawing, (10, 10, 10, 255), [flt("luma_key", luma_min=0.2)])[:3] == (0, 0, 0)
+    assert render_one(drawing, (200, 200, 200, 255), [flt("luma_key", luma_min=0.2)])[:3] == (200, 200, 200)
 
 
-def test_gpu_scroll_moves_the_image(compositor):
+def test_gpu_scroll_moves_the_image(drawing):
     canvas = Canvas(id="f", width=16, height=16)
     img = np.zeros((16, 16, 4), dtype=np.uint8)
     img[:, :8] = (255, 0, 0, 255)
     img[:, 8:] = (0, 0, 255, 255)
-    compositor.upload("src", img)
-    compositor.effects = {"src": video_effects([flt("scroll", speed_x=8.0)])}
+    drawing.upload("src", img)
+    drawing.effects = {"src": video_effects([flt("scroll", speed_x=8.0)])}
     scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src")])
-    compositor.time = 0.0
-    compositor.render(canvas, scene, {"src": (16, 16)})
-    before = np.frombuffer(compositor.read("f"), dtype=np.uint8).reshape(16, 16, 4)[8, 2]
-    compositor.time = 1.0  # 8 px to the side: the left half now shows blue
-    compositor.render(canvas, scene, {"src": (16, 16)})
-    after = np.frombuffer(compositor.read("f"), dtype=np.uint8).reshape(16, 16, 4)[8, 2]
-    compositor.effects, compositor.time = {}, 0.0
+    drawing.time = 0.0
+    drawing.render(canvas, scene, {"src": (16, 16)})
+    before = drawing.read("f")[8, 2]
+    drawing.time = 1.0  # 8 px to the side: the left half now shows blue
+    drawing.render(canvas, scene, {"src": (16, 16)})
+    after = drawing.read("f")[8, 2]
+    drawing.effects, drawing.time = {}, 0.0
     assert before[0] == 255 and after[2] == 255
 
 
@@ -233,7 +218,7 @@ def render_full(comp, img, filters):
     comp.effects = {"src": fx} if fx.active else {}
     scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src")])
     comp.render(canvas, scene, {"src": (w, h)})
-    out = np.frombuffer(comp.read("f"), dtype=np.uint8).reshape(h, w, 4).copy()
+    out = comp.read("f")
     comp.effects = {}
     return out
 
@@ -245,52 +230,52 @@ def test_lut_filter_settings():
     assert not video_effects([flt("lut", look="file", file="")]).active  # no file picked yet: nothing to do
 
 
-def test_gpu_lut_mono_and_from_file(compositor, tmp_path):
+def test_gpu_lut_mono_and_from_file(drawing, tmp_path):
     from sprigcast.core import looks
 
-    r, g, b, _ = render_one(compositor, (200, 60, 30, 255), [flt("lut", look="mono")])
+    r, g, b, _ = render_one(drawing, (200, 60, 30, 255), [flt("lut", look="mono")])
     assert abs(r - g) <= 2 and abs(g - b) <= 2
     swap = looks.identity(9)[..., ::-1].copy()  # a file that swaps red and blue
     path = looks.write_cube(tmp_path / "swap.cube", swap)
-    assert render_one(compositor, (200, 60, 30, 255), [flt("lut", look="file", file=str(path))])[:3] == \
+    assert render_one(drawing, (200, 60, 30, 255), [flt("lut", look="file", file=str(path))])[:3] == \
         pytest.approx((30, 60, 200), abs=2)
-    half = render_one(compositor, (200, 60, 30, 255), [flt("lut", look="file", file=str(path), amount=50)])
+    half = render_one(drawing, (200, 60, 30, 255), [flt("lut", look="file", file=str(path), amount=50)])
     assert half[:3] == pytest.approx((115, 60, 115), abs=2)
-    assert render_one(compositor, (200, 60, 30, 255), [flt("lut", look="file", file=str(tmp_path / "x.cube"))])[:3] \
+    assert render_one(drawing, (200, 60, 30, 255), [flt("lut", look="file", file=str(tmp_path / "x.cube"))])[:3] \
         == (200, 60, 30)  # a missing file leaves the picture alone
-    assert str(tmp_path / "x.cube") in compositor.load_errors
+    assert str(tmp_path / "x.cube") in drawing.load_errors
 
 
-def test_gpu_shapes_cut_the_corners(compositor):
+def test_gpu_shapes_cut_the_corners(drawing):
     img = np.full((64, 96, 4), (200, 100, 50, 255), np.uint8)
     drawn = [name for name, _label in SHAPES if name not in ("rounded", "image")]  # every drawn preset
     assert {"circle", "heart", "star", "diamond", "triangle", "flower", "arch", "squircle"} <= set(drawn)
     for shape in drawn:
-        out = render_full(compositor, img, [flt("shape", shape=shape)])
+        out = render_full(drawing, img, [flt("shape", shape=shape)])
         assert out[32, 48, 3] == 255, shape  # the middle stays
         assert out[1, 1, 3] == 0 and out[62, 94, 3] == 0, shape  # corners are cut away
         assert out[32, 4, 3] == 0, shape  # sits in the middle at the short side's size
-    out = render_full(compositor, img, [flt("shape", shape="circle", stretch=True)])
+    out = render_full(drawing, img, [flt("shape", shape="circle", stretch=True)])
     assert out[32, 4, 3] == 255  # an ellipse reaches the sides
-    out = render_full(compositor, img, [flt("shape", shape="rounded", roundness=50)])
+    out = render_full(drawing, img, [flt("shape", shape="rounded", roundness=50)])
     assert out[1, 1, 3] == 0 and out[32, 1, 3] == 255 and out[1, 48, 3] == 255
-    out = render_full(compositor, img, [flt("shape", shape="circle", border=4, border_color="#00ff00")])
+    out = render_full(drawing, img, [flt("shape", shape="circle", border=4, border_color="#00ff00")])
     assert tuple(out[32, 18]) == (0, 255, 0, 255) and tuple(out[32, 48][:3]) == (200, 100, 50)
 
 
-def test_gpu_shape_from_picture(compositor, tmp_path):
+def test_gpu_shape_from_picture(drawing, tmp_path):
     from PIL import Image
 
     pic = np.zeros((10, 10, 4), np.uint8)
     pic[:, :5] = (255, 255, 255, 255)  # keep the left half
     Image.fromarray(pic).save(tmp_path / "half.png")
     img = np.full((32, 32, 4), (200, 100, 50, 255), np.uint8)
-    out = render_full(compositor, img, [flt("shape", shape="image", mask_file=str(tmp_path / "half.png"))])
+    out = render_full(drawing, img, [flt("shape", shape="image", mask_file=str(tmp_path / "half.png"))])
     assert out[16, 4, 3] == 255 and out[16, 28, 3] == 0
     opaque = np.zeros((10, 10, 3), np.uint8)
     opaque[:, 5:] = 255  # no transparency: white keeps (the right half)
     Image.fromarray(opaque).save(tmp_path / "white.png")
-    out = render_full(compositor, img, [flt("shape", shape="image", mask_file=str(tmp_path / "white.png"))])
+    out = render_full(drawing, img, [flt("shape", shape="image", mask_file=str(tmp_path / "white.png"))])
     assert out[16, 4, 3] == 0 and out[16, 28, 3] == 255
 
 
@@ -313,38 +298,38 @@ def render_small_item(comp, filters, colour=(200, 100, 50, 255)):
     comp.effects = {"src": fx} if fx.active else {}
     scene = Scene(id="s", name="s", canvas="f", items=[SceneItem(source="src", x=16, y=16)])
     comp.render(canvas, scene, {"src": (16, 16)})
-    out = np.frombuffer(comp.read("f"), dtype=np.uint8).reshape(48, 48, 4).copy()
+    out = comp.read("f")
     comp.effects = {}
     return out
 
 
-def test_gpu_stroke_shadow_and_glow_draw_outside_the_source(compositor):
-    plain = render_small_item(compositor, [])
+def test_gpu_stroke_shadow_and_glow_draw_outside_the_source(drawing):
+    plain = render_small_item(drawing, [])
     assert plain[24, 13, 3] == 0  # nothing left of the square
-    out = render_small_item(compositor, [flt("stroke", width=4.0, color="#00ff00")])
+    out = render_small_item(drawing, [flt("stroke", width=4.0, color="#00ff00")])
     assert tuple(out[24, 13]) == (0, 255, 0, 255)  # a green ring just outside
     assert tuple(out[24, 24][:3]) == (200, 100, 50)  # the source still on top
     assert out[24, 6, 3] == 0  # and nothing far away
-    out = render_small_item(compositor, [flt("shadow", offset_x=6.0, offset_y=6.0, blur=0.0, opacity=100)])
+    out = render_small_item(drawing, [flt("shadow", offset_x=6.0, offset_y=6.0, blur=0.0, opacity=100)])
     assert out[35, 35, 3] > 200 and out[35, 35, 0] < 10  # a dark copy, down and to the right
     assert out[13, 13, 3] == 0
-    out = render_small_item(compositor, [flt("glow", size=8.0, color="#ff0000")])
+    out = render_small_item(drawing, [flt("glow", size=8.0, color="#ff0000")])
     r, g, b, a = (int(v) for v in out[24, 12])
     assert a > 40 and abs(r - a) <= 2 and g < 5 and b < 5  # red light round the edge, fading out
     assert out[24, 12, 3] > out[24, 9, 3]
 
 
-def test_gpu_blur_pixelate_and_color_key(compositor):
+def test_gpu_blur_pixelate_and_color_key(drawing):
     img = np.zeros((16, 32, 4), np.uint8)
     img[:, :16] = (255, 0, 0, 255)
     img[:, 16:] = (0, 0, 255, 255)
-    out = render_full(compositor, img, [flt("blur", size=4.0)])
+    out = render_full(drawing, img, [flt("blur", size=4.0)])
     assert 40 < out[8, 16, 0] < 215 and 40 < out[8, 16, 2] < 215  # the edge is soft
     assert out[8, 8, 0] > 240  # far from it: as it was
-    out = render_full(compositor, img, [flt("blur", mode="pixelate", size=8.0)])
+    out = render_full(drawing, img, [flt("blur", mode="pixelate", size=8.0)])
     assert tuple(out[3, 2]) == tuple(out[6, 6])  # one flat block
-    assert render_one(compositor, (255, 0, 255, 255), [flt("color_key", key_color="#ff00ff")])[3] == 0
-    assert render_one(compositor, (0, 200, 0, 255), [flt("color_key", key_color="#ff00ff")])[3] == 255
+    assert render_one(drawing, (255, 0, 255, 255), [flt("color_key", key_color="#ff00ff")])[3] == 0
+    assert render_one(drawing, (0, 200, 0, 255), [flt("color_key", key_color="#ff00ff")])[3] == 255
 
 
 def test_the_hdr_game_look_brings_hdr10_down_to_sdr():
@@ -456,32 +441,22 @@ def test_mist_has_types_and_areas():
                for key in ("side", "area_x", "area_y", "area_width", "area_height", "area_edge"))
 
 
-def test_mist_blurs_only_its_area():
-    """The compositor leaves the picture outside a hard box as it was, and changes it inside."""
-    import numpy as np
-    import pytest
-
+def test_mist_blurs_only_its_area(drawing):
+    """The picture outside a hard box stays as it was, and changes inside."""
     from sprigcast.core.filters import VideoEffects
-    from sprigcast.core.scene import Canvas, Scene, SceneItem
 
-    try:
-        from sprigcast.render.compositor import Compositor
-
-        comp = Compositor()
-    except Exception as exc:  # noqa: BLE001 (no OpenGL here)
-        pytest.skip(f"no OpenGL: {exc}")
     rng = np.random.default_rng(3)
     pic = np.zeros((40, 64, 4), np.uint8)
     pic[..., :3] = rng.integers(0, 255, (40, 64, 3))
     pic[..., 3] = 255
-    comp.upload("a", pic, "RGBA", None)
+    drawing.upload("a", pic)
     canvas = Canvas(id="h", width=64, height=40)
     scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
 
     def drawn(fx):
-        comp.effects = {"a": fx}
-        comp.render(canvas, scene, {"a": (64, 40)})
-        return np.frombuffer(comp.read("h"), dtype=np.uint8).reshape(40, 64, 4).astype(int)
+        drawing.effects = {"a": fx}
+        drawing.render(canvas, scene, {"a": (64, 40)})
+        return drawing.read("h").astype(int)
 
     plain = drawn(VideoEffects())
     for kind in (0, 1, 2):
@@ -490,4 +465,4 @@ def test_mist_blurs_only_its_area():
         assert np.abs(inside[:, :30] - plain[:, :30]).mean() > 10  # the left half softened
     outside = drawn(VideoEffects(pixelate=8.0, blur_area=(-1.0, 0.25, 0.5, 0.25, 0.5, 0.0)))
     assert np.abs(outside[:, :30] - plain[:, :30]).max() <= 1 and np.abs(outside[:, 34:] - plain[:, 34:]).mean() > 10
-    comp.release()
+    drawing.effects = {}
