@@ -2555,13 +2555,15 @@ def _stick(dialog, holder, left) -> None:
 PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
-def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> None:
+def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head: QHBoxLayout) -> None:
     """(Petal, the plugin platforms rule) a step for one platform: greyed, with a green Sign In, while nobody is
     signed in there. Sign In closes the pop-up (nothing saved) and opens Settings › Going Live › Destinations."""
     from sprigcast.app.accounts_page import signed_in_as
 
-    if signed_in_as(platform):
+    either = (platform,) if isinstance(platform, str) else tuple(platform)  # signed in on any one of them will do
+    if any(signed_in_as(p) for p in either):
         return
+    platform = either[0]
     from sprigcast.app.card import BAR_BUTTON
 
     name = PLATFORM_NAMES.get(platform, platform.title())

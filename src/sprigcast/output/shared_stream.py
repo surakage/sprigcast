@@ -59,18 +59,25 @@ class StallWatch:
     """Notices a connection the server has stopped reading. YouTube (horizontal) took nothing for 23 s while
     YouTube (vertical), on the same host, carried on: the 4 s backlog filled, 907 frames were dropped, and only
     then did Windows end the connection (-10053); the reconnect after it took 2 s (PC live 2026-11-25). A fresh
-    connection is made once nothing has gone out for STALL_S with packets waiting, instead of waiting for that."""
+    connection is made once nothing has gone out for STALL_S with packets waiting, instead of waiting for that.
+
+    Only time it was looking counts: SprigCast itself stopped for 10 s on a full PC, and the first look after it
+    ended a connection Twitch had kept reading (Mikedog151, report SC-UAMXJJ, 2026-12-29)."""
+
+    LOOK_S = 1.0  # the most one look adds (they come every 0.1 s)
 
     def __init__(self, stall_s: float | None = None):
         self.stall_s = STALL_S if stall_s is None else stall_s
         self._frames = -1
-        self._moved = 0.0
+        self._looked = self._waited = 0.0
 
     def stalled(self, now: float, frames: int, backlog_bytes: int, live: bool) -> bool:
+        since, self._looked = now - self._looked, now
         if not live or frames != self._frames or backlog_bytes <= 0:
-            self._frames, self._moved = frames, now  # sending, or nothing waiting to go (the encoder, not the network)
+            self._frames, self._waited = frames, 0.0  # sending, or nothing waiting to go (the encoder, not the network)
             return False
-        return now - self._moved >= self.stall_s
+        self._waited += min(since, self.LOOK_S)
+        return self._waited >= self.stall_s
 
 
 RECENT_STOP_S = 90.0  # a place started again this soon after stopping: its site may still be ending the last one
