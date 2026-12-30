@@ -244,6 +244,8 @@ def strings(root: Path = PACKAGE) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
     helpers = _translators(trees)
+    spots, words = helpers.get("_saved_note", (set(), set()))  # it hands these on as **more, to SavedNote.say
+    helpers["_saved_note"] = (set(spots) | {0}, set(words) | {"detail", "link"})
 
     def text(node: ast.expr | None, helper: bool = False) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
@@ -319,6 +321,26 @@ def _step_words(cls) -> set[str]:
     return {w for w in found if isinstance(w, str)}
 
 
+def _statuses() -> set[str]:
+    """What the plugins say about themselves on the inspector (`self.status = "waiting for chat"`): names.status_words
+    looks it up. One with a number or a name in it is a template there (names.STATUS_LINES)."""
+    found: set[str] = set()
+
+    def fixed(value) -> None:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            found.add(value.value)
+        elif isinstance(value, ast.IfExp):
+            fixed(value.body)
+            fixed(value.orelse)
+
+    for path in sorted((PACKAGE / "store").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "status"
+                                                    and _name(t.value) == "self" for t in node.targets):
+                fixed(node.value)
+    return found - {"ok", "idle"}
+
+
 def plugin_strings() -> list[str]:
     """The words a plugin's pop-up and store card show that no tr("...") call writes out: its card and tab titles,
     field names (made from its settings' keys), labels, units, drop-down choices, buttons and Looks, and its store
@@ -333,6 +355,7 @@ def plugin_strings() -> list[str]:
         import sprigcast.sources
         import sprigcast.store
         from sprigcast import plugin_store
+        from sprigcast.app import names
         from sprigcast.app import settings_dialog as sd
         from sprigcast.core import source as source_mod
     except Exception as exc:  # noqa: BLE001
@@ -344,7 +367,9 @@ def plugin_strings() -> list[str]:
                 importlib.import_module(f"{pkg.__name__}.{mod.name}")
             except Exception as exc:  # noqa: BLE001
                 print(f"(plugin {mod.name} left out: {type(exc).__name__})", file=sys.stderr)
-    found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values())
+    found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values()) | _statuses()
+    found.update(names.STATUS_LINES)
+    found.update(word for pair in names.THINGS.values() for word in pair)
     for cls in list(source_mod._REGISTRY.values()):
         found.update(_texts(getattr(cls, "label", None)))
         found.update(_step_words(cls))

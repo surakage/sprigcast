@@ -174,3 +174,11 @@ def test_every_settings_card_has_its_words():
     for code in ("es", "fr"):
         known = set(lang.catalog(code)) | {key.split("||")[0] for key in lang.catalog(code)}
         assert not sorted(w for w in words - known if any(ch.isalpha() for ch in w)), code
+
+
+def test_a_notes_second_line_and_button_are_found():
+    """(Poppy, 2026-12-30) a note over the window: _saved_note(title, detail=..., link=...) translates all three."""
+    from sprigcast.tools import lang as finder
+
+    assert {"Its window may be behind SprigCast", "Frames are going missing. A faster preset fixes it"} <= \
+        set(finder.strings())
