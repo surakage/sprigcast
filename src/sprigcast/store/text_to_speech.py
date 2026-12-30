@@ -60,12 +60,12 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 74, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 75, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "needs": ("Your Own Key voices: a key from your own account", "Piper voices: Piper and a voice file (both free)",),
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "A Kick reward can be read out loud too: pick it beside the Twitch one. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -213,16 +213,30 @@ def _own_reward():
                                ask_text=True)
 
 
+def _own_kick_reward():
+    from sprigcast import community
+
+    return community.KickReward(REWARD_TITLE, 300, "Type what you want read out loud", key="text_to_speech:kick",
+                                ask_text=True)
+
+
 class _Later:  # the reward, made on first use (importing community here would pull Qt into tests that don't need it)
-    _made = None
+    def __init__(self, make):
+        self.__dict__.update(_make=make, _made=None)
 
     def __getattr__(self, name: str):
-        if _Later._made is None:
-            _Later._made = _own_reward()
-        return getattr(_Later._made, name)
+        if self._made is None:
+            self.__dict__["_made"] = self._make()
+        return getattr(self._made, name)
 
 
-REWARD = _Later()
+REWARD, KICK_REWARD = _Later(_own_reward), _Later(_own_kick_reward)
+
+
+def _reward_of(event: StreamEvent):
+    """Your picked reward this event redeems, on its own platform, or None."""
+    reward = KICK_REWARD if event.platform == "kick" else REWARD
+    return reward if event.kind == "redeem" and event.reward_id and event.reward_id == reward.id else None
 
 
 def from_event(event: StreamEvent, settings: dict[str, Any]) -> str | None:
@@ -230,7 +244,7 @@ def from_event(event: StreamEvent, settings: dict[str, Any]) -> str | None:
     if event.kind == "redeem":
         if not settings.get("reward_on", True):
             return None
-        ours = bool(REWARD.id) and event.reward_id == REWARD.id and settings.get("make_reward", True)
+        ours = _reward_of(event) is not None and settings.get("make_reward", True)
         wanted = reward_title(settings).lower() if settings.get("make_reward", True) else \
             str(settings.get("reward") or "").strip().lower()
         if not ours and (not wanted or event.reward.strip().lower() != wanted):
@@ -785,7 +799,7 @@ class TextToSpeechSource(Source):
         "backup_voice": ("engine", tuple(k for k in ENGINES if k not in FREE)),
         "chat_who": ("chat_on", (True,)), "chat_mode": ("chat_on", (True,)), "chat_command": ("chat_on", (True,)),
         "reward": ("make_reward", (False,)), "make_reward": ("reward_on", (True,)),
-        "reward_id": ("make_reward", (True,)), "min_bits": ("alerts_on", (True,)),
+        "reward_id": ("make_reward", (True,)), "kick_reward_id": ("make_reward", (True,)), "min_bits": ("alerts_on", (True,)),
     }
     cards = (
         ("Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed")),
@@ -793,16 +807,17 @@ class TextToSpeechSource(Source):
                       "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email", "acapela_password",
                       "cereproc_account", "cereproc_password", "ttsmonster_key", "backup_on", "backup_voice")),
         ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "make_reward",
-                            "reward_id", "reward", "alerts_on", "min_bits")),
+                            "reward_id", "kick_reward_id", "reward", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
         ("Queue", community.WAIT_KEYS),
         ("On Screen", ("show_card",)),
     )
     # (user 2026-12-08) your own reward is picked from Tools > Rewards (its cost is set there); off: another app's
     # reward, by its title
-    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}
     form_hides = ("reward_cost",)
-    labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward",
+    labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Twitch Reward",
+              "kick_reward_id": "Kick Reward",
               "reward": "Reward Title", "chat_on": "Read", "chat_who": "Who Can", "chat_mode": "Which Messages",
               "chat_command": "Command", "say_name": "Say Their Name", "reward_on": "Read a Reward",
               "alerts_on": "Read Alert Messages", "min_bits": "Fewest Bits", "skip_links": "Skip Links",
@@ -819,7 +834,7 @@ class TextToSpeechSource(Source):
     number_only = ("speed",)
     steps = (("Quick Start", ("chat_on", "engine", "voice", "speed")),
              ("Who and What", ("chat_who", "chat_mode", "chat_command", "say_name", "make_reward", "reward_id",
-                               "reward", "alerts_on", "min_bits")),
+                               "kick_reward_id", "reward", "alerts_on", "min_bits")),
              ("Voice", ("piper_program", "piper_voice_file", "elevenlabs_key", "polly_key_id", "polly_secret",
                         "polly_region", "azure_key", "azure_region", "google_key", "watson_key", "watson_url",
                         "gemini_key", "acapela_email", "acapela_password", "cereproc_account", "cereproc_password",
@@ -1018,8 +1033,8 @@ def read_chat(now: float | None = None) -> None:
 
 def _heard(event: StreamEvent) -> None:
     if not event.test and community.ignored_event(event):  # an Ignore List account: not read, points back
-        if event.kind == "redeem" and event.reward_id and event.reward_id == REWARD.id:
-            REWARD.settle(event.ref, False)
+        if (reward := _reward_of(event)) is not None:
+            reward.settle(event.ref, False)
         return
     heard = taken = False
     for source in list(_SOURCES):
@@ -1028,8 +1043,8 @@ def _heard(event: StreamEvent) -> None:
             heard = True
             taken = source.offer(take(text, event.user, "", source.settings, time.monotonic()), "",
                                  event.user) or taken
-    if heard and event.kind == "redeem" and event.reward_id and event.reward_id == REWARD.id:
-        REWARD.settle(event.ref, taken)  # not read (a wait, a filter): the viewer's points go back
+    if heard and (reward := _reward_of(event)) is not None:
+        reward.settle(event.ref, taken)  # not read (a wait, a filter): the viewer's points go back
 
 
 EVENTS.listen(_heard)
@@ -1047,7 +1062,11 @@ def _keep_reward(now: float | None = None) -> None:
     _REWARD_LOOK[0] = now
     source = next((s for s in list(_SOURCES) if s.settings.get("reward_on", True)
                    and s.settings.get("make_reward", True)), None)
+    # a reward known only by its name: every Kick redemption is looked at
+    community.hear_kick_redeems(KIND, any(s.settings.get("reward_on", True) and not s.settings.get("make_reward", True)
+                                          and str(s.settings.get("reward") or "").strip() for s in list(_SOURCES)))
     if source is not None:
+        KICK_REWARD.ensure(reward_title(source.settings), picked=source.settings.get("kick_reward_id"))
         REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)),
                       picked=source.settings.get("reward_id"))  # the reward picked (None: the one made before)
 
