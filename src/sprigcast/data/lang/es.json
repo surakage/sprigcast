@@ -5609,6 +5609,8 @@
  "Restore a Backup": "Restaurar una copia",
  "This PC's setup is saved as a file first.": "Lo de este equipo se guarda antes en un archivo.",
  "Restore From My Account": "Restaurar desde mi cuenta",
+ "Your SprigCast account is optional. Signed in, it keeps a backup of your setup, so Restore puts it back on a new {computer}.": "Tu cuenta de SprigCast es opcional. Con la sesión iniciada, guarda una copia de tu configuración, y Restaurar la recupera en un {computer} nuevo.",
+ "Its round picture is at the right end of the top bar, and Privacy here says what's kept online.": "Su imagen redonda está a la derecha de la barra de arriba, y aquí Privacidad dice qué se guarda en línea.",
  "Optional. Keeps a backup of your setup.": "Opcional. Guarda una copia de tu configuración.",
  "Linked Sign-Ins": "Cuentas vinculadas",
  "Any of these opens your account": "Cualquiera abre tu cuenta",
