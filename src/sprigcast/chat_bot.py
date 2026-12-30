@@ -99,7 +99,7 @@ FILLS = (
     ("{randomuser}", "Someone who chatted in the last 10 minutes"),
     ("{random:1-100}", "A random number in that range"),
     ("{random:1-12:keep}", "A random number that stays the same for each viewer all stream"),
-    ("{sap:name.field}", "Live data from a Sap (Chat Bot > Sap); .gained .start .high .low, {sap:name.age}"),
+    ("{sap:name.field}", "Live data from a Sap (Chat Bot › Sap); .gained .start .high .low, {sap:name.age}"),
     ("{sap:https://...}", "The text a web link sends back (like customapi / urlfetch)"),
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
@@ -262,7 +262,7 @@ PRESET_NOTES = {
     "quote": "!quote shows a random quote, !quote 12 shows #12, !quote and a word finds one with it.",
     "editquote": "Moderators type !editquote, the number, then the new words, like !editquote 12 Cake is great.",
     "subquote": "Moderators type !subquote and the number to delete it (numbers never shift). Change or read "
-                "every quote in Chat Bot > Quotes.",
+                "every quote in Chat Bot › Quotes.",
 }
 
 
@@ -947,7 +947,7 @@ def _bot_refresh(tokens: dict) -> dict:
                                                           "grant_type": "refresh_token",
                                                           "refresh_token": latest.get("refresh_token", "")})
         if "error" in reply or not latest.get("refresh_token"):
-            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat > Chat Bot).")
+            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools › Chat › Chat Bot).")
         fresh = {**latest, "access_token": reply["access_token"],
                  "refresh_token": reply.get("refresh_token") or latest["refresh_token"],
                  "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60}

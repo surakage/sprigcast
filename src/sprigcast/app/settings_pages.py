@@ -708,7 +708,6 @@ class SimplePages:
         from sprigcast.app.whats_new import whats_new
 
         dialog = CardDialog("What's new", self, width=460)
-        dialog.add_close()
         for words in (display_version(), *(tt(w) for w in whats_new())):
             label = QLabel(words)
             label.setWordWrap(True)
@@ -819,7 +818,7 @@ class SimplePages:
             see = _pill("Open")
             see.clicked.connect(lambda: numbers.is_open() or numbers.toggle())
             last.append(SetCard("bars", "All the Numbers", tr("CPU, memory, dropped frames")).add(
-                line("Ctrl + Shift + S", see)))
+                line("Show or Hide", see)))
         if now == "off":
             self.preview_speed_row.hide()
 

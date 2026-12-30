@@ -175,7 +175,7 @@ class PhoneChatWindow(CardDialog):
         self.add_phone.hide()
         self.phones_frame.addWidget(self.add_phone, 0, Qt.AlignmentFlag.AlignLeft)
 
-        tips = QLabel(tr("The phone's browser has chat only. For its camera or screen, + Add → Phone Camera or "
+        tips = QLabel(tr("The phone's browser has chat only. For its camera or screen, + Add › Phone Camera or "
                          "Phone Screen (Wi-Fi)."))
         tips.setWordWrap(True)
         tips.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
@@ -227,7 +227,7 @@ class PhoneChatWindow(CardDialog):
         host = self._lan_address()
         if off:
             self.off_note.setText(tr("Phones connect over your home network with a password. Turn On switches "
-                                     "both on in Settings → Connections."))
+                                     "both on in Settings › Connections."))
             self.turn_on.show()
         elif host is None:
             self.off_note.setText(tr("Couldn't find this PC on a home network. Connect it to Wi-Fi or a cable, "

@@ -90,7 +90,7 @@ def load_collection(path: Path) -> SceneCollection:
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
-                logging.info("garden: now a tool in Tools > Plugins, so its leaves were removed: %s", ", ".join(retired))
+                logging.info("garden: now a tool in Tools › Plugins, so its leaves were removed: %s", ", ".join(retired))
             put = collection.place_by_hand()  # (user 2026-12-27 "Sprig only") no plugin is laid over every bloom
             if put:
                 backup = path.with_suffix(".before-sprig-only.json")
@@ -741,8 +741,8 @@ def run() -> None:
 
             if safe_mode.unattended():  # nobody answered the safe mode question: no card waiting over the window
                 logging.info("report: crash card not shown: nobody answered the safe mode question (it's in the "
-                             "log; Help → Send Feedback sends it)")
-                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Send Feedback "
+                             "log; Help › Send Feedback sends it)")
+                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help › Send Feedback "
                                                "sends a report."), 60_000)
             elif share_reports.covers("crash"):  # Share logs automatically: send it, no card (user 2026-11-27)
                 logging.info("report: crash report sent automatically (Share logs automatically is on)")

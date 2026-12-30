@@ -676,7 +676,7 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
     # (Petal 0.7) one page: the stages, the gauges and a switch for each change; no Adjust step
-    assert w.pages.currentIndex() == 2 and w.go.text() == machine_words("Set For This PC", title=True) and not w.cancel.isHidden()
+    assert w.pages.currentIndex() == 2 and w.go.text() == machine_words("Set for This PC", title=True) and not w.cancel.isHidden()
     assert w.back.isHidden()
     from sprigcast.app.wizard import ChangeRow
 

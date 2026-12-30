@@ -31,7 +31,7 @@ PLATFORMS = ("twitch", "kick")
 NO_REFUNDS = "No Refunds"
 NO_REFUNDS_WHY = "Skip the request queue is on for this reward, so its points can't be given back."
 NOT_OURS_WHY = ("Made outside SprigCast, so SprigCast can't give its points back or show and hide it. "
-                "Make one in Tools > Rewards.")
+                "Make one in Tools › Rewards.")
 
 
 def _listed(platform: str) -> list:

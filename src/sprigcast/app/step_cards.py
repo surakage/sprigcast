@@ -177,7 +177,7 @@ class Card(QFrame):
         self.ringed = on
         edge = f"2px solid {theme.ACCENT}" if on else f"1px solid {theme.EDGE_STRONG}"
         self.setStyleSheet(f"#stepCard {{ background: {theme.RAISED}; border: {edge}; border-radius: 12px; }}"
-                           f" #stepCard:hover, #stepCard:focus {{ border-color: {theme.ACCENT}; }}")
+                           f" #stepCard:hover, #stepCard:focus {{ border-color: {theme.ACCENT if on else theme.MUTED}; }}")
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -354,7 +354,7 @@ class _Tile(QAbstractButton):
             painter.fillRect(QRectF(7, 0, 1, self.height()), line)
             painter.restore()
         lit = self.picked or self.hasFocus() or self.underMouse()
-        painter.setPen(QPen(QColor(theme.ACCENT if lit else theme.EDGE_STRONG), wide))
+        painter.setPen(QPen(QColor(theme.ACCENT if self.picked else theme.MUTED if lit else theme.EDGE_STRONG), wide))
         painter.drawPath(shape)
         font = self.font()
         font.setPixelSize(13)

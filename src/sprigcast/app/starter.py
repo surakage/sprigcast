@@ -170,7 +170,7 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
         _add_app_sounds(collection, choice.app_sounds)
     else:
         desktop = "default" if choice.desktop is True else (choice.desktop or None)
-        _add_sound(collection, "audio_output", desktop, "Desktop audio")
+        _add_sound(collection, "audio_output", desktop, "Desktop Sound")
     collection.wrap_blooms()  # each bloom shows one sprig named after it, where its parts are edited
     return made
 

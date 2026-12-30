@@ -228,7 +228,7 @@ def test_subscribing_stops_at_the_first_expired_answer(monkeypatch):
 
     def refuse(*a):
         sent.append(a)
-        raise twitch_auth.TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+        raise twitch_auth.TwitchAuthError("Twitch sign-in expired. Reconnect in Settings › Stream.")
 
     monkeypatch.setattr(twitch_auth, "helix_send", refuse)
     answers = []

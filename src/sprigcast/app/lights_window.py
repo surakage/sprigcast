@@ -355,7 +355,7 @@ class LightsWindow(CardDialog):
                                        "your Wi-Fi with no account. Govee and Yeelight: turn on LAN Control in their "
                                        "app first."), pop_look.NOTE))
 
-        self.rules_frame_box = self.section("When To Change Them By Themselves")
+        self.rules_frame_box = self.section("Automatic Changes")
         self.rules_frame = self.rules_frame_box.parentWidget()
         self.rule_boxes = {}
         for key, words, tip in ((key_lights.LIVE, "Going Live", "When you go live"),
@@ -394,7 +394,7 @@ class LightsWindow(CardDialog):
         self.rule_note.hide()
         self.rules_frame_box.addWidget(self.rule_note)
         self.rules_frame_box.addWidget(pop_look.text(
-            tr("Also by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings > Hotkeys."),
+            tr("Also by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings › Hotkeys."),
             pop_look.NOTE))
 
         self.viewers = ViewersPage(self)
@@ -416,7 +416,7 @@ class LightsWindow(CardDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        done = pop_look.button("Done", pop_look.GO_PILL)
+        done = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.clicked.connect(self.accept)
         buttons.addWidget(done)
         self.body.addLayout(buttons)
@@ -741,13 +741,13 @@ class ViewersPage:
             mark.setStyleSheet("background: transparent;")
             box_ = combo(10)
             box_.setFixedWidth(150)
-            box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools > Chat > Rewards", place=tr(name)))
+            box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools › Chat › Rewards", place=tr(name)))
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
             for widget in (mark, box_):
                 widget.setHidden(place in gone)
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
-        line("Rewards", *rewards, tip="A reward viewers type a color into (Tools > Chat > Rewards: turn on Viewer Types Text)")
+        line("Rewards", *rewards, tip="A reward viewers type a color into (Tools › Chat › Rewards: turn on Viewer Types Text)")
 
         self.which = QGridLayout()  # two to a line: long names never widen the card
         self.which.setHorizontalSpacing(6)
@@ -885,7 +885,7 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
             action.setToolTip(tr("When this bloom goes on air, each light goes back to how it is right now"))
             if not any(key_lights.known(x.id) for x in key_lights.lights()):
                 action.setEnabled(False)
-                action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Brand Kit > Lights"))
+                action.setToolTip(tr("No light has answered yet: check they're on, in Tools › Brand Kit › Lights"))
         action.triggered.connect(lambda _=False, v=value: key_lights.set_bloom_rule(key, v))
         group.append(action)
     menu.setToolTipsVisible(True)

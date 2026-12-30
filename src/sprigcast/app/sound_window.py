@@ -34,7 +34,7 @@ class SoundWindow(RailWindow):
 
     def __init__(self, collection, page: str = "devices", parent: QWidget | None = None, *, devices=None, levels=None,
                  mixer=None, streaming: bool = False, recording: bool = False, changed=None, moving=None,
-                 running=None, inputs=None, keep_open=None, on_ducking=None):
+                 running=None, inputs=None, keep_open=None):
         """devices: {"audio_input": [...], "audio_output": [...]}, or a Future of that. changed(): saves the garden
         and hands it to the engine; moving(): only the second, for a slider on its way. keep_open(): the meter in a
         window that stays."""
@@ -44,7 +44,6 @@ class SoundWindow(RailWindow):
         self.changed = changed or (lambda: None)
         self.moving = moving or self.changed
         self._running, self._inputs, self._keep_open = running, inputs, keep_open
-        self._on_ducking = on_ducking  # opens the Ducking window (More…) over a page
         self._parts: dict[str, QWidget] = {}  # the AudioPages made so far, by page
         self._save = None
         page = page.lower()
@@ -67,7 +66,6 @@ class SoundWindow(RailWindow):
                          streaming=self.streaming, first=part, levels=self._levels if key == "devices" else None,
                          only=True)
         page.on_change = self._soon
-        page.on_ducking = self._on_ducking
         self._parts[key] = page
         holder = _page(stretch=False)  # (the page has its own room below)
         holder.layout().insertWidget(0, page)
@@ -217,8 +215,7 @@ def open_sound(window, page: str = "devices", parent: QWidget | None = None) -> 
                        streaming=window.streaming is not None, recording=window.recording is not None,
                        changed=changed, moving=moving, running=lambda: list(apps_to_pick() or []),
                        inputs=lambda: [d.name for d in list_audio_devices(loopback=False, rescan=False)],
-                       keep_open=(lambda: keep_open(window)) if parent is None else None,
-                       on_ducking=window._open_ducking)
+                       keep_open=(lambda: keep_open(window)) if parent is None else None)
     modal(card)
     window._restart_clips_if_changed(clips)  # clips keep the tracks they started with
     return card

@@ -292,8 +292,8 @@ def test_a_clipping_sound_gets_a_one_click_fix_level():
     assert next(f for f in examine(_checkup(loudest={"mic": 7.0})) if "is clipping" in f.text).act is None  # no hook
 
 
-def test_the_doctor_has_its_title_and_a_close_x():
-    """(sweep #25, Q2) Stream Doctor's own name at the top and the red × that closes it, like every V1 pop-up."""
+def test_the_doctor_has_its_title_and_one_done():
+    """(sweep #25, Q2) Stream Doctor's own name at the top; Done closes it, as every pop-up that saves nothing."""
     from PySide6.QtWidgets import QApplication, QLabel
 
     from sprigcast.app.doctor import DoctorDialog
@@ -302,7 +302,7 @@ def test_the_doctor_has_its_title_and_a_close_x():
     dialog = DoctorDialog(lambda: _checkup(has_key=lambda ref: False), listen=0)
     assert any(label.text() == "Stream Doctor" for label in dialog.findChildren(QLabel))
     dialog.show()
-    dialog.close_x.click()
+    dialog.done_button.click()
     assert not dialog.isVisible()
 
 

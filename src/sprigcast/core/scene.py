@@ -1592,11 +1592,31 @@ class SceneCollection(BaseModel):
             if config.name == part.name:  # its other blooms call it by the new name too
                 config.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         self._retarget(part, to)
+        self._pool_filters(to)
         self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
         part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
         part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         for source_id in dict.fromkeys(held):
             self.remove_source_if_unused(source_id)
+
+    def _pool_filters(self, part: Scene) -> None:
+        """Just linked: a placement of the sprig and its other canvas's placement share filters from now on
+        (share_filters), so each first gets the filters only the other had, switched off where it lacked them. Else
+        the vertical one's own (Mosaic, Freeze... with hotkeys and punishments aimed at them) went at the next
+        change on the horizontal one (user 2026-12-30: "add it to the vertical counterpart")."""
+        taken = {f.id for s in self.sources for f in s.filters}
+        for placement in self._placements_of(part):
+            for twin in self.filter_twins(placement):
+                if not (self.shares_filters(placement) and self.shares_filters(twin)):
+                    continue
+                for one, other in ((placement, twin), (twin, placement)):
+                    have = {f.kind for f in one.filters}
+                    for flt in other.filters:
+                        if flt.kind not in have:
+                            fid = new_filter_id(taken)
+                            taken.add(fid)
+                            one.filters = [*one.filters, flt.model_copy(deep=True, update={"id": fid, "enabled": False})]
+                            have.add(flt.kind)
 
     def _own_copy(self, thing: SourceConfig, canvas: str, depth: int = 0) -> SourceConfig:
         """A copy of a thing as it shows on a canvas, sharing nothing with it: a nested sprig's things are copied too."""
