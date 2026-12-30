@@ -118,7 +118,8 @@ def test_a_tiktok_gift_throws_what_its_row_names(requests, monkeypatch):
     monkeypatch.setattr(acorns, "_tiktok_say", said.append)
     acorns._SETTINGS.clear()
     acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "on_mud": False, "blocked": "badword",
-                             "tiktok_gifts": "rose | pinecone\ndoughnut | mud\nhand hearts | sp:chime"})
+                             "tiktok_gifts": "rose | pinecone\ndoughnut | mud\nhand hearts | sp:chime\n"
+                                             "lion | berry\nlion | acorn\ngalaxy | mud\ngalaxy | acorn"})
     acorns.THROWS.clear()
     acorns.STORM.update(spent=0, until=0.0, bar_until=0.0)
     _, wallet, _said = requests
@@ -129,10 +130,13 @@ def test_a_tiktok_gift_throws_what_its_row_names(requests, monkeypatch):
     assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "pinecone"
     assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "seen"  # heard twice: once
     assert len(acorns.THROWS) == 1 and acorns.THROWS[0].name == "Fernwhistlelongname"
-    assert said == ["Fernwhistlelongname threw a Pinecone with a Rose!"]
+    assert said == ["Fernwhistlelongname threw a Pinecone with Rose!"]
     assert acorns.STORM["spent"] == 0 and wallet == {"twitch:1": 1000, "twitch:2": 50}
     assert acorns.from_gift(gift("Doughnut", "d1"), now=51.0) == "not on"  # Mud is turned off
-    assert acorns.from_gift(gift("Lion", "l1"), now=51.0) == ""  # no row names it
+    assert acorns.from_gift(gift("Corgi", "c1"), now=51.0) == ""  # no row names it
+    assert acorns.from_gift(gift("Lion", "l1"), now=51.0) == "berry+acorn"  # never by chance: both, in table order
+    assert said[-1] == "Fernwhistlelongname threw a Berry and an Acorn with Lion!"
+    assert acorns.from_gift(gift("Galaxy", "g1"), now=51.0) == "acorn"  # Mud is off: the Acorn alone
     assert acorns.from_gift(gift("Rose", "b1", platform="twitch"), now=51.0) == ""
     assert acorns.from_gift(gift("Rose", "n1", user="mrbadwordguy"), now=52.0) == "pinecone"
     assert acorns.THROWS[-1].name == ""

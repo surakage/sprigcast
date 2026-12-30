@@ -2241,7 +2241,8 @@ def gift_rows(settings: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def from_gift(event, now: float | None = None) -> str:
-    """A TikTok gift (the UI thread): what it threw, or why not ("" when no row names it)."""
+    """A TikTok gift (the UI thread): what it threw ("acorn", "acorn+sp:chime" for two rows), or why not ("" when no
+    row names it). (Peony: never by chance, it was paid for) every row that names the gift throws, in table order."""
     if not GIFTS_ON or getattr(event, "platform", "") != "tiktok" or getattr(event, "kind", "") != "cheer":
         return ""
     if not _SETTINGS:
@@ -2271,19 +2272,20 @@ def from_gift(event, now: float | None = None) -> str:
     items = [i for i in wanted if i in on and (i.startswith("sp:") or i in NAMES)]
     if not items:
         return "not on"
-    item = random.choice(items)
     name = str(getattr(event, "user", "") or "")
     if any(word in name.lower() for word in blocked_words(settings)):
         name = ""  # (Peony) a nickname with a blocked word throws with no name tag
-    x, y = random.uniform(0.2, 0.8), random.uniform(0.2, 0.7)
-    if item.startswith("sp:"):
-        special(item[3:], x, y, name, "", now)  # (Chimeling Says without a message: a gift carries none)
-    else:
-        throw(item, x, y, name, now)
+    for item in items:
+        x, y = random.uniform(0.2, 0.8), random.uniform(0.2, 0.7)  # (where it lands, as the extension's own taps)
+        if item.startswith("sp:"):
+            special(item[3:], x, y, name, "", now)  # (Chimeling Says without a message: a gift carries none)
+        else:
+            throw(item, x, y, name, now)
     log.info("acorn toss: a TikTok gift threw something")
     if settings.get("say_bits", True) and name:
-        _tiktok_say(f"{name} threw {_a(on[item])} with {_a(sent)}!")
-    return item
+        things = [_a(on[item]) for item in items]
+        _tiktok_say(f"{name} threw {' and '.join(things)} with {sent}!")
+    return "+".join(items)
 
 
 def _tiktok_say(text: str) -> None:
