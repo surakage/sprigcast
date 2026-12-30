@@ -12,7 +12,7 @@ import logging
 from typing import Any, Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -175,7 +175,23 @@ class FilterCard(QFrame):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().resizeEvent(event)
+        self._fit_name()
         self._fit_foot()
+
+    def _fit_name(self) -> None:
+        """Narrow cards keep their names whole ("Stretched Letters"): all of them in the size the longest one needs."""
+        narrow = self.width() < 200
+        self.layout().setContentsMargins(12 if narrow else 16, 12, 10 if narrow else 14, 12)
+        room = self.width() - (22 if narrow else 30) - 8 - self.switch.sizeHint().width()
+        font = QFont(self.name.font())
+        for px in range(15, 10, -1):
+            font.setPixelSize(px)
+            metrics = QFontMetrics(font)
+            if max(metrics.horizontalAdvance(tt(entry[0])) for entry in FILTERS.values()) <= room + 2:  # (columns differ by 1 px)
+                break
+        if self.name.font().pixelSize() != px:
+            self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: {px}px; font-weight: 800;"
+                                    " background: transparent;")
 
     def _fit_foot(self) -> None:
         """A narrow card (1024) keeps its action whole ("Hide on Stream", "Timeout 10 min"): Settings becomes its gear."""
