@@ -2301,9 +2301,11 @@ def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.chat import tikfinity
     from sprigcast.store import letter_race as plugin
 
     app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's card is Windows only: the page as it is there)
     monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
     cls = plugin.LetterRaceSource
     d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
