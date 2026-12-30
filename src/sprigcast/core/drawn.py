@@ -134,6 +134,63 @@ def disc(rgba: tuple[int, int, int, int], size: int = 32):
     return found
 
 
+def flipped(image):
+    """`image` the other way round, left to right."""
+    from PySide6.QtCore import Qt
+
+    return image.flipped(Qt.Orientation.Horizontal) if hasattr(image, "flipped") else image.mirrored(True, False)
+
+
+class Parts:
+    """The parts of a card that a QPainter draws (its words, a bar, a burst), each kept as a small picture and
+    painted again only when what it shows changes: a card that was painted whole becomes a Drawn part by part, and
+    looks the same (Critter Catch, user 2026-12-30). One for each source; used by one thread at a time."""
+
+    def __init__(self):
+        self._kept: dict[str, tuple] = {}  # a part's name -> (what it shows, its picture, x, y, width, height)
+        self._used: set[str] = set()
+
+    def put(self, d: "Drawn", name: str, shows, box: tuple[float, float, float, float], detail: float, paint) -> None:
+        """paint(p), in d's coordinates now, inside box (x0, y0, x1, y1), at `detail` pixels a unit. shows: painted
+        again when this changes (None: every time)."""
+        k = detail if detail > 0 else 1.0
+        x0, y0 = math.floor(box[0] * k), math.floor(box[1] * k)  # (on whole pixels, so it lands as sharp as painted)
+        x1, y1 = math.ceil(box[2] * k), math.ceil(box[3] * k)
+        if x1 <= x0 or y1 <= y0:
+            return
+        shows = None if shows is None else (shows, x0, y0, x1, y1, k)
+        self._used.add(name)
+        kept = self._kept.get(name)
+        if kept is None or shows is None or kept[0] != shows:
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QImage, QPainter
+
+            image = QImage(x1 - x0, y1 - y0, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            p = QPainter(image)
+            for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.TextAntialiasing,
+                         QPainter.RenderHint.SmoothPixmapTransform):
+                p.setRenderHint(hint)
+            p.translate(-x0, -y0)
+            p.scale(k, k)
+            try:
+                paint(p)
+            finally:
+                p.end()
+            kept = self._kept[name] = (shows, image, x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k)
+        # (named by its picture too: a new one never shows for a moment in the last one's place)
+        d.image(f"{name}:{kept[1].cacheKey()}", *kept[1:])
+
+    def done(self) -> None:
+        """The list is finished: parts it didn't use are let go."""
+        for name in set(self._kept) - self._used:
+            del self._kept[name]
+        self._used.clear()
+
+    def clear(self) -> None:
+        self._kept.clear()
+
+
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
@@ -205,7 +262,14 @@ class Drawn:
               src: tuple[float, float, float, float] | None = None) -> None:
         if image is None or w <= 0 or h <= 0 or self._opacity <= 0.0:
             return
-        self.places.append(Place(key, image, float(x), float(y), float(w), float(h), src, self._transform,
+        where = self._transform
+        a, b, c, d, e, f = where
+        if a * d - b * c < 0:  # drawn mirrored (scale(-1, 1)): the engine only turns, so the picture itself is flipped
+            image, key = flipped(image), f"{key}/flipped"
+            x, where = -(x + w), (-a, -b, c, d, e, f)
+            if src is not None:
+                src = (image.width() - src[0] - src[2], src[1], src[2], src[3])
+        self.places.append(Place(key, image, float(x), float(y), float(w), float(h), src, where,
                                  self._opacity, self._clip))
         self._painted = None
 
