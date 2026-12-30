@@ -151,7 +151,7 @@ def make(target: Path, stream_report: Path | None, *, collection=None, log_folde
 
 
 def send_after_stream(stream_report: Path | None, seconds: float, *, collection=None, settings=None,
-                      sender=None, run=None):
+                      sender=None, run=None, written=None):
     """After a stream ends: when sharing is on and the stream lasted MIN_SECONDS, make and send the summary on a
     worker. Returns the worker's Future, or None when nothing is sent. Never raises."""
     try:
@@ -167,6 +167,8 @@ def send_after_stream(stream_report: Path | None, seconds: float, *, collection=
             import tempfile
 
             target = Path(tempfile.gettempdir()) / f"SprigCast stream {datetime.now():%Y-%m-%d %H-%M-%S}.zip"
+            if written is not None:  # the report's last lines are in its file (StreamReport.wait_written)
+                written()
             try:
                 make(target, stream_report, collection=collection)
                 report_id = sender(target, KIND, f"stream of {int(seconds) // 60} min")

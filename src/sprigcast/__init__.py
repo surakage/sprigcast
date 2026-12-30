@@ -18,8 +18,27 @@ def display_version(version: str | None = None) -> str:
     return f"Beta {major}.{minor}" + (f".{patch}" if patch else "")
 
 
+_STAMP: tuple[object, dict] | None = None  # ((file, mtime, size), what it said)
+
+
 def build_stamp() -> dict:
-    """build.json, which packaging/build_windows.ps1 writes into a test build ({} for a release or source)."""
+    """build.json, which packaging/build_windows.ps1 writes into a test build ({} for a release or source). Read
+    again only when the file changes (Mike, build 11: reading it at Go Live held the window 0.7 s); a copy each time."""
+    global _STAMP
+    from pathlib import Path
+
+    file = Path(__file__).parent / "build.json"
+    try:
+        st = file.stat()
+        key: object = (str(file), st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = (str(file), None)
+    if _STAMP is None or _STAMP[0] != key:
+        _STAMP = (key, _read_stamp())
+    return dict(_STAMP[1])
+
+
+def _read_stamp() -> dict:
     import json
     from pathlib import Path
 

@@ -14712,7 +14712,8 @@ class MainWindow(QMainWindow):
         # worker. Asked once, after the first stream of a minute or more.
         from sprigcast.app import share_reports
 
-        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection)
+        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection,
+                                        written=getattr(report, "wait_written", None))
         if seconds >= share_reports.MIN_SECONDS and not share_reports.asked():
             QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds))
         health, self._health = getattr(self, "_health", None), None
