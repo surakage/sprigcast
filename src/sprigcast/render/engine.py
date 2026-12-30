@@ -21,7 +21,6 @@ import numpy as np
 from sprigcast.audio import listen
 from sprigcast.audio.mixer import Ducking
 from sprigcast.audio.native_mixer import make_mixer, make_monitor
-from sprigcast.audio.monitor import Monitor  # noqa: F401 (Python's mixer plays with it, via make_monitor)
 from sprigcast.core.events import (
     AudioLevels,
     EngineError,

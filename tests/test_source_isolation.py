@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from sprigcast.audio.mixer import BLOCK, Mixer
+from tests.sound import Mixer
 from sprigcast.core import retire
 from sprigcast.core.events import EngineError
 from sprigcast.render.engine import FAIL_RETRY_S, Engine
@@ -164,17 +164,20 @@ def test_one_bad_sound_is_silent_and_the_mix_carries_on(caplog):
 
 
 def test_the_sound_thread_survives_a_failing_block(monkeypatch):
-    mixer = Mixer(report=lambda levels: None)
+    from sprigcast.audio.native_mixer import NativeMixer
+
+    mixer = NativeMixer(lambda levels: None)
     calls = []
 
-    def tick(measure=True):
+    def step(blocks=1):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("boom")
-        return np.zeros((BLOCK, 2), np.float32)
 
-    monkeypatch.setattr(mixer, "tick", tick)
+    monkeypatch.setattr(mixer, "step", step)
     mixer.start()
-    time.sleep(0.15)
+    deadline = time.monotonic() + 3
+    while len(calls) < 4 and time.monotonic() < deadline:
+        time.sleep(0.02)
     mixer.stop()
     assert len(calls) > 2

@@ -1,6 +1,6 @@
-"""The engine's sound mixer driven like audio/mixer.py's Mixer (docs/native-engine.md "Sound").
+"""The engine's sound mixer, driven from Python (docs/native-engine.md "Sound").
 
-With the native engine (SPRIGCAST_ENGINE=native) the mix itself is made in C++ (sprigcore.SoundMixer) on a thread of
+The mix itself is made in C++ (sprigcore.SoundMixer) on a thread of
 the engine's own, paced by the clock, so a busy Python (the GIL) never makes the sound stutter: per sound mono,
 balance, delay, the fade of a sound per bloom, volume, ducking, every named track, the clean track and the monitor
 mix. Sounds the engine plays itself (video and sound files) go straight from their player into the mix; the others
@@ -16,7 +16,7 @@ any other filter stays in Python. Monitoring and "Sound out" to a device are pla
 (sprigcore.SoundPlayback, WASAPI on its own thread) straight from the mix: EngineMonitor. Audio visualizers hear
 and draw in the engine too (sprigcore.SoundVisual, NativeMixer.visual): their sound never passes through Python.
 
-SPRIGCAST_NO_NATIVE_MIXER=1 keeps Python's mixer; SPRIGCAST_NO_NATIVE_CAPTURE=1 keeps Python's capture;
+SPRIGCAST_NO_NATIVE_CAPTURE=1 keeps Python's capture;
 SPRIGCAST_NO_NATIVE_FILTERS=1 runs every filter chain in Python; SPRIGCAST_NO_NATIVE_MONITOR=1 plays monitoring
 from Python; SPRIGCAST_NO_NATIVE_VISUALIZER=1 draws audio visualizers in Python.
 """
@@ -40,7 +40,6 @@ from sprigcast.audio.mixer import (
     BLOCK,
     FLOOR_DB,
     LEVELS_EVERY,
-    SAY_AGAIN_S,
     Ducking,
     is_monitor_only,
     is_monitored,
@@ -211,12 +210,10 @@ LOOK_EVERY = 8
 
 
 def wanted() -> bool:
-    """Whether to mix in the engine: the native engine asked for, its library there, not switched off."""
-    if os.environ.get("SPRIGCAST_NO_NATIVE_MIXER"):
-        return False
+    """Whether the engine's sound library is there to mix with."""
     try:
         return sprigcore.native_parts() and sprigcore._media_lib() is not None
-    except Exception:  # noqa: BLE001 (no engine: Python's mixer)
+    except Exception:  # noqa: BLE001 (no engine)
         return False
 
 
@@ -521,17 +518,19 @@ def current() -> NativeMixer | None:
 
 
 def make_mixer(report: Callable[[dict[str, tuple[float, float]]], None]):
-    """The mixer render/engine.py uses: the engine's when it can, else Python's."""
-    from sprigcast.audio.mixer import Mixer
+    """The mixer render/engine.py uses: the engine's. Without the engine's library there is no sound (NoMixer)."""
+    from sprigcast.audio.mixer import NoMixer
 
     if wanted():
         try:
             mixer = NativeMixer(report)
-            log.info("sound: mixed by the engine (its own thread); SPRIGCAST_NO_NATIVE_MIXER=1 mixes in Python")
+            log.info("sound: mixed by the engine (its own thread)")
             return mixer
-        except Exception as exc:  # noqa: BLE001 (Python's mixer instead)
-            log.warning("sound: the engine's mixer isn't available (%s); Python mixes", exc)
-    return Mixer(report)
+        except Exception as exc:  # noqa: BLE001 (the picture goes on)
+            log.error("sound: the engine's mixer didn't start (%s): no sound", exc)
+            return NoMixer(report)
+    log.error("sound: the engine's library isn't there: no sound")
+    return NoMixer(report)
 
 
 def _number(settings: dict, key: str) -> float:
@@ -680,7 +679,7 @@ def _kept(settings: dict) -> dict:
 
 
 class NativeMixer:
-    """Same calls as audio/mixer.py's Mixer."""
+    """Every sound, mixed by the engine: the sounds go in, each output gets the tracks it asked for (add_tap)."""
 
     native = True
     _push_silence = False  # SPRIGCAST_PUSH_SILENCE, or an engine that can't keep silence itself (_push)
@@ -725,7 +724,7 @@ class NativeMixer:
         global _CURRENT
         _CURRENT = weakref.ref(self)
 
-    # Same calls as Mixer ------------------------------------------------------------------------------
+    # What the rest of SprigCast calls -----------------------------------------------------------------
 
     @property
     def duck_gain(self) -> float:
@@ -739,7 +738,7 @@ class NativeMixer:
             self._sources = [s for s in sources if hasattr(s, "read_block")]
 
     def set_push(self, source_id: str, mode: str, release_ms: int) -> None:
-        """As Mixer.set_push: sent to the engine with the sound's id there on the next block."""
+        """Push to talk on one sound (mode "talk", "mute" or "off"): sent to the engine with the sound's id there on the next block."""
         self._push_wanted = (source_id or "", mode if mode in ("talk", "mute") else "off", int(release_ms))
 
     def push_key(self, down: bool) -> None:
@@ -824,7 +823,7 @@ class NativeMixer:
             self._thread.join(timeout=2)
         self._let_go_of_players()
         for sound in list(self._known.values()):
-            self._end_capture(sound, hand_back=True)  # Python's mixer (if any comes next) needs their sound
+            self._end_capture(sound, hand_back=True)
             if sound.page is not None:
                 sound.page.feed(None)
                 sound.page = None
@@ -923,7 +922,7 @@ class NativeMixer:
                     self._problem("the engine's log", exc)
 
     def tick(self, measure: bool = True) -> None:
-        """Unclocked (checks): mix one block now from what the sounds make now, as Mixer.tick does."""
+        """Unclocked (checks): mix one block now from what the sounds make now, for the tests."""
         self._feed(1)
         self._engine.tick(1)
         self._fed += 1

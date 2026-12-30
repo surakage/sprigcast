@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from sprigcast.audio import split
-from sprigcast.audio.mixer import Mixer, monitor_db, monitor_gain
+from sprigcast.audio.mixer import monitor_db, monitor_gain
+from tests.sound import Mixer
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
 from sprigcast.sources.app_audio import wanted_apps
 

@@ -332,9 +332,9 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 | [`audio/__init__.py`](../src/sprigcast/audio/__init__.py) [5] | Sound: mixing every sound source into one track, its levels, monitoring on headphones, and App Split. |
 | [`audio/default_device.py`](../src/sprigcast/audio/default_device.py) [111] | Which speakers and microphone Windows uses as the default right now. |
 | [`audio/listen.py`](../src/sprigcast/audio/listen.py) [73] | Let a plugin hear a sound SprigCast is already mixing, without opening the device again. |
-| [`audio/mixer.py`](../src/sprigcast/audio/mixer.py) [493] | Mixes every audio source into one 48 kHz stereo track and measures levels. |
+| [`audio/mixer.py`](../src/sprigcast/audio/mixer.py) [270] | What each sound's settings mean in the mix: its volume, whether it's a voice, which tracks it goes to. |
 | [`audio/monitor.py`](../src/sprigcast/audio/monitor.py) [293] | Audio monitoring: play the sources you choose on your speakers or headphones. |
-| [`audio/native_mixer.py`](../src/sprigcast/audio/native_mixer.py) [1172] | The engine's sound mixer driven like audio/mixer.py's Mixer (docs/native-engine.md "Sound"). |
+| [`audio/native_mixer.py`](../src/sprigcast/audio/native_mixer.py) [1172] | The engine's sound mixer, driven from Python (docs/native-engine.md "Sound"). |
 | [`audio/peek.py`](../src/sprigcast/audio/peek.py) [55] | Let the Filters window hear a sound as it comes in, before its filters, while the window is open. |
 | [`audio/preview.py`](../src/sprigcast/audio/preview.py) [173] | The Filters window's sound preview: a sound as it comes in, run through a draft of its filters. |
 | [`audio/split.py`](../src/sprigcast/audio/split.py) [289] | App Split (Tools > App Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no virtual driver. |

@@ -139,7 +139,7 @@ def test_chain_keeps_state_when_only_settings_change():
 
 
 def test_mixer_applies_audio_filters():
-    from sprigcast.audio.mixer import Mixer
+    from tests.sound import Mixer
 
     class Src:
         id, gain = "mic", 1.0

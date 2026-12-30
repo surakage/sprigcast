@@ -5,7 +5,7 @@ import time
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import Mixer
+from tests.sound import Mixer
 from sprigcast.core.scene import Canvas, RecordingSettings, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.render.engine import Engine
 from test_native_bridge import FakeNative, FakePictures
