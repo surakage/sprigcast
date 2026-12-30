@@ -2303,3 +2303,26 @@ def test_hidden_the_game_is_played_in_chat_with_nothing_to_wait_for(cc, monkeypa
     assert cc.throw(s, "twitch:2", "Ivy", "jar", 61.0, paid=False) == "none"
     assert said(cc, 61.0)[-1].startswith("Ivy, no critter is wandering about right now.")
     assert "Watch the stream" not in said(cc, 61.0)[-1]
+
+
+def test_twitch_chat_names_a_reward_only_when_one_is_picked(cc, monkeypatch):
+    """(user 2026-12-30 "the message for critter catch in twitch shows redeem reward but it is not set, so leave it as
+    !catch only so they use points the extension or mobile")"""
+    from sprigcast import extension_link, phone_viewers
+
+    monkeypatch.setattr(phone_viewers, "sharing", lambda: False)
+    monkeypatch.setattr(extension_link.LINK, "status", "not connected")
+    s = cc._SETTINGS
+    assert cc._how_throw(s) == 'Redeem "Throw a Basket" with your channel points to catch it.'  # (picked in cc)
+    cc.REWARDS["jar"].id = ""
+    assert cc._how_throw(s).startswith('Redeem "Throw a Honey Basket" with')  # the one that is picked
+    for reward in cc.REWARDS.values():
+        reward.id = ""
+    assert cc._how_throw(s) == "Type !catch to throw a Basket."
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 1.0) in ("caught", "missed", "fled")  # and it works
+    monkeypatch.setattr(extension_link.LINK, "status", "connected")
+    assert cc._how_throw(s) == "Type !catch to throw a Basket, or use the Twitch extension."
+    monkeypatch.setattr(phone_viewers, "sharing", lambda: True)
+    assert cc._how_throw(s) == "Type !catch to throw a Basket, or use the Twitch extension or the SprigCast app."
+    assert not cc.twitch_typed({**s, "jar_rewards": False})  # both switched off by the streamer: left off

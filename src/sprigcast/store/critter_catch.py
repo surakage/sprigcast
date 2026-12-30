@@ -121,6 +121,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 108, "adds"
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
           "new": "One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
                  "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and chat answers right away. "
+                 "With no channel point reward picked, Twitch chat is told to type !catch, and it works there. "
                  "Before: The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
                  "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
                  "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
@@ -1033,8 +1034,8 @@ def _tiktok_chat() -> bool:
 
 
 def _places(settings: dict[str, Any]) -> list[str]:
-    """Where critters can be caught now (user 2026-12-08): Twitch by its Jar rewards (and !catch only if Twitch
-    Chat is on in its settings), YouTube by typing !catch."""
+    """Where critters can be caught now (user 2026-12-08): Twitch by its Jar rewards (and !catch if Twitch
+    is on in its settings, or no reward is picked), YouTube by typing !catch."""
     out = []
     if _twitch_signed_in() and (settings.get("jar_rewards", True) or settings.get("twitch_typed", False)):
         out.append("twitch")
@@ -1098,9 +1099,36 @@ def _kick_chat() -> bool:
         return False
 
 
+def _picked() -> str:
+    """The first Basket with a Twitch reward picked for it, "" when none has one."""
+    return next((jar for jar in JARS if getattr(REWARDS.get(jar), "id", "")), "")
+
+
+def twitch_typed(settings: dict[str, Any]) -> bool:
+    """Twitch chat can type !catch: when it's on, or when no Basket has a reward picked (user 2026-12-30 "shows
+    redeem reward but it is not set, so leave it as !catch only so they use points the extension or mobile")."""
+    return bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not _picked())
+
+
+def _elsewhere(settings: dict[str, Any]) -> str:
+    """Where else a Twitch viewer can throw from, as far as it's connected: " or use the Twitch extension"."""
+    from sprigcast import extension_link, phone_viewers
+
+    try:
+        ways = ([] if not settings.get("extension_button", True) or not extension_link.LINK.status.startswith("connected")
+                else ["the Twitch extension"]) + (["the SprigCast app"] if phone_viewers.sharing() else [])
+    except Exception:  # noqa: BLE001
+        return ""
+    return f", or use {' or '.join(ways)}" if ways else ""
+
+
 def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
     command = _word(settings)
-    title = _title(settings, "jar", "kick" if place == "kick" else "twitch")
+    if place == "kick":
+        first = next((jar for jar in JARS if getattr(KICK_REWARDS.get(jar), "id", "")), "jar")
+        title = _title(settings, first, "kick")
+    else:
+        title = _title(settings, _picked() or "jar")
     if place == "kick":
         rewards = settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values())
         if kick_typed(settings):
@@ -1109,12 +1137,12 @@ def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
         return f"Redeem \"{title}\" in Kick's channel rewards to catch it."
     if place != "twitch":
         return f"Type {command} to throw a Basket."
-    rewards = settings.get("jar_rewards", True)
+    rewards = settings.get("jar_rewards", True) and _picked()
     if rewards and settings.get("twitch_typed", False):
         return f"Redeem \"{title}\" with your channel points or type {command} to catch it."
     if rewards:
         return f"Redeem \"{title}\" with your channel points to catch it."
-    return f"Type {command} to throw a Basket."
+    return f"Type {command} to throw a Basket{_elsewhere(settings)}."
 
 
 def _title(settings: dict[str, Any], jar: str, place: str = "twitch") -> str:
@@ -1918,7 +1946,7 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if not boss:
             return ""
         return boss_command(sub, " ".join(words[2:]), settings, now)
-    typed = (settings.get("twitch_typed", False) if key.startswith("twitch:") else kick_typed(settings)
+    typed = (twitch_typed(settings) if key.startswith("twitch:") else kick_typed(settings)
              if key.startswith("kick:") else tiktok_typed(settings) if key.startswith("tiktok:")
              else settings.get("chat_throws", True))
     if not typed:  # Baskets are thrown another way here: said, not silence (once in a while per viewer, on air)
@@ -1926,7 +1954,7 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if (STATE.live and visit is not None and visit.status == "wild" and key.startswith("twitch:")
                 and settings.get("jar_rewards", True) and _hint_due(key, now)):
             send = community.words(SEND_HINT, command=word) if settings.get("partner_help", True) else ""
-            say(community.words(HOW_HERE, name=name, title=_title(settings, "jar"), send=send))
+            say(community.words(HOW_HERE, name=name, title=_title(settings, _picked() or "jar"), send=send))
             return "how"
         return ""
     # (user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") their first !catch of a
