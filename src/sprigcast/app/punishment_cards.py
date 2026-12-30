@@ -45,8 +45,8 @@ FILTER, EXERCISE = "filter", "exercise"
 ICONS = {FILTER: "pack:funnel", EXERCISE: "pack:health"}
 # where each part sits in its line
 PLACES = {FILTER: {"name": 0, "effect": 1, "leaf": 2, "amount": 3, "points": 4, "reward": 5, "ext": 6, "chat": 7,
-                   "filter": 8, "kind": 9},
-          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5}}
+                   "filter": 8, "kind": 9, "gift": 10},
+          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5, "gift": 6}}
 NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", "", ""],
        EXERCISE: ["New Exercise", "10", "1000", "none", "off", "chat"]}
 EXTENSION = (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits"))
@@ -82,6 +82,8 @@ class Punishment:
 
     def put(self, part: str, value: Any) -> None:
         at = PLACES[self.what][part]
+        if part == "gift" and at >= len(self.parts) and not str(value).strip():
+            return  # (a line that never had a gift stays as it was, byte for byte)
         self.parts += [""] * (at + 1 - len(self.parts))
         self.parts[at] = " ".join(str(value).replace("|", "/").split())
 
@@ -212,11 +214,23 @@ class PunishmentCards:
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
+        # (user 2026-12-30) the TikTok gift that plays it, through TikFinity (Windows only): picked from a list,
+        # any other name typed in
+        self.gift = combo(9, ElideCombo)
+        self.gift.setFixedWidth(PICK_W)
+        self.gift.setEditable(True)
+        self.gift.addItem(tt("None"), "")
+        from sprigcast.chat import tikfinity
+
+        for gift, coins in tikfinity.gift_choices():
+            self.gift.addItem(tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
+                              else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift)
+        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
             ("points", "Chat Bot Points", points), ("chat", "Chat Command", self.chat),
-            ("ext", "Twitch Extension", self.ext))}
+            ("ext", "Twitch Extension", self.ext), ("gift", "TikTok Gift", self.gift))}
         box = QVBoxLayout(self.edit_page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(settings_parts.ROW_GAP)
@@ -226,6 +240,10 @@ class PunishmentCards:
         self.how_panel = self.dialog.step_panels[self.frame][-1]
         for name in ("reward", "points", "chat", "ext"):
             how.addWidget(self.rows[name])
+        if tikfinity.SUPPORTED:  # TikFinity is a Windows app
+            how.addWidget(self.rows["gift"])
+        else:
+            self.rows["gift"].hide()
         self.name.textChanged.connect(lambda text: self._set("name", text.strip()))
         self.leaf.currentIndexChanged.connect(self._leaf_picked)
         self.filter.currentIndexChanged.connect(self._filter_picked)
@@ -235,6 +253,15 @@ class PunishmentCards:
         self.reward.currentIndexChanged.connect(lambda _i: self._set("reward", self.reward.currentData()))
         self.ext.currentIndexChanged.connect(lambda _i: self._set("ext", self.ext.currentData()))
         self.chat.toggled.connect(self._chat_set)
+        self.gift.currentIndexChanged.connect(lambda _i: self._gift_set())
+        self.gift.lineEdit().editingFinished.connect(self._gift_set)
+
+    def _gift_set(self) -> None:
+        typed = self.gift.currentText().strip()
+        picked = self.gift.currentData()
+        if picked is None or (typed and typed != self.gift.itemText(self.gift.currentIndex())):
+            picked = "" if typed.lower() == tt("None").lower() else typed  # a name typed in
+        self._set("gift", picked)
 
     def _chat_set(self, on: bool) -> None:
         self._set("chat", "chat" if on else "")
@@ -266,6 +293,12 @@ class PunishmentCards:
             self.ext.setCurrentIndex(max(0, self.ext.findData(item.get("ext").lower() or "off")))
             self.chat.setChecked(item.get("chat").lower() == "chat")
             self._chat_hint()
+            gift = item.get("gift")
+            at = self.gift.findData(gift)
+            if at < 0 and gift:
+                self.gift.addItem(gift, gift)
+                at = self.gift.count() - 1
+            self.gift.setCurrentIndex(max(0, at))
             if filters:
                 self._list_leaves(item)
         finally:

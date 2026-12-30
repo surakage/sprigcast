@@ -5,12 +5,14 @@ point reward for each line of Screen effects and Exercises in Tools → Rewards 
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
     Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward | extension | chat | filter | kind
+                                  | gift
         effect "filter" (user 2026-12-27): a filter already on that leaf (its id, and its kind) is switched on for the
         seconds, then off again; its own settings are never touched. Any other effect is
         a ready-made filter, which SprigCast adds to that sprig itself, off, the first time it plays: blackout
         (Curtain), pixelate (Mosaic), roll (Spin), freeze (Freeze), flip (Flip).
         e.g.  Curtain | blackout | Game | 10 | 500 | <reward id>
-    Exercises, one a line:        Name | reps | cost | reward | extension | chat     e.g.  Pushups | 10 | 1000 | <reward id>
+    Exercises, one a line:        Name | reps | cost | reward | extension | chat | gift
+                                  e.g.  Pushups | 10 | 1000 | <reward id>
     reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
     made for that line before rewards were picked, written in once it's found.
 
@@ -46,12 +48,11 @@ From the Twitch extension (Punish page): each line's Extension column says how v
              Bits are never lost: one that can't run waits in the viewer's Pouch.
 
 From TikTok gifts (user 2026-12-30 "start using gifts and integrating it", optional), through the TikFinity app on
-Windows: TikTok Gifts, one a line:   Gift | punishment      e.g.  Rose | Pixelate
-    A finished gift (a streak counts once, at its end) whose name is a line's Gift plays that punishment for the
-    viewer who sent it: an effect waits its turn like any other, an exercise joins the owed list. The punishment is
-    a line's name from Screen effects or Exercises (or an effect's filter name). Empty: gifts trigger nothing. A
-    gift can't be given back, so one that can't run is said in TikTok chat and dropped. If TikFinity also runs
-    its own action for that gift (a keystroke, say), turn that one off, or it plays twice.
+Windows: each card's TikTok Gift (its line's last part, e.g. Rose on a Mosaic card) plays that punishment when a
+viewer sends that gift (a streak counts once, at its end): an effect waits its turn like any other, an exercise
+joins the owed list. No gift picked: gifts trigger nothing. A gift can't be given back, so one that can't run is
+said in TikTok chat and dropped. If TikFinity also runs its own action for that gift (a keystroke, say), turn
+that one off, or it plays twice.
 
 Apps: punish.get, punish.add, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
 
@@ -87,7 +88,7 @@ PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 81, "a
           "platforms": ("twitch", "tiktok"),
           "works_with": "Twitch channel points, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "TikTok gifts can play a punishment, through the TikFinity app on Windows (From TikTok: a gift's name, then the punishment). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -125,7 +126,7 @@ BUILT_IN = {"pushups": "Pushups", "squats": "Squats", "situps": "Sit-Ups", "jump
             "widepushups": "Wide Pushups", "sumosquats": "Sumo Squats", "sideplank": "Side Plank",
             "stepups": "Step-Ups", "runninginplace": "Running in Place", "stretches": "Stretches"}
 EXT = ("off", "points", "bits", "both")  # a line's Extension column
-GIFTS_ON = sys.platform == "win32"  # TikFinity (TikTok gifts) is a Windows app: the TikTok Gifts card shows there
+GIFTS_ON = sys.platform == "win32"  # TikFinity (TikTok gifts) is a Windows app: a card's TikTok Gift shows there
 GIFT_SAID = "{viewer} sent {gift}: {name}!"
 GIFT_LOST = "{viewer}, thanks for the {gift}! {name} couldn't run: {reason}."
 BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the extension has
@@ -145,6 +146,7 @@ class Effect:
     chat: bool = False  # viewers may type !punish <name> for its cost in points
     filter: str = ""  # effect "filter": the filter on the target it switches on, then off (its id)
     kind: str = ""  # and that filter's kind, for SprigCast's own name for it
+    gift: str = ""  # (user 2026-12-30) the TikTok gift that plays it, through TikFinity ("" none)
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,7 @@ class Exercise:
     reward: str = ""  # as Effect.reward
     ext: str = "off"  # as Effect.ext
     chat: bool = False  # as Effect.chat
+    gift: str = ""  # as Effect.gift
 
     @property
     def title(self) -> str:
@@ -189,7 +192,7 @@ def parse_effects(text: str) -> list[Effect]:
         out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
                           _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
                           parts[5] if len(parts) > 5 else "", _ext(parts, 6), _chat(parts, 7), picked,
-                          parts[9] if len(parts) > 9 else ""))
+                          parts[9] if len(parts) > 9 else "", parts[10] if len(parts) > 10 else ""))
     return out
 
 
@@ -201,7 +204,8 @@ def parse_exercises(text: str) -> list[Exercise]:
             continue
         out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
                             _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000),
-                            parts[3] if len(parts) > 3 else "", _ext(parts, 4), _chat(parts, 5)))
+                            parts[3] if len(parts) > 3 else "", _ext(parts, 4), _chat(parts, 5),
+                            parts[6] if len(parts) > 6 else ""))
     return out
 
 
@@ -297,14 +301,8 @@ def _bought(settings: dict[str, Any], reward_id: str):
     return None, None
 
 
-def parse_gifts(text: str) -> dict[str, str]:
-    """{gift name, lowercase: punishment name} from the TikTok Gifts lines ("Rose | Pixelate")."""
-    out: dict[str, str] = {}
-    for line in str(text or "").splitlines():
-        gift, _, name = (part.strip() for part in line.partition("|"))
-        if gift and name:
-            out.setdefault(" ".join(gift.lower().split()), name)
-    return out
+def _plain_gift(name: str) -> str:
+    return " ".join(str(name or "").lower().split())
 
 
 def _gift_name(event: StreamEvent) -> str:
@@ -312,11 +310,11 @@ def _gift_name(event: StreamEvent) -> str:
     return str(event.reward or "").rsplit(" ×", 1)[0].strip()
 
 
-def _line_named(settings: dict[str, Any], wanted: str):
-    wanted = " ".join(wanted.lower().split())
+def gift_line(settings: dict[str, Any], gift_name: str):
+    """The first card whose TikTok Gift is this gift, or None."""
+    wanted = _plain_gift(gift_name)
     lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
-    return (next((x for x in lines if wanted in (x.name.lower(), getattr(x, "title", x.name).lower())), None)
-            or next((x for x in lines if wanted in _also_called(x)), None))
+    return next((x for x in lines if wanted and _plain_gift(x.gift) == wanted), None) if wanted else None
 
 
 def _tiktok_say(settings: dict[str, Any], text: str) -> None:
@@ -331,17 +329,13 @@ def _tiktok_say(settings: dict[str, Any], text: str) -> None:
 
 
 def gift(event: StreamEvent, settings: dict[str, Any]) -> str | None:
-    """A TikTok gift (TikFinity's "cheer" from TikTok) picked on a TikTok Gifts line: "effect", "owed", or why it
-    couldn't run. None: no line has that gift."""
+    """A TikTok gift (TikFinity's "cheer" from TikTok) picked on a card: "effect", "owed", or why it couldn't run.
+    None: no card has that gift."""
     gift_name = _gift_name(event)
-    wanted = parse_gifts(settings.get("tiktok_gifts", "")).get(" ".join(gift_name.lower().split()))
-    if not wanted:
-        return None
-    line = _line_named(settings, wanted)
-    viewer = event.user or "Someone"
+    line = gift_line(settings, gift_name)
     if line is None:
-        log.info("punishments: a TikTok gift is set to \"%s\", but no punishment has that name", wanted)
-        return "no such punishment"
+        return None
+    viewer = event.user or "Someone"
     if isinstance(line, Effect):
         # a gift can't be given back, so it isn't held to one waiting effect each; only the line's length
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
@@ -975,7 +969,7 @@ class PunishmentsSource(Source):
     label = "Streamer Punishments"
     defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
                 "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
-                "ext_effect_bits": 100, "ext_exercise_bits": 250, "tiktok_gifts": "",
+                "ext_effect_bits": 100, "ext_exercise_bits": 250,
                 "show_tracker": True, "on_screen": on_screen.STAY, **community.WAIT_DEFAULTS, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
@@ -987,7 +981,7 @@ class PunishmentsSource(Source):
               "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
               "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
-              "ext_exercise_bits": "Bits for an Exercise", "tiktok_gifts": "TikTok Gifts"}
+              "ext_exercise_bits": "Bits for an Exercise"}
     placeholders = {"exercise_bloom": "Stay on This Bloom"}
     unlooks = ("Just Numbers",)
     # (user 2026-12-13) Chat Message Only: the card never shows (screen effects still play), chat replies say it
@@ -999,12 +993,8 @@ class PunishmentsSource(Source):
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
         ("Chat", ("on_screen", "chat_replies", "monthly_reset")),
         ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")),
-        *((("From TikTok", ("tiktok_gifts",)),) if GIFTS_ON else ()),
         ("Queue", community.WAIT_KEYS),
     )
-    # (user 2026-12-30) a gift's name, then the punishment it plays (a line's name above), through TikFinity
-    tables = {"tiktok_gifts": (("Gift", "text", "Rose"), ("Punishment", "text", "Pixelate"))}
-    unshown = () if GIFTS_ON else ("tiktok_gifts",)  # TikFinity runs on Windows only: no TikTok Gifts on Mac/Linux
     # (Petal's plugins12, user "Looks good" 2026-12-27) the punishments in Quick Start, a card each (plugins13); the
     # gaps, limits, Extension prices and queue are under More
     steps = (("Quick Start", ("effects", "exercises")),
@@ -1012,7 +1002,7 @@ class PunishmentsSource(Source):
              ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
     punishment_cards = ("Quick Start", "effects", "exercises")  # each line a card (app/punishment_cards.py)
     step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In
-    hints = {"tiktok_gifts": "Through TikFinity", "grace": "Before the Exercise Starts", "ext_effect_bits": "For Filters Set to Bits",
+    hints = {"grace": "Before the Exercise Starts", "ext_effect_bits": "For Filters Set to Bits",
              "ext_exercise_bits": "Built-In Exercises Only"}
     # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
     off_at_zero = {"most_exercises": ("Limit Exercises", 5), "ext_effect_bits": ("Effects for Bits", 100),

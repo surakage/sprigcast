@@ -709,19 +709,20 @@ def _gift(name, user="Rosa", count=1):
                        reward=f"{name} ×{count}" if count > 1 else name)
 
 
-def test_tiktok_gifts_play_the_punishment_their_line_names(pu, monkeypatch):
-    """(user 2026-12-30 "Set it up to start using gifts") a gift picked on a TikTok Gifts line plays it."""
+def test_tiktok_gifts_play_the_card_that_picked_them(pu, monkeypatch):
+    """(user 2026-12-30 "Set it up to start using gifts") a gift picked on a card plays it."""
     from sprigcast import chat_bot
 
     tiktok = []
     monkeypatch.setattr(pu, "GIFTS_ON", True)
     monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), **_: tiktok.append((text, places)))
-    pu._SETTINGS["tiktok_gifts"] = "Rose | Curtain\nHand Hearts | pushups\nDoughnut | Nobody"
-    assert pu.parse_gifts(pu._SETTINGS["tiktok_gifts"]) == {"rose": "Curtain", "hand hearts": "pushups",
-                                                           "doughnut": "Nobody"}
-    assert pu.heard(_gift("Galaxy")) is None  # no line has it: just a gift
+    pu._SETTINGS["effects"] = "Curtain | blackout | Game | 10 | 500 |  | off |  |  |  | Rose"
+    pu._SETTINGS["exercises"] = "Pushups | 10 | 1000 |  | off |  | hand  hearts\nSquats | 20 | 1000"
+    assert pu.parse_effects(pu._SETTINGS["effects"])[0].gift == "Rose"
+    assert pu.parse_exercises(pu._SETTINGS["exercises"])[1].gift == ""
+    assert pu.heard(_gift("Galaxy")) is None  # no card has it: just a gift
     assert pu.heard(_gift("Rose", count=10)) == "effect"  # a streak is one gift
-    assert pu.heard(_gift("Rose", count=3)) == "effect"  # a gift can't be given back: not one waiting each
+    assert pu.heard(_gift("rose", count=3)) == "effect"  # a gift can't be given back: not one waiting each
     assert tiktok[0] == ("Rosa sent Rose: Curtain!", ("tiktok",))
     api = Api()
     pu.tick(api, pu._SETTINGS, 100.0)
@@ -729,7 +730,6 @@ def test_tiktok_gifts_play_the_punishment_their_line_names(pu, monkeypatch):
     assert pu.heard(_gift("Hand Hearts")) == "owed"
     started = pu.TRACK.now or pu.TRACK.owed[-1]  # nothing in progress: it starts at once
     assert (started["name"], started["reps"], started["viewer"]) == ("Pushups", 10, "Rosa")
-    assert pu.heard(_gift("Doughnut")) == "no such punishment"
     assert pu.heard(StreamEvent("cheer", "twitch", user="Fern", amount=100, reward="Rose")) is None  # Bits aren't gifts
 
 
@@ -739,7 +739,7 @@ def test_a_gift_effect_that_cant_run_is_said_on_tiktok(pu, monkeypatch):
     tiktok = []
     monkeypatch.setattr(pu, "GIFTS_ON", True)
     monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), **_: tiktok.append(text))
-    pu._SETTINGS["tiktok_gifts"] = "Rose | Curtain"
+    pu._SETTINGS["effects"] = "Curtain | blackout | Game | 10 | 500 |  | off |  |  |  | Rose"
     pu.heard(_gift("Rose"))
     pu.tick(Api(missing={"Game"}), pu._SETTINGS, 100.0)
     assert tiktok[-1] == "Rosa, thanks for the Rose! Curtain couldn't run: there's no Game."
@@ -748,5 +748,18 @@ def test_a_gift_effect_that_cant_run_is_said_on_tiktok(pu, monkeypatch):
 
 def test_tiktok_gifts_do_nothing_off_windows(pu, monkeypatch):
     monkeypatch.setattr(pu, "GIFTS_ON", False)
-    pu._SETTINGS["tiktok_gifts"] = "Rose | Curtain"
+    pu._SETTINGS["effects"] = "Curtain | blackout | Game | 10 | 500 |  | off |  |  |  | Rose"
     assert pu.heard(_gift("Rose")) is None
+
+
+def test_a_card_saves_its_gift_and_a_line_without_one_stays_as_it_was():
+    from sprigcast.app import punishment_cards as pc
+
+    old = pc.Punishment(pc.EXERCISE, ["Pushups", "10", "1000", "none", "off", "chat"])
+    old.put("gift", "")
+    assert old.line() == "Pushups | 10 | 1000 | none | off | chat"  # byte for byte
+    old.put("gift", "Hand Hearts")
+    assert old.line() == "Pushups | 10 | 1000 | none | off | chat | Hand Hearts"
+    effect = pc.Punishment(pc.FILTER, ["Mosaic", "pixelate", "Game", "10", "500"])
+    effect.put("gift", "Rose")
+    assert effect.get("gift") == "Rose" and effect.line().endswith("| Rose") and effect.line().count("|") == 10
