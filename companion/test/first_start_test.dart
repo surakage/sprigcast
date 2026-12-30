@@ -10,6 +10,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/main.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
+import 'package:sprigcast_companion/ui/splash.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 class NoPc implements PairingStore {
@@ -34,7 +35,7 @@ class LinkedPc extends NoPc {
 }
 
 void main() {
-  Future<void> open(WidgetTester tester, Map<String, String> saved, [PairingStore? store]) async {
+  Future<void> open(WidgetTester tester, Map<String, String> saved, {PairingStore? store, bool logos = false}) async {
     FlutterSecureStorage.setMockInitialValues({'firstRunSeenPhone': 'yes', ...saved});
     GoSetup.testAndroid = true;
     addTearDown(() => GoSetup.testAndroid = null);
@@ -49,6 +50,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Canopy.theme(),
+        builder: logos ? (_, child) => Splash(child: child!) : null,
         home: Root(store: store ?? NoPc()),
       ),
     );
@@ -94,7 +96,7 @@ void main() {
 
   testWidgets('the PC forgets this phone: back to the start screen, saying so, with no error', (tester) async {
     final store = LinkedPc();
-    await open(tester, {}, store);
+    await open(tester, {}, store: store);
     final m = tester.widget<Home>(find.byType(Home)).model;
     // the link was thrown away while it was still telling its listeners (iPhone log, 2026-12-12: RangeError)
     m.client
@@ -106,6 +108,23 @@ void main() {
     expect(store.forgotten, isTrue);
     expect(find.byType(PairScreen), findsOneWidget);
     expect(find.textContaining('This phone was removed in SprigCast'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a PC that is live leaves the opening logos their time; a tap still skips them', (tester) async {
+    await open(tester, {}, store: LinkedPc(), logos: true);
+    final m = tester.widget<Home>(find.byType(Home, skipOffstage: false)).model;
+    m
+      ..liveSince = DateTime.now()
+      ..notifyListeners(); // the 24/7 stream: linked and live a tenth of a second in (iPhone, 2026-12-30)
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('SlothBloom'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('splash')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.byKey(const Key('splash')), findsNothing);
     await close(tester);
   });
 

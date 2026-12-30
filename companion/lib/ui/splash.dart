@@ -1,8 +1,9 @@
 // The two logos when the app opens (user 2026-12-22): SlothBloom for 3 seconds, then SprigCast for 3. The app loads and
-// links to the PC behind them, so they add no loading time. A tap skips them, and they step aside at once when
-// something is live, so Mute and End Stream never wait. The update check runs behind them too, and a newer copy found
-// by then is a third page (user 2026-12-30: "run the update check during the splash screen first two page and then
-// another 3rd if there is an update").
+// links to the PC behind them, so they add no loading time. A tap skips them. They step aside at once when this phone
+// itself is live, so Mute and End Stream never wait. A live PC doesn't cut them off: the phone links in a tenth of a
+// second, so with a 24/7 stream they only flashed by (user 2026-12-30: "it does not wait the few seconds for each").
+// The update check runs behind them too, and a newer copy found by then is a third page (user 2026-12-30: "run the
+// update check during the splash screen first two page and then another 3rd if there is an update").
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,7 +17,7 @@ class Splash extends StatefulWidget {
   final Widget child;
   final Duration each;
 
-  /// Something is live (this phone's stream or the PC's): no logos now.
+  /// This phone is live: no logos now.
   static final aside = ValueNotifier<bool>(false);
 
   static const _slothbloom = AssetImage('assets/brand/splash-slothbloom.webp');

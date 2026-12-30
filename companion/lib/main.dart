@@ -380,7 +380,6 @@ class _RootState extends State<Root> {
   void _watch() {
     final m = model;
     if (m == null) return;
-    if (m.live) Splash.aside.value = true; // the PC is live: no opening logos in the way
     if (m.link == Link.connected) _before = null;
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {
