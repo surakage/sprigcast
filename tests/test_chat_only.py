@@ -74,7 +74,8 @@ def test_chat_only_paints_nothing_and_is_silent(monkeypatch):
         elif hasattr(module, "_cue"):
             module._cue("call")
         assert not source.read_block(480).any() and not source._playing, module.KIND
-        source.update({**cls.defaults, **HIDE, "on_screen": showing.STAY})
+        # (idle_life off: a fish jumping on the quiet pond at just this moment is a new sound, not one kept for later)
+        source.update({**cls.defaults, **HIDE, "on_screen": showing.STAY, "idle_life": False})
         assert not showing.chat_only(source.settings) and not source.read_block(480).any()  # nor made up for later
 
 
