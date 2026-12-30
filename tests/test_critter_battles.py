@@ -190,6 +190,19 @@ def test_a_test_battle_keeps_no_record_and_pays_nobody(cb, monkeypatch):
     assert critter_items.health(critter_items.of("test:a", num)) == 1.0
 
 
+def test_a_test_battle_with_no_leaf_on_air_says_so(cb):
+    from sprigcast import team_battle
+
+    cb._ON.clear()
+    out = cb._test(None, {})
+    assert out["started"] is False and "No Critter Battles sprig" in out["why"] and not cb._TEST
+    source = create_source("critter_battles", "b", {})
+    assert cb._test(None, {}) == {"started": True}
+    source.sleep()  # off air again
+    cb._TEST.clear()
+    assert cb._test(None, {})["started"] is False and team_battle.BATTLES.battle is None
+
+
 def test_the_picture_opens_out_of_a_swirl_and_the_place_is_drawn_once(cb):
     from sprigcast import team_battle
 
