@@ -1444,3 +1444,16 @@ def test_tiktok_gift_cheers_shows_only_while_tikfinity_is_on(cw, monkeypatch):
     monkeypatch.setattr(cw, "GIFTS_ON", False)
     monkeypatch.setattr(tikfinity, "enabled", lambda: True)
     assert "tiktok_cheer" in source.unshown
+
+
+def test_a_new_leaf_reads_the_critters_on_a_worker_once(cw, monkeypatch):
+    # (Oak, Mike's build 11 log: the first frame took 1,390 ms reading them on the canvas's thread)
+    started = []
+    monkeypatch.setattr(cw, "_WARM", [])
+    import threading
+
+    monkeypatch.setattr(threading, "Thread", lambda target, **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    cw.warm_critters()
+    cw.warm_critters()
+    assert [kw["name"] for kw in started] == ["walker-warm"]
+    assert cw.find("1") is cw.find("#1") is cw.find("moplet") is cw.find("Moplet")
