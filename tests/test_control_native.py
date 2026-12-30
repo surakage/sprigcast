@@ -714,3 +714,15 @@ def test_record_saved_names_the_files_left_on_disk(tmp_path):
         p.write_bytes(b"x")  # the .mkvs were deleted after repotting
     MainWindow._recording_saved(Window(), mkvs, made)
     assert sent == [("record.saved", {"files": [str(p) for p in made]})]
+
+
+def test_a_media_leaf_takes_file_as_its_path_and_unknown_settings_are_named():
+    """Dew, build 12: source.new media {"file": ...} made a leaf with an empty path that played nothing."""
+    api, _host = _api()
+    out = _ok(api, "source.new", name="Intro", kind="media", settings={"file": "C:/intro.mp4", "lop": True})
+    assert out["settings"]["path"] == "C:/intro.mp4" and "file" not in out["settings"]
+    assert out["unknown"] == ["lop"]  # kept, but named: a misspelling of loop
+    again = _ok(api, "source.set", source="Intro", settings={"file": "C:/outro.mp4"})
+    assert again["settings"]["path"] == "C:/outro.mp4" and "unknown" not in again
+    assert "unknown" not in _ok(api, "source.new", name="Page", kind="browser",
+                                settings={"url": "https://example.com", "sound": "off"})
