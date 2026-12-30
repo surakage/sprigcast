@@ -151,3 +151,11 @@ def test_whats_new_is_translated_one_change_at_a_time(code, before):
         lang.use(lang.ENGLISH)
     for plugin in plugin_store.catalog():
         assert plugin_store.whats_new(plugin.new) == lang.tr(plugin.new)  # English reads as written
+
+
+def test_a_notes_second_line_and_button_are_found():
+    """(Poppy, 2026-12-30) a note over the window: _saved_note(title, detail=..., link=...) translates all three."""
+    from sprigcast.tools import lang as finder
+
+    assert {"Its window may be behind SprigCast", "Frames are going missing. A faster preset fixes it"} <= \
+        set(finder.strings())

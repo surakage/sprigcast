@@ -11086,5 +11086,7 @@
  "Something's wrong with {this}: {detail}.": "Algo va mal con {this}: {detail}.",
  "Pick it again": "Elegir de nuevo",
  "{n} hidden here": "{n} ocultos aquí",
- "Has filters": "Tiene filtros"
+ "Has filters": "Tiene filtros",
+ "Frames are going missing. A faster preset fixes it": "Se pierden fotogramas. Un preset más rápido lo arregla",
+ "Its window may be behind SprigCast": "Su ventana puede estar detrás de SprigCast"
 }

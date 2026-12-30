@@ -244,6 +244,8 @@ def strings(root: Path = PACKAGE) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
     helpers = _translators(trees)
+    spots, words = helpers.get("_saved_note", (set(), set()))  # it hands these on as **more, to SavedNote.say
+    helpers["_saved_note"] = (set(spots) | {0}, set(words) | {"detail", "link"})
 
     def text(node: ast.expr | None, helper: bool = False) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
