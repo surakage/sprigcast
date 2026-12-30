@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
 import threading
 import time
@@ -101,7 +102,7 @@ from sprigcast import (community, critter_battle, critter_growth, critter_move_f
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, drawn, painted
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
@@ -110,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 108, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -119,7 +120,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 108, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
+          "new": "Lighter on your computer: the graphics card draws the critters. Before: One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
                  "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and chat answers right away. "
                  "With no channel point reward picked, Twitch chat is told to type !catch, and it works there. "
                  "Before: The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
@@ -2257,6 +2258,7 @@ def _picture(art: str, glimmer: bool):
 # pops off, the critter springs back out) or "It ran off!" (then it runs). Throws play one after another. No card.
 # Box units: the stage is W x TALL (the leaf's size never changes), the critter ART square at the bottom right.
 
+PAINTED = os.environ.get("SPRIGCAST_CATCH_PAINTED", "") == "1"  # paint the whole stage even with the native engine
 MOVE_FPS = 30
 IDLE_FPS = 12  # looking about while nothing else moves: smooth enough, and light
 WALK_S = 1.5
@@ -3115,17 +3117,99 @@ def _look(settings: dict[str, Any]) -> str:
     return "card" if settings.get("look") == "card" else "critter"
 
 
+class _Whole:
+    """The stage painted whole, by one QPainter (`on`): each part is drawn straight onto it."""
+
+    def __init__(self, p):
+        self.on = p
+
+    def part(self, name: str, shows, box: tuple, draw) -> None:
+        self.on.save()
+        draw(self.on)
+        self.on.restore()
+
+    def shadow(self, name: str, x: float, ground: float, wide: float, op: float) -> None:
+        self.on.save()
+        _shadow(self.on, x, ground, wide, op)
+        self.on.restore()
+
+
+class _Listed:
+    """The stage as a list for the engine (`on`, a core/drawn.Drawn): films go in as they are, and each part is a
+    small picture painted again only when it changes."""
+
+    def __init__(self, on: drawn.Drawn, parts: drawn.Parts, detail: float):
+        self.on, self.parts, self.detail = on, parts, detail
+
+    def part(self, name: str, shows, box: tuple, draw) -> None:
+        self.parts.put(self.on, name, shows, box, self.detail, draw)
+
+    def shadow(self, name: str, x: float, ground: float, wide: float, op: float) -> None:
+        self.on.save()
+        self.on.translate(x, ground - 2)
+        self.on.setOpacity(op)
+        self.part(name, round(wide, 1), (-wide - 2, -wide * 0.15 - 2, wide + 2, wide * 0.15 + 2),
+                  lambda p: _shadow(p, 0.0, 2.0, wide, 1.0))
+        self.on.restore()
+
+
+def _shadow(p, x: float, ground: float, wide: float, op: float) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, op))))
+    p.drawEllipse(QPointF(x, ground - 2), wide, wide * 0.15)
+
+
+def _on_pixel(x: float, y: float, detail: float) -> tuple[float, float]:
+    """The nearest whole pixel: words kept as a picture stay sharp there."""
+    k = detail if detail > 0 else 1.0
+    return round(x * k) / k, round(y * k) / k
+
+
+def _box(x0: float, y0: float, x1: float, y1: float) -> tuple:
+    """A part's box, inside the stage."""
+    return max(0.0, x0), max(0.0, y0), min(float(W), x1), min(float(TALL), y1)
+
+
 def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = (), now: float = 0.0):
-    """The stage, W x TALL box units: the critter (and in Name and Timer its name plate), one frame of a move
+    """The stage painted, W x TALL box units: the critter (and in Name and Timer its name plate), one frame of a move
     (moving()), or waiting at `now`."""
+    image, p = painted.canvas(W, TALL, detail)
+    try:
+        if card:
+            _put_stage(_Whole(p), card, settings, detail, move, now)
+    finally:
+        p.end()
+    return image
+
+
+def listed(parts: drawn.Parts, card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = (),
+           now: float = 0.0) -> drawn.Drawn:
+    """The same stage as paint(), as a list the engine draws (user 2026-12-30): a waiting critter costs one small
+    picture of its film, not a stage painted and copied to the graphics card 12 times a second. `parts` keeps what's
+    painted between one frame and the next."""
+    d = drawn.Drawn(W, TALL)
+    if card:
+        d.clip(0, 0, W, TALL)
+        if _pose(card, move, _look(settings), now).sky:  # everything fades in at the top together: one picture
+            parts.put(d, "sky", None, (W - FIELD_W - 8, 0, W, TALL), detail,
+                      lambda p: _put_stage(_Whole(p), card, settings, detail, move, now))
+        else:
+            _put_stage(_Listed(d, parts, detail), card, settings, detail, move, now)
+    parts.done()
+    return d
+
+
+def _put_stage(s: _Whole | _Listed, card: tuple, settings: dict[str, Any], detail: float, move: tuple,
+               now: float) -> None:
+    """One frame of the stage, from back to front, onto `s`."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QRadialGradient
 
-    image, p = painted.canvas(W, TALL, detail)
-    if not card:
-        p.end()
-        return image
     art, glimmer, name, chip, rarity, share = card[:6]
+    p = s.on
     keep = critter_stage.shrink_for(SCALE * detail)  # films are kept at about the size this leaf draws them
     look = _look(settings)
     pose = _pose(card, move, look, now)
@@ -3134,14 +3218,16 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     health_h = max(9.0, ART * 0.045) if len(card) > 7 else 0.0  # its health bar sits right above the critter
     lift = health_h + ART * 0.03 if health_h else 0.0  # ...and the name plate above that
     if health_h and pose.health > 0.01:
-        _draw_health(p, min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h, health_h,
-                     min(1.0, float(card[7])), card[9] if len(card) > 9 else (), pose.health,
-                     card[10] if len(card) > 10 else "", now)
+        mid, y = min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h
+        types, ill = card[9] if len(card) > 9 else (), card[10] if len(card) > 10 else ""
+        left_share = min(1.0, float(card[7]))
+        half = (ART * 0.6 + (len(types) + 1) * (health_h * 2.2 + 4)) / 2 + 6
+        s.part("health", (left_share, types, pose.health, mid, y, ill, now if ill else 0.0),
+               _box(mid - 2 * half, y - health_h, mid + half + 6, y + 2 * health_h + 2),
+               lambda p: _draw_health(p, mid, y, health_h, left_share, types, pose.health, ill, now))
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
     plate_left = float(W)  # a partner's pill keeps to the left of the name plate
     if pose.plate > 0.01:
-        p.save()
-        p.setOpacity(pose.plate)
         mid = min(cx, W - ART / 2)
         name_font, chip_font = _font(ART * 0.09, 900), _font(ART * 0.05, 800, 0.06)
         nm, cm = QFontMetricsF(name_font), QFontMetricsF(chip_font)
@@ -3153,24 +3239,36 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         bar_top = bottom - bar_h
         chip_top = bar_top - gap - chip_h
         name_base = chip_top - gap - nm.descent()
-        _shadowed(p, mid - nm.horizontalAdvance(name) / 2, name_base, name, name_font, "#ffffff", 2)
         cw = cm.horizontalAdvance(chip_text) + 22
         box = QRectF(min(mid - cw / 2, W - 4 - cw), chip_top, cw, chip_h)  # a long one (two types, a level) stays in
-        plate_left = min(box.left(), mid - nm.horizontalAdvance(name) / 2)
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
-        p.setBrush(QColor(10, 18, 13, 209))
-        p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
-        p.setFont(chip_font)
-        p.setPen(QColor(CHIP_INK.get("glimmer" if glimmer else rarity, "#ffffff")))
-        p.drawText(box, Qt.AlignmentFlag.AlignCenter, chip_text)
+        words = nm.horizontalAdvance(name)
+        plate_left = min(box.left(), mid - words / 2)
         bw = ART * 0.72
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 115))
-        p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw, bar_h), bar_h / 2, bar_h / 2)
-        if share > 0:
-            p.setBrush(QColor("#b6e37a"))
-            p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw * share, bar_h), bar_h / 2, bar_h / 2)
-        p.restore()
+
+        def words_and_chip(p) -> None:
+            p.setOpacity(pose.plate)
+            _shadowed(p, mid - words / 2, name_base, name, name_font, "#ffffff", 2)
+            p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+            p.setBrush(QColor(10, 18, 13, 209))
+            p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
+            p.setFont(chip_font)
+            p.setPen(QColor(CHIP_INK.get("glimmer" if glimmer else rarity, "#ffffff")))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, chip_text)
+
+        def time_left(p) -> None:
+            p.setOpacity(pose.plate)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 115))
+            p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw, bar_h), bar_h / 2, bar_h / 2)
+            if share > 0:
+                p.setBrush(QColor("#b6e37a"))
+                p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw * share, bar_h), bar_h / 2, bar_h / 2)
+
+        s.part("plate", (name, chip_text, rarity, glimmer, mid, name_base, pose.plate),
+               _box(plate_left - 8, name_base - nm.ascent() - 4, max(box.right(), mid + words / 2) + 8,
+                    max(box.bottom() + 2, name_base + nm.descent() + 4)), words_and_chip)
+        s.part("time left", (share, mid, bar_top, pose.plate), _box(mid - bw / 2 - 2, bar_top - 2, mid + bw / 2 + 2,
+                                                                    bar_top + bar_h + 2), time_left)
     # The Keeper's pill, bottom left, while their Basket is out (Name and Timer)
     if pose.keeper:
         font = _font(ART * 0.065, 800)
@@ -3189,26 +3287,34 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             edge = min(edge, plate_left - 10)
             box.moveTo(max(W - FIELD_W, min(edge - kw, pose.keeper_over[0] - kw / 2)),
                        max(2.0, pose.keeper_over[1] - _KEEPER_H))
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
-        p.setBrush(QColor(10, 18, 13, 209))
-        p.drawRoundedRect(box, _KEEPER_H / 2, _KEEPER_H / 2)
-        p.setFont(font)
-        p.setPen(QColor("#ffffff"))
-        p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2),
-                   m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28))
+        pill = m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28)
+
+        def whose(p) -> None:
+            p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+            p.setBrush(QColor(10, 18, 13, 209))
+            p.drawRoundedRect(box, _KEEPER_H / 2, _KEEPER_H / 2)
+            p.setFont(font)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2), pill)
+
+        s.part("keeper", (pill, box.left(), box.top(), kw), _box(box.left() - 2, box.top() - 2, box.right() + 2,
+                                                                 box.bottom() + 2), whose)
     if pose.shadow > 0.01:  # one shadow, on the ground: it stays there while the critter jumps
         wide = known["half"] * SCALE * 1.15 if pose.shown and known else BASKET_W * 0.60
-        p.save()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, pose.shadow))))
-        p.drawEllipse(QPointF(cx + pose.shadow_dx, ground - 2), wide, wide * 0.15)
-        p.restore()
+        s.shadow("shadow", cx + pose.shadow_dx, ground, wide, min(1.0, pose.shadow))
     if pose.beam is not None:
-        _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2], pose.beam_look)
+        half = max(170 * M / 2, BASKET_W * 0.4) + 2
+        s.part("beam", (cx, pose.beam, pose.beam_look), _box(cx - half, pose.beam[0] - 2, cx + half, pose.beam[1] + 2),
+               lambda p: _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2], pose.beam_look))
     if pose.puff >= 0:
-        _draw_puff(p, cx, ground, pose.puff)
+        if pose.puff < 0.62:
+            s.part("puff", None, _box(cx - ART * 0.6, ground - ART * 0.6, cx + ART * 0.6, ground + ART * 0.2),
+                   lambda p: _draw_puff(p, cx, ground, pose.puff))
     if pose.dust:
-        _draw_dust(p, cx, ground, pose.dust)
+        spots = [cx + x for x, age in pose.dust if 0 <= age < 0.45]
+        if spots:
+            s.part("dust", None, _box(min(spots) - ART * 0.07, ground - ART * 0.16, max(spots) + ART * 0.07,
+                                      ground + ART * 0.03), lambda p: _draw_dust(p, cx, ground, pose.dust))
     jar = move[2] if move else "jar"
     pulled = pose.act[0] == "flail"  # pulled up into the light, in front of the Basket's mouth
     if pulled and pose.basket is not None:
@@ -3223,28 +3329,30 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.scale(sx if pose.right else -sx, sy)
         tall = ground - top
         if glimmer:  # a soft golden glow behind a Glimmer
-            g = QRadialGradient(QPointF(0, -tall / 2), ART * 0.45)
-            g.setColorAt(0, QColor(255, 240, 180, 90))
-            g.setColorAt(1, QColor(255, 240, 180, 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(g)
-            p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
+            def halo(p) -> None:
+                g = QRadialGradient(QPointF(0, -tall / 2), ART * 0.45)
+                g.setColorAt(0, QColor(255, 240, 180, 90))
+                g.setColorAt(1, QColor(255, 240, 180, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(g)
+                p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
+
+            s.part("halo", tall, (-ART * 0.45, -tall / 2 - ART * 0.45, ART * 0.45, -tall / 2 + ART * 0.45), halo)
         if not _draw_film(p, critter_stage.film(art, glimmer, True, keep), pose.act, SCALE, pose.glow):
             picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
             if picture is not None:
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
         p.restore()
     if pose.motes is not None:
-        _draw_motes(p, cx, pose.motes)
+        s.part("motes", None, _box(cx - 80 * M, pose.motes[0] - 6 * M, cx + 80 * M, pose.motes[1] + 2),
+               lambda p: _draw_motes(p, cx, pose.motes))
     if pose.basket is not None and not pulled:
         _draw_basket(p, jar, *pose.basket, detail)
     if pose.partner is not None and pose.partner[5] > 0.01:  # a viewer's partner, in front of the wild one
         its, shiny, px, pdy, act, op, right, squash = pose.partner
+        s.shadow("partner shadow", cx + px, ground, (critter_stage.info(its) or {"half": 80})["half"] * SCALE * 1.15,
+                 min(1.0, op))
         p.save()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, op))))
-        wide = (critter_stage.info(its) or {"half": 80})["half"] * SCALE * 1.15
-        p.drawEllipse(QPointF(cx + px, ground - 2), wide, wide * 0.15)
         p.setOpacity(min(1.0, op))
         p.translate(cx + px, ground + pdy)
         p.scale(1.0 if right else -1.0, squash)
@@ -3254,54 +3362,61 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
                 tall = ART * 0.6
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
         p.restore()
-    for x, y, k, colour in pose.rings:  # a strike landing: a ring in the move's type colour, growing and fading
-        if 0 <= k < 1:
-            e = EASE["ease"](k)
-            ink = QColor(colour)
-            ink.setAlphaF(1 - e)
-            p.save()
-            p.setPen(QPen(ink, ART * 0.03 * (1 - e) + 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(x, y), ART * 0.3 * e, ART * 0.3 * e)
-            p.restore()
+    for i, (x, y, k, colour) in enumerate(pose.rings):  # a strike landing: a ring in the move's type colour, growing
+        if 0 <= k < 1:  # and fading
+            reach = ART * 0.33 * EASE["ease"](k) + ART * 0.03 + 2
+            s.part(f"ring {i}", None, _box(x - reach, y - reach, x + reach, y + reach),
+                   lambda p, x=x, y=y, k=k, colour=colour: _draw_ring(p, x, y, k, colour))
     if pose.fx is not None:  # the move itself: leaves, flame, water... in its own shape (Hickory's shared painter)
         used, begun, ax, ay, bx, by = pose.fx
-        p.save()
-        critter_move_fx.draw(p, used, begun, (ax, ay), (bx, by), FX_SIZE)
-        p.restore()
-    for ill, x, y, tall in pose.ills:  # a status effect on the critter that has it, in a loop
+        reach = FX_SIZE * critter_move_fx.REACH
+        s.part("move", None, _box(min(ax, bx) - reach, min(ay, by) - reach, max(ax, bx) + reach, max(ay, by) + reach),
+               lambda p: critter_move_fx.draw(p, used, begun, (ax, ay), (bx, by), FX_SIZE))
+    for i, (ill, x, y, tall) in enumerate(pose.ills):  # a status effect on the critter that has it, in a loop
         size = min(ILL_MOST, tall)
         x = max(size * 0.75, min(W - size * 0.75, x))  # (nothing of it past the stage's edge)
-        p.save()
-        critter_move_fx.effect(p, ill, now if now else (move[1] if move else 0.0), x, max(size * 0.75, y), size)
-        p.restore()
+        y, at = max(size * 0.75, y), now if now else (move[1] if move else 0.0)
+        s.part(f"effect {i}", None, _box(x - size * 0.75, y - size * 0.75, x + size * 0.75, y + size * 0.75),
+               lambda p, ill=ill, at=at, x=x, y=y, size=size: critter_move_fx.effect(p, ill, at, x, y, size))
     if pose.number is not None and 0 <= pose.number[1] < 1:
         e = EASE["ease"](pose.number[1])
         font = _font(ART * 0.12, 900)
+        m, words = QFontMetricsF(font), pose.number[0]
+        half = m.horizontalAdvance(words) / 2
         p.save()
         p.setOpacity(1.0 if e < 0.7 else (1 - e) / 0.3)
-        _shadowed(p, cx - QFontMetricsF(font).horizontalAdvance(pose.number[0]) / 2, top + ART * 0.34 - ART * 0.16 * e,
-                  pose.number[0], font, "#ffffff", 3)
+        p.translate(*_on_pixel(cx, top + ART * 0.34 - ART * 0.16 * e, detail))
+        s.part("number", words, (-half - 6, -m.ascent() - 2, half + 6, m.descent() + 5),
+               lambda p: _shadowed(p, -half, 0, words, font, "#ffffff", 3))
         p.restore()
-    for spark in pose.sparks:
-        _sparkles(p, spark)
+    for i, spark in enumerate(pose.sparks):
+        if 0 <= spark[2] < 1.2:
+            reach = spark[3] + ART * 0.05
+            s.part(f"sparkles {i}", None, _box(spark[0] - reach, spark[1] - reach, spark[0] + reach, spark[1] + reach),
+                   lambda p, spark=spark: _sparkles(p, spark))
     if pose.banner is not None:  # "Caught!" over the stage: pops in, holds, rises away
         big, small, colour, t, length = pose.banner
         k = t / length
         if 0 <= k < 1:
-            s, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
+            grown, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
                                  (1, (1, 0, -10))], k, "ease")
             mid = W - FIELD_W / 2
             big_font, small_font = _font(ART * 0.2, 900), _font(ART * 0.07, 800)
             bm, sm = QFontMetricsF(big_font), QFontMetricsF(small_font)
             p.save()
             p.setOpacity(op)
-            p.translate(mid, rise + bm.ascent())
-            p.scale(s, s)
-            _shadowed(p, -bm.horizontalAdvance(big) / 2, 0, big, big_font, colour, 4)
-            if small:
-                _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
-                          "#ffffff", 2)
+            p.translate(*_on_pixel(mid, rise + bm.ascent(), detail))
+            p.scale(grown, grown)
+            half = max(bm.horizontalAdvance(big), sm.horizontalAdvance(small) if small else 0.0) / 2
+
+            def said(p) -> None:
+                _shadowed(p, -bm.horizontalAdvance(big) / 2, 0, big, big_font, colour, 4)
+                if small:
+                    _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
+                              "#ffffff", 2)
+
+            s.part("banner", (big, small, colour), (-half - 8, -bm.ascent() - 4, half + 8,
+                                                    bm.descent() + 6 + sm.height() + 6), said)
             p.restore()
     if pose.sky:  # the top of the stage fades out: what falls in from the sky appears out of the air
         from PySide6.QtGui import QLinearGradient, QPainter
@@ -3311,8 +3426,18 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         fade.setColorAt(1, QColor(0, 0, 0, 255))
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
         p.fillRect(QRectF(0, 0, W, SKY_FADE), fade)
-    p.end()
-    return image
+
+
+def _draw_ring(p, x: float, y: float, k: float, colour: str) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    e = EASE["ease"](k)
+    ink = QColor(colour)
+    ink.setAlphaF(1 - e)
+    p.setPen(QPen(ink, ART * 0.03 * (1 - e) + 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(x, y), ART * 0.3 * e, ART * 0.3 * e)
 
 
 def paint_recap(recap: tuple, detail: float = 1.0):
@@ -3757,6 +3882,7 @@ class CritterCatchSource(Source):
         self._sim: tuple = ()  # (started, "spawn" | "throw", Keeper) of a Simulate pick
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._parts = drawn.Parts()  # (the engine draws the stage: what's painted of it, kept while it stays the same)
         self._hidden = False
         self.status = "waiting"
         self._heard_call = STATE.call[0] if STATE.call else 0  # a call made before this leaf came isn't played
@@ -3776,10 +3902,11 @@ class CritterCatchSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+        self._parts = drawn.Parts()
         self._playing = []
         critter_stage.rest_soon()  # (asleep, its films aren't drawn)
 
-    def video_frame(self) -> np.ndarray | None:
+    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         card = self._trial.now() or STATE.card
         visit = STATE.visit
         if len(card) > 9 and card is STATE.card and visit is not None:  # its health as of this very frame
@@ -3805,6 +3932,7 @@ class CritterCatchSource(Source):
                 return None
             self._hidden = True
             self._card.drop()
+            self._parts = drawn.Parts()  # (a new one: the last picture may still be being made with the old)
             self._frame.release()
             critter_stage.rest(2.0)
             critter_stage.rest_soon()  # (a film drawn under 2 s ago outlived the line above)
@@ -3822,6 +3950,9 @@ class CritterCatchSource(Source):
                int(now * motion.fps(ILL_FPS)) if ill and not move else 0)
         if not move:
             critter_stage.rest(20.0)  # the Baskets just thrown
+        if drawn.wanted() and not PAINTED:
+            return self._card.picture(("listed", key), listed, self._parts, card, dict(self.settings), self.detail,
+                                      move, now)
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move, now)
 
     def _sim_move(self) -> tuple:
