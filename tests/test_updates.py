@@ -231,6 +231,57 @@ def test_a_new_version_found_while_live_never_pops_up(qt, monkeypatch):
     assert shown == [release]
 
 
+def test_the_opening_pop_up_waits_until_start_up_has_settled_and_nothing_else_is_open(qt, monkeypatch):
+    """Mike's 4-core laptop, build 11: the pop-up came while SprigCast still loaded and held the window 2.3 s."""
+    from PySide6.QtWidgets import QDialog
+
+    from sprigcast.app import updates
+
+    updater, state, shown, _ = _updater(qt, monkeypatch)
+    monkeypatch.setattr(updater, "check", lambda manual=True: None)
+    monkeypatch.setattr(updates, "HELD_RETRY_MS", 0)
+    clock = [100.0]
+    monkeypatch.setattr(updates.time, "perf_counter", lambda: clock[0])
+
+    def beats(count, seconds):
+        for _ in range(count):
+            clock[0] += seconds
+            if updater._settling is not None:
+                updater._settle_beat()
+
+    updater.start()
+    updater._settling.setInterval(10_000_000)  # the beats here come by hand
+    release = update.release_from_json(_release_json())
+    updater._on_checked(release, False, "")
+    beats(20, 0.6)  # the window is late every time: still starting
+    assert shown == [] and updater._settling is not None
+    beats(updates.SETTLE_BEATS - 1, 0.25)
+    assert shown == []
+    other = QDialog(qt[1])  # you opened something meanwhile
+    other.setModal(True)
+    other.show()
+    beats(1, 0.25)
+    qt[0].processEvents()
+    assert shown == [] and updater._settling is None
+    other.close()
+    for _ in range(5):
+        qt[0].processEvents()
+    assert shown == [release]
+    # A PC that never settles still gets it, and one that went live meanwhile never does.
+    updater.start()
+    updater._settling.setInterval(10_000_000)
+    updater._on_checked(release, False, "")
+    state["busy"] = True
+    beats(1, updates.SETTLE_MOST_S + 1)
+    assert updater._settling is None and updater._held is None and shown == [release]
+    state["busy"] = False
+    updater.start()
+    updater._settling.setInterval(10_000_000)
+    updater._on_checked(release, False, "")
+    beats(1, updates.SETTLE_MOST_S + 1)
+    assert shown == [release, release]
+
+
 def test_skipped_versions_only_hide_automatic_checks(qt, monkeypatch):
     from PySide6.QtCore import QSettings
 

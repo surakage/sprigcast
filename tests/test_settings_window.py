@@ -776,6 +776,30 @@ def test_the_gear_opens_settings_while_the_warm_up_one_is_off_screen(app, tmp_pa
         window.close()
 
 
+def test_settings_is_never_made_ahead_while_a_pop_up_is_open(app, tmp_path):
+    """Mike's laptop, build 11: made ahead inside the open Stream Details, it held that pop-up 3.3 s."""
+    from PySide6.QtWidgets import QDialog
+
+    from sprigcast.app import main_window as mw
+
+    def ahead():
+        return [x for x in app.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
+
+    window = mw.MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        window.show()
+        other = QDialog(window)
+        other.setModal(True)
+        other.show()
+        window.warm_settings()
+        assert ahead() == [] and window._warm_waits == 1  # it tries again a little later
+        other.close()
+        window.warm_settings()
+        assert len(ahead()) == 1
+    finally:
+        window.close()
+
+
 def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app):
     """Made all at once (each row with a style sheet of its own) the list held the window 427 ms on the PC."""
     import time
