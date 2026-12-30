@@ -388,6 +388,15 @@ def _menu_button_list(tour: Tour) -> Opens | None:
     return Opens(button, tour.window.menus_popup())
 
 
+def _accounts() -> bool:
+    """A build with the optional SprigCast account service (Settings > Account shows only then)."""
+    try:
+        from sprigcast.app import account_link
+        return bool(account_link.available())
+    except Exception:  # noqa: BLE001 - no account module: no Account stop
+        return False
+
+
 def _on_windows() -> bool:
     import sys
 
@@ -896,6 +905,11 @@ def _stops() -> list[Stop]:
         Stop(tr("Settings"), tr("Canvas"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
              _settings_tab("Canvas"), settings="Canvas/Canvases", work=_settings_page),
+        # (Bramble PR 3053, ACCOUNT-SPEC) the optional SprigCast account: only in a build with the account service
+        *([Stop(tr("Settings"), tr("Account"), tr("Your SprigCast account is optional. Signed in, it keeps a backup of "
+             "your setup, so Restore puts it back on a new {computer}.", computer=_computer()) + " " + tr(
+             "Its round picture is at the right end of the top bar, and Privacy here says what's kept online."),
+             _settings_tab("Account"), settings="Account", work=_settings_page)] if _accounts() else []),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
