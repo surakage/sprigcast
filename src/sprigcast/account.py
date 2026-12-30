@@ -1,7 +1,7 @@
 """A SprigCast account (optional, user 2026-12-30): a profile, linked sign-ins and settings backups.
 
 SprigCast works the same without one. The service is integrations/account (account.slothbloom.com); its README
-has every call. Signing in reuses a sign-in SprigCast already keeps (Twitch, YouTube, Kick, TikTok):
+has every call. Signing in reuses a sign-in SprigCast already keeps (Twitch, YouTube, Kick, TikTok, and Discord's SlothBloom sign-in):
 
 1. SprigCast's sign-in helper turns that sign-in into a 10-minute identity note (POST /v1/identity; for TikTok a
    refresh with identity=1, the only way TikTok allows).
@@ -42,7 +42,7 @@ IDENTITY_PATH = "/v1/identity"  # on the sign-in helper (service_signin.helper_u
 SESSION_REF = "account/session"  # output/keys.py: {"session", "expires_at"}
 AUTO_KEY = "account/auto_backup"  # QSettings: back up after a change (on unless turned off)
 TIMEOUT = 20
-SERVICES = ("twitch", "youtube", "kick", "tiktok")  # Discord isn't a sign-in in the app yet
+SERVICES = ("twitch", "youtube", "kick", "tiktok", "discord")  # Discord: the SlothBloom membership sign-in
 BACKUP_GAP_S = 600.0  # the service takes one backup per 10 minutes (429 too_soon)
 BACKUP_MAX = 256 * 1024
 PICTURE_PX = 256
@@ -53,7 +53,12 @@ SETTINGS_FILES = ("auto-mod.json", "bot-defense.json", "chat-bot.json", "chat-bo
                   "key-lights.json", "reward-blooms.json", "reward-picks.json", "phone-viewers.json")
 LOOK_GROUP = "look/"
 LEFT_OUT_KEYS = ("offline_locked",)  # bot-defense.json: this computer's state, not a setting
-_SECRET = re.compile(r"(token|secret|passw|api_?key|stream_?key|webhook|session|cookie|auth)", re.I)
+_SECRET = re.compile(r"(token|secret|passw|api_?key|stream_?key|webhook|session|cookie|auth|credential|bearer"
+                     r"|private_?key|(^|[_-])key$|(^|[_-])pin$|^key$|^pin$)", re.I)
+_SECRET_PARAM = re.compile(r"(token|key|secret|auth|sig|access|pass|session|code)", re.I)  # in a link's ?query
+# A path part that looks made, not named (an alert box's id, a stream key): 16+ letters and digits mixed
+_MADE_PART = re.compile(r"^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_.~=-]{16,}$")
+STREAM_LINKS = ("rtmp://", "rtmps://", "srt://", "rist://")
 
 
 class AccountError(Exception):
@@ -121,6 +126,13 @@ def base_url() -> str:
 
 def _place_token(service: str) -> str:
     """A working access token from the sign-in SprigCast keeps for that place (renewed if it ran out)."""
+    if service == "discord":  # the SlothBloom membership sign-in (slothbloom_ai), scope identify
+        from sprigcast import slothbloom_ai
+
+        try:
+            return slothbloom_ai._access()
+        except slothbloom_ai.AIError as exc:
+            raise NeedsSignIn(service) from exc
     if service == "twitch":
         from sprigcast.output import twitch_auth
 
@@ -513,13 +525,39 @@ def _computer_name() -> str:
 # What a backup holds ------------------------------------------------------------------------------------
 
 
+def _link(value: str) -> str:
+    """A link with no secret left in it: stream addresses go, so do secret-named ?query parts, and a link whose
+    path holds a made-up id (a Streamlabs alert box, an overlay's own token) goes whole: pasted again after a
+    restore, as a key would be."""
+    import urllib.parse
+
+    text = value.strip()
+    if text.lower().startswith(STREAM_LINKS):
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        return ""
+    if any(_MADE_PART.match(part) for part in parts.path.split("/")) or "@" in parts.netloc:
+        return ""
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if not _SECRET_PARAM.search(k) and not _MADE_PART.match(v)]
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), ""))
+
+
 def _scrub(value: Any) -> Any:
-    """Any field named like a secret is taken out, at every depth."""
+    """Any field named like a secret is taken out, at every depth, and so is any secret inside a link. A stream
+    destination keeps none of its address (server) or key."""
     if isinstance(value, dict):
-        return {k: _scrub(v) for k, v in value.items()
-                if not (isinstance(k, str) and (_SECRET.search(k) or k in LEFT_OUT_KEYS))}
+        out = {k: _scrub(v) for k, v in value.items()
+               if not (isinstance(k, str) and (_SECRET.search(k) or k in LEFT_OUT_KEYS))}
+        if "key_ref" in value or value.get("type") == "stream":
+            out.pop("server", None)
+        return out
     if isinstance(value, list):
         return [_scrub(v) for v in value]
+    if isinstance(value, str) and "://" in value:
+        return _link(value)
     return value
 
 

@@ -187,3 +187,45 @@ def test_an_uploaded_picture_is_a_small_square_png(tmp_path):
     out = QImage.fromData(data)
     assert data[:8] == b"\x89PNG\r\n\x1a\n" and (out.width(), out.height()) == (256, 256)
     assert b"GPS" not in data
+
+
+def test_secrets_inside_links_and_stream_places_stay_out(tmp_path):
+    (tmp_path / "gardens").mkdir()
+    garden = {"scenes": [], "outputs": [{"type": "stream", "service": "custom", "server": "rtmp://in.example/live",
+                                         "key_ref": "stream/custom"}],
+              "sources": [
+                  {"url": "https://streamelements.com/overlay/5f2a9c1e7b3d4a0012ab34cd/eyJhbGciOiJIUzI1NiJ9xyz"},
+                  {"url": "https://overlays.example.com/alerts?token=abc123&theme=dark&sig=zz"},
+                  {"url": "https://streamlabs.com/alert-box/v3/A1B2C3D4E5F6G7H8I9J0"},
+                  {"url": "https://www.slothbloom.com/clock?size=big"},
+                  {"note": "rtmps://live.example/app/sk_live_1234567890abcdef"},
+                  {"openai_key": "sk-1", "credential": "c", "bearer": "b", "pin": "1234", "private_key": "p",
+                   "monkey": "kept"}]}
+    (tmp_path / "gardens" / "Main.json").write_text(json.dumps(garden))
+    data, _ = account.make_backup(tmp_path, Settings())
+    text = gzip.decompress(data).decode()
+    for secret in ("rtmp", "in.example", "eyJhbG", "5f2a9c", "abc123", "sig=", "A1B2C3", "sk_live",
+                   "sk-1", "credential", "bearer", "1234", "private_key"):
+        assert secret not in text, secret
+    assert "https://overlays.example.com/alerts?theme=dark" in text
+    assert "https://www.slothbloom.com/clock?size=big" in text
+    assert '"monkey":"kept"' in text
+
+
+def test_discord_reuses_the_slothbloom_sign_in(monkeypatch):
+    from sprigcast import slothbloom_ai
+    from sprigcast.output import oauth_loopback
+
+    monkeypatch.setattr(slothbloom_ai, "_access", lambda: "discord-token")
+    sent = []
+    monkeypatch.setattr(oauth_loopback, "post_form", lambda url, fields, who, **kw: (
+        sent.append((url, fields)) or {"identity": "n", "place": "discord"}))
+    assert account.identity_for("discord")["identity"] == "n"
+    assert sent[0][0].endswith("/v1/identity") and sent[0][1] == {"service": "discord", "access_token": "discord-token"}
+
+    def gone():
+        raise slothbloom_ai.AIError("Sign in with Discord first")
+
+    monkeypatch.setattr(slothbloom_ai, "_access", gone)
+    with pytest.raises(account.NeedsSignIn):
+        account.identity_for("discord")
