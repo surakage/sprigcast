@@ -354,7 +354,7 @@ class GardenControl:
             from shiboken6 import isValid
 
             if problems and isValid(w):  # the window may have closed meanwhile
-                w.statusBar().showMessage(tr("{value} missing file(s) in {name}: {value2} → Missing files…", value=len(problems), name=name, value2=cap(COLLECTIONS)), 15000)
+                w.statusBar().showMessage(tr("{value} missing file(s) in {name}: {value2} › Missing files…", value=len(problems), name=name, value2=cap(COLLECTIONS)), 15000)
         found.done.connect(say, Qt.ConnectionType.QueuedConnection)
         self._found = found  # kept until the next switch: the connection lives with it
         workers.run(lambda paths=wanted_files(w.collection): found.done.emit(absent(paths)), name="missing files")
@@ -854,7 +854,7 @@ class MissingFiles(popups.CardDialog):
         self.rows_box.setSpacing(8)
         self.box.addWidget(self.rows)
         close = QPushButton(tt("Done"))
-        close.setStyleSheet(popups.PRIMARY_PILL)
+        close.setStyleSheet(popups.PRIMARY_PILL + theme.CANCEL_COLORS)
         close.setDefault(True)
         close.clicked.connect(self.accept)
         self.look = QPushButton(tt("Look in a folder…"))
@@ -1060,7 +1060,7 @@ class ImportNotes(popups.CardDialog):
                 more.setStyleSheet(f"color: {theme.MUTED}")
                 box.addWidget(more)
         done = QPushButton(tt("Done"))
-        done.setStyleSheet(popups.PRIMARY_PILL)
+        done.setStyleSheet(popups.PRIMARY_PILL + theme.CANCEL_COLORS)
         done.setDefault(True)
         done.clicked.connect(self.accept)
         end = QHBoxLayout()

@@ -807,7 +807,7 @@ class OptimizeWizard(CardWindow):
                                 f" border-bottom: 1px solid {theme.PANE_LINE};")
         self.notes.setWordWrap(True)
         changes.addWidget(self.notes)
-        self.done_note = _label("", theme.MUTED_STYLE + " padding: 8px 20px 8px 24px;")
+        self.done_note = _label("", theme.MUTED_STYLE + "; padding: 8px 20px 8px 24px;")
         changes.addWidget(self.done_note)
         changes.addStretch(1)
         side = QVBoxLayout()
@@ -910,7 +910,7 @@ class OptimizeWizard(CardWindow):
             self.go.setEnabled(self.wants_stream.isChecked() or self.wants_record.isChecked())
         elif page == 2:
             # (Petal 0.7) the button says what it does; green as every Save. Cancel, × and Escape change nothing
-            self.go.setText(machine_words("Set For This PC", title=True))
+            self.go.setText(machine_words("Set for This PC", title=True))
             self.go.setStyleSheet(theme.SAVE_COLORS)
             self.go.setEnabled(bool(self.plan and self.plan.changes))
             self.cancel.setText(tt("Not now"))

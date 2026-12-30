@@ -1,5 +1,5 @@
 """Settings › Going Live › Destinations: the places you stream to, a line each with what it gets and its switch (or what
-it still needs). A line opens that place's own page; its All Places button comes back here."""
+it still needs). A line opens that place's pop-up, the same pop-up as Live's."""
 
 from __future__ import annotations
 

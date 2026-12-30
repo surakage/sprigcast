@@ -1527,7 +1527,7 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         settings = found.get(kind)
         if settings is None:
             out[kind] = [False, "Installed, but not in use yet. Add it to a bloom." if kind in installed else
-                         f"Not installed. Add {name} in Tools → Plugins → Store."]
+                         f"Not installed. Add {name} in Tools › Plugins › Store."]
         elif kind in REDEEMED and not signed_in:
             out[kind] = [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
         else:
@@ -1552,7 +1552,7 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
     from sprigcast.extension_acts import faces
 
     if (f := faces()) is None:
-        out["critter_faces"] = [False, "Not installed. Add Critter Faces in Tools → Plugins → Store."]
+        out["critter_faces"] = [False, "Not installed. Add Critter Faces in Tools › Plugins › Store."]
     else:
         try:
             picking = bool(f.settings().get("extension", False))
@@ -1566,11 +1566,11 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
         voicing = voice_viewers.load()["on"]
     except Exception:  # noqa: BLE001 (reads as off)
         voicing = False
-    out["voices"] = [True, ""] if voicing else [False, "Turn on Viewers Change Your Voice in Tools → Voices → Viewer Voices."]
+    out["voices"] = [True, ""] if voicing else [False, "Turn on Viewers Change Your Voice in Tools › Voices › Viewer Voices."]
     out[REQUESTS] = [True, ""] if requests else \
-        [False, "No requests yet. Turn on Viewer Requests and write your list in Tools → Twitch Extension."]
-    where = "in Tools → Chat → Chat Bot"
-    out["quotes"] = [True, ""] if quotes else [False, f"No quotes yet. Add some with !addquote or {where} → Quotes."]
+        [False, "No requests yet. Turn on Viewer Requests and write your list in Tools › Twitch Extension."]
+    where = "in Tools › Chat › Chat Bot"
+    out["quotes"] = [True, ""] if quotes else [False, f"No quotes yet. Add some with !addquote or {where} › Quotes."]
     points = bot.get("points") or {}
     if not (bot.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ())):
         for part in SPENDS:
@@ -1584,9 +1584,9 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
     for part, key, name in ((BOT, "points", "Points"), (LEVELS, "levels", "Levels")):
         setting = bot.get(key) or {}
         if not setting.get("enabled"):
-            out[part] = [False, f"{name} are off. Turn them on {where} → {name}."]
+            out[part] = [False, f"{name} are off. Turn them on {where} › {name}."]
         elif "twitch" not in (setting.get("places") or ()):
-            out[part] = [False, f"{name} are off for Twitch. Turn them on {where} → {name}."]
+            out[part] = [False, f"{name} are off for Twitch. Turn them on {where} › {name}."]
         else:
             out[part] = [True, ""]
     return out
@@ -1628,7 +1628,7 @@ def look(api) -> None:
         if live_for_viewers() is not None and not LINK.said_unpaired:
             LINK.said_unpaired = True  # once a run: the log says why the extension hears nothing
             log.info("twitch extension: live, but not paired on this computer, so the extension gets nothing "
-                     "(Tools > Twitch Extension has the code box)")
+                     "(Tools › Twitch Extension has the code box)")
         return
     now = time.monotonic()
     if LINK.setup_due(now):

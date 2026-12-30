@@ -47,18 +47,3 @@ def test_the_app_picker_hands_back_apps_or_an_output(app):
     assert d.changes() == {"device": "Speakers"}
 
 
-def test_ducking_chips_move_between_priority_and_background(app):
-    from sprigcast.app.ducking_dialog import DuckingDialog
-    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
-
-    col = SceneCollection(canvases=[Canvas(id="h", width=64, height=36)], sources=[
-        SourceConfig(id="mic", kind="audio_input", name="Mic"),
-        SourceConfig(id="desk", kind="audio_output", name="Desktop audio")])
-    d = DuckingDialog(col)
-    d.enabled.setChecked(True)
-    assert d.voice_flow.grid.count() == 1 and d.rest_flow.grid.count() == 1
-    d.voice_boxes["mic"].setChecked(False)  # its × does this
-    app.processEvents()
-    assert not d.add_rest.isEnabled() and d.add_voice.isEnabled()
-    d.apply_to(col)
-    assert col.sources[0].settings["duck_voice"] is False

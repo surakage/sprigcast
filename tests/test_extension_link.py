@@ -444,11 +444,11 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
                           "critter_faces", "voices"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
-    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Store."
+    assert setup["first_five"][1] == "Not installed. Add First Five in Tools › Plugins › Store."
     assert setup["punishments"][0] is False and "effect or exercise" in setup["punishments"][1]
     assert setup["critter_catch"] == [True, "Baskets for channel points are off in its settings."]
     assert setup["break_guard"][0] and "Raid suggestions" in setup["break_guard"][1]
-    assert setup[ext.LEVELS] == [False, "Levels are off. Turn them on in Tools → Chat → Chat Bot → Levels."]
+    assert setup[ext.LEVELS] == [False, "Levels are off. Turn them on in Tools › Chat › Chat Bot › Levels."]
     assert ext.setup_of(found, set(), bot, 0, False)["fan_crown"] == \
         [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
     assert not ext.setup_of(found, set(), bot, 0, True)["commands"][0]

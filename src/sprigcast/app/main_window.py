@@ -76,7 +76,6 @@ from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
 from sprigcast.app.health_word import START_S, HealthJudge, Second
 from sprigcast.app.camera_dialog import CameraDialog
 from sprigcast.app.destinations import live_line
-from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
 from sprigcast.app.filters_dialog import FiltersDialog
 from sprigcast.app.fit import FitButton
 from sprigcast.app.hotkeys import (
@@ -219,7 +218,7 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     p.drawEllipse(1, 1, size - 2, size - 2)
     p.end()
     return QIcon(pix)
-from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, type_of, use_types
+from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, is_voice, type_of, use_types
 from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_name, short_status, sound_name,
                                  sound_name_is_ours, status_summary, status_words, window_name)
 
@@ -3951,14 +3950,15 @@ class MainWindow(QMainWindow):
         else:
             self._open_place(output_id)
 
-    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None) -> bool:
-        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
+    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None) -> bool:
+        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved.
+        places: Settings' own list with what's changed there and not saved yet."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
-                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab)
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab, places=places)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
@@ -8457,15 +8457,6 @@ class MainWindow(QMainWindow):
         self._on_audio_changed(source_id, changes)
         self._refresh_audio_soon()
 
-    def _open_ducking(self, parent: QWidget | None = None) -> None:
-        # Owned by a window, never a widget inside one (Tools → Sound's page): owned by the page it was missing
-        # for Windows' UI Automation (PC 2026-11-20).
-        dialog = DuckingDialog(self.collection, parent.window() if parent is not None else self)
-        if modal(dialog):
-            dialog.apply_to(self.collection)
-            self._changed()
-            self._refresh_audio()
-
     def _mac_devices_now(self, kind: str) -> tuple[list, bool]:
         """A Mac's mics (or loopback inputs) from the last listing, at once: (devices, fresh enough). A stale or
         missing listing is made again on a worker, for the next look."""
@@ -9290,7 +9281,7 @@ class MainWindow(QMainWindow):
             return
         if scene.kind == "part":
             self.statusBar().showMessage(
-                tr("{value} don't go on air by themselves: add them to {value2} with Sources → + → {value3}.", value=cap(PARTS), value2=a(SHOW), value3=cap(PART)), 6000)
+                tr("{value} don't go on air by themselves: add them to {value2} with Sources › + › {value3}.", value=cap(PARTS), value2=a(SHOW), value3=cap(PART)), 6000)
             return
         self.collection.set_active(scene.id)
         self._changed()
@@ -10925,7 +10916,7 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
-            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels) to fill it."), 8000)
+            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ › Channels) to fill it."), 8000)
 
     def _interact(self, source_id: str, parent: QWidget | None = None):
         """Open a browser source's page on screen so you can click and type in it. From the page's settings card
@@ -13059,7 +13050,7 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your sprigs to work", value=titles),
-                         detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
+                         detail=tr("Tools › Plugins › Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
@@ -15328,7 +15319,7 @@ class MainWindow(QMainWindow):
                     time.sleep(0.1)
                 if not virtualcam.installed():
                     if systems.is_mac():
-                        return ("Setup didn't finish. In System Settings > General > Login Items & Extensions, "
+                        return ("Setup didn't finish. In System Settings › General › Login Items & Extensions, "
                                 "switch on SprigCast Camera, then try again.")
                     return systems.on_windows("Setup didn't finish. Try again and allow Windows' prompt.",
                                               "Setup didn't finish. Try again and enter your password.")
@@ -15837,7 +15828,7 @@ class MainWindow(QMainWindow):
                     self.stats_strip.is_open(), also=" ".join(dict.fromkeys(("stats", tr("Stats").lower())))),
             Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
             Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
-            Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
+            Command(tr("Ducking"), tr("Sound"), lambda: self.open_sound("ducking")),
             # pages of the one Sound window (#2234), still found by their own names
             Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
             Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),

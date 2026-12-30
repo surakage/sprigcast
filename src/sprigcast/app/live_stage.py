@@ -1692,7 +1692,7 @@ class LiveSide(QWidget):
     def set_clip(self, on: bool, seconds: int) -> None:
         """The button always says Clip: highlighted when ready (a click saves the last `seconds`)."""
         self._clip_on, self._clip_seconds = on, seconds
-        self.clip.setToolTip((tr("Clips on. Click to save the last {seconds} s (length and shapes: Settings → Recording)", seconds=seconds) if on else tr("Get clips ready: SprigCast keeps the last {seconds} s, so Clip can save it", seconds=seconds)))
+        self.clip.setToolTip((tr("Clips on. Click to save the last {seconds} s (length and shapes: Settings › Recording)", seconds=seconds) if on else tr("Get clips ready: SprigCast keeps the last {seconds} s, so Clip can save it", seconds=seconds)))
         self.clip.setChecked(on)
 
     def clip_saved(self, files: int) -> None:

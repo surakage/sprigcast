@@ -177,24 +177,6 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def test_ducking_dialog_saves_settings_and_voices(app):
-    from sprigcast.app.ducking_dialog import DuckingDialog
-    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
-
-    col = SceneCollection(canvases=[Canvas(id="h", width=64, height=36)], sources=[
-        SourceConfig(id="mic", kind="audio_input", name="Mic"),
-        SourceConfig(id="desk", kind="audio_output", name="Desktop audio")])
-    dialog = DuckingDialog(col)
-    assert dialog.voice_boxes["mic"].isChecked() and not dialog.voice_boxes["desk"].isChecked()
-    dialog.enabled.setChecked(True)
-    dialog.amount.setValue(20)
-    dialog.voice_boxes["desk"].setChecked(True)
-    dialog.apply_to(col)
-    assert col.audio.ducking and col.audio.duck_amount_db == -20
-    assert col.sources[1].settings["duck_voice"] is True
-    SceneCollection.model_validate(col.model_dump())
-
-
 def test_main_window_mixer_controls(app, tmp_path, monkeypatch):
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings

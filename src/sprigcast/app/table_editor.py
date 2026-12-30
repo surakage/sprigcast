@@ -179,7 +179,7 @@ class _Row(QWidget):
 
                 def tip(_=0, b=box, none=none) -> None:  # its whole name, or what to do while none is picked
                     b.setToolTip(b.currentText() if b.currentData() not in ("", none) else
-                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                                 tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
                 box.currentIndexChanged.connect(self.changed)

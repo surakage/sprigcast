@@ -320,15 +320,6 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
     assert col.audio.ducking and col.audio.duck_amount_db == -18.0 and col.audio.duck_hold_ms == 800.0
     assert col.audio.duck_release_ms == 900.0  # untouched: left as it was
 
-    def more(_page):  # the Ducking window saves its own changes straight away
-        col.audio.ducking, col.audio.duck_amount_db = False, -9.0
-
-    page.on_ducking = more
-    page._more_ducking()
-    assert not page.duck_on.isChecked() and page.duck_by.value() is None  # shown as it now is
-    page.apply_to(col)
-    assert not col.audio.ducking and col.audio.duck_amount_db == -9.0  # and not put back
-
 
 def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     from PySide6.QtWidgets import QApplication, QLabel

@@ -471,7 +471,7 @@ class LevelLog:
                 log.log(logging.INFO if normal else logging.WARNING,
                         "sound %s: only silence from %s for %d min, though the device is open. %s", sid,
                             device or "the default recording device", minutes + 1,
-                            "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
+                            "Windows' microphone privacy is keeping it from desktop apps: turn on Settings › Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
                             "nvidia broadcast" in (device or "").lower() else
