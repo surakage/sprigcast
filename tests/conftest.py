@@ -30,6 +30,19 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "real_accounts: plugin rewards checked per Twitch account")
     _collect_on_main_thread()
     _settings_in_a_folder()
+    _no_real_password_store()
+
+
+def _no_real_password_store():
+    """A test's worker can outlive it, and the fixture below has put keyring back by then: it asked for the machine's
+    own store and loaded its Linux code on that thread while the next test drew, and the whole run crashed
+    (Segmentation fault in shibokensupport, 2026-12-30). A store that holds nothing answers it instead."""
+    try:
+        import keyring
+        from keyring.backends import null
+    except ImportError:
+        return
+    keyring.set_keyring(null.Keyring())
 
 
 def _collect_on_main_thread():
