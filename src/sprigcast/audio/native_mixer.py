@@ -1126,13 +1126,13 @@ class NativeMixer:
             key, why = None, "the engine couldn't capture its device"
         self._say_capture(sid, sound, f"the engine captures {_capture_name(key)}" if key is not None
                           else f"Python captures it: {why}")
+        if key is None and sound.capture is None and getattr(source, "_engine_has_it", False):
+            source.engine_captures(False)  # it left while the engine had it, and is back for Python to read
         if key == sound.capture_key:
             self._send_apps(source, sound)
             return
         self._end_capture(sound, hand_back=key is None)
         if key is None:
-            if getattr(source, "_engine_has_it", False):  # it left while the engine had it, and came back like this
-                source.engine_captures(False)
             return
         try:
             sound.capture = self._engine.capture(sound.id, key[0], key[1])
