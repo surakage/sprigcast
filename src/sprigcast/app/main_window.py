@@ -754,8 +754,11 @@ def recording_start_words(session, settings) -> str:
     rates = dict.fromkeys(
         f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
         else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+    # ...and with the stream's own settings: "vbr, preset p5" was said of a cbr one (Dew, 0.7 build 13)
+    how = ("the stream's settings" if recorders and all(cid in lent for cid, _ in recorders)
+           else f"{enc.rate_control}, preset {preset}")
     return (f"{' and '.join(rates)}, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
+            f"{codec_short(codec) if codec else 'unknown'} ({how}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
