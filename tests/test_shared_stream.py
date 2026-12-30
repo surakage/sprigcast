@@ -332,7 +332,13 @@ def test_clips_move_to_the_streams_encoder_once_it_holds_as_much_and_back_after(
         assert not own.running  # stopped on a thread of its own
         assert replay.save()[0].exists()
         # The stream ends: clips go back to an encoder of their own, the stream's lets go once that is full.
+        # Not while a recording still writes from it: that encoder runs on anyway, and two more beside it drew a
+        # quarter of the frames late (PC, 2026-12-30).
+        enc.hold("recording")
         enc.holders.discard("stream")
+        replay.follow({})
+        assert replay.buffers == [enc] and not pool.encoders and "replay" in enc.holders
+        enc.holders.discard("recording")
         replay.follow({})
         assert replay.buffers == [enc] and len(pool.encoders) == 1
         _feed_both(enc, engine, 2.5)

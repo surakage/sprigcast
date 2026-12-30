@@ -687,6 +687,14 @@ class SharedReplay:
                 if nxt is not None:  # the stream ended before the move to it finished
                     self._let_go(canvas_id, *self._next.pop(canvas_id), ending)
                 continue
+            holders = getattr(current, "holders", ())
+            if want is None and current.running and "recording" in holders and "stream" not in holders:
+                # The stream ended but a recording still writes from its encoder, so that runs on anyway: clips move
+                # when the recording is done. Moving at once ran both sets for the clip length: a quarter of the
+                # frames were drawn late meanwhile, and the recording kept them (PC, 2026-12-30).
+                if nxt is not None:
+                    self._let_go(canvas_id, *self._next.pop(canvas_id), ending)
+                continue
             if canvas is None and want is None:
                 continue  # no way to start a canvas encoder again: stay on the stream's
             if nxt is not None and (nxt[0] is not want if want is not None else nxt[1]):
