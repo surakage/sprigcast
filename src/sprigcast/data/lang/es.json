@@ -10974,5 +10974,8 @@
  "{gift} ({coins} coins)": "{gift} ({coins} monedas)",
  "{gift} (1 coin)": "{gift} (1 moneda)",
  "Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity).": "Se activa al enviar este regalo en TikTok (requiere TikFinity, Herramientas → TikFinity).",
- "TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card).": "Los regalos de TikTok pueden activar un castigo, a través de la app TikFinity en Windows (elígelo en cada tarjeta)."
+ "TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card).": "Los regalos de TikTok pueden activar un castigo, a través de la app TikFinity en Windows (elígelo en cada tarjeta).",
+ "TikTok Coins": "Monedas de TikTok",
+ "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count": "Twitch, YouTube y Kick, TikTok a través de TikFinity (Windows) o tu propio recuento",
+ "A goal can count TikTok gift coins, through the TikFinity app on Windows.": "Una meta puede contar las monedas de los regalos de TikTok, a través de la app TikFinity en Windows."
 }

@@ -64,8 +64,8 @@ log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 77, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count",
-          "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: simpler settings, each goal one line with + Add a Goal."}
+          "about": "Up to three goals (follows, subs, bits, TikTok coins or your own) in one small card, each with a bar.",
+          "new": "A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -476,6 +476,11 @@ class GoalTrackerSource(Source):
         "text_scale": 100, "corners": "leaf", "custom_look": "",
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
+    # (a coins goal on Mac or Linux, saved on Windows: shown by its name there, never offered)
+    kept_choices = {_key(n, ""): NAMES for n in GOALS}
+    # (Petal 2026-12-30: a 1,000,000 coins goal) typed numbers up to MOST, the box wide enough for seven digits
+    typed = {_key(n, part): (least, MOST, 1, "1000000") for n in GOALS for part, least in
+             (("count", 0), ("target", 1), ("raise", 0))}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
     longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
     # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
