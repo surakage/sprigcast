@@ -456,13 +456,11 @@ jobs:
           Check (Test-Path "$app\unins000.exe") "uninstaller at $app\unins000.exe"
 
           "== 2. Start SprigCast for 20 seconds"
-          $env:SPRIGCAST_ENGINE = "python"  # the runner has no graphics card
           $p = Start-Process "$app\python\SprigCast.exe" -PassThru
           Start-Sleep 20
           Check (-not $p.HasExited) "SprigCast still running after 20 seconds"
           taskkill /PID $p.Id /T /F | Out-Null
           Start-Sleep 3
-          Remove-Item Env:SPRIGCAST_ENGINE
           $data = @((Join-Path $env:APPDATA "Slothbloom"), (Join-Path $env:LOCALAPPDATA "Slothbloom\SprigCast"))
           foreach ($d in $data) { "  $d exists after the start: $(Test-Path $d)" }
           "  HKCU\Software\Slothbloom exists after the start: $(Test-Path 'HKCU:\Software\Slothbloom')"

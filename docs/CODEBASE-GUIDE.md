@@ -53,8 +53,8 @@ Python and C++ talk through **one door only**: `src/sprigcast/sprigcore.py` on t
 broken plugin can't drop stream frames.
 
 There is also an **old Python engine** (`render/engine.py` and `render/compositor.py`). It still runs on PCs
-where the C++ engine can't (very old graphics, safe mode) and still does a few jobs the C++ engine doesn't do
-yet. It is kept on purpose as a fallback; never delete it.
+where the C++ engine can't (very old graphics) and still does a few jobs the C++ engine doesn't do
+yet. It is being removed (user, 2026-12-30), so don't build anything new on it.
 
 ```
                  YOU (mouse, keys, Stream Deck, Streamer.bot)
@@ -307,7 +307,7 @@ Builds (the installers testers download) are made on GitHub, not on your PC, by 
 - **A Python error** names a file and line number at the bottom of the message. Open that line; the mistake is
   usually there or just above (a missing bracket, quote or comma, or wrong indentation).
 - **Undo:** in GitHub Desktop, right-click the changed file → Discard changes puts it back as it was.
-- **Safe mode** (`uv run sprigcast --safe-mode`) starts without plugins and with the Python engine, which helps
+- **Safe mode** (`uv run sprigcast --safe-mode`) starts without plugins and web panels, which helps
   tell a plugin or engine problem from a window problem.
 
 ---
@@ -325,7 +325,7 @@ These rules came from real problems on real PCs. Each one has a story in the cod
 - **No OBS code.** SprigCast is GPL and open source, but nothing is copied from OBS; ideas only.
 - **Three systems.** Windows, Mac and Linux all run this code. Files ending in `_mac`, `_x11`, `wayland`,
   `pulse` or `linux` are for one system; `core/systems.py` says which system you're on.
-- **The old Python engine stays** as a fallback.
+- **The old Python engine is on its way out** (user, 2026-12-30): don't build anything new on it.
 - **Comments explain why.** Many comments name the date and the PC test that led to a choice. Leave those in
   when you change nearby code; they stop the same mistake happening twice.
 

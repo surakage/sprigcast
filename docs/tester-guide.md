@@ -86,7 +86,7 @@ for 30 days, then deleted.
 
 ## 7. If something goes really wrong
 
-- If SprigCast closes unexpectedly, it offers **safe mode** (the older, simpler engine) on the next start.
+- If SprigCast closes unexpectedly, it offers **safe mode** (no plugins or web panels) on the next start.
 - To uninstall, use **Windows Settings → Apps**. Your stream keys and sign-ins are always removed. Tick **Also
   delete my SprigCast data** to remove your settings and scenes too.
 
