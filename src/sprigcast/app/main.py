@@ -811,7 +811,6 @@ def run() -> None:
     from sprigcast.app.theme import warm_card_shadow
 
     QTimer.singleShot(warm_after + 1_000, lambda: warm_card_shadow(window))  # the shadow pop-ups share
-    QTimer.singleShot(warm_after + 3_000, window.warm_settings)  # Settings opens faster the first time
     if warm_after != warm.WARM_AFTER_MS:
         logging.getLogger(__name__).info("warm-up: in %d s, slowly (this %s has little memory)", warm_after // 1000,
                                          systems.MACHINE)

@@ -2714,6 +2714,7 @@ Recording or not, for how long, the file, and whether it's paused. *(looks only)
 | `on` | boolean | recording |
 | `seconds` | number | for how long (when on) |
 | `path` | string | the file (when on) |
+| `files` | array | every file being written, one per canvas (when on) |
 | `paused` | boolean | paused (when on) |
 
 ```json
@@ -2722,7 +2723,12 @@ Recording or not, for how long, the file, and whether it's paused. *(looks only)
 
 #### `record.stop`
 
-Stop recording.
+Stop recording. Answers the files as they are being written (one per canvas); record.saved names them once they are closed and finished (with Save as MP4 on, the .mp4s).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `file` | string | the first file, as it is being written |
+| `files` | array | every file, one per canvas (record.saved gives their last names) |
 
 ```json
 {"id": "1", "do": "record.stop"}
@@ -6006,6 +6012,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `place.changed` | `place` string, `name` string, `service` string, `shape` string, `state` string, `was` string, `reconnects` integer, `dropped` boolean | One place started, dropped, is trying again, came back or stopped. |
 | `record.changed` | `on` boolean | Recording started or stopped. |
 | `record.paused` | `paused` boolean | The recording was paused or carried on. |
+| `record.saved` | `files` array | A stopped recording's files are closed and finished, under their last names (with Save as MP4 on, the .mp4s). |
 | `stream.changed` | `on` boolean | The stream started or ended. |
 
 ### transition events

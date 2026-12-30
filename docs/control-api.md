@@ -221,7 +221,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `sound` | `sound.changed` (id, name, muted, volumeDb, balance) |
 | `filter` | `filter.changed` (source, id, name, kind, on, settings, added), `filter.removed`, `effect.ended` (source, sourceId, effect: hide.pixelate, hide.blackout, roll.spin or freeze.start, reason: ended or replaced) |
 | `source` | `source.changed` (source, sourceId, settings), `sources.changed` (sources: [{id, name, kind}], added, removed, renamed: [{from, to}]) |
-| `output` | `stream.changed`, `record.changed`, `clips.changed`, `camera.changed` (on), `record.paused` (paused), `clip.saved` (files), `place.changed` (place, name, service, shape, state, was, reconnects, dropped) |
+| `output` | `stream.changed`, `record.changed`, `clips.changed`, `camera.changed` (on), `record.paused` (paused), `clip.saved` (files), `record.saved` (files), `place.changed` (place, name, service, shape, state, was, reconnects, dropped) |
 | `transition` | `transition.changed` (kind, ms) |
 | `media` | `media.changed` (media, id, file, loop, state: playing, paused, stopped or ended, position, duration) |
 | `garden` | `garden.changed` (garden), `gardens.changed` (gardens) |
@@ -274,7 +274,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second ("Not in the garden": a source the engine still draws that no leaf uses); `engineLate` (frames late since start), `renderMsMax`, `previewCapFps`, `engineSources` next to `gardenSources` (the sources in use). | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
-| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
+| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. `busy` when the leaf has it but can't show it right now (another Preview is still showing, or what it needs isn't on the bloom); `bad_request` when it has no such one. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers. | `source` |
 
 ### bloom
@@ -451,7 +451,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `record.resume` | Carry on recording in the same file after record.pause. | none |
 | `record.start` | Start recording. If the drive is nearly full, nothing starts: doctor_warnings says so. | `force` (optional): true: record anyway |
 | `record.status` | Recording or not, for how long, the file, and whether it's paused. | none |
-| `record.stop` | Stop recording. | none |
+| `record.stop` | Stop recording. Answers `file` and `files` (one per canvas) as they are being written; the `record.saved` event names them once they're closed and finished. With Save as MP4 on, the .mkv files become .mp4 files then, so open the files `record.saved` names. | none |
 | `record.toggle` | Start or stop recording (starting answers like record.start). | `force` (optional): true: record anyway |
 | `record.toggle_pause` | Pause, or carry on after a pause. | none |
 

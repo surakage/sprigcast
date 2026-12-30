@@ -847,14 +847,16 @@ class SimplePages:
         found: list[str] = []
         workers.run(lambda: found.append(lowend.tier(lowend.pc_facts())), name="pc-tier")
 
+        label = self.tier
+        poll = QTimer(label, interval=100)  # (the label's own: closed before the answer, both go together)
+
         def show() -> None:
             if found:
-                self._tier_poll.stop()
+                poll.stop()
                 stored_now = lowend.stored_tier()  # Optimize may have run meanwhile (row 178)
-                self.tier.setText(tr(lowend.TIERS[stored_now] if stored_now else lowend.TIERS[found[0]]))
-                self.tier.setToolTip("" if stored_now else tr("Not optimized yet: Optimize again checks this PC "
-                                                              "and picks settings that fit it"))
+                label.setText(tr(lowend.TIERS[stored_now] if stored_now else lowend.TIERS[found[0]]))
+                label.setToolTip("" if stored_now else tr("Not optimized yet: Optimize again checks this PC "
+                                                           "and picks settings that fit it"))
 
-        self._tier_poll = QTimer(self, interval=100)
-        self._tier_poll.timeout.connect(show)
-        self._tier_poll.start()
+        poll.timeout.connect(show)
+        poll.start()

@@ -754,50 +754,74 @@ def test_a_picked_page_waiting_on_held_back_timers_is_put_in_anyway(app, caplog)
     w.close()
 
 
-def test_the_gear_opens_settings_while_the_warm_up_one_is_off_screen(app, tmp_path, monkeypatch):
-    """The off-screen warm-up Settings counted as "already open": a gear click in its 2 s did nothing."""
-    from PySide6.QtCore import Qt
+def test_going_live_is_made_in_parts_and_shows_whole(app):
+    """Dew, build 12: made at once (and ahead of time, 18 s after each start) it held everything 0.4 s, the stream too."""
+    w = _window(_collection(), tab="Stream", fill_after_show=True)
+    w.show()
+    w._fill()
+    row = TABS.index("Going Live")
+    assert "place_grid" not in w.__dict__ and len(w._slices) == 4 and w._stand_in(row)
+    w._next_slice()
+    w._next_slice()
+    assert "stream_quality" in w.__dict__ and "live_cards" not in w.__dict__ and w._stand_in(row)  # nothing half made
+    w.set_expert(True)  # asked for in between: all of it now
+    assert w.live_cards.isVisible() and not w._stand_in(row) and not w._slices
+    w.set_expert(False)
+    w.close()
 
-    from sprigcast.app import main_window as mw
+    w = _window(_collection(), tab="Stream", fill_after_show=True)
+    w.show()
+    w._fill()
+    w.open_tab("Stream/Delay")  # its card, asked for while the page waits for its parts
+    assert w._subs
+    w._flush_slices()
+    assert not w._subs and w.live_cards.card("Delay") is not None
+    w.close()
 
-    shown = []
-    monkeypatch.setattr(mw, "modal", lambda window: shown.append(window))
-    window = mw.MainWindow(_collection(), tmp_path / "scenes.json")
-    try:
-        window.show()
-        window.warm_settings()
-        warm = [x for x in app.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
-        assert warm and warm[0].testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-        window._open_settings()
-        assert len(shown) == 1 and shown[0] is not warm[0]
-    finally:
-        for x in shown:
-            x.deleteLater()
-        window.close()
+    w = _window(_collection(), tab="Stream", fill_after_show=True)
+    w.show()
+    w._fill()
+    w._show_place_form()
+    assert w.places_stack.currentIndex() == 1 and w.places_stack.count() == 2
+    w.close()
 
 
-def test_settings_is_never_made_ahead_while_a_pop_up_is_open(app, tmp_path):
-    """Mike's laptop, build 11: made ahead inside the open Stream Details, it held that pop-up 3.3 s."""
-    from PySide6.QtWidgets import QDialog
+def test_a_box_of_going_live_asked_for_before_the_page_is_there(app):
+    """My Setup's destination switch asks for the page's list: its parts are made then, not a tick later."""
+    for name in ("stream_page", "place_grid", "stream_quality", "live_cards", "confirm_go_live", "delay_on"):
+        w = _window(_collection(), tab="My Setup")
+        w.show()
+        assert getattr(w, name) is not None, name
+        w.close()
 
-    from sprigcast.app import main_window as mw
 
-    def ahead():
-        return [x for x in app.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
+def test_performances_question_about_this_pc_goes_with_its_page(app, monkeypatch):
+    """Dew, build 12: closed before the answer came, its timer wrote on a label that was gone."""
+    import shiboken6
+    from PySide6.QtCore import QTimer
 
-    window = mw.MainWindow(_collection(), tmp_path / "scenes.json")
-    try:
-        window.show()
-        other = QDialog(window)
-        other.setModal(True)
-        other.show()
-        window.warm_settings()
-        assert ahead() == [] and window._warm_waits == 1  # it tries again a little later
-        other.close()
-        window.warm_settings()
-        assert len(ahead()) == 1
-    finally:
-        window.close()
+    from sprigcast.app import lowend
+    from sprigcast.core import workers
+
+    jobs = []
+    monkeypatch.setattr(lowend, "stored_tier", lambda: "")
+    monkeypatch.setattr(workers, "run", lambda job, **_k: jobs.append(job))
+    w = _window(_collection(), tab="Performance")
+    label = w.tier
+    polls = label.findChildren(QTimer)
+    assert len(polls) == 1 and polls[0].isActive() and jobs
+    shiboken6.delete(label)
+    assert not shiboken6.isValid(polls[0])
+    w.close()
+
+
+def test_settings_is_never_made_ahead_of_time():
+    from pathlib import Path
+
+    from sprigcast.app import main, main_window
+
+    assert not hasattr(main_window.MainWindow, "warm_settings")
+    assert "warm_settings" not in Path(main.__file__).read_text(encoding="utf-8")
 
 
 def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app):

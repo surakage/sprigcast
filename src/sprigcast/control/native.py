@@ -763,7 +763,13 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        return False
+        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
+            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
+            from sprigcast.core.source import source_class
+
+            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
+        except Exception:  # noqa: BLE001 (a plugin removed since)
+            return False
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
@@ -954,7 +960,17 @@ class NativeApi:
         if source is None:
             raise ApiError("not_found", "That leaf isn't showing now (put it on a bloom first).")
         if not source.simulate(simulation):
-            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r}.")
+            # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
+            # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
+            try:
+                listed = {s["id"] for s in self.plugins_simulations({"source": source_id})["simulations"]}
+            except ApiError:  # running but not in the garden's list (a test leaf): only "no such one" is left
+                listed = set()
+            if simulation in listed:
+                raise ApiError("busy", f"{source_id} can't show {simulation!r} right now (another Preview may "
+                                       "still be showing, or what it needs isn't on the bloom). Try again soon.")
+            raise ApiError("bad_request", f"{source_id} has no simulation {simulation!r} (plugins.simulations "
+                                          "lists them).", field="simulation")
         return {"shown": simulation}
 
     @action("app.stats", "Frames per second, render time and memory.")
@@ -4100,13 +4116,15 @@ class NativeApi:
             raise ApiError("busy", "Already recording.", reason="already_running")
         return self._start(self.host.start_record, data, "recording")
 
-    @action("record.stop", "Stop recording.")
+    @action("record.stop", "Stop recording. Answers the files as they are being written (one per canvas); "
+            "record.saved names them once they are closed and finished (with Save as MP4 on, the .mp4s).")
     def record_stop(self, data):
         status = self.host.record_status()
         if status is None:
             raise ApiError("not_allowed", "Not recording.")
         self.host.stop_record()
-        return {"file": status.get("path", "")}
+        path = status.get("path", "")
+        return {"file": path, "files": list(status.get("files") or ([path] if path else []))}
 
     @action("record.toggle", "Start or stop recording (starting answers like record.start).",
             force="?true: record anyway")

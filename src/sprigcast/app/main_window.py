@@ -749,7 +749,13 @@ def recording_start_words(session, settings) -> str:
         if kbps:
             sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
     sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
-    return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
+    # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
+    # 12000 kbps" for files at 7,500 and 5,000)
+    lent = getattr(session, "borrowed", None) or {}
+    rates = dict.fromkeys(
+        f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
+        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+    return (f"{' and '.join(rates)}, {settings.container}, size {size}, encoder "
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
@@ -5376,7 +5382,7 @@ class MainWindow(QMainWindow):
         if files:
             self.repot(files)
 
-    def repot(self, files: list[Path], delete_original: bool = False):
+    def repot(self, files: list[Path], delete_original: bool = False, then=None):
         """Remux each file into an MP4 next to it on a background thread (no re-encoding, so it takes seconds
         and keeps the quality), then say how it went in the status bar."""
         from sprigcast.output.naming import remux_later
@@ -5384,12 +5390,14 @@ class MainWindow(QMainWindow):
         word = "file" if len(files) == 1 else "files"
         self.statusBar().showMessage(tr("Repotting {value} {word} as MP4…", value=len(files), word=word))
         reporter = _Repotted(self)
-        reporter.done.connect(lambda made: self._repotted(files, made, reporter),
+        reporter.done.connect(lambda made: self._repotted(files, made, reporter, then),
                               Qt.ConnectionType.QueuedConnection)  # emitted on the repot thread
         return remux_later(files, delete_original, done=reporter.done.emit)
 
-    def _repotted(self, files: list[Path], made: list, reporter) -> None:
+    def _repotted(self, files: list[Path], made: list, reporter, then=None) -> None:
         reporter.deleteLater()
+        if then is not None:
+            then(made)
         missed = len(files) - len(made)
         if not missed:
             text = f"Repotted {made[0].name}" if len(made) == 1 else f"Repotted {len(made)} files as MP4"
@@ -6485,6 +6493,8 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if another_garden and hasattr(self, "sound_strips"):
+            self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
             self._garden_left = True
             self._settle_blooms = None
@@ -13613,10 +13623,21 @@ class MainWindow(QMainWindow):
         repot, delete = repot_choice()
         repot = repot and not errors and not low_disk  # a repotted copy needs room the drive hasn't got
         movs = [p for p in session.paths if p.suffix.lower() == ".mov"] if repot else []
+        mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
+        # record.saved names the files on disk once every step below is done (Dew, build 12: record.stop said the
+        # .mkv, then "save as MP4" left only the .mp4s, and an app opening the answer found nothing)
+        steps = {"left": 1 + (1 if repot and mkvs and not errors else 0), "made": []}
+
+        def step_done(made) -> None:
+            steps["made"] += list(made or [])
+            steps["left"] -= 1
+            if steps["left"] == 0:
+                self._recording_saved(session.paths, steps["made"])
 
         # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
         whole = _Repotted(self)  # carries "finished" back to the window
-        whole.done.connect(lambda _done: movs and self.repot(movs, delete), Qt.ConnectionType.QueuedConnection)
+        whole.done.connect(lambda _done: self.repot(movs, delete, then=step_done) if movs else step_done([]),
+                           Qt.ConnectionType.QueuedConnection)
         # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
         if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
             whole.done.emit([])
@@ -13629,9 +13650,15 @@ class MainWindow(QMainWindow):
             if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
                 self._saved_note(tr("Recording saved"), file=session.paths[0],
                                  detail=names if len(session.paths) > 1 else "")
-            mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
-                self.repot(mkvs, delete)
+                self.repot(mkvs, delete, then=step_done)
+
+    def _recording_saved(self, paths: list, made: list) -> None:
+        """Every file of a stopped recording is closed, finished and repotted: record.saved names those on disk."""
+        files = [str(p) for p in dict.fromkeys([*map(Path, paths), *map(Path, made)]) if Path(p).exists()]
+        control = getattr(self, "control", None)
+        if control is not None:
+            control.native_broadcast("record.saved", {"files": files})
 
     def _step_down_recording(self, session, missing: float) -> None:
         """A recording that lost much of its picture: the next one is a whole step lighter by itself (smaller,
@@ -14904,38 +14931,6 @@ class MainWindow(QMainWindow):
                              on_click=lambda: QTimer.singleShot(0, self, self.restart_app), ms=20000)
         return bool(saved)
 
-    WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
-
-    def warm_settings(self) -> None:
-        """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
-        it go. Qt then has the style rules, fonts and icons it needs ready, and opening Settings later takes about
-        half as long (268 ms the first time, 149 ms after, measured 2026-11-18)."""
-        if self.streaming is not None or self.recording is not None or not self.isVisible():
-            return
-        if any(isinstance(w, SettingsWindow) and w.isVisible() for w in QApplication.topLevelWidgets()):
-            return
-        from sprigcast.core import warm
-
-        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
-        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
-            self._warm_waits = getattr(self, "_warm_waits", 0) + 1
-            if self._warm_waits <= self.WARM_SETTINGS_TRIES:
-                QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
-            return
-        try:
-            window = SettingsWindow(self.collection, default_recordings_folder=self._default_recordings_folder(),
-                                    encoder="", tab="Stream", parent=self, fill_after_show=True)
-            window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-            window.show()  # made in parts a tick apart, like a real open (all at once: 111 ms on the PC)
-
-            def done() -> None:
-                window.hide()
-                window._drop_loose()  # its never-placed widgets too (they kept it alive)
-                window.deleteLater()
-            QTimer.singleShot(self.WARM_SETTINGS_MS, window, done)
-        except Exception:  # only a warm-up: Settings still opens as before
-            log.warning("settings warm-up failed", exc_info=True)
 
     def export_settings(self, path: str | None = None, over: QWidget | None = None) -> bool:
         """Export settings: your choices in one file (never keys, sign-ins or passwords). over: the open Settings,

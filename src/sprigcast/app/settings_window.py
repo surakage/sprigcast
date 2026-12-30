@@ -1211,7 +1211,7 @@ class SettingsWindow(SimplePages, QDialog):
         tab, sub = where_is(tab)
         if sub:
             self._subs[tab] = sub
-            if tab in self._built:
+            if tab in self._built and not self._stand_in(TABS.index(tab)):  # (put in place later, it shows it then)
                 self._show_sub(tab)
         row = TABS.index(tab)
         if self.tabs.currentRow() == row:
@@ -1445,6 +1445,8 @@ class SettingsWindow(SimplePages, QDialog):
             raise AttributeError(name)
         if page is not None and page not in self._built:
             self.ensure(page)
+            if name not in self.__dict__:  # in a part of it that waits for its tick
+                self._flush_slices()
             if name not in self.__dict__:
                 self._make_tabs_for(name)
         else:  # page by page, stopping at the one that has it
@@ -1455,6 +1457,7 @@ class SettingsWindow(SimplePages, QDialog):
                 if name in self.__dict__:
                     break
                 self.ensure(page)
+                self._flush_slices()
                 self._make_tabs_for(name)
         return object.__getattribute__(self, name)
 
@@ -1466,6 +1469,7 @@ class SettingsWindow(SimplePages, QDialog):
         import time
 
         began = time.perf_counter()
+        self._in_parts = False  # (a maker that leaves parts of its page for the next ticks says so)
         page = self._makers[name]()
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
@@ -1491,7 +1495,7 @@ class SettingsWindow(SimplePages, QDialog):
         if self.isVisible():
             # Made now, put in its place (titled, styled, laid out) first thing next tick: both at once were the
             # General page's 106-131 ms and the Sound gear's 62-122 ms on the PC while live (2026-11-18).
-            self._slice_first(put_in)
+            (self._slice if self._in_parts else self._slice_first)(put_in)  # (its own parts first: it shows whole)
         else:
             put_in()
         took = 1000 * (time.perf_counter() - began)
@@ -1816,8 +1820,22 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _stream_page(self) -> QWidget:
         """Destinations (settings_places.py), Picture and Delay (going_live_cards.py), Ask Me First and Also Start. A
-        destination's line opens its own form over the cards (StreamPage, made the first time one is opened)."""
-        from sprigcast.app.going_live_cards import StreamPicture
+        destination's line opens its own form over the cards (StreamPage, made the first time one is opened).
+
+        On screen it's made in parts, a tick apart, and put in its place once they're all there: at once it held
+        everything 0.4 s on the PC, the stream too (Dew, build 12)."""
+        stack = self.places_stack = QStackedWidget()
+        parts = (self._make_places, self._make_picture, lambda: self._make_live_cards(stack))
+        if self.isVisible():
+            self._in_parts = True
+            for part in parts:
+                self._slice(part)
+        else:
+            for part in parts:
+                part()
+        return stack
+
+    def _make_places(self) -> None:
         from sprigcast.app.settings_places import PlacesCard
 
         self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list; its form when wanted
@@ -1834,11 +1852,19 @@ class SettingsWindow(SimplePages, QDialog):
         grid.setup_wanted.connect(self._stream_setup)
         grid.switched.connect(self._place_switched)
         grid.moved.connect(self._place_moved)
+
+    def _make_picture(self) -> None:
+        from sprigcast.app.going_live_cards import StreamPicture
+
+        grid = self.place_grid
         q = self.stream_quality = StreamPicture(self.collection, streaming=self.streaming, parent=self)
         q.live_ids = self.live_places
         q.looks_changed = lambda: (self.stream_page.show_outputs(), grid.show_places(self.stream_page, q.audio_kbps()))
         q.optimize.setEnabled(not (self.streaming or self.recording))
         q.optimize.clicked.connect(self._optimize)
+
+    def _make_live_cards(self, stack: QStackedWidget) -> None:
+        grid, q = self.place_grid, self.stream_quality
         ask, also, delay = self._start_and_stop()
         self._live_cards = ([grid, delay], [q.card], [ask, also])
         self._live_expert = ([grid, also], [q.card, delay, ask], [q.stream_form.fine, q.sound])
@@ -1861,10 +1887,8 @@ class SettingsWindow(SimplePages, QDialog):
         back.clicked.connect(self.show_all_places)
         col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.stream_page, 1)
-        stack = self.places_stack = QStackedWidget()
         stack.addWidget(_scrolled(cards))
         stack.addWidget(form)
-        return stack
 
     def _show_live_expert(self) -> None:
         self.stream_quality.set_expert(self._expert)
@@ -1925,6 +1949,8 @@ class SettingsWindow(SimplePages, QDialog):
     def _show_place_form(self) -> None:
         self.open_tab("Going Live/Destinations")
         self.ensure("Going Live")
+        if "live_cards" not in self.__dict__:
+            self._flush_slices()  # (its parts still waited for their ticks)
         if not getattr(self, "_form_asked", False):
             self._form_asked = True
             if self.isVisible():  # a part a tick: the window answers in between

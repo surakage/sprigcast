@@ -28,6 +28,9 @@ def test_the_api_lists_a_plugins_own_sound():
     from sprigcast.control.api import ControlApi
     from sprigcast.core.scene import SourceConfig
 
-    has = getattr(ControlApi, "_has_sound")
-    assert has(SourceConfig(id="t", kind="text_to_speech", name="TTS"))
-    assert not has(SourceConfig(id="i", kind="image", name="Logo"))
+    from sprigcast.control.native import NativeApi
+
+    for api in (ControlApi, NativeApi):  # both doors (Alder, build 12: sound.volume said TTS "has no sound")
+        has = getattr(api, "_has_sound")
+        assert has(SourceConfig(id="t", kind="text_to_speech", name="TTS")), api
+        assert not has(SourceConfig(id="i", kind="image", name="Logo")), api
