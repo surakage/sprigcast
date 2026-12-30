@@ -9,12 +9,14 @@ Light on purpose (user rule: looks never cost PC speed):
   front: the timer stops when another window is in front, when SprigCast is minimized or hidden, and while live or
   recording, so the stream gets the PC's power;
 - Settings > Look (Appearance) > Holiday Effects: a switch, then Auto (by the calendar, core/seasons.py) or one
-  effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day.
+  effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day;
+- the first time it opens in a new year, fireworks spell Happy New Year (not when the switch is off).
 """
 from __future__ import annotations
 
 import datetime as _dt
 import math
+import os
 import random
 import weakref
 
@@ -31,6 +33,7 @@ KEY = "look/holiday_effect"
 ON_KEY = "look/holiday_effects_on"
 BIRTHDAY_KEY = "look/birthday"  # "MM-DD", or empty
 SHOWN_KEY = "look/birthday_shown"  # the year the birthday fireworks last played
+NEW_YEAR_KEY = "look/new_year_seen"  # the last year SprigCast was opened in
 AUTO, OFF = "auto", "off"
 # The pick in Settings: Auto, then the year in order; the switch beside it turns them all off. The ids are older than
 # the names (snow was the whole of winter): a saved pick keeps working.
@@ -202,6 +205,7 @@ class HolidayEffect(QWidget):
             and not window.isMinimized() and not self._busy()
         if window is not None and window.isVisible() and window.isActiveWindow() and not window.isMinimized() \
                 and not self._busy():
+            self._maybe_new_year(window)
             self._maybe_birthday(window)
         if wanted and not self._timer.isActive():
             from sprigcast.core import engine_level
@@ -210,6 +214,18 @@ class HolidayEffect(QWidget):
             self._timer.start()
         elif not wanted and self._timer.isActive():
             self._timer.stop()
+
+    def _maybe_new_year(self, window: QWidget) -> None:
+        """The first time SprigCast is in front in a new year, and only then (user 2026-12-30): fireworks that spell
+        Happy New Year. In January, so somebody who first gets SprigCast in May isn't wished one."""
+        if os.environ.get("SPRIGCAST_NO_FIREWORKS") or getattr(self, "_fireworks", None) is not None:
+            return
+        settings, today = QSettings(), _dt.date.today()
+        if str(settings.value(NEW_YEAR_KEY, "")) == str(today.year):
+            return
+        settings.setValue(NEW_YEAR_KEY, str(today.year))
+        if today.month == 1 and chosen() != OFF:
+            self._play(window, "Happy New Year!")
 
     def _maybe_birthday(self, window: QWidget) -> None:
         """Once on the streamer's birthday, the first time SprigCast is in front and not live or recording:
@@ -221,9 +237,12 @@ class HolidayEffect(QWidget):
         if str(settings.value(SHOWN_KEY, "")) == year:
             return
         settings.setValue(SHOWN_KEY, year)
+        self._play(window, "Happy Birthday!")
+
+    def _play(self, window: QWidget, words: str) -> None:
         from sprigcast.app.birthday_fireworks import BirthdayFireworks
 
-        self._fireworks = BirthdayFireworks(window)
+        self._fireworks = BirthdayFireworks(window, words=words)
         self._fireworks.destroyed.connect(lambda *_: setattr(self, "_fireworks", None))
         self._fireworks.start()
 

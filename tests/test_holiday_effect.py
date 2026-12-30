@@ -105,7 +105,7 @@ def test_a_weak_pc_moves_it_half_as_often_but_just_as_fast(app, monkeypatch):
         effect.restart()
         every = effect._timer.interval()
         assert every == (he.WEAK_TICK_MS if weak else he.TICK_MS)
-        piece = effect._pieces[0]
+        piece = next(p for p in effect._pieces if p.move == "fall")  # (a sparkle stays in place)
         piece.y, piece.speed = 0.0, 20.0
         effect._tick()
         fell[every] = piece.y / every
@@ -192,6 +192,46 @@ def test_the_birthday_plays_once_a_year(app, monkeypatch):
     assert len(made) == 1
     assert QSettings().value(he.SHOWN_KEY) == str(today.year)
     window.close()
+
+
+def test_new_year_fireworks_play_only_the_first_time_it_opens_in_the_year(app, monkeypatch):
+    from sprigcast.app import birthday_fireworks
+
+    made, now = [], {"day": dt.date(2027, 1, 3)}
+
+    class Day(dt.date):
+        @classmethod
+        def today(cls):
+            return now["day"]
+
+    monkeypatch.delenv("SPRIGCAST_NO_FIREWORKS")
+    monkeypatch.setattr(he._dt, "date", Day)
+    monkeypatch.setattr(birthday_fireworks.BirthdayFireworks, "start", lambda self: made.append(self._words))
+
+    def opened(day):
+        now["day"] = day
+        window = QWidget()
+        window.resize(800, 600)
+        effect = he.HolidayEffect(window)
+        monkeypatch.setattr(window, "isActiveWindow", lambda: True)
+        window.show()
+        effect.restart()
+        effect.refresh()
+        window.close()
+
+    opened(dt.date(2027, 1, 3))
+    assert made == ["Happy New Year!"]
+    for day in (dt.date(2027, 1, 3), dt.date(2027, 1, 4), dt.date(2027, 12, 31)):
+        opened(day)
+    assert len(made) == 1  # never again that year
+    opened(dt.date(2028, 1, 1))
+    assert len(made) == 2
+    opened(dt.date(2029, 5, 1))  # first got SprigCast (or came back) in May
+    QSettings().setValue(he.ON_KEY, False)
+    opened(dt.date(2030, 1, 1))
+    QSettings().setValue(he.ON_KEY, True)
+    opened(dt.date(2030, 1, 2))
+    assert len(made) == 2
 
 
 def test_a_closed_windows_bar_does_not_break_the_next_save(app):
