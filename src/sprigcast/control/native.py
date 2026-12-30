@@ -4110,13 +4110,15 @@ class NativeApi:
             raise ApiError("busy", "Already recording.", reason="already_running")
         return self._start(self.host.start_record, data, "recording")
 
-    @action("record.stop", "Stop recording.")
+    @action("record.stop", "Stop recording. Answers the files as they are being written (one per canvas); "
+            "record.saved names them once they are closed and finished (with Save as MP4 on, the .mp4s).")
     def record_stop(self, data):
         status = self.host.record_status()
         if status is None:
             raise ApiError("not_allowed", "Not recording.")
         self.host.stop_record()
-        return {"file": status.get("path", "")}
+        path = status.get("path", "")
+        return {"file": path, "files": list(status.get("files") or ([path] if path else []))}
 
     @action("record.toggle", "Start or stop recording (starting answers like record.start).",
             force="?true: record anyway")
