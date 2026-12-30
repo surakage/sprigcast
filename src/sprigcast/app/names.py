@@ -153,12 +153,44 @@ def short_status(status: str, kind: str = "") -> str:
     return "problem"
 
 
+# What plain_problem() calls each kind of leaf, for its two ways of saying it
+THINGS = {"camera": ("this camera", "the camera"), "window_capture": ("this window", "the window"),
+          "game_capture": ("this game", "the game"), "display_capture": ("this screen", "the screen"),
+          "browser": ("this page", "the page"), "audio_input": ("this mic", "the mic"),
+          "audio_output": ("this sound device", "the sound device"), "app_audio": ("this app sound", "the app sound"),
+          "image": ("this picture", "the picture"), "": ("this source", "the source")}
+
+# Statuses with a number or a name in them, as tr() templates: "5 walking" is looked up as "{n} walking"
+STATUS_LINES = ("{n} walking", "{n} owed", "{n} waiting", "{n} on screen", "{n} checked in this month",
+                "{n} of {of} place taken", "{n} of {of} places taken", "Getting the speech model ({n}%)",
+                "speaking with the backup voice ({name})", "showing {name}", "{name} is here", "{name} holds it",
+                "{name}: looking for your face", "{name} needs a newer SprigCast engine", "Can't read {name}",
+                "can't read {name}", "couldn't speak: {name}",
+                "Connect Twitch again once so {name} show (Settings › Going Live › Destinations)")
+_STATUS_LINES = tuple((line, re.compile(re.sub(r"\\{(\w+)\\}", lambda m: f"(?P<{m[1]}>" + (
+    ".+" if m[1] == "name" else r"\d+") + ")", re.escape(line)))) for line in STATUS_LINES)
+
+
+def status_words(status: str) -> str:
+    """A leaf's status in the chosen language, whether it's a fixed line or one of STATUS_LINES."""
+    text = (status or "").strip()
+    said = tr(text)
+    if said != text:
+        return said
+    for line, shape in _STATUS_LINES:
+        found = shape.fullmatch(text)
+        if found:
+            return tr(line, **{k: tr(v) if k == "name" else v for k, v in found.groupdict().items()})
+    return said
+
+
 def plugin_note(status: str, kind: str) -> str:
     """(V1) A plugin's own news as a sentence for the inspector's calm info note ("Waiting: walkers come when you go
     live."), or '' (it's working, it isn't a plugin, or that's real trouble: then it's a problem)."""
     text = (status or "").strip()
     if not text or text.lower() in ("ok", "idle") or not kind or not from_a_plugin(kind) or plugin_trouble(text):
         return ""
+    text = status_words(text)  # before the capital and the full stop: the catalogs hold the status as it's written
     text = text[:1].upper() + text[1:]
     return text if text.endswith((".", "!", "?", ")")) else text + "."
 
@@ -169,32 +201,34 @@ def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     tag = short_status(status, kind)
     if not tag or tag in ("asleep", "starting"):
         return None
-    thing = {"camera": "camera", "window_capture": "window", "game_capture": "game", "display_capture": "screen", "browser": "page",
-             "audio_input": "mic", "audio_output": "sound device", "app_audio": "app sound", "image": "picture"}.get(kind, "source")
+    # each sentence is one template; the thing goes in with its article, so it fits the chosen language
+    this, the = THINGS.get(kind, THINGS[""])
+    this, the = tr(this), tr(the)
     if tag == "busy":
-        return (f"Another app is using this {thing}. Close it there (Camera app, Teams, Discord, OBS…), "
-                "then try again.", "retry")
+        return tr("Another app is using {this}. Close it there (Camera app, Teams, Discord, OBS…), "
+                  "then try again.", this=this), "retry"
     if tag == "unplugged":
-        return f"The {thing} was unplugged. Plug it back in and it comes back by itself.", "pick"
+        return tr("{The} was unplugged. Plug it back in and it comes back by itself.",
+                  The=the[:1].upper() + the[1:]), "pick"
     if tag == "closed" or (tag == "not found" and kind in ("window_capture", "game_capture")):
-        return "That window isn't open. Open the app, or pick another window.", "pick"
+        return tr("That window isn't open. Open the app, or pick another window."), "pick"
     if tag == "not found":
         if kind == "image":
-            return "The picture file was moved or deleted. Pick it again.", "pick"
-        return f"SprigCast can't find this {thing}. Is it plugged in and switched on?", "pick"
+            return tr("The picture file was moved or deleted. Pick it again."), "pick"
+        return tr("SprigCast can't find {this}. Is it plugged in and switched on?", this=this), "pick"
     if tag == "lost":
-        return f"Lost the {thing} for a moment. SprigCast keeps trying; you can also try now.", "retry"
+        return tr("Lost {the} for a moment. SprigCast keeps trying; you can also try now.", the=the), "retry"
     if tag == "waiting":
         if "chat" in kind:  # a chat box or ticker drawn already, with no messages yet (Dew's app sweep, 12-08)
-            return "Waiting for chat.", ""
-        return f"Waiting for the {thing} to start.", ""
+            return tr("Waiting for chat."), ""
+        return tr("Waiting for {the} to start.", the=the), ""
     if tag == "no video":
         if "h.264" in (status or "").lower():
-            return ("A video on this page can't play: it's H.264 (MP4), which SprigCast's page engine can't play "
-                    "yet. The rest of the page still shows."), ""
-        return "A video on this page can't play: its format isn't supported. The rest of the page still shows.", ""
-    detail = (status or "").strip().rstrip(".")
-    return f"Something's wrong with this {thing}: {detail}.", "retry"
+            return tr("A video on this page can't play: it's H.264 (MP4), which SprigCast's page engine can't play "
+                      "yet. The rest of the page still shows."), ""
+        return tr("A video on this page can't play: its format isn't supported. The rest of the page still shows."), ""
+    detail = status_words((status or "").strip().rstrip("."))
+    return tr("Something's wrong with {this}: {detail}.", this=this, detail=detail), "retry"
 
 
 def status_summary(status: str, size: tuple[int, int] | None = None, kind: str = "") -> str:

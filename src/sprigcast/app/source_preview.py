@@ -21,10 +21,12 @@ camera another leaf already has open shows that leaf's picture.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from typing import Any, Callable
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget
+from sprigcast.core import hurry
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the devic
 EVERY_MS = 300  # how often the pop-up's choices are looked at
 ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15
 SIMULATE_S = 5.0  # a simulated event stays in the Preview this long
+FILM_STEP_S = 1 / 20  # a playing event's pictures: 20 a second, fewer when one takes long to paint
 # A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
 # each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
 # the desktop's "share your screen" question again, behind the window (Dew row 185).
@@ -274,7 +277,7 @@ class LeafGrab:
 # settings alone and that start nothing else: a draft of one in the engine is safe while the form is open. One that
 # acts on the stream (Break & End Guard ends it), listens to chat or opens a device never gets a draft: it shows
 # its sample (Source.sample) instead, painted here, with no engine at all.
-DRAFT_KINDS = frozenset({"gradient", "local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
+DRAFT_KINDS = frozenset({"local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
                          "next_stream", "name_tag"})
 
 
@@ -306,12 +309,65 @@ class SampleGrab:
         self.simulation: str | None = None  # (user 2026-12-05) a made-up event shown for a few seconds
         self._simulate_until = 0.0
         self.focus: str | None = None  # the open tab's made-up event, shown when no Simulate pick is (Dew, V1 b9)
+        self.film = None  # the event playing with motion and sound (Source.film)
+        self._film_at = 0.0
+        self._film_step = FILM_STEP_S
+        self._film_due = 0.0
+        self._sound = None
+        self.device: str | None = None  # Listen through: where its sound is heard
+        self.on_air: Callable[[], bool] = lambda: False  # live or recording: pictures only, no sound
 
     def simulate(self, simulation: str | None, seconds: float = SIMULATE_S) -> None:
         import time
 
+        self._end_film()
         self.simulation = simulation
-        self._simulate_until = time.monotonic() + seconds
+        self._film_at = self._film_due = time.monotonic()
+        make = getattr(self.cls, "film", None)
+        if simulation and make is not None and self._settings is not None:
+            try:
+                self.film = make(dict(self._settings), simulation)
+            except Exception:  # its still picture is shown instead
+                log.exception("pop-up preview: %s's %s could not be played", getattr(self.cls, "kind", "?"), simulation)
+        if self.film is not None:
+            seconds, self._film_step = self.film.seconds, FILM_STEP_S
+            if not self.on_air():
+                from sprigcast.audio.play_here import Playing
+
+                self._sound = Playing(self.film.sound, self.device, self._film_at)
+        self._simulate_until = self._film_at + seconds
+
+    def seconds(self) -> float:
+        """How long the pick now playing lasts."""
+        return self.film.seconds if self.film is not None else SIMULATE_S
+
+    def _end_film(self) -> None:
+        stop = getattr(self.film, "stop", None)  # (a film with a video of its own playing)
+        self.film = None
+        if stop is not None:
+            stop()
+        if self._sound is not None:
+            self._sound.stop()
+            self._sound = None
+
+    def _film_picture(self, now: float):
+        """The film's picture for now. One that takes long to paint comes less often, so the window stays quick."""
+        if now >= self._film_due:
+            import time
+
+            self._key = None  # the plain sample is painted afresh afterwards
+            try:
+                # (Alerts) a film that says steady keeps one box, so a card coming in moves rather than zooms
+                self._frame = _with_air(_as_array(self.film.picture(now - self._film_at), self.cls),
+                                        crop=not getattr(self.film, "steady", False))
+            except Exception:
+                log.exception("pop-up preview: %s's preview stopped", getattr(self.cls, "kind", "?"))
+                self._end_film()
+                return self._frame
+            took = time.monotonic() - now
+            self._film_step = min(0.5, max(FILM_STEP_S, took * 4))
+            self._film_due = now + self._film_step
+        return self._frame
 
     def show(self, settings: dict) -> None:
         self._settings = dict(settings)
@@ -325,20 +381,27 @@ class SampleGrab:
 
         if self.simulation is not None and time.monotonic() > self._simulate_until:
             self.simulation = None  # back to the plain sample
+            self._end_film()
+        if self.film is not None:
+            back(self._film_picture(time.monotonic()))
+            return
         simulation = self.simulation or self.focus
         key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
             self._key, self._frame = key, _with_air(_as_rgba(self.cls, settings, simulation))
+            if sample_waiting(self.cls):  # part of it still being painted: painted again on the next look
+                self._key = None
         back(self._frame)
 
     def stop(self) -> None:
+        self._end_film()
         self._settings = self._frame = None
 
 
 AIR = 0.06  # see-through room round a sample, of its longer side: the card never touches the Preview box's edges
 
 
-def _with_air(rgba):
+def _with_air(rgba, crop: bool = True):
     """(Dew, V1 build 10: Punishments' card touched the box edges) the sample with a clear margin all round."""
     if rgba is None:
         return None
@@ -347,7 +410,8 @@ def _with_air(rgba):
     # (Dew, 0.6 build 1: a card's small words were tiny in the Preview, fine on air) a plugin that draws at the
     # canvas's size leaves most of its picture clear: the Preview shows the part with something on it, so the
     # card fills the box instead of a whole canvas shrunk to it
-    rgba = _drawn_part(rgba)
+    if crop:
+        rgba = _drawn_part(rgba)
 
     h, w = rgba.shape[:2]
     pad = max(4, int(min(max(h, w) * AIR, min(h, w) * 0.15)))  # a wide card: room by its height, not its width
@@ -370,17 +434,38 @@ def _drawn_part(rgba):
     return np.ascontiguousarray(rgba[top:bottom, left:right])
 
 
-def _as_rgba(cls, settings: dict, simulation: str | None = None):
-    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in."""
-    import numpy as np
-    from PySide6.QtGui import QImage
+def sample_waiting(cls) -> bool:
+    """(Lichen, 0.7-6: Chat Walkers' Preview kept a first picture with names and no critters, painted while their
+    moves were still being painted on a thread) a plugin's `sample_waiting()`: True when its last sample is missing
+    something still on its way, so the picture isn't kept and is painted again. The same for a film it didn't wait
+    for on the window's thread (core/hurry.py)."""
+    if hurry.was_missed():
+        return True
+    waiting = getattr(cls, "sample_waiting", None)
+    try:
+        return bool(waiting()) if callable(waiting) else False
+    except Exception:  # noqa: BLE001 (a preview never gets in the way)
+        return False
 
+
+def _as_rgba(cls, settings: dict, simulation: str | None = None, wait: bool = False):
+    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in. wait: it is only
+    painted this once, so it waits for a film still being read (core/hurry.py)."""
     try:
         full = {**dict(getattr(cls, "defaults", {}) or {}), **settings}
-        made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
+        with nullcontext() if wait else hurry.unwaiting():
+            made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
     except Exception:  # a sample never gets in the form's way
         log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
         return None
+    return _as_array(made, cls)
+
+
+def _as_array(made, cls):
+    """A painted picture (a QImage, or an array in the class's channel order) as a premultiplied RGBA array, or None."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
     if isinstance(made, QImage):
         if made.isNull():
             return None
@@ -399,7 +484,7 @@ def sample_qimage(cls, settings: dict, simulation: str | None = None):
     """The plugin's sample as a QImage (Before and After), or None."""
     from PySide6.QtGui import QImage
 
-    rgba = _as_rgba(cls, settings, simulation)
+    rgba = _as_rgba(cls, settings, simulation, wait=True)
     if rgba is None:
         return None
     h, w = rgba.shape[:2]
@@ -577,13 +662,17 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
 
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     menu = V1Menu("", button)
+    from sprigcast.app import shown_places
+
+    gone = shown_places.chat_hidden()
+    listed = [s for s in sims if s[2] not in gone] or sims
     seen: list[str] = []
-    for _id, _label, platform in sims:
+    for _id, _label, platform in listed:
         if platform not in seen:
             seen.append(platform)
     for platform in seen:
         menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
-        for sim_id, label, where in sims:
+        for sim_id, label, where in listed:
             if where != platform:
                 continue
             action = menu.addAction(platform_logos.icon(platform, 18), tt(label))

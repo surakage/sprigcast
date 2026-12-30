@@ -65,12 +65,12 @@ def load_collection(path: Path) -> SceneCollection:
             logging.warning("could not read %s (%s); moved it to %s", path, exc, backup)
             collection = _from_backup(path)
             if collection is not None:
-                collection.wrap_blooms()
+                collection.wrap_old_blooms()
                 collection.sound_files_off_leaves()
                 return collection
             logging.warning("no backup of %s could be read: starting fresh", path.name)
         else:
-            if collection.wrap_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
+            if collection.wrap_old_blooms():  # blooms hold sprigs only: older blooms' sources move into one each
                 backup = path.with_suffix(".before-sprigs.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
@@ -98,6 +98,20 @@ def load_collection(path: Path) -> SceneCollection:
                 collection.save(path)
                 logging.info("garden: Acorn Toss is a sprig you place now; it was put on the blooms it showed on: %s",
                              ", ".join(put))
+            flat = collection.flatten_bloom_folders()  # blooms are one list now (user 2026-12-28)
+            if flat:
+                backup = path.with_suffix(".before-one-list.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d bloom folder%s became one list of blooms", flat, "" if flat == 1 else "s")
+            joined = collection.join_same_named()  # same-named sprigs that look the same are one (user 2026-12-29)
+            if joined:
+                backup = path.with_suffix(".before-one-sprig.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d same-named sprig%s joined into one", joined, "" if joined == 1 else "s")
             twins = collection.tall_twins()
             if twins:
                 backup = path.with_suffix(".before-vertical-twins.json")
@@ -119,8 +133,8 @@ def load_collection(path: Path) -> SceneCollection:
                              ", ".join(grown))
             from sprigcast.plugin_store import adopt_built_in
 
-            if adopt_built_in(collection):  # (user 2026-12-27) filters built in: ones that never drew stay off
-                backup = path.with_suffix(".before-built-in-filters.json")
+            if adopt_built_in(collection):  # (user 2026-12-27) filters built in, and Gradient a part of Color
+                backup = path.with_suffix(".before-built-in-plugins.json")
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
@@ -740,7 +754,7 @@ def run() -> None:
                 QTimer.singleShot(1200, lambda: problem_report.ask(window, crashed))  # what happened? send it?
     from PySide6.QtCore import QTimer
 
-    from sprigcast.core import pacing
+    from sprigcast.core import pacing, painted
 
     pacing.collect_on_main_thread()  # Qt objects in cycles are never freed on another thread (crashed tests)
     pacing.watch_gc()  # logs slow garbage collections (they made the late frames in long streams)
@@ -757,6 +771,7 @@ def run() -> None:
     QTimer.singleShot(8000, pacing.tame_gc)  # once start-up is done: freeze what it made
     collect = QTimer(window)  # then a small collection every few seconds instead of a long one every ten minutes
     collect.timeout.connect(lambda: pacing.housekeeping("tidy", pacing.tidy))
+    collect.timeout.connect(lambda: pacing.housekeeping("unused pictures", painted.forget_unused))
     collect.start(pacing.TIDY_EVERY_MS)
     tidy = QTimer(window)  # and the minute's housekeeping
     # Each piece waits for the end of a frame and they run seconds apart (see pacing.housekeeping): together, at
@@ -819,6 +834,9 @@ def run() -> None:
     crash_test.schedule(QTimer.singleShot)  # SPRIGCAST_CRASH_TEST: crash on purpose, for testing the crash guard
     code = app.exec()
     window.engine.finish_stopping()  # the window is gone: now wait for drawing and sound to stop
+    from sprigcast import community
+
+    community.finish_saves()  # before a new copy reads them
     if app.property("sprigcast_restart"):  # Settings' Restart now
         if server is not None:
             server.close()  # let go first, or the new copy would only bring this closing one forward

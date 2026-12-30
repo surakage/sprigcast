@@ -331,6 +331,7 @@ def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
     s = {**cc._SETTINGS, "on_screen": showing.CHAT}
     monkeypatch.setattr(cc.time, "monotonic", lambda: 1.0)
     monkeypatch.setattr(showing, "EDITING", True)  # not even in Build
+    monkeypatch.setattr(showing, "SAMPLES", {"cc-1"})  # its Show Sample on too
     source = create_source("critter_catch", "cc-1", dict(s))
     before = len(said(cc))
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
@@ -729,7 +730,7 @@ def test_every_critter_and_basket_has_its_stage_film(cc):
     critter_models.info("-")
     baskets = {f"basket-{kind}" for kind in cc.BASKETS}
     assert set(index) == {n for n in critter_models._INDEX if n != "-"} | baskets
-    files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
+    files = {f.stem: f.stat().st_size for f in critter_stage.folder().glob("*.webm")}
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
     plain_moves = {move: count for move, count in moves[plain()].items() if move != "stand"}
@@ -1456,6 +1457,7 @@ def test_everyone_starts_as_new_once_and_a_copy_is_kept(cc, tmp_path):
     journal = cc.Journal(path)
     assert journal.keepers == {} and journal.guardians == 0 and journal.hall == old["hall"]
     assert json.loads((path.parent / "critter-catch.json.before-season-2").read_text("utf-8")) == old
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
     assert json.loads((path.parent / "extension-forget.json").read_text("utf-8")) == {"ids": ["11"]}
 
@@ -1496,6 +1498,7 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert book.partner("twitch:12") is None
     book.choose_starter("twitch:12", "Ash", 1)
     book.flush()
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8")) == old and not (tmp_path / "extension-forget.json").exists()
     assert "twitch:12" in json.loads(mates.read_text("utf-8"))["viewers"] and "season" not in mates.read_text("utf-8")
     monkeypatch.undo()
@@ -1508,6 +1511,7 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert journal.keepers == {} and journal.path == path
     assert json.loads((tmp_path / "critter-catch.json.before-season-2").read_text("utf-8")) == old
     assert json.loads((tmp_path / "critter-catch.json.before-season-2-b").read_text("utf-8")) == again
+    community.finish_saves()
     assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
 
 
@@ -1605,8 +1609,9 @@ def test_a_catch_command_always_gets_an_answer(cc, monkeypatch):
 
 def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     """(user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") A viewer's first !catch of
-    a visit sends their partner in to wear the critter down; their next one throws the Basket. Without a partner
-    that can fight, it throws as before."""
+    a visit sends their partner in to wear the critter down, and their Basket follows by itself (user 2026-12-30 "it
+    should throw basket right after, because twitch block the person from typing !catch back to back"). Without a
+    partner that can fight, it throws as before."""
     from sprigcast import partners
 
     s = cc._SETTINGS
@@ -1617,14 +1622,19 @@ def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     visit = cc.STATE.visit
     full = visit.health
     cc.STATE.moves.clear()
-    assert cc.command("!catch", "Fern", "youtube:1", False, s, 1.0) in ("helped", "worn")
-    assert visit.health < full and [m[0] for m in cc.STATE.moves] == ["help"]  # it struck: no Basket yet
-    assert visit.first[0] == "youtube:1"  # ...and theirs to throw at first
+    cc.calls.clear()
+    result = cc.command("!catch", "Fern", "youtube:1", False, s, 1.0)
+    assert result in ("caught", "missed", "fled")
+    helped, thrown = cc.STATE.moves
+    assert visit.health < full and (helped[0], thrown[0]) == ("help", "throw")  # it struck, then the Basket
+    assert thrown[1] == pytest.approx(helped[1] + cc._move_length("help", helped[3]))  # once the partner has left
+    assert cc.card_now(s, helped[1] + 0.5)[6]  # it stands there while it's struck, however the Basket ends
+    assert visit.first == ("youtube:1", "Fern", 1.0)  # nobody waits for them to type again
     assert "youtube:1" in visit.partner_health  # the wild one hit back: their partner lost health
-    assert any(" hit back with " in line[1] and "% health. Type !catch again to throw your Basket!" in line[1]
-               for line in cc.STATE.later)
-    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) in ("caught", "missed", "fled")  # now the Basket
-    assert [m[0] for m in cc.STATE.moves if m[0] == "throw"]
+    first = cc.STATE.later[0]
+    assert " hit back with " in first[1] and first[0] == pytest.approx(helped[1] + cc.HELP_HIT_S)  # as it strikes
+    assert all(row[0] >= first[0] for row in cc.STATE.later)  # the Basket's words never come before it
+    assert not any("again to throw" in row[1] or "Only Fern" in row[1] for row in cc.STATE.later)
     s["first_catch_only"] = False
     cc.STATE.visit = None
     cc.spawn(s, 100.0, cc.find("Moplet"), rng=Rolls())
@@ -1785,7 +1795,9 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert critter_items.effect(pup) == "" and critter_items.inventory("youtube:1").get("warmstone") == 1
     assert critter_items.take("youtube:1", "warmstone")
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
-    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 0.0)  # (this one misses and stays)
+    monkeypatch.setattr(cc, "FLEE", dict.fromkeys(cc.FLEE, 0))
+    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) == "missed"
     assert {k: v for k, v in cc.bag("youtube:1")[0].items() if v} == {"jar": 10, "honey": 1}  # the one thrown left the bag
     assert cc.command("!catch moon", "Fern", "youtube:1", False, s, 2.0) == "no baskets"
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) == "cooldown"  # not thrown: not used
@@ -2261,3 +2273,132 @@ def test_glimmers_and_guardians_have_their_own_switches(cc):
     assert {cc.pick({**only_guardians}, 0, rng).rarity for _ in range(40)} >= {"guardian"}
     assert {cc.pick({**only_guardians, "guardians": False}, 0, rng).rarity for _ in range(40)} == {"rare"}
     assert {cc.pick({**only_guardians, "guardians_per_month": 0}, 0, rng).rarity for _ in range(40)} == {"rare"}
+
+
+def test_hidden_the_game_is_played_in_chat_with_nothing_to_wait_for(cc, monkeypatch):
+    """(user 2026-12-30 "allow them not to use overlay option to hide or show it so for slower computers it can be for
+    chat only") Nothing is drawn or made to be heard, so an answer isn't held back for a Basket nobody sees fall."""
+    from sprigcast import partners
+    from sprigcast.core import showing
+
+    s = cc._SETTINGS
+    s.update(levels=True, tell_misses=True, on_screen=showing.CHAT)
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 0.0)
+    monkeypatch.setattr(cc, "FLEE", dict.fromkeys(cc.FLEE, 0))
+    monkeypatch.setattr(cc, "spawn_sound", lambda *args: pytest.fail("a call was made for nobody to hear"))
+    cc.STATE.live = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.calls.clear()
+    assert cc.command("!catch", "Fern", "twitch:1", False, {**s, "twitch_typed": True}, 1.0) == "missed"
+    assert cc.STATE.moves == [] and not cc.busy(1.0)
+    lines = said(cc, 1.0)  # at once: the attack, then the Basket
+    assert "'s Cinderpup used " in lines[0] and "broke out of Fern's Basket" in lines[1]
+    cc.calls.clear()
+    assert cc.command("!catch send", "Fern", "twitch:1", False, s, 40.0) in ("helped", "worn")
+    assert "'s Cinderpup used " in said(cc, 40.0)[0]  # nothing on stage shows it, so chat always says it
+    monkeypatch.setattr(cc, "chance", lambda *args, **kwargs: 100.0)
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 60.0, paid=False) == "caught"
+    assert any("caught Moplet" in line for line in said(cc, 60.0)) and cc.card_now(s, 60.1) == ()
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", 61.0, paid=False) == "none"
+    assert said(cc, 61.0)[-1].startswith("Ivy, no critter is wandering about right now.")
+    assert "Watch the stream" not in said(cc, 61.0)[-1]
+
+
+def test_twitch_chat_names_a_reward_only_when_one_is_picked(cc, monkeypatch):
+    """(user 2026-12-30 "the message for critter catch in twitch shows redeem reward but it is not set, so leave it as
+    !catch only so they use points the extension or mobile")"""
+    from sprigcast import extension_link, phone_viewers
+
+    monkeypatch.setattr(phone_viewers, "sharing", lambda: False)
+    monkeypatch.setattr(extension_link.LINK, "status", "not connected")
+    s = cc._SETTINGS
+    assert cc._how_throw(s) == 'Redeem "Throw a Basket" with your channel points to catch it.'  # (picked in cc)
+    cc.REWARDS["jar"].id = ""
+    assert cc._how_throw(s).startswith('Redeem "Throw a Honey Basket" with')  # the one that is picked
+    for reward in cc.REWARDS.values():
+        reward.id = ""
+    assert cc._how_throw(s) == "Type !catch to throw a Basket."
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 1.0) in ("caught", "missed", "fled")  # and it works
+    monkeypatch.setattr(extension_link.LINK, "status", "connected")
+    assert cc._how_throw(s) == "Type !catch to throw a Basket, or use the Twitch extension."
+    monkeypatch.setattr(phone_viewers, "sharing", lambda: True)
+    assert cc._how_throw(s) == "Type !catch to throw a Basket, or use the Twitch extension or the SprigCast app."
+    assert not cc.twitch_typed({**s, "jar_rewards": False})  # both switched off by the streamer: left off
+
+
+def test_the_engine_draws_the_stage_as_it_is_painted(cc, monkeypatch):
+    """User 2026-12-30: the critters are drawn by the engine. The list shows what the painter showed, moves and all."""
+    from sprigcast.core import drawn
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    kind = next(iter(cc.critter_types.COLORS))
+    card = ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True, 0.7, True, (kind,), "")
+    told = f"moplet|1|#ff8800|12|{next(iter(cc.critter_battle.moves()))}|"
+    moments = [(), ("spawn", 0.5, "", "", ""), ("spawn", 1.8, "", "", ""), ("run", 1.4, "", "", ""),
+               ("throw", 0.3, "jar", "caught", "Fern"), ("throw", 1.3, "jar", "caught", "Fern"),
+               ("throw", 4.0, "jar", "caught", "Fern"), ("throw", cc.BROKE_OUT_S + 0.4, "jar", "fled", "Fern"),
+               ("help", 0.3, told, "hit back", "Fern"), ("help", cc.HELP_HIT_S + 0.1, told, "hit back", "Fern"),
+               ("help", cc.HELP_HIT_S + 1.5, told, "hit back", "Fern")]
+    parts = drawn.Parts()
+    for look in ("critter", "card"):
+        for move in moments:
+            for wild in (card, (*card[:1], True, *card[2:10], "Singed")):
+                was = np.asarray(painted.Frame()(cc.paint(wild, {"look": look}, 1.0, move, 3.0))).astype(int)
+                now = cc.listed(parts, wild, {"look": look}, 1.0, move, 3.0).picture().astype(int)
+                off = np.abs(was - now).max(axis=2)
+                assert (off > 24).mean() < 0.02, (look, move)
+                assert off.mean() < 1.0, (look, move)
+
+
+def test_a_waiting_critter_paints_its_plate_once(cc, monkeypatch):
+    from sprigcast.core import drawn
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    kind = next(iter(cc.critter_types.COLORS))
+    card = ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True, 0.7, True, (kind,), "")
+    parts = drawn.Parts()
+    lists = [cc.listed(parts, card, {"look": "card"}, 1.0, (), 2.0 + i / 12) for i in range(4)]
+    said = [{p.key for p in d.places if not p.key.startswith("art:")} for d in lists]
+    assert {k.partition(":")[0] for k in said[0]} == {"plate", "time left", "health", "shadow"}
+    assert said[0] == said[1] == said[2] == said[3]  # only its film moves on
+    later = cc.listed(parts, (*card[:5], 0.5, *card[6:]), {"look": "card"}, 1.0, (), 3.0)
+    assert {p.key.partition(":")[0] for p in later.places if p.key not in said[0] and p.key[:4] != "art:"} == {"time left"}
+
+
+def test_a_source_hands_the_engine_a_list(cc, monkeypatch):
+    from sprigcast.core import drawn
+
+    cc.spawn(cc._SETTINGS, time.monotonic() - 60, cc.find("Moplet"), rng=Rolls())
+    monkeypatch.setattr(cc.STATE, "card", ("moplet", False, "A wild Moplet", "Common", "common", 0.6, True))
+    monkeypatch.setattr(cc.STATE, "visit", None)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    source = cc.CritterCatchSource("cc-1", {})
+    assert isinstance(source.video_frame(), drawn.Drawn)
+    monkeypatch.setattr(cc, "PAINTED", True)  # SPRIGCAST_CATCH_PAINTED=1 goes back
+    assert isinstance(source.video_frame(), np.ndarray)
+
+
+def test_a_mirrored_picture_is_flipped_for_the_engine():
+    """The engine turns pictures and never mirrors them: scale(-1, 1) came out upside down there."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from sprigcast.core import drawn
+
+    image = QImage(4, 2, QImage.Format.Format_ARGB32_Premultiplied)
+    for x in range(4):
+        for y in range(2):
+            image.setPixel(x, y, 0xFF000000 | (x * 60) << 16 | y * 200)
+    d, whole = drawn.Drawn(20, 10), QImage(20, 10, QImage.Format.Format_ARGB32_Premultiplied)
+    whole.fill(0)
+    p = QPainter(whole)
+    for on in (d, p):
+        on.translate(12, 3)
+        on.scale(-1, 1)
+        on.drawImage(QRectF(2, 1, 4, 2), image)
+    p.end()
+    ((_key, given, x, y, w, h, turn, crop, _op),) = d.items()
+    assert (x, y, w, h, turn, crop) == (6, 4, 4, 2, 0.0, (0, 0, 0, 0))
+    assert [given.pixel(i, 1) for i in range(4)] == [whole.pixel(6 + i, 5) for i in range(4)]

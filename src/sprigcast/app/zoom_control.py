@@ -22,11 +22,11 @@ def zoom_style() -> str:
     """(Petal's lighter canvas toolbar, user 12-25 "looks better") the zoom as one flat stepper (− % +, split by
     hairlines), Fit the one raised word button, Lock and Grid flat picks in one strip."""
     edge, well = theme.PANE_LINE, theme.FIELD
-    flat = (f"background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 26px;"
-            f" max-height: 26px; color: {theme.TEXT_BRIGHT}; font-weight: 800;")
+    flat = (f"background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 30px;"
+            f" max-height: 30px; color: {theme.TEXT_BRIGHT}; font-weight: 800;")
     return (
         "#zoomControl { background: transparent; border: none; }"
-        f"#zoomStep, #zoomPicks {{ background: {well}; border: 1px solid {edge}; border-radius: 8px; }}"
+        f"#zoomStep, #zoomPicks {{ background: {well}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; }}"
         f"#zoomStep QPushButton, #zoomPicks QPushButton {{ {flat} min-width: 30px; max-width: 30px; }}"
         # (Dew, build 5 log) max-width 16777215 plus the 6 px padding each side passed Qt's limit at every start
         f"#zoomStep QPushButton#zoomWords {{ min-width: 58px; max-width: 4000px; padding: 0 6px; }}"
@@ -36,9 +36,13 @@ def zoom_style() -> str:
         f"#zoomStep QPushButton:hover, #zoomPicks QPushButton:hover {{ background: {theme.RAISED}; }}"
         f"#zoomPicks QPushButton:checked {{ background: {theme.pick_fill()}; }}"
         "#zoomStep QPushButton:disabled { background: transparent; }"
-        + theme.button_style(14, "0px 14px", "#zoomControl QPushButton#zoomFit",
-                             "font-size: 13px; font-weight: 800; min-height: 26px; max-height: 26px;")
     )
+
+
+def fit_style() -> str:
+    """Fit's own style, on the button itself: a raised button is known by it (app/lift.py)."""
+    return theme.button_style(16, "0px 16px", "QPushButton#zoomFit",
+                              "font-size: 13px; font-weight: 800; min-height: 30px; max-height: 30px;")
 
 
 class ZoomControl(QFrame):
@@ -49,7 +53,7 @@ class ZoomControl(QFrame):
         self.setObjectName("zoomControl")
         self.setStyleSheet(zoom_style())
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 4)  # (the 4 px under: Fit's shadow)
+        row.setContentsMargins(0, 2, 0, 2)  # (Fit, lower than the strips, keeps its shadow's room under it)
         row.setSpacing(8)
         # (user 2026-12-04 "these need some love") − + and the lock are the off-white pearl discs of the Sound
         # mutes, dark icons; Fit a pearl pill; the % plain words in the strip (it opens the scaling menu)
@@ -64,6 +68,7 @@ class ZoomControl(QFrame):
         self.inn.setIconSize(QSize(14, 14))
         self.fit = QPushButton(tt("Fit"))
         self.fit.setObjectName("zoomFit")
+        self.fit.setStyleSheet(fit_style())
         self.lock = QPushButton()
         self.lock.setObjectName("zoomLock")
         self.lock.setCheckable(True)
@@ -168,7 +173,7 @@ class ZoomControl(QFrame):
         for each in self.previews():
             each.thirds_shown = thirds
         self.thirds.setIcon(icons.icon("thirds", theme.PICK_TEXT if thirds else theme.TEXT_BRIGHT, 15))
-        self.thirds.setToolTip(tr("Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.")
+        self.thirds.setToolTip(tr("Thirds grid on: sprigs snap to lines a third of the way in. Click to turn it off.")
                                if thirds else tr("Thirds grid: lines a third of the way in, good spots for faces and text"))
         # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
         self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.TEXT_BRIGHT, 15))

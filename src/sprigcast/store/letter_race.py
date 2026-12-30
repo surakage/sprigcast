@@ -45,16 +45,17 @@ import numpy as np
 from sprigcast import community, letter_words as lw, plugin_store, stream_games as sg, word_bloom_sound as sounds
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted
+from sprigcast.core import painted, showing
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 75, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data."}
+          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+                 "Before: Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -450,6 +451,8 @@ def look_now(api) -> None:
             GAME.stop()
         READER.reset()
         return
+    if showing.chat_only(settings):
+        settings["say_rounds"] = True  # chat is all there is
     tick(settings, time.monotonic())
 
 
@@ -830,7 +833,7 @@ class LetterRaceSource(Source):
                 "check_answers": True, "hard_letters": False,
                 "mode": "classic", "endless": True, "rounds": 5, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
                 "sounds": True, "sound_level": 80,
-                "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
+                "on_screen": showing.STAY, "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
                 "monthly_reset": True, "say_rounds": True, "say_winner": True, "title": "Letter Race",
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
@@ -842,14 +845,14 @@ class LetterRaceSource(Source):
               "auto_restart": "Restart on Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
               "check_answers": "Check Answers", "hard_letters": "Hard Letters",
               "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "The Winner", "fast_bonus": "Fastest",
-              "streak_bonus": "Streak", "sounds": "Sounds", "sound_level": "Sound Level",
+              "streak_bonus": "Streak", "on_screen": showing.LABEL, "sounds": "Sounds", "sound_level": "Sound Level",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "A Unique Answer",
               "shared_leaves": "A Shared Answer", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Each Round", "say_winner": "The Month's Winner", "title": "Title"}
     long_text = ("categories",)
     # (Petal's games drawing) categories as small tiles; a press edits one in a card under them (app/word_tiles.py)
     word_tiles = {"categories": {"across": 3, "columns": ("Category", "Right Answers"), "least": 1}}
-    choices = {"mode": MODES}
+    choices = {"mode": MODES, "on_screen": showing.OVERLAY}
     shows_when = {"rounds": ("endless", (False,)), "next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
                   "streak_bonus": ("give_leaves", (True,)), "winner_leaves": ("give_leaves", (True,)),
@@ -860,13 +863,13 @@ class LetterRaceSource(Source):
                        "fast_bonus", "streak_bonus", "winner_leaves", "say_rounds")),
              ("Sound", ("sounds", "sound_level")),
              ("This Month", ("monthly_reset", "say_winner")),
-             ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
+             ("Board", ("on_screen", "hide_idle", "title", "accent_color", "text_color", "font")))
     # (user 2026-12-27 "looks better", Petal's games drawing letterrace-settings) short steps of cards: the way to
     # play as four cards and where chat plays on Quick Start, then a step for each thing a streamer changes. The
     # pop-up draws the cards (app/step_cards.py). No grey lines under rows: a number's meaning is its unit.
     step_tabs = {"Quick Start": "Start", "Rounds": "Rounds", "Categories": "Words", "Leaves": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+    steps = (("Quick Start", ("mode", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Rounds", ("answer_s", "review_s", "endless", "rounds", "auto_restart", "next_s", "check_answers",
                          "hard_letters")),
              ("Categories", ("categories",)),
@@ -901,7 +904,7 @@ class LetterRaceSource(Source):
         self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
         self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
         self._quiet: np.ndarray | None = None
-        if {**self.defaults, **settings}.get("sounds", True):
+        if {**self.defaults, **settings}.get("sounds", True) and not showing.chat_only(settings):
             sounds.warm(False)
 
     @property
@@ -911,7 +914,7 @@ class LetterRaceSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
-        if {**self.defaults, **settings}.get("sounds", True):
+        if {**self.defaults, **settings}.get("sounds", True) and not showing.chat_only(settings):
             sounds.warm(False)
 
     def read_block(self, count: int) -> np.ndarray:
@@ -920,7 +923,7 @@ class LetterRaceSource(Source):
         cues = GAME.cues
         if cues and cues[-1][0] != self._heard:
             settings = {**self.defaults, **self.settings}
-            if settings.get("sounds", True):
+            if settings.get("sounds", True) and not showing.chat_only(settings):
                 level = community.number(settings, "sound_level", 80, 0, 200) / 100
                 for seq, name in cues:
                     sound = sounds.sfx(name) if seq > self._heard else None
@@ -944,6 +947,8 @@ class LetterRaceSource(Source):
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
+        if showing.chat_only(self.settings):
+            return showing.nothing(self, W, H)
         shown = view(time.monotonic())
         return sg.show_card(self, shown, shown["state"] not in ("stopped", "paused"), paint, W, H)
 

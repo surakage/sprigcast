@@ -88,31 +88,34 @@ def test_plugin_words_are_found_for_the_catalogs():
 
 
 def _listed(dialog) -> list:
-    """Each step's list as it's laid out: every alert, and how many rows stand on its page."""
+    """Each step's alerts, and how many rows stand on each one's tabs."""
     out = []
-    for title, frame in dialog.step_cards.items():
-        events = getattr(frame, "event_list", None)
-        for i, event in enumerate(events.events if events else ()):
-            events.open(i)
-            out.append((title, event["on"], sum(k in dialog.rows for k in (*event["keys"], *event["more"]))))
+    for title, step in dialog.alerts_page.steps.items():
+        for which in list(step.cards):
+            step.open(which)
+            for button in step.pill.group.buttons():
+                button.click()
+            out.append((title, which, len(step.rows)))
     return out
 
 
-def test_the_alert_lists_stay_the_same_in_spanish(app):
+def test_the_alert_cards_stay_the_same_in_spanish(app, monkeypatch):
     """Every place's alerts hold the same rows in another language, under translated names."""
+    from sprigcast.chat import tikfinity
     from sprigcast.store import alerts
+
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's step is Windows only)
 
     english = _listed(_dialog(alerts, "alerts"))
     lang.use("es")
     try:
         dialog = _dialog(alerts, "alerts")
         spanish = _listed(dialog)
-        shown = [row.words.text() for frame in dialog.step_cards.values() if getattr(frame, "event_list", None)
-                 for row in frame.event_list.rows]
+        shown = [card.words for step in dialog.alerts_page.steps.values() for card in step.cards.values()]
     finally:
         lang.use(lang.ENGLISH)
     assert spanish == english and len(english) == sum(len(k) for k in alerts.PLACE_KINDS.values())
-    assert all(rows > 5 for _title, _on, rows in english)
+    assert all(rows > 20 for _title, _on, rows in english)
     assert "Regalo" in shown  # Gift Sub's short name
 
 
@@ -131,3 +134,54 @@ def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish, monkeypatch):
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus
     assert seen.get("Quick Start") == "tab:effects" and seen.get("On Screen") == "tab:exercises"
+
+
+@pytest.mark.parametrize("code, before", [("es", "Antes: "), ("fr", "Avant : ")])
+def test_whats_new_is_translated_one_change_at_a_time(code, before):
+    """A new change put in front of a plugin's "new" line turned the whole note back to English (Poppy, 2026-12-30)."""
+    from sprigcast import plugin_store
+
+    lang.use(code)
+    try:
+        said = lang.catalog(code)
+        for plugin in plugin_store.catalog():
+            changes = plugin.new.split(plugin_store.BEFORE) if plugin.new else []
+            assert [c for c in changes if c not in said] == [], plugin.id
+            note = plugin_store.whats_new(plugin.new)
+            assert "Before: " not in note and note.count(before) >= len(changes) - 1, plugin.id
+        assert plugin_store.whats_new("Not translated yet. Before: Not this one") == f"Not translated yet. {before}Not this one"
+    finally:
+        lang.use(lang.ENGLISH)
+    for plugin in plugin_store.catalog():
+        assert plugin_store.whats_new(plugin.new) == lang.tr(plugin.new)  # English reads as written
+
+
+def test_every_settings_card_has_its_words():
+    """(Poppy, 2026-12-30) Step names, cards and their second lines weren't looked for, so a few stayed English."""
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    # in its own process, as test_plugin_words_are_found_for_the_catalogs
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    run = subprocess.run([sys.executable, "-c", "import json; from sprigcast.tools import lang; lang.plugin_strings(); "
+                          "from sprigcast.core import source; print(json.dumps(sorted("
+                          "{w for cls in source._REGISTRY.values() for w in lang._step_words(cls)})))"],
+                         env=env, capture_output=True, text=True, timeout=300)
+    assert run.returncode == 0, run.stderr[-2000:]
+    words = set(json.loads(run.stdout.strip().splitlines()[-1]))
+    assert {"Long Words Win", "Rising Price", "This Wedge"} <= words  # a card's second line, a step, a tile's row
+    for code in ("es", "fr"):
+        known = set(lang.catalog(code)) | {key.split("||")[0] for key in lang.catalog(code)}
+        assert not sorted(w for w in words - known if any(ch.isalpha() for ch in w)), code
+
+
+def test_a_notes_second_line_and_button_are_found():
+    """(Poppy, 2026-12-30) a note over the window: _saved_note(title, detail=..., link=...) translates all three."""
+    from sprigcast.tools import lang as finder
+
+    assert {"Its window may be behind SprigCast", "Frames are going missing. A faster preset fixes it"} <= \
+        set(finder.strings())

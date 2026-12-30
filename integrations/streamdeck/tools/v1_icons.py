@@ -31,6 +31,9 @@ PACK = {
 
 # Drawn for the keys in the same style (no app icon of their own).
 KEYS_ONLY = {
+    # Filter key: a magic wand with sparkles (user 2026-12-29: the three rings were unclear)
+    'wand': '<path T_ d="M2.6 19.4L14.4 7.6l2 2L4.6 21.4a1.4 1.4 0 0 1-2 0 1.4 1.4 0 0 1 0-2z"/><path d="M12.4 9.6l2 2"/>'
+            '<path S_ d="M18.5 0.8999999999999999L19.51 3.49L22.1 4.5L19.51 5.51L18.5 8.1L17.49 5.51L14.9 4.5L17.49 3.49z"/><path S_ d="M21.2 10.399999999999999L21.82 11.98L23.4 12.6L21.82 13.22L21.2 14.8L20.58 13.22L19.0 12.6L20.58 11.98z"/><path S_ d="M10.5 1.0L11.12 2.58L12.7 3.2L11.12 3.82L10.5 5.4L9.88 3.82L8.3 3.2L9.88 2.58z"/>',
     'bulb': '<path T_ d="M12 3.2a6.2 6.2 0 0 0-3.6 11.3c.7.5 1.1 1.3 1.1 2.1v.6h5v-.6c0-.8.4-1.6 1.1-2.1A6.2 6.2 0 0 0 12 3.2z"/>'
             '<path d="M9.8 20.3h4.4"/>',  # the app's own (icon_pack.py): Tools > Lights
  # new pack-style drawings for keys the app has no icon for (24 box, T_ body, S_ solid)
@@ -65,6 +68,8 @@ KEYS_ONLY = {
  'points': '<circle T_ cx="12" cy="12" r="8.5"/><path S_ d="M12 6.8l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z"/>',
  'battles': '<path d="M4 4l9 9M4 4h3.5M4 4v3.5M20 4l-9 9M20 4h-3.5M20 4v3.5"/><path T_ d="M10.5 14.5l-3 3 1.5 1.5 3-3M13.5 14.5l3 3-1.5 1.5-3-3"/><path d="M5.5 19.5l2-2M18.5 19.5l-2-2"/>',
  'acorns': '<path T_ d="M6.5 11h11c0 5-2.5 8.5-5.5 9.5-3-1-5.5-4.5-5.5-9.5z"/><path T_ d="M5 11a7 5 0 0 1 14 0z"/><path d="M12 6V3.5"/>',
+ 'poll': '<rect T_ x="4" y="13" width="4" height="7" rx="1"/><rect T_ x="10" y="6" width="4" height="14" rx="1"/><rect T_ x="16" y="10" width="4" height="10" rx="1"/>',
+ 'prediction': '<circle T_ cx="12" cy="10.5" r="6.5"/><path d="M7 20h10M9 17.5l-1 2.5M15 17.5l1 2.5"/><path S_ d="M10 8.2a2.6 2.6 0 0 1 2.4-1.4"/>',
  'duck': '<rect T_ x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.8v3M2.5 6l2 2.2-2 2.2M21.5 6l-2 2.2 2 2.2"/>',
 }
 

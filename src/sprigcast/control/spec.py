@@ -64,6 +64,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "peak_color": {"type": "string"},
     "shape": {"type": "string", "values": list(SHAPES), "default": "both"},
     "to": {"type": "string", "values": ["top", "bottom", "up", "down"]},
+    "horizontal": {"type": "string"},
+    "into": {"type": "string"},
     "bounds": {"type": "string", "values": ["off", "fit", "fill", "stretch"]},
     "align": {"type": "string", "values": list(ALIGNS)},
     "bounds_align": {"type": "string", "values": list(ALIGNS)},
@@ -75,7 +77,9 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     **{name: {"type": "integer"} for name in (
         "bitrateKbps", "index", "ms", "width", "amount", "count", "size", "turns")},
     **{name: {"type": "boolean"} for name in (
-        "bandwidth_test", "flat", "force", "locked", "muted", "on", "overlaps", "save", "visible")},
+        "bandwidth_test", "enhanced", "flat", "force", "locked", "muted", "on", "overlaps", "save", "visible")},
+    "enhancedMaxKbps": {"type": "integer", "minimum": 0, "maximum": 100000},
+    "enhancedMaxTracks": {"type": "integer", "minimum": 0, "maximum": 5},
     "data": {"type": "boolean"},
     "crop": {"type": "object", "keys": ["left", "top", "right", "bottom"]},
     "settings": {"type": "object"},
@@ -118,6 +122,20 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
+    # Twitch's own moderation (moderation.*)
+    "held": {"type": "string", "accepts": "held line id (moderation.needs)"},
+    "allow": {"type": "boolean"},
+    "request": {"type": "string", "accepts": "unban request id (moderation.needs)"},
+    "approve": {"type": "boolean"},
+    "note": {"type": "string"},
+    "special": {"type": "string", "accepts": "an Acorn Toss special's id (acorns.special)"},
+    "reason": {"type": "string"},
+    "status": {"type": "string", "values": ["monitored", "restricted", "none"]},
+    "settle": {"type": "string", "values": ["lock", "resolve", "cancel"]},
+    "sayInChat": {"type": "boolean"},
+    "shopItems": {"type": "array", "items": "object"},
+    "waitingId": {"type": "integer"},
+    "yes": {"type": "boolean"},
     # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
@@ -168,6 +186,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "automod": "boolean",
     "games": "boolean",
     "what": "array",
+    "count": "integer",  # moderation.needs
+    "totals": "array", "byPlace": "object", "open": "boolean", "winners": "array", "state": "string",  # poll.changed
 }
 
 
@@ -185,6 +205,11 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("sprouts.run", "values"): {"type": "object"},
+    ("sprouts.signal", "words"): {"type": "string"},
+    ("sprouts.setValue", "words"): {"type": "string"},
+    ("twitch.pin", "id"): {"type": "string", "accepts": "a Twitch chat line's id (chat.recent)"},
+    ("twitch.unpin", "id"): {"type": "string", "accepts": "the pinned line's id"},
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
     ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
     ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
@@ -210,6 +235,11 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("chatbot.quotes", "game"): {"type": "string"},
     ("points.top", "period"): {"type": "string", "values": ["month", "all", "points"], "default": "month"},
     ("points.top", "count"): {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
+    ("giveaway.open", "cost"): {"type": "integer", "minimum": 0, "maximum": 1000000},
+    ("giveaway.open", "most"): {"type": "integer", "minimum": 1, "maximum": 1000},
+    ("giveaway.end", "refund"): {"type": "boolean", "default": False},
+    ("bet.open", "choices"): {"type": "array", "items": "string", "minItems": 2, "maxItems": 5},
+    ("bet.settle", "choice"): {"type": "integer", "minimum": 1, "maximum": 5},
     ("points.bigWins", "count"): {"type": "integer", "minimum": 1, "maximum": 10, "default": 10},
     ("points.games", "game"): {"type": "string", "values": ["roulette", "slots", "coinflip", "duel", "pot"]},
     ("points.get", "platform"): {"type": "string", "values": ["twitch", "youtube", "kick", "tiktok"]},
@@ -235,6 +265,7 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("look.flash", "soft"): {"type": "boolean", "default": True},
     ("voice.set", "voice"): {"type": "string"},
     ("voice.set", "seconds"): {"type": "number", "default": 30},
+    ("voice.set", "by"): {"type": "string"},
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
@@ -379,6 +410,12 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
+    "poll.changed": {"group": "chat", "about": "The poll started, got votes or ended: as poll.status's poll.",
+                     "fields": ["title", "choices", "totals", "byPlace", "open", "winners"]},
+    "prediction.changed": {"group": "chat", "about": "The Twitch prediction changed: as poll.status's prediction.",
+                           "fields": ["id", "title", "outcomes", "state", "winner"]},
+    "moderation.needs": {"group": "chat", "about": "What waits on you as a Twitch moderator changed (moderation.needs "
+                         "has the list): kind is held, unban, suspicious or warned.", "fields": ["kind", "count"]},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
                            "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
@@ -469,7 +506,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                   ("recordDirectory", "string", "where recordings go"),
                   ("helperRestarts", "integer", "times SprigCast's helper programs restarted since it opened")],
     "bloom.current": [("onAir", "object", "for each shape, {id, name} of the bloom on air, or null")],
-    "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"),
+    "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)}"),
                     ("onAir", "object", "for each shape, the id of the bloom on air")],
     "camera.status": [("on", "boolean", "SprigCast Camera is on")],
     "clips.status": [("on", "boolean", "clips are kept ready"), ("seconds", "integer", "how long a clip is (5-600)"),
@@ -507,7 +544,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("fadeOut", "number", "a sound file: seconds it fades out on pause or stop")],
     "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
     "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
-                     "fps}, plus enhanced and bandwidth_test where the service has them")],
+                     "fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test "
+                     "where the service has them")],
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
@@ -525,6 +563,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("videoCategoryId", "string", "YouTube: its category id (\"\" = left as it is)"),
                     ("videoCategories", "array", "YouTube: {id, name} for each category"),
                     ("waiting", "boolean", "YouTube: a stream is waiting (false: Save makes one)"),
+                    ("youtubePrivacy", "string", ("YouTube: the privacy the waiting stream really has there "
+                                                  "(privacy is your choice for it); null with nothing waiting")),
                     ("note", "string", "what didn't go through, or where the details came from (when any)")],
     "details.categories": [("categories", "array", "{id, name} for each match, at most 12")],
     "phone.streamKeys": [("waiting", "boolean", "the PC is still asking the person: ask again in 2 s"),
@@ -561,9 +601,14 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
                                          "connecting, failed or off. tiktok too while TikFinity is linked, with send: "
                                          "true when chat.send takes tiktok"))],
-    "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
-                                           "bot_ban, bot_phrases, words, sites and the limits"),
-                    ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),
+    "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, level (light, balanced, strict or "
+                                           "custom; setting one of the first three sets every rule and its numbers), "
+                                           "action, timeout_s, warning, rules, rule_actions (a filter's own "
+                                           "action: {rule: {action, seconds}}; action \"default\" takes it out), "
+                                           "rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, "
+                                           "bot_phrases, words, sites and the limits"),
+                    ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, "
+                                       "ban (how many of each), rules (by rule)"),
                     ("rules", "array", "the rule keys, in the order they're checked"),
                     ("actions", "array", "observe, warn, delete, timeout, ban")],
     "chat.checkNow": [("checking", "array", "the chats being read (twitch, youtube, kick); only those waiting for "
@@ -594,6 +639,21 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
+    "moderation.needs": [("held", "array", "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"),
+                         ("unban", "array", "{id, userId, user, text, at}: unban requests"),
+                         ("suspicious", "array", "{userId, user, status, why, evader, sharedBans, lines, at}"),
+                         ("warned", "integer", "how many still have to accept a warning")],
+    "poll.status": [("poll", "object", "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, "
+                                       "winners} or null"),
+                    ("prediction", "object", "{id, title, outcomes [{id, title, users, points}], window, started, "
+                                             "state, winner} or null")],
+    "shop.get": [("on", "boolean", "the shop is open"), ("sayInChat", "boolean", "yes and no are said in chat"),
+                 ("items", "array", "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"),
+                 ("waiting", "array", "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK")],
+    "blockedWords.sync": [("toTwitch", "integer", "words added to Twitch"),
+                          ("fromTwitch", "integer", "words added to Auto Mod"),
+                          ("failed", "integer", "words Twitch turned down")],
+    "moderation.channels": [("channels", "array", "{id, login, name}: channels your Twitch account moderates")],
     "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
@@ -602,6 +662,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("running", "array", "{id, sprout, name, user, platform, step, skipped, trying}"),
                      ("waiting", "array", "the same, the next first")],
     "sprouts.run": [("running", "array", "as sprouts.list"), ("waiting", "array", "as sprouts.list")],
+    "sprouts.signal": [("started", "integer", "how many it started")],
+    "sprouts.values": [("values", "array", "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}")],
+    "sprouts.setValue": [("now", "string", "what it is now, as its kind holds it")],
     "sprouts.stop": [("stopped", "integer", "how many were running")],
     "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
                       ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
@@ -649,11 +712,25 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                           ("items", "array", "{id, name, kind, does, points}: kind is basket, healing, energy or cure, "
                            "points is the price of one in Chat Bot Points")],
     "crittercatch.picture": [("webp", "string", "the picture in base64")],
+    "acorns.special": [("played", "string", "the special's id")],
     "acorns.get": [("paused", "boolean", "viewers' throws are paused"), ("onStream", "boolean", "Acorn Toss is on stream now"),
                    ("onScreen", "integer", "throws flying or splatted now")],
     "acorns.pause": [("paused", "boolean", "true")],
     "acorns.resume": [("paused", "boolean", "false")],
     "acorns.togglePause": [("paused", "boolean", "paused now")],
+    "giveaway.get": [("giveaway", "object", "{open, cost, most, tickets, people}, or null when none runs")],
+    "giveaway.open": [("giveaway", "object", "{open, cost, most, tickets, people}, or null when none runs")],
+    "giveaway.close": [("giveaway", "object", "{open, cost, most, tickets, people}, or null when none runs")],
+    "giveaway.draw": [("winner", "object", "{user, platform, tickets}, or null when nobody holds a ticket"), ("giveaway", "object", "{open, cost, most, tickets, people}, or null when none runs")],
+    "giveaway.end": [("people", "integer", "how many were still in"), ("refunded", "boolean", "points given back")],
+    "bet.get": [("bet", "object", "{title, locked, choices: [{name, points, people}]}, or null when none runs")],
+    "bet.open": [("bet", "object", "{title, locked, choices: [{name, points, people}]}, or null when none runs")],
+    "bet.lock": [("bet", "object", "{title, locked, choices: [{name, points, people}]}, or null when none runs")],
+    "bet.settle": [("choice", "string", "the winning choice's name"), ("pool", "integer", "points put in, in all"),
+                   ("winners", "integer", "how many were on it"),
+                   ("top", "object", "{user, points}: the biggest winner, or null"),
+                   ("returned", "boolean", "nobody was on it: every bet given back")],
+    "bet.cancel": [("returned", "integer", "how many bets were given back")],
     "points.get": [("user", "string", "their name"), ("platform", "string", "where they chat"),
                    ("points", "integer", "to spend now"), ("month", "integer", "earned this month"),
                    ("earned", "integer", "earned all time"), ("rank", "integer", "place on this month's board (0: none)")],

@@ -39,10 +39,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 71, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "Its first step is Quick Start, the same as every plugin."}
+          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "hydration"
 H = cards.H
@@ -168,7 +168,7 @@ class HydrationSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
-        self._show = showing.Showing(placed_for=show_for_s({**self.defaults, **settings}))
+        self._show = showing.Showing(placed_for=show_for_s({**self.defaults, **settings}), owner=self.id)
         self._w = W
         self.status = "ok"
 

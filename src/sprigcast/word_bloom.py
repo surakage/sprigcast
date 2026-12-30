@@ -27,6 +27,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
+from sprigcast.word_bloom_words import card_words
+
 WORDS_FILE = Path(__file__).resolve().parent / "store" / "assets" / "word_bloom" / "words.txt.gz"
 MOST_SLOTS = 16
 FEWEST_SLOTS = 5
@@ -738,12 +740,13 @@ class Game:
         opened = level.open_hidden(word)
         bloom = len(word) == len(level.root)
         golden = word == level.golden
-        self.note("find", f"{name} {'also found' if first is not None else 'found'} {word.upper()} +{leaves}")
+        self.note("find", card_words(_LANGUAGE, "{name} also found {word} +{leaves}" if first is not None else
+                                     "{name} found {word} +{leaves}", name=name, word=shown(word).upper(), leaves=leaves))
         streak = 0
         if row["words"] == STREAK_AT and not row.get("roll") and settings.get("streaks", True):
             streak = STREAK_BONUS
             row.update(roll=True, leaves=row["leaves"] + streak)
-            self.note("roll", f"{name} is on a roll +{streak}")
+            self.note("roll", card_words(_LANGUAGE, "{name} is on a roll +{leaves}", name=name, leaves=streak))
         self.cue("bloom" if bloom else "golden" if golden else "find")
         if opened:
             self.cue("bud")
@@ -794,7 +797,8 @@ class Game:
         wait = float(settings.get("find_wait_s", WAIT_DEFAULT) or 0)
         if wait > 0:
             self.waits[key] = now + wait
-        self.note("bonus", f"{name} found a bonus word: {word.upper()} +{BONUS_LEAVES}")
+        self.note("bonus", card_words(_LANGUAGE, "{name} found a bonus word: {word} +{leaves}", name=name,
+                                      word=shown(word).upper(), leaves=BONUS_LEAVES))
         self.cue("bonus")
         return {"word": word, "leaves": BONUS_LEAVES, "name": name, "bloom": False, "opened": False, "tie": False,
                 "golden": False, "rush": False, "streak": 0, "bonus": True}
@@ -877,7 +881,8 @@ class Game:
                     again = max(30.0, level.ends - level.started)
                     level.started, level.ends = now, now + again
                     level.more_time += 1
-                    self.note("more", f"More time! {level.goal() - level.earned()} more Leaves to pass")
+                    self.note("more", card_words(_LANGUAGE, "More time! {leaves} more Leaves to pass",
+                                                 leaves=level.goal() - level.earned()))
                     self.cue("level")
                     return None
                 return self.end_level(now, settings)

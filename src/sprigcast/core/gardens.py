@@ -211,6 +211,12 @@ def blank_garden(like: SceneCollection) -> SceneCollection:
 # Copies SprigCast keeps beside a garden or path: an unreadable one set aside, the one from before sprigs.
 # (Maple, Mac build 22: "Slothbloom 24 7 mac.before sound files" showed as a garden) any ".before-*.json" copy
 _SPARE_FILES = (".tmp", ".broken.json", ".before-sprigs.json", ".before-sound-files.json", ".bak.json")  # .bak: backups.last_good
+_BEFORE_COPY = re.compile(r"\.before-[a-z0-9-]+\.json$")  # every safety copy made on open (app/main.py): Dew,
+# 0.7 build 11: "Test garden.before one list" showed as a garden, and six other kinds would have too
+
+
+def _spare(file: str) -> bool:
+    return file.endswith(_SPARE_FILES) or bool(_BEFORE_COPY.search(file))
 
 
 class Shelf:
@@ -235,7 +241,7 @@ class Shelf:
         changed = False
         for kind in ("garden", "path"):  # a backup listed as one of them by an older version ("Gaming 2.bak")
             entries = self.index.gardens if kind == "garden" else self.index.paths
-            spares = [e for e in entries if e.file.endswith(_SPARE_FILES)
+            spares = [e for e in entries if _spare(e.file)
                       and e.id != (self.index.garden if kind == "garden" else self.index.path)]
             for entry in spares:
                 entries.remove(entry)
@@ -245,7 +251,7 @@ class Shelf:
             known = {e.file for e in entries}
             for file in sorted((self.folder / f"{kind}s").glob("*.json")):
                 rel = f"{kind}s/{file.name}"
-                if rel not in known and not file.name.endswith(_SPARE_FILES):
+                if rel not in known and not _spare(file.name):
                     name = file.stem.removeprefix(f"{kind}-").replace("-", " ").strip().capitalize() or kind
                     taken = {e.name.casefold() for e in entries}
                     base, n = name[:NAME_MAX], 2
@@ -383,7 +389,7 @@ class Shelf:
     def load_garden(self, entry: Entry) -> SceneCollection:
         path = self.garden_file(entry)
         collection = SceneCollection.load(path)
-        collection.wrap_blooms()
+        collection.wrap_old_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         retired = collection.retire_leaves()  # a plugin that became a tool: its leaves go, its settings are kept
         if retired:
@@ -404,6 +410,24 @@ class Shelf:
                     shutil.copyfile(path, backup)
             except OSError as exc:
                 log.warning("garden %s: no copy kept from before Acorn Toss became a sprig you place (%s)", entry.name, exc)
+        flat = collection.flatten_bloom_folders()  # blooms are one list now (user 2026-12-28)
+        if flat:
+            log.info("garden %s: %d bloom folder%s became one list of blooms", entry.name, flat, "" if flat == 1 else "s")
+            try:
+                backup = path.with_suffix(".before-one-list.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its blooms became one list (%s)", entry.name, exc)
+        joined = collection.join_same_named()  # same-named sprigs that look the same are one (user 2026-12-29)
+        if joined:
+            log.info("garden %s: %d same-named sprig%s joined into one", entry.name, joined, "" if joined == 1 else "s")
+            try:
+                backup = path.with_suffix(".before-one-sprig.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its same-named sprigs joined (%s)", entry.name, exc)
         twins = collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 build 4)
         if twins:  # said in the log, with the garden as it was kept beside it (Dew, build 5: neither happened here)
             log.info("garden %s: on a vertical canvas, swapped for a vertical twin: %s", entry.name, ", ".join(twins))
@@ -419,7 +443,13 @@ class Shelf:
             logging.warning("could not fit plugin cards to the vertical canvas", exc_info=True)
         from sprigcast.plugin_store import adopt_built_in
 
-        adopt_built_in(collection)  # (user 2026-12-27) filters built in: ones that never drew stay off
+        if adopt_built_in(collection):  # (user 2026-12-27) filters built in, and Gradient a part of Color
+            try:
+                backup = path.with_suffix(".before-built-in-plugins.bak")
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its built-in plugins (%s)", entry.name, exc)
         return collection
 
     def new_garden(self, name: str, collection: SceneCollection, copy: Entry | None = None) -> Entry:

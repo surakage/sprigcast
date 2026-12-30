@@ -339,7 +339,7 @@ def test_sound_lines_fill_columns_and_never_overlap(app):
         for i, box in enumerate(boxes):
             assert not any(box.intersects(other) for other in boxes[:i]), count
             last_pill = i == len(boxes) - 1 and not tiles.more.isHidden()  # "+N Quiet" is a pill in its cell
-            assert (last_pill or box.height() == tiles.row_h()) and box.right() < tiles.width() \
+            assert (last_pill or box.height() == tiles._line_h()) and box.right() < tiles.width() \
                 and box.bottom() < tiles.height(), count
         cells = [tiles.tiles[sid].geometry() for sid in tiles.shown]
         rows = -(-len(boxes) // tiles.across())
@@ -460,6 +460,20 @@ def test_the_pill_says_more_when_a_hidden_sound_is_playing(app):
     hidden = next(s.id for s in sounds if s.id not in tiles.tiles)
     tiles.set_lit(frozenset({*tiles.shown, hidden}))
     assert "More" in tiles.more.text()
+
+
+def test_two_columns_fill_the_cards_height_and_the_pill_has_the_last_cell(app):
+    """(Petal 12-29) 446 px is two columns, not one; three rows share the height, "+N" in the grid's last place."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    tiles.resize(446, 200)
+    tiles.show_sounds([Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)], frozenset(), lambda _g: "#50c878")
+    assert tiles.across() == 2 and len(tiles.shown) == 5
+    assert max(t.geometry().bottom() for t in tiles.tiles.values()) >= 195
+    last = tiles.tiles[tiles.shown[-1]].geometry()
+    assert tiles.more.y() > last.bottom() and tiles.more.x() > 223 and tiles.more.geometry().bottom() < 200
 
 
 def test_one_column_scrolls_every_cell_in_its_box(app):

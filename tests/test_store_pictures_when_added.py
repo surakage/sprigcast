@@ -31,14 +31,15 @@ def _added(plugin: str, folder: Path):
 @pytest.mark.parametrize(("plugin", "folder", "picture"), [
     ("letter_race", "ASSETS", "board.webp"),
     ("letter_race", "ASSETS", "letters/L.webp"),
-    ("pond_cast", "ANGLER", "pilfurr-stand0.webp"),
+    ("pond_cast", "angler_art", "pilfurr-stand0.webp"),
     ("pond_cast", "LURES", "*.webp"),
-    ("pond_cast", "PONDS", "*.webp"),
+    ("pond_cast", "ponds_art", "*.webp"),
     ("pond_cast", "RODS_ART", "*.webp"),
     ("critter_memes", "TEMPLATES", "templates.json"),
 ])
 def test_an_added_plugin_finds_its_pictures(plugin, folder, picture, tmp_path):
-    assert list(getattr(_added(plugin, tmp_path), folder).glob(picture))
+    found = getattr(_added(plugin, tmp_path), folder)
+    assert list((found() if callable(found) else found).glob(picture))
 
 
 def test_no_store_plugin_looks_only_beside_itself():

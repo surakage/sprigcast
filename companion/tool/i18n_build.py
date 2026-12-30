@@ -52,6 +52,12 @@ def dart_keys():
     for item in json.loads(guide.read_text(encoding='utf-8')).get('items', []):
         for key in (item['name'], item['does']):
             keys.setdefault(key, 'assets/critters/guide.json')
+    # Go Live Effects: voice and sound names (tool/fun_pack.py), through t() as a variable
+    for name, field in (('voices.json', 'voices'), ('sounds.json', 'sounds')):
+        pack = ROOT / 'assets/fun' / name
+        if pack.exists():
+            for row in json.loads(pack.read_text(encoding='utf-8')).get(field, []):
+                keys.setdefault(row['name'], f'assets/fun/{name}')
     return keys
 
 
@@ -72,6 +78,14 @@ def _dart_lit(s):
     return "'" + s.replace('\\', '\\\\').replace("'", "\\'").replace('$', '\\$').replace('\n', '\\n') + "'"
 
 
+DART_WIDTH = 120  # the phone app's line width: a longer entry puts its value on a second line, as dart format does
+
+
+def _dart_entry(key, value):
+    one = f'  {key}: {value},'
+    return one if len(one) <= DART_WIDTH else f'  {key}:\n      {value},'
+
+
 def _kt_lit(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('\n', '\\n') + '"'
 
@@ -85,7 +99,7 @@ def build():
                  f'const {code} = <String, String>{{']
         for k in sorted(cat):
             if k in used and cat[k]:
-                lines.append(f'  {_dart_lit(k)}: {_dart_lit(cat[k])},')
+                lines.append(_dart_entry(_dart_lit(k), _dart_lit(cat[k])))
         lines.append('};')
         (ROOT / 'lib/l10n' / f'{code}.dart').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     out = ['// Written by tool/i18n_build.py from lang/{es,fr}.json (only the lines Kotlin uses). Edit the json.',

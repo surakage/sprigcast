@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal, Slot
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PySide6.QtWebSockets import QWebSocket, QWebSocketProtocol, QWebSocketServer
+from shiboken6 import delete, isValid
 
 from sprigcast.control import web
 from sprigcast.control.api import ControlApi
@@ -414,6 +415,10 @@ class WindowHost:
         w.live_side.set_clip(w.replay is not None, rec.replay_seconds)
 
     def set_clips(self, on: bool) -> str | None:
+        from sprigcast.app import features
+
+        if on and not features.on("clips"):  # said here, so the answer never claims on for clips that can't start
+            return features.OFF_NOTE["clips"]
         if on and not self.w._clip_canvases():
             return "Turn on a canvas first (Settings › Canvas)."
         QTimer.singleShot(0, lambda: self.w._toggle_replay(on))
@@ -734,6 +739,19 @@ def _is_sprigcast(pid: int) -> bool:
     return "sprigcast" in name or "python" in name
 
 
+def _let_go(socket: QObject) -> None:
+    """Free a connection that has closed, once the signal that said so is done (as deleteLater would).
+
+    Not deleteLater: Qt then lets the socket go, but PySide keeps its Python side for good, because the server that
+    made it is its parent. Two objects and about 2 KB stayed for every connection an app ever made."""
+    def free() -> None:
+        if isValid(socket):
+            socket.setParent(None)
+            delete(socket)
+
+    QTimer.singleShot(0, free)
+
+
 class ControlServer(QObject):
     """Owns the listening socket and one session per connected app.
 
@@ -742,11 +760,13 @@ class ControlServer(QObject):
     """
 
     _later_done = Signal(object)  # (socket, steps, Later, future) from a worker: answered on the window's thread
+    _home_found = Signal(object)  # this PC's home address, looked up on a worker (_look_home)
     ready = True  # False while it was opened before the window (open_early)
 
     def __init__(self, api: ControlApi, parent: QObject | None = None, native: NativeApi | None = None):
         super().__init__(parent)
         self._later_done.connect(self._finish_later)
+        self._home_found.connect(self._advertise_at)
         self._later_busy = False  # a Later answer's work is running: the inbox waits for it
         self.api = api
         self.native = native if native is not None else NativeApi(api.host)
@@ -800,9 +820,9 @@ class ControlServer(QObject):
         self.ready = True
         self._held: list[tuple[QWebSocket, str]] = []
 
-    def _stored_devices(self) -> tuple[str, list | None]:
+    def _stored_devices(self, raw: str | None = None) -> tuple[str, list | None]:
         """The saved value as it is now, and its devices (None if it can't be read here)."""
-        raw = str(_own_settings().value(DEVICES, "") or "")
+        raw = str(_own_settings().value(DEVICES, "") or "") if raw is None else raw
         if not raw:
             return raw, []
         text = secret_store.unprotect(raw)
@@ -817,9 +837,12 @@ class ControlServer(QObject):
         or two copies at once) wrote its own list over the first one's: a device paired in one was lost, or came
         back with the other's key (PC test 2026-11-16: StreamBridge paired but gone after the update, the harness
         listed but its key refused). Now the saved list is read first and merged."""
-        raw, stored = self._stored_devices()
+        # The saved value first: unchanged, nothing to unlock. Unlocking it on every sign-in held the window 513 ms
+        # on the first app's connection (Dew, build 7, PC), for a list that hadn't changed.
+        raw = str(_own_settings().value(DEVICES, "") or "")
         if raw == self._devices_raw and not save:
             return
+        raw, stored = self._stored_devices(raw)
         if stored is None:  # can't be decrypted here: only a change made here writes over it (kept aside at start)
             if not save:
                 return
@@ -906,7 +929,14 @@ class ControlServer(QObject):
         return True
 
     def _look_home(self) -> None:
-        self._advertise(bool(self.password))
+        if self.password:  # the home address on a worker: on the window's thread it held it 0.4 s (Mike, build 11)
+            from sprigcast.app.phone_server import lan_address
+            from sprigcast.core import workers
+
+            workers.run(lan_address, name="home address").add_done_callback(
+                lambda f: self._home_found.emit("" if f.exception() else (f.result() or "")))  # "": none
+        else:
+            self._advertise(False)
         for socket in list(self.sessions):
             try:
                 if socket.peerAddress().isLoopback():
@@ -921,14 +951,19 @@ class ControlServer(QObject):
             except (RuntimeError, AttributeError):  # Qt already freed it, or a test's stand-in
                 self._unheard.pop(socket, None)
 
-    def _advertise(self, on: bool) -> None:
+    @Slot(object)
+    def _advertise_at(self, address) -> None:
+        if self.password and self.home_look.isActive():  # (the API may have stopped meanwhile)
+            self._advertise(True, address)
+
+    def _advertise(self, on: bool, address: str | None = None) -> None:
         """Phones find this PC by itself on the home network (app/phone_mdns.py) while the API listens there."""
         if not on and "sprigcast.app.phone_mdns" not in sys.modules:
             return
         try:
             from sprigcast.app import phone_mdns
 
-            phone_mdns.sync(on, self.port if on else 0)
+            phone_mdns.sync(on, self.port if on else 0, address=address)
         except Exception:  # noqa: BLE001 (being found by name is a nicety: the saved address still works)
             log.exception("control: couldn't advertise this PC to phones")
 
@@ -1035,7 +1070,7 @@ class ControlServer(QObject):
                 # Bound slots, not lambdas: a lambda makes PySide watch the socket's destroyed signal, and Qt's
                 # WebSocket code then warns "wildcard call disconnects from destroyed signal" when it lets it go.
                 sock.readyRead.connect(self._ready_read)
-                sock.disconnected.connect(sock.deleteLater)
+                sock.disconnected.connect(self._tcp_closed)
                 self._note_arrival(sock.peerPort(), "tcp")
                 QTimer.singleShot(WEB_TIMEOUT_MS, lambda s=sock: self._too_slow(s))
 
@@ -1047,6 +1082,12 @@ class ControlServer(QObject):
                 arrivals.clear()
             arrivals[port] = {}
         arrivals.setdefault(port, {})[step] = time.perf_counter()
+
+    @Slot()
+    def _tcp_closed(self) -> None:
+        sock = self.sender()
+        if isinstance(sock, QTcpSocket):
+            _let_go(sock)
 
     @Slot()
     def _ready_read(self) -> None:
@@ -1123,7 +1164,7 @@ class ControlServer(QObject):
             if not native and not self.obs_door:
                 socket.close(QWebSocketProtocol.CloseCode(4000),
                              f"Connect to {NATIVE_PATH} (apps made for OBS are switched off in SprigCast)")
-                socket.deleteLater()
+                _let_go(socket)
                 continue
             if native:
                 session: Session | NativeSession = NativeSession(api=self.native, password=self.password,
@@ -1202,7 +1243,7 @@ class ControlServer(QObject):
                 log.info("control: %s disconnected after %.0f s (close code %d)%s", label, time.monotonic() - since,
                          code, _CONNECT_LOG.skipped("gone"))
         try:
-            socket.deleteLater()
+            _let_go(socket)
             if not self.sessions and not self.local_listeners:
                 self.watch.stop()
         except RuntimeError:  # Qt already freed it (the app is closing): nothing left to tidy

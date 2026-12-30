@@ -3,13 +3,10 @@
     What do you make?        Gaming · Just chatting · Music · Podcasts · Tutorials · Esports · Sports · IRL · Other
     Go live, record or both  Go live · Record
     Shape                    Landscape · Portrait · Both
-    Where to                 Twitch · YouTube · Kick · TikTok · X            (only with Go live)
 
-The answers name a garden after what you make and a path after where it goes ("Twitch + TikTok",
-"Recording"), put a place on that path for each pick and switch on the canvases for the shape. Going live
-adds "Connect your places": one Connect for each picked platform whose sign-in is set up (Twitch, YouTube,
-Kick), a tick once connected, and Skip. Places without one (a stream key to paste) aren't listed. Nothing opens
-until you press Connect. The last step ("Your gear") takes the camera, capture card and mic and makes the blooms that fit with the
+The answers name a garden after what you make and a path after how it goes out ("Live", "Recording") and switch on
+the canvases for the shape. Where you go live is Stream Setup's (app/stream_setup.py), which opens next when you
+picked Go Live. The last step here ("Equipment") takes the camera, capture card and mic and makes the blooms that fit with the
 Starter kit's builder. Devices are listed only when step 2 opens.
 
 `plan_*` functions are plain data in, data out, so they're tested without a screen. Offered once on a
@@ -32,7 +29,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QScrollArea,
     QStackedWidget,
@@ -40,10 +36,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import line_mark
-from sprigcast.core.scene import Output, SceneCollection
-from sprigcast.output.stream import SERVICES, preset_size
+from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
 DONE = "setup/getting_started_done"  # QSettings: offered once
@@ -61,14 +56,11 @@ CONTENT = (
     ("other", "Other", "plus"),
 )
 SHAPES = (("horizontal", "Landscape", "landscape"), ("vertical", "Portrait", "portrait"), ("both", "Both", "dual"))
-PLACES = ("twitch", "youtube", "kick", "tiktok", "facebook")  # output/stream.py TOP_SERVICES; the rest: Show All
 # (user 2026-12-04 "get started looks dead") each choice's icon sits on a small round badge of its own colour, so
 # the step reads lively at a glance; the buttons themselves keep the colour sheet's look
 HUES = {"gaming": "#8a55d6", "chatting": "#3d7fd6", "music": "#e8702e", "podcasts": "#2fae6b",
         "tutorials": "#2aa596", "esports": "#e09a2a", "sports": "#5560e8", "irl": "#c75b39", "other": "#7f948a",
         "live": "#2fae6b", "record": "#e43a48", "horizontal": "#3d7fd6", "vertical": "#3d7fd6", "both": "#3d7fd6"}
-# the platforms' own colours: a picked place takes a soft tint of its brand
-BRAND = {"twitch": "#9146ff", "youtube": "#ff0033", "kick": "#3ccf12", "tiktok": "#25c4d0", "facebook": "#1877f2"}
 _BADGES: dict = {}
 
 
@@ -137,7 +129,6 @@ class Answers:
     live: bool = True
     record: bool = False
     shape: str = "horizontal"  # horizontal, vertical or both
-    places: list[str] = field(default_factory=list)  # service keys, in PLACES order
     tour: bool = False  # "Tour with Pip after" (only offered on a first start)
 
 
@@ -162,13 +153,8 @@ def plan_blooms(answers: Answers) -> tuple[list[str], dict[str, str]]:
 
 
 def plan_path_name(answers: Answers) -> str:
-    """Where the show goes: "Twitch + TikTok", "Multistream", "Live", "Recording"."""
-    if not answers.live:
-        return "Recording"
-    labels = [SERVICES[p].label for p in answers.places if p in SERVICES]
-    if not labels:
-        return "Live"
-    return " + ".join(labels) if len(labels) <= 3 else "Multistream"
+    """How the show goes out."""
+    return "Live" if answers.live else "Recording"
 
 
 def free_name(name: str, taken: list[str]) -> str:
@@ -186,42 +172,14 @@ def shown_canvases(answers: Answers) -> list[str]:
     return ["horizontal", "vertical"] if answers.shape == "both" else [answers.shape]
 
 
-def plan_outputs(answers: Answers, collection: SceneCollection, taken: set[str]) -> list[Output]:
-    """One place per pick, set up the way its service likes, on a canvas that's on (its own if it can)."""
-    if not answers.live:
-        return []
-    shapes = shown_canvases(answers)
-    canvases = {c.id: c for c in collection.canvases}
-    taken = set(taken) | {o.id for o in collection.outputs}
-    outputs: list[Output] = []
-    for key in answers.places:
-        service = SERVICES.get(key)
-        if service is None:
-            continue
-        canvas_id = service.canvas if service.canvas in shapes else shapes[0]
-        canvas = canvases.get(canvas_id) or collection.canvases[0]
-        n = 1
-        while f"out-{n}" in taken:
-            n += 1
-        output_id = f"out-{n}"
-        taken.add(output_id)
-        kbps = min(service.kbps, service.max_kbps)
-        outputs.append(Output(id=output_id, type="stream", service=key, canvas=canvas.id, bitrate_kbps=kbps,
-                              key_ref=f"sprigcast/{output_id}", enabled=True, server=service.default_server,
-                              size=preset_size(service, canvas), fps=min(service.fps, canvas.fps)))
-    return outputs
-
-
-def apply_path(answers: Answers, collection: SceneCollection, taken: set[str]) -> list[Output]:
-    """Put the answers into the path on screen: its places, and which canvases record. Returns the places."""
-    outputs = plan_outputs(answers, collection, taken)
-    collection.outputs = [o for o in collection.outputs if o.type != "stream"] + outputs
+def apply_path(answers: Answers, collection: SceneCollection) -> None:
+    """Put the answers into the path on screen: which canvases record, and whether going live records. Its places
+    start empty: Stream Setup adds them."""
+    collection.outputs = [o for o in collection.outputs if o.type != "stream"]
     collection.recording.canvases = shown_canvases(answers)
     # (user 2026-12-04 "set up for record, live or both ... it should mean something") both: going live records
     # too, and ending the stream stops it; one pick only: the other never starts by itself
     collection.recording.record_when_live = answers.live and answers.record
-    return outputs
-
 
 
 # Gear ------------------------------------------------------------------------------------------------------
@@ -274,25 +232,12 @@ def plan_summary(content: str | Answers) -> str:
 
 def plan_details(answers: Answers) -> list[tuple[str, str]]:
     """(icon, line) for each thing the answers set up besides the blooms: sounds, where it goes, recording."""
-    from sprigcast.app.starter_templates import CHAT_PLACES
     from sprigcast.sources.app_audio import sound_types
 
     sounds = [tt(t.name) for t in sound_types() if t.key in plan_sound(answers)]  # (Petal 12-23) Title Case names
     lines = [("speaker", tr("Sound: Mic, {sounds}", sounds=", ".join(sounds)))]
     if answers.live:
-        shapes = shown_canvases(answers)
-        named = []
-        for key in answers.places:
-            service = SERVICES.get(key)
-            if service is None:
-                continue
-            canvas = service.canvas if service.canvas in shapes else shapes[0]
-            named.append(tr(service.label) + (" " + tr("(portrait)") if canvas == "vertical" else ""))
-        lines.append(("broadcast", tr("Live on {places}", places=", ".join(named)) if named
-                      else tr("Live: add a place any time in Settings")))
-        chat = [SERVICES[k].label for k in answers.places if k in CHAT_PLACES]
-        if chat:
-            lines.append(("chat", tr("Chat Box shows {places} chat", places=", ".join(chat))))
+        lines.append(("broadcast", tr("Next: Your Channels, Title and Picture")))
     if answers.record:
         lines.append(("record", tr("Records every time you go live") if answers.live
                       else tr("Recording only: no chat or alerts, an Outro instead of Ending")))
@@ -306,7 +251,7 @@ def plan_details(answers: Answers) -> list[tuple[str, str]]:
 # every bloom it makes with a colour key and the sound, places and chat lines, updating as you pick. Places picks
 # and their sign-in or key are one page now (the old "Where do you go live?" and Stream Keys).
 
-STEPS = (("show", "Your Show"), ("places", "Places"), ("gear", "Equipment"))
+STEPS = (("show", "Your Show"), ("gear", "Equipment"))
 MODES = (("live", "Go Live"), ("record", "Record"), ("both", "Both"))
 GAME_FILL = "#4a63b8"
 # the colour key's word for each piece drawn on the pictures (BloomTile.COLOURS), in the order it's listed
@@ -364,12 +309,6 @@ def _tick(size: int, ratio: float = 2.0):
     return pix
 
 
-def _field_style() -> str:
-    return (f"QLineEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
-            " border-radius: 10px; padding: 6px 10px; min-height: 20px; }"
-            f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
-
-
 def _row_style(name: str) -> str:
     """(0.8 flat, Petal set 4) a flat row over a hairline, edge to edge in its pane."""
     return (f"#{name} {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
@@ -379,157 +318,6 @@ def _row_style(name: str) -> str:
 def _plain(label: QLabel, colour: str, weight: int = 400) -> QLabel:
     label.setStyleSheet(f"color: {colour}; font-weight: {weight}; background: transparent;")
     return label
-
-
-class PlaceRow(QFrame):
-    """One place on the Places step: its logo, name and state, Connected (green) or Connect (red) where it can sign
-    in, and its switch. Switched on and not signed in, the boxes for its key (and its server, only where that
-    differs per streamer) show under it; a place that can sign in keeps "Paste a Key" for those who'd rather.
-
-    (user 2026-12-04 "during getting started what about stream keys and stream url?") Keys go in here, so the first
-    stream needs no trip to Settings; a server that's the same for everyone is filled in already."""
-
-    def __init__(self, key: str, can_connect: bool = True):
-        super().__init__()
-        from sprigcast.app.live_stage import Switch
-        from sprigcast.app.starter import BOX_HEIGHT
-
-        self.key = key
-        self.account = ""
-        self.can_connect = can_connect
-        self._paste = not can_connect
-        service = SERVICES[key]
-        self.setObjectName("placeRow")
-        self.setStyleSheet(_row_style("placeRow"))
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 8, 20, 8)
-        outer.setSpacing(8)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        logo = QLabel()
-        logo.setFixedSize(36, 36)
-        logo.setPixmap(platform_logos.tile(key, 36, ratio=max(2.0, self.devicePixelRatioF())))
-        logo.setStyleSheet("background: transparent;")
-        row.addWidget(logo)
-        words = QVBoxLayout()
-        words.setSpacing(1)
-        words.addWidget(_plain(QLabel(tr(service.label)), theme.TEXT_BRIGHT, 700))
-        self.state = _plain(QLabel(), theme.MUTED)
-        words.addWidget(self.state)
-        row.addLayout(words, 1)
-        # (Petal 12-23) connected: a quiet tick and word, so it never looks like the green Connect beside it
-        self.chip = QLabel("✓  " + tt("Connected"))
-        self.chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.ACCENT}; font-weight: 700;"
-                                f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px; padding: 4px 12px; }}")
-        row.addWidget(self.chip)
-        self.paste_button = QPushButton(tt("Paste a Key"))
-        self.paste_button.setStyleSheet(theme.LINK_STYLE)
-        self.paste_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.paste_button.setToolTip(tr("Paste this place's stream key instead of signing in"))
-        self.paste_button.clicked.connect(self._open_paste)
-        row.addWidget(self.paste_button)
-        self.connect_button = QPushButton(tt("Connect"))
-        # a button that makes a link is green (settings_dialog.CONNECT_WORDS), as Connect is in Settings
-        self.connect_button.setStyleSheet("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px;"
-                                          " font-weight: 800; }" + theme.SAVE_COLORS)
-        self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        row.addWidget(self.connect_button)
-        self.switch = Switch()
-        self.switch.setAccessibleName(tr(service.label))
-        self.switch.setToolTip(tr("Go live on {place}", place=tr(service.label)))
-        self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.switch.toggled.connect(lambda _on: self._show_state())
-        row.addWidget(self.switch)
-        outer.addLayout(row)
-        self.fields = QWidget()
-        self.fields.setStyleSheet("background: transparent;")
-        form = QVBoxLayout(self.fields)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(6)
-        line = QHBoxLayout()
-        line.setSpacing(8)
-        self.server_box: QLineEdit | None = None
-        if not (service.server or service.default_server):
-            self.server_box = QLineEdit()
-            self.server_box.setPlaceholderText(tr("Server URL (rtmp://...)"))
-            self.server_box.setAccessibleName(tr("{place} server URL", place=tr(service.label)))
-            self.server_box.setStyleSheet(_field_style())
-            self.server_box.setFixedHeight(BOX_HEIGHT)
-            line.addWidget(self.server_box, 1)
-        self.key_box = QLineEdit()
-        self.key_box.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_box.setPlaceholderText(tr("Stream key"))
-        self.key_box.setAccessibleName(tr("{place} stream key", place=tr(service.label)))
-        self.key_box.setStyleSheet(_field_style())
-        self.key_box.setFixedHeight(BOX_HEIGHT)
-        line.addWidget(self.key_box, 1)
-        self.show_key = QPushButton()
-        self.show_key.setCheckable(True)
-        self.show_key.setFixedSize(BOX_HEIGHT, BOX_HEIGHT)
-        # the colour sheet's Information blue: it shows you something (the key), darker while showing it
-        info = theme.JOB_HUES["info"]
-        self.show_key.setIcon(QIcon(icons.pixmap("eye", "#ffffff", 16)))
-        self.show_key.setToolTip(tr("Show the key"))
-        self.show_key.setAccessibleName(tr("Show the key"))
-        self.show_key.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_key.setStyleSheet(theme.color_disc(BOX_HEIGHT, info, "QPushButton", checked=theme.shade(info, -0.25)))
-        self.show_key.toggled.connect(self._reveal)
-        line.addWidget(self.show_key)
-        form.addLayout(line)
-        where = service.help
-        if service.default_server:
-            where += " " + tr("The server is filled in for you.")
-        self.help = QLabel(tr(where))
-        self.help.setWordWrap(True)
-        _plain(self.help, theme.MUTED)
-        form.addWidget(self.help)
-        outer.addWidget(self.fields)
-        self.key_box.textChanged.connect(lambda _t: self._show_state())
-        self._show_state()
-
-    def _reveal(self, on: bool) -> None:
-        self.key_box.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
-        word = tr("Hide the key") if on else tr("Show the key")
-        self.show_key.setToolTip(word)
-        self.show_key.setAccessibleName(word)
-        self.show_key.setIcon(QIcon(icons.pixmap("eye-off" if on else "eye", "#ffffff", 16)))
-
-    def _open_paste(self) -> None:
-        self._paste = True
-        self._show_state()
-        self.key_box.setFocus()
-
-    def show_account(self, account: str) -> None:
-        self.account = account or ""
-        self._show_state()
-
-    def _show_state(self) -> None:
-        on = self.switch.isChecked()
-        signed = bool(self.account)
-        self.chip.setVisible(signed)
-        self.connect_button.setVisible(on and self.can_connect and not signed)
-        self.paste_button.setVisible(on and self.can_connect and not signed and not self._paste)
-        self.fields.setVisible(on and not signed and self._paste)
-        if signed:
-            text = tt("Signed in as {name}", name=self.account)
-        elif not on:
-            text = tt("Off")
-        elif self.key_box.text().strip():
-            text = tt("Key added")
-        elif self.can_connect and not self._paste:
-            text = tt("Sign in to get your key")
-        elif self.server_box is not None:
-            text = tt("Paste your server and key")
-        else:
-            text = tt("Paste your key")
-        self.state.setText(text)
-
-    def pasted(self) -> tuple[str, str]:
-        """(stream key, server) typed in; empty when signed in instead."""
-        if self.account:
-            return "", ""
-        server = self.server_box.text().strip() if self.server_box is not None else ""
-        return self.key_box.text().strip(), server
 
 
 def _heading(text: str) -> QLabel:
@@ -554,7 +342,7 @@ class BloomTile(QWidget):
         self.shown = shown
         self.fill, self.boxes = "", []
         if bloom is not None:
-            self.fill, self.boxes = preview_boxes(bloom, answers.content, answers.live, answers.places or None)
+            self.fill, self.boxes = preview_boxes(bloom, answers.content, answers.live, None)
             if layout_for(bloom, answers.content).fill == "duo":
                 self.fill = "duo"
             self.setToolTip(tr("{bloom}: {parts}", bloom=shown,
@@ -703,23 +491,22 @@ class StepChip(QFrame):
         self.set_state("next")
 
     def set_state(self, state: str) -> None:
-        """now, done, next or skipped (Places while only recording)."""
+        """now, done or next."""
         self.state = state
         now = state == "now"
         fill = theme.PICK_FILL if now else theme.RAISED
         edge = theme.shade(fill, -0.3) if now else theme.SECTION_EDGE
-        self.setStyleSheet(f"#stepChip {{ background: {'transparent' if state == 'skipped' else fill}; border: 1px "
-                           f"{'dashed' if state == 'skipped' else 'solid'} {edge}; border-radius: 18px; }}")
-        ink = theme.PICK_TEXT if now else theme.MUTED if state == "skipped" else theme.TEXT_BRIGHT
+        self.setStyleSheet(f"#stepChip {{ background: {fill}; border: 1px solid {edge};"
+                           f" border-radius: 18px; }}")
+        ink = theme.PICK_TEXT if now else theme.TEXT_BRIGHT
         self.name.setStyleSheet(f"color: {ink}; font-weight: 700; background: transparent;")
         green = state in ("now", "done")
         self.disc.setText("✓" if state == "done" else str(self.number))
         self.disc.setStyleSheet(
             f"QLabel {{ background: {theme.ACCENT if green else theme.FIELD}; color: "
-            f"{theme.ACCENT_TEXT if green else theme.MUTED if state == 'skipped' else theme.TEXT_BRIGHT};"
+            f"{theme.ACCENT_TEXT if green else theme.TEXT_BRIGHT};"
             f" border-radius: 13px; font-weight: 800; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor if state == "done" else Qt.CursorShape.ArrowCursor)
-        self.setToolTip(tr("Only when going live") if state == "skipped" else "")
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self.state == "done" and event.button() == Qt.MouseButton.LeftButton:
@@ -730,8 +517,7 @@ class StepChip(QFrame):
 
 
 class GettingStartedDialog(QDialog):
-    """Your Show, Places (going live only), then Equipment. `answers()` and `gear()` after exec();
-    `twitch` holds (account, stream key) if Twitch was signed in."""
+    """Your Show, then Equipment. `answers()` and `gear()` after exec()."""
 
     SIZE = (1240, 780)  # the most it takes; smaller screens get it smaller, the same for every step
     SIDE_BY_SIDE = 1100  # narrower: Go Live or Record above Shape, so neither squeezes
@@ -739,23 +525,13 @@ class GettingStartedDialog(QDialog):
     def paintEvent(self, event) -> None:  # noqa: N802
         """(0.8 flat, Petal 409) no drawn shadow round a flat pop-up: its 1 px edge only."""
 
-    def __init__(self, parent: QWidget | None = None,
-                 twitch_account: Callable[[], str | None] | None = None,
-                 connect_twitch: Callable[[QWidget], tuple[str, str | None] | None] | None = None,
-                 list_gear: Callable[[], Gear] | None = None,
-                 can_sign_in: Callable[[str], bool] | None = None,
-                 sign_in: Callable[[str, QWidget], object] | None = None, offer_tour: bool = False):
+    def __init__(self, parent: QWidget | None = None, list_gear: Callable[[], Gear] | None = None,
+                 offer_tour: bool = False):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt("Get started"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._twitch_account = twitch_account or (lambda: None)
-        self._connect_twitch = connect_twitch
         self._list_gear = list_gear or Gear
         self.found: Gear | None = None
-        self.twitch: tuple[str, str | None] | None = None
-        self._can_sign_in = can_sign_in or (lambda _service: False)
-        self._sign_in = sign_in
-        self.fetched: dict[str, object] = {}  # YouTube / Kick: service -> Fetched (account, key, server)
         self._drag = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)  # (0.8 flat) no drawn shadow, just the card's 1 px edge
@@ -807,8 +583,6 @@ class GettingStartedDialog(QDialog):
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
         self.questions_page = self._questions_page()
         self.pages.addWidget(self.questions_page)
-        self.connect_page = self._places_page()
-        self.pages.addWidget(self.connect_page)
         self.gear_page = QWidget()
         self.gear_page.setStyleSheet("background: transparent;")
         self.pages.addWidget(self.gear_page)
@@ -944,59 +718,6 @@ class GettingStartedDialog(QDialog):
             pick.setSizePolicy(pick.sizePolicy().Policy.Expanding, pick.sizePolicy().Policy.Fixed)
         root.addLayout(pair)
         return page
-
-    # Step 2: places -------------------------------------------------------------------------------------
-
-    def _places_page(self) -> QWidget:
-        """Every everyday place with its switch and sign-in or key; Show All Places adds the rest."""
-        page = QWidget()
-        page.setStyleSheet("background: transparent;")
-        root = QVBoxLayout(page)
-        root.setContentsMargins(0, 0, 0, 0)
-        self.places_box, box = _section("Where do you go live?", margins=(0, 0, 0, 12))
-        self._place_list = QVBoxLayout()
-        self._place_list.setSpacing(0)
-        box.addLayout(self._place_list)
-        self.place_rows: dict[str, PlaceRow] = {}
-        self.places: dict[str, object] = {}  # place -> its switch
-        for key in PLACES:
-            self._add_place(key)
-        self.show_all = QPushButton("  " + tt("Show all places"))
-        self.show_all.setIcon(icons.icon("plus", theme.LABEL, 14))
-        self.show_all.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_all.setToolTip(tr("Every place SprigCast can go live on"))
-        self.show_all.setStyleSheet(  # (Petal set 4) a quiet line, not a box
-            f"QPushButton {{ background: transparent; color: {theme.LABEL}; border: none; border-radius: 13px;"
-            " padding: 6px 14px; font-weight: 700; }"
-            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; background: {theme.SELECT_BG}; }}")
-        self.show_all.clicked.connect(self._show_all_places)
-        box.addSpacing(12)
-        box.addWidget(self.show_all, 0, Qt.AlignmentFlag.AlignHCenter)
-        box.addStretch(1)
-        root.addWidget(self.places_box, 1)
-        return page
-
-    def _add_place(self, key: str) -> None:
-        row = self.place_rows[key] = PlaceRow(key, self._connectable(key))
-        self.places[key] = row.switch
-        row.switch.toggled.connect(lambda on, k=key: self._place_toggled(k, on))
-        row.key_box.textChanged.connect(lambda _t: self._changed())
-        row.connect_button.clicked.connect(lambda _=False, k=key: self._connect(k))
-        row.show_account(self._account(key))
-        self._place_list.addWidget(row)
-
-    def _show_all_places(self) -> None:
-        from sprigcast.output.stream import all_services
-
-        for key, _label in all_services():
-            if key not in self.place_rows:
-                self._add_place(key)
-        self.show_all.hide()
-
-    @property
-    def connect_rows(self) -> dict[str, PlaceRow]:
-        """The places switched on, in the order they're listed."""
-        return {k: r for k, r in self.place_rows.items() if r.switch.isChecked()}
 
     # Step 3: equipment ----------------------------------------------------------------------------------
 
@@ -1251,13 +972,10 @@ class GettingStartedDialog(QDialog):
     # Moving between steps -------------------------------------------------------------------------------
 
     def _page_of(self, key: str) -> QWidget:
-        return {"show": self.questions_page, "places": self.connect_page, "gear": self.gear_page}[key]
+        return {"show": self.questions_page, "gear": self.gear_page}[key]
 
     def _steps(self) -> list[QWidget]:
-        steps = [self.questions_page]
-        if self._mode() != "record":
-            steps.append(self.connect_page)  # every place: Connect where it can, its key where it can't
-        return steps + [self.gear_page]
+        return [self.questions_page, self.gear_page]
 
     def _go_to(self, page: QWidget) -> None:
         if page is self.gear_page and self.found is None:
@@ -1281,31 +999,6 @@ class GettingStartedDialog(QDialog):
             return
         self._go_to(steps[steps.index(here) - 1])
 
-    # Signing in -----------------------------------------------------------------------------------------
-
-    def _connectable(self, key: str) -> bool:
-        if key == "twitch":
-            return self._connect_twitch is not None
-        return self._sign_in is not None and self._can_sign_in(key)
-
-    def _account(self, key: str) -> str:
-        if key == "twitch":
-            return (self.twitch[0] if self.twitch else self._twitch_account()) or ""
-        return getattr(self.fetched.get(key), "account", "") or ""
-
-    def _connect(self, key: str) -> None:
-        """Only ever from a Connect press: the sign-in opens then, never by itself."""
-        if key == "twitch":
-            result = self._connect_twitch(self) if self._connect_twitch is not None else None
-            if result:
-                self.twitch = result
-        elif self._sign_in is not None:
-            fetched = self._sign_in(key, self)
-            if fetched is not None:
-                self.fetched[key] = fetched
-        self.place_rows[key].show_account(self._account(key))
-        self._changed()
-
     # Picks -----------------------------------------------------------------------------------------------
 
     def _picked(self, chips: dict[str, Choice]) -> str | None:
@@ -1325,10 +1018,7 @@ class GettingStartedDialog(QDialog):
             self.shape_pick.set_value(shape)  # a sensible shape for the show while none is picked
         ready = show is not None and self.shape_pick.value() is not None and self._mode() is not None
         if here is self.gear_page:
-            self.go.setText(tt("Get started"))
-        elif here is self.connect_page:
-            done = any(r.account or r.pasted()[0] for r in self.connect_rows.values())
-            self.go.setText(tt("Next") if done else tt("Skip"))
+            self.go.setText(tt("Next") if self._mode() in ("live", "both") else tt("Get started"))
         else:
             self.go.setText(tt("Next"))
         self.go.setAccessibleName(self.go.text())
@@ -1337,35 +1027,18 @@ class GettingStartedDialog(QDialog):
         at = steps.index(here) if here in steps else 0
         for key, chip in self.step_chips.items():
             page = self._page_of(key)
-            if page not in steps:
-                chip.set_state("skipped")
-            elif page is here:
+            if page is here:
                 chip.set_state("now")
             else:
                 chip.set_state("done" if steps.index(page) < at else "next")
         self.you_get_title.setText(tt("Your setup") if here is self.gear_page else tt("You get"))
         self._refresh_setup()
 
-    def _place_toggled(self, key: str, on: bool) -> None:
-        """Switching a place on only picks it: signing in waits for its Connect."""
-        # (user 2026-12-04 "the where do you go live selections, should actually mean something") a phone-shaped
-        # place (TikTok) gets its own portrait canvas: Landscape becomes Both, so the landscape places keep theirs
-        if on and SERVICES[key].canvas == "vertical" and self.shape_pick.value() in (None, "horizontal"):
-            self.shape_pick.set_value("both")
-        self._changed()
-
-    def pasted_keys(self) -> dict[str, tuple[str, str]]:
-        """Stream keys (and servers) typed on the Places step: service -> (key, server), only those typed."""
-        if self._mode() not in ("live", "both"):
-            return {}
-        return {key: row.pasted() for key, row in self.connect_rows.items() if row.pasted()[0]}
-
     def answers(self) -> Answers:
         mode = self._mode()
         live = mode in ("live", "both")
         return Answers(content=self._picked(self.content) or "other", live=live, record=mode in ("record", "both"),
                        shape=self.shape_pick.value() or "horizontal",
-                       places=list(self.connect_rows) if live else [],
                        tour=self.tour.isChecked() and not self.tour.isHidden())
 
     # Drag by any empty spot ------------------------------------------------------------------------------

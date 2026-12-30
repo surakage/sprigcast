@@ -5,11 +5,14 @@ point reward for each line of Screen effects and Exercises in Tools → Rewards 
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
     Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward | extension | chat | filter | kind
+                                  | gift
         effect "filter" (user 2026-12-27): a filter already on that leaf (its id, and its kind) is switched on for the
-        seconds, then off again; its own settings are never touched. The older effects:
-        effect: blackout, pixelate (Hide it), roll (Barrel roll), freeze (Freeze), flip (Hang). Add that plugin too.
-        e.g.  Blackout | blackout | Game | 10 | 500 | <reward id>
-    Exercises, one a line:        Name | reps | cost | reward | extension | chat     e.g.  Pushups | 10 | 1000 | <reward id>
+        seconds, then off again; its own settings are never touched. Any other effect is
+        a ready-made filter, which SprigCast adds to that sprig itself, off, the first time it plays: blackout
+        (Curtain), pixelate (Mosaic), roll (Spin), freeze (Freeze), flip (Flip).
+        e.g.  Curtain | blackout | Game | 10 | 500 | <reward id>
+    Exercises, one a line:        Name | reps | cost | reward | extension | chat | gift
+                                  e.g.  Pushups | 10 | 1000 | <reward id>
     reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
     made for that line before rewards were picked, written in once it's found.
 
@@ -44,6 +47,13 @@ From the Twitch extension (Punish page): each line's Extension column says how v
              for an Effect / Bits for an Exercise pick the price (0 off; the nearest of 25, 50, 100, 250, 500).
              Bits are never lost: one that can't run waits in the viewer's Pouch.
 
+From TikTok gifts (user 2026-12-30 "start using gifts and integrating it", optional), through the TikFinity app on
+Windows: each card's TikTok Gift (its line's last part, e.g. Rose on a Mosaic card) plays that punishment when a
+viewer sends that gift (a streak counts once, at its end): an effect waits its turn like any other, an exercise
+joins the owed list. No gift picked: gifts trigger nothing. A gift can't be given back, so one that can't run is
+said in TikTok chat and dropped. If TikFinity also runs its own action for that gift (a keystroke, say), turn
+that one off, or it plays twice.
+
 Apps: punish.get, punish.add, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -52,6 +62,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
+import sys
 import time
 from collections import deque
 from dataclasses import dataclass, replace
@@ -66,17 +77,18 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core import showing as on_screen
+from sprigcast.core.filter_list import PLAYED_ONLY as MOVES
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 77, "adds": "Source",
-          "platforms": ("twitch",),
-          "works_with": "Twitch channel points, chat commands and the Twitch extension",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 83, "adds": "Source",
+          "platforms": ("twitch", "kick", "tiktok"),
+          "works_with": "Twitch channel points, Kick rewards, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -85,19 +97,23 @@ H = cards.H
 W = 900
 EFFECTS = {"blackout": "hide.blackout", "pixelate": "hide.pixelate", "roll": "roll.spin", "freeze": "freeze.start",
            "flip": "hang.start", "filter": ""}
-SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500 |  | points\nFreeze Frame | freeze | Game | 10 | 500 |  | bits"
+SAMPLE_EFFECTS = "Curtain | blackout | Game | 10 | 500 |  | points\nFreeze | freeze | Game | 10 | 500 |  | bits"
 SAMPLE_EXERCISES = ("Pushups | 10 | 1000 |  | points\nSquats | 20 | 1000 |  | points\n"
                     "Jumping Jacks | 20 | 800 |  | both\nBurpees | 5 | 1500 |  | bits")
 EFFECT_SAID = "{viewer} hit the stream with {name} for {seconds}s!"
 BOUGHT = "{viewer} bought {reps} {name}! Starting in {seconds}s."
 STARTS = "Time for {reps} {name} from {viewer}! A mod types !done when they're done."
 DONE = "{reps} {name} done! {name} this month: {month}."
+CLOSED = "SprigCast closed before its turn"
 LEFT = "{remaining} of {limit} exercises left this stream."
 NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points are back."
 REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
 # What the Twitch extension may offer for Bits: SprigCast's own names only (Twitch's extension rule 6.2.8: Bits
 # can't go to things a broadcaster or viewer specifies). A streamer's line counts when its name is one of these.
-EFFECT_NAMES = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze Frame", "flip": "Hang"}
+# An effect goes by its filter's name (user 2026-12-29 "Use these everywhere"); viewers may still type the old one
+OLD_NAMES = {"blackout": ("blackout",), "pixelate": ("hide it", "pixelate"), "roll": ("barrel roll",),
+             "freeze": ("freeze frame",), "flip": ("hang",)}
+WAS = {"Curtain": "Blackout", "Freeze": "Freeze Frame"}  # the sample lines, whose rewards were made under these
 BUILT_IN = {"pushups": "Pushups", "squats": "Squats", "situps": "Sit-Ups", "jumpingjacks": "Jumping Jacks",
             "lunges": "Lunges", "burpees": "Burpees", "crunches": "Crunches", "plank": "Plank", "wallsit": "Wall Sit",
             "highknees": "High Knees", "calfraises": "Calf Raises", "mountainclimbers": "Mountain Climbers",
@@ -110,6 +126,9 @@ BUILT_IN = {"pushups": "Pushups", "squats": "Squats", "situps": "Sit-Ups", "jump
             "widepushups": "Wide Pushups", "sumosquats": "Sumo Squats", "sideplank": "Side Plank",
             "stepups": "Step-Ups", "runninginplace": "Running in Place", "stretches": "Stretches"}
 EXT = ("off", "points", "bits", "both")  # a line's Extension column
+GIFTS_ON = sys.platform == "win32"  # TikFinity (TikTok gifts) is a Windows app: a card's TikTok Gift shows there
+GIFT_SAID = "{viewer} sent {gift}: {name}!"
+GIFT_LOST = "{viewer}, thanks for the {gift}! {name} couldn't run: {reason}."
 BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the extension has
 GIVEN_BACK = "{viewer}, {name} couldn't run: {reason}. Your {unit} are back."
 NONE = "none"  # a line's Reward column set to None: no reward (kept apart from "", a line from before the column)
@@ -127,6 +146,8 @@ class Effect:
     chat: bool = False  # viewers may type !punish <name> for its cost in points
     filter: str = ""  # effect "filter": the filter on the target it switches on, then off (its id)
     kind: str = ""  # and that filter's kind, for SprigCast's own name for it
+    gift: str = ""  # (user 2026-12-30) the TikTok gift that plays it, through TikFinity ("" none)
+    kick: str = ""  # (user 2026-12-30) the Kick reward that plays it (its id), NONE or "" for none
 
 
 @dataclass(frozen=True)
@@ -137,6 +158,8 @@ class Exercise:
     reward: str = ""  # as Effect.reward
     ext: str = "off"  # as Effect.ext
     chat: bool = False  # as Effect.chat
+    gift: str = ""  # as Effect.gift
+    kick: str = ""  # as Effect.kick
 
     @property
     def title(self) -> str:
@@ -171,7 +194,8 @@ def parse_effects(text: str) -> list[Effect]:
         out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
                           _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
                           parts[5] if len(parts) > 5 else "", _ext(parts, 6), _chat(parts, 7), picked,
-                          parts[9] if len(parts) > 9 else ""))
+                          parts[9] if len(parts) > 9 else "", parts[10] if len(parts) > 10 else "",
+                          parts[11] if len(parts) > 11 else ""))
     return out
 
 
@@ -183,7 +207,8 @@ def parse_exercises(text: str) -> list[Exercise]:
             continue
         out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
                             _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000),
-                            parts[3] if len(parts) > 3 else "", _ext(parts, 4), _chat(parts, 5)))
+                            parts[3] if len(parts) > 3 else "", _ext(parts, 4), _chat(parts, 5),
+                            parts[6] if len(parts) > 6 else "", parts[7] if len(parts) > 7 else ""))
     return out
 
 
@@ -203,13 +228,17 @@ class Tracker:
         # left on by a closed app goes off again at the next start (until 0: at once)
         lit = data.get("lit")
         self.lit: dict | None = {**lit, "until": 0.0} if isinstance(lit, dict) else None
+        # effects still waiting when SprigCast closed, to give back: [name, viewer, reward id, redemption id or ref]
+        self.back: list[list] = [w for w in data.get("waiting") or [] if isinstance(w, list) and len(w) == 4]
         self.used = 0  # exercises bought this stream
         self.live = False
         self.card: tuple[str, str] = ("", "")  # what the leaf shows, read by the render thread
 
     def save(self) -> None:
         community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals,
-                                        "lit": self.lit})
+                                        "lit": self.lit, "waiting": self.back + [
+                                            [e.name, who, "" if isinstance(ref, tuple) or e.name not in REWARDS
+                                             else REWARDS[e.name].id, ref] for e, who, ref in self.effects]})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -226,8 +255,9 @@ class Tracker:
 TRACK = community.board("punishments.json",
                         Tracker(community.account_file("punishments.json")), Tracker.__init__)
 REWARDS: dict[str, community.OwnReward] = {}  # reward title -> its reward
+KICK_REWARDS: dict[str, community.KickReward] = {}  # and the one picked for it on Kick
 _SETTINGS: dict[str, Any] = {}
-_OPEN: dict[str, bool] = {}  # reward title -> shown to viewers, as last told to Twitch
+_OPEN: dict[tuple[str, str], bool] = {}  # (platform, reward title) -> shown to viewers, as last told to Twitch
 
 
 def shows_on_air(col) -> bool:
@@ -248,44 +278,115 @@ def open_rewards(api) -> None:
     want = shows_on_air(col)
     from sprigcast import reward_blooms
 
-    for name, reward in REWARDS.items():
-        if reward_blooms.picked("twitch", reward.id):
+    for (place, name), reward in ((k, r) for p, rs in (("twitch", REWARDS), ("kick", KICK_REWARDS))
+                                  for k, r in (((p, n), r) for n, r in rs.items())):
+        if reward_blooms.picked(place, reward.id):
             continue  # its own blooms picked in Tools → Rewards → Show In: those decide, not this leaf
-        if reward.id and _OPEN.get(name) != want:
-            _OPEN[name] = want
+        if reward.id and _OPEN.get((place, name)) != want:
+            _OPEN[place, name] = want
             reward.change(paused=False, enabled=want)
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 _API = [None]
 
 
-def _say(settings: dict[str, Any], text: str) -> None:
+def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
     if settings.get("chat_replies", True):
-        community.say(text)
+        community.say_on(place, text)
 
 
-def _bought(settings: dict[str, Any], reward_id: str):
+def _bought(settings: dict[str, Any], reward_id: str, place: str = "twitch"):
+    rewards = KICK_REWARDS if place == "kick" else REWARDS
     for effect in parse_effects(settings.get("effects", "")):
-        reward = REWARDS.get(effect.name)
+        reward = rewards.get(effect.name)
         if reward is not None and reward.id == reward_id:
             return effect, reward
     for exercise in parse_exercises(settings.get("exercises", "")):
-        reward = REWARDS.get(exercise.title)
+        reward = rewards.get(exercise.title)
         if reward is not None and reward.id == reward_id:
             return exercise, reward
     return None, None
 
 
+def _plain_gift(name: str) -> str:
+    return " ".join(str(name or "").lower().split())
+
+
+def _gift_name(event: StreamEvent) -> str:
+    """The gift's own name: TikFinity's "Rose ×10" (a streak) is a Rose."""
+    return str(event.reward or "").rsplit(" ×", 1)[0].strip()
+
+
+def gift_line(settings: dict[str, Any], gift_name: str):
+    """The first card whose TikTok Gift is this gift, or None."""
+    wanted = _plain_gift(gift_name)
+    lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
+    found = [x for x in lines if wanted and _plain_gift(x.gift) == wanted]
+    if len(found) > 1 and wanted not in _TWICE:
+        _TWICE.add(wanted)
+        log.info("punishments: %d cards pick the same TikTok gift; only the first plays", len(found))
+    return found[0] if found else None
+
+
+_TWICE: set[str] = set()  # gifts already said (once) to be on more than one card
+
+
+def _tiktok_say(settings: dict[str, Any], text: str) -> None:
+    if not settings.get("chat_replies", True):
+        return
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, ("tiktok",))
+    except Exception:  # noqa: BLE001 - a reply that can't go is only a reply
+        log.debug("punishments: a TikTok reply couldn't go", exc_info=True)
+
+
+def gift(event: StreamEvent, settings: dict[str, Any]) -> str | None:
+    """A TikTok gift (TikFinity's "cheer" from TikTok) picked on a card: "effect", "owed", or why it couldn't run.
+    None: no card has that gift."""
+    gift_name = _gift_name(event)
+    line = gift_line(settings, gift_name)
+    if line is None:
+        return None
+    viewer = event.user or "Someone"
+    if isinstance(line, Effect):
+        # a gift can't be given back, so it isn't held to one waiting effect each; only the line's length
+        if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
+            _tiktok_say(settings, community.words(GIFT_LOST, viewer=viewer, gift=gift_name, name=line.name,
+                                                  reason="too many effects are waiting"))
+            return "too many effects are waiting"
+        TRACK.effects.append((replace(line, reward=NONE), viewer, ("gift", event.user_id, gift_name)))
+        TRACK.save()
+        _tiktok_say(settings, community.words(GIFT_SAID, viewer=viewer, gift=gift_name, name=line.name))
+        return "effect"
+    limit = int(number(settings, "most_exercises", 5, 0, 1000))
+    if limit and TRACK.used >= limit:
+        _tiktok_say(settings, community.words(GIFT_LOST, viewer=viewer, gift=gift_name, name=line.title,
+                                              reason=f"no exercises left this stream ({TRACK.used} of {limit})"))
+        return "none left"
+    TRACK.used += 1
+    TRACK.owed.append({"name": line.name, "reps": line.reps, "viewer": viewer})
+    TRACK.save()
+    _tiktok_say(settings, community.words(GIFT_SAID, viewer=viewer, gift=gift_name, name=line.title))
+    if TRACK.now is None:
+        start_next(settings, time.monotonic())
+    return "owed"
+
+
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
     """A redemption of one of our rewards: "effect", "owed", or a refund reason. None: not ours."""
     settings = dict(_SETTINGS)
-    if not settings or event.platform != "twitch":
+    if settings and event.platform == "tiktok" and event.kind == "cheer" and GIFTS_ON:
+        return gift(event, settings)
+    place = event.platform
+    if not settings or place not in ("twitch", "kick"):
         return None
     if event.kind in ("online", "offline"):
         live(event.kind == "online", settings)
         return None
     if event.kind != "redeem" or not event.reward_id:
         return None
-    bought, reward = _bought(settings, event.reward_id)
+    bought, reward = _bought(settings, event.reward_id, place)
     if bought is None:
         _not_linked(settings, event)
         return None
@@ -297,21 +398,24 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
             return _refund(settings, reward, event, bought.name, "yours is still waiting")
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return _refund(settings, reward, event, bought.name, "too many effects are waiting")
-        TRACK.effects.append((bought, viewer, event.ref))
+        # (a Kick one carries its platform, so it's settled there, also after SprigCast closed with it waiting)
+        TRACK.effects.append((bought, viewer, ("kick", event.ref, "") if place == "kick" else event.ref))
+        TRACK.save()
         return "effect"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
         reward.settle(event.ref, False)
-        _say(settings, community.words(NONE_LEFT, used=TRACK.used, limit=limit))
+        _say(settings, community.words(NONE_LEFT, used=TRACK.used, limit=limit), place)
         return "none left"
     reward.settle(event.ref, True)
     TRACK.used += 1
-    TRACK.owed.append({"name": bought.name, "reps": bought.reps, "viewer": viewer})
+    TRACK.owed.append({"name": bought.name, "reps": bought.reps, "viewer": viewer,
+                       **({"place": place} if place != "twitch" else {})})
     TRACK.save()
     grace = int(number(settings, "grace", 30, 0, 600))
-    _say(settings, community.words(BOUGHT, viewer=viewer, reps=bought.reps, name=bought.name, seconds=grace))
+    _say(settings, community.words(BOUGHT, viewer=viewer, reps=bought.reps, name=bought.name, seconds=grace), place)
     if limit:
-        _say(settings, community.words(LEFT, remaining=limit - TRACK.used, used=TRACK.used, limit=limit))
+        _say(settings, community.words(LEFT, remaining=limit - TRACK.used, used=TRACK.used, limit=limit), place)
     if TRACK.now is None:
         start_next(settings, time.monotonic() if now is None else now)
     return "owed"
@@ -335,7 +439,8 @@ def _not_linked(settings: dict[str, Any], event: StreamEvent) -> None:
 
 def _refund(settings, reward, event: StreamEvent, name: str, reason: str) -> str:
     reward.settle(event.ref, False)
-    _say(settings, community.words(REFUNDED, viewer=event.user or "Someone", name=name, reason=reason))
+    _say(settings, community.words(REFUNDED, viewer=event.user or "Someone", name=name, reason=reason),
+         event.platform)
     return reason
 
 
@@ -353,7 +458,7 @@ def live(on: bool, settings: dict[str, Any]) -> None:
 def put_back() -> None:
     """The exercise in progress goes back to the front of the owed list."""
     if TRACK.now is not None:
-        TRACK.owed.insert(0, {k: TRACK.now[k] for k in ("name", "reps", "viewer")})
+        TRACK.owed.insert(0, {k: TRACK.now[k] for k in ("name", "reps", "viewer", "place") if k in TRACK.now})
         TRACK.now = None
         TRACK.save()
 
@@ -376,7 +481,7 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
     TRACK.totals[current["name"]] = int(TRACK.totals.get(current["name"], 0)) + int(current["reps"])
     TRACK.save()
     _say(settings, community.words(DONE, reps=int(current["reps"]), name=current["name"],
-                                   month=TRACK.totals[current["name"]]))
+                                   month=TRACK.totals[current["name"]]), current.get("place", "twitch"))
     back = current.get("back")
     if back and api is not None and settings.get("switch_back", True):
         try:
@@ -392,9 +497,16 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
     return current
 
 
+HIDES = ("blackout", "pixelate")  # kept in TRACK.lit too: saved black when SprigCast closes, they'd stay black
+PLAYED = {"freeze": "freeze.start", "barrel_roll": "roll.spin", "hang": "hang.start"}  # filters with a time of their own: played for the
+# punishment's seconds instead (that time's setting stays as it is)
+
+
 def _filter_on(row: dict) -> bool:
-    """On and doing something: a Freeze whose time ran out counts as off."""
-    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") == "freeze" else 0
+    """On and doing something: a Freeze or Flip whose time ran out counts as off, and so does a Spin (it spins once)."""
+    if row.get("kind") == "barrel_roll":
+        return False
+    until = float((row.get("settings") or {}).get("until", 0) or 0) if row.get("kind") in ("freeze", "hang") else 0
     return bool(row.get("on")) and (not until or time.time() < until)
 
 
@@ -408,8 +520,13 @@ def _light(api, effect: Effect, now: float) -> str:
                         or key == "sprig" and f.get("kind") == effect.filter), None)  # (each place has its own)
             if row is None:
                 return "its filter isn't on that sprig anymore"
+            if row.get("kind") in MOVES:
+                return "a filter that moves things can't be switched on for a while"
             if _filter_on(row):
                 return "it's on already"
+            if action := PLAYED.get(str(row.get("kind"))):
+                api.run(action, {key: effect.target, "seconds": effect.seconds})
+                return ""
             TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
             TRACK.save()
             api.run("filter.set", {key: effect.target, "filter": effect.filter, "on": True})
@@ -440,7 +557,14 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     data = {"seconds": effect.seconds}
     for key in ("source", "sprig"):
         try:
+            if effect.effect in HIDES:
+                rows = (api.run("filters.list", {key: effect.target}) or {}).get("filters") or []
+                if any(f.get("kind") in HIDES and f.get("on") for f in rows):
+                    return "it's hidden already"  # (hidden by the streamer: it never comes back into view by this)
             api.run(action, {**data, key: effect.target})
+            if effect.effect in HIDES:
+                TRACK.lit = {"key": key, "target": effect.target, "filter": effect.effect, "until": now + effect.seconds}
+                TRACK.save()
             return ""
         except ApiError as exc:
             if exc.code != "not_found":
@@ -448,15 +572,33 @@ def _run_effect(api, effect: Effect, now: float = 0.0) -> str:
     return f"there's no {effect.target}"
 
 
+def _give_back(settings: dict[str, Any]) -> None:
+    """Effects that were waiting when SprigCast closed: their points go back (a Bits one waits in the Pouch)."""
+    back, TRACK.back = TRACK.back, []
+    TRACK.save()
+    for name, viewer, reward_id, ref in back:
+        if isinstance(ref, list):
+            if len(ref) == 3:
+                _undo(settings, tuple(ref), str(viewer), str(name), CLOSED)
+        elif reward_id and ref:
+            from sprigcast.output import twitch_auth
+
+            community.twitch_call(twitch_auth.settle, reward_id, ref, False)
+            _say(settings, community.words(REFUNDED, viewer=viewer, name=name, reason=CLOSED))
+
+
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(live_for_viewers() is not None, settings)
+    if TRACK.back:
+        _give_back(settings)
     open_rewards(api)
     if TRACK.lit is not None and api is not None and now >= TRACK.lit["until"]:
         _unlight(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
+        TRACK.save()
         ours = isinstance(ref, tuple)  # from the Twitch extension: ("points", key, cost) or ("bits", key, item)
         reward = None if ours else REWARDS.get(effect.name)
         why = _run_effect(api, effect, now)
@@ -468,10 +610,14 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
             if not ours:
                 _say(settings, community.words(REFUNDED, viewer=viewer, name=effect.name, reason=why))
         else:
-            if reward is not None:
+            kick = ours and ref[0] == "kick"
+            if kick:
+                _kick_settle(ref[1], True)
+            elif reward is not None:
                 reward.settle(ref, True)
-            _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
-            TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
+            _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)),
+                 "kick" if kick else "twitch")
+            TRACK.effect_until = now + effect.seconds + max(0.5, number(settings, "effect_gap", 1, 0, 60))
             community.stage_hold(KIND, effect.seconds, now, settings)
     current = TRACK.now
     if current is not None and current["phase"] == "grace" and now >= current["at"] \
@@ -486,14 +632,28 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
                 api.run("bloom.show", {"bloom": bloom})
             except ApiError as exc:
                 log.info("punishments: couldn't switch to the exercise bloom (%s)", exc.message)
-        _say(settings, community.words(STARTS, reps=current["reps"], name=current["name"], viewer=current["viewer"]))
+        _say(settings, community.words(STARTS, reps=current["reps"], name=current["name"], viewer=current["viewer"]),
+             current.get("place", "twitch"))
     read_chat(api, settings)
     TRACK.card = card_words(settings, now)
+
+
+def _kick_settle(ref: str, keep: bool) -> None:
+    from sprigcast import rewards
+
+    community.twitch_call(rewards.kick_settle, [ref], keep)
 
 
 def _undo(settings: dict[str, Any], ref: tuple, viewer: str, name: str, why: str) -> None:
     """An effect from the extension couldn't run: the points go back, or the Bits one waits in their Pouch."""
     how, key, what = ref
+    if how == "gift":  # a TikTok gift can't be given back: thanked and told, in TikTok chat
+        _tiktok_say(settings, community.words(GIFT_LOST, viewer=viewer, gift=what, name=name, reason=why))
+        return
+    if how == "kick":  # a Kick reward: its points go back there
+        _kick_settle(key, False)
+        _say(settings, community.words(REFUNDED, viewer=viewer, name=name, reason=why), "kick")
+        return
     if how == "points":
         from sprigcast import viewer_requests
 
@@ -523,12 +683,22 @@ def extension_menu(settings: dict[str, Any]) -> list[list]:
 
 def _own_name(effect: Effect) -> tuple[str, str]:
     """(id, SprigCast's own name) of an effect: a filter goes by its kind's name, never the streamer's."""
-    if effect.effect != "filter":
-        return effect.effect, EFFECT_NAMES[effect.effect]
+    from sprigcast.core import filter_list
     from sprigcast.core.filters import filter_kind
 
+    ready = effect.effect if effect.effect != "filter" else filter_list.READY_OF.get(effect.kind, "")
+    if ready:  # one and the same, whichever way the line was made
+        return ready, filter_list.ready_name(ready)
     info = filter_kind(effect.kind)
     return f"f-{effect.kind}"[:20], info.label if info is not None else ""
+
+
+def _also_called(line) -> set[str]:
+    """What a viewer may type for an effect besides its name: its filter's name, and the one it had before."""
+    if not isinstance(line, Effect):
+        return set()
+    own_id, own = _own_name(line)
+    return {own.lower(), *OLD_NAMES.get(own_id, ())} - {""}
 
 
 def _bits(settings: dict[str, Any], key: str) -> int:
@@ -566,6 +736,7 @@ def _take(settings: dict[str, Any], line, viewer: str, ref: tuple, name: str) ->
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return False, "Too many effects are waiting."
         TRACK.effects.append((replace(line, name=name, reward=NONE), viewer, ref))
+        TRACK.save()
         return True, f"{name} is on its way!"
     limit = int(number(settings, "most_exercises", 5, 0, 1000))
     if limit and TRACK.used >= limit:
@@ -608,6 +779,8 @@ def chat_buy(key: str, viewer: str, wanted: str, settings: dict[str, Any]) -> st
     wanted = " ".join(wanted.lower().split())
     lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
     line = next((x for x in lines if x.chat and wanted in (x.name.lower(), getattr(x, "title", x.name).lower())), None)
+    if line is None:
+        line = next((x for x in lines if x.chat and wanted in _also_called(x)), None)
     if line is None:
         return ""
     from sprigcast import viewer_requests
@@ -722,13 +895,24 @@ def look_now(api) -> None:
     old = old if isinstance(old, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
         if effect.name not in REWARDS:  # made once (each one made stays in SprigCast's list of its own rewards)
-            REWARDS[effect.name] = community.OwnReward(effect.name, effect.cost, "A screen effect")
+            REWARDS[effect.name] = community.OwnReward(effect.name, effect.cost, "A screen effect",
+                                                       key="" if effect.reward else WAS.get(effect.name, ""))
         REWARDS[effect.name].ensure(effect.name, effect.cost, picked=_pick(effect.reward, old, effect.name))
     for exercise in parse_exercises(settings.get("exercises", "")):
         if exercise.title not in REWARDS:
             REWARDS[exercise.title] = community.OwnReward(exercise.title, exercise.cost, "An exercise")
         REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
                                        picked=_pick(exercise.reward, old, exercise.title))
+    lines = [(e.name, e.kick, "A screen effect") for e in parse_effects(settings.get("effects", ""))]
+    lines += [(x.title, x.kick, "An exercise") for x in parse_exercises(settings.get("exercises", ""))]
+    for name, kick, about in lines:
+        picked = "" if kick == NONE else kick
+        if name not in KICK_REWARDS and picked:
+            KICK_REWARDS[name] = community.KickReward(name, 500, about, key=f"{KIND}:kick:{name}")
+        if name in KICK_REWARDS:
+            KICK_REWARDS[name].ensure(name, picked=picked)
+    for name in set(KICK_REWARDS) - {name for name, _kick, _about in lines}:
+        KICK_REWARDS[name].ensure(picked="")  # its line was deleted or renamed: nothing to look for on Kick
     _fill_rewards(api, settings)
     tick(api, settings, time.monotonic())
 
@@ -740,7 +924,7 @@ def _pick(line_reward: str, old: dict | None, name: str) -> str | None:
         return ""
     if line_reward:
         return line_reward
-    return None if old is None else str(old.get(name) or "")
+    return None if old is None else str(old.get(name) or old.get(WAS.get(name, "")) or "")
 
 
 def with_costs(text: str, costs: dict[str, Any], name_of, cost_at: int) -> str:
@@ -835,7 +1019,7 @@ class PunishmentsSource(Source):
               **community.WAIT_RANGES}
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
-    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "Show",
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": on_screen.LABEL,
               "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
               "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
@@ -844,7 +1028,7 @@ class PunishmentsSource(Source):
     unlooks = ("Just Numbers",)
     # (user 2026-12-13) Chat Message Only: the card never shows (screen effects still play), chat replies say it
     choices = {community.QUEUE_KEY: community.queue_choices,
-               "on_screen": [(on_screen.STAY, "Show the Card"), (on_screen.CHAT, "Chat Message Only")]}
+               "on_screen": on_screen.OVERLAY}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
@@ -859,7 +1043,7 @@ class PunishmentsSource(Source):
              ("On Screen", ("on_screen", "show_tracker", "chat_replies", "grace", "exercise_bloom", "switch_back")),
              ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
     punishment_cards = ("Quick Start", "effects", "exercises")  # each line a card (app/punishment_cards.py)
-    step_platforms = {"Quick Start": "twitch"}  # Twitch rewards: greyed with Sign In
+    step_platforms = {"Quick Start": ("twitch", "kick")}  # their rewards: greyed with Sign In
     hints = {"grace": "Before the Exercise Starts", "ext_effect_bits": "For Filters Set to Bits",
              "ext_exercise_bits": "Built-In Exercises Only"}
     # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
@@ -948,7 +1132,7 @@ class PunishmentsSource(Source):
             big, small = "", ""
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
-        if not big and on_screen.EDITING and not chat_only:  # Build, nothing going out: the sample shows where it sits
+        if not big and on_screen.editing(self.id) and not chat_only:  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

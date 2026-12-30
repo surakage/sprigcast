@@ -38,11 +38,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 73, "adds": "Source",
-          "platforms": ("twitch",),
-          "works_with": "Twitch channel points",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 76, "adds": "Source",
+          "platforms": ("twitch", "kick"),
+          "works_with": "Twitch channel points and Kick rewards",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A leaderboard in its settings: check-ins and last check-in for each viewer, Reset Each Month, Reset Now and past winners."}
+          "new": "Viewers can check in with a Kick reward too: pick it beside the Twitch one. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -110,6 +110,7 @@ class Book:
 
 BOOK = community.board("roll_call.json", Book(community.account_file("roll_call.json")), Book.__init__)
 REWARD = community.OwnReward(TITLE, 100, "Check in for today!")
+KICK_REWARD = community.KickReward(TITLE, 100, "Check in for today!", key="roll_call:kick")
 _SETTINGS: dict[str, Any] = {}
 
 
@@ -119,9 +120,12 @@ def _checkins(count: int) -> str:
 
 def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
     if winner and settings.get("say_winner", True):
-        community.say(community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
-                                      count=winner["count"], checkins=_checkins(winner["count"]),
-                                      month=community.month_name(winner["month"])))
+        text = community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
+                               count=winner["count"], checkins=_checkins(winner["count"]),
+                               month=community.month_name(winner["month"]))
+        community.say(text)
+        if KICK_REWARD.id:
+            community.say_on("kick", text)
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
@@ -133,26 +137,28 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     if event.kind == "online" and event.platform == "twitch":
         _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
         return None
-    if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
+    reward = community.redeemed(event, REWARD, KICK_REWARD)
+    if reward is None:
         return None
-    if why := community.gated(event, KIND, REWARD):
+    if why := community.gated(event, KIND, reward):
         return why
     _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
-    if not BOOK.check_in(event.user_id, event.user, now):
-        REWARD.settle(event.ref, False)
+    who = community.viewer_key(event)
+    if not BOOK.check_in(who, event.user, now):
+        reward.settle(event.ref, False)
         if settings.get("say_already", True):
-            community.say(community.words(str(settings.get("already_words") or ALREADY), name=event.user))
+            community.say_on(event.platform, community.words(str(settings.get("already_words") or ALREADY),
+                                                             name=event.user))
         return "already"
-    REWARD.settle(event.ref, True)
+    reward.settle(event.ref, True)
     from sprigcast import chat_bot  # (user 2026-12-17) a check-in also earns Chat Bot points, when Points are on
 
-    chat_bot.reward(f"twitch:{event.user_id or event.user.lower()}", settings.get("chat_points", 10), event.user,
+    chat_bot.reward(f"{event.platform}:{event.user_id or event.user.lower()}", settings.get("chat_points", 10), event.user,
                     "Roll Call")
-    row = BOOK.rows[event.user_id]
-    community.say(community.words(str(settings.get("checked_words") or CHECKED), name=event.user,
-                                  count=int(row["count"]), checkins=_checkins(int(row["count"])),
-                                  rank=BOOK.rank(event.user_id),
-                                  month=community.month_name(BOOK.month)))
+    row = BOOK.rows[who]
+    community.say_on(event.platform, community.words(str(settings.get("checked_words") or CHECKED), name=event.user,
+                                                     count=int(row["count"]), checkins=_checkins(int(row["count"])),
+                                                     rank=BOOK.rank(who), month=community.month_name(BOOK.month)))
     BOOK.last_name = event.user
     avatars.want(event)  # their picture on the card (user 2026-12-09)
     TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 20, 0, 300), settings))  # waits its turn in its queue (Queue)
@@ -174,9 +180,10 @@ def look_now(api) -> None:
     _SETTINGS.update(settings)
     _winner(BOOK.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
     for uid, row in BOOK.ranked()[:3]:  # the top three's pictures, saved from an earlier run (user 2026-12-11)
-        avatars.want_known("twitch", uid, row.get("name", ""))
+        avatars.want_known(*community.viewer_of(uid), row.get("name", ""))
     REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)),
                   picked=settings.get("reward_id"))
+    KICK_REWARD.ensure(str(settings.get("title") or TITLE), picked=settings.get("kick_reward_id"))
 
 
 _TIMER = community.every(5000, look_now)
@@ -226,8 +233,9 @@ class RollCallSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES}
-    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
+    labels = {**community.WAIT_LABELS, "on_screen": showing.LABEL, "reward_id": "Twitch Reward",
+              "kick_reward_id": "Kick Reward", "chat_points": "Chat Bot Points",
               "monthly_reset": "Reset Each Month", "names_on_card": "Names on the Card",
               "checked_words": "Checked-In Words"}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
@@ -237,16 +245,16 @@ class RollCallSource(Source):
     # Tools > Rewards. The old setting stays saved, unused
     form_hides = ("cost",)
     cards = (
-        ("Check-In", ("reward_id", "title", "chat_points", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
+        ("Check-In", ("reward_id", "kick_reward_id", "title", "chat_points", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the 3-step page; the queue waits under More
-    steps = (("Quick Start", ("reward_id", "title", "chat_points")),
+    steps = (("Quick Start", ("reward_id", "kick_reward_id", "title", "chat_points")),
              ("The Card", ("names_on_card", "on_screen", "card_seconds")),
              ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")))
-    step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    step_platforms = {"Quick Start": ("twitch", "kick")}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("checked_words", "already_words", "winner_words")
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
@@ -292,7 +300,7 @@ class RollCallSource(Source):
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
         s = {**self.defaults, **settings}
-        self._show = showing.Showing(placed_for=number(s, "card_seconds", 20, 0, 300))
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 20, 0, 300), owner=self.id)
         self._w = W
         self.status = "waiting for check-ins"
 
@@ -312,8 +320,8 @@ class RollCallSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
-        self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id
-                       else "connect Twitch to make its reward")
+        self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id or KICK_REWARD.id
+                       else "pick its reward in Settings")
         trial = self._trial.now()
         has = bool(BOOK.last_name)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
@@ -345,7 +353,7 @@ def _check(api) -> None:
 
 def _get(api, data):
     _check(api)
-    return {"month": BOOK.month, "reward": bool(REWARD.id),
+    return {"month": BOOK.month, "reward": bool(REWARD.id or KICK_REWARD.id),
             "leaders": [{"name": r.get("name", ""), "count": r.get("count", 0)} for _, r in BOOK.ranked()[:10]]}
 
 

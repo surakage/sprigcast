@@ -72,10 +72,13 @@ def data_file(name: str) -> Path | None:
 
 
 def load_json(path: Path | None) -> dict:
-    if path is None or not path.exists():
+    if path is None:
+        return {}
+    waiting = _WAITING.get(path)  # (save_soon) saved a moment ago and not on the disk yet
+    if waiting is None and not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text("utf-8"))
+        data = json.loads(path.read_text("utf-8") if waiting is None else waiting)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         log.info("community plugin: a saved file couldn't be read; starting fresh")
@@ -147,11 +150,21 @@ def save_json(path: Path | None, data: dict) -> None:
     so it tries again a few times."""
     if path is None:
         return
+    older = _WAITING.get(path)
+    text = json.dumps(data)
+    with _SAVING:
+        with _SOON:
+            if older is not None and _WAITING.get(path) is older:
+                del _WAITING[path]  # (an older version still waiting is never written over this one)
+        _write(path, text)
+
+
+def _write(path: Path, text: str) -> None:
     with _SAVING:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(data), "utf-8")
+            tmp.write_text(text, "utf-8")
             for attempt in range(SAVE_TRIES):
                 try:
                     tmp.replace(path)
@@ -165,6 +178,54 @@ def save_json(path: Path | None, data: dict) -> None:
 
 
 SAVE_TRIES = 6  # about 0.75 s in all
+
+# Files that change with the chat (a viewer's Baskets, their Field Journal, a critter's health) are saved many times a
+# minute from the window's thread. A busy disk held one of those writes for 0.8 and 0.9 s on the 24/7 Mac (Maple, 0.7
+# test build 8), and the window with it: save_soon keeps the newest version of each file here for a helper thread.
+_WAITING: dict[Path, str] = {}  # what isn't on the disk yet; load_json reads it from here
+_SOON = threading.Lock()  # held only to look at or change _WAITING, never while writing
+_WRITER = [False]  # the helper is running
+
+
+def save_soon(path: Path | None, data: dict) -> None:
+    """save_json without the wait: `data` as it is now, written at once by a helper thread. Saved again before that,
+    only the newest version is written. The helper isn't a daemon, so Python lets it finish when SprigCast closes."""
+    if path is None:
+        return
+    text = json.dumps(data)
+    with _SOON:
+        _WAITING[path] = text
+        if _WRITER[0]:
+            return
+        _WRITER[0] = True
+    try:
+        threading.Thread(target=_write_waiting, args=(True,), name="community-save").start()
+    except RuntimeError:  # (no new thread to be had, or Python is closing) written here, then
+        with _SOON:
+            _WRITER[0] = False
+        finish_saves()
+
+
+def _write_waiting(helper: bool = False) -> None:
+    while True:
+        with _SAVING:
+            with _SOON:
+                path, text = next(iter(_WAITING.items()), (None, ""))
+                if path is None:
+                    if helper:
+                        _WRITER[0] = False
+                    return
+            _write(path, text)
+            with _SOON:
+                if _WAITING.get(path) is text:
+                    del _WAITING[path]
+
+
+def finish_saves() -> None:
+    """Everything save_soon still holds is on the disk when this returns (before a file is copied, swapped or
+    removed, and as SprigCast closes)."""
+    if _WAITING:
+        _write_waiting()
 
 
 # Twitch ------------------------------------------------------------------------------------------------------
@@ -205,6 +266,68 @@ def say(text: str) -> None:
         twitch_call(send_chat, login, text)
 
 
+def say_on(platform: str, text: str) -> None:
+    """The plugin's line in the chat the viewer is in: say() on Twitch, the chat bot's path on Kick."""
+    if platform != "kick":
+        say(text)
+    elif text:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, ("kick",), what="plugin")
+
+
+def viewer_key(event) -> str:
+    """Who a board counts: a Twitch viewer's bare id, as boards always kept it; a Kick one's behind "kick:", since
+    the two places hand out the same numbers to different people."""
+    uid = str(getattr(event, "user_id", "") or "")
+    return f"kick:{uid or str(event.user).lower()}" if event.platform == "kick" else uid
+
+
+def viewer_of(key: str) -> tuple[str, str]:
+    """viewer_key turned back: (platform, id)."""
+    key = str(key or "")
+    return ("kick", key[5:]) if key.startswith("kick:") else ("twitch", key)
+
+
+def redeemed(event, *rewards):
+    """The one of these rewards this event redeems, on its own platform, or None."""
+    if event.kind != "redeem" or not event.reward_id:
+        return None
+    return next((r for r in rewards if r.id and r.id == event.reward_id
+                 and getattr(r, "platform", "twitch") == event.platform), None)
+
+
+class NewStream:
+    """A new stream, heard once. Twitch says when one starts; Kick doesn't, so with a Kick reward picked SprigCast's
+    own going live counts, once WAIT_S pass without Twitch's word."""
+
+    WAIT_S = 60.0
+
+    def __init__(self):
+        self.said = -1e9  # when Twitch last said so (time.monotonic())
+        self.seen: float | None = None  # the stream (when it went live) look() has judged
+        self.ours: float | None = None  # and one look() started itself
+
+    def twitch(self, now: float | None = None) -> bool:
+        """Twitch says a stream started: False when look() already counted this one."""
+        now = time.monotonic() if now is None else now
+        self.said = now
+        return self.ours is None or now - self.ours > 600
+
+    def look(self, now: float | None = None) -> bool:
+        from sprigcast.plugin_hooks import live_for_viewers
+
+        since = live_for_viewers()
+        now = time.monotonic() if now is None else now
+        if since is None or since == self.seen or now - since < self.WAIT_S:
+            return False
+        self.seen = since
+        if self.said >= since - self.WAIT_S:
+            return False
+        self.ours = since
+        return True
+
+
 def own_id() -> str:
     from sprigcast.output import twitch_auth
 
@@ -241,6 +364,7 @@ class OwnReward:
         self._old: str | None = None  # the id of the reward this plugin made before, once read
         self._old_for = ""  # the Twitch account _old was read for
         self.manages_on = False  # its plugin turns it on and off itself (First Five, Critter Catch's jars)
+        self.wanted = ""  # the pick last given to ensure(), also while the account's reward list isn't read yet
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
@@ -254,6 +378,7 @@ class OwnReward:
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        self.wanted = picked
         picked = _this_accounts(self.key, picked)
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
@@ -302,6 +427,7 @@ class OwnReward:
                 self.id = ""
 
 
+_REDEEMED: set[tuple[str, str]] = set()  # (account, reward id) redeemed there this run: it's that account's for sure
 _READING: set[str] = set()  # Twitch accounts whose reward list is being read now
 _UNREADABLE: set[str] = set()  # accounts whose list couldn't be read this run: their picks are used as before
 _ASKED_AT: dict[str, float] = {}  # account -> when its list was last read again for a reward it didn't have
@@ -316,6 +442,8 @@ def on_this_account(reward_id: str) -> bool:
     account = _account()
     if not reward_id or not account:
         return False
+    if (account, reward_id) in _REDEEMED:
+        return True
     if account in _UNREADABLE:
         return True  # no list to go by (a missing permission, Twitch unreachable): Twitch says if it's not there
     listed = rewards.LAST_FOR.get("twitch") == account
@@ -351,17 +479,19 @@ def legacy_owner() -> str:
 
 
 def account_file(name: str) -> Path | None:
-    """plugins-data/accounts/twitch-<login>/<name> for the Twitch account signed in now; None signed out (the board
+    """plugins-data/accounts/twitch-<login>/<name> for the Twitch account signed in now, or kick-<name>/<name> with
+    only Kick signed in (Kick rewards count there too); None signed out (the board
     is paused: nothing read or written, nothing deleted). The old plugins-data/<name> moves to the account it
     belongs to (legacy_owner, else the first account signed in), kept beside as <name>.before-accounts."""
     base = data_file(name)
     account = _account().strip().lower()
-    if base is None or not account:
+    place, who = ("twitch", account) if account else ("kick", _kick_account())
+    if base is None or not who:
         return None
-    safe = "".join(c for c in account if c.isalnum() or c in "_-") or "account"
-    path = base.parent / "accounts" / f"twitch-{safe}" / name
+    safe = "".join(c for c in who if c.isalnum() or c in "_-") or "account"
+    path = base.parent / "accounts" / f"{place}-{safe}" / name
     try:
-        if base.exists() and not path.exists() and (legacy_owner().lower() or account) == account:
+        if account and base.exists() and not path.exists() and (legacy_owner().lower() or account) == account:
             with _SAVING:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 raw = base.read_bytes()
@@ -388,7 +518,7 @@ def board(name: str, obj: Any, reload: Callable[[Any, Path | None], None]) -> An
 def follow_accounts() -> None:
     """Once a second on the window thread: another Twitch account signed in (or signed out), every board loads that
     account's file (signed out: an empty, paused board). Each saved after every change, so nothing is lost."""
-    account = _account().strip().lower()
+    account = _account().strip().lower() or (f"kick:{_kick_account()}" if _kick_account() else "")
     if account == _BOARDS_FOR[0]:
         return
     _BOARDS_FOR[0] = account
@@ -397,7 +527,7 @@ def follow_accounts() -> None:
             reload(obj, account_file(name))
         except Exception:  # noqa: BLE001
             log.info("community: a plugin board didn't load for the account", exc_info=True)
-    log.info("community: plugin boards follow the Twitch account now %s", "signed in" if account else "(signed out)")
+    log.info("community: plugin boards follow the account now %s", "signed in" if account else "(signed out)")
 
 
 # A plugin's data: its leaderboard, and Back Up, Restore and Clear (user 2026-12-27) ----------------------------------
@@ -443,6 +573,7 @@ def backups(name: str) -> list[Path]:
 
 def back_up(name: str, now: float | None = None) -> Path | None:
     """A copy of the board as saved now (None: nothing saved yet, or signed out). The 10 newest are kept."""
+    finish_saves()
     path, folder = account_file(name), _backup_dir(name)
     if path is None or folder is None or not path.exists():
         return None
@@ -600,6 +731,7 @@ class KickReward:
         self._cost_given: int | None = None
         self._tried = -TRY_AGAIN_S
         self._old: str | None = None
+        self.live_cost: int | None = None  # as OwnReward's
         self.manages_on = False  # as OwnReward's
         _REWARDS.append(self)
 
@@ -615,6 +747,7 @@ class KickReward:
         picked = str(picked or "")
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
+            self.live_cost = _picked_cost("kick", picked)
             return
         renamed = bool(self._asked and title != self._asked)
         repriced = set_cost and self._cost_given is not None and cost != self._cost_given
@@ -636,6 +769,8 @@ class KickReward:
 
         if not self.id:
             return
+        if cost is not None:  # the cost ensure() compares against, as OwnReward's
+            self._cost_given = self.live_cost = cost
 
         def save():
             now = next((r for r in rewards._kick_list() if r.id == self.id), None)
@@ -709,6 +844,19 @@ def picked_reward(settings: dict, key: str, reward) -> str:
 def kick_reward_ids() -> set[str]:
     """The ids of the Kick rewards SprigCast's plugins made (empty: nothing to look for)."""
     return {r.id for r in list(_REWARDS) if getattr(r, "platform", "twitch") == "kick" and r.id}
+
+
+_KICK_ALL: set[str] = set()  # plugins that want every Kick redemption, not just their own reward's
+
+
+def hear_kick_redeems(who: str, on: bool) -> None:
+    """A plugin that plays on any Kick reward (Alerts, Text to Speech by a reward's name) asks for all of them."""
+    (_KICK_ALL.add if on else _KICK_ALL.discard)(who)
+
+
+def hears_all_kick() -> bool:
+    return bool(_KICK_ALL)
+
 
 GATE_ON = True  # tests that redeem the same thing over and over turn it off (tests/conftest.py)
 GATE_S = 5.0  # one redemption per viewer per plugin this often; quicker ones are refunded quietly
@@ -1065,6 +1213,12 @@ def _heard_redeem(event) -> None:
         return
     _keep_redeem(event)
     rid = str(getattr(event, "reward_id", "") or "")
+    if rid and event.platform == "twitch" and not is_gone(rid):  # just opened, the account's reward list not read
+        for reward in list(_REWARDS):  # yet: a redeem of the picked reward is proof enough (plugins hear it after this)
+            if not reward.id and getattr(reward, "wanted", "") == rid:
+                _REDEEMED.add((_account(), rid))
+                reward.id = rid
+                log.info("community: a redeem came before the reward list was read; its plugin takes it")
     own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
     # Said in the log (Dew 2026-12-08: no redemption showed there, so overlaps couldn't be checked); no viewer name
     log.info("redemption: %s (%s)", own.title if own else str(getattr(event, "reward_title", "") or "a reward"),
@@ -1162,6 +1316,12 @@ _listen_redeems()
 
 def _ids_file() -> Path | None:
     return data_file("reward-ids.json")
+
+
+def _kick_account() -> str:
+    from sprigcast.output import stream_details
+
+    return stream_details.account("kick").strip().lower()
 
 
 def _account() -> str:

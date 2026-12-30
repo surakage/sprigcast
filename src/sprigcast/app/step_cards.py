@@ -112,6 +112,9 @@ class _Words(QLabel):
     def say(self, text: str) -> None:
         self.full = text
         self._fit()
+        grid = self.parent().parent() if self.parent() is not None else None
+        if isinstance(grid, Grid):  # (a longer second line may need a line more: the grid's cards grow together)
+            grid.fit()
 
     def _fit(self) -> None:
         self.setText("\n".join(self.split(max(20, self.width()))))
@@ -146,8 +149,8 @@ def _name(text: str, lines: int = 1) -> _Words:
     return _Words(text, f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;", lines)
 
 
-def _note(text: str) -> _Words:
-    return _Words(text, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;")
+def _note(text: str, lines: int = 1) -> _Words:
+    return _Words(text, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;", lines)
 
 
 class Card(QFrame):
@@ -247,7 +250,8 @@ def wide_card(name: str, note: str = "", icon: str = "", tip: str = "") -> Card:
     card.words = _name(name, 2)
     card.base, card.room = WIDE_H, 24 + (40 if icon else 0)
     words.addWidget(card.words)
-    card.note = _note(note)
+    # (Dew, build 6: a picked reward's name was cut, "Throw a Honey ...") the second line wraps once before it's cut
+    card.note = _note(note, 2)
     card.note.setVisible(bool(note))
     words.addWidget(card.note)
     words.addStretch(1)
@@ -282,7 +286,8 @@ class Grid(QFrame):
         self.dealt = shown
         for card in self.cards:
             self.lay.removeWidget(card)
-        across = 2 if len(shown) in (2, 4) else 3
+        across = 2 if len(shown) in (2, 4) or self.kind == "place" and len(shown) < 4 else 3  # (Petal: a platform
+        # alone keeps the width it has beside the others)
         for col in range(3):
             self.lay.setColumnStretch(col, 1 if col < across else 0)
         for n, card in enumerate(shown):
@@ -292,18 +297,23 @@ class Grid(QFrame):
         self.updateGeometry()
 
     def fit(self) -> None:
-        """A grid's cards share one height, a line more when a name takes a second one."""
+        """A grid's cards share one height, a line more when a name or a second line takes another one."""
         shown = [c for c in self.dealt or () if hasattr(c, "words")]
         if not shown:
             return
         width = (self.width() - GAP * (self.across - 1)) // self.across
-        lines = 1
+        more = 0
         for card in shown:
             card.words.ensurePolished()
             if self.width() > 200:  # (laid out: before that its width says nothing)
-                lines = max(lines, len(card.words.split(max(20, width - card.room))))
-        line = shown[0].words.fontMetrics().height()
-        tall = max(c.base for c in shown) + line * (lines - 1)
+                room = max(20, width - card.room)
+                extra = card.words.fontMetrics().height() * (len(card.words.split(room)) - 1)
+                note = getattr(card, "note", None)
+                if note is not None and note.lines > 1 and not note.isHidden():
+                    note.ensurePolished()
+                    extra += note.fontMetrics().height() * (len(note.split(room)) - 1)
+                more = max(more, extra)
+        tall = max(c.base for c in shown) + more
         for card in shown:
             if card.height() != tall or card.minimumHeight() != tall:
                 card.setFixedHeight(tall)
@@ -492,6 +502,9 @@ class Step:
         self.switches, self.places = _spec(cls, "switch_cards"), tuple(getattr(cls, "place_cards", None) or ())
         self.picks, self.pairs = _spec(cls, "pick_cards"), _spec(cls, "number_pairs")
         self.words, self.opens, self.pages = (_spec(cls, "edit_words"), _spec(cls, "opens"), _spec(cls, "page_cards"))
+        # (app/shown_places) a page's first setting can be a hidden platform's: the cards stand at the next one's place
+        self.pages = {next((k for card in cards for k in card[2] if k in made), lead): cards
+                      for lead, cards in self.pages.items()}
         self.setups, self.tiles = _spec(cls, "setups"), _spec(cls, "tile_grid")
         self.word_tiles = _spec(cls, "word_tiles")
         self.away = {k for keys in self.words.values() for k in keys}

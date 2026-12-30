@@ -166,3 +166,37 @@ def test_reset_each_month_and_by_hand(ff):
     assert added == ["Reset This Month"]
     collection = SimpleNamespace(sources=[SimpleNamespace(kind="first_five")])
     assert ff._hotkeys(collection) == [("first_five:reset_month", "First Five: Reset This Month")]
+
+
+def test_a_places_two_rewards_share_a_line_and_kick_waits_for_its_sign_in(monkeypatch):
+    """(Petal 2026-12-30) one Rewards card, "Twitch" and "Kick" over two boxes of one width; no Kick box without Kick."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import accounts_page, settings_parts
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store.first_five import FirstFiveSource as cls
+
+    QApplication.instance() or QApplication([])
+    signed_in = {"twitch", "kick"}
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda p: p if p in signed_in else "")
+    long = "A Reward With a Name Far Too Long for Its Box"
+    d = SettingsDialog("First Five", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    try:
+        twitch, kick = d.fields["reward_id_1"], d.fields["kick_reward_id_1"]
+        row = settings_parts.row_of(twitch)
+        assert row is settings_parts.row_of(kick) is d.rows["reward_id_1"]
+        twitch.addItem(long, "r1")
+        twitch.setCurrentIndex(twitch.count() - 1)
+        d.show()
+        QApplication.processEvents()
+        assert twitch.width() == kick.width() and twitch.toolTip() == long
+        assert twitch.accessibleName() != kick.accessibleName()
+        assert d.values()["reward_id_1"] == "r1"
+    finally:
+        d.close()
+    signed_in.discard("kick")
+    d = SettingsDialog("First Five", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    try:
+        assert "reward_id_1" in d.fields and "kick_reward_id_1" not in d.fields
+    finally:
+        d.close()

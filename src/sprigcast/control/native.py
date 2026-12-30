@@ -89,6 +89,7 @@ FEATURES = (
     "places.ready",        # places.list name, ready, problem ("Needs a stream key"): why a place can't go live yet
     "app_audio.pids",      # app_audio settings pids: [process id, ...] catches those processes' trees instead of apps
     "sprig.remove",        # sprig.remove: a sprig in every shape; sounds always stay
+    "sprig.link",          # sprig.link, sprig.unlink, sprig.join: one sprig in many places (same things, own placing)
     "app.protocol",        # app.protocol and /api/protocol.json: every action's typed fields, events, errors
     "events.by_name",      # events takes single events by name ("place.changed"); welcome lists unknown ones
     "errors.field",        # bad_request (and a taken name's busy) errors carry field and reason
@@ -111,6 +112,11 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
+    "chat.polls",          # poll.start/end/status, prediction.start/settle; events poll.changed, prediction.changed (group "chat")
+    "twitch.pins",         # twitch.pin, twitch.unpin, chat.announce
+    "points.shop",         # shop.get, shop.set, shop.answer: the Points Shop (Viewer Requests grown)
+    "blocked.sync",        # blockedWords.sync: Auto Mod's Blocked Words <-> Twitch's blocked terms
+    "twitch.moderation",   # moderation.needs/held/unban/suspicious/warn/channels; event moderation.needs (group "chat")
     "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
@@ -119,12 +125,15 @@ FEATURES = (
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "points",              # points.get, points.top, points.give, points.games, points.bigWins
+    "chatbot.draws",       # giveaway.get/open/close/draw/end, bet.get/open/lock/settle/cancel (Chat Bot Points)
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
     "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
     "looks.timed",         # look.flash, look.shake, look.blur, look.tint, look.stop: built in, off by themselves
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
+    "details.youtubePrivacy",  # details.get youtubePrivacy: what the waiting YouTube stream really has
+    "place.enhanced",      # place.set enhanced, enhancedMaxKbps, enhancedMaxTracks (Twitch Enhanced Broadcasting)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
@@ -330,7 +339,10 @@ ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "
                   # group.* names act on sprigs, with a "group" (or groupId) field in place of "sprig" (sprigId)
                   "group.addToBlooms": "sprig.addToBlooms", "group.copyForBloom": "sprig.copyForBloom",
                   "group.remove": "sprig.remove", "group.state": "sprig.state", "group.rename": "sprig.rename",
-                  "groups.list": "sprigs.list"}
+                  "groups.list": "sprigs.list",
+                  # camelCase spellings of plugin actions registered with an underscore (build 7)
+                  "voiceChanger.get": "voice_changer.get", "voiceChanger.switch": "voice_changer.switch",
+                  "doodles.takeDown": "doodles.take_down"}
 GROUP_FIELDS = {"group": "sprig", "groupId": "sprigId"}  # in a group.* action named after a sprig.* one
 
 
@@ -470,6 +482,11 @@ _PLUGIN_EVENTS: set[str] = set()  # the first word of events plugins send ("snap
 _PLUGIN_EVENT_NAMES: set[str] = set()  # the whole names, for a plugin event whose first word is SprigCast's own
 _PLUGIN_EVENT_GROUPS: dict[str, str] = {}  # a plugin event sent to a group other than "plugin" ("channel.followed": "alert")
 PLUGIN_GROUPS = ("plugin", "alert", "chat")  # the groups a plugin may send to
+
+
+def _camel(row: dict[str, Any]) -> dict[str, Any]:
+    """{"user_id": ...} -> {"userId": ...}, one level."""
+    return {re.sub(r"_([a-z])", lambda m: m.group(1).upper(), k): v for k, v in row.items()}
 
 
 def send_event(api, name: str, data: dict[str, Any], group: str = "plugin") -> None:
@@ -823,9 +840,9 @@ class NativeApi:
     def _bloom_info(self, bloom: Scene) -> dict[str, Any]:
         family = self.col.linked_with(bloom.id)
         on_air = [s.canvas for s in family if self.col.active_scenes.get(s.canvas) == s.id]
-        folder = next((f for f in self.col.folders if f.id == bloom.folder), None)
+        # "folder" stays for older readers: blooms are one list now (user 2026-12-28), so it is always null
         return {"id": bloom.id, "name": bloom.name, "shapes": {s.canvas: s.id for s in family},
-                "onAir": on_air, "folder": folder.name if folder else None, "live": bool(folder and folder.live)}
+                "onAir": on_air, "folder": None, "live": bloom.show_on_live}
 
     def _blooms(self, families: dict[str, list[Scene]] | None = None) -> list[Scene]:
         families = self._families() if families is None else families
@@ -1573,6 +1590,42 @@ class NativeApi:
         removed = self.col.remove_sprig(part)
         self.host.commit("scenes")
         return {"removed": part.name, "sources_removed": removed}
+
+    @action("sprig.link", "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal "
+            "sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". "
+            "Only sprigs or groups holding the same kinds of things, in the same order, can be linked.", sprig="name or id (vertical)",
+            horizontal="name or id")
+    def sprig_link(self, data):
+        part, to = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "horizontal", str)})
+        try:
+            self.col.link_sprig(part, to)
+        except ValueError as exc:
+            raise ApiError("not_allowed", f"{part.name} can't be linked with {to.name}.", reason="kind") from exc
+        self.host.commit("scenes")
+        return {"sprig": part.name, "to": to.name}
+
+    @action("sprig.unlink", "A linked vertical sprig becomes its own again, with its own copy of each thing "
+            "(same settings, same place).", sprig="name or id of the vertical one")
+    def sprig_unlink(self, data):
+        wanted = _get(data, "sprig", str)
+        part = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of is not None and (
+            s.id == wanted or (not _exact(data, "sprig") and s.name == wanted))), None) or self._sprig(data)
+        if self.col.linked_sprig(part) is None:
+            raise ApiError("not_allowed", f"{part.name} isn't linked.", reason="not_linked")
+        self.col.unlink_sprig(part)
+        self.host.commit("scenes")
+        return {"sprig": part.name}
+
+    @action("sprig.join", "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows "
+            "`into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+            sprig="name or id (goes)", into="name or id (stays)")
+    def sprig_join(self, data):
+        part, into = self._sprig_part(data), self._sprig_part({**data, "sprig": _get(data, "into", str)})
+        if part is into:
+            raise ApiError("not_allowed", "That's the same sprig.", reason="same")
+        self.col.join_sprig(part, into)
+        self.host.commit("scenes")
+        return {"joined": part.name, "into": into.name}
 
     @action("sprig.state", "Switch a sprig to one of its Live states (null: as built).", sprig="name or id",
             state="state name or null")
@@ -2642,14 +2695,42 @@ class NativeApi:
             raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
         return found["id"]
 
-    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    @action("sprouts.run", "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
+            sprout="name or id", values="?an object, like {\"color\": \"red\"}")
     def sprouts_run(self, data):
         from sprigcast import sprouts
 
-        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        values = _get(data, "values", dict, optional=True) or {}
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)), values=dict(list(values.items())[:50]))
         if why:
             raise ApiError("not_allowed", why)
         return sprouts.state()
+
+    @action("sprouts.signal", "Send a signal: every Sprout that waits for it starts (or goes on), with words as its "
+            "{message}.", name="the signal's name", words="?what it says")
+    def sprouts_signal(self, data):
+        from sprigcast import sprouts
+
+        name = _get(data, "name", str)
+        return {"started": sprouts.send_signal(name, (_get(data, "words", str, optional=True) or "")[:300])}
+
+    @action("sprouts.values", "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, "
+            "each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.")
+    def sprouts_values(self, data):
+        from sprigcast import sprout_values
+
+        return {"values": sprout_values.rows()}
+
+    @action("sprouts.setValue", "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+            name="the value's name", words="what it is now")
+    def sprouts_set_value(self, data):
+        from sprigcast import sprouts
+        from sprigcast.chat_actions import ActionError
+
+        try:
+            return {"now": sprouts.set_value(_get(data, "name", str), _get(data, "words", str))}
+        except ActionError as exc:
+            raise ApiError("not_allowed", str(exc)) from None
 
     @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
             sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
@@ -2775,6 +2856,123 @@ class NativeApi:
                          for w in board["wins"]],
                 "streak": None if board["streak"] is None else {"user": board["streak"]["name"],
                                                                 "best": board["streak"]["best"]}}
+
+    # The Chat Bot's ticket giveaway and bets (!giveaway, !ticket, !bet), for deck keys (build 7). Nothing is said in
+    # chat: the answer carries what !giveaway draw and !bet win would say, and chat.send can say it.
+    def _draws(self):
+        from sprigcast import chat_bot, chat_draws
+
+        data = chat_bot.load()
+        if not data["points"]["enabled"]:
+            raise ApiError("not_allowed", "Turn on Chat Bot Points first: giveaways and bets use them.",
+                           reason="points_off")
+        return chat_draws.one(), chat_bot._draws_wallet(data)
+
+    @staticmethod
+    def _giveaway_out(book) -> dict[str, Any]:
+        return {"giveaway": book.get()["giveaway"]}
+
+    @action("giveaway.get", "The Chat Bot's ticket giveaway (!giveaway, !ticket): open, cost, most (per viewer), "
+            "tickets and people, or null when none runs.")
+    def giveaway_get(self, data):
+        from sprigcast import chat_draws
+
+        return self._giveaway_out(chat_draws.one())
+
+    @action("giveaway.open", "Open a ticket giveaway, as !giveaway open (a closed one opens again, keeping its "
+            "tickets).", cost="?points a ticket (0: free; default the Chat Bot's)",
+            most="?most tickets one viewer holds, 1 to 1000 (default the Chat Bot's)")
+    def giveaway_open(self, data):
+        book, _ = self._draws()
+        cost = _get(data, "cost", int, optional=True)
+        most = _get(data, "most", int, optional=True)
+        if cost is not None and not 0 <= cost <= 1_000_000:
+            raise _bad("cost must be 0 to 1000000.", field="cost", reason="out_of_range")
+        if most is not None and not 1 <= most <= 1000:
+            raise _bad("most must be 1 to 1000.", field="most", reason="out_of_range")
+        book.giveaway_open(cost, most)
+        return self._giveaway_out(book)
+
+    @action("giveaway.close", "Close the giveaway to new tickets, as !giveaway close (draw still works).")
+    def giveaway_close(self, data):
+        book, _ = self._draws()
+        if not book.giveaway_close():
+            raise _missing("No giveaway is running.", "giveaway")
+        return self._giveaway_out(book)
+
+    @action("giveaway.draw", "Pick a winner, as !giveaway draw: each ticket one chance (times Sub and VIP luck); "
+            "their tickets leave, so drawing again picks another. Answers winner {user, platform, tickets}, or null "
+            "when nobody holds a ticket.")
+    def giveaway_draw(self, data):
+        book, _ = self._draws()
+        if book.giveaway is None:
+            raise _missing("No giveaway is running.", "giveaway")
+        won = book.draw()
+        return {"winner": None if won is None else {"user": won["name"], "platform": won["place"],
+                                                     "tickets": won["count"]}, **self._giveaway_out(book)}
+
+    @action("giveaway.end", "End the giveaway, as !giveaway end (points spent on tickets stay spent), or with "
+            "refund true as !giveaway cancel (every ticket paid back). Answers how many people were still in.",
+            refund="?true: give the points back")
+    def giveaway_end(self, data):
+        book, wallet = self._draws()
+        refund = _get(data, "refund", bool, optional=True, default=False)
+        if book.giveaway is None:
+            raise _missing("No giveaway is running.", "giveaway")
+        return {"people": book.giveaway_end(wallet if refund else None), "refunded": refund}
+
+    @staticmethod
+    def _bet_out(book) -> dict[str, Any]:
+        return {"bet": book.get()["bet"]}
+
+    @action("bet.get", "The Chat Bot's bet (!bet): title, locked, and choices [{name, points, people}], or null "
+            "when none runs.")
+    def bet_get(self, data):
+        from sprigcast import chat_draws
+
+        return self._bet_out(chat_draws.one())
+
+    @action("bet.open", "Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice.",
+            title="the question, e.g. Will we win?", choices="2 to 5 choices, e.g. [\"Yes\", \"No\"]")
+    def bet_open(self, data):
+        book, _ = self._draws()
+        title = _get(data, "title", str).strip()
+        choices = _get(data, "choices", list)
+        if not title:
+            raise _bad("title can't be empty.", field="title")
+        if not all(isinstance(c, str) for c in choices) or not 2 <= len([c for c in choices if c.strip()]) <= 5:
+            raise _bad("choices must be 2 to 5 names.", field="choices")
+        if not book.bet_open(title, choices):
+            raise ApiError("busy", "A bet is running: settle or cancel it first.")
+        return self._bet_out(book)
+
+    @action("bet.lock", "Stop new bets, as !bet lock (it still waits to be settled).")
+    def bet_lock(self, data):
+        book, _ = self._draws()
+        if not book.bet_lock():
+            raise _missing("No bet is running.", "bet")
+        return self._bet_out(book)
+
+    @action("bet.settle", "Say which choice won, as !bet win: the pool is split by what each winner put in (nobody "
+            "on it: every bet given back). Answers choice (its name), pool, winners, top {user, points} or null, "
+            "and returned.", choice="1 for the first choice")
+    def bet_settle(self, data):
+        book, wallet = self._draws()
+        choice = _get(data, "choice", int)
+        if book.bet is None:
+            raise _missing("No bet is running.", "bet")
+        out = book.bet_settle(choice, wallet)
+        if out is None:
+            raise _bad(f"choice must be 1 to {len(book.bet['choices'])}.", field="choice", reason="out_of_range")
+        top = out["top"]
+        return {**out, "top": None if top is None else {"user": top[0], "points": top[1]}}
+
+    @action("bet.cancel", "Cancel the bet, as !bet cancel: every bet given back. Answers how many.")
+    def bet_cancel(self, data):
+        book, wallet = self._draws()
+        if book.bet is None:
+            raise _missing("No bet is running.", "bet")
+        return {"returned": book.bet_cancel(wallet)}
 
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
@@ -2936,7 +3134,7 @@ class NativeApi:
         from sprigcast.chat import automod
 
         settings = _get(data, "settings", dict)
-        unknown = sorted(set(settings) - set(automod.DEFAULTS))
+        unknown = sorted(set(settings) - set(automod.DEFAULTS) - {"level"})
         if unknown:
             raise _bad(f"unknown settings: {', '.join(unknown)}.")
         applied = automod.one().apply(settings)
@@ -2973,6 +3171,240 @@ class NativeApi:
             return Later(lambda: mod.undo(ban), done)
         mod.undo_soon(ban)
         return {"queued": True}
+
+    # Twitch's own moderation (chat/twitch_mod.py): what waits on you, for the phone's Bot tab and other apps -------
+
+    def _twitch_mod_call(self, job, answer):
+        """job() on a worker (it calls Twitch); answer() what it gives back, or the reason in words."""
+        from sprigcast.chat import moderation
+
+        def done(future):
+            try:
+                result = future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            return answer(result)
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="twitch-mod")
+        return {"queued": True}
+
+    @action("moderation.needs", "What waits on you as a Twitch moderator: held lines, unban requests and suspicious "
+            "users (ban evaders, Shared Ban Info), oldest first.")
+    def moderation_needs(self, data):
+        from sprigcast.chat import twitch_mod
+
+        found = twitch_mod.NEEDS.snapshot()
+        return {"held": [_camel(h) for h in found["held"]], "unban": [_camel(u) for u in found["unban"]],
+                "suspicious": [_camel(x) for x in found["suspicious"]], "warned": found["warned"]}
+
+    @action("moderation.held", "Allow or deny a line Twitch's AutoMod held in your chat.",
+            held="the held line's id (moderation.needs)", allow="true shows it in chat, false keeps it out")
+    def moderation_held(self, data):
+        from sprigcast.chat import twitch_mod
+
+        held, allow = _get(data, "held", str), _get(data, "allow", bool)
+        return self._twitch_mod_call(lambda: twitch_mod.held_answer(held, allow), lambda _r: {"done": True})
+
+    @action("moderation.unban", "Approve (unbans them) or deny an unban request on Twitch.",
+            request="the request's id (moderation.needs)", approve="true unbans them",
+            note="optional words they see (500 at most)")
+    def moderation_unban(self, data):
+        from sprigcast.chat import twitch_mod
+
+        request, approve = _get(data, "request", str), _get(data, "approve", bool)
+        note = _get(data, "note", str, optional=True, default="")
+        return self._twitch_mod_call(lambda: twitch_mod.unban_answer(request, approve, note),
+                                     lambda _r: {"done": True})
+
+    @action("moderation.suspicious", "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
+            userId="the chatter's Twitch id", status="monitored, restricted or none")
+    def moderation_suspicious(self, data):
+        from sprigcast.chat import twitch_mod
+
+        user_id, status = _get(data, "userId", str), _get(data, "status", str)
+        twitch_status = {"monitored": "ACTIVE_MONITORING", "restricted": "RESTRICTED", "none": ""}.get(status)
+        if twitch_status is None:
+            raise _bad("status is monitored, restricted or none.")
+        return self._twitch_mod_call(lambda: twitch_mod.mark_suspicious(user_id, twitch_status),
+                                     lambda _r: {"done": True})
+
+    @action("moderation.warn", "Send a Twitch chatter a warning in your chat: they can't chat again until they "
+            "accept it.", userId="the chatter's Twitch id", reason="what they see (500 at most)")
+    def moderation_warn(self, data):
+        from sprigcast.chat import twitch_mod
+        from sprigcast.output import twitch_auth
+
+        user_id, reason = _get(data, "userId", str), _get(data, "reason", str)
+        own = str((twitch_auth._load() or {}).get("login") or "")
+        if not own:
+            raise ApiError("not_allowed", "Connect Twitch first (Settings › Going Live › Destinations).",
+                           reason="sign_in_again")
+        return self._twitch_mod_call(lambda: twitch_mod.warn(own, user_id, reason), lambda _r: {"done": True})
+
+    @action("moderation.channels", "The Twitch channels your account moderates (not your own), by name.")
+    def moderation_channels(self, data):
+        from sprigcast.chat import twitch_mod
+
+        return self._twitch_mod_call(twitch_mod.moderated_channels, lambda rows: {"channels": rows})
+
+
+
+    # One poll everywhere, Twitch predictions, pins and announcements in Twitch chat, blocked words (chat/polls.py,
+    # chat/pins.py, chat/blocked_terms.py) ----------------------------------------------------------------------
+
+    def _chat_tool_call(self, job, answer=lambda r: r):
+        from sprigcast.chat.blocked_terms import TermsError
+        from sprigcast.chat.pins import PinError
+        from sprigcast.chat.polls import PollError
+
+        def done(future):
+            try:
+                result = future.result()
+            except (PollError, PinError, TermsError) as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            return answer(result)
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-tool")
+        return {"queued": True}
+
+    @action("poll.start", "Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and "
+            "TikTok chatters type the choice's number. Votes add up into one result.",
+            title="the question (60 at most)", choices="2 to 5 choices (25 characters each; YouTube takes 4)",
+            seconds="how long, 15 to 1800 (default 120)", places="optional: twitch, youtube, kick, tiktok",
+            pointsPerVote="optional: Twitch channel points for each extra vote (0 off)")
+    def poll_start(self, data):
+        from sprigcast import chat_bot
+        from sprigcast.chat import moderation
+        from sprigcast.chat.polls import POLLS
+
+        title, choices = _get(data, "title", str), _get(data, "choices", list)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=120))
+        places = _get(data, "places", list, optional=True, default=None)
+        points = _get(data, "pointsPerVote", int, optional=True, default=0)
+        rooms = chat_bot.youtube_rooms()
+
+        def job():
+            videos = moderation.youtube_one_per_chat(rooms) if rooms else []
+            return POLLS.start(title, [str(c) for c in choices], seconds, places, points, videos)
+
+        return self._chat_tool_call(job)
+
+    @action("poll.end", "End the running poll everywhere and count it.")
+    def poll_end(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        return self._chat_tool_call(POLLS.end)
+
+    @action("poll.status", "The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, "
+            "winners, open, ends...}, prediction {id, title, outcomes, state, winner}.")
+    def poll_status(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        return POLLS.status()
+
+    @action("prediction.start", "Start a Twitch prediction (channel points).", title="the question (45 at most)",
+            outcomes="2 to 10 outcomes (25 characters each)", seconds="how long guesses are taken, 30 to 1800")
+    def prediction_start(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        title, outcomes = _get(data, "title", str), _get(data, "outcomes", list)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=120))
+        return self._chat_tool_call(lambda: POLLS.predict(title, [str(o) for o in outcomes], seconds))
+
+    @action("prediction.settle", "Lock the running Twitch prediction (no more guesses), pay out the outcome that won, "
+            "or cancel it (points go back).", settle="lock, resolve or cancel",
+            outcome="resolve: the winning outcome's id or title")
+    def prediction_settle(self, data):
+        from sprigcast.chat.polls import POLLS
+
+        how = _get(data, "settle", str)
+        if how not in ("lock", "resolve", "cancel"):
+            raise _bad("settle is lock, resolve or cancel.")
+        winner = _get(data, "outcome", str, optional=True, default="")
+        return self._chat_tool_call(lambda: POLLS.settle(how, winner))
+
+    @action("twitch.pin", "Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream "
+            "ends. Pinning on your stream is chat.pin.", id="the Twitch line's id",
+            seconds="optional: 30 to 1800; leave out for until the stream ends")
+    def twitch_pin(self, data):
+        from sprigcast.chat import pins
+
+        message_id = _get(data, "id", str)
+        seconds = int(_get(data, "seconds", (int, float), optional=True, default=0))
+        return self._chat_tool_call(lambda: pins.pin(message_id, seconds), lambda _r: {"done": True})
+
+    @action("twitch.unpin", "Unpin the line pinned in your Twitch chat.", id="the pinned line's id")
+    def twitch_unpin(self, data):
+        from sprigcast.chat import pins
+
+        message_id = _get(data, "id", str)
+        return self._chat_tool_call(lambda: pins.unpin(message_id), lambda _r: {"done": True})
+
+    @action("chat.announce", "A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.",
+            text="what to announce (500 at most)", color="optional: primary, blue, green, orange or purple")
+    def chat_announce(self, data):
+        from sprigcast.chat import pins
+
+        text = _get(data, "text", str)
+        color = _get(data, "color", str, optional=True, default="primary")
+        if color not in pins.COLORS:
+            raise _bad("color is primary, blue, green, orange or purple.")
+        return self._chat_tool_call(lambda: pins.announce(text, color), lambda _r: {"done": True})
+
+    @action("blockedWords.sync", "Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words "
+            "(nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).")
+    def blocked_words_sync(self, data):
+        from sprigcast.chat import blocked_terms
+
+        return self._chat_tool_call(blocked_terms.sync)
+
+
+    # The Points Shop (viewer_requests.py): Viewer Requests grown into a shop ---------------------------------
+
+    @action("shop.get", "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock "
+            "(-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).")
+    def shop_get(self, data):
+        from sprigcast import viewer_requests
+
+        found = viewer_requests.load()
+        return {"on": bool(found.get("enabled")), "sayInChat": bool(found.get("say", True)),
+                "items": list(found.get("shop") or []), "waiting": viewer_requests.waiting()}
+
+    @action("shop.set", "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+            on="optional: the shop is open", sayInChat="optional: yes and no are said in chat",
+            shopItems="optional: every item (replaces the list)")
+    def shop_set(self, data):
+        from sprigcast import viewer_requests
+
+        on = _get(data, "on", bool, optional=True)
+        say = _get(data, "sayInChat", bool, optional=True)
+        rows = _get(data, "shopItems", list, optional=True)
+        if rows is not None:
+            viewer_requests.set_shop(rows)
+        if on is not None or say is not None:
+            viewer_requests.set_settings(enabled=on, say=say)
+        return self.shop_get({})
+
+    @action("shop.answer", "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+            waitingId="its n from shop.get's waiting", yes="true: yes")
+    def shop_answer(self, data):
+        from sprigcast import viewer_requests
+
+        n, yes = _get(data, "waitingId", int), _get(data, "yes", bool)
+        done = viewer_requests.approve(n) if yes else viewer_requests.decline(n)
+        if not done:
+            raise _missing(f"Nothing is waiting with n {n}.", "waitingId", n)
+        return {"done": True}
 
     @action("automod.addDefaults", "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's "
             "Add Missing Defaults). Answers what was added.",
@@ -3102,7 +3534,10 @@ class NativeApi:
         if platform == "youtube":
             out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
-                       waiting=bool(d.broadcast_id))
+                       waiting=bool(d.broadcast_id),
+                       # what the stream waiting on YouTube really has (privacy is your choice for it), so a script
+                       # can check "private" before going live (Dew, build 6); null with nothing waiting
+                       youtubePrivacy=(d.youtube_privacy or d.privacy) if d.broadcast_id else None)
         if d.note:
             out["note"] = d.note
         return out
@@ -3408,6 +3843,9 @@ class NativeApi:
             place["fps"] = o.fps or (canvas.fps if canvas is not None else None)
             if o.service == "twitch":
                 place["enhanced"] = o.enhanced  # only where the service has it (Twitch)
+                # 0: Twitch decides (Dew, build 6: a deck could switch Enhanced but not cap it)
+                place["enhancedMaxKbps"] = o.enhanced_max_kbps
+                place["enhancedMaxTracks"] = o.enhanced_max_tracks
             if SERVICES.get(o.service or "custom", SERVICES["custom"]).bandwidth_test:
                 place["bandwidth_test"] = o.bandwidth_test  # only where the service has a test mode (Twitch)
             out.append(place)
@@ -3417,8 +3855,13 @@ class NativeApi:
             "reaches Twitch but viewers never see it).", place="id from places.list", on="?true or false",
             bandwidth_test="?true or false (only places whose service has a test mode)",
             bitrateKbps="?500 to 50000: its bitrate for the next Go live",
-            audio="?stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)")
+            audio="?stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)",
+            enhanced="?Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it",
+            enhancedMaxKbps="?Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch "
+                            "decides)",
+            enhancedMaxTracks="?Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides)")
     def place_set(self, data):
+        from sprigcast.core import systems
         from sprigcast.output.stream import SERVICES
 
         output = self._place(data)
@@ -3426,8 +3869,21 @@ class NativeApi:
         test = _get(data, "bandwidth_test", bool, optional=True)
         kbps = _get(data, "bitrateKbps", int, optional=True)
         audio = _get(data, "audio", str, optional=True)
-        if on is None and test is None and kbps is None and audio is None:
-            raise _bad("Give on, bandwidth_test, bitrateKbps and/or audio.")
+        enhanced = _get(data, "enhanced", bool, optional=True)
+        max_kbps = _get(data, "enhancedMaxKbps", int, optional=True)
+        max_tracks = _get(data, "enhancedMaxTracks", int, optional=True)
+        if all(v is None for v in (on, test, kbps, audio, enhanced, max_kbps, max_tracks)):
+            raise _bad("Give on, bandwidth_test, bitrateKbps, audio, enhanced, enhancedMaxKbps and/or "
+                       "enhancedMaxTracks.")
+        if (enhanced, max_kbps, max_tracks) != (None, None, None) and output.service != "twitch":
+            raise _bad("Enhanced Broadcasting is Twitch's.", field="enhanced")
+        if enhanced and not systems.has("enhanced_broadcasting"):
+            raise ApiError("not_allowed", "Enhanced Broadcasting needs Windows with an NVIDIA card.",
+                           field="enhanced", reason="platform")
+        if max_kbps is not None and not 0 <= max_kbps <= 100000:
+            raise _bad("enhancedMaxKbps must be 0 to 100000.", field="enhancedMaxKbps", reason="out_of_range")
+        if max_tracks is not None and not 0 <= max_tracks <= 5:
+            raise _bad("enhancedMaxTracks must be 0 to 5.", field="enhancedMaxTracks", reason="out_of_range")
         if audio is not None and audio not in ("stream", "vod"):
             raise _bad("audio must be stream or vod.")
         if kbps is not None and not 500 <= kbps <= 50000:
@@ -3448,6 +3904,14 @@ class NativeApi:
             output.bitrate_kbps = kbps
         if audio is not None:
             output.audio = audio
+        if enhanced is not None:
+            if output.enhanced != enhanced:
+                log.info("place %s: Enhanced Broadcasting %s (an app)", output.id, "on" if enhanced else "off")
+            output.enhanced = enhanced
+        if max_kbps is not None:
+            output.enhanced_max_kbps = max_kbps
+        if max_tracks is not None:
+            output.enhanced_max_tracks = max_tracks
         self.host.commit("places")
 
     # App Split (Tools → Sound → App Split): Music, SFX, TTS and Voice, each with the apps and devices put in it -------
@@ -3734,7 +4198,13 @@ class NativeApi:
             problem = self.host.set_clips(on)
             if problem:
                 raise ApiError("not_allowed", problem)
-        return self.clips_status({})
+        out = self.clips_status({})
+        if on is not None:
+            # The window turns clips on or off a moment later, so clips_ready() still says the old state here: the
+            # answer is what was asked, as camera.set's is (Dew, build 11: off was answered on: true). clips.changed
+            # follows.
+            out["on"] = on
+        return out
 
     @action("camera.status", "Whether SprigCast Camera (the virtual camera) is on.")
     def camera_status(self, data):

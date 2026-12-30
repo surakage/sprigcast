@@ -244,6 +244,8 @@ def strings(root: Path = PACKAGE) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
     helpers = _translators(trees)
+    spots, words = helpers.get("_saved_note", (set(), set()))  # it hands these on as **more, to SavedNote.say
+    helpers["_saved_note"] = (set(spots) | {0}, set(words) | {"detail", "link"})
 
     def text(node: ast.expr | None, helper: bool = False) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
@@ -288,6 +290,57 @@ def _texts(value) -> list[str]:
     return []
 
 
+def _step_words(cls) -> set[str]:
+    """The words on a plugin's settings steps and their cards (app/step_cards.py says how each one is written)."""
+    def spec(name: str) -> dict:
+        return dict(getattr(cls, name, None) or {})
+
+    def noted(value) -> list[str]:  # an icon, (icon, second line) or (icon, (key, count, "{n} Puzzles", "1 Puzzle"))
+        note = value[1] if isinstance(value, (tuple, list)) and len(value) > 1 else None
+        return [note] if isinstance(note, str) else [w for w in tuple(note or ())[2:] if isinstance(w, str)]
+
+    found = {step[0] for step in tuple(getattr(cls, "steps", None) or ())}
+    found.update(spec("step_bars").values(), spec("step_tabs").values())
+    for card in spec("switch_cards").values():
+        found.update(noted(card))
+    for picks in spec("pick_cards").values():
+        for card in dict(picks).values():
+            found.update(noted(card))
+    for name, note, *_rest in spec("setups").get("cards", ()):
+        found.update((name, note))
+    for name, words, *_rest in spec("opens").values():
+        found.update((name, words))
+    for cards in spec("page_cards").values():
+        for name, _icon, _keys, blank in cards:
+            found.update((name, blank))
+    for grid in spec("tile_grid").values():
+        found.update(words for _kind, words in grid.get("kinds", ()))
+        found.update(dict(grid.get("short") or {}).values())
+        found.update((grid.get("edit"), grid.get("reset")))
+    found.update(word for _key, word in spec("number_pairs").values())
+    return {w for w in found if isinstance(w, str)}
+
+
+def _statuses() -> set[str]:
+    """What the plugins say about themselves on the inspector (`self.status = "waiting for chat"`): names.status_words
+    looks it up. One with a number or a name in it is a template there (names.STATUS_LINES)."""
+    found: set[str] = set()
+
+    def fixed(value) -> None:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            found.add(value.value)
+        elif isinstance(value, ast.IfExp):
+            fixed(value.body)
+            fixed(value.orelse)
+
+    for path in sorted((PACKAGE / "store").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "status"
+                                                    and _name(t.value) == "self" for t in node.targets):
+                fixed(node.value)
+    return found - {"ok", "idle"}
+
+
 def plugin_strings() -> list[str]:
     """The words a plugin's pop-up and store card show that no tr("...") call writes out: its card and tab titles,
     field names (made from its settings' keys), labels, units, drop-down choices, buttons and Looks, and its store
@@ -302,6 +355,7 @@ def plugin_strings() -> list[str]:
         import sprigcast.sources
         import sprigcast.store
         from sprigcast import plugin_store
+        from sprigcast.app import names
         from sprigcast.app import settings_dialog as sd
         from sprigcast.core import source as source_mod
     except Exception as exc:  # noqa: BLE001
@@ -313,9 +367,12 @@ def plugin_strings() -> list[str]:
                 importlib.import_module(f"{pkg.__name__}.{mod.name}")
             except Exception as exc:  # noqa: BLE001
                 print(f"(plugin {mod.name} left out: {type(exc).__name__})", file=sys.stderr)
-    found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values())
+    found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values()) | _statuses()
+    found.update(names.STATUS_LINES)
+    found.update(word for pair in names.THINGS.values() for word in pair)
     for cls in list(source_mod._REGISTRY.values()):
         found.update(_texts(getattr(cls, "label", None)))
+        found.update(_step_words(cls))
         cards = tuple(getattr(cls, "cards", None) or ())
         found.update(title for title, _keys in cards if isinstance(title, str))
         found.update(_texts(getattr(cls, "tabs", None) or ()))
@@ -380,7 +437,7 @@ def plugin_strings() -> list[str]:
         print(f"(plugin menu entries left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
-        found.add(plugin.new)  # the details page's What's New, and an Update Ready card
+        found.update(plugin.new.split(plugin_store.BEFORE))  # the details page's What's New, and an Update Ready card
         for label, words in getattr(plugin, "requirements", ()) or ():  # the details page's Needs rows
             found.add(label)
             found.update(w for w in str(words).split("\n") if label != "Plugin Uses")

@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from shiboken6 import delete, isValid  # noqa: E402
 
@@ -25,6 +25,10 @@ def app():
         if isValid(effect):
             effect.deleteLater()
     he._shown.clear()
+    # Deleted now, not at some later test's first event loop: a lights-window test that opened a menu right after
+    # these (the same CI group since 2026-12-28) ended Python with a segmentation fault.
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
     QSettings().clear()
 
 
@@ -50,6 +54,29 @@ def test_the_switch_turns_every_effect_off(app):
     assert he.chosen() == "snow"
     QSettings().setValue(he.ON_KEY, False)
     assert he.chosen() == he.OFF
+
+
+def test_a_weak_pc_moves_it_half_as_often_but_just_as_fast(app, monkeypatch):
+    from sprigcast.app import lowend
+
+    QSettings().setValue(he.KEY, "snow")
+    fell = {}
+    for weak in ([], ["an older processor"]):
+        monkeypatch.setitem(lowend._WEAK, "it", weak)
+        window = QWidget()
+        window.resize(800, 4000)
+        effect = he.HolidayEffect(window)
+        monkeypatch.setattr(window, "isActiveWindow", lambda: True)  # (this system may not put it in front)
+        window.show()
+        effect.restart()
+        every = effect._timer.interval()
+        assert every == (he.WEAK_TICK_MS if weak else he.TICK_MS)
+        piece = effect._pieces[0]
+        piece.y, piece.speed = 0.0, 20.0
+        effect._tick()
+        fell[every] = piece.y / every
+        window.close()
+    assert fell[he.TICK_MS] == pytest.approx(fell[he.WEAK_TICK_MS])
 
 
 def test_it_lets_clicks_through_sits_under_the_buttons_and_rests_while_busy(app):

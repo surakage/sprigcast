@@ -99,8 +99,11 @@ w._refresh_sources()
 w.source_list.setCurrentRow(0)
 app.processEvents()
 assert w._item() is not None and w.build_stage.narrow
-bar = 6 + theme.SCROLL_GAP + 4  # the app's scroll bar (theme.SCROLL_BARS)
-room = w.prop_scroll.width() - bar  # the inspector's scroll area, less the scroll bar once it shows
+for _ in range(5):
+    app.processEvents()
+from sprigcast.app.inspector_fields import BAR_ROOM, CARD_PAD
+# the inspector's scroll area; its thin bar lies over the rows' own right side, wider once it shows
+room = w.prop_scroll.width() - (0 if w.prop_scroll.scrolls else BAR_ROOM - CARD_PAD)
 # (measured: guessing the card's edges as 2 + 16 + 8 took 6 px more than it has, and only a status line's width hid it)
 need = w.prop_scroll.widget().minimumSizeHint().width()
 print(need, room)

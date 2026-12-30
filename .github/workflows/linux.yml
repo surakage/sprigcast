@@ -15,11 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
+  parts:  # the suite on four machines at once: one after another took 31 minutes of a 35 minute job (2026-12-29)
+    name: tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    # The tests alone took about 22 minutes and the whole job 29 of 30 by 2026-12-19 (a PR was cancelled at the
-    # limit in its start-up check); each group's slowest tests are listed so they can be trimmed.
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false  # every part says what failed in it
+      matrix:
+        part: [1, 2, 3, 4]
+    # Each group's slowest tests are listed so they can be trimmed.
+    timeout-minutes: 40
     env:
       QT_QPA_PLATFORM: offscreen
       QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
@@ -48,7 +52,10 @@ jobs:
           fc-match "Segoe UI"
       - name: Tests
         # Twenty test files to a run: one run of everything grew past 8 GB and took over 20 minutes, and a
-        # test that leaves something behind then only troubles its own group.
+        # test that leaves something behind then only troubles its own group. The groups are the same whichever
+        # part runs them: part 1 has groups 1, 5, 9..., part 2 has 2, 6, 10... and so on.
+        env:
+          PART: ${{ matrix.part }}
         run: |
           uv sync --frozen
           set -o pipefail
@@ -59,15 +66,31 @@ jobs:
           # limit with nothing to say which test it was, 2026-11-28).
           # A group that ends badly says which files it ran and how it ended (a crash after its summary used to
           # leave only xargs' "exit code 123", 2026-12-13).
-          ls tests/test_*.py | xargs -n 20 sh -c 'uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 --durations=5 --durations-min=10 "$@" || { s=$?; echo "::error::pytest ended with exit code $s for: $*"; exit $s; }' pytest-group 2>&1 | tee tests.txt
+          ls tests/test_*.py | awk -v part="$PART" 'int((NR - 1) / 20) % 4 == part - 1' > mine.txt
+          test -s mine.txt
+          echo "part $PART: $(wc -l < mine.txt) of $(ls tests/test_*.py | wc -l) test files"
+          xargs -a mine.txt -n 20 sh -c 'uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 --durations=5 --durations-min=10 "$@" || { s=$?; echo "::error::pytest ended with exit code $s for: $*"; exit $s; }' pytest-group 2>&1 | tee tests.txt
       - name: What failed, in one place
         if: failure()
         run: grep -E "^(FAILED|ERROR) " tests.txt || true
       - name: SprigCast starts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: |
           export SPRIGCAST_LOG_DIR="$RUNNER_TEMP/logs"
           timeout 40 uv run --frozen python -m sprigcast.app.main > start.txt 2>&1 || true
           tail -n 40 start.txt
           grep -q "start-up: window up" start.txt
           grep -q "Linux: not built yet here" start.txt
+
+  tests:  # one check to look at: green only when all four parts are
+    needs: parts
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All four parts passed
+        env:
+          RESULT: ${{ needs.parts.result }}
+        run: |
+          echo "the four parts: $RESULT"
+          test "$RESULT" = success

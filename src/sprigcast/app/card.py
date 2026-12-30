@@ -350,6 +350,9 @@ class NameRow(QWidget):
         self.refit()
 
 
+SHORT_ROLE = Qt.ItemDataRole.UserRole + 7  # an item's shorter words, shown closed when the whole label won't fit
+
+
 class ElideCombo(QComboBox):
     """A drop-down whose picked words end in "…" when the box is narrower than them, never cut off mid-letter
     (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Tools > Sound). The whole name is in its tooltip."""
@@ -364,8 +367,13 @@ class ElideCombo(QComboBox):
         room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
                                            QStyle.SubControl.SC_ComboBoxEditField, self)
         icon = option.iconSize.width() + 4 if not option.currentIcon.isNull() else 0
-        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
-                                                           max(0, room.width() - icon - 4))
+        if self.currentIndex() < 0:
+            option.currentText = self.placeholderText()  # (nothing picked yet)
+        width = max(0, room.width() - icon - 4)
+        short = self.itemData(self.currentIndex(), SHORT_ROLE) if self.currentIndex() >= 0 else None
+        if short and self.fontMetrics().horizontalAdvance(option.currentText) > width:
+            option.currentText = str(short)  # (Petal) "Money Gun (50…" read as 50 coins: the name alone, never a cut price
+        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight, width)
         p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
 
@@ -1013,8 +1021,12 @@ class ChoiceDialog(CardDialog):
     """Pick one from a list: a heading, a label, one drop-down, Cancel and OK. choice() is the picked index."""
 
     def __init__(self, title: str, label: str, items: list, current: int = 0, parent: QWidget | None = None,
-                 primary: str = "OK", width: int = 460):
+                 primary: str = "OK", width: int = 460, note: str = ""):
         super().__init__(title, parent, width)
+        if note:
+            words = QLabel(note)
+            words.setWordWrap(True)
+            self.body.addWidget(words)
         self.body.addWidget(field_label(tr(label)))
         self.box = combo()
         room = width - 40 - 48 - 76  # the card, its margins, the box's padding and chevron
@@ -1065,11 +1077,11 @@ class TextDialog(CardDialog):
 
 
 def ask_choice(parent: QWidget | None, title: str, label: str, items: list, current: int = 0,
-               primary: str = "OK") -> int | None:
-    """The picked index, or None on Cancel. current -1: nothing picked until you pick."""
+               primary: str = "OK", note: str = "") -> int | None:
+    """The picked index, or None on Cancel. current -1: nothing picked until you pick. note: a sentence over it."""
     from sprigcast.app.modal import modal
 
-    dialog = ChoiceDialog(title, label, items, current, parent, primary)
+    dialog = ChoiceDialog(title, label, items, current, parent, primary, note=note)
     return dialog.choice() if modal(dialog) else None
 
 

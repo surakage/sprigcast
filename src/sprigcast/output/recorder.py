@@ -804,6 +804,10 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
             # as it's done and keep two input surfaces instead of FFmpeg's default pool. Measured on an
             # RTX card: 26 MB less for two 1080p60 encoders, no extra dropped frames.
             opts.update(delay="0", surfaces="2")
+            if os.environ.get("SPRIGCAST_NVENC_AHEAD") == "1":
+                # A trial: each packet is taken once the next picture is in, so the thread never waits for the card
+                # (one picture later, about 7 MB more). The writer's "a picture took" log line says what it saves.
+                opts.update(delay="1", surfaces="3")
         return opts
     if codec in _plain:
         return dict(BASE_OPTIONS.get(codec, {}))
@@ -1238,6 +1242,16 @@ class Recorder:
                 and not self._opening and self._counts_drops():
             self.dropped += count
 
+    _sound_from: int | None = None  # samples: where this encoder's first sound goes (sound_begins_now)
+
+    def sound_begins_now(self) -> None:
+        """Call just before the mixer first hands this encoder sound when its picture has been running without: sound
+        is stamped by how much was written, so it would sit at the picture's start, early by all that time (clips
+        from Enhanced Broadcasting's picture had it 0.8 s early on the PC, 2026-12-29)."""
+        if self._samples == 0 and self._audio.empty() and self._sound_tap is None:
+            now = self.paused_since if self.paused_since is not None else time.perf_counter()
+            self._sound_from = max(0, round((now - self.start_time) * SAMPLE_RATE))
+
     def push_audio(self, block) -> None:
         """block is float32 of shape (n, 2) at 48 kHz, or a tuple of them, one per track in self.tracks."""
         if self.error is not None or self._stop.is_set() or self.paused_since is not None:
@@ -1505,23 +1519,32 @@ class Recorder:
         if not self.uses_direct():
             # NVENC with B-frames or look-ahead (Twitch Enhanced Broadcasting's qualities): FFmpeg's NVENC opened
             # with no device makes a CUDA context of its own, about 250 MB each (the PC, 2026-11-21: +490 MB as
-            # Twitch's two encoders started). On the engine's device it needs none. Its frames still come from
+            # Twitch's two encoders started). On a Direct3D device it needs none. Its frames still come from
             # memory and the writer copies them up: look-ahead holds more frames than the engine's pool of
             # textures has. SPRIGCAST_NO_CARD_UPLOAD=1: as before.
             if not self.codec.endswith("_nvenc") or self.gpu_size is None or self._no_card_upload or \
                     os.environ.get("SPRIGCAST_NO_CARD_UPLOAD"):
                 return None
-            device = gpu_share.native_device()
+            device, self._device_held = gpu_share.encoder_device()
             if device is not None:
                 self.card_upload = True
                 self._card_lost = True  # never the engine's textures: memory frames, copied up by the writer
             return device
         return gpu_share.native_device()
 
-    card_upload = False  # the writer's encoder is on the engine's device and takes frames from memory (_card_device)
+    # the writer's encoder is on the engine's device, or the one Twitch's encoders share, and takes frames from memory
+    card_upload = False  # (_card_device)
+    _device_held = None  # keeps that shared one while this encoder runs (gpu_share.encoder_device)
     _no_card_upload = False  # that encoder couldn't start there: opened with no device, as before
 
     def _writer_session(self) -> bool:
+        """_through_writer(), letting go of the device Twitch's encoders share at its end."""
+        try:
+            return self._through_writer()
+        finally:
+            self._device_held = None
+
+    def _through_writer(self) -> bool:
         """The whole recording through the engine's writer. False when the writer couldn't start (before any
         frame was taken): the caller records through PyAV instead. Raises when it fails later."""
         from sprigcast import sprigcore
@@ -1561,8 +1584,9 @@ class Recorder:
             if not (why and self.card_upload):
                 break
             # Its encoder wouldn't start on the engine's device: once more with a device of its own, as before.
-            log.warning("%s: the encoder couldn't start on the engine's graphics device (%s); it starts on its own",
-                        self.path.stem, why)
+            log.warning("%s: the encoder couldn't start on %s graphics device (%s); it starts on its own",
+                        self.path.stem, "the encoders'" if self._device_held else "the engine's", why)
+            self._device_held = None
             self.card_upload, self._no_card_upload, self._card_lost, device = False, True, False, None
             if writer is not None:
                 writer.close()
@@ -1576,7 +1600,8 @@ class Recorder:
 
         cc608.attach(writer)  # Live captions' closed captions go into the video (CEA-608), when it's on
         log.info("%s: written by the engine (%s, %dx%d at %d fps%s)", self.path.stem, self.codec, self.out_width,
-                 self.out_height, self.fps, ", encoder on the engine's graphics device" if self.card_upload
+                 self.out_height, self.fps, ", encoder on the encoders' own graphics device" if self.card_upload and self._device_held
+                 else ", encoder on the engine's graphics device" if self.card_upload
                  else ", frames on the graphics card" if writer.on_card else "")
         self._opening = False
         self._opened.set()
@@ -1676,6 +1701,34 @@ class Recorder:
             _stir_render()
             log.warning("%s: frames on the card stopped (%s); they come from memory now", self.path.stem, why)
 
+    def leave_engines_device(self) -> bool:
+        """Twitch Enhanced Broadcasting starts beside this encoder: it goes on on the device Twitch's encoders have
+        (gpu_share.encoder_device), in the same file with the same settings, its frames from memory from then on.
+        Two of them on the engine's own beside Twitch's four drew 16% of frames late (PC, RTX 5060 Ti, 2026-12-30).
+        False when it stays where it is. SPRIGCAST_RECORDING_STAYS=1: always."""
+        from sprigcast.render import gpu_share
+
+        writer = self.writer
+        if writer is None or self._opening or not getattr(writer, "on_card", False) or self._device_held is not None \
+                or self.error is not None or self._stop.is_set() or os.environ.get("SPRIGCAST_RECORDING_STAYS"):
+            return False
+        device, held = gpu_share.encoder_device()
+        try:
+            if device is None or held is None or not writer.move_device(device.value):
+                return False
+        except Exception as exc:  # noqa: BLE001 - the recording goes on as it is
+            log.warning("%s: its encoder stays on the engine's graphics device (%s)", self.path.stem, exc)
+            return False
+        finally:
+            if device is not None:
+                gpu_share._release(device)
+        self._device_held = held
+        if not self._card_lost:  # the engine's textures are another device's: frames from memory (card_lost)
+            self._card_lost = True
+            _stir_render()
+        log.info("%s: its encoder goes on on the encoders' own graphics device, beside Twitch's", self.path.stem)
+        return True
+
     def unlinked(self, last_pts: int) -> None:
         """The engine stopped handing frames over (render thread): Python's frames go on after ``last_pts``."""
         self.linked = False
@@ -1750,6 +1803,9 @@ class Recorder:
                 log.debug("%s: the mixer's sound wasn't let through: %s", self.path.stem, exc)
 
     def _writer_queued_audio(self, writer) -> None:
+        begins, self._sound_from = self._sound_from, None
+        if begins and writer.sound_from(begins):
+            self._samples = begins
         for _ in range(self._audio.qsize()):  # only what is queued now, so sound can never starve pictures
             try:
                 block = self._audio.get_nowait()

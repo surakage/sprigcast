@@ -30,6 +30,19 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "real_accounts: plugin rewards checked per Twitch account")
     _collect_on_main_thread()
     _settings_in_a_folder()
+    _no_real_password_store()
+
+
+def _no_real_password_store():
+    """A test's worker can outlive it, and the fixture below has put keyring back by then: it asked for the machine's
+    own store and loaded its Linux code on that thread while the next test drew, and the whole run crashed
+    (Segmentation fault in shibokensupport, 2026-12-30). A store that holds nothing answers it instead."""
+    try:
+        import keyring
+        from keyring.backends import null
+    except ImportError:
+        return
+    keyring.set_keyring(null.Keyring())
 
 
 def _collect_on_main_thread():
@@ -175,6 +188,7 @@ def _cards_show_at_once(monkeypatch):
     monkeypatch.setattr(showing, "FADE_OUT", 0.0)
     monkeypatch.setattr(showing, "PLACED", False)
     monkeypatch.setattr(showing, "EDITING", False)  # (a main window in Build sets it; never carried to the next test)
+    monkeypatch.setattr(showing, "SAMPLES", set())
 
 
 @pytest.fixture(autouse=True)
@@ -228,6 +242,10 @@ def _chat_bot_fresh(monkeypatch):
 
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
+    from sprigcast import youtube_names
+
+    monkeypatch.setattr(youtube_names, "_path", lambda: None)
+    youtube_names.reset()
     chat_bot._REFUSED.clear()
     from sprigcast import sprouts
 

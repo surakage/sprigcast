@@ -57,6 +57,7 @@ import json
 import logging
 import math
 import random
+import sys
 import time
 import weakref
 from dataclasses import dataclass, field
@@ -78,6 +79,7 @@ from sprigcast import (
     walker_arena,
     walker_battle,
     walker_fight,
+    walker_lurkers,
 )
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
@@ -88,16 +90,15 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 89, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 93, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Its settings fit the new plugin pop-up, in cards: Quick Start has the command and where chat "
-                 "walks (Twitch, YouTube, Kick, TikTok), then Walkers, Fights, House Walkers and a Leaderboard of "
-                 "wins, with Reset Each Month, past winners, Back Up, Restore and Clear Data."}
+          "new": "The settings' Preview and the sample on Build paint again until every critter is in (at first "
+                 "they could show only one)."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -197,6 +198,9 @@ def find(text: str) -> Kind | None:
             _FOUND[kind.name.lower()] = kind
         for kind in reversed(kinds):
             _FOUND[str(kind.num)] = kind
+    hit = _FOUND.get(text) if isinstance(text, str) else None  # a plain number or lower-case name: as it is
+    if hit is not None:
+        return hit
     wanted = str(text or "").strip().lower().lstrip("#")
     if wanted.isdigit():
         return _FOUND.get(str(int(wanted))) or _FOUND.get(wanted)
@@ -424,9 +428,12 @@ class Crowd:
         self.version = -1
         self.last = 0.0
         self.partners_seen = -1
+        self.lurking: set[str] = set()  # Everyone in Chat: in your Twitch chat now, so they stay however quiet
+        self.after_fight: set[str] = set()  # TikTok givers who cheer once their fight is over
 
     def clear(self) -> None:
         self.walkers.clear()
+        self.lurking.clear()
 
     def come(self, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> Walker | None:
         """The viewer's walker, brought in if new. None for a viewer with no partner critter yet while Starter
@@ -549,8 +556,38 @@ class Crowd:
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
         idle_s = number(settings, "idle_minutes", 10, 1, 240) * 60
-        for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s]:
+        for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s and k not in self.lurking]:
             del self.walkers[key]
+
+    def keep_lurkers(self, settings: dict[str, Any], now: float, live: bool, rnd=random) -> str:
+        """Everyone in Chat (user 2026-12-30: "show critter for anyone who joins and lurks or hang out in chat and it
+        keeps walking until they leave"): everyone in your Twitch chat walks, typing or not, from Twitch's chatter
+        list (walker_lurkers.py, once a minute). One who leaves goes once Leave After has passed since they last
+        typed or came. Chatters come first: a lurker only takes a free spot. What it did, for tests."""
+        if who_walks(settings) != "everyone" or not live or not settings.get("play_twitch", True):
+            self.lurking.clear()
+            return "off"
+        walker_lurkers.want(now)
+        found = walker_lurkers.chatters(now)
+        if found is None:  # no fresh list (signed out, no permission yet, Twitch quiet): nobody is sent away for it
+            return "no list"
+        self.lurking &= set(found)  # who left stops being kept; tidy() lets them go after Leave After
+        most = int(number(settings, "most_walkers", WEAK_MOST if WEAK[0] else 25, 1, 100))
+        from sprigcast import ignored as ignore_list
+
+        for key, name in found.items():
+            if key in self.walkers:
+                self.lurking.add(key)
+                continue
+            if len([k for k in self.walkers if not k.startswith(HOUSE)]) >= most:
+                break
+            if hidden(name, settings, now) or ignore_list.why("twitch", name, (), now):
+                continue
+            if needs_partner(key, settings) and partners.PARTNERS.partner(key) is None:
+                continue  # no starter yet: they're told when they first type, never while lurking
+            if self.come(key, name, now, settings, rnd) is not None:
+                self.lurking.add(key)
+        return "kept"
 
 
 _FOLDED: set[str] = set()  # old Also Hide boxes already moved into the Ignore List
@@ -834,6 +871,100 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
 
 
 _ASKED_STARTER: set[str] = set()  # viewers told how to pick a starter this stream (cleared at stream start)
+# (user 2026-12-30 "make all things that might benefit from gifts be integrated with tiktok", optional; Rosemary's
+# spec) TikTok Gift Cheers, off until switched on, Windows only (where TikFinity runs): a gift makes the giver's walker
+# cheer. Not on the hill yet: it joins as chat would (a house walker steps aside); a hill full of viewers cheers for
+# them instead, so a gift never pushes anyone off. One in a duel or Battle Royale cheers once the fight is over.
+GIFTS_ON = sys.platform == "win32"
+_GIFTS: list[tuple[str, str, float]] = []  # (key, name, when) heard, until a walkers picture reads them
+_GIFTS_SEEN: set[str] = set()
+GIFTS_MOST = 50  # heard while no picture reads them: the oldest go
+GIFT_FRESH_S = 10.0  # (Rosemary) a gift heard longer ago than this (no leaf was drawing) cheers for no one
+
+
+class _Unshown:
+    """The settings kept but shown on no card: TikTok Gift Cheers too, unless TikFinity is on (Windows only)."""
+
+    def __get__(self, obj, owner=None) -> tuple[str, ...]:
+        try:
+            from sprigcast.chat import tikfinity
+
+            on = GIFTS_ON and tikfinity.enabled()
+        except Exception:  # noqa: BLE001
+            on = False
+        return ("extension_code",) if on else ("extension_code", "tiktok_cheer")
+
+
+def _heard(event) -> None:
+    """A TikTok gift from the events feed (any thread): kept for the next frame."""
+    try:
+        if not GIFTS_ON or getattr(event, "platform", "") != "tiktok" or getattr(event, "kind", "") != "cheer":
+            return
+        name = str(getattr(event, "user", "") or "").strip()
+        if not name or community.ignored_event(event):
+            return
+        ref = str(getattr(event, "id", "") or "")
+        if ref:
+            if ref in _GIFTS_SEEN:
+                return
+            if len(_GIFTS_SEEN) > 2000:
+                _GIFTS_SEEN.clear()
+            _GIFTS_SEEN.add(ref)
+        _GIFTS.append((f"tiktok:{getattr(event, 'user_id', '') or name.lower()}", name, time.monotonic()))
+        del _GIFTS[:-GIFTS_MOST]
+    except Exception:  # noqa: BLE001 - a gift that can't be read only doesn't cheer
+        log.debug("chat walkers: a TikTok gift couldn't be read", exc_info=True)
+
+
+def _cheer(w: Walker, now: float) -> None:
+    w.state, w.started, w.until = "cheer", now, now + EMOTE_S["cheer"]
+
+
+def gift_cheer(crowd: Crowd, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> str:
+    """One TikTok gift: what it did, for tests."""
+    if not settings.get("tiktok_cheer", False) or not settings.get("play_tiktok", True):
+        return "off"
+    if hidden(name, settings, now):
+        return "hidden"
+    arena = walker_arena.ARENA
+    fighting = set(arena.names) if arena.busy() else set()
+    if key in fighting:
+        crowd.after_fight.add(key)
+        return "after the fight"
+    w = crowd.walkers.get(key)
+    if w is None:
+        most = int(number(settings, "most_walkers", WEAK_MOST if WEAK[0] else 25, 1, 100))
+        viewers = sum(1 for k in crowd.walkers if not k.startswith(HOUSE))
+        if viewers >= most:  # the hill is full of viewers: they all cheer for the giver
+            for other in crowd.walkers.values():
+                if other.key not in fighting:
+                    _cheer(other, now)
+            return "the hill cheers"
+        if needs_partner(key, settings) and partners.PARTNERS.partner(key) is None:
+            return "no partner"  # (a gift doesn't ask them to pick a starter: chat does that)
+        w = crowd.come(key, name, now, settings, rnd)
+        if w is None:
+            return "no partner"
+    _cheer(w, now)
+    return "cheer"
+
+
+def read_gifts(crowd: Crowd, settings: dict[str, Any], now: float, live: bool) -> None:
+    """The gifts heard since the last frame, and the fighters' cheers that waited for their fight to end."""
+    gifts = _GIFTS[:]
+    del _GIFTS[:len(gifts)]
+    if live and GIFTS_ON:
+        for key, name, at in gifts:
+            if now - at <= GIFT_FRESH_S:
+                gift_cheer(crowd, key, name, now, settings)
+    if crowd.after_fight and not walker_arena.ARENA.busy():
+        for key in crowd.after_fight:
+            w = crowd.walkers.get(key)
+            if w is not None:
+                _cheer(w, now)
+        crowd.after_fight.clear()
+
+
 _ASK_SOON: dict[str, tuple[str, float]] = {}  # key -> (name, when): waits for the Chat Bot's welcome, which may say it
 ASK_WAIT_S = 4.0
 _ASKED_FOR: list = [None]  # the stream they were told in (live_for_viewers()'s start time)
@@ -857,6 +988,57 @@ def carry_over() -> None:
             log.info("chat walkers: %d earlier walker picks became partner critters", moved)
     except Exception:  # noqa: BLE001
         log.info("chat walkers: earlier picks not carried over", exc_info=True)
+
+
+WHO_WALKS = ("house", "chat", "everyone")
+_WARM: list = []
+
+
+def warm_critters() -> None:
+    """(Oak, Mike's build 11 log SC-UAMXJJ: a new Chat Walkers leaf's first frame took 1,390 ms) the critters'
+    drawings file, the films' index, the film reader and the first name tag are made once on a worker when a leaf is
+    made, so the first frame and the first chatter don't make them on the canvas's thread."""
+    if _WARM:
+        return
+    _WARM.append(True)
+
+    def warm() -> None:
+        try:
+            name = village()[0].name.lower()
+            critter_rig.rig(name)  # (fills the whole drawings file)
+            critter_models.info(name)
+            import av  # noqa: F401 (the film reader, ~20 ms to load)
+
+            _paint_words("Aa", 14, True, ("#f2f7f3", "#151c19e0"))  # Qt's words and its names for them, once
+        except Exception:  # noqa: BLE001 (the frame reads them itself, as before)
+            log.debug("chat walkers: warming the critters failed", exc_info=True)
+
+    import threading
+
+    threading.Thread(target=warm, name="walker-warm", daemon=True).start()
+
+
+LURK_SIGN_IN = ("Only chatters walk for now. Sign in to Twitch again so lurkers walk too (Settings › Going Live › "
+                "Destinations).")
+
+
+def lurk_status(settings: dict[str, Any], live: bool) -> str:
+    """Everyone in Chat while Twitch's sign-in can't list your chat (signed out, or signed in before the permission):
+    the leaf's whole status, one fixed line (Poppy 12-30: translated as is, and a calm note, never "something's
+    wrong"). "" otherwise: Twitch being quiet keeps the plain status."""
+    if not live or who_walks(settings) != "everyone" or not settings.get("play_twitch", True):
+        return ""
+    return LURK_SIGN_IN if walker_lurkers.needs_sign_in() else ""
+
+
+def who_walks(settings: dict[str, Any]) -> str:
+    """Who Walks (user 2026-12-30): "house" = House Walkers walk with the viewers who join, "chat" = only viewers
+    active in chat, "everyone" = everyone in chat, lurkers too. A leaf saved before there was a choice keeps what it
+    did: its House Walkers count said whether they walked."""
+    picked = settings.get("who_walks")
+    if picked in WHO_WALKS:
+        return str(picked)
+    return "house" if number(settings, "house_walkers", 0, 0, HOUSE_MOST) > 0 else "chat"
 
 
 def needs_partner(key: str, settings: dict[str, Any]) -> bool:
@@ -1026,7 +1208,7 @@ _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render
 class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": True,
-                "monthly_reset": True, "most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
+                "monthly_reset": True, "who_walks": "chat", "most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "starters": True, "show_levels": True,
                 "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
@@ -1034,10 +1216,11 @@ class ChatWalkersSource(Source):
                 "house_royale_min": 20, "house_royale_max": 45, "teams": False, "tourney": False,
                 "viewer_royale": False, "viewer_royale_cost": walker_arena.VIEWER_COST_DEFAULT,
                 "viewer_royale_wait": walker_arena.VIEWER_WAIT_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
+                "tiktok_cheer": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
-    cards = (("Who Walks", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+    cards = (("Who Walks", ("who_walks", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
-                           "card_color")),
+                           "card_color", "tiktok_cheer")),
              ("Chat", ("command", "only_caught", "starters", "show_levels", "duels", "royale", "viewer_royale", "viewer_royale_cost",
                       "viewer_royale_wait", "teams", "tourney", "duel_max_stake", "royale_join_s", "win_bonus",
                       "chat_replies", "monthly_reset")),
@@ -1045,7 +1228,7 @@ class ChatWalkersSource(Source):
              ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
     # (user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") the code box and
     # Connect / Disconnect are gone from here: the extension pairs in Tools → Twitch Extension only
-    unshown = ("extension_code",)
+    unshown = _Unshown()  # TikTok Gift Cheers only while TikFinity is on (Windows); kept as saved while it's hidden
     placeholders = {"hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, " points"), "royale_join_s": (10, 300, 5, "s"),
@@ -1065,8 +1248,10 @@ class ChatWalkersSource(Source):
               "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments",
               "starters": "Starter Critters", "show_levels": "Show Levels",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",
-              "monthly_reset": "Reset Each Month"}
-    shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
+              "monthly_reset": "Reset Each Month", "who_walks": "Who Walks",
+              "tiktok_cheer": "TikTok Gift Cheers"}
+    shows_when = {"house_walkers": ("who_walks", ("house",)),  # (a Battle Royale on its own uses whoever walks)
+                  "house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
                   "bubble_letters": ("bubbles", (True,)), "duel_max_stake": ("duels", (True,)),
                   "royale_join_s": ("royale", (True,)),
                   "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
@@ -1075,10 +1260,10 @@ class ChatWalkersSource(Source):
     # Quick Start: the command and how many walk, then where chat plays as place cards. Walkers and Fights are switch
     # cards; their numbers sit in panels under them (step_bars), shown only while their switch is on. Critter Size and
     # Bubble Limit stay in Pick a Look. No grey lines under rows.
-    steps = (("Quick Start", ("command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube", "play_kick",
-                              "play_tiktok")),
-             ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "hide_bots",
-                          "hidden_accounts")),
+    steps = (("Quick Start", ("who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+                              "play_kick", "play_tiktok")),
+             ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "tiktok_cheer",
+                          "hide_bots", "hidden_accounts")),
              ("Fights", ("duels", "royale", "teams", "tourney", "viewer_royale", "duel_max_stake", "win_bonus",
                          "royale_join_s", "viewer_royale_cost", "viewer_royale_wait")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
@@ -1087,9 +1272,18 @@ class ChatWalkersSource(Source):
     step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "duel_max_stake": "Stakes",
                  "royale_join_s": "Battle Royale"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    # (user 2026-12-30) who walks: 1. house walkers walk with the viewers who join, 2. only viewers active in chat,
+    # 3. everyone in chat, lurkers too, until they leave (Twitch's chatter list; walker_lurkers.py). User 03:33Z "make
+    # sure it is specified": the card says Twitch Only (YouTube and Kick don't say who is watching, only chatters walk)
+    choices = {"who_walks": [("house", "With House Walkers"), ("chat", "Only Chatters"),
+                             ("everyone", "Everyone in Chat")]}
+    pick_cards = {"who_walks": {"house": ("walkers", "Viewers Join Them"), "chat": ("chat", "Active in Chat"),
+                                "everyone": ("people", "Lurkers Too, Twitch Only")}}
+    fills = {"who_walks": {"house": {"house_walkers": 3}}}
     switch_cards = {"only_caught": "bug", "starters": "star", "show_levels": "bars", "names": "nametag",
                     "bubbles": "chat", "chat_replies": "reply", "duels": "target", "royale": "star",
-                    "teams": "people", "tourney": "flag", "viewer_royale": "play"}
+                    "teams": "people", "tourney": "flag", "viewer_royale": "play",
+                    "tiktok_cheer": "gift"}  # (Petal: the crown is Fan Crown's)
     number_pairs = {"house_royale_min": ("house_royale_max", "to")}
     step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights", "House Walkers": "House",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
@@ -1105,6 +1299,7 @@ class ChatWalkersSource(Source):
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """A few critters walking with their names, one saying something (the pop-up's Preview): no chat read."""
+        _MISSED[0] = False
         from sprigcast.community import SAMPLE_NAMES
 
         s = {**cls.defaults, **settings}
@@ -1152,10 +1347,24 @@ class ChatWalkersSource(Source):
         return draw_walkers(walkers, s, now, W, H, fight=fight).paint().copy((W - wide) // 2, H - band, wide, band)
 
     @classmethod
+    def settings_opened(cls, settings: dict[str, Any]) -> dict[str, Any]:
+        """The pop-up opens on what a leaf saved before Who Walks did (its House Walkers count), not the default."""
+        if settings.get("who_walks") not in WHO_WALKS:
+            settings["who_walks"] = who_walks(settings)
+        return settings
+
+    @classmethod
+    def sample_waiting(cls) -> bool:
+        """(Lichen, 0.7-6: the Preview showed the names and only one critter) the last sample was drawn while a
+        critter's moves were still being painted on their thread: the Preview and Build paint it again."""
+        return _MISSED[0]
+
+    @classmethod
     def canvas_sample(cls, settings: dict[str, Any]):
         """Build's canvas: the whole leaf with the walkers TRUE TO SIZE along its bottom, spread out as they walk live
         (user 2026-12-10 "do they actually look like this live so big?": the pop-up's close-up strip, fitted to
         the leaf, drew them about 3x too big)."""
+        _MISSED[0] = False
         from sprigcast.community import SAMPLE_NAMES
 
         s = {**cls.defaults, **settings}
@@ -1210,6 +1419,7 @@ class ChatWalkersSource(Source):
         super().__init__(source_id, settings)
         self.crowd = Crowd()
         walker_battle.warm_tables()  # the move tables, read on a worker before the first fight
+        warm_critters()  # the critters' drawings and films' index, read on a worker before the first frame
         self._empty_sent = False
         self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
@@ -1307,11 +1517,13 @@ class ChatWalkersSource(Source):
         if live and settings.get("starters", True):
             partners.takes_starters("chat_walkers")
         self.crowd.read_chat(settings, now, live)
+        read_gifts(self.crowd, settings, now, live)
         if _ASK_SOON:
             say_asks(settings, now)
+        self.crowd.keep_lurkers(settings, now, live)
         asked = _HOUSE[0]
-        self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,
-                              now, settings)
+        house = int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if who_walks(settings) == "house" else 0
+        self.crowd.keep_house(house if asked is None else asked, now, settings)
         self.crowd.house_royale(settings, now, live)
         settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
@@ -1319,13 +1531,14 @@ class ChatWalkersSource(Source):
         _SHOWN[:] = [{"name": w.name, "critter": getattr(find(str(w.num)), "name", ""), "glimmer": w.glimmer}
                      for w in walkers]
         if not walkers:
-            self.status = "waiting for chat (while you're live)" if live else _off_air_words()
+            self.status = lurk_status(settings, live) or (
+                "waiting for chat (while you're live)" if live else _off_air_words())
             if self._empty_sent:
                 return None
             self._empty_sent = True
             return painted.clear_frame(width, height)
         self._empty_sent = False
-        self.status = f"{len(walkers)} walking"
+        self.status = lurk_status(settings, live) or f"{len(walkers)} walking"
         fight = arena(now)
         held = face_off(self.crowd, fight, settings, dt)
         lying = _lying(fight)
@@ -1452,10 +1665,18 @@ def _crown_picture(side: int):
     return image
 
 
+_MISSED = [False]  # a critter's moves weren't painted yet when the last picture was drawn
+
+
+_ART_NAMES: dict[int, str] = {}  # critter number: its art name (asked for every walker every frame)
+
+
 def _strip(num: int, glimmer: bool, side: int, right: bool, action: str):
     """An action's frames, or None while they're still being painted (only the engine's own frames don't wait)."""
-    kind = find(str(num))
-    name = kind.name.lower() if kind else ""
+    name = _ART_NAMES.get(num)
+    if name is None:
+        kind = find(str(num))
+        name = _ART_NAMES[num] = kind.name.lower() if kind else ""
     get = critter_rig.ready if drawn.wanted() else critter_rig.strip
     return get(name, glimmer, side, right, action)
 
@@ -1465,6 +1686,8 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
     """Draw a critter doing something, its shadow under it. Where the top of its head is, and its height standing.
     at: how far through the action's poses; thin: how much of its width shows (turning round)."""
     made = _strip(num, glimmer, side, right, action)
+    if made is None:
+        _MISSED[0] = True  # (a sample painted now would keep a critter missing: sample_waiting)
     if made is None and action != "idle":  # its moves are still being painted (a moment): standing, meanwhile
         made, at = _strip(num, glimmer, side, right, "idle"), 0.0
     if made is None:
@@ -2830,3 +3053,8 @@ if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
     ChatWalkersSource.leaderboard = community.Leaderboard(
         "Leaderboard", ("This Month", "In All"), board_rows, past_winners, walker_arena.WINS_BOARD.reset_month,
         files=("chat-walkers-wins.json",))
+
+
+from sprigcast.events import EVENTS  # noqa: E402 - (TikTok gifts; the feed only sends them on Windows)
+
+EVENTS.listen(_heard)

@@ -1196,7 +1196,7 @@ def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
     card_before = plugin.view(0.5)
     plugin.practice(settings, 1.0)  # ...except a practice round
     level = plugin.GAME.level
-    assert plugin._practicing() and level.daily == "2026-12-24" and plugin._answer()["practice"]
+    assert plugin._practicing() and level.daily == "" and level.number == 9 and plugin._answer()["practice"]
     assert plugin.view(1.5)["practice"]
     feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
     monkeypatch.setattr(plugin, "FEED", feed)
@@ -1380,7 +1380,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
     assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Quick Start"] == ["difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick"]
     assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
     assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
     assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps
@@ -1512,3 +1512,108 @@ def test_it_plays_in_spanish_and_french_and_takes_a_word_typed_with_or_without_a
     cls = plugin.WordBloomSource
     assert cls.defaults["language"] == "en" and [c for c, _n in cls.choices["language"]] == ["en", "es", "fr"]
     assert cls.fills["difficulty"]["relaxed"]["level_s"] > cls.fills["difficulty"]["hard"]["level_s"]
+
+
+def test_a_practice_round_is_far_enough_in_to_show_the_trick_petal(plugin, monkeypatch):
+    """Dew 2026-12-28: practice stayed on the real game's level, so on a new game the trick petal (level 4 on)
+    could never be seen before going live. It never uses the day's Daily Bloom letters."""
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: None)
+    plugin.BOOK.daily, plugin.BOOK.level = "", 1
+    settings = {**plugin.WordBloomSource.defaults, "idle_pause": False}
+    plugin.practice(settings, 1.0)
+    level = plugin.GAME.level
+    assert plugin._practicing() and level.number == plugin.word_bloom.TRICK_FROM and level.trick >= 0 and not level.daily
+    plugin.stop_practice(settings, 2.0)
+    assert plugin.GAME.number == 1 and plugin.BOOK.level == 1 and plugin.BOOK.daily == ""  # the real game is untouched
+
+
+# The card's own words follow the game's Language (v85) ----------------------------------------------------------
+
+def _said_on_the_card(plugin):
+    """Every English line the card says, read from where it's drawn or written."""
+    import ast
+
+    out = set()
+    for path in (plugin.__file__, wb.__file__):
+        for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("say", "card_words"):
+                words = node.args[0] if node.func.id == "say" else node.args[1]
+                out |= {n.value for n in _picked(words)}
+    return out | {plugin.HINT_LINE}
+
+
+def _picked(node):
+    """The lines a say(...) can say: its own, or either side of an `a if b else c`."""
+    import ast
+
+    if isinstance(node, ast.IfExp):
+        return _picked(node.body) + _picked(node.orelse)
+    return [node] if isinstance(node, ast.Constant) else []
+
+
+def test_every_line_of_the_card_has_its_spanish_and_french(plugin):
+    import string
+
+    from sprigcast.word_bloom_words import CARD
+
+    said = _said_on_the_card(plugin)
+    assert len(said) > 40 and set(CARD) == set(wb.LANGUAGES) - {"en"}
+    for code, table in CARD.items():
+        assert set(table) == said, (code, set(table) ^ said)
+        for english, words in table.items():
+            slots = [{f for _t, f, _s, _c in string.Formatter().parse(x) if f} for x in (english, words)]
+            assert slots[0] == slots[1], (code, english)
+
+
+def test_the_card_words_follow_the_game_and_an_own_line_stays():
+    from sprigcast.word_bloom_words import card_words
+
+    assert card_words("en", "Level {number}", number=3) == "Level 3" == card_words("xx", "Level {number}", number=3)
+    assert card_words("es", "Level {number}", number=3) == "Nivel 3"
+    assert card_words("fr", "my own {line}") == "my own {line}"  # typed by the streamer: never filled in or changed
+
+
+def test_a_find_is_told_in_the_games_language_with_its_accents():
+    try:
+        wb.set_language("es")
+        game = wb.Game(random.Random(3))
+        game.start(0.0, {}, 1)
+        word = game.level.rows[0]
+        game.guess(word, "twitch:1", "Moplet", "twitch", 1.0, {})
+        assert game.lines[-1][1].startswith(f"Moplet encontró {wb.shown(word).upper()} +")
+    finally:
+        wb.set_language("en")
+
+
+def petals_hidden(root, petals):
+    """The letter of the root that no petal shows."""
+    return next(iter((Counter(root) - Counter(petals)).elements()))
+
+
+def test_the_preview_plays_in_the_language_picked(plugin):
+    try:
+        for code in wb.LANGUAGES:
+            wb.set_language(code)
+            words, petals = plugin.SAMPLES[code]
+            assert words[-1] in wb.words()[0] and (code == "en" or set(words) <= wb.words()[1]), code
+            assert sorted(words[-1].replace(petals_hidden(words[-1], petals), "?")) == sorted(petals), code
+    finally:
+        wb.set_language("en")
+    pictures = [plugin.WordBloomSource.sample({"language": code}, 0.5) for code in wb.LANGUAGES]
+    assert pictures[0] != pictures[1] != pictures[2] != pictures[0]
+
+
+def test_a_practice_rounds_results_name_no_level_and_say_nothing_was_saved(plugin, monkeypatch):
+    """Dew on build 7: one short practice round said "Reached level 4" (practice borrows a level)."""
+    said = []
+    monkeypatch.setattr(plugin, "card_words", lambda code, text, /, **k: said.append(text) or text)
+    result = {"number": 4, "stars": 0, "found": 3, "rows": 6, "root": "FLOWER", "next": 1, "wait": None, "top": [],
+              "over": True}
+    for practice in (True, False):
+        said.clear()
+        plugin.paint({**plugin.sample_view(), "state": "between", "result": {**result, "practice": practice}},
+                     dict(plugin.WordBloomSource.defaults), 0.5)
+        assert ("Reached level {number}" in said) is not practice
+        assert ("Practice round: nothing was saved" in said) is practice
+        assert ("A new game starts when the streamer says" in said) is not practice

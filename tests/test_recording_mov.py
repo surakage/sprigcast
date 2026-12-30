@@ -15,7 +15,7 @@ from sprigcast.core.scene import RecordingSettings  # noqa: E402
 def _page(monkeypatch, mac: bool, container: str = "mkv"):
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(recording_dialog, "is_mac", lambda: mac)
-    return recording_dialog.RecordingPage(RecordingSettings(container=container), "", "libx264")
+    return recording_dialog.RecordingPage(RecordingSettings(container=container), "")
 
 
 def test_mov_is_offered_on_a_mac_only(monkeypatch):
@@ -27,7 +27,7 @@ def test_mov_is_offered_on_a_mac_only(monkeypatch):
 
 def test_a_mov_repots_like_an_mkv(monkeypatch):
     page = _page(monkeypatch, True, "mov")
-    assert page.container.currentData() == "mov" and page.repot.isEnabled()
-    assert page.repot_delete_label.text() == "Then Delete the MOV"
+    assert page.container.currentData() == "mov" and page.repot_row.isEnabled()
+    assert page.repot_delete_row.label.text() == "Then Delete the MOV"
     page.container.setCurrentIndex(page.container.findData("mp4"))
-    assert not page.repot.isEnabled()
+    assert not page.repot_row.isEnabled()

@@ -655,5 +655,56 @@ def test_a_plugin_that_follows_the_sound_keeps_the_full_pace_whenever_it_is_adde
         plugin_hooks._LEVEL_WATCHERS.clear()
         w._poll_engine()
         assert w.timer.interval() == w.POLL_WEAK_MS
+        follows = []
+        plugin_hooks.register_level_watcher(lambda api, levels: None, needed=lambda: bool(follows))
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS  # there, but following nothing
+        follows.append(1)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_SHOWN_MS
     finally:
+        w.close()
+
+
+def test_a_weak_pcs_window_rests_when_nobody_is_at_it(tmp_path, monkeypatch):
+    """(Mike's PC, build 11: the window's thread took 21% of a core live with nobody touching it.) A minute without the
+    pointer moving over the window, previews off: news 4 times a second; the usual pace once it moves there again."""
+    from PySide6.QtCore import QPoint, QRect
+    from test_build_easy import _window
+
+    from sprigcast import plugin_hooks
+    from sprigcast.app import lowend, main_window
+
+    monkeypatch.delenv("SPRIGCAST_FULL_POLL", raising=False)
+    monkeypatch.setattr(lowend, "weak_now", lambda: True)
+    monkeypatch.setattr(plugin_hooks, "_LEVEL_WATCHERS", [])
+    pointer, now = [QPoint(50, 50)], [1000.0]
+    monkeypatch.setattr(main_window.QCursor, "pos", staticmethod(lambda: pointer[0]))
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastWindowRests")
+    try:
+        monkeypatch.setattr(w, "isVisible", lambda: True)
+        monkeypatch.setattr(w, "frameGeometry", lambda: QRect(0, 0, 1000, 700))
+        monkeypatch.setattr(w, "_watched_previews", set)
+        monkeypatch.setattr(main_window.time, "monotonic", lambda: now[0])
+        w._poll_engine()
+        now[0] += w.REST_AFTER_S - 1
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+        now[0] += 2
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_HIDDEN_MS
+        pointer[0] = QPoint(1500, 50)  # over a game on the other screen: still nobody at SprigCast
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_HIDDEN_MS
+        pointer[0] = QPoint(300, 60)
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_WEAK_MS
+        now[0] += w.REST_AFTER_S + 1
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_HIDDEN_MS
+        monkeypatch.setattr(w, "_watched_previews", lambda: {"horizontal"})  # a preview back on: the full pace
+        w._poll_engine()
+        assert w.timer.interval() == w.POLL_SHOWN_MS
+    finally:
+        monkeypatch.undo()
         w.close()

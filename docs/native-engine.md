@@ -158,8 +158,15 @@ To try the gates on a real PC, start SprigCast with `SPRIGCAST_ENGINE_FAULT` set
 `kind@seconds` items separated by commas, each optionally `xN` to repeat. `3@60` loses the graphics card a minute
 in (expect "rebuilding the device" then "the device is rebuilt" in the log, and the picture back within a
 moment); `2@60` is an access violation; `4@60` a stuck frame (the log says so, then that it is going again);
-`1@60x7` faults seven times running, so the engine stops and the log says the Python compositor draws again.
+`1@60x7` faults seven times running, so the engine stops and is started again.
 Recordings and streams should carry on through all of them.
+
+An engine that stopped is started again by itself (`render/native_again.py`): the old one is closed and a new one made
+on a thread of their own, then the render thread takes it over (`Engine._engine_again`) with the newest picture of every
+source. The canvas stands still meanwhile, about 0.2 s, and recordings and streams repeat the last frame; when it takes
+longer than 1.5 s the Python compositor draws until it is there. Up to five times in ten minutes, each after a longer
+wait, and at most twice after a frame that never ended (that engine can't be closed). After that Python draws until
+SprigCast is restarted. `SPRIGCAST_NO_ENGINE_RESTART=1` never starts it again.
 
 **A card that is behind.** Nothing in the frame waits on the graphics card, so the frame thread could hand a
 slow card more work than it finishes. Each drawn frame ends with a mark (an event query); when work handed over
@@ -235,8 +242,12 @@ changes, so no new snapshot is made each frame. With no slot free, or with `SPRI
 compositor draws it as before. Build's edited bloom and the sprig open in Build are views of the engine's as well
 (`STAGED_VIEW`, `PART_VIEW`) while a slot is free.
 
-Python's compositor still draws screenshots that leave something out, pictures of one source or of a bloom off
-air, full-size RGBA taps (a projector showing a view) and a canvas's outputs while it draws one of those (a frame older than one already handed on is never sent). If the native engine stops
+A picture of one source (`grab_source`) is a view of its own, also without its looks, with looks not applied yet,
+or of a placed sprig on air. A screenshot that leaves something out draws the sprigs that hold it a second time,
+for that view only (`snapshot_draws`, `without`); mid-transition it is the bloom being switched to.
+`SPRIGCAST_NO_NATIVE_SHOTS=1`: Python's compositor draws these pictures.
+
+Python's compositor still draws pictures of a sprig that isn't on air, full-size RGBA taps (a projector showing a view) and a canvas's outputs while it draws one of those (a frame older than one already handed on is never sent). If the native engine stops
 (faulted), Python's compositor draws the previews and outputs again by itself.
 
 ## Video, GIF and sound files (`sc_media_*`)
@@ -515,6 +526,8 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   (`tests/test_native_drawn.py`). A picture uploaded for the source (the show is over) replaces the list and lets
   its art go; a source keeps at most 16 spare pictures (48 MB) beyond those its newest list uses.
   `Drawn` keeps its transform as six numbers (crossing into Qt for every point cost more than painting).
+- **Chat's moving emotes** (`sources/chat.ChatBox.listed`): the box without them goes to the card once a message;
+  15 times a second only the emotes that moved on are sent, each at its own size (`tests/test_chat_source.py`).
 - **Now playing** (`store/now_playing.frame_listed`): the card's still part and its words are pictures made once
   per song; a sliding line is cut into thin upright slices on whole pixels, each with the opacity of the fade at
   the room's edges (the painted card faded them with a composition mask); the sound bars are two pieces of one
@@ -525,6 +538,9 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   is only where it's drawn. A fade between pictures of the same shape (mouth, eyes) sends just the box where they
   differ, blended, with the rest of the picture drawn as four crops of the art around it; a fade between
   different shapes sends the blended box they cover together (`tests/test_native_pngtuber.py`).
+- **Pond Cast** (`store/pond_cast.listed`): its painting code runs on a `drawn.Layered` instead of a QPainter: its
+  pictures go into the list, and the shapes and words between them are painted on small see-through pictures in the
+  same order. What holds still is a `part`, painted again only when what it shows changes.
 
 ## Phase 7: capture inside the engine (`native/core/src/capture_wgc.cpp`)
 

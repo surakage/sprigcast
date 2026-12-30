@@ -20,6 +20,7 @@ import functools
 import logging
 import os
 import sys
+import time
 import threading
 import weakref
 from pathlib import Path
@@ -1283,6 +1284,19 @@ def com_release(pointer: int) -> None:
         lib.sc_com_release(pointer)
 
 
+def encoder_device(engine_device: int) -> int:
+    """A second Direct3D 11 device on the engine's graphics card (sc_encoder_device), a reference of the caller's
+    (com_release). 0 when this engine is too old to make one; raises when the card wouldn't."""
+    fn = getattr(_lib(), "sc_encoder_device", None)  # added after interface 59
+    if fn is None:
+        return 0
+    if not getattr(fn, "_sc_typed", False):
+        fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], True
+    made = ctypes.c_void_p()
+    _check(fn(engine_device, ctypes.byref(made)))
+    return made.value or 0
+
+
 SPARE_FRAMES = 12  # of each size, kept to take output frames into again
 
 
@@ -1695,14 +1709,17 @@ class Engine:
         """Crash gate checks (tests only): 1 exception, 2 access violation, 3 lost card, 4 a 3 s stuck frame."""
         _check(_need().sc_engine_debug_fault(self.handle, kind))
 
-    def close(self) -> None:
+    def close(self, settle: float = 0.0) -> None:
+        """``settle``: SprigCast runs on, so other threads get this long to finish a call they are in."""
         if self._handle:
             lib = _need()
             for preview in list(self._previews):
                 lib.sc_engine_preview_detach(self._handle, preview)
             self._previews.clear()
-            lib.sc_engine_destroy(self._handle)
-            self._handle = ctypes.c_void_p()
+            handle, self._handle = self._handle, ctypes.c_void_p()  # no call finds it from here on
+            if settle:
+                time.sleep(settle)
+            lib.sc_engine_destroy(handle)
             drain_log()
 
     def __enter__(self):
@@ -2536,6 +2553,28 @@ class Writer:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
 
+    def fix_keyframes(self) -> bool:
+        """Keyframes only at the regular ones from now on, whoever asks for one (sc_writer_keys_fixed). False when
+        this engine is too old to be told."""
+        fn = getattr(self._lib, "sc_writer_keys_fixed", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_int], True
+        _check(self._call(fn, 1))
+        return True
+
+    def sound_from(self, samples: int) -> bool:
+        """Sound handed over from now on begins `samples` into the picture (sc_writer_sound_from). False when this
+        engine is too old to be told."""
+        fn = getattr(self._lib, "sc_writer_sound_from", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_int64], True
+        _check(self._call(fn, int(samples)))
+        return True
+
     def switch_encoder(self, codec: str, options: dict[str, str] | None = None) -> bool:
         """Swap the video encoder mid-stream (N16): the new one opens beside the old, takes over at its first
         keyframe and nothing drops; if it won't open, the old one carries on. False when this engine is too old to
@@ -2550,6 +2589,21 @@ class Writer:
         text = "\n".join(f"{k}={v}" for k, v in (options or {}).items())  # as video_options at the start
         code = self._call(fn, codec.encode("utf-8"), text.encode("utf-8"))
         if code == -1:  # SC_ERR_ARGUMENT: no such encoder, or it makes another codec
+            return False
+        _check(code)
+        return True
+
+    def move_device(self, device: int | None) -> bool:
+        """The video encoder goes on on another device of the same card, in the same file (sc_writer_move_device):
+        it opens there beside the running one and takes over at a picture from memory. False when this engine is too
+        old for it or the writer can't now."""
+        fn = getattr(self._lib, "sc_writer_move_device", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_void_p], True
+        code = self._call(fn, device or None)
+        if code == -1:  # SC_ERR_ARGUMENT
             return False
         _check(code)
         return True
@@ -3132,6 +3186,14 @@ class SoundVisual:
             pass
 
 
+def _later(lib, name: str, args: list):
+    """A function added after the interface number was last raised, or None in an older library."""
+    fn = getattr(lib, name, None)
+    if fn is not None and fn.argtypes is None:
+        fn.argtypes, fn.restype = args, ctypes.c_int
+    return fn
+
+
 class SoundMixer:
     """The engine's sound mixer (include/sprigcore.h sc_mixer): one 48 kHz stereo mix of every sound, mixed on a
     thread of the engine's own (clocked) so it never waits on Python. audio/native_mixer.py drives it like
@@ -3187,6 +3249,15 @@ class SoundMixer:
 
         data = np.ascontiguousarray(block, dtype=np.float32)
         _check(self._call(self._lib.sc_mixer_source_push, int(source), data.ctypes.data, int(data.shape[0])))
+
+    def quiet(self, source: int) -> bool:
+        """A pushed sound is silent until its next push: the engine queues the silence itself. False: an older
+        engine can't, so go on pushing."""
+        fn = _later(self._lib, "sc_mixer_source_quiet", [ctypes.c_void_p, ctypes.c_int])
+        if fn is None:
+            return False
+        _check(self._call(fn, int(source)))
+        return True
 
     def set_filters(self, source: int, filters: list[tuple]) -> None:
         """A sound's built-in filters in order: (FILTER_*, the sound it follows or 0, its numbers), or for
@@ -3288,6 +3359,17 @@ class SoundMixer:
             _check(self._call(self._lib.sc_mixer_levels, int(source), ctypes.byref(self._level)))
             lv = self._level
             return lv.peak_db, lv.rms_db, lv.level, int(lv.underruns)
+
+    def levels_of(self, sources: list[int]) -> list[tuple[float, float, float, int]]:
+        """levels() of each, in one call."""
+        fn = _later(self._lib, "sc_mixer_levels_of", [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.c_int,
+                                                      ctypes.POINTER(MixerLevel)])
+        if fn is None:
+            return [self.levels(source) for source in sources]
+        n = len(sources)
+        out = (MixerLevel * max(1, n))()
+        _check(self._call(fn, (ctypes.c_int * max(1, n))(*sources), n, out))
+        return [(lv.peak_db, lv.rms_db, lv.level, int(lv.underruns)) for lv in out[:n]]
 
     def capture(self, source: int, device: str = "", loopback: bool | int = False) -> SoundCapture:
         """Read a microphone or desktop sound (by name; "" = the Windows default) straight into this sound.

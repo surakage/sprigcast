@@ -447,7 +447,7 @@ def _ground(p, s: Shape, look: style.Style, kind: str, k: dict, bar, hangs: bool
     p.drawPath(outline)
 
 
-_KEPT: dict[tuple, Any] = {}  # a card's ground and its medal's ring at one size, drawn once (a few, newest kept)
+_KEPT: dict[tuple, Any] = painted.Kept()  # a card's ground and its medal's ring at one size, drawn once (a few, newest kept)
 KEEP = 12
 
 

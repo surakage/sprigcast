@@ -15,6 +15,9 @@ recording's encoder into dropping frames. So:
 from __future__ import annotations
 
 import logging
+import os
+import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 
@@ -56,7 +59,58 @@ def brand_fonts() -> list[str]:
     return [f for f in _FONTS_LOADED if f]
 
 
-_ART: dict[tuple, object] = {}  # (file, w, h) -> QImage
+UNUSED_S = 180.0  # a kept picture nothing drew from for this long is let go, on air or not
+_KEPTS: weakref.WeakSet[Kept] = weakref.WeakSet()
+
+
+class Kept(dict):
+    """A cache of pictures that are made again when they're needed, each knowing when it was last used.
+
+    forget_art() runs once nothing is going out. A stream that never ends never got there, so the pictures of every
+    card and game shown stayed: 85 MB of medal cards and 40 MB of ponds after one turn of each plugin at 1080p, and
+    the 24/7 Mac climbed all day (Maple, 0.7 test builds 5 and 6)."""
+
+    __hash__ = object.__hash__  # (by identity, for the list of them)
+
+    def __init__(self):
+        super().__init__()
+        self._used: dict = {}
+        _KEPTS.add(self)
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self._used[key] = time.monotonic()
+        return value
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:  # (not "in" first: it may go between the two, on another thread)
+            return default
+
+    def __setitem__(self, key, value) -> None:
+        self._used[key] = time.monotonic()
+        super().__setitem__(key, value)
+
+    def forget_unused(self, before: float) -> int:
+        """Let go of what was last used before that moment. Returns how many went."""
+        gone = [key for key, used in list(self._used.items()) if used < before]
+        for key in gone:
+            self._used.pop(key, None)
+            self.pop(key, None)
+        return len(gone)
+
+
+def forget_unused(now: float | None = None) -> int:
+    """Every Kept's pictures not used for UNUSED_S go (every 10 s, app/main.py). A card on screen keeps its own
+    picture: only what it was painted from goes. SPRIGCAST_KEEP_UNUSED_ART=1 keeps them all, as before."""
+    if os.environ.get("SPRIGCAST_KEEP_UNUSED_ART") == "1":
+        return 0
+    before = (time.monotonic() if now is None else now) - UNUSED_S
+    return sum(kept.forget_unused(before) for kept in list(_KEPTS))
+
+
+_ART: dict[tuple, object] = Kept()  # (file, w, h) -> QImage
 _SVG: dict[Path, bytes] = {}
 MOST_ART = 64
 
@@ -209,6 +263,7 @@ class Aside:
         self._shown = None
 
     def picture(self, key, paint, *args) -> np.ndarray | None:
+        """(`paint` may also give a core/drawn.Drawn: it's handed over as it is.)"""
         job = self._job
         if job is not None:
             if not job[1].done():
@@ -237,6 +292,8 @@ class Aside:
 
     def _paint(self, paint, args):
         image = paint(*args)
+        if hasattr(image, "places"):  # a list of pictures for the engine (core/drawn.py): nothing to turn into a frame
+            return image, (image.width, image.height)
         return self._frame(image), box_of(image)
 
     def width(self, frame: np.ndarray) -> int:

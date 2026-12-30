@@ -186,7 +186,12 @@ def test_paired_devices_survive_a_restart(monkeypatch):
         assert str(QSettings().value(control_server.DEVICES)).startswith("dpapi:")  # on disk now, encrypted
         first.deleteLater()
         again = control_server.ControlServer(_obs_api()[0])  # SprigCast opened again
+        unlocked = []
+        real = secret_store.unprotect
+        monkeypatch.setattr(secret_store, "unprotect", lambda v: unlocked.append(v) or real(v))
         assert [d.name for d in again.pairing.devices] == ["Stream Deck"] and key in again.keys()
+        assert not unlocked  # unchanged since start: an app's sign-in unlocks nothing (Dew, build 7: 513 ms held)
+        monkeypatch.setattr(secret_store, "unprotect", real)
         later = NativeSession(api=again.native, password="leafy", keys=again.keys(), pairing=again.pairing)
         out = list(later.receive(json.dumps({"auth": auth_string(key, later.salt, later.challenge)})))
         assert "welcome" in json.loads(out[0]) and later.key == key

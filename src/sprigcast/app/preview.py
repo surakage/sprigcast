@@ -61,7 +61,9 @@ MARGIN_OF_1080 = 48  # Keep Away From Edges: 48 px on a 1080 canvas, the same sh
 
 def edge_margin(width: float, height: float) -> float:
     return round(min(width, height) * MARGIN_OF_1080 / 1080)
-ACCENT = QColor(theme.ACCENT)
+# (Petal, user 2026-12-29) the frame, its pin and the guides lie on the canvas picture, which is dark in both themes: the
+# dark theme's bright green always (a light theme's deep green nearly vanished on it)
+ACCENT = QColor(theme.palette("slothbloom", theme.colors_in_use)["ACCENT"])
 NUDGE_PILL_S = 1.2  # the X/Y pill stays this long after an arrow-key nudge
 
 
@@ -272,6 +274,7 @@ class Preview(QWidget):
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
         self.live_look = False  # Live's stage: no checkerboard frame, room for the on-air ring
+        self.beside: tuple = ()  # Live's pictures side by side: all as tall as the least of them
         self.align = "center"  # Live's stage: "right"/"left" so two canvases sit together, evenly spaced
         self.ring: str | None = None
         self.zoom = 1.0  # 1 = the whole canvas fits; the wheel zooms at the mouse (Build only), Ctrl+0 fits again
@@ -300,6 +303,7 @@ class Preview(QWidget):
         self._hint_button_rect: QRectF | None = None
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
+        self.edge_only: set[str] = set()  # shown samples the plugin draws itself: only their edge and chip here
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.names: dict[str, str] = {}  # source id -> its name, for the picked leaf's label
@@ -448,7 +452,14 @@ class Preview(QWidget):
         return QRectF(round(x * dpr) / dpr, round(y * dpr) / dpr, w, h)
 
     def _fit_scale(self) -> float:
-        """Screen pixels per canvas pixel when the whole canvas fits."""
+        """Screen pixels per canvas pixel when the whole canvas fits, no taller than the one beside it on Live."""
+        scale = self._own_scale()
+        for other in self.beside if self.live_look else ():
+            if other.isVisible():
+                scale = min(scale, other._own_scale() * other.aspect[1] / self.aspect[1])
+        return scale
+
+    def _own_scale(self) -> float:
         top = 24.0 if self.show_title else 4.0
         pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
@@ -693,12 +704,6 @@ class Preview(QWidget):
             action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
-        samples = menu.addAction(tt("Plugin Samples"))
-        samples.setCheckable(True)
-        samples.setChecked(self.show_samples)
-        samples.setToolTip(tr("Samples in sprigs. Off: a plugin shows only when it pops up, or while picked"))
-        samples.triggered.connect(set_show_samples)
-        menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
         menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
@@ -798,6 +803,7 @@ class Preview(QWidget):
         cards stacked, a chip above one sat on the card over it (Dew, 0.6 test build 5: over the Ads Soon card).
         Above, below, right or left of its box, else inside its own bottom-right corner."""
         boxes, self._chips = self._chips, []
+        self._sample_boxes = list(boxes)  # (the size chip stays off a shown sample's words)
         if not boxes:
             return
         text = tr("Sample")
@@ -826,7 +832,7 @@ class Preview(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 160))
             p.drawRoundedRect(placed, 9, 9)
-            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.setPen(QColor("#ffffff"))  # (white on its own dark chip in both looks: Light drew dark on dark)
             p.drawText(placed, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
@@ -836,11 +842,12 @@ class Preview(QWidget):
             # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
             # blooms so i can organize them in my nested scenes"); on a bloom, only the picked one's. Switch off:
             # only the picked one's anywhere.
-            in_sprig = self.scene.kind == "part"
-            sample = (self.show_samples and in_sprig) or index == self.selected_index
+            # (user 12-27 20:07Z) each plugin's own right-click Show Sample: samples holds only those turned on
+            sample = (index == self.selected_index or item.source in self.samples
+                      or item.source in self.sprig_insides)
             # (or one the engine hasn't opened, so it has no status: the window painted its sample all the same;
             # Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal, Dew build 18)
-            if status == "idle" or (item.visible and (item.source in self.idle_ids
+            if status == "idle" or (item.visible and (item.source in self.idle_ids or item.source in self.edge_only
                                                       or (status is None and item.source in self.samples))):
                 if sample:
                     self._paint_sample(p, item)
@@ -860,7 +867,7 @@ class Preview(QWidget):
             box = shape.boundingRect()
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+            p.setPen(QPen(ACCENT, 1.5))
             p.setBrush(QColor(theme.STAGE_EMPTY))
             p.drawPolygon(shape)
             side = min(box.width(), box.height())
@@ -951,7 +958,9 @@ class Preview(QWidget):
             path = QPainterPath()
             path.addPolygon(clip)
             p.setClipPath(path, Qt.ClipOperation.IntersectClip)
-        if picture is not None and not picture.isNull():
+        if source_id in self.edge_only:
+            pass  # its card is in the canvas picture already
+        elif picture is not None and not picture.isNull():
             p.setOpacity(0.82)
             k = min(box.width() / picture.width(), box.height() / picture.height())
             w, h = picture.width() * k, picture.height() * k
@@ -972,7 +981,7 @@ class Preview(QWidget):
             if box.width() < 6 or box.height() < 6:
                 p.restore()
                 return
-        p.setPen(QPen(QColor(theme.ACCENT), 1.2, Qt.PenStyle.DashLine))
+        p.setPen(QPen(ACCENT, 1.2, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)
         if box.width() >= 64 and box.height() >= 26:
@@ -1251,7 +1260,7 @@ class Preview(QWidget):
         if not guides:
             return
         bw, bh = self._bounds()
-        p.setPen(QPen(QColor(theme.ACCENT), 1, Qt.PenStyle.DashLine))
+        p.setPen(QPen(ACCENT, 1, Qt.PenStyle.DashLine))
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
@@ -1294,7 +1303,7 @@ class Preview(QWidget):
         top = min(foot.y(), self.height()) - height - 10
         pill = QRectF((self.width() - width) / 2, max(4.0, top), width, height)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.ACCENT), 1))
+        p.setPen(QPen(ACCENT, 1))
         p.setBrush(QColor(theme.PANEL))
         p.drawRoundedRect(pill, height / 2, height / 2)
         p.setPen(QColor(theme.TEXT))
@@ -1308,7 +1317,7 @@ class Preview(QWidget):
         if not marks:
             return
         p.save()
-        p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+        p.setPen(QPen(ACCENT, 1.5))
         for axis, start, end, across in marks:
             a, b = ((start, across), (end, across)) if axis == 0 else ((across, start), (across, end))
             wa, wb = self.to_widget(*a), self.to_widget(*b)
@@ -1386,8 +1395,8 @@ class Preview(QWidget):
         if not item.locked:  # a locked leaf has nothing to grab: the outline only
             turn = math.degrees(math.atan2(top_right.y() - top_left.y(), top_right.x() - top_left.x()))
             cropping = self.cropping()
-            fill = ACCENT if cropping else QColor(theme.TEXT_BRIGHT)  # Crop on: the handles turn green
-            edge = QColor(theme.BG) if cropping else ACCENT
+            fill = ACCENT if cropping else QColor("#eef4f0")  # Crop on: the handles turn green
+            edge = QColor("#0b120f") if cropping else ACCENT
 
             ratio = self.devicePixelRatioF() or 1.0
 
@@ -1539,12 +1548,18 @@ class Preview(QWidget):
         return pill
 
     def _paint_size_chip(self, p: QPainter, rect: QRectF) -> None:
-        """Build: the canvas's size in its corner, and how to leave a sprig that's open in place."""
+        """Build: how to leave a sprig that's open in place, in the canvas's corner (its size is said over the canvas)."""
         self._size_chip = QRectF()
         self._canvas_rect = QRectF(rect)
         if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
             return
-        words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        words = tr(self.subtitle) if self.inner is not None and self.subtitle else ""
+        if not words:
+            return
+        spot = QRectF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8,
+                      p.fontMetrics().horizontalAdvance(words) + 24, 26)
+        if any(spot.intersects(b) for b in getattr(self, "_sample_boxes", ())):  # (Petal) a sample shows there
+            return
         self._size_chip = self._pill(p, words, lambda _w, _h: QPointF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8))
 
     def _paint_name(self, p: QPainter, item, size, corners) -> None:

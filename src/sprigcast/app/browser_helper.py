@@ -614,6 +614,10 @@ class RemoteHost:
             return None
         return sound.read(n)
 
+    def page_sound(self, source_id: str):
+        """The page's app/page_sound.py PageSound, which can feed the engine's mixer itself."""
+        return self._sounds.get(source_id)
+
     def sound_note(self, source_id: str) -> str:
         sound = self._sounds.get(source_id)
         return "plays on desktop audio" if sound is not None and sound.on_desktop_reason else ""

@@ -21,8 +21,12 @@ CHOICES = [(STAY, "Stay On Screen"), (HIDE, "Hide After")]
 # (user 2026-12-13 "the show in are for plugins that are triggered like rewards and such so that if you dont have the
 # space for the overlay you can still have the message work") never on screen, not even in Build: chat says it all
 CHAT = "chat"
-CHAT_CHOICES = [*CHOICES, (CHAT, "Chat Message Only")]
-LABEL = "On Screen"
+HIDDEN = (CHAT, "Hide, Chat Only")
+CHAT_CHOICES = [*CHOICES, HIDDEN]
+# (user 2026-12-30 "allow them not to use overlay option to hide or show it so for slower computers it can be for chat
+# only") a game that plays in chat: its picture shows, or nothing is drawn or heard and chat gets everything
+OVERLAY = [(STAY, "Show"), HIDDEN]
+LABEL = "Overlay"
 FADE_IN = 0.3  # seconds
 FADE_OUT = 0.6
 STEPS = 10  # faded copies per fade
@@ -34,6 +38,14 @@ PLACED = False
 # main window sets this while Build is open and nothing goes out (no stream, no recording). One picture feeds both the
 # Build preview and the output, so once something goes out the cards hide as they would on air, in Build too.
 EDITING = False
+# (user 2026-12-27 20:07Z) and only the plugins whose right-click Show Sample is on: the main window keeps this to
+# their leaf ids, so a card or sample isn't on Build's canvas all the time
+SAMPLES: set[str] = set()
+
+
+def editing(source_id: str | None) -> bool:
+    """Build is open, nothing goes out, and this plugin's Show Sample is on (no id: Build is open)."""
+    return EDITING and (source_id is None or source_id in SAMPLES)
 
 
 def stays(settings: dict[str, Any]) -> bool:
@@ -44,6 +56,20 @@ def chat_only(settings: dict[str, Any]) -> bool:
     return str(settings.get(KEY) or HIDE) == CHAT
 
 
+def nothing(source, w: int, h: int) -> np.ndarray | None:
+    """What a painted card (its _card an Aside, its _frame a Frame) hands over while it's chat only: one clear frame,
+    then nothing new, with its pictures let go."""
+    from sprigcast.core import painted
+
+    if source._card.landed == ("unseen",):
+        return None
+    source._card.drop()
+    source._card.landed = ("unseen",)
+    source._frame.release()
+    source.status = "playing in chat only"
+    return painted.clear_frame(w, h)
+
+
 def _ease(t: float) -> float:
     return t * t * (3 - 2 * t)
 
@@ -51,7 +77,8 @@ def _ease(t: float) -> float:
 class Showing:
     """One card's fade: step(want) each tick, then out(frame) the picture to hand over."""
 
-    def __init__(self, placed_for: float = 0.0):
+    def __init__(self, placed_for: float = 0.0, owner: str | None = None):
+        self.owner = owner  # the leaf's id: held up in Build only while its Show Sample is on
         now = time.monotonic()
         self.until = now + (max(0.0, placed_for) if PLACED else 0.0)  # placed (or settings changed): shown until then
         self.level = 0.0  # 0 hidden .. 1 fully shown (before easing)
@@ -75,7 +102,7 @@ class Showing:
             self._for_editing = False
             self.level = 0.0
             return self.level
-        if EDITING:
+        if editing(self.owner):
             self._for_editing = not want  # up only so Build can show it
             want = True
         elif self._for_editing:

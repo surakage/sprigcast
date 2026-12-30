@@ -30,7 +30,9 @@ pondcast.clear, pondcast.pause, pondcast.resume, pondcast.move, pondcast.tournam
 !pond move [spot], !pond tournament [minutes|end], !pond frenzy.
 
 Light: each spot's picture is read once and kept, with the line and board; each moving picture copies it and draws only the
-bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). Nothing is drawn while the pond is quiet
+bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). With SprigCast's engine drawing, the pond, the
+angler, the rod, the fish and a landed catch's card are placed by it, and only the rings, drops, line and new words are
+painted (listed(); SPRIGCAST_POND_PAINTED=1 paints it all, as before). Nothing is drawn while the pond is quiet
 (rain and snow drift at 12 a second). Hide When Quiet takes the card away until the next cast.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -40,12 +42,15 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import random
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from sprigcast import art_packs
 from sprigcast import community
 from sprigcast import plugin_store
 from sprigcast import pond_game as pg
@@ -53,18 +58,21 @@ from sprigcast import pond_sounds
 from sprigcast import stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted
+from sprigcast.core import drawn, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 111, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 118, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Settings in nine short steps of cards: where chat plays, on and off extras and the card's size are cards you press, the three tournament prizes have a box each, and Feeding Frenzy is its own switch."}
+          "new": "Lighter: drawn by SprigCast's engine. "
+                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+                 "Before: The day's free Worms no longer make SprigCast pause when a viewer first chats. "
+                 "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -193,9 +201,7 @@ def daily_bait(key: str, name: str, settings: dict[str, Any], now: float) -> int
     mine = acorn_extras.pouch(key)
     if mine.get(BAIT_DAY) == today:
         return 0
-    for _ in range(mine.get(BAIT_DAY, 0)):
-        acorn_extras.pouch_take(key, BAIT_DAY)
-    acorn_extras.pouch_add(key, BAIT_DAY, today, name)
+    acorn_extras.pouch_set(key, BAIT_DAY, today, name)  # (one save, not one for each day of the old number)
     given = bag_add(key, name, pg.REGULAR_BAIT, count)
     if given:
         if not _DAILY["names"]:
@@ -430,7 +436,7 @@ def _day(at: float) -> str:
 
 def _show(now: float, sheet: dict[str, Any], settings: dict[str, Any]) -> None:
     """Open the Fishing Book or a size board on the card, once no catch is on it."""
-    if settings.get("show_book", True):
+    if settings.get("show_book", True) and not showing.chat_only(settings):
         _STATE["sheet"] = {**sheet, "asked": now}
 
 
@@ -672,6 +678,11 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
     return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
 
 
+def _no_pranks(settings: dict[str, Any]) -> bool:
+    """Nothing is there to splash or swim across: chat only, or the one thin line. Nobody pays Bits for a prank then."""
+    return showing.chat_only(settings) or _small(settings)
+
+
 def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
     """What the Twitch extension's panel offers here. First a cast, [id, label, 0, Leaves]: the same Leaves as !cast
     (Chat Cast Costs; 0 is free) and never Bits, since a Bits cast caught nothing a Leaves cast didn't (user
@@ -681,7 +692,8 @@ def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
     settings = settings if settings is not None else dict(_SETTINGS)
     rows = [["cast", "Cast Now", 0, _cast_cost(settings)]]
     if settings.get("bits_pond", True):
-        rows += [[item, label, bits] for item, (label, bits) in BITS.items() if item != f"move_{POND.spot}"]
+        rows += [[item, label, bits] for item, (label, bits) in BITS.items()
+                 if item != f"move_{POND.spot}" and not (item.startswith("prank_") and _no_pranks(settings))]
     return rows
 
 
@@ -1112,8 +1124,10 @@ def _bits_event(key: str, name: str, boost: str, settings: dict[str, Any], now: 
                settings)
         return True, "The Pond Monster is coming up!"
     if boost in ("prank_splash", "prank_fish"):
+        if _no_pranks(settings):
+            return False, "The pond isn't on screen right now."
         prank = _STATE.get("prank")
-        if prank and prank["until"] > now:
+        if prank and prank["until"] > now and not prank.get("demo"):  # a real one takes a preview's place
             return False, "A prank is already showing."
         kind = boost[6:]
         _STATE["prank"] = {"kind": kind, "at": now, "until": now + PRANK_S[kind], "by": name}
@@ -1233,6 +1247,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if POND.now is None:  # the last cast just ended: the next in line goes out now, not a second later
             POND.next_cast(now, lambda cast: _send_out(cast, settings))
         return
+    if showing.chat_only(settings) and "until" in done:
+        done["until"] = now  # no catch card to look at: the next in line goes out at once
     if "caught" in done:
         _landed(done, settings)
     elif "lost" in done:
@@ -1264,6 +1280,8 @@ def look_now(api) -> None:
     if settings is None:
         READER.reset()
         return
+    if showing.chat_only(settings):
+        settings["say_catches"] = True  # chat is all there is
     _SETTINGS.update(settings)
     _rewards(settings)
     _own_catches(settings)
@@ -1408,10 +1426,96 @@ def _box(settings: dict[str, Any]) -> tuple[int, int]:
     return (SMALL_W, SMALL_H) if _small(settings) else (W, H)
 
 
+# Preview (Dew, build 6: "a streamer can't see a catch, a fight or a Bits event before going live") ----------------
+# A made-up cast played on the card: it is never in POND.now, so nothing is said in chat, paid, saved or scored.
+
+PREVIEWS = (("twitch:catch", "A Catch"), ("twitch:fight", "A Big Fish Fight"), ("twitch:bits", "A Bits Event"))
+DEMO_NAME, DEMO_WAIT_S, DEMO_FIGHT_S, DEMO_SHOW_S = "Moplet", 2.5, 6.0, 6.0
+DEMO_CATCH = {"id": "rainbow-trout", "name": "Rainbow Trout", "rarity": "uncommon", "size": 1.2, "leaves": 17,
+              "cm": 51, "kg": 1.6, "stars": 2}
+DEMO_BIG = {"id": "tiger-muskie", "name": "Tiger Muskie", "rarity": "epic", "size": 1.6, "leaves": 180,
+            "cm": 118, "kg": 14.2, "stars": 3}
+
+
+class _DemoFight:
+    """A fight that wins itself: the bar fills as three made-up helpers reel."""
+
+    need, helpers = 12, ("Budling", "Hootlet", "Kettlekit")
+    shares = tuple((name, "twitch", 30) for name in helpers)
+
+    def __init__(self, now: float):
+        self.start, self.until = now, now + DEMO_FIGHT_S + 4.0
+
+    def progress(self, now: float) -> float:
+        return max(0.0, min(float(self.need), self.need * (now - self.start) / DEMO_FIGHT_S))
+
+
+def preview(kind: str, now: float) -> bool:
+    """Play a made-up catch, fight or Bits event on the card. False while a real cast or another preview is on."""
+    if kind == "bits":
+        prank = _STATE.get("prank")
+        if prank and prank["until"] > now:
+            return False
+        _STATE["prank"] = {"kind": "fish", "at": now, "until": now + PRANK_S["fish"], "by": DEMO_NAME, "demo": True,
+                           "fish": pg.monster_of(POND.spot, POND.season, POND.time)["id"]}
+        POND.version += 1
+        return True
+    if kind not in ("catch", "fight") or POND.now is not None or _STATE.get("demo") is not None:
+        return False
+    _STATE["demo"] = _made_up(kind, now)
+    POND.version += 1
+    return True
+
+
+def _demo(now: float) -> dict[str, Any] | None:
+    """The made-up cast as it stands at `now` (the same dict all through, as a real cast is), None once it is over
+    or a real cast has started."""
+    cast = _STATE.get("demo")
+    if cast is None:
+        return None
+    if POND.now is not None or now > cast.get("until", now):
+        _STATE["demo"] = None
+        return None
+    return _play_on(cast, now)
+
+
+def _made_up(kind: str, now: float) -> dict[str, Any]:
+    return {"kind": kind, "demo": True, "name": DEMO_NAME, "place": "twitch", "key": "", "rod": "willow",
+            "bait": "honey", "start": now, "bite_at": now + pg.CAST_S + DEMO_WAIT_S}
+
+
+def _play_on(cast: dict[str, Any], now: float) -> dict[str, Any]:
+    """A made-up cast brought on to `now`: its bite, its fight and its catch, each when its moment comes."""
+    bite = cast["bite_at"]
+    if cast["kind"] == "catch":
+        if now >= bite and "caught" not in cast:
+            cast.update(caught=dict(DEMO_CATCH), landed_at=bite, new=True, total=1240,
+                        until=bite + pg.LEAP_S + DEMO_SHOW_S)
+    elif now >= bite + DEMO_FIGHT_S and "caught" not in cast:
+        cast.update(caught=dict(DEMO_BIG), landed_at=bite + DEMO_FIGHT_S, new=True, total=1240,
+                    helped=_DemoFight.shares, until=bite + DEMO_FIGHT_S + DEMO_SHOW_S)
+    elif now >= bite and "fight" not in cast:
+        cast.update(hooked=dict(DEMO_BIG), hooked_at=bite, fight=_DemoFight(bite))
+    return cast
+
+
+def preview_view(kind: str) -> dict[str, Any]:
+    """One still of a preview, for the settings pop-up's picture."""
+    out = sample_view()
+    if kind == "fight":
+        out.pop("caught", None)
+        out.update(phase="fight", at=2.0, fight=(7.0, _DemoFight.need, 9, 3, DEMO_BIG["rarity"]))
+    elif kind == "bits":
+        out.pop("caught", None)
+        out.update(phase="idle", line=[], waiting=0,
+                   prank=("fish", 3.0, DEMO_NAME, pg.monster_of(out["spot"], out["season"], out["time"])["id"]))
+    return out
+
+
 def view(now: float, small: bool = False) -> dict[str, Any]:
     """What the card shows at `now`: the parts that change only when something happens, and the moving parts as
     a phase ("idle", "cast", "wait", "bite", "fight", "leap", "lost") and how far into it (seconds, to the frame)."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     t = POND.tournament
     out: dict[str, Any] = {"paused": POND.paused, "line": [c["name"] for c in POND.line[:4]], "spot": POND.spot,
                            "season": POND.season, "time": POND.time, "waiting": len(POND.line),
@@ -1459,8 +1563,15 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
             if now % JUMP_EVERY_S < JUMP_S:
                 out["jump"] = (int(now // JUMP_EVERY_S), _step(now % JUMP_EVERY_S))
         return out
+    return _cast_view(cast, now, out)
+
+
+def _cast_view(cast: dict[str, Any], now: float, out: dict[str, Any]) -> dict[str, Any]:
+    """The cast's own part of view(): who, the phase and how far into it."""
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""),
                angler=angler_of(str(cast.get("key") or "")))
+    if cast.get("demo"):
+        out.pop("angler")  # a preview shows the critter that ships with the pond, never an empty dock
     if cast.get("monster"):
         out.update(name="The chat", monster=str(cast.get("by") or "Someone"))
     start = cast.get("start", now)
@@ -1504,7 +1615,7 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
     """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
     the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
     quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
-    cast = POND.now
+    cast = _demo(now) or POND.now  # (a real cast ends a preview for good)
     done: set = _HEARD["done"]
     out: list[tuple[str, float]] = []
 
@@ -1528,6 +1639,12 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
     if _HEARD["cast"] is not cast:
         done.clear()
         _HEARD["cast"] = cast
+    _cast_cues(cast, now, once)
+    return out
+
+
+def _cast_cues(cast: dict[str, Any], now: float, once) -> None:
+    """A cast's own part of sound_cues(): once(key, sound, loudness) for each sound whose moment is `now`."""
     start = float(cast.get("start", now))
     fight = cast.get("fight")
     waiting = fight is None and "caught" not in cast and "lost" not in cast
@@ -1559,7 +1676,69 @@ def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
         for n in (1.6, 0.7):
             if n - 0.3 < left <= n:
                 once(("nibble", n), "nibble", 0.8)
-    return out
+
+
+class Film:
+    """A preview played in the settings pop-up's own Preview (user 2026-12-28 "doesnt show the actual preview properly
+    or does it make any sounds"): moving pictures and the sound that goes with them. It touches nothing of the real
+    pond, so it plays the same with the pond busy, paused or not on a bloom at all."""
+
+    def __init__(self, kind: str, settings: dict[str, Any]):
+        self.kind, self.settings = kind, settings
+        lasts = {"catch": pg.CAST_S + DEMO_WAIT_S + pg.LEAP_S + DEMO_SHOW_S,
+                 "fight": pg.CAST_S + DEMO_WAIT_S + DEMO_FIGHT_S + DEMO_SHOW_S}
+        self.seconds = lasts.get(kind, PRANK_S["fish"])
+        self._cast = _made_up(kind, 0.0)
+        self._rest = sample_view()
+        for key in ("caught", "at", "left", "clock", "new"):
+            self._rest.pop(key, None)
+
+    def view(self, t: float) -> dict[str, Any]:
+        out = {**self._rest, "phase": "idle"}
+        if self.kind == "bits":
+            fish = pg.monster_of(out["spot"], out["season"], out["time"])["id"]
+            return {**out, "idle": 0, "prank": ("fish", _step(t), DEMO_NAME, fish)}
+        if t < self._cast["start"]:
+            return out
+        if t < self._cast.get("landed_at", 0.0) or t < self._cast.get("hooked_at", 0.0):  # played again from its start
+            self._cast = _made_up(self.kind, 0.0)
+        return _cast_view(_play_on(self._cast, t), t, out)
+
+    def picture(self, t: float, detail: float = 0.5):
+        return paint(self.view(max(0.0, min(t, self.seconds))), self.settings, detail)
+
+    def sound(self) -> np.ndarray | None:
+        """The whole of it, 48 kHz stereo, as loud as the pond's own Sound Level makes it. None with Sounds off."""
+        if not self.settings.get("sound", True):
+            return None
+        out = np.zeros((int(self.seconds * pond_sounds.RATE), 2), dtype=np.float32)
+        done: set = set()
+
+        def put(t: float, name: str, gain: float) -> None:
+            part = pond_sounds.sfx(name)[:max(0, len(out) - int(t * pond_sounds.RATE))]
+            out[int(t * pond_sounds.RATE):][:len(part)] += part * gain
+
+        if self.kind == "bits":
+            put(0.0, "splash", 0.6)  # the giant fish's wake
+            return _loudness(out, self.settings)
+        cast = _made_up(self.kind, 0.0)
+        for step in range(int(self.seconds * 100)):
+            t = step / 100
+
+            def once(key, name: str, gain: float = 1.0, t: float = t) -> None:
+                if name and key not in done:
+                    done.add(key)
+                    put(t, name, gain)
+
+            _cast_cues(_play_on(cast, t), t, once)
+        return _loudness(out, self.settings)
+
+
+def _loudness(block: np.ndarray, settings: dict[str, Any]) -> np.ndarray:
+    """Sounds added up, at the pond's Sound Level: never breaking up when they pile on."""
+    level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
+    out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)
+    return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
 
 
 SCENE = (28.0, 108.0, 712.0, 484.0)  # where the pond is drawn on the card
@@ -1651,7 +1830,7 @@ def look_of(spot: str, season: str, time: str) -> dict[str, Any]:
     return look
 
 
-_SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
+_SCENES: dict[tuple, Any] = getattr(painted, "Kept", dict)()  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
 
 
 # A cast is shown from three places (user 2026-12-24: "third person view and a close up at the lure in the water"): from
@@ -1662,7 +1841,8 @@ VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3
          "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0), "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0)}
 ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
 # From SprigCast, not from beside this file: adding a plugin copies only its .py, so its pictures were never found
-ANGLER = plugin_store.STORE_DIR / "assets" / "pond_cast" / "angler"
+def angler_art() -> Path:
+    return art_packs.folder("pond_cast/angler")
 ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 286, 310 / 314), 314, 150 / 2.3  # its feet in the picture; dots a game unit
 ANGLER_HAND = (0.62, 1.55)  # where it holds the rod, in front of its body: game units right of and above its feet
 # The rod's tip with nothing on the line, per view: seen close from behind, the angler holds it lower and further out.
@@ -1671,7 +1851,7 @@ LURES = plugin_store.STORE_DIR / "assets" / "pond_cast" / "lures"
 LURE_TIE, LURE_MIDDLE, LURE_MOUTH = (0.116, 0.375), (0.5, 0.47), (0.2, 0.47)  # shares of the lure's picture
 LURE_LONG = 3.4  # game units, nose ring to tail hook, on the whole pond (sign-sized, like the old float)
 ROD_LURES = {"twig": "perch", "bamboo": "shad", "willow": "fire", "moon": "night"}  # each rod comes with its own
-_ANGLERS: dict[tuple, Any] = {}
+_ANGLERS: dict[tuple, Any] = getattr(painted, "Kept", dict)()
 _LURES: dict[str, Any] = {}
 _NO_VIEW: set[tuple] = set()
 
@@ -1692,11 +1872,12 @@ def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
     from PySide6.QtGui import QImage
 
     key = (detail, spot, season, time, view)
-    if key in _SCENES:
-        return _SCENES[key]
+    kept = _SCENES.get(key)
+    if kept is not None:
+        return kept
     if key[1:] in _NO_VIEW:
         return None
-    image = QImage(str(PONDS / f"{spot}-{season}-{time}-{view}.webp"))
+    image = QImage(str(ponds_art() / f"{spot}-{season}-{time}-{view}.webp"))
     if image.isNull():
         _NO_VIEW.add(key[1:])
         return None
@@ -1757,7 +1938,9 @@ def angler_of(key: str) -> str:
         return ""
     critter = critter.split("-glimmer")[0]
     if critter and critter not in _HAS_SET:
-        _HAS_SET[critter] = (ANGLER / f"{critter}-stand0.webp").is_file()
+        _HAS_SET[critter] = (angler_art() / f"{critter}-stand0.webp").is_file()
+    if not _HAS_SET[critter] and not (angler_art() / f"{ANGLER_DEFAULT}-stand0.webp").is_file():
+        return ""  # (the pictures aren't downloaded yet: the rod stands in its holder)
     return critter if _HAS_SET[critter] else ANGLER_DEFAULT
 
 
@@ -1801,7 +1984,7 @@ def fishing_set(critter: str) -> dict:
         try:
             import json
 
-            found = json.loads((ANGLER / f"{critter}-fishing.json").read_text(encoding="utf-8"))
+            found = json.loads((angler_art() / f"{critter}-fishing.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
         if not isinstance(found, dict):
@@ -1819,11 +2002,11 @@ def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: floa
 
     image = _ANGLERS.get((critter, pose))
     if image is None:
-        image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+        image = QImage(str(angler_art() / f"{critter}-{pose}.webp"))
         move = pose.rstrip("0123456789")
         if image.isNull() and move in POSE_STAND_INS:
             pose = POSE_STAND_INS[move] + pose[len(move):]
-            image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+            image = QImage(str(angler_art() / f"{critter}-{pose}.webp"))
         if len(_ANGLERS) > 60:  # a couple of critters' sets at most are kept
             _ANGLERS.clear()
         _ANGLERS[(critter, pose)] = image
@@ -1998,7 +2181,18 @@ def _rgb(text: str) -> tuple[int, int, int]:
     return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
 
 
-PONDS = plugin_store.STORE_DIR / "assets" / "pond_cast" / "ponds"
+def ponds_art() -> Path:
+    return art_packs.folder("pond_cast/ponds")
+
+
+def _art_here(pack: str) -> None:
+    """The big pictures were downloaded: what was drawn without them is made again."""
+    if pack == "pond_cast":
+        for kept in (_HAS_SET, _SETS, _ANGLERS, _SCENES, _NO_VIEW, _BASES, _ROUND):
+            kept.clear()
+
+
+art_packs.on_ready(_art_here)
 
 
 def _keep_scene(key: tuple, image):
@@ -2013,7 +2207,7 @@ def _real_pond(detail: float, spot: str, season: str, time: str):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
 
-    image = QImage(str(PONDS / f"{spot}-{season}-{time}.webp"))
+    image = QImage(str(ponds_art() / f"{spot}-{season}-{time}.webp"))
     if image.isNull():
         return None
     _x, _y, w, h = SCENE
@@ -2346,7 +2540,7 @@ def _pop(t: float) -> float:
     return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
 
 
-_BASES: dict[tuple, Any] = {}  # the parts that only change when something happens, drawn once and copied each frame
+_BASES: dict[tuple, Any] = getattr(painted, "Kept", dict)()  # the parts that only change when something happens, drawn once and copied each frame
 painted.at_rest("pond cast", lambda: (_BASES.clear(), _SCENES.clear()))
 
 
@@ -2710,11 +2904,29 @@ def _fish_image(caught: dict, width: int):
 
 _CURIOS: dict[tuple, Any] = {}
 CARD = (190.0, 122.0, 388.0, 446.0)  # the catch card, over the pond
+CARD_STILL_S = 1.65  # by then it has popped in, been stamped and its Leaves are counted
 
 
 def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, detail: float) -> None:
-    """The catch card: rarity, the fish's picture, its name, who caught it, its length, weight and stars, the
-    Leaves it gave (counting up) and the angler's Leaves now, with NEW! and Record! when they apply."""
+    """The catch card at one moment. Once it has popped in and counted up only its fish bobs (and a rare one's rays
+    turn), so when the engine draws the card its paper and its words are kept."""
+    x, y, w, h = CARD
+    still = at >= CARD_STILL_S and v.get("left", 9.0) >= FADE_S and isinstance(p, drawn.Layered)
+    shows = (repr(sorted(v["caught"].items())), (pen.text_color.rgba(), pen.accent.rgba(), pen.family),
+             *(repr(v.get(k)) for k in ("name", "total", "helped", "page", "new", "record")))
+    whole = (x - 0.17 * w - 4, y - 0.07 * h - 4, x + 1.17 * w + 4, y + 1.07 * h + 4)
+    for layer in ("paper", "rays", "halo", "fish", "words", "sparks"):
+        if still and layer in ("paper", "halo", "words"):
+            p.part(f"card {layer}", shows, whole,
+                   lambda q, layer=layer: _draw_card(q, sg.Pen(q, settings), v, at, detail, layer))
+        else:
+            _draw_card(p, pen, v, at, detail, layer)
+
+
+def _draw_card(p, pen, v: dict[str, Any], at: float, detail: float, layer: str) -> None:
+    """One layer of the catch card, back to front: its "paper" (with a glow round it), slow "rays" behind a rare fish,
+    a "halo", the "fish", the "words" (rarity, name, who caught it, its length, weight and stars, the Leaves it gave,
+    counting up, and the angler's Leaves now, with NEW! and Record! when they apply) and a rare one's "sparks"."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import (
         QColor,
@@ -2742,22 +2954,23 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     card = QRectF(x, y, w, h)
     shape = QPainterPath()
     shape.addRoundedRect(card, 28, 28)
-    glow = QRadialGradient(QPointF(cx, cy), w * 0.66)
-    glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 90))
-    glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(glow)
-    p.drawEllipse(QPointF(cx, cy), w * 0.66, h * 0.56)
-    paper = QLinearGradient(card.topLeft(), card.bottomLeft())
-    paper.setColorAt(0.0, QColor.fromRgbF(1 - (1 - tint.redF()) * 0.25, 1 - (1 - tint.greenF()) * 0.25,
-                                          1 - (1 - tint.blueF()) * 0.25))
-    paper.setColorAt(0.55, QColor(250, 248, 240))
-    paper.setColorAt(1.0, QColor(244, 240, 228))
-    p.setBrush(paper)
-    p.drawPath(shape)
+    if layer == "paper":
+        glow = QRadialGradient(QPointF(cx, cy), w * 0.66)
+        glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 90))
+        glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(cx, cy), w * 0.66, h * 0.56)
+        paper = QLinearGradient(card.topLeft(), card.bottomLeft())
+        paper.setColorAt(0.0, QColor.fromRgbF(1 - (1 - tint.redF()) * 0.25, 1 - (1 - tint.greenF()) * 0.25,
+                                              1 - (1 - tint.blueF()) * 0.25))
+        paper.setColorAt(0.55, QColor(250, 248, 240))
+        paper.setColorAt(1.0, QColor(244, 240, 228))
+        p.setBrush(paper)
+        p.drawPath(shape)
     rare = caught["rarity"] in ("epic", "legendary", "treasure")
     picture = QRectF(x + 22, y + 58, w - 44, 196)
-    if rare or caught["rarity"] == "rare":  # slow rays behind the fish
+    if layer == "rays" and (rare or caught["rarity"] == "rare"):  # slow rays behind the fish
         p.save()
         p.setClipRect(picture.adjusted(-10, -10, 10, 10))
         p.translate(picture.center())
@@ -2771,91 +2984,94 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
             ray.closeSubpath()
             p.drawPath(ray)
         p.restore()
-    halo = QRadialGradient(picture.center(), picture.width() * 0.5)
-    halo.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 140))
-    halo.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
-    p.setBrush(halo)
-    p.drawEllipse(picture.center(), picture.width() * 0.5, picture.height() * 0.55)
-    image = _fish_image(caught, int((picture.width() - 10) * detail))
-    if image is not None:
-        bob = math.sin(at * 2.4) * 4
-        room = picture.adjusted(4, 4, -4, -4)
-        tall = room.width() * image.height() / image.width()
-        p.drawImage(QRectF(room.x(), room.center().y() - tall / 2 + bob, room.width(), tall), image)
-    p.save()
-    p.setClipPath(shape)
-    p.fillRect(QRectF(x, y, w, 46), tint)
-    p.restore()
-    pen.text(QRectF(x, y + 4, w, 40), caught["rarity"].upper(), 24, QColor(24, 24, 22), Qt.AlignmentFlag.AlignCenter,
-             QFont.Weight.Black)
-    ink, soft = QColor(32, 36, 34), QColor(96, 100, 96)
-    pen.text(QRectF(x + 16, y + 258, w - 32, 44), caught["name"], 34, ink, Qt.AlignmentFlag.AlignCenter,
-             QFont.Weight.Black)
-    who = f"{'fished up' if caught.get('curio') else 'caught'} by {v.get('name', '')}"
-    pen.text(QRectF(x + 16, y + 300, w - 32, 26), who, 18, soft, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
-    chips = [] if caught.get("curio") else [f"{caught['cm']} cm", f"{caught.get('kg', 0)} kg",
-                                            "★" * caught.get("stars", 1) + "☆" * (3 - caught.get("stars", 1))]
-    if chips:
-        cw = (w - 56) / 3
-        for i, words in enumerate(chips):
-            chip = QRectF(x + 20 + i * (cw + 8), y + 334, cw, 34)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 22))
-            p.drawRoundedRect(chip, 17, 17)
-            gold = i == 2
-            pen.text(chip, words, 20, QColor(196, 140, 30) if gold else ink, Qt.AlignmentFlag.AlignCenter,
-                     QFont.Weight.Black)
-    count = min(1.0, max(0.0, (at - 0.8) / 0.8))
-    shown = round(caught["leaves"] * _ease_out(count))
-    pen.text(QRectF(x + 16, y + 376, w - 32, 36), "Landed by the chat!" if caught.get("monster") else f"+{shown} Leaves",
-             30, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    if v.get("total") and not v.get("helped"):
-        pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
-                 Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
-    if v.get("helped"):  # who reeled, and each one's share
-        for shown_n in (3, 2, 1):  # as many helpers as fit at a readable size, long names cut short
-            names = [(n if len(n) <= 14 else n[:13].rstrip(" _-") + "…", got) for n, _p, got in v["helped"][:shown_n]]
-            more = len(v["helped"]) - len(names)
-            words = "Helpers: " + " · ".join(f"{n} +{got}" for n, got in names) + (f" +{more} more" if more > 0 else "")
-            if pen.width(words, 14, QFont.Weight.Bold) <= w - 40:
-                break
-        pen.text(QRectF(x + 20, y + 408, w - 40, 22), words, 17, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter,
-                 QFont.Weight.Bold)
-    p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge goes on before the stamps, so it never cuts across them
-    p.setPen(QPen(tint, 5))
-    p.drawPath(shape)
-    if v.get("page") in pg.SPOTS:  # a ribbon on the card's bottom edge, inside the pond's picture
-        ribbon = QRectF(cx - 150, y + h - 14, 300, 30)
-        p.setPen(QPen(QColor(RARITY["legendary"][2]), 2))
-        p.setBrush(QColor(24, 28, 26, 240))
-        p.drawRoundedRect(ribbon, 15, 15)
-        pen.text(ribbon.adjusted(12, 0, -12, 0), f"{pg.SPOTS[v['page']]['name']} page done!", 19,
-                 QColor(RARITY["legendary"][2]), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    stamp = _pop((at - 0.9) / 0.3)
-    for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
-                                           ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
-        if not shown_ or stamp <= 0:
-            continue
+    if layer == "halo":
+        halo = QRadialGradient(picture.center(), picture.width() * 0.5)
+        halo.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 140))
+        halo.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setBrush(halo)
+        p.drawEllipse(picture.center(), picture.width() * 0.5, picture.height() * 0.55)
+    if layer == "fish":
+        image = _fish_image(caught, int((picture.width() - 10) * detail))
+        if image is not None:
+            bob = math.sin(at * 2.4) * 4
+            room = picture.adjusted(4, 4, -4, -4)
+            tall = room.width() * image.height() / image.width()
+            p.drawImage(QRectF(room.x(), room.center().y() - tall / 2 + bob, room.width(), tall), image)
+    if layer == "words":
         p.save()
-        p.translate(sx, y + 64)
-        p.rotate(turn)
-        p.scale(stamp, stamp)
-        width = 112 if words == "NEW!" else 156  # the burst is as wide as its word needs, so no letter is cut
-        star = QPainterPath()
-        for i in range(24):
-            r = (width / 2) * (1.0 if i % 2 == 0 else 0.84)
-            a = math.pi * 2 * i / 24
-            pt = QPointF(r * math.cos(a), r * 0.62 * math.sin(a))
-            star.moveTo(pt) if i == 0 else star.lineTo(pt)
-        star.closeSubpath()
-        p.setPen(QPen(QColor(255, 255, 255), 3))
-        p.setBrush(color)
-        p.drawPath(star)
-        room = width * 0.66
-        pen.text(QRectF(-width / 2, -20, width, 40), words, pen.fit(words, 22, room, QFont.Weight.Black),
-                 QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        p.setClipPath(shape)
+        p.fillRect(QRectF(x, y, w, 46), tint)
         p.restore()
-    if rare:  # sparkles round the card
+        pen.text(QRectF(x, y + 4, w, 40), caught["rarity"].upper(), 24, QColor(24, 24, 22), Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black)
+        ink, soft = QColor(32, 36, 34), QColor(96, 100, 96)
+        pen.text(QRectF(x + 16, y + 258, w - 32, 44), caught["name"], 34, ink, Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black)
+        who = f"{'fished up' if caught.get('curio') else 'caught'} by {v.get('name', '')}"
+        pen.text(QRectF(x + 16, y + 300, w - 32, 26), who, 18, soft, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+        chips = [] if caught.get("curio") else [f"{caught['cm']} cm", f"{caught.get('kg', 0)} kg",
+                                                "★" * caught.get("stars", 1) + "☆" * (3 - caught.get("stars", 1))]
+        if chips:
+            cw = (w - 56) / 3
+            for i, words in enumerate(chips):
+                chip = QRectF(x + 20 + i * (cw + 8), y + 334, cw, 34)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, 22))
+                p.drawRoundedRect(chip, 17, 17)
+                gold = i == 2
+                pen.text(chip, words, 20, QColor(196, 140, 30) if gold else ink, Qt.AlignmentFlag.AlignCenter,
+                         QFont.Weight.Black)
+        count = min(1.0, max(0.0, (at - 0.8) / 0.8))
+        shown = round(caught["leaves"] * _ease_out(count))
+        pen.text(QRectF(x + 16, y + 376, w - 32, 36), "Landed by the chat!" if caught.get("monster") else f"+{shown} Leaves",
+                 30, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        if v.get("total") and not v.get("helped"):
+            pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
+                     Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+        if v.get("helped"):  # who reeled, and each one's share
+            for shown_n in (3, 2, 1):  # as many helpers as fit at a readable size, long names cut short
+                names = [(n if len(n) <= 14 else n[:13].rstrip(" _-") + "…", got) for n, _p, got in v["helped"][:shown_n]]
+                more = len(v["helped"]) - len(names)
+                words = "Helpers: " + " · ".join(f"{n} +{got}" for n, got in names) + (f" +{more} more" if more > 0 else "")
+                if pen.width(words, 14, QFont.Weight.Bold) <= w - 40:
+                    break
+            pen.text(QRectF(x + 20, y + 408, w - 40, 22), words, 17, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter,
+                     QFont.Weight.Bold)
+        p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge goes on before the stamps, so it never cuts across them
+        p.setPen(QPen(tint, 5))
+        p.drawPath(shape)
+        if v.get("page") in pg.SPOTS:  # a ribbon on the card's bottom edge, inside the pond's picture
+            ribbon = QRectF(cx - 150, y + h - 14, 300, 30)
+            p.setPen(QPen(QColor(RARITY["legendary"][2]), 2))
+            p.setBrush(QColor(24, 28, 26, 240))
+            p.drawRoundedRect(ribbon, 15, 15)
+            pen.text(ribbon.adjusted(12, 0, -12, 0), f"{pg.SPOTS[v['page']]['name']} page done!", 19,
+                     QColor(RARITY["legendary"][2]), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        stamp = _pop((at - 0.9) / 0.3)
+        for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
+                                               ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
+            if not shown_ or stamp <= 0:
+                continue
+            p.save()
+            p.translate(sx, y + 64)
+            p.rotate(turn)
+            p.scale(stamp, stamp)
+            width = 112 if words == "NEW!" else 156  # the burst is as wide as its word needs, so no letter is cut
+            star = QPainterPath()
+            for i in range(24):
+                r = (width / 2) * (1.0 if i % 2 == 0 else 0.84)
+                a = math.pi * 2 * i / 24
+                pt = QPointF(r * math.cos(a), r * 0.62 * math.sin(a))
+                star.moveTo(pt) if i == 0 else star.lineTo(pt)
+            star.closeSubpath()
+            p.setPen(QPen(QColor(255, 255, 255), 3))
+            p.setBrush(color)
+            p.drawPath(star)
+            room = width * 0.66
+            pen.text(QRectF(-width / 2, -20, width, 40), words, pen.fit(words, 22, room, QFont.Weight.Black),
+                     QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+            p.restore()
+    if rare and layer == "sparks":  # sparkles round the card
         for i in range(8):
             a = at * 1.3 + i * math.pi / 4
             sx, sy = cx + math.cos(a) * w * 0.56, cy + math.sin(a) * h * 0.53
@@ -3159,19 +3375,50 @@ def _events(p, pen, box, v: dict[str, Any], detail: float) -> None:
             p.setOpacity(1.0)
 
 
+PAINTED = os.environ.get("SPRIGCAST_POND_PAINTED", "") == "1"  # paint the whole card even with the native engine
+
+
+def _known(v: dict[str, Any]) -> dict[str, Any]:
+    return {**v, "spot": v.get("spot") if v.get("spot") in pg.SPOTS else "garden",
+            "season": v.get("season") if v.get("season") in pg.SEASONS else "summer",
+            "time": v.get("time") if v.get("time") in pg.TIMES else "day"}
+
+
+def listed(parts: drawn.Parts, v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0) -> drawn.Drawn:
+    """The same card as paint(), as a list the engine draws: the pond, the angler, the rod and the fish are placed by
+    it, and only the rings, drops and words are painted (user 2026-12-30). `parts` keeps what holds still."""
+    v = _known(v)
+    p = drawn.Layered(parts, W, H, detail)
+    try:
+        base = _base(v, settings, detail)
+        p.drawn.image(f"base:{base.cacheKey()}", base, 0, 0, W, H)
+        _moving(p, v, settings, detail)
+        return p.finish()
+    finally:  # a painter left open on a picture brings SprigCast down
+        p.end()
+
+
+def _part(p, name: str, shows, box, paint) -> None:
+    """paint(p), a bit of the card that holds still while `shows` is the same: kept when the engine draws the card."""
+    if isinstance(p, drawn.Layered):
+        p.part(name, shows, box, paint)
+    else:
+        paint(p)
+
+
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     """The card at one moment: the still parts copied, the moving parts drawn over them."""
     from PySide6.QtGui import QPainter
 
-    v = {**v, "spot": v.get("spot") if v.get("spot") in pg.SPOTS else "garden",
-         "season": v.get("season") if v.get("season") in pg.SEASONS else "summer",
-         "time": v.get("time") if v.get("time") in pg.TIMES else "day"}
+    v = _known(v)
     if _small(settings):
         return _paint_small(v, settings, detail)
     image = _base(v, settings, detail).copy()
     p = QPainter(image)
     try:
-        _moving(p, v, settings, detail, image)
+        if detail != 1.0:
+            p.scale(image.width() / W, image.height() / H)
+        _moving(p, v, settings, detail)
     finally:  # a painter left open on a picture brings SprigCast down
         p.end()
     return image
@@ -3354,7 +3601,7 @@ def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float
     p.restore()
 
 
-def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
+def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float) -> None:
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
@@ -3363,10 +3610,10 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    if detail != 1.0:
-        p.scale(image.width() / W, image.height() / H)
     pen = sg.Pen(p, settings)
     box = QRectF(*SCENE)
+    inside = (box.x(), box.y(), box.right(), box.bottom())
+    look_of = (pen.text_color.rgba(), pen.accent.rgba(), pen.family)
     window = QPainterPath()
     window.addRoundedRect(box, 30, 30)
     p.save()
@@ -3380,11 +3627,16 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         if plate is None:
             view = ""
         else:
-            p.drawImage(box, plate)
             tint = {"fog": (226, 232, 230, 70), "rain": (40, 54, 70, 60), "storm": (40, 54, 70, 100),
                     "snow": (214, 226, 240, 44), "wind": (206, 214, 200, 22)}.get(v.get("weather", "clear"))
-            if tint:
-                p.fillRect(box, QColor(*tint))
+
+            def the_view(p) -> None:
+                p.setClipPath(window)
+                p.drawImage(box, plate)
+                if tint:
+                    p.fillRect(box, QColor(*tint))
+
+            _part(p, "view", (plate.cacheKey(), tint), inside, the_view)
     camera = _camera(view)
     near = view == "close"
     small = 0.55 if near else 1.0  # close at the float, things are drawn at their true size, not the sign-sized ones
@@ -3679,9 +3931,17 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             banner = [("The Pond Monster got away… it will be back", 24, gold, QFont.Weight.Bold)]
     if v.get("sheet"):
         banner = []
-        _sheet(p, pen, box, v["sheet"], detail)
+
+        def the_sheet(p) -> None:
+            p.setClipPath(window)
+            _sheet(p, sg.Pen(p, settings), box, v["sheet"], detail)
+
+        _part(p, "sheet", (repr(v["sheet"]), look_of), inside, the_sheet)
     if banner:
-        _hud(p, pen, box, banner, bar)
+        shows = ([(words, size, QColor(color).rgba(), weight) for words, size, color, weight in banner],
+                 bar and (*bar[:3], bar[3].rgba()), look_of)
+        _part(p, "words", shows, (box.x() + 12, box.bottom() - 180, box.right() - 12, box.bottom() - 12),
+              lambda p: _hud(p, sg.Pen(p, settings), box, banner, bar))
     _events(p, pen, box, v, detail)
     p.restore()
     if card:  # over everything, and free of the pond's edge: it pops a little past it
@@ -3703,7 +3963,7 @@ class PondCastSource(Source):
     defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
                 "sound": True, "sound_level": 100,
                 "bits_per_cast": 100, "bits_many": True, "bits_pond": True, "daily_bait": 5, "monster_leaves": 100,
-                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
+                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "on_screen": showing.STAY, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy": True, "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "play_tiktok": True, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
@@ -3716,7 +3976,7 @@ class PondCastSource(Source):
                 "tournament_wait_s": 20, "auto_tournaments": False, "auto_tournament_min": 30,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
-    choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
+    choices = {"on_screen": showing.OVERLAY, "card_size": [("full", "Full Pond"), ("small", "Small Strip")],
                "spot": [("rotate", "Moves on Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
                "tournament_score": [("biggest", "Big Fish"), ("limit", "Five-Fish Limit"), ("length", "Catch and Release"),
                                     ("weight", "Every Fish Counts"), ("slam", "Slam"), ("total", "Total Length")],
@@ -3755,7 +4015,7 @@ class PondCastSource(Source):
               "bits_pond": "Bits for Everyone", "daily_bait": "Daily Bait for Chatting",
               "monster_leaves": "Each Monster Helper",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sounds", "sound_level": "Sound Level", "idle_life": "Lively Pond", "hide_idle": "Hide When Quiet", "weather": "Weather", "frenzy": "Feeding Frenzy", "frenzy_every_min": "A Frenzy Every",
+              "on_screen": showing.LABEL, "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sounds", "sound_level": "Sound Level", "idle_life": "Lively Pond", "hide_idle": "Hide When Quiet", "weather": "Weather", "frenzy": "Feeding Frenzy", "frenzy_every_min": "A Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches"}
     shows_when = {"hide_idle": ("card_size", ("full",)), "sound_level": ("sound", (True,)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
@@ -3778,14 +4038,14 @@ class PondCastSource(Source):
                               "auto_tournaments", "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("on_screen", "card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27 "looks better", Petal's pondcast-settings drawing) nine short steps of cards, drawn by the shared
     # pop-up (app/step_cards.py): where chat plays as logo cards, on/off extras as switch cards, the card's size as two
     # pick cards. No number box holds a word: a timer or a frenzy is a switch with its minutes under it.
     step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
                  "Tournaments": "Tournaments", "Leaves and Shop": "Leaves", "Sound and Chat": "Sound",
                  "Leaderboard": "Board||tab", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("command", "twitch_reward_id", "kick_reward_id", "only_live",
+    steps = (("Quick Start", ("command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                               "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Casting", ("twitch_chat_too", "cast_cost", "cast_wait_s", "cast_delay_s",
                           "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
@@ -3820,16 +4080,34 @@ class PondCastSource(Source):
     own_sprig = (W, H)
     own_sprig_corner = "top_left"
     own_sprig_height = 0.45
+    heard = True  # (user 2026-12-28) you hear it too, not only the stream, unless its Monitor is off
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint(sample_view(), {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        shown = preview_view(simulation.split(":", 1)[-1]) if simulation else sample_view()
+        return paint(shown, {**cls.defaults, **settings}, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(sid, label, "twitch") for sid, label in PREVIEWS
+                if not (sid == "twitch:bits" and _small({**cls.defaults, **settings}))]  # the strip shows no pranks
+
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        full = {**cls.defaults, **settings}
+        return Film(simulation.split(":", 1)[1], full) if simulation in {s[0] for s in cls.simulations(full)} else None
+
+    def simulate(self, simulation: str) -> bool:
+        if simulation not in {sid for sid, _label, _place in self.simulations(self.settings)}:
+            return False
+        return preview(simulation.split(":", 1)[1], time.monotonic())
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._parts = drawn.Parts()  # what's painted of a card the engine draws, kept between frames
         self._size = _box({**self.defaults, **self.settings})  # of what is on screen, so nothing stretches on a change
         self._playing: list[list] = []  # [sound, how far in, how loud]
         self._quiet: np.ndarray | None = None
@@ -3854,7 +4132,7 @@ class PondCastSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         settings = self.settings
         now = time.monotonic()
-        if settings.get("sound", True):
+        if settings.get("sound", True) and not showing.chat_only(settings):
             lively = bool(settings.get("idle_life", True)) and not settings.get("hide_idle") and not _small(settings)
             try:
                 cues = sound_cues(now, lively)
@@ -3877,19 +4155,19 @@ class PondCastSource(Source):
             block[:len(part)] += part if gain == 1.0 else part * gain
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
-        level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
-        out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)  # never breaking up when sounds pile on
-        return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
+        return _loudness(block, settings)
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}
+        if showing.chat_only(settings):
+            return showing.nothing(self, *self._size)
         now = time.monotonic()
         small = _small(settings)
         shown = view(now, small)
         if small or not settings.get("idle_life", True) or settings.get("hide_idle"):
             shown.pop("idle", None)  # nothing moves on a quiet pond unless Lively Pond is on
             shown.pop("jump", None)
-        if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
+        if shown["phase"] != "idle" or any(shown.get(k) for k in ("line", "sheet", "prank", "toast")):
             _STATE["busy_at"] = now
         elif small or settings.get("hide_idle"):
             hidden = ("hidden", _box(settings))
@@ -3901,7 +4179,10 @@ class PondCastSource(Source):
                 self._size = hidden[1]
                 return painted.clear_frame(*hidden[1])
         key = (repr(sorted(shown.items())), repr(sorted(settings.items())), self.detail)
-        frame = self._card.picture(key, paint, shown, settings, self.detail)
+        if drawn.wanted() and not PAINTED and not small:
+            frame = self._card.picture(("listed", key), listed, self._parts, shown, settings, self.detail)
+        else:
+            frame = self._card.picture(key, paint, shown, settings, self.detail)
         if frame is not None and self._card.box:
             self._size = self._card.box
         return frame

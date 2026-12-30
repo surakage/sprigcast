@@ -58,6 +58,11 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
         ("horizontal", SimpleNamespace(codec="h264_nvenc", width=1920, height=1080, out_width=1280, out_height=720)),
         ("vertical", SimpleNamespace(codec="h264_nvenc", width=720, height=1280, out_width=720, out_height=1280))])
     assert "size 1280x720 (canvas 1920x1080) and 720x1280, encoder" in recording_start_words(both, settings)
+    # A shared encoder's tracks also hold the Clips mix; the line counts what the file keeps (Dew, 0.7 build 11).
+    shared = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(
+        codec="h264_nvenc", encoder=SimpleNamespace(audio_kbps=192), tracks=("recording", "voice", "clips"),
+        file_tracks=("recording", "voice")))])
+    assert "sound 192 kbps x 2 tracks" in recording_start_words(shared, settings)
 
 
 def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):

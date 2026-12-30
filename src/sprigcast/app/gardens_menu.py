@@ -328,7 +328,11 @@ class GardenControl:
         name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
         text = incoming.to_text()  # written out once: read back, saved and kept for undo from this one text
         w._restore_state(text, saved=False, another_garden=True)  # hands it to the renderer, redraws
-        w.collection.save(w.scenes_path, text)
+        from sprigcast.core.scene import save_text_later
+
+        # The garden just opened, written back on a worker: copying its backups held the window 1.1 s (Dew, 0.7
+        # build 11, switching Test Garden -> Main). The one being left (above) is written before the switch.
+        save_text_later(w.scenes_path, text)
         self._forget_undo(text)
         w._drop_old_thumbs()
         w.live_panel.show_scenes(w.collection)
@@ -553,6 +557,9 @@ class GardenControl:
         # the chevron alone: no coloured edge, no coloured cap. The parts are labels laid inside the button (a tool
         # button shows only one icon); the button keeps "Garden  ·  Path" as its text for screen readers and tests.
         hue = theme.JOB_HUES["gardens"]
+        # (Petal's 3D buttons, user 2026-12-29) a plain button like Record beside it; high contrast keeps its dark bubble
+        plain = theme.colors_in_use != "contrast"
+        ink = theme.TEXT if plain else "#ffffff"
         chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -562,7 +569,7 @@ class GardenControl:
 
         def part(widget: QLabel) -> QLabel:
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            widget.setStyleSheet("background: transparent; border: none; color: #ffffff; font-weight: 700;")
+            widget.setStyleSheet("background: transparent; border: none; color: " + ink + "; font-weight: 700;")
             row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
             return widget
 
@@ -583,8 +590,11 @@ class GardenControl:
             theme.mix(body, "#ffffff", 0.06), toward="#ffffff", depth=1.6)
         flat = flat.replace(theme.bubble(body), glow_in).replace(theme.bubble(theme.mix(body, "#ffffff", 0.1)), hover_in)
         flat = flat.replace(theme.bubble_rim(body), theme.mix(body, "#ffffff", 0.3))
+        if plain:
+            flat = theme.button_style(17, "4px 6px", "QToolButton#shelfChip")
+        chevron = pic["chevron_ink" if plain and theme.mode_in_use == "light" else "chevron_white"]
         roomy = (flat
-                 + f"QToolButton#shelfChip::menu-indicator {{ image: url({pic['chevron_white']});"
+                 + f"QToolButton#shelfChip::menu-indicator {{ image: url({chevron});"
                  " subcontrol-origin: padding; subcontrol-position: right center; right: 8px;"
                  " width: 22px; height: 22px; background: transparent; border: none; }")
         # The sprig alone on the tightest header: no chevron, so nothing grows at 1024 wide.

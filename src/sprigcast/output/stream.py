@@ -979,7 +979,7 @@ class StreamSession:
         enhanced: list = []
         for t in targets:
             if t.enhanced is not None:
-                st, mine = cls._one(t, codec, encoder, delay_s, start_time)
+                st, mine = cls._one(t, codec, encoder, delay_s, start_time, extra_tracks)
                 taps += mine
                 owned[id(st)] = mine
                 enhanced.append((t.canvas.id, st))
@@ -1058,13 +1058,15 @@ class StreamSession:
         return session
 
     @staticmethod
-    def _one(t: StreamTarget, codec: str, encoder, delay_s: float, start_time: float):
+    def _one(t: StreamTarget, codec: str, encoder, delay_s: float, start_time: float,
+             extra_tracks: tuple[str, ...] = ()):
         """Start one destination with its own encoder. Returns it and its frame taps (not added yet)."""
         from sprigcast.output.enhanced_stream import EnhancedStreamer
 
         c = t.canvas
         if t.enhanced is not None:
-            st = EnhancedStreamer(t.name, t.enhanced, t.canvases or [c], start_time, user_key=t.key)
+            st = EnhancedStreamer(t.name, t.enhanced, t.canvases or [c], start_time, user_key=t.key,
+                                  extra_tracks=extra_tracks)
             taps = st.frame_taps()
         else:
             fps = min(t.fps or c.fps, c.fps)
@@ -1116,6 +1118,7 @@ class StreamSession:
             borrowed = self.__dict__.setdefault("borrowed", [])
             if all(quality is not b for b in borrowed):
                 borrowed.append(quality)  # its links need sound: it encodes the stream's mix too
+                quality.sound_begins_now()
                 self.engine.mixer.add_tap(quality.push_audio, ("stream",))
             log.info("%s sends Twitch's %dx%d quality (%d kbps): no encoder of its own", target.name,
                      picture[1][0], picture[1][1], quality.bitrate_kbps)
@@ -1157,7 +1160,7 @@ class StreamSession:
             self.engine.mixer.add_tap(link.push_audio, (audio_of(enc),))
             self.engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
             return link
-        st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter())
+        st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter(), getattr(self, "extra_tracks", ()))
         self.streamers.append((target.canvas.id, st))
         self.taps += mine
         self.__dict__.setdefault("owned", {})[id(st)] = mine
@@ -1202,6 +1205,10 @@ class StreamSession:
             gone = [tap for tap in gone if not any(tap[1] == enc.push_frame for enc in lent)]
             log.info("%s stopped; %s keep sending its qualities", st.name,
                      ", ".join(link.name for enc in lent for link in enc.links))
+        clips = self._keep_qualities(st, gone)
+        if clips:  # off the session's list: they come off the picture when the clips let go
+            gone = [tap for tap in gone if all(tap is not k for k in clips)]
+            self.taps = [t for t in getattr(self, "taps", []) if all(t is not k for k in clips)]
         enc = getattr(st, "shared", None)
         if enc is not None and hasattr(enc, "links"):
             enc.links[:] = [link for link in enc.links if link is not st]
@@ -1254,11 +1261,14 @@ class StreamSession:
         owned = getattr(self, "owned", {})
         kept = [enc for enc in getattr(self, "shared", []) if self._keep_for_recording(enc, owned.get(id(enc), []))]
         kept_taps = [tap[1] for enc in kept for tap in owned.get(id(enc), [])]
+        lent = list(getattr(self, "borrowed", []))
+        for _, st in self.streamers:
+            kept_taps += [tap[1] for tap in self._keep_qualities(st, taps, all_ending=True)]
         shared = [enc for enc in getattr(self, "shared", []) if all(enc is not k for k in kept)]
         for canvas_id, callback, *_ in taps:
             if not any(callback == k for k in kept_taps):
                 self.engine.remove_frame_tap(canvas_id, callback)
-        if kept:  # the recording owns those now: a later stop() mustn't touch them
+        if kept_taps:  # the recording or the clips own those now: a later stop() mustn't touch them
             self.taps = [t for t in taps if not any(t[1] == k for k in kept_taps)]
             self.shared = list(shared)
         for _, st in self.streamers:
@@ -1266,11 +1276,13 @@ class StreamSession:
         for enc in [*shared, *getattr(self, "borrowed", [])]:
             self.engine.mixer.remove_tap(enc.push_audio)
 
+        clips = [enc for enc in lent if all(enc is not b for b in getattr(self, "borrowed", []))]
+
         def finish():
             for _, st in self.streamers:
                 st.stop(timeout=5)
-            for enc in kept:
-                enc.links[:] = []  # the recording carries on alone
+            for enc in [*kept, *clips]:
+                enc.links[:] = []  # the recording (or the clips) carries on alone
             for enc in shared:  # after the links: nothing is waiting on its packets any more
                 enc.stop(timeout=5)
             for enc in getattr(self, "borrowed", []):  # Twitch's qualities it left running for other places
@@ -1322,6 +1334,54 @@ class StreamSession:
                 if had is None or worth(enc) > worth(had):
                     found[enc.source_id] = enc
         return found
+
+    def clip_encoders(self) -> dict:
+        """encoders_by_canvas(), and for a canvas without one Twitch Enhanced Broadcasting's best quality: clips keep
+        their seconds there while live, and a recording started then is written from it, instead of in encoders of
+        their own. Two of those beside its four qualities
+        held up the graphics card's one connection: 6 to 17% of frames drawn late on the PC, 0.1% with clips off
+        (0.7 builds 11 and 12's trial, 2026-12-29), and two for a recording 23%. The quality encodes sound too from then on (the streams' mix)."""
+        found = self.encoders_by_canvas()
+        best: dict = {}
+        for _, st in self.streamers:
+            if not getattr(st, "native", False):
+                continue
+            for track in getattr(st, "tracks", ()):
+                enc = track.encoder
+                if enc.source_id in found or not enc.running or "stream" not in enc.holders:
+                    continue
+                if min(enc.out_width, enc.out_height) < 720 and \
+                        (enc.out_width, enc.out_height) != (track.canvas.width, track.canvas.height):
+                    continue  # Twitch's small qualities: clips are worth an encoder of their own
+                had = best.get(enc.source_id)
+                if had is None or (enc.out_width * enc.out_height, enc.bitrate_kbps) > \
+                        (had.out_width * had.out_height, had.bitrate_kbps):
+                    best[enc.source_id] = enc
+        borrowed = self.__dict__.setdefault("borrowed", [])
+        for enc in best.values():
+            if all(enc is not b for b in borrowed):
+                borrowed.append(enc)
+                enc.sound_begins_now()
+                self.engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
+        return {**found, **best}
+
+    def _keep_qualities(self, st, taps: list, all_ending: bool = False) -> list:
+        """Enhanced Broadcasting (st) is ending: its qualities clips still keep their seconds in carry on until the
+        clips have moved (_keep_for_recording). Returns those of `taps` that are theirs. all_ending: the whole
+        session is; else a quality other places send carries on for them (drop)."""
+        kept: list = []
+        borrowed = getattr(self, "borrowed", [])
+        for track in getattr(st, "tracks", ()):
+            enc = getattr(track, "encoder", None)
+            if enc is None or not any(enc is b for b in borrowed) or \
+                    (getattr(enc, "links", None) and not all_ending):
+                continue
+            mine = [tap for tap in taps if tap[1] == enc.push_frame]
+            if self._keep_for_recording(enc, mine):
+                st.hand_over([enc])
+                self.borrowed = borrowed = [b for b in borrowed if b is not enc]
+                kept += mine
+        return kept
 
     def finished(self, timeout: float | None = None) -> bool:
         """Wait for a stop(wait=False) to be done. True when it is."""

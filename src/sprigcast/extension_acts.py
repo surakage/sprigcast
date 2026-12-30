@@ -17,6 +17,7 @@ to each viewer alone.
              streamer's yes: Small Corner for points, Big Card or Spotlight for Bits (a no keeps a turn)
     wheel    Lucky Leaf Wheel: a letter, an answer or a contestant's move, played as if typed in Twitch chat (free)
     answer   Canopy Quiz: a Final Bloom wager or answer, played as if typed in Twitch chat (nobody else sees it)
+    face     a free face filter on the streamer's webcam (Critter Faces); one for Bits is a boost
     boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
              played now waits in the viewer's Pouch
 
@@ -41,6 +42,20 @@ NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_ca
           "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
           "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
           "canopy_quiz": "Canopy Quiz isn't on right now.", "pond_cast": "Pond Cast isn't on right now."}
+
+
+def faces():
+    """Critter Faces as SprigCast loaded it: a tool on the webcam with no leaf, so it's never in `found`."""
+    import sys
+
+    return sys.modules.get("sprigcast_plugin_critter_faces")
+
+
+def voices():
+    """Viewer Voices (Tools → Voices): part of SprigCast, not a plugin."""
+    from sprigcast import voice_viewers
+
+    return voice_viewers
 
 
 def _loaded(kind: str):
@@ -89,9 +104,10 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
     saved = extension_perks.boost_item(part, item)
     if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
         return "That one is for Bits."
-    module = _loaded(part) if part in found else None
+    module = faces() if part == "critter_faces" else voices() if part == "voices" else _loaded(part) if part in found else None
     play = getattr(module, "extension_boost", None)
-    played, text = False, "That game isn't on right now."
+    played, text = False, {"critter_faces": "Face filters aren't on right now.",
+                           "voices": "Voices aren't on right now."}.get(part, "That game isn't on right now.")
     if play is not None:
         try:
             played, text = play(key, name, item)
@@ -114,6 +130,13 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return viewer_requests.request(key, name, str(act.get("id", "")), str(act.get("note", "")))
     if kind == "boost":
         return boost(act, found, key, name)
+    if kind == "face":  # a free face filter (Critter Faces checks it's free, one at a time and the wait)
+        module = faces()
+        if module is None:
+            return "Face filters aren't on right now."
+        return str(module.extension_pick(key, name, str(act.get("id", ""))[:20])[1])[:160]
+    if kind == "voice":  # a free voice (Viewer Voices checks it's free; voices wait their turn)
+        return str(voices().extension_pick(key, name, str(act.get("id", ""))[:20])[1])[:160]
     if kind == "move":  # a move button in a critter fight: free, the same as typing the move's number in chat
         if "chat_walkers" not in found:
             return "Chat Walkers isn't on right now."

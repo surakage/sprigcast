@@ -38,10 +38,10 @@ def _view(app, *messages, powers=("timeout", "ban", "delete")):
 def _line_point(view, row: int) -> QPoint:
     block = view.document().findBlockByNumber(row)
     rect = view.document().documentLayout().blockBoundingRect(block)
-    return QPoint(40, round(rect.center().y() - view.verticalScrollBar().value()))
+    return QPoint(40, round(rect.bottom() - 8 - view.verticalScrollBar().value()))
 
 
-def test_hover_bar_shows_what_the_line_allows_and_ban_asks_first(app):
+def test_hover_bar_shows_what_the_line_allows(app):
     view = _view(app, ChatMessage("twitch", "moss", "hello", id="m1", user_id="7"),
                  ChatMessage("twitch", "me", "hi", id="m2", user_id="1", badges=("broadcaster",)))
     asked = []
@@ -49,31 +49,32 @@ def test_hover_bar_shows_what_the_line_allows_and_ban_asks_first(app):
 
     view._hover_line(_line_point(view, 0))
     assert view.quick.isVisible()
-    assert all(b.isVisibleTo(view.quick) for b in view.quick.buttons.values())
+    # (user 12-29, the cleaner chat) Reply, Pin, Timeout and the menu; Delete and Ban are in the menu
+    assert [a for a, b in view.quick.buttons.items() if b.isVisibleTo(view.quick)] == ["pin", "timeout", "menu"]
 
     view.quick.buttons["timeout"].click()
     assert asked == [("m1", "timeout", 600)]
 
+    pins = []
+    view.pin_asked.connect(lambda m: pins.append(m.id))
     view._hover_line(_line_point(view, 0))
-    view.quick.buttons["ban"].click()  # first press only asks
-    assert asked == [("m1", "timeout", 600)] and view.quick.buttons["ban"].text() == "Sure?"
-    view.quick.buttons["ban"].click()
-    assert asked[-1] == ("m1", "ban", 0)
+    view.quick.buttons["pin"].click()
+    assert pins == ["m1"]
 
-    view._hover_line(_line_point(view, 1))  # the channel's owner: nothing to offer
-    assert not view.quick.isVisible()
+    view._hover_line(_line_point(view, 1))  # the channel's owner: nothing to time out
+    assert not view.quick.buttons["timeout"].isVisibleTo(view.quick)
     view._hover_line(None)
     assert not view.quick.isVisible()
 
 
-def test_hover_bar_hides_delete_without_a_message_id_and_stays_off_without_powers(app):
+def test_hover_bar_hides_pin_without_a_message_id_and_offers_only_the_menu_without_powers(app):
     view = _view(app, ChatMessage("kick", "moss", "hello", user_id="7"), powers=("timeout", "ban"))
     view._hover_line(_line_point(view, 0))
-    assert view.quick.isVisible() and not view.quick.buttons["delete"].isVisibleTo(view.quick)
+    assert view.quick.isVisible() and not view.quick.buttons["pin"].isVisibleTo(view.quick)
 
     quiet = _view(app, ChatMessage("kick", "moss", "hello", user_id="7"), powers=())
     quiet._hover_line(_line_point(quiet, 0))
-    assert not quiet.quick.isVisible()
+    assert [a for a, b in quiet.quick.buttons.items() if b.isVisibleTo(quiet.quick)] == ["menu"]  # Hide, Copy Message
 
 
 def test_clicking_a_name_asks_for_the_card_and_keeps_the_chat(app):
@@ -87,8 +88,9 @@ def test_clicking_a_name_asks_for_the_card_and_keeps_the_chat(app):
     view.user_asked.connect(lambda m: asked.append(m.user))
     point = None
     for x in range(0, 120, 2):  # find the name's link on the line
-        if view.anchorAt(QPoint(x, _line_point(view, 0).y())).startswith(chat_panel.USER_LINK):
-            point = QPoint(x, _line_point(view, 0).y())
+        y = _line_point(view, 0).y() - 20  # (the name's line is over the words)
+        if view.anchorAt(QPoint(x, y)).startswith(chat_panel.USER_LINK):
+            point = QPoint(x, y)
             break
     assert point is not None
     for kind in (QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease):
@@ -216,7 +218,7 @@ def test_twitch_chat_modes_shield_and_clear_call_helix(monkeypatch):
                      ("DELETE", f"/moderation/chat?{where}", None)]
 
 
-def test_mod_bar_shows_for_your_twitch_chat_and_switches_modes(app, monkeypatch):
+def test_shield_shows_for_your_twitch_chat_and_switches_modes(app, monkeypatch):
     import time
 
     from sprigcast.app import chat_panel
@@ -234,8 +236,11 @@ def test_mod_bar_shows_for_your_twitch_chat_and_switches_modes(app, monkeypatch)
     panel.show()
     panel.activate()
     try:
-        assert panel.mod_toggle.isVisible() and not panel.mod_row.isVisible()
-        panel.mod_toggle.setChecked(True)
+        from sprigcast.app import moderation_pages as mp
+
+        monkeypatch.setattr(mp, "needs_rows", lambda: [])
+        assert panel.mod_toggle.isVisible() and panel.mod_toggle.word.text()
+        panel.mod_toggle.setChecked(True)  # (Petal) the shield opens Moderation's card beside chat
 
         def settle(done):
             for _ in range(100):
@@ -244,19 +249,20 @@ def test_mod_bar_shows_for_your_twitch_chat_and_switches_modes(app, monkeypatch)
                     return
                 time.sleep(0.01)
 
-        settle(lambda: panel.mode_buttons["slow_mode"].isEnabled())
-        assert panel.mod_row.isVisible() and panel.mode_buttons["slow_mode"].isChecked()
-        assert not panel.mode_buttons["shield"].isChecked()
-        panel.mode_buttons["shield"].click()
-        settle(lambda: switched and panel.mode_buttons["shield"].isEnabled())
-        assert switched == [("surakage", "shield", True)] and panel.mode_buttons["shield"].isChecked()
-        panel.clear_button.click()  # asks first
-        assert panel.clear_button.text() == "Sure?" and not cleared
-        panel.clear_button.click()
+        card = panel._shield_card
+        assert card is not None and card.isVisible()
+        settle(lambda: card.mode_buttons["slow_mode"].isChecked())
+        assert card.mode_buttons["slow_mode"].isChecked() and not card.mode_buttons["shield"].isChecked()
+        card.mode_buttons["shield"].click()
+        settle(lambda: switched)
+        assert switched == [("surakage", "shield", True)]
+        card.clear_button.click()  # asks first
+        assert card.clear_button.text() == "Sure?" and not cleared
+        card.clear_button.click()
         settle(lambda: cleared)
         assert cleared == ["surakage"]
         panel.mod_toggle.setChecked(False)
-        assert not panel.mod_row.isVisible()
+        assert not card.isVisible()
     finally:
         panel.sleep()
 
@@ -276,7 +282,10 @@ def test_word_filter_leaves_out_words_and_links_but_not_mods():
 def test_hub_applies_the_word_filter_and_panel_logs_what_you_did(app, monkeypatch):
     from sprigcast.app import chat_panel
     from sprigcast.chat import hub as hub_module
+    from sprigcast.chat import mod_log
 
+    book = mod_log.ModLog(path=None)
+    monkeypatch.setitem(mod_log._ONE, "it", book)
     shown = []
     panel = chat_panel.ChatPanel()
     panel.hub.message.connect(lambda m: shown.append(m.text))
@@ -285,11 +294,9 @@ def test_hub_applies_the_word_filter_and_panel_logs_what_you_did(app, monkeypatc
     panel.hub._message(ChatMessage("twitch", "b", "hello"))
     assert shown == ["hello"]
     assert hub_module.word_filter.load() == (["spam*"], False)
-    panel.mode_set.emit("clear", True, "")
+    panel.cleared.emit("")
     app.processEvents()
-    assert panel.mod_log and panel.mod_log[-1].endswith("Twitch: chat cleared")
-    panel.show_mod_log()
-    assert "chat cleared" in panel.log_view.toPlainText()
+    assert [(r["action"], r["by"]) for r in book.rows()] == [("clear", "you")]  # Tools > Chat > Moderation shows it
     panel.sleep()
 
 
@@ -302,57 +309,3 @@ def test_first_time_chatters_get_a_tag():
     message = twitch.message_from_line(line)
     assert "first" in message.badges
     assert ">&nbsp;First&nbsp;<" in chat_panel.message_html(message)
-
-
-def test_mod_bar_wraps_instead_of_cutting_names_in_a_narrow_panel(app, monkeypatch):
-    """User, Mac 2026-11-30: in a narrow chat panel the mod bar's chips were squeezed until their names were cut
-    ("low", "Sub:"). They wrap to a second line instead, each as wide as its name."""
-    from sprigcast.app import chat_panel
-
-    panel = chat_panel.ChatPanel()
-    row = panel.mod_row
-    row.setParent(None)
-    for button in panel.mode_buttons.values():
-        button.setEnabled(True)
-    row.resize(220, row.layout().heightForWidth(220))
-    row.show()
-    app.processEvents()
-    buttons = [*panel.mode_buttons.values(), panel.clear_button]
-    assert all(b.width() >= b.sizeHint().width() for b in buttons)
-    assert len({b.y() for b in buttons}) > 1  # wrapped
-    row.close()
-    panel.close()
-
-
-def test_a_short_chat_card_shows_mod_and_its_empty_buttons_as_icons(app):
-    """(user 2026-12-20 "utilize icons where needed to save space on smaller screens") a short chat card: the Mod
-    chips are icons on one line and Add Channels / Paste a Link are icons, their words kept for tooltips and
-    screen readers; Clear still asks "Sure?" in words; words again when there's room."""
-    from sprigcast.app import chat_panel
-
-    panel = chat_panel.ChatPanel()
-    try:
-        panel.resize(280, chat_panel.ICONS_UNDER - 100)
-        panel.show()
-        app.processEvents()
-        assert panel.icons_on
-        buttons = [*panel.mode_buttons.values(), panel.clear_button]
-        assert all(b.text() == "" and not b.icon().isNull() and b.accessibleName() for b in buttons)
-        row = panel.mod_row
-        row.setParent(None)
-        row.resize(240, row.layout().heightForWidth(240))
-        row.show()
-        app.processEvents()
-        assert len({b.y() for b in buttons}) == 1  # one line
-        panel.clear_button.click()
-        assert panel.clear_button.text() == "Sure?"
-        panel._clear_sure.timeout.emit()
-        assert panel.clear_button.text() == "" and not panel.clear_button.icon().isNull()
-        empty = [b for b in panel.empty.row._shown()]
-        assert [b.toolTip() for b in empty] == ["Add Channels", "Paste a Link"] and all(not b.text() for b in empty)
-        panel.set_icons(False)
-        assert panel.mode_buttons["slow_mode"].text() == "Slow" and [b.text() for b in empty] == ["Add Channels",
-                                                                                                 "Paste a Link"]
-        row.close()
-    finally:
-        panel.close()

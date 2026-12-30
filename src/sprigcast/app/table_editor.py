@@ -5,10 +5,13 @@ a box or a drop-down per part, a red trash per row and the green Add tile under 
 The plugin keeps its own text: text() / setText() read and write the same lines, so saved gardens and the plugin's
 parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
     ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
-    ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
+    ("Effect", "choice", ((value, label), ...)), or a function giving them (read as the table opens; a saved value
+    it doesn't list then stays, by its own name: Critter Faces' TikTok gifts)    ("Leaf or Sprig", "leaf", placeholder): the garden's names
     ("Reward", "reward", (platform, none)): the rewards made in Tools → Chat → Rewards on that platform, by name; None saves
     `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
     column)
+A column can name the part it holds as a fourth item (from 0), for one that isn't in its place in the line. A
+column about a platform that doesn't show now (`gone`, app/shown_places) isn't there, and its part stays as it was.
 """
 
 from __future__ import annotations
@@ -46,6 +49,13 @@ SHOW_ROWS = 3
 # are made at once; the rest a couple at a time just after, so no one hold makes them all
 FIRST_ROWS = SHOW_ROWS + 1
 LATER_ROWS = 2
+
+
+def _place_of(column: tuple) -> str:
+    """The platform a column is about: whose rewards it lists, or what its name says."""
+    if column[1] == "reward":
+        return column[2][0]
+    return {"TikTok Gift": "tiktok", "Extension": "twitch"}.get(column[0], "")
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -89,7 +99,7 @@ class _Row(QWidget):
     changed = Signal()
 
     def __init__(self, columns: tuple, parts: list[str], names: list[str], field_style: str, widths: list[int],
-                 stacked: bool = False):
+                 stacked: bool = False, at: list[int] | None = None):
         """stacked: too many parts for one line beside the Preview: each row is a framed block, the first two parts
         on its top line and the rest under them, each with its name over its box."""
         super().__init__()
@@ -128,11 +138,13 @@ class _Row(QWidget):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
         self.boxes: list[QWidget] = []
+        self.at = list(range(len(columns))) if at is None else at  # which part of the line each box holds
+        self.saved = list(parts)  # parts this table has no column for (here) are kept as they were
         # (Thyme) half on each line: six parts, three and three, fit a step; never more than three on top (12-24: seven
         # parts put four up there and cut the name to "Freeze Fr" at 1024 px)
         up_top = min(3, (len(columns) + 1) // 2)
         for i, (title, kind, extra) in enumerate(columns):
-            value = parts[i] if i < len(parts) else ""
+            value = parts[self.at[i]] if self.at[i] < len(parts) else ""
             if kind == "number":
                 least, most, default = extra
                 box = QSpinBox()
@@ -149,7 +161,9 @@ class _Row(QWidget):
                     box.setValue(default)
                 box.valueChanged.connect(self.changed)
             elif kind == "reward":
-                box = combo(9)
+                from sprigcast.app.card import ElideCombo
+
+                box = combo(9, ElideCombo)  # (a long reward name ends in "…", its whole name on hover)
                 place, none = extra
                 from sprigcast import community
 
@@ -162,17 +176,35 @@ class _Row(QWidget):
                 box.setCurrentIndex(at)
                 if not value:  # left as it was, a line from before the column stays empty: its plugin fills it in
                     box.setProperty("as_was", at)
-                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+
+                def tip(_=0, b=box, none=none) -> None:  # its whole name, or what to do while none is picked
+                    b.setToolTip(b.currentText() if b.currentData() not in ("", none) else
+                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(tip)
+                tip()
                 box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
-                box = combo(9)
+                from sprigcast.app.card import ElideCombo
+
+                # (a list read as it opens, named by its plugin: TikTok gifts) a long name ends in "…", whole on hover
+                box = combo(9, ElideCombo) if callable(extra) else combo(9)
                 if kind == "choice":
-                    for key, label in extra:
-                        box.addItem(tt(label), key)
+                    from sprigcast.app.card import SHORT_ROLE
+
+                    for key, label, *short in (extra() if callable(extra) else extra):
+                        box.addItem(str(label) if callable(extra) else tt(label), key)
+                        if short:  # (a gift's name without its coins, for the closed box when the label won't fit)
+                            box.setItemData(box.count() - 1, short[0], SHORT_ROLE)
+                    if callable(extra):
+                        box.currentTextChanged.connect(box.setToolTip)
                     at = box.findData(value.strip().lower())
+                    if at < 0 and callable(extra) and value.strip():
+                        box.addItem(value.strip(), value.strip().lower())
+                        at = box.count() - 1
                     box.setCurrentIndex(max(0, at))
-                    if i >= len(parts) and i == len(columns) - 1:  # a last column the line never had (Punishments'
-                        box.setProperty("as_was", box.currentIndex())  # Extension): left alone, the line stays as it was
+                    if self.at[i] >= len(parts) and (i == len(columns) - 1 or self.at[i] != i):
+                        # a last column the line never had (Punishments' Extension): left alone, the line stays as it was
+                        box.setProperty("as_was", box.currentIndex())
                     box.currentIndexChanged.connect(self.changed)
                 else:  # a leaf or sprig of the garden, or a name typed in (added later)
                     box.setEditable(True)
@@ -270,13 +302,18 @@ class _Row(QWidget):
         return out
 
     def line(self) -> str:
-        parts = self.parts()
+        parts = self.saved + [""] * (max(self.at) + 1 - len(self.saved))  # (a TikTok gift saved on Windows, opened on
+        for at, part in zip(self.at, self.parts()):  # a Mac: it stays)
+            parts[at] = part
         while len(parts) > 1 and not parts[-1] and self.as_was(len(parts) - 1):
             parts.pop()  # a Reward left empty as it was: the line comes out as it went in
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
 
     def as_was(self, at: int) -> bool:
-        box = self.boxes[at] if at < len(self.boxes) else None
+        """This part has no box here, or its box was empty when the line opened."""
+        if at not in self.at:
+            return True
+        box = self.boxes[self.at.index(at)]
         return isinstance(box, QComboBox) and box.property("as_was") is not None
 
 
@@ -323,14 +360,20 @@ class TableEditor(QWidget):
     textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
 
     def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
-                 add_tip: str = "Add a row", parent: QWidget | None = None):
+                 add_tip: str = "Add a row", parent: QWidget | None = None, gone=()):
         super().__init__(parent)
-        self.columns = tuple(columns)
+        columns = [(i, tuple(c)) for i, c in enumerate(columns)]
+        columns = [(c[3] if len(c) > 3 else i, c) for i, c in columns]
+        columns = [(at, c) for at, c in columns if _place_of(c) not in gone]
+        self.at = [at for at, _c in columns]
+        self.columns = tuple(c[:3] for _at, c in columns)
         self.field_style = field_style
         self.names = leaf_names(collection)
         # numbers and fixed lists keep a set width; text and leaf names share what's left
         self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf", "reward") else 0
                        for _t, kind, _e in self.columns]
+        if all(self.widths):  # (Critter Faces' Filter Rewards) only lists: they share the line, so long names show whole
+            self.widths = [0 if kind != "number" else w for w, (_t, kind, _e) in zip(self.widths, self.columns)]
         self.stacked = len(self.columns) > STACK_OVER
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -380,7 +423,7 @@ class TableEditor(QWidget):
         return QSize(max(least.width(), self.rows_scroll.minimumSizeHint().width()), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
-        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
+        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked, self.at)
         row.removed.connect(self._remove)
         row.changed.connect(lambda: self.textChanged.emit(self.text()))
         self.rows.append(row)

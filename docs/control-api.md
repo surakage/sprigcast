@@ -139,6 +139,11 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `item.place_full` | item.place crop, bounds, bounds_width/height, bounds_align, align |
 | `item.edit` | item.lock, item.remove, item.duplicate, source.remove, source.refresh |
 | `groups` | group.make, group.ungroup; group.* and groups.list name the sprig.* actions |
+| `chat.polls` | poll.start, poll.end, poll.status, prediction.start, prediction.settle; the events `poll.changed` and `prediction.changed` (group "chat") |
+| `twitch.pins` | twitch.pin, twitch.unpin and chat.announce: pins and announcements in Twitch's own chat |
+| `points.shop` | shop.get, shop.set and shop.answer: the Points Shop (Viewer Requests grown into a shop) |
+| `blocked.sync` | blockedWords.sync: Auto Mod's Blocked Words and Twitch's blocked terms kept as one list |
+| `twitch.moderation` | moderation.needs, moderation.held, moderation.unban, moderation.suspicious, moderation.warn and moderation.channels: Twitch's own moderation; the event `moderation.needs` (group "chat") |
 | `edit.undo` | edit.undo / edit.redo; {"steps", "one_step": true}: all or none, one undo step |
 | `steps.dry_run` | {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make |
 | `events.item_moved` | item.moved when something is moved, sized, cropped or turned |
@@ -167,7 +172,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `phone.away` | phone.away {code, on}: Camera From Anywhere through the guest link (home network only); phone.cameras `away` {on, room, state}; the event `phone.away` (group "phone") when its state changes |
 | `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
 | `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
-| `sprouts` | sprouts.list, sprouts.run and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
+| `sprouts` | sprouts.list, sprouts.run, sprouts.signal, sprouts.values, sprouts.setValue and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -265,6 +270,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.broadcast` | Send your own event to every connected app. | `data`: any object |
 | `app.checkUpdates` | Look for a newer SprigCast now, as Check for updates does. Answers `available`, `version` (the newer one, else null) and `current`. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off). Send it on its own, not as a step. | none |
 | `app.info` | Version, API version, the shapes that are on, each canvas's size, event groups and features. | none |
+| `app.protocol` | The whole API described for programs: every action with typed fields, every event, error code and reason, as in docs/api/protocol.json (also served at /api/protocol.json). | |
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second ("Not in the garden": a source the engine still draws that no leaf uses); `engineLate` (frames late since start), `renderMsMax`, `previewCapFps`, `engineSources` next to `gardenSources` (the sources in use). | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
@@ -289,6 +295,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `camera.set` | Turn SprigCast Camera (the virtual camera) on or off (no on: toggle). It must be set up once in Settings first. | `on`: optional, true or false |
+| `camera.toggle` | Turn SprigCast Camera on if it's off, off if it's on. | |
 | `camera.status` | Whether SprigCast Camera is on. | none |
 
 ### clip
@@ -296,7 +303,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `clip.save` | Save the last seconds as a clip (gets clips ready first if they're off). Answers with the file names at once; the clip.saved event says when they are written. clip is true when a clip is being saved; when it is false, note says why and when one can be. | none |
-| `clips.set` | Keep clips ready (on) or stop (off), and set how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks. Answers what `clips.status` does. | `on` (optional: true or false), `seconds` (optional: 5 to 600), `tracks` (optional: any of 0, the Clips mix, and tracks 1-5, e.g. `[1, 3]`); at least one |
+| `clips.set` | Keep clips ready (on) or stop (off), and set how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks. Answers what `clips.status` does, with `on` as asked: the window turns clips on or off a moment later, and `clips.changed` follows. | `on` (optional: true or false), `seconds` (optional: 5 to 600), `tracks` (optional: any of 0, the Clips mix, and tracks 1-5, e.g. `[1, 3]`); at least one |
 | `clips.status` | Whether clips are ready, how long a clip is (`seconds`), which shapes and sound `tracks` it keeps (0 the Clips mix, 1-5 the tracks), `trackNames` for 0-5 as Settings names them, and the last clip's files. | none |
 
 ### audio split
@@ -369,6 +376,7 @@ A sprig placed in a bloom has a placement on each canvas, and each placement has
 | `item.duplicate` | Copy something: a new source with the same settings and filters, placed the same way, on top. Not for sprigs. Answers `item`, `name`, `shapes`. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `name` (optional): the copy's name |
 | `item.hide` | Hide something inside a bloom or sprig. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical |
 | `item.lock` | Lock something in place in Build, or unlock it (no `locked`: toggle). | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `locked` (optional): true or false |
+| `item.toggleLock` | Lock it if unlocked, unlock it if locked. | `item`, `bloom`, `sprig`, `shape` (as `item.lock`) |
 | `item.transition` | How something inside a bloom or sprig shows or hides: `none` (it pops), `fade`, `slide` or `swipe`, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change; answers both. | `item`: name or id, `bloom`/`sprig`/`shape` (optional) as item.lock, `onShow` (optional): {kind, direction (left, right, up, down), ms}, `onHide` (optional): the same |
 | `item.order` | Bring something forward or send it back. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `to`: top, bottom, up (one step) or down (one step) |
 | `item.swap` | Show another source in a leaf's place, keeping its place, size, turn and its own effects (Build's Swap With). Both sources stay in the garden; a locked leaf is left alone. Answers `source` and how many were `swapped`. | `item`: name or id, `source`: the source to show, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical |
@@ -403,6 +411,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | --- | --- | --- |
 | `media.list` | Every video and sound file, with what it's doing (playing, paused, stopped, ended). | none |
 | `media.loop` | Loop it or not (no on: toggle). | `media`: name or id, `on` (optional): true or false |
+| `media.toggleLoop` | Loop it if it doesn't, stop looping if it does. | `media`: name or id |
 | `media.next` | A playlist's next file (a single file: nothing). | `media`: name or id |
 | `media.pause` | Pause where it is. | `media`: name or id |
 | `media.play` | Play (from the start if it ended or was stopped). | `media`: name or id |
@@ -419,10 +428,10 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 
 | Action | What it does | Fields |
 | --- | --- | --- |
-| `place.set` | Switch a place on or off for the next Go live, and/or its test mode (Twitch: the stream reaches Twitch but viewers never see it). | `place`: id from places.list, `on` (optional): true or false, `bandwidth_test` (optional): true or false (only places whose service has a test mode), `bitrateKbps` (optional): 500 to 50000: its bitrate for the next Go live, `audio` (optional): stream (everything) or vod (VOD-safe: less the sounds kept out of VODs) |
+| `place.set` | Switch a place on or off for the next Go live, and/or its test mode (Twitch: the stream reaches Twitch but viewers never see it). | `place`: id from places.list, `on` (optional): true or false, `bandwidth_test` (optional): true or false (only places whose service has a test mode), `bitrateKbps` (optional): 500 to 50000: its bitrate for the next Go live, `audio` (optional): stream (everything) or vod (VOD-safe: less the sounds kept out of VODs), `enhanced` (optional, Twitch): Enhanced Broadcasting on or off (`not_allowed` reason `platform` where this computer doesn't have it), `enhancedMaxKbps` (optional, Twitch): 0 to 100000, the most bandwidth for all qualities together (0: Twitch decides), `enhancedMaxTracks` (optional, Twitch): 0 to 5, the most qualities (0: Twitch decides) |
 | `place.start` | While live: start sending to one more place (switched on for next time too). | `place`: id from places.list |
 | `place.stop` | While live: stop sending to one place (the others keep going; the last one ends the stream). | `place`: id from places.list |
-| `places.list` | Where the stream goes, each one's `service`, `name` (Twitch, YouTube, Facebook...), `shape`, `on`, `bitrateKbps`, and `ready` with `problem` saying why it can't go live yet ("Needs a stream key", "Needs a server URL", a canvas that's off), else null. `bandwidth_test` where the service has a test mode. A place added without its key stays off until it has one. | none |
+| `places.list` | Where the stream goes, each one's `service`, `name` (Twitch, YouTube, Facebook...), `shape`, `on`, `bitrateKbps`, and `ready` with `problem` saying why it can't go live yet ("Needs a stream key", "Needs a server URL", a canvas that's off), else null. `bandwidth_test` where the service has a test mode. Twitch places add `enhanced`, `enhancedMaxKbps` and `enhancedMaxTracks` (0: Twitch decides). A place added without its key stays off until it has one. | none |
 
 ### path
 
@@ -465,6 +474,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `sound.musicMode` | Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps. `sounds.list` says each sound's `musicMode`. | `sound`: name or id, `on`: true or false |
 | `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
+| `sound.toggle` | Mute it if it's on, unmute it if it's muted. | `sound`: name or id |
 | `sound.vodSafe` | Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it. | `sound`: name or id, `on` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |
 | `sounds.list` | Every sound in the mixer with its volume, mute, monitor, VOD-safe, Music Mode and Sound `type`, whether ducking is on, and `soundTypes`: your Sound types in order (`{name, color}`; Browser is called Web Pages since 2026-12-15). | none |
@@ -483,6 +493,8 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
 | `sources.list` | Every source (cameras, text, browser pages, images, sounds...). | none |
 
+A Color source's settings: `color`, `width`, `height` and `fill` (solid, straight, round). A straight or round fill fades from `color` to `end_color`, through `middle_color` when it isn't empty; `angle` (0 to 360) turns a straight one. A garden's old Gradient plugin sources are Colors now: their `shape` is `fill` and their `start_color` is `color`.
+
 A Text source's settings (`source.get` shows them all, `source.set` changes the ones you give): `text`, `font`, `size`, `color`, `bold`, `italic`, `letter_case` (as_typed, lower, upper), `align` (left, center, right), `wrap_width`, `line_spacing`, `outline_color`, `outline_width`, `gradient`, `gradient_color`, `gradient_direction` (across, down), `shadow`, `shadow_color`, `shadow_distance`, `shadow_blur`, `box`, `box_color`, `box_padding`, `box_corners`. To show a text file and follow it as it changes: `file` (its path), `read_file` (true) and `file_lines` (all, first, last). Colors are `#rrggbbaa`.
 
 ### sprig
@@ -490,6 +502,9 @@ A Text source's settings (`source.get` shows them all, `source.set` changes the 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `sprig.remove` | Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. | `sprig`: name or id |
+| `sprig.link` | Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called "<name> (Vertical)". Only sprigs or groups holding the same kinds of things, in the same order, can be linked. | `sprig`, `horizontal` |
+| `sprig.unlink` | A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place). | `sprig` |
+| `sprig.join` | Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes. | `sprig`, `into` |
 | `sprig.rename` | Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number. Answers `sprig` and `sprigId`. | `sprig`: name or id, `name`: new name |
 | `sprig.addToBlooms` | Put a sprig in several blooms at once (Build's Add to Blooms), on every canvas each bloom has. A bloom that already shows it, or is inside it, is skipped. Answers `added` and `skipped` (bloom names). | `sprig`: name or id, `blooms`: a list of bloom names or ids |
 | `sprig.copyForBloom` | Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's `sprig` and `sprigId`. `not_allowed` with reason `not_in_bloom` when the bloom doesn't show it. | `sprig`: name or id, `bloom`: the bloom that gets the copy |
@@ -559,18 +574,39 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
 | `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
 | `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
-| `automod.get` | Auto Mod (Tools → Chat → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
+| `automod.get` | Auto Mod (Tools → Chat → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `level` (`light`, `balanced`, `strict` or `custom`: setting one of the first three sets every rule and its numbers, and changing any of them by hand makes it `custom`), `action` (`observe`, `warn`, `delete`, `timeout`, `ban`: what a match gets while `ladder` is off), `timeout_s`, `warning`, `rules` (`bot`, `sales`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `emotes`, `symbols`, `language`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_emotes`, `symbols_percent`, `symbols_min`, `languages` (the alphabets chat may use: `latin`, `cyrillic`, `greek`, `arabic`, `hebrew`, `cjk`, `hangul`, `thai`, `devanagari`), `language_percent`, `language_min`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `ladder` (a chatter's matches climb `ladder_steps`, each `{action, seconds}`: a warning, 1 minute, 10 minutes, then a ban as it comes; `ladder_reset_s` without a match starts them over), `rule_actions` (a filter's own action, `{rule: {action, seconds}}`: always that, no step up the ladder; action `default` takes it out), `rule_warnings` (`{rule: text}`), `permit_s`, `mod_commands` (moderators' `!permit`, `!nuke`, `!warn`, `!lock`), `log_monthly`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
 | `automod.set` | Change some of Auto Mod's `settings` (the others stay; `rules` merge one by one). Answers them all, tidied to their limits; an unknown key is `bad_request`. | `settings` (an object of the keys above) |
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
 | `automod.unban` | Undo one of those bans everywhere it was made, as Recent Bans' Undo. A connected app gets `undone` once every place answered (`failed` if one didn't); a web link or step gets `queued`. | `ban`: its id from `automod.bans` |
+| `moderation.needs` | What waits on you as a Twitch moderator in your own chat, oldest first: `held` (lines Twitch's AutoMod held: `id`, `userId`, `user`, `text`, `why`, `at`), `unban` (unban requests: `id`, `userId`, `user`, `text`, `at`), `suspicious` (accounts Twitch marked: `userId`, `user`, `status` `active_monitoring` or `restricted`, `why` (`ban evader`, `shared ban`, `added by a mod`), `evader` (`possible`, `likely` or empty), `sharedBans`, `lines` (their last three), `at`), and `warned` (how many still have to accept a warning). `at` is seconds since 1970. The `moderation.needs` event (group `chat`) says when it changed: `kind` and `count`. A Twitch sign-in from before this asks to connect Twitch again once. | none |
+| `moderation.held` | Allow or deny a line AutoMod held. Twitch keeps one about five minutes. A connected app gets `done`; a web link or step gets `queued`. | `held`: its id from `moderation.needs`; `allow`: true shows it, false keeps it out |
+| `moderation.unban` | Approve (unbans them) or deny an unban request. | `request`: its id from `moderation.needs`; `approve`; `note` (optional, what they see, 500 at most) |
+| `moderation.suspicious` | Mark a chatter monitored (their lines are flagged for mods) or restricted (only mods see their lines), or clear the mark. | `userId`; `status`: `monitored`, `restricted` or `none` |
+| `moderation.warn` | A real Twitch warning in your chat: they can't chat again until they accept it. | `userId`; `reason` (what they see, 500 at most) |
+| `moderation.channels` | The Twitch channels your account moderates (not your own), by name: `channels` (`id`, `login`, `name`). | none |
+| `poll.start` | One poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and TikTok chatters type the choice's number (or `!vote 2`), one vote each; Ignore List accounts don't count. Votes add up into one result. A place where it can't run is in `failed` with why (YouTube takes 4 choices at most); it fails only when it can run nowhere. Answers as `poll.status`'s `poll`. | `title` (60 at most), `choices` (2 to 5, 25 characters each), `seconds` (15 to 1800, default 120), `places` (optional: `twitch`, `youtube`, `kick`, `tiktok`), `pointsPerVote` (optional: Twitch channel points per extra vote) |
+| `poll.end` | End the running poll everywhere and count it (YouTube's count comes when it closes). It also ends by itself when its time runs out. | none |
+| `poll.status` | The running or last poll: `poll` (`title`, `choices`, `seconds`, `places`, `started`, `ends`, `open`, `totals`, `byPlace`, `failed`, `winners`: the choices' numbers from 0) and the Twitch prediction: `prediction` (`id`, `title`, `outcomes` with `id`, `title`, `users`, `points`, `window`, `started`, `state` `open`, `locked`, `resolved` or `canceled`, `winner`). | none |
+| `prediction.start` | A Twitch prediction (channel points; Twitch keeps them). | `title` (45 at most), `outcomes` (2 to 10, 25 characters each), `seconds` (30 to 1800) |
+| `prediction.settle` | `lock` stops guesses, `resolve` pays out the `outcome` that won, `cancel` gives the points back. | `settle`: `lock`, `resolve` or `cancel`; `outcome` (resolve: its id or title) |
+| `twitch.pin` | Pin a line in your Twitch chat for 30 to 1800 seconds, or until the stream ends. It replaces a line already pinned. YouTube and Kick have no pin; `chat.pin` pins a line on your stream. | `id` (the line's id from `chat.recent`), `seconds` (optional) |
+| `twitch.unpin` | Unpin it. | `id` |
+| `chat.announce` | A Twitch announcement in your chat. YouTube and Kick have none. | `text` (500 at most), `color` (optional: `primary`, `blue`, `green`, `orange`, `purple`) |
+| `blockedWords.sync` | Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words; nothing is removed from either. Answers `toTwitch`, `fromTwitch` and `failed` (counts). | none |
+| `shop.get` | The Points Shop: `on`, `sayInChat`, `items` (each `id`, `name`, `cost`, `about`, `ok` (`ask`: waits for your OK; `now`: happens at once), `also` (what it does at once, as a chat command's Also Does: `{kind, target, back_s}`), `stock` (-1: no limit), `each` (per viewer per stream, 0: no limit), `cooldown_s`, `level` (chat level it needs), `places`, `on`) and `waiting` (bought items waiting for your OK: `n`, `name`, `what`, `cost`, `note`, `at`). Viewers buy with `!buy` in any chat (`!shop` lists it), the Twitch extension or the phone; points come from the Chat Bot. With no items, the typed Viewer Requests list is the shop. | none |
+| `shop.set` | Change the shop; answers as `shop.get`. | `on`, `sayInChat`, `shopItems` (every item, replacing the list; each as `shop.get` gives it), all optional |
+| `shop.answer` | Yes or no to a waiting one (a no gives the points back). | `waitingId` (its `n`), `yes` |
 | `chatbot.list` | The Chat Bot for the phone's Bot tab: `commands` (`name` with `!`, `about` (the reply, short), `level` `everyone`, `subs` or `mods` (VIP-only shows as `subs`), `alsoDoes` (what else it does, in words), `on`, `places` (where it's said: `twitch`, `youtube`, `kick`, `tiktok`), `group`, `asks`: `user` when the reply names someone, `words` when it uses what's typed after it), `timers` (`id`, `name`, `everyMin`, `on`, `places`; commands and timers also carry `refused` `{place: why}` when a place turned their last line down), `timersPaused`, `youtubeLines` (today's bot lines on YouTube, whose chat costs quota: `day`, `sent`, `games`, `limit`, `gameLimit`, `quotaGone`), `automod` (`on`) and `games` (`on`: the points games). On YouTube a reply goes to the live stream's chat its line came from; timed messages go to each live stream, each counted. The `chatbot.changed` event (group `chat`) says when it changed: `timersPaused`, `automod`, `games`, or neither when commands were added, removed or renamed. | none |
 | `chatbot.run` | Run a command as you: Mod level, no cooldown, on each place it's on (its Also Does once). Answers `sent`, and `why` when it couldn't. | `command` (with or without `!`), `args` (optional: the words after it) |
 | `chatbot.timers` | Pause or resume every timed message. Answers `paused` and sends `chatbot.changed`. | `paused` |
 | `chatbot.games` | Turn the Chat Bot's points games (`!roulette`, `!slots`, `!coinflip`, `!duel`, `!pot`, `!bigwins`) on or off for the phone or the Stream Deck, or leave `on` out to read them. A duel or pot already open still pays out. Answers `on` and `pointsOn` (the games need Points on too), and sends `chatbot.changed` with `games` when it changed. | `on` (optional) |
 | `chatbot.unfollows` | Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your whole follower list every 30 minutes while tracking is on (off at first). Answers `on`, `login`, `checked`, `followers`, `problem` and `unfollows` (`{id, name, left, back}` newest first). | `track` (optional): true / false; `checkNow` (optional): true to look again now; `forget` (optional): a viewer id, or `all` |
 | `sprouts.list` | Your Sprouts (when this happens, do these things): `sprouts` (`{id, name, on}`), `running` and `waiting` (`{id, sprout, name, user, platform, step, skipped, trying}`, the next in line first). The `sprouts.changed` event says when to read it again. | none |
-| `sprouts.run` | Start a Sprout, or put it in the line. Answers as `sprouts.list` without `sprouts`. | `sprout`: name or id |
+| `sprouts.run` | Start a Sprout, or put it in the line. Answers as `sprouts.list` without `sprouts`. | `sprout`: name or id; `values` (optional): what its `{value:name}` fill-ins say this time, like `{"color": "red"}` |
+| `sprouts.signal` | Send a signal: every Sprout that waits for it starts, or goes on. Answers `started`, how many it started. | `name`: the signal's name; `words` (optional): what it says, the Sprouts' `{message}` |
+| `sprouts.values` | The values your Sprouts keep. Answers `values`: `name`, `kind` (text, whole, decimal, yesno or list), `start`, `each`, `lasts`, `now`, `viewers`. | none |
+| `sprouts.setValue` | Set one. Answers `now`. A value each viewer has their own of can't be set here. | `name`; `words`: what it is now |
 | `sprouts.stop` | Stop a Sprout, or all of them; what it changed goes back at once. Answers `stopped`, how many were running. | `sprout` (optional): name or id; `waiting` (optional): true for the ones in line too (their points go back) |
 | `chatbot.stats` | Command Stats for this stream (or the last one, until you go live again): `commands` (`{name: {used, top}}`), `timers` (`{id: times sent}`), `never` (turned-on commands nobody used) and `last` (the stream before's). | none |
 | `chatbot.try` | Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers `reply`, `does` (what Also Does would do) and `why` there's no reply. A reply with a Sap in it reads the site, at most 3 seconds. | `text`: the chat line, `platform` (optional): twitch (default), youtube or kick, `who` (optional): everyone (default), subscribers, vips or moderators, `user` (optional): the name it's from |
@@ -581,6 +617,24 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `points.give` | Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new `points`. | `platform`, `user`, `amount`: -1000000 to 1000000, not 0 |
 | `points.games` | Turn the points games (!roulette, !slots, !coinflip, !duel, !pot) on or off; no `on` toggles. With `game`, only that one. Answers `on` and each game's own on (`games`). | `game` (optional): roulette, slots, coinflip, duel or pot, `on` (optional): true or false |
 | `points.bigWins` | The games' board, as !bigwins: `wins` (`{user, platform, best}`) and the longest `streak` (`{user, best}`, or null). | `count` (optional): 1 to 10 (10) |
+| `giveaway.get` | The Chat Bot's ticket giveaway (!giveaway, !ticket): `giveaway` (`{open, cost, most, tickets, people}`), or null when none runs. Every giveaway and bet call needs Chat Bot Points on (`not_allowed` reason `points_off`); none says anything in chat. | |
+| `giveaway.open` | Open a giveaway, as !giveaway open (a closed one opens again, keeping its tickets). Answers `giveaway`. | `cost` (optional): points a ticket, 0 to 1000000 (0: free), `most` (optional): tickets one viewer can hold, 1 to 1000 (both default to the Chat Bot's) |
+| `giveaway.close` | No new tickets, as !giveaway close; drawing still works. | |
+| `giveaway.draw` | Pick a winner, as !giveaway draw: each ticket is one chance (times Sub and VIP luck), and the winner's tickets leave, so drawing again picks someone else. Answers `winner` (`{user, platform, tickets}`, or null with no tickets) and `giveaway`. | |
+| `giveaway.end` | End it, as !giveaway end (points spent stay spent), or with `refund` as !giveaway cancel (every ticket paid back). Answers `people` still in and `refunded`. | `refund` (optional): true or false (false) |
+| `bet.get` | The Chat Bot's bet (!bet): `bet` (`{title, locked, choices: [{name, points, people}]}`), or null when none runs. | |
+| `bet.open` | Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice. `busy` while another runs. Answers `bet`. | `title`: the question, `choices`: 2 to 5 names |
+| `bet.lock` | No new bets, as !bet lock; it still waits to be settled. | |
+| `bet.settle` | Say which choice won, as !bet win: the pool is split by what each winner put in (nobody on it: every bet given back). Answers `choice` (its name), `pool`, `winners`, `top` (`{user, points}` or null) and `returned`. | `choice`: 1 for the first |
+| `bet.cancel` | Cancel the bet, as !bet cancel: every bet given back. Answers `returned` (how many). | |
+| `look.flash` | Brighten something to white for a moment, then fade back. One at a time over everything: one asked for too soon waits (`startsIn`). | `source` or `sprig`, `in`, `seconds`, `soft` (all optional) |
+| `look.shake` | Shake something for a moment. | `source` or `sprig`, `in`, `seconds`, `strength` (all optional) |
+| `look.blur` | Blur something for a while. | `source` or `sprig`, `in`, `seconds`, `size` (all optional) |
+| `look.tint` | Color something for a while. | `source` or `sprig`, `in`, `seconds`, `color`, `strength` (all optional) |
+| `look.stop` | Take these looks off early. | `source` or `sprig`, `in`, `look` (all optional) |
+| `voice.list` | The voices `voice.set` knows. | |
+| `voice.set` | Change the streamer's voice for a while. One at a time: one asked for while another plays waits its turn (`startsIn`). | `voice`, `seconds`, `source` (optional) |
+| `voice.stop` | Back to the normal voice now, and none waiting. | `source` (optional) |
 | `chatbot.saps` | The Chat Bot's Saps (live data from a website, set up in Chat Bot → Sap): `name`, `site`, `style`, `cacheS`, `hasKey`, `preset`. Keys and links are never sent. | none |
 | `chatbot.sap` | One Sap field's value as chat would show it (`{sap: "apex", field: "rp.gained"}`). Answers the last value read at once, never waiting on the site, and reads it again in the background when it's old; empty until read once. | `sap`: the Sap's name, `field` (optional): a field, e.g. `rp` or `rp.high` |
 | `chat.modes.get` | Chat modes where an app may set them (Twitch only for now): `places` → `twitch` → `slow` (seconds, 0 off), `followersOnly` (minutes, -1 off), `subsOnly`, `emoteOnly`, `shield`. A place or key that's missing can't be set there. Answers once Twitch does (a connected app only; others get `places` empty). | none |
@@ -589,7 +643,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `automod.addDefaults` | Put back SprigCast's own entries missing from one list (the tab's Add Missing Defaults); answers `added`. | `list`: `bot_phrases`, `bot_sales`, `words` or `sites` |
 | `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
 | `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
-| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Stream; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
+| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Stream; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`, and `youtubePrivacy`: the privacy the waiting stream really has on YouTube (`privacy` is your choice for it; Save sets it), or null with nothing waiting. Check it before going live to be sure a stream is private. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
 | `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `latency` (optional, YouTube: `normal`, `low`, `ultraLow`; before the stream starts), `videoCategoryId` (optional, YouTube) |
 | `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
@@ -618,15 +672,15 @@ Pages shown by a Web page source get `window.sprigcast` (the same object as `win
 
 Plugins added from **Tools → Plugins → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
 
-Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Barrel roll filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
+Curtain, Mosaic and Spin take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Spin filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
 
 | Action | Plugin | What it does | Fields |
 | --- | --- | --- | --- |
-| `hide.pixelate` | Hide it | Pixelate a source for a while. | `source` (or `sprig` with `in`), `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
-| `hide.blackout` | Hide it | Black a source out for a while. | `source` (or `sprig` with `in`), `in` (optional), `seconds` (optional) |
-| `hide.toggle` | Hide it | Hide it until toggled back, or show it. | `source` (or `sprig` with `in`), `in` (optional), `how` (optional): pixelate or blackout |
-| `hide.show` | Hide it | Show it again now. | `source` (or `sprig` with `in`), `in` (optional) |
-| `roll.spin` | Barrel Roll | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
+| `hide.pixelate` | Mosaic | Pixelate a source for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional; 0 = until shown again), `size` (optional block size) |
+| `hide.blackout` | Curtain | Black a source out for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional) |
+| `hide.toggle` | Curtain and Mosaic | Hide it until toggled back, or show it. | `source` or `sprig`, `in` (optional), `how` (optional): pixelate or blackout |
+| `hide.show` | Curtain and Mosaic | Show it again now. | `source` or `sprig`, `in` (optional) |
+| `roll.spin` | Spin | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
 | `freeze.start` | Freeze | Hold a sprig (everywhere it's shown) or one thing still on the frame showing now, then it's live again. Called again while frozen, it keeps the picture and restarts the time. | `sprig` or `source`, `in` (optional: a bloom or sprig, to freeze only the one in there), `seconds` (optional; 0 = until `freeze.stop`) |
 | `freeze.stop` | Freeze | Let it move again now. | `sprig` or `source`, `in` (optional) |
 | `freeze.toggle` | Freeze | Freeze until toggled back, or let it go. | `sprig` or `source`, `in` (optional) |
@@ -664,11 +718,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `break.start` | Break & End Guard | A break now: your Break bloom goes on air, then what was on before comes back. | `minutes` (optional; default its Break minutes) |
 | `break.end` | Break & End Guard | End the break now and put back what was on air. | |
 | `break.later` | Break & End Guard | Put the next break off. | `minutes` (optional, default 30) |
+| `break.pause` | Break & End Guard | Pause it (breaks and the stream limit hold still), or resume it. | `on` (optional; no `on`: toggle) |
 | `end.later` | Break & End Guard | Move the stream limit later. | `minutes` (optional, default 60) |
 | `end.in` | Break & End Guard | The stream limit this many minutes from now, sooner or later (0.5 is 30 seconds); `not_allowed` while no limit runs. | `minutes` (optional, default 15) |
 | `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn", "ending"}` (seconds or null; `ending`: the step of the end running now, `ad`, `wait`, `raid` or `offline`, else null). | |
 | `end.stop` | Break & End Guard | Stop the ending (ad, raid, offline): stay live. | |
 | `adbreak.get` | Ad break countdown | `{"nextAdIn", "adLeft", "duration"}` (seconds or null). | |
+| `adbreak.snooze` | Ad break countdown | Push Twitch's next ad break back 5 minutes, while you have snoozes left. | |
 | `clips.next` | Random Clip Player | Skip to the next clip. | |
 | `clips.get` | Random Clip Player | `{"title", "by", "problem"}` of the clip playing. | |
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
@@ -725,7 +781,34 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `acorns.pause` | Acorn Toss | Pause Throws: viewers' throws stop and the screen is cleaned; nothing is taken from anyone meanwhile. Answers `paused`. | |
 | `acorns.resume` | Acorn Toss | Take viewers' throws again. Answers `paused`. | |
 | `acorns.togglePause` | Acorn Toss | Pause viewers' throws, or take them again. Answers `paused`. | |
+| `acorns.special` | Acorn Toss | Play one special now as a test; nothing is paid. Answers `played` (its id). | `special` (owl, rain, tar, barrage, quake and the rest), `x`, `y` (0 to 1), `name` (who threw it), `note` (its message; all optional but `special`) |
 | `acorns.get` | Acorn Toss | `{"paused", "onStream", "onScreen"}`: are throws paused, is Acorn Toss on stream, how many throws are on screen. | |
+| `bingo.get` | Critter Bingo | The game of Critter Bingo now. | |
+| `bingo.start` | Critter Bingo | Start a game. | |
+| `bingo.call` | Critter Bingo | Call the next critter now. | |
+| `bingo.mark` | Critter Bingo | Tick one of Your Squares off: it happened on stream. | `name` |
+| `bingo.stop` | Critter Bingo | End the game. | |
+| `quiz.get` | Canopy Quiz | The game on now, its board, the clue and the scores. | |
+| `quiz.start` | Canopy Quiz | Start a new game (a paused one carries on). | |
+| `quiz.open` | Canopy Quiz | Open a tile; none for SprigCast's pick. | `column`, `row` (from 1, top left first; optional) |
+| `quiz.close` | Canopy Quiz | Open answers now (while the clue is read), or close them and show the answer. | |
+| `quiz.answers` | Canopy Quiz | Every different answer to the clue on now (or the last one), how many typed it and whether it counts, with the right answer (for the host). | |
+| `quiz.accept` | Canopy Quiz | Count an answer right after all (everyone who typed it). | `answer` |
+| `quiz.reject` | Canopy Quiz | Count an answer wrong after all (everyone who typed it). | `answer` |
+| `quiz.undo` | Canopy Quiz | Take back the last right-or-wrong ruling. | |
+| `quiz.skip` | Canopy Quiz | Drop the clue on now (nobody scores) and go back to the board. | |
+| `quiz.nextRound` | Canopy Quiz | Go to the next round now (or the end, in the last round). | |
+| `quiz.pause` | Canopy Quiz | Pause the game (the clock stops). | |
+| `quiz.resume` | Canopy Quiz | Carry on after a pause. | |
+| `quiz.end` | Canopy Quiz | End the game now; Leaves are paid for the scores so far. | |
+| `crittercatch.recap` | Critter Catch | Show this stream's Stream Recap card on the stage for 20 seconds. | |
+| `faces.wear` | Critter Faces | Put on a Critter Faces filter for a while. | `face`, `seconds`, `name` |
+| `faces.off` | Critter Faces | Take a viewer's Critter Faces pick off now (your own filter comes back). | |
+| `memes.show` | Critter Memes | Show a meme. | `picture` (`c:<critter>` or `my:<your picture>`), `top`, `bottom`, `name`, `mood`, `look` |
+| `memes.skip` | Critter Memes | Take the meme on screen off now. | |
+| `doodles.takeDown` | Doodle Patch | Take the viewer's drawing on screen off now (also `doodles.take_down`). | |
+| `voiceChanger.get` | Voice Changer | Whether the voice changer is on, the voice picked and the mic it is linked to (also `voice_changer.get`). | |
+| `voiceChanger.switch` | Voice Changer | Switch it on or off; no `on` flips it. The voice picked is kept (also `voice_changer.switch`). | `on` (optional) |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
@@ -735,13 +818,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `battles.get` | Critter Battles | The battle on now (`a`, `b`, `left`, `winner`, or null), how many are `waiting` and how many challenges are `asked`. | |
 | `battles.test` | Critter Battles | A made-up battle now (even off air), to see how it looks. | |
 | `battles.clear` | Critter Battles | End the battle on now and drop the waiting ones and open challenges; nobody wins and nothing is said in chat. Answers `ended` and `dropped`. | |
-| `hang.start` | Hang | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
-| `hang.stop` | Hang | Flip it back. | `sprig` or `source`, `in` (optional) |
-| `hang.toggle` | Hang | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
-| `move.play` | Move | Move something in a bloom the way its Move filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
-| `move.toggle` | Move | Move it there if it's home, or back home if it's there. Answers `at`: `moved` or `home`. | `source` or `sprig`, `in` (optional) |
-| `move.value` | Move | Slide a setting the way its Move value filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
-| `move.camera` | Move | Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `hang.start` | Flip | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
+| `hang.stop` | Flip | Flip it back. | `sprig` or `source`, `in` (optional) |
+| `hang.toggle` | Flip | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
+| `move.play` | Glide | Move something in a bloom the way its Glide filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.toggle` | Glide | Move it there if it's home, or back home if it's there. Answers `at`: `moved` or `home`. | `source` or `sprig`, `in` (optional) |
+| `move.value` | Slide | Slide a setting the way its Slide filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.camera` | Pan & Zoom | Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
 | `pngtuber.outfit` | PNGtuber | Put on one of the PNGtuber's saved outfits. | `outfit`, `source` (optional; default all of them) |
 | `pngtuber.outfits` | PNGtuber | The saved outfits and the one it's wearing. | `source` (optional) |
 | `pngtuber.react` | PNGtuber | A quick reaction, for a follow, a sub or a raid. | `reaction` (`hop`, `sparkle` or `shake`), `source` (optional) |
@@ -782,11 +865,11 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 
 **Hydration** shows a "Time for a sip" card every Every minutes (45) while you're live, for Show for seconds (10), and counts the sips this stream. **Break & End Guard** counts from going live: every Every minutes (60) a break (with Start by itself, after a note Warning minutes before; otherwise a note asks), your Break bloom for Break minutes, then what was on before comes back. A note comes End warning minutes before your Stream limit (240) with One more hour; at the limit, with Switch to ending, your Ending bloom goes on air. It never stops the stream, and going off air ends everything. Apps hear `break.started`, `break.ended` and `stream.limit`. The notes are only in SprigCast; on stream its card says "Back in 4:32".
 
-**Video Requests** keeps the list of YouTube videos viewers asked for. `vr.list` answers {now, list, paused} (each request {id, video, title, channel, seconds, length, by, platform}; now also has position, duration, paused). `vr.add` {link, user?} checks and adds one (answers `not_allowed` with why when it can't go in); `vr.skip`, `vr.pause`, `vr.resume`, `vr.clear`; `vr.remove` {entry}, `vr.move` {entry, index} (0 = next) and `vr.playNow` {entry} take a request's id. They answer `not_found` without Video Requests added.
+**Video Requests** keeps the list of YouTube videos viewers asked for. `vr.list` answers {now, list, paused} (each request {id, video, title, channel, seconds, length, by, platform}; now also has position, duration, paused and backup, true for one from your Backup Playlist). `vr.add` {link, user?} checks and adds one (answers `not_allowed` with why when it can't go in); `vr.skip`, `vr.pause`, `vr.resume`, `vr.clear`; `vr.remove` {entry}, `vr.move` {entry, index} (0 = next) and `vr.playNow` {entry} take a request's id. They answer `not_found` without Video Requests added.
 
 **Ignore List** is the one list of accounts that plugins and chat on stream leave out (known chat bots, your Chat Bot accounts, your own account if you turn that on, and names you add). `ignore.get` answers {knownBots, ownAccount, names, yourBots}; `ignore.set` {knownBots?, ownAccount?, names?} changes what's given (names replaces the whole list: each {name, place}, place twitch, youtube, kick or "" for every place); `ignore.add` / `ignore.remove` {name, place?} change one name.
 
-**Alerts** shows a card (and that kind's sound, through its own Sound line) for each follow, sub, resub, gift, cheer, raid and channel point redemption, one at a time; gifts from one viewer while they wait add up to one card. Events that come while no Alerts leaf is on air aren't saved up. `alerts.test` {kind} shows a made-up one (even for a kind turned off), `alerts.skip` ends the one showing, `alerts.pause` holds the queue and `alerts.resume` lets it go on. They answer `not_found` without Alerts added, and `alerts.test` answers `not_allowed` while it isn't on air.
+**Alerts** shows a card (and that kind's sound, through its own Sound line) for each follow, sub, resub, gift, cheer, raid and channel point redemption, one at a time; gifts from one viewer while they wait add up to one card. Events that come while no Alerts leaf is on air aren't saved up. `alerts.test` {kind} shows a made-up one (even for a kind turned off), `alerts.play` {name, viewer?, text?} plays one of My Alerts by its name (`alerts.get` lists them), `alerts.skip` ends the one showing, `alerts.pause` holds the queue and `alerts.resume` lets it go on. They answer `not_found` without Alerts added, and `alerts.test` and `alerts.play` answer `not_allowed` while it isn't on air.
 
 **Fan Crown** makes its own "Fan Crown" channel point reward (`channel:manage:redemptions`) once Twitch is connected; each claim that follows its rules takes the crown (the redemption is fulfilled, the reward renamed and repriced, chat told), and one that doesn't is refunded with the reason in chat. `fancrown.get` answers `holder`, `cost`, `next`, `month`, `leaders` (name, points, captures, longestMinutes) and `reward` (made yet); `fancrown.reset` takes the crown back and starts the price again; `fancrown.resetMonth` clears this month's scores too.
 

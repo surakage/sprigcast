@@ -38,6 +38,7 @@ import logging
 import math
 import random
 import time
+import weakref
 from typing import Any
 
 import numpy as np
@@ -61,14 +62,13 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 5, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has where chat battles (Twitch, YouTube, Kick, "
-                 "TikTok), then Battles."}
+          "new": "A test battle with no Critter Battles sprig showing now says there's nowhere to show it."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -84,6 +84,7 @@ RUN_S = 0.9  # a critter running in from its edge
 NUMBER_S = 0.8  # a blow's number rising and fading
 PLATE = (330, 84)
 _TEST: list[bool] = []
+_ON: weakref.WeakSet = weakref.WeakSet()  # the Critter Battles leaves on air (battles.test needs one)
 
 
 def _rig_name(num: int) -> str:
@@ -394,7 +395,7 @@ def lines_at(battle: team_battle.Battle, t: float) -> tuple[str, str]:
     if bout is None:
         return f"{a} vs {b}!", ""
     fighters = bout["fighters"]
-    blows = [blow for blow in bout["blows"] if 0 <= blow[0] <= t]
+    blows = [blow for blow in bout["blows"] if 0 <= blow[0] and _starts(blow) <= t]  # (a move's words as it starts)
     for viewer in (battle.a, battle.b):
         at, slot = _last_in(battle, viewer, t)
         if slot and (t < bout["opened"] or t - at < RUN_S + 1.0) and not any(blow[0] >= at for blow in blows):
@@ -420,6 +421,15 @@ def lines_at(battle: team_battle.Battle, t: float) -> tuple[str, str]:
     if how == "miss":
         return f"{_name(f)} used {move}, but missed!", pick
     return f"{_name(f)} used {move}!", pick
+
+
+def _starts(blow: list) -> float:
+    """When a blow's move starts: a strike flies for critter_move_fx.lands() seconds before it lands at blow[0]
+    (Dew, build 6: the jet flew while the words still named the critter before)."""
+    at, _key, how, move = blow[:4]
+    if how in ("hit", "miss") and move and at < walker_battle.FAR:
+        return at - critter_move_fx.lands(move)
+    return at
 
 
 def _blow_on(bout: dict, key: str, how: str) -> str:
@@ -557,15 +567,19 @@ def _dust(d, f: dict, right: bool, x: float, floor: float, gone: float) -> None:
 def _fx(d, bout: dict, battle, xs, floor: float, t: float) -> None:
     """Each move's own animation (critter_move_fx), the blows' numbers and the status words."""
     where = {bout["a"]: xs[0], bout["b"]: xs[1]}
-    for at, key, how, move, amount, *more in bout["blows"]:
-        if at > t or at < 0 or at >= walker_battle.FAR:
+    blows = bout["blows"]
+    moves = [_starts(blow) for blow in blows if blow[2] in ("hit", "miss", "help") and blow[3]]
+    for blow in blows:
+        at, key, how, move, amount, *more = blow
+        if _starts(blow) > t or at < 0 or at >= walker_battle.FAR:
             continue
-        since = t - at
+        since = t - at  # (below 0 while a strike is on its way)
         if since > 2.5:
             continue
         on = _blow_on(bout, key, how)
-        if how in ("hit", "miss", "help") and move:
-            _move_fx(d, move, how, since, where[key], where[on], floor)
+        begun = _starts(blow)
+        if how in ("hit", "miss", "help") and move and not any(begun < m <= t for m in moves):
+            _move_fx(d, move, how, since, where[key], where[on], floor)  # (until the next move starts)
         x = where.get(on, xs[0])
         k = since / NUMBER_S
         if not 0 <= k <= 1:
@@ -796,16 +810,19 @@ class CritterBattlesSource(Source):
         self._empty_sent = False
         self.rnd = random.Random()
         self.status = "waiting for a !battle (while you're live)"
+        _ON.add(self)  # until the engine puts it to sleep (not on air)
 
     @property
     def size(self) -> tuple[int, int]:
         return (W, H)
 
     def wake(self) -> None:
+        _ON.add(self)
         self.reader.wake()
         self._empty_sent = False
 
     def sleep(self) -> None:
+        _ON.discard(self)
         team_battle.BATTLES.clear()
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
@@ -841,9 +858,18 @@ class CritterBattlesSource(Source):
         return d if drawn.wanted() else d.picture()
 
 
+NOWHERE = "No Critter Battles sprig is on air. Add one to a bloom (+ > Plugins), show that bloom, then try again."
+
+
 def _test(api, data):
+    """(Dew 12-29, build 11) only a Critter Battles leaf on air plays it: with none, say so instead of "started"."""
+    if not _ON:
+        log.info("critter battles: battles.test with no Critter Battles leaf on air")
+        return {"started": False, "why": NOWHERE}
+    if team_battle.BATTLES.battle is not None:
+        return {"started": False, "why": "A Critter Battle is on now."}
     _TEST.append(True)
-    return {"started": team_battle.BATTLES.battle is None}
+    return {"started": True}
 
 
 def _get(api, data):

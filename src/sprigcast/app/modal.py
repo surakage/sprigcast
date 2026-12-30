@@ -42,6 +42,38 @@ def modal(dialog, keep: bool = False) -> int:
             _close_when_free()
 
 
+def over_popup(window) -> None:
+    """A window that isn't modal, opened from inside a modal pop-up (a plugin's settings, Plugins, Settings): Qt
+    blocks every window outside that pop-up, so it showed but took no clicks until the pop-up closed (user
+    2026-12-28, build 7: the Filter Gallery "impossible to access ... until i close the plugin page"). It belongs to
+    the pop-up while that is open, so it takes clicks, and goes back to being a window of its own, where it was,
+    once the pop-up closes (the pop-up is deleted then and would take it along)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    over = QApplication.activeModalWidget()
+    if over is None or over is window or window.isAncestorOf(over):
+        return
+    flags = window.windowFlags() | Qt.WindowType.Window
+    window.setParent(over, flags)
+    finished = getattr(over, "finished", None)
+    if finished is None:
+        return
+
+    def free(*_args) -> None:
+        import shiboken6
+
+        if not shiboken6.isValid(window) or window.parentWidget() is not over:
+            return
+        at, shown = window.geometry(), window.isVisible()
+        window.setParent(None, flags)
+        window.setGeometry(at)
+        if shown:
+            window.show()
+
+    finished.connect(free)
+
+
 _ALONGSIDE: dict[str, object] = {}  # name -> the one open window of that name (alongside)
 
 
@@ -70,6 +102,7 @@ def alongside(name: str, make):
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     _keep_on_screen(dialog)
     _ALONGSIDE[name] = dialog
+    over_popup(dialog)
     dialog.show()
     return dialog
 
@@ -127,6 +160,10 @@ _going = None  # the same window between its last pop-up closing and its own clo
 WM_CLOSE = 0x0010
 WM_SYSCOMMAND, SC_CLOSE = 0x0112, 0xF060
 WM_ENABLE = 0x000A
+_WATCHED = frozenset((WM_CLOSE, WM_SYSCOMMAND, WM_ENABLE))
+import ctypes as _ctypes  # noqa: E402
+
+_MSG_AT = _ctypes.sizeof(_ctypes.c_void_p)  # MSG: hwnd (a pointer), then the message number
 
 
 def _main_window():
@@ -267,9 +304,14 @@ class _CloseWatch:
         try:
             if self.fired or bytes(event_type) != b"windows_generic_MSG":
                 return
+            # (Dew, build 6 log 2026-12-28) this runs in Python for every Windows message while a pop-up is up, and
+            # a busy page showed it held the window: read the message number alone, the whole MSG only for ours
+            addr = int(message)
+            if _ctypes.c_uint.from_address(addr + _MSG_AT).value not in _WATCHED:
+                return
             from ctypes import wintypes
 
-            msg = wintypes.MSG.from_address(int(message))
+            msg = wintypes.MSG.from_address(addr)
             if msg.message == WM_ENABLE and not msg.wParam and int(msg.hWnd or 0) == self.hwnd:
                 self.free_frame_soon()  # Qt turned the window off under the pop-up: its frame is turned back on
                 return

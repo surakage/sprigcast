@@ -33,7 +33,8 @@ and are thrown, first come first, as soon as that viewer's Basket fails or the 8
 their points come back and Bits Baskets are saved). The health bar shows only once the critter has arrived, and
 drops when a strike lands on the stage, which is also when its words are said. When it's caught, the others whose partners helped are named after the
 caught line and each earn half the catch's Chat Bot Points (helping pays even when someone else's Basket lands).
-A throw works as before and needs no partner. Moves are said in chat only if Say Partner Moves In Chat is on; "worn
+A viewer's first !catch of a visit does both: their partner goes in, and their Basket follows by itself (Twitch refuses
+the same line twice in a row). A throw works as before and needs no partner. Moves are said in chat only if Say Partner Moves In Chat is on; "worn
 out" is said once.
 
 Levels (always on, the numbers are fixed and not a setting; user 2026-12-24 "Levels should be set n can't change"): every critter turns up at a level, by how grown it is and its
@@ -86,6 +87,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
 import threading
 import time
@@ -100,7 +102,7 @@ from sprigcast import (community, critter_battle, critter_growth, critter_move_f
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, drawn, painted
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
@@ -109,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 105, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -118,7 +120,11 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 105, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
+          "new": "Lighter on your computer: the graphics card draws the critters. Before: One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
+                 "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and chat answers right away. "
+                 "With no channel point reward picked, Twitch chat is told to type !catch, and it works there. "
+                 "Before: The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
+                 "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
                  "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
                  "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
                  "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
@@ -174,6 +180,7 @@ MISSED = "{critter} broke out of {name}'s {jar}!"
 FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
+NONE_CHAT = "{name}, no critter is wandering about right now."  # (Overlay: Hide, Chat Only)
 TOO_LATE = "{name}, too late: {critter} already wandered off, so no Basket was thrown. Watch for the next visitor!"
 TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
 IN_BASKET = "{name}, {critter} is in a Basket right now. Watch the stream!"
@@ -266,9 +273,9 @@ def daily_baskets(settings: dict[str, Any], key: str, name: str, now: float) -> 
     if mine.get(BAG_DAY) == today:
         return False
     bag(key, name)  # (their starter Baskets first, if they never had them)
-    for _ in range(mine.get(BAG_DAY, 0)):
-        acorn_extras.pouch_take(key, BAG_DAY)
-    acorn_extras.pouch_add(key, BAG_DAY, today, name)
+    # (Maple, 0.7 test build 8) set in one go: taking the old day away one by one wrote the whole file up to 365
+    # times on the window's thread, 0.8 to 0.9 s for a viewer coming back late in the year
+    acorn_extras.pouch_set(key, BAG_DAY, today, name)
     acorn_extras.pouch_add(key, BAG_ITEM.format(jar="jar"), DAILY_BASKETS, name)
     if not _DAILY["names"]:
         _DAILY["since"], _DAILY["place"] = now, key.partition(":")[0] or "twitch"
@@ -514,7 +521,6 @@ def heal_command(words: list[str], name: str, key: str) -> str:
 
 
 AGAIN_XP = " Their {partner} learned from it: +{xp} XP ({percent}% of a level)."
-SENT_FIRST = " Type {command} again to throw your Basket!"
 HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
@@ -819,7 +825,7 @@ class Journal:
             log.info("critter catch: every Field Journal starts as new this season (a copy of the old file is kept)")
 
     def save(self) -> None:
-        community.save_json(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
+        community.save_soon(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
                                         "hall": self.hall[-12:], "season": community.SEASON})
 
     def turn_month(self, now: float) -> None:
@@ -1029,8 +1035,8 @@ def _tiktok_chat() -> bool:
 
 
 def _places(settings: dict[str, Any]) -> list[str]:
-    """Where critters can be caught now (user 2026-12-08): Twitch by its Jar rewards (and !catch only if Twitch
-    Chat is on in its settings), YouTube by typing !catch."""
+    """Where critters can be caught now (user 2026-12-08): Twitch by its Jar rewards (and !catch if Twitch
+    is on in its settings, or no reward is picked), YouTube by typing !catch."""
     out = []
     if _twitch_signed_in() and (settings.get("jar_rewards", True) or settings.get("twitch_typed", False)):
         out.append("twitch")
@@ -1094,9 +1100,36 @@ def _kick_chat() -> bool:
         return False
 
 
+def _picked() -> str:
+    """The first Basket with a Twitch reward picked for it, "" when none has one."""
+    return next((jar for jar in JARS if getattr(REWARDS.get(jar), "id", "")), "")
+
+
+def twitch_typed(settings: dict[str, Any]) -> bool:
+    """Twitch chat can type !catch: when it's on, or when no Basket has a reward picked (user 2026-12-30 "shows
+    redeem reward but it is not set, so leave it as !catch only so they use points the extension or mobile")."""
+    return bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not _picked())
+
+
+def _elsewhere(settings: dict[str, Any]) -> str:
+    """Where else a Twitch viewer can throw from, as far as it's connected: " or use the Twitch extension"."""
+    from sprigcast import extension_link, phone_viewers
+
+    try:
+        ways = ([] if not settings.get("extension_button", True) or not extension_link.LINK.status.startswith("connected")
+                else ["the Twitch extension"]) + (["the SprigCast app"] if phone_viewers.sharing() else [])
+    except Exception:  # noqa: BLE001
+        return ""
+    return f", or use {' or '.join(ways)}" if ways else ""
+
+
 def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
     command = _word(settings)
-    title = _title(settings, "jar", "kick" if place == "kick" else "twitch")
+    if place == "kick":
+        first = next((jar for jar in JARS if getattr(KICK_REWARDS.get(jar), "id", "")), "jar")
+        title = _title(settings, first, "kick")
+    else:
+        title = _title(settings, _picked() or "jar")
     if place == "kick":
         rewards = settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values())
         if kick_typed(settings):
@@ -1105,12 +1138,12 @@ def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
         return f"Redeem \"{title}\" in Kick's channel rewards to catch it."
     if place != "twitch":
         return f"Type {command} to throw a Basket."
-    rewards = settings.get("jar_rewards", True)
+    rewards = settings.get("jar_rewards", True) and _picked()
     if rewards and settings.get("twitch_typed", False):
         return f"Redeem \"{title}\" with your channel points or type {command} to catch it."
     if rewards:
         return f"Redeem \"{title}\" with your channel points to catch it."
-    return f"Type {command} to throw a Basket."
+    return f"Type {command} to throw a Basket{_elsewhere(settings)}."
 
 
 def _title(settings: dict[str, Any], jar: str, place: str = "twitch") -> str:
@@ -1201,8 +1234,9 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
     STATE.card = card_now(settings, now)  # at once: the leaf drew the last critter, or none, till the next look
     STATE.next_call = now + rng.uniform(*CALL_EVERY)
     try:  # made here, not on the mixer thread
-        STATE.call = (STATE.call[0] + 1 if STATE.call else 1, spawn_sound(critter, glimmer))
-        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape", "runaway"):
+        if not unseen():
+            STATE.call = (STATE.call[0] + 1 if STATE.call else 1, spawn_sound(critter, glimmer))
+        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape", "runaway") if not unseen() else ():
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
@@ -1237,12 +1271,13 @@ def starter_line(name: str) -> str:
 
 
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
-          rng: random.Random | None = None, after: Any = None) -> str:
+          rng: random.Random | None = None, after: Any = None, lands: float = 0.0) -> str:
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
     "cooldown"), or "queued": the first attacker's few seconds are on, so it waits in line in the order it came in
     and is thrown when their Basket fails or their time is up (user 2026-12-25 "check whose throw comes in first and
-    que them if the first fails"); `after(result)` is then told how it went (a reward to settle, Bits to keep)."""
-    result = _throw(settings, key, name, jar, now, paid, rng or random, after)
+    que them if the first fails"); `after(result)` is then told how it went (a reward to settle, Bits to keep).
+    `lands`: their partner went in first and strikes then, so nothing is answered in chat before that."""
+    result = _throw(settings, key, name, jar, now, paid, rng or random, after, lands)
     visit = STATE.visit
     if visit is not None and visit.first and visit.first[0] == key and result in ("caught", "missed", "fled"):
         visit.first = (*visit.first[:2], now)  # they've had their throw: the line moves on
@@ -1269,11 +1304,14 @@ def throw_waiting(now: float, rng: random.Random | None = None) -> None:
 
 
 def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
-           rng: random.Random, after: Any) -> str:
+           rng: random.Random, after: Any, lands: float = 0.0) -> str:
     visit = STATE.visit or STATE.gone
     place = key.partition(":")[0] or "twitch"
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
-        _say(settings, text, place)
+        if lands > now:
+            _say_later(settings, lands, text, place)
+        else:
+            _say(settings, text, place)
 
     def said_after(start: float, result: str, *texts: str) -> None:  # once that throw has played out
         for text in texts:
@@ -1297,7 +1335,7 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
     if visit is None or visit.status != "wild":
         if not paid and _hint_due(key, now):
             wait = None if STATE.next_at is None or STATE.paused or not STATE.live else STATE.next_at - now
-            say(community.words(NONE_HERE, name=name)
+            say(community.words(NONE_CHAT if unseen() else NONE_HERE, name=name)
                 + (community.words(NEXT_IN, minutes=max(1, round(wait / 60))) if wait is not None and wait > 0 else ""))
         return "none"
     critter = visit.critter
@@ -1427,10 +1465,11 @@ ON_HELP: dict[str, Any] = {}  # fn(key, name, critter, level, share of its healt
 
 
 def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng: random.Random | None = None,
-                 quiet: bool = False) -> tuple[str, str]:
+                 quiet: bool = False, throwing: bool = False) -> tuple[str, str]:
     """A viewer sends their partner in for one move (!catch send, or the extension): what happened and the words
     for it. "helped" (it struck), "worn" (it struck and the wild one is down to its sliver), or why not: "none",
-    "off", "no partner", "out", "tired" (no moves left), "cooldown". quiet: the words aren't said in chat (the extension shows them)."""
+    "off", "no partner", "out", "tired" (no moves left), "cooldown". quiet: the words aren't said in chat (the extension shows them).
+    throwing: their Basket follows by itself, so nobody has to wait for them to throw first."""
     rng = rng or random
     place = key.partition(":")[0] or "twitch"
     visit = STATE.visit
@@ -1443,7 +1482,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     if not settings.get("partner_help", True):
         return done("off", community.words(HELP_OFF, name=name))
     if visit is None or visit.status != "wild" or now >= visit.ends or visit.health_max <= 0:
-        return done("none", community.words(NONE_HERE, name=name))
+        return done("none", community.words(NONE_CHAT if unseen() else NONE_HERE, name=name))
     got = partners.PARTNERS.partner(key)
     if got is None:
         return done("no partner", community.words(HELP_NO_PARTNER, name=name))
@@ -1560,7 +1599,9 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         if cost:
             text += community.words(EFFECT_HURT, effect=ill.lower(), critter=partner)
     lands = now  # when its strike lands on the stage: its words are said then, never before it's seen
-    if len(STATE.moves) < HELP_DRAWN:  # drawn while the stage isn't busy: Baskets never wait behind a row of partners
+    if unseen():
+        visit.effect_from = min(visit.effect_from, now)
+    elif len(STATE.moves) < HELP_DRAWN:  # drawn while the stage isn't busy: Baskets never wait behind a row of partners
         colour = critter_types.COLORS.get(kind, "#ffffff")
         art = next((c.art for c in village() if c.num == num), "")
         # (the move it used, so the stage plays that move's own animation, and the effect the partner has itself)
@@ -1581,9 +1622,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
             log.warning("critter catch: a help hook failed", exc_info=True)
     STATE.card = card_now(settings, now)
     is_worn = visit.health <= sliver(visit.health_max)
-    if not quiet and (settings.get("say_helps", False) or "out" in how):
+    if not quiet and (settings.get("say_helps", False) or "out" in how or unseen()):
         _say_later(settings, lands, text, place)
-    if struck_first:  # theirs to throw at first: until FIRST_S after the strike has landed
+    if struck_first and throwing:
+        visit.first = (key, name, now)
+    elif struck_first:  # theirs to throw at first: until FIRST_S after the strike has landed
         until = lands + FIRST_S
         visit.first = (key, name, until)
         visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
@@ -1835,8 +1878,13 @@ def show_recap(now: float | None = None) -> None:
 
 def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any], now: float) -> str:
     """A chat line: what it did ("" for nothing)."""
+    lands = 0.0  # when their partner strikes, if it goes in first: their Basket's words come after that
+
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
-        _say(settings, text, key.partition(":")[0] or "twitch")
+        if lands > 0:
+            _say_later(settings, lands, text, key.partition(":")[0] or "twitch")
+        else:
+            _say(settings, text, key.partition(":")[0] or "twitch")
 
     words = text.strip().split()
     word = "!" + str(settings.get("command") or "catch").strip().lstrip("!").lower()
@@ -1899,7 +1947,7 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if not boss:
             return ""
         return boss_command(sub, " ".join(words[2:]), settings, now)
-    typed = (settings.get("twitch_typed", False) if key.startswith("twitch:") else kick_typed(settings)
+    typed = (twitch_typed(settings) if key.startswith("twitch:") else kick_typed(settings)
              if key.startswith("kick:") else tiktok_typed(settings) if key.startswith("tiktok:")
              else settings.get("chat_throws", True))
     if not typed:  # Baskets are thrown another way here: said, not silence (once in a while per viewer, on air)
@@ -1907,11 +1955,12 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if (STATE.live and visit is not None and visit.status == "wild" and key.startswith("twitch:")
                 and settings.get("jar_rewards", True) and _hint_due(key, now)):
             send = community.words(SEND_HINT, command=word) if settings.get("partner_help", True) else ""
-            say(community.words(HOW_HERE, name=name, title=_title(settings, "jar"), send=send))
+            say(community.words(HOW_HERE, name=name, title=_title(settings, _picked() or "jar"), send=send))
             return "how"
         return ""
     # (user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") their first !catch of a
-    # visit sends their partner in to wear it down; the next one throws the Basket. Rewards and the extension's
+    # visit sends their partner in to wear it down, and their Basket is thrown right after (user 2026-12-30 "it should
+    # throw basket right after, because twitch block the person from typing !catch back to back"). Rewards and the extension's
     # Baskets are thrown as they are: those have their own Send Partner.
     visit = STATE.visit
     if (settings.get("partner_help", True) and visit is not None and visit.status == "wild" and now < visit.ends
@@ -1919,13 +1968,13 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             and key not in visit.out and key not in visit.keys
             and not (visit.first and visit.first[0] != key and now < visit.first[2])
             and partners.PARTNERS.partner(key) is not None):
-        result, text = send_partner(settings, key, name, now, quiet=True)
-        if result in ("helped", "worn", "fumbled", "held"):  # what its move did (and took back), then how to throw
-            _say_later(settings, now + HELP_HIT_S, text + community.words(SENT_FIRST, command=word),
-                       key.partition(":")[0] or "twitch")
-            return result
+        waiting = STATE.moves
+        result, text = send_partner(settings, key, name, now, quiet=True, throwing=True)
+        if result in ("helped", "worn", "fumbled", "held"):  # what its move did (and took back), as it strikes
+            lands = STATE.moves[-1][1] + HELP_HIT_S if STATE.moves and STATE.moves is not waiting else now
+            _say_later(settings, lands, text, key.partition(":")[0] or "twitch")
     if not shop_open(settings, key) or no_starter(key):
-        return throw(settings, key, name, "jar", now, paid=False)
+        return throw(settings, key, name, "jar", now, paid=False, lands=lands)
     # a Basket from their bag: the kind they named (!catch honey), else the plain one, else the best they have
     from sprigcast import acorn_extras
 
@@ -1947,10 +1996,9 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if result in ("caught", "missed", "fled"):
             acorn_extras.pouch_take(key, BAG_ITEM.format(jar=jar))
 
-    result = throw(settings, key, name, jar, now, paid=False, after=used)
+    result = throw(settings, key, name, jar, now, paid=False, after=used, lands=lands)
     used(result)
     return result
-
 
 
 def call_in(settings: dict[str, Any], now: float, wanted: Critter | None = None) -> None:
@@ -2039,7 +2087,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
             spawn(settings, now)
     visit = STATE.visit
     if (visit is not None and visit.status == "wild" and STATE.next_call is not None and now >= STATE.next_call
-            and not STATE.moves and _standing(now) < 8 and (_stand(visit.critter.art, now) or 0) < STAND_STILL):
+            and not unseen() and not STATE.moves and _standing(now) < 8 and (_stand(visit.critter.art, now) or 0) < STAND_STILL):
         # (never halfway through a look about) it calls out now and then while it waits
         STATE.next_call = now + random.uniform(*CALL_EVERY)
         _queue("call", now=now)
@@ -2098,7 +2146,8 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
         shown = health_shown(visit, now)
         more = (shown, shown < 1.0, critter_types.types_of(critter.type),
                 visit.effect if now >= visit.effect_from else "")  # (its effect, once the strike has landed)
-    if visit.status == "wild":
+    # (caught or run off by the Basket right behind a partner's move: it still stands there while that move plays)
+    if visit.status == "wild" or (moving(now) or ("",))[0] == "help":
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
         return (critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True, *more)
     if moving(now):
@@ -2209,6 +2258,7 @@ def _picture(art: str, glimmer: bool):
 # pops off, the critter springs back out) or "It ran off!" (then it runs). Throws play one after another. No card.
 # Box units: the stage is W x TALL (the leaf's size never changes), the critter ART square at the bottom right.
 
+PAINTED = os.environ.get("SPRIGCAST_CATCH_PAINTED", "") == "1"  # paint the whole stage even with the native engine
 MOVE_FPS = 30
 IDLE_FPS = 12  # looking about while nothing else moves: smooth enough, and light
 WALK_S = 1.5
@@ -2272,7 +2322,14 @@ ILL_MOST = ART * 0.52  # a status effect's pictures are drawn for a critter this
 PARTNER_X = -ART * 0.82  # where a partner stands, from the wild critter's feet
 
 
+def unseen() -> bool:
+    """Overlay: Hide, Chat Only. Nothing is drawn or played, so no move takes time and chat answers at once."""
+    return on_screen.chat_only(_SETTINGS) if _SETTINGS else False
+
+
 def _move_length(kind: str, result: str = "") -> float:
+    if unseen():
+        return 0.0
     look = STATE.look
     if kind == "spawn":
         return SPAWN_S if look == "critter" else WALK_S + 0.9
@@ -2294,6 +2351,9 @@ def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: fl
     """A move to play, and when it starts: a walk-in plays now; throws and the walk-off wait for the move before
     them."""
     now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
+    if unseen():
+        STATE.moves = []
+        return now
     if kind == "spawn":
         STATE.moves = [(kind, now, jar, result, keeper)]
         return now
@@ -3057,17 +3117,99 @@ def _look(settings: dict[str, Any]) -> str:
     return "card" if settings.get("look") == "card" else "critter"
 
 
+class _Whole:
+    """The stage painted whole, by one QPainter (`on`): each part is drawn straight onto it."""
+
+    def __init__(self, p):
+        self.on = p
+
+    def part(self, name: str, shows, box: tuple, draw) -> None:
+        self.on.save()
+        draw(self.on)
+        self.on.restore()
+
+    def shadow(self, name: str, x: float, ground: float, wide: float, op: float) -> None:
+        self.on.save()
+        _shadow(self.on, x, ground, wide, op)
+        self.on.restore()
+
+
+class _Listed:
+    """The stage as a list for the engine (`on`, a core/drawn.Drawn): films go in as they are, and each part is a
+    small picture painted again only when it changes."""
+
+    def __init__(self, on: drawn.Drawn, parts: drawn.Parts, detail: float):
+        self.on, self.parts, self.detail = on, parts, detail
+
+    def part(self, name: str, shows, box: tuple, draw) -> None:
+        self.parts.put(self.on, name, shows, box, self.detail, draw)
+
+    def shadow(self, name: str, x: float, ground: float, wide: float, op: float) -> None:
+        self.on.save()
+        self.on.translate(x, ground - 2)
+        self.on.setOpacity(op)
+        self.part(name, round(wide, 1), (-wide - 2, -wide * 0.15 - 2, wide + 2, wide * 0.15 + 2),
+                  lambda p: _shadow(p, 0.0, 2.0, wide, 1.0))
+        self.on.restore()
+
+
+def _shadow(p, x: float, ground: float, wide: float, op: float) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, op))))
+    p.drawEllipse(QPointF(x, ground - 2), wide, wide * 0.15)
+
+
+def _on_pixel(x: float, y: float, detail: float) -> tuple[float, float]:
+    """The nearest whole pixel: words kept as a picture stay sharp there."""
+    k = detail if detail > 0 else 1.0
+    return round(x * k) / k, round(y * k) / k
+
+
+def _box(x0: float, y0: float, x1: float, y1: float) -> tuple:
+    """A part's box, inside the stage."""
+    return max(0.0, x0), max(0.0, y0), min(float(W), x1), min(float(TALL), y1)
+
+
 def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = (), now: float = 0.0):
-    """The stage, W x TALL box units: the critter (and in Name and Timer its name plate), one frame of a move
+    """The stage painted, W x TALL box units: the critter (and in Name and Timer its name plate), one frame of a move
     (moving()), or waiting at `now`."""
+    image, p = painted.canvas(W, TALL, detail)
+    try:
+        if card:
+            _put_stage(_Whole(p), card, settings, detail, move, now)
+    finally:
+        p.end()
+    return image
+
+
+def listed(parts: drawn.Parts, card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = (),
+           now: float = 0.0) -> drawn.Drawn:
+    """The same stage as paint(), as a list the engine draws (user 2026-12-30): a waiting critter costs one small
+    picture of its film, not a stage painted and copied to the graphics card 12 times a second. `parts` keeps what's
+    painted between one frame and the next."""
+    d = drawn.Drawn(W, TALL)
+    if card:
+        d.clip(0, 0, W, TALL)
+        if _pose(card, move, _look(settings), now).sky:  # everything fades in at the top together: one picture
+            parts.put(d, "sky", None, (W - FIELD_W - 8, 0, W, TALL), detail,
+                      lambda p: _put_stage(_Whole(p), card, settings, detail, move, now))
+        else:
+            _put_stage(_Listed(d, parts, detail), card, settings, detail, move, now)
+    parts.done()
+    return d
+
+
+def _put_stage(s: _Whole | _Listed, card: tuple, settings: dict[str, Any], detail: float, move: tuple,
+               now: float) -> None:
+    """One frame of the stage, from back to front, onto `s`."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QRadialGradient
 
-    image, p = painted.canvas(W, TALL, detail)
-    if not card:
-        p.end()
-        return image
     art, glimmer, name, chip, rarity, share = card[:6]
+    p = s.on
     keep = critter_stage.shrink_for(SCALE * detail)  # films are kept at about the size this leaf draws them
     look = _look(settings)
     pose = _pose(card, move, look, now)
@@ -3076,14 +3218,16 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     health_h = max(9.0, ART * 0.045) if len(card) > 7 else 0.0  # its health bar sits right above the critter
     lift = health_h + ART * 0.03 if health_h else 0.0  # ...and the name plate above that
     if health_h and pose.health > 0.01:
-        _draw_health(p, min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h, health_h,
-                     min(1.0, float(card[7])), card[9] if len(card) > 9 else (), pose.health,
-                     card[10] if len(card) > 10 else "", now)
+        mid, y = min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h
+        types, ill = card[9] if len(card) > 9 else (), card[10] if len(card) > 10 else ""
+        left_share = min(1.0, float(card[7]))
+        half = (ART * 0.6 + (len(types) + 1) * (health_h * 2.2 + 4)) / 2 + 6
+        s.part("health", (left_share, types, pose.health, mid, y, ill, now if ill else 0.0),
+               _box(mid - 2 * half, y - health_h, mid + half + 6, y + 2 * health_h + 2),
+               lambda p: _draw_health(p, mid, y, health_h, left_share, types, pose.health, ill, now))
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
     plate_left = float(W)  # a partner's pill keeps to the left of the name plate
     if pose.plate > 0.01:
-        p.save()
-        p.setOpacity(pose.plate)
         mid = min(cx, W - ART / 2)
         name_font, chip_font = _font(ART * 0.09, 900), _font(ART * 0.05, 800, 0.06)
         nm, cm = QFontMetricsF(name_font), QFontMetricsF(chip_font)
@@ -3095,24 +3239,36 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         bar_top = bottom - bar_h
         chip_top = bar_top - gap - chip_h
         name_base = chip_top - gap - nm.descent()
-        _shadowed(p, mid - nm.horizontalAdvance(name) / 2, name_base, name, name_font, "#ffffff", 2)
         cw = cm.horizontalAdvance(chip_text) + 22
         box = QRectF(min(mid - cw / 2, W - 4 - cw), chip_top, cw, chip_h)  # a long one (two types, a level) stays in
-        plate_left = min(box.left(), mid - nm.horizontalAdvance(name) / 2)
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
-        p.setBrush(QColor(10, 18, 13, 209))
-        p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
-        p.setFont(chip_font)
-        p.setPen(QColor(CHIP_INK.get("glimmer" if glimmer else rarity, "#ffffff")))
-        p.drawText(box, Qt.AlignmentFlag.AlignCenter, chip_text)
+        words = nm.horizontalAdvance(name)
+        plate_left = min(box.left(), mid - words / 2)
         bw = ART * 0.72
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 115))
-        p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw, bar_h), bar_h / 2, bar_h / 2)
-        if share > 0:
-            p.setBrush(QColor("#b6e37a"))
-            p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw * share, bar_h), bar_h / 2, bar_h / 2)
-        p.restore()
+
+        def words_and_chip(p) -> None:
+            p.setOpacity(pose.plate)
+            _shadowed(p, mid - words / 2, name_base, name, name_font, "#ffffff", 2)
+            p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+            p.setBrush(QColor(10, 18, 13, 209))
+            p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
+            p.setFont(chip_font)
+            p.setPen(QColor(CHIP_INK.get("glimmer" if glimmer else rarity, "#ffffff")))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, chip_text)
+
+        def time_left(p) -> None:
+            p.setOpacity(pose.plate)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 115))
+            p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw, bar_h), bar_h / 2, bar_h / 2)
+            if share > 0:
+                p.setBrush(QColor("#b6e37a"))
+                p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw * share, bar_h), bar_h / 2, bar_h / 2)
+
+        s.part("plate", (name, chip_text, rarity, glimmer, mid, name_base, pose.plate),
+               _box(plate_left - 8, name_base - nm.ascent() - 4, max(box.right(), mid + words / 2) + 8,
+                    max(box.bottom() + 2, name_base + nm.descent() + 4)), words_and_chip)
+        s.part("time left", (share, mid, bar_top, pose.plate), _box(mid - bw / 2 - 2, bar_top - 2, mid + bw / 2 + 2,
+                                                                    bar_top + bar_h + 2), time_left)
     # The Keeper's pill, bottom left, while their Basket is out (Name and Timer)
     if pose.keeper:
         font = _font(ART * 0.065, 800)
@@ -3131,26 +3287,34 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             edge = min(edge, plate_left - 10)
             box.moveTo(max(W - FIELD_W, min(edge - kw, pose.keeper_over[0] - kw / 2)),
                        max(2.0, pose.keeper_over[1] - _KEEPER_H))
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
-        p.setBrush(QColor(10, 18, 13, 209))
-        p.drawRoundedRect(box, _KEEPER_H / 2, _KEEPER_H / 2)
-        p.setFont(font)
-        p.setPen(QColor("#ffffff"))
-        p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2),
-                   m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28))
+        pill = m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28)
+
+        def whose(p) -> None:
+            p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+            p.setBrush(QColor(10, 18, 13, 209))
+            p.drawRoundedRect(box, _KEEPER_H / 2, _KEEPER_H / 2)
+            p.setFont(font)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2), pill)
+
+        s.part("keeper", (pill, box.left(), box.top(), kw), _box(box.left() - 2, box.top() - 2, box.right() + 2,
+                                                                 box.bottom() + 2), whose)
     if pose.shadow > 0.01:  # one shadow, on the ground: it stays there while the critter jumps
         wide = known["half"] * SCALE * 1.15 if pose.shown and known else BASKET_W * 0.60
-        p.save()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, pose.shadow))))
-        p.drawEllipse(QPointF(cx + pose.shadow_dx, ground - 2), wide, wide * 0.15)
-        p.restore()
+        s.shadow("shadow", cx + pose.shadow_dx, ground, wide, min(1.0, pose.shadow))
     if pose.beam is not None:
-        _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2], pose.beam_look)
+        half = max(170 * M / 2, BASKET_W * 0.4) + 2
+        s.part("beam", (cx, pose.beam, pose.beam_look), _box(cx - half, pose.beam[0] - 2, cx + half, pose.beam[1] + 2),
+               lambda p: _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2], pose.beam_look))
     if pose.puff >= 0:
-        _draw_puff(p, cx, ground, pose.puff)
+        if pose.puff < 0.62:
+            s.part("puff", None, _box(cx - ART * 0.6, ground - ART * 0.6, cx + ART * 0.6, ground + ART * 0.2),
+                   lambda p: _draw_puff(p, cx, ground, pose.puff))
     if pose.dust:
-        _draw_dust(p, cx, ground, pose.dust)
+        spots = [cx + x for x, age in pose.dust if 0 <= age < 0.45]
+        if spots:
+            s.part("dust", None, _box(min(spots) - ART * 0.07, ground - ART * 0.16, max(spots) + ART * 0.07,
+                                      ground + ART * 0.03), lambda p: _draw_dust(p, cx, ground, pose.dust))
     jar = move[2] if move else "jar"
     pulled = pose.act[0] == "flail"  # pulled up into the light, in front of the Basket's mouth
     if pulled and pose.basket is not None:
@@ -3165,28 +3329,30 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.scale(sx if pose.right else -sx, sy)
         tall = ground - top
         if glimmer:  # a soft golden glow behind a Glimmer
-            g = QRadialGradient(QPointF(0, -tall / 2), ART * 0.45)
-            g.setColorAt(0, QColor(255, 240, 180, 90))
-            g.setColorAt(1, QColor(255, 240, 180, 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(g)
-            p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
+            def halo(p) -> None:
+                g = QRadialGradient(QPointF(0, -tall / 2), ART * 0.45)
+                g.setColorAt(0, QColor(255, 240, 180, 90))
+                g.setColorAt(1, QColor(255, 240, 180, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(g)
+                p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
+
+            s.part("halo", tall, (-ART * 0.45, -tall / 2 - ART * 0.45, ART * 0.45, -tall / 2 + ART * 0.45), halo)
         if not _draw_film(p, critter_stage.film(art, glimmer, True, keep), pose.act, SCALE, pose.glow):
             picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
             if picture is not None:
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
         p.restore()
     if pose.motes is not None:
-        _draw_motes(p, cx, pose.motes)
+        s.part("motes", None, _box(cx - 80 * M, pose.motes[0] - 6 * M, cx + 80 * M, pose.motes[1] + 2),
+               lambda p: _draw_motes(p, cx, pose.motes))
     if pose.basket is not None and not pulled:
         _draw_basket(p, jar, *pose.basket, detail)
     if pose.partner is not None and pose.partner[5] > 0.01:  # a viewer's partner, in front of the wild one
         its, shiny, px, pdy, act, op, right, squash = pose.partner
+        s.shadow("partner shadow", cx + px, ground, (critter_stage.info(its) or {"half": 80})["half"] * SCALE * 1.15,
+                 min(1.0, op))
         p.save()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, op))))
-        wide = (critter_stage.info(its) or {"half": 80})["half"] * SCALE * 1.15
-        p.drawEllipse(QPointF(cx + px, ground - 2), wide, wide * 0.15)
         p.setOpacity(min(1.0, op))
         p.translate(cx + px, ground + pdy)
         p.scale(1.0 if right else -1.0, squash)
@@ -3196,54 +3362,61 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
                 tall = ART * 0.6
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
         p.restore()
-    for x, y, k, colour in pose.rings:  # a strike landing: a ring in the move's type colour, growing and fading
-        if 0 <= k < 1:
-            e = EASE["ease"](k)
-            ink = QColor(colour)
-            ink.setAlphaF(1 - e)
-            p.save()
-            p.setPen(QPen(ink, ART * 0.03 * (1 - e) + 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(x, y), ART * 0.3 * e, ART * 0.3 * e)
-            p.restore()
+    for i, (x, y, k, colour) in enumerate(pose.rings):  # a strike landing: a ring in the move's type colour, growing
+        if 0 <= k < 1:  # and fading
+            reach = ART * 0.33 * EASE["ease"](k) + ART * 0.03 + 2
+            s.part(f"ring {i}", None, _box(x - reach, y - reach, x + reach, y + reach),
+                   lambda p, x=x, y=y, k=k, colour=colour: _draw_ring(p, x, y, k, colour))
     if pose.fx is not None:  # the move itself: leaves, flame, water... in its own shape (Hickory's shared painter)
         used, begun, ax, ay, bx, by = pose.fx
-        p.save()
-        critter_move_fx.draw(p, used, begun, (ax, ay), (bx, by), FX_SIZE)
-        p.restore()
-    for ill, x, y, tall in pose.ills:  # a status effect on the critter that has it, in a loop
+        reach = FX_SIZE * critter_move_fx.REACH
+        s.part("move", None, _box(min(ax, bx) - reach, min(ay, by) - reach, max(ax, bx) + reach, max(ay, by) + reach),
+               lambda p: critter_move_fx.draw(p, used, begun, (ax, ay), (bx, by), FX_SIZE))
+    for i, (ill, x, y, tall) in enumerate(pose.ills):  # a status effect on the critter that has it, in a loop
         size = min(ILL_MOST, tall)
         x = max(size * 0.75, min(W - size * 0.75, x))  # (nothing of it past the stage's edge)
-        p.save()
-        critter_move_fx.effect(p, ill, now if now else (move[1] if move else 0.0), x, max(size * 0.75, y), size)
-        p.restore()
+        y, at = max(size * 0.75, y), now if now else (move[1] if move else 0.0)
+        s.part(f"effect {i}", None, _box(x - size * 0.75, y - size * 0.75, x + size * 0.75, y + size * 0.75),
+               lambda p, ill=ill, at=at, x=x, y=y, size=size: critter_move_fx.effect(p, ill, at, x, y, size))
     if pose.number is not None and 0 <= pose.number[1] < 1:
         e = EASE["ease"](pose.number[1])
         font = _font(ART * 0.12, 900)
+        m, words = QFontMetricsF(font), pose.number[0]
+        half = m.horizontalAdvance(words) / 2
         p.save()
         p.setOpacity(1.0 if e < 0.7 else (1 - e) / 0.3)
-        _shadowed(p, cx - QFontMetricsF(font).horizontalAdvance(pose.number[0]) / 2, top + ART * 0.34 - ART * 0.16 * e,
-                  pose.number[0], font, "#ffffff", 3)
+        p.translate(*_on_pixel(cx, top + ART * 0.34 - ART * 0.16 * e, detail))
+        s.part("number", words, (-half - 6, -m.ascent() - 2, half + 6, m.descent() + 5),
+               lambda p: _shadowed(p, -half, 0, words, font, "#ffffff", 3))
         p.restore()
-    for spark in pose.sparks:
-        _sparkles(p, spark)
+    for i, spark in enumerate(pose.sparks):
+        if 0 <= spark[2] < 1.2:
+            reach = spark[3] + ART * 0.05
+            s.part(f"sparkles {i}", None, _box(spark[0] - reach, spark[1] - reach, spark[0] + reach, spark[1] + reach),
+                   lambda p, spark=spark: _sparkles(p, spark))
     if pose.banner is not None:  # "Caught!" over the stage: pops in, holds, rises away
         big, small, colour, t, length = pose.banner
         k = t / length
         if 0 <= k < 1:
-            s, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
+            grown, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
                                  (1, (1, 0, -10))], k, "ease")
             mid = W - FIELD_W / 2
             big_font, small_font = _font(ART * 0.2, 900), _font(ART * 0.07, 800)
             bm, sm = QFontMetricsF(big_font), QFontMetricsF(small_font)
             p.save()
             p.setOpacity(op)
-            p.translate(mid, rise + bm.ascent())
-            p.scale(s, s)
-            _shadowed(p, -bm.horizontalAdvance(big) / 2, 0, big, big_font, colour, 4)
-            if small:
-                _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
-                          "#ffffff", 2)
+            p.translate(*_on_pixel(mid, rise + bm.ascent(), detail))
+            p.scale(grown, grown)
+            half = max(bm.horizontalAdvance(big), sm.horizontalAdvance(small) if small else 0.0) / 2
+
+            def said(p) -> None:
+                _shadowed(p, -bm.horizontalAdvance(big) / 2, 0, big, big_font, colour, 4)
+                if small:
+                    _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
+                              "#ffffff", 2)
+
+            s.part("banner", (big, small, colour), (-half - 8, -bm.ascent() - 4, half + 8,
+                                                    bm.descent() + 6 + sm.height() + 6), said)
             p.restore()
     if pose.sky:  # the top of the stage fades out: what falls in from the sky appears out of the air
         from PySide6.QtGui import QLinearGradient, QPainter
@@ -3253,8 +3426,18 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         fade.setColorAt(1, QColor(0, 0, 0, 255))
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
         p.fillRect(QRectF(0, 0, W, SKY_FADE), fade)
-    p.end()
-    return image
+
+
+def _draw_ring(p, x: float, y: float, k: float, colour: str) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    e = EASE["ease"](k)
+    ink = QColor(colour)
+    ink.setAlphaF(1 - e)
+    p.setPen(QPen(ink, ART * 0.03 * (1 - e) + 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(x, y), ART * 0.3 * e, ART * 0.3 * e)
 
 
 def paint_recap(recap: tuple, detail: float = 1.0):
@@ -3538,9 +3721,9 @@ class CritterCatchSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
                 "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
-    # (user 2026-12-13) Chat Message Only: no stage and no sounds, the game goes on in chat
+    # (user 2026-12-13, 2026-12-30 "for slower computers it can be for chat only") Hide, Chat Only: no stage and no sounds, the game goes on in chat
     choices = {"extension_bits": tuple((str(b), f"{b} Bits") for b in EXTENSION_BITS),
-               "extension_jar": tuple((j, row[0]) for j, row in JARS.items()), "look": LOOKS, "on_screen": [(on_screen.STAY, "On Stage"), (on_screen.CHAT, "Chat Message Only")]}
+               "extension_jar": tuple((j, row[0]) for j, row in JARS.items()), "look": LOOKS, "on_screen": [(on_screen.STAY, "Show"), (on_screen.CHAT, "Hide, Chat Only")]}
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
@@ -3623,7 +3806,7 @@ class CritterCatchSource(Source):
               "jar_rewards": "Twitch Rewards", "kick_jars": "Kick Rewards",
               **{f"{jar}_reward_id": "Twitch Reward" for jar in JARS},
               **{f"kick_{jar}_reward_id": "Kick Reward" for jar in JARS},
-              "spawn_sound": "Sounds", "sound_level": "Sound Level", "look": "Look", "on_screen": "Show",
+              "spawn_sound": "Sounds", "sound_level": "Sound Level", "look": "Look", "on_screen": "Overlay",
               "chat_replies": "Replies", "journal_entry": "Field Journal Entry", "tell_misses": "Misses",
               "say_helps": "Partner Moves", "recap_chat": "Recap", "wait_min": "A Visit Every",
               "wait_max": "Longest Wait"}
@@ -3699,6 +3882,7 @@ class CritterCatchSource(Source):
         self._sim: tuple = ()  # (started, "spawn" | "throw", Keeper) of a Simulate pick
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._parts = drawn.Parts()  # (the engine draws the stage: what's painted of it, kept while it stays the same)
         self._hidden = False
         self.status = "waiting"
         self._heard_call = STATE.call[0] if STATE.call else 0  # a call made before this leaf came isn't played
@@ -3718,10 +3902,11 @@ class CritterCatchSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+        self._parts = drawn.Parts()
         self._playing = []
         critter_stage.rest_soon()  # (asleep, its films aren't drawn)
 
-    def video_frame(self) -> np.ndarray | None:
+    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         card = self._trial.now() or STATE.card
         visit = STATE.visit
         if len(card) > 9 and card is STATE.card and visit is not None:  # its health as of this very frame
@@ -3733,7 +3918,7 @@ class CritterCatchSource(Source):
             else "paused" if STATE.paused else "waiting")
         if on_screen.chat_only(self.settings):
             card = ()
-        elif not card and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+        elif not card and on_screen.editing(self.id):  # Build, nothing going out: the sample shows where it sits
             self._hidden = False
             return self._card.picture(("editing", self.detail), _editing_picture, type(self), dict(self.settings),
                                       self.detail)
@@ -3747,6 +3932,7 @@ class CritterCatchSource(Source):
                 return None
             self._hidden = True
             self._card.drop()
+            self._parts = drawn.Parts()  # (a new one: the last picture may still be being made with the old)
             self._frame.release()
             critter_stage.rest(2.0)
             critter_stage.rest_soon()  # (a film drawn under 2 s ago outlived the line above)
@@ -3764,6 +3950,9 @@ class CritterCatchSource(Source):
                int(now * motion.fps(ILL_FPS)) if ill and not move else 0)
         if not move:
             critter_stage.rest(20.0)  # the Baskets just thrown
+        if drawn.wanted() and not PAINTED:
+            return self._card.picture(("listed", key), listed, self._parts, card, dict(self.settings), self.detail,
+                                      move, now)
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move, now)
 
     def _sim_move(self) -> tuple:

@@ -1195,7 +1195,8 @@ class SoundStrips(QFrame):
         self.on_filters = on_filters  # a strip's Filters button
         self.on_types = on_types or (lambda _name: None)  # opens Types on that type (None: the first)
         self.setObjectName("soundCard")
-        self.setStyleSheet(theme.flat_pane("soundCard"))  # (0.8) a flat pane, its title on a tinted bar (paintEvent)
+        # (Petal BUILD3-SPEC) a rounded card, its title on a tinted bar (paintEvent); its rows as they were
+        self.setStyleSheet("#soundCard { background: transparent; border: none; }")
         # As wide as the canvas above, never wider: its heading fits itself to that (_fit_head).
         self.setSizePolicy(QSizePolicy.Policy.Ignored, self.sizePolicy().verticalPolicy())
         self.on_change, self.on_open = on_change, on_open
@@ -1253,15 +1254,22 @@ class SoundStrips(QFrame):
         head.addWidget(self.media_bar, 2)  # grows into the room beside the title, up to MEDIA_BAR_W
         head.addStretch(1)
         self.add = QPushButton()
-        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
-        self.add.setIconSize(QSize(26, 26))
-        self.add.setFixedSize(30, 30)
+        from PySide6.QtGui import QIcon
+
+        from sprigcast.app.library import _bold_plus
+
+        # (user 12-27 "plus is too bulky") the Blooms bar's quiet green plus, no block; a 30 px spot so the header
+        # keeps its height (Lichen, build 16: the style holds the size, never squashed in a short window)
+        self.add.setIcon(QIcon(_bold_plus(theme.ACCENT, 15, 2.8)))
+        self.add.setIconSize(QSize(15, 15))
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
-        # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
-        # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton { min-width: 26px; min-height: 26px; }")  # (+ 2 px edge)
+        self.add.setObjectName("soundAdd")
+        self.add.setStyleSheet(f"#soundAdd {{ background: transparent; border: none; border-radius: 8px; padding: 0px;"
+                               " min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }"
+                               f"#soundAdd:hover {{ background: {theme.RAISED}; }}")
+        self.add.setFixedSize(30, 30)  # (after the style)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
@@ -1446,18 +1454,17 @@ class SoundStrips(QFrame):
         return pill, chips
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        """(0.8 flat) the title row on a plain tinted bar with a line under it, as every pane."""
-        super().paintEvent(event)
+        """The title row on a plain tinted bar with a line under it, as every card."""
+        from sprigcast.app.live_stage import CARD_ROUND, paint_card
+
         if self.side:
+            paint_card(self, CARD_ROUND, 0)
             return
         top = self.layout().contentsMargins().top()
         bar = top + max(self.toggle.height(), self.add.height()) + top
         if self.wrapped:
             bar += self.layout().spacing() + max((w.height() for w in (self.finder,) if not w.isHidden()), default=0)
-        p = QPainter(self)
-        p.fillRect(0, 0, self.width(), bar, QColor(theme.PANE_TITLE))
-        p.fillRect(0, bar, self.width(), 1, QColor(theme.PANE_LINE))
-        p.end()
+        paint_card(self, CARD_ROUND, bar)
 
     def set_where(self, bloom: str, sprig: bool = False) -> None:
         """"Plays in <bloom>": whose sound you're hearing while you build. sprig: a sprig is open, so the chip is
@@ -1465,7 +1472,7 @@ class SoundStrips(QFrame):
         if sprig:
             self.where.setText(tr("In {sprig}", sprig=bloom) if bloom else "")
             self.chips["here"].setText(tt("This Sprig"))
-            self.chips["here"].setToolTip(tr("Only the sounds of the leaves in {sprig}", sprig=bloom) if bloom else "")
+            self.chips["here"].setToolTip(tr("Only the sounds of the sprigs in {sprig}", sprig=bloom) if bloom else "")
         else:
             self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
             self.chips["here"].setText(tt("This Bloom"))
@@ -1498,11 +1505,10 @@ class SoundStrips(QFrame):
 
     def _lay(self) -> None:
         """The strips upright in one line, lying in a grid (Rows), or lying one under another (beside a tall canvas)."""
-        grid = self.look == "rows" and not self.side
-        down = grid or self.side
+        # (Petal, user 2026-12-29 "keep the way the sounds look") beside a tall canvas: the same rows, in one column
+        grid = down = self.look == "rows" or self.side
         self.row.grid = grid
-        self.row.setDirection(QBoxLayout.Direction.TopToBottom if self.side else QBoxLayout.Direction.LeftToRight)
-        self.row.setSpacing(6 if self.side else ROW_GAP if grid else SLIM_GAP)
+        self.row.setSpacing(ROW_GAP if grid else SLIM_GAP)
         self.row.setContentsMargins(0, 0, 0, 0)
         off, needed = Qt.ScrollBarPolicy.ScrollBarAlwaysOff, Qt.ScrollBarPolicy.ScrollBarAsNeeded
         self.scroller.setHorizontalScrollBarPolicy(off if down else needed)

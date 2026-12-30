@@ -340,10 +340,11 @@ class QueueRow(QFrame):
         words.addLayout(who)
         row.addLayout(words, 1)
         # (petal/pc-07 s18) icons with tooltips, so the title has the room: Play Now's play tile, Remove's red trash
-        self.play_now = _tile_button("play", "blue", tr("Play Now: ahead of the one playing"), tt("Play Now"))
+        self.play_now = _tile_button("play", "blue", tr("Play it now, ahead of the one playing"), tt("Play Now"))
         self.play_now.clicked.connect(lambda: window.play_now(entry["id"]))
         row.addWidget(self.play_now)
-        self.remove = _tile_button("trash", "red", tr("Remove: take it off the list"), tt("Remove"))
+        self.remove = _tile_button("trash", "red", tr("Take it off the list and give the points back") if window.gives_back()
+                                   else tr("Take it off the list"), tt("Remove"))
         self.remove.clicked.connect(lambda: window.remove(entry["id"]))
         row.addWidget(self.remove)
 
@@ -476,7 +477,7 @@ def _setting_row(box: QVBoxLayout, name: str, *widgets, unit: str = "", tip: str
     for widget in widgets:
         row.addWidget(widget)
     if unit:
-        words = QLabel(tt(unit))
+        words = QLabel(tr(unit))
         words.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;")
         words.setFixedWidth(62)
         row.addWidget(words)
@@ -495,8 +496,10 @@ def _pane_part() -> tuple[QWidget, QVBoxLayout]:
 class VideoRequestsWindow(CardDialog):
     """The Video Requests list."""
 
-    def __init__(self, parent: QWidget | None = None, host=None, run: Callable | None = None, vr=None):
-        super().__init__("Video Requests", parent, width=WIDTH)
+    def __init__(self, parent: QWidget | None = None, host=None, run: Callable | None = None, vr=None,
+                 rules: bool = True):
+        """rules False: only the list. Opened over the plugin's own settings, whose Save would undo a rule changed here."""
+        super().__init__("Video Requests", parent, width=WIDTH if rules else WIDTH - SETTINGS_W)
         # (0.8 flat, Petal pc-08) the head bar with the play tile; Done in the foot is the one way out
         self.flat_shell(("play", "green"))
         self.body.setContentsMargins(0, 0, 0, 0)
@@ -521,12 +524,15 @@ class VideoRequestsWindow(CardDialog):
         split.setFixedWidth(1)
         split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
         cols.addWidget(split)  # (flat) the two panes split by one line
-        cols.addWidget(self._settings_card())
+        self.rules = self._settings_card()
+        cols.addWidget(self.rules)
+        split.setVisible(rules)
+        self.rules.setVisible(rules)
         self.body.addLayout(cols)
 
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
         self.done_button.setAutoDefault(False)
-        # (petal/pc-07 s18) what Play Now and Remove do: beside Done, not a line of its own under the list
+        # what came of adding one, beside Done (Petal 2026-12-28: what Play Now and Remove do is in their tooltips)
         self.tip.setWordWrap(False)
         self.button_row.insertWidget(0, self.tip, 1)
         self.foot_edge(EDGE)  # (Petal, set 3) the tip starts on the bar titles' edge
@@ -620,7 +626,7 @@ class VideoRequestsWindow(CardDialog):
         self.link = QLineEdit()
         self.link.setStyleSheet(FIELD_STYLE)
         self.link.setFixedHeight(36)
-        self.link.setPlaceholderText(tt("Paste a YouTube Link to Add One Yourself"))
+        self.link.setPlaceholderText(tt("Paste a YouTube Link"))
         self.link.textChanged.connect(self._link_changed)
         self.link.returnPressed.connect(self.add_link)
         self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list")  # Add is green, in words
@@ -649,10 +655,10 @@ class VideoRequestsWindow(CardDialog):
         _setting_row(box, "Only While Live", self.only_live, tip="Take requests only while you're live")
         self.longest = _number(s.get("max_minutes", 10), 1, 600)
         self.longest.valueChanged.connect(lambda v: self.change("max_minutes", v))
-        _setting_row(box, "Longest Video", self.longest, unit="Minutes")
+        _setting_row(box, "Longest Video", self.longest, unit="min")
         self.per_viewer = _number(s.get("per_viewer", 2), 1, 50)
         self.per_viewer.valueChanged.connect(lambda v: self.change("per_viewer", v))
-        _setting_row(box, "Per Viewer", self.per_viewer, unit="Waiting")
+        _setting_row(box, "Most per Viewer", self.per_viewer, unit="videos")
         self.no_repeats = Switch()
         self.no_repeats.setChecked(bool(s.get("no_repeats", True)))
         self.no_repeats.setAccessibleName(tt("No Repeats"))
@@ -663,25 +669,24 @@ class VideoRequestsWindow(CardDialog):
         _setting_row(box, "Who Can Skip", self.who_skips, tip="Mods can type !skip in chat")
 
         reward, _note = _card_head("Reward")  # (flat) its own tinted bar
+        reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here"))
         box.addWidget(reward)
         self.rewards: dict[str, Any] = {}
+        from sprigcast.app import shown_places
+
+        rows: dict[str, QWidget] = {}
         for platform, name, key in REWARD_PLACES:
             pick = combo(10)
             pick.setAccessibleName(tr("{place} reward", place=name))
             pick.currentIndexChanged.connect(lambda _i, key=key, pick=pick: self.change(key, pick.currentData()))
             self.rewards[key] = pick
-            self._place_row(box, platform, name, pick)
+            rows[platform] = self._place_row(box, platform, name, pick)
         youtube = QLabel()
         youtube.setStyleSheet(_note_css())
         self.youtube = youtube
-        self._place_row(box, "youtube", "YouTube", youtube)
+        rows["youtube"] = self._place_row(box, "youtube", "YouTube", youtube)
+        shown_places.show_mine(rows)
         self.fill_rewards()
-        note = QLabel(tr("Make rewards in Tools → Chat → Rewards, then pick one here. Too long, a repeat or not a YouTube"
-                         " link: the viewer is told why in chat and gets their points back."))
-        note.setContentsMargins(EDGE, 10, EDGE, 12)
-        note.setWordWrap(True)
-        note.setStyleSheet(_note_css())
-        box.addWidget(note)
         self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs → Plugins) to change these."))
         self.no_leaf.setWordWrap(True)
         self.no_leaf.setContentsMargins(EDGE, 8, EDGE, 0)
@@ -695,7 +700,7 @@ class VideoRequestsWindow(CardDialog):
             widget.setEnabled(placed)
         return frame
 
-    def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> None:
+    def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> QWidget:
         row = _flat_row(box)
         mark = QLabel()
         mark.setPixmap(platform_logos.tile(platform, 24))
@@ -706,6 +711,7 @@ class VideoRequestsWindow(CardDialog):
         label.setFixedWidth(70)
         row.addWidget(label)
         row.addWidget(widget, 1)
+        return row.parentWidget()
 
     def fill_rewards(self) -> None:
         """Each place's drop-down: None, then the rewards made in Tools → Chat → Rewards (A-Z)."""
@@ -730,11 +736,7 @@ class VideoRequestsWindow(CardDialog):
                     pick.addItem(tr("A reward not listed"), held)
                     at = pick.count() - 1
                 pick.setCurrentIndex(max(0, at))
-            if s.get("chat_requests", True):
-                command = str(s.get("chat_command") or "vr").lstrip("!")
-                self.youtube.setText(tt("In Chat: !{command} and a Link", command=command))
-            else:
-                self.youtube.setText(tr("No channel points"))
+            self.youtube.setText(tt("In Chat: !sr") if s.get("chat_requests", True) else tr("No channel points"))
         finally:
             self._filling = False
 
@@ -800,10 +802,13 @@ class VideoRequestsWindow(CardDialog):
             self._ask_picture(video)
             self.now_title.setText(str(now.get("title") or tr("A video")))
             platform = str(now.get("platform") or "")
+            if now.get("backup") and not now.get("title"):
+                self.now_title.setText("")  # (its name is being read)
             if platform:
                 self.now_mark.setPixmap(platform_logos.tile(platform, 18))
             self.now_mark.setVisible(bool(platform))
-            self.now_who.setText(tr("Requested by {name}", name=str(now.get("by") or "")))
+            self.now_who.setText(tr("From your Backup Playlist") if now.get("backup")
+                                 else tr("Requested by {name}", name=str(now.get("by") or "")))
             duration = float(now.get("duration") or 0)
             position = float(now.get("position") or 0)
             self.bar.set_part(position / duration if duration else 0)
@@ -838,19 +843,18 @@ class VideoRequestsWindow(CardDialog):
         count = len(items)
         self.count.setText("" if not count else tt("{n} Waiting", n=count) if count != 1 else tt("1 Waiting"))
         settings = self.settings()
-        command = str(settings.get("chat_command") or "vr").lstrip("!")
-        self.empty.setText(tr("Nothing waiting. Viewers ask with the reward you picked, or with !{command} and a link"
-                              " in YouTube chat.", command=command) if settings.get("chat_requests", True)
+        in_chat = any(settings.get(key) for key in ("chat_twitch", "chat_requests", "chat_kick"))
+        self.empty.setText(tr("Nothing waiting. Viewers ask with !sr in chat or with the reward you picked.") if in_chat
                            else tr("Nothing waiting. Viewers ask with the reward you picked."))
         self.area.setVisible(bool(items))
         self.empty.setVisible(not items)
         # (user rule: no empty patch in a card) as tall as the rows there are, up to LIST_ROWS, then it scrolls
         shown = max(1, min(count, self.list_rows))
         self.area.setFixedHeight(shown * ROW_H + (shown - 1) * 8)
-        refund = settings.get("refund_removed", True)
-        self.tip.setText(tr("Play Now jumps it ahead of the one playing. Remove gives the viewer's points back.")
-                         if refund else tr("Play Now jumps it ahead of the one playing."))
-        self.tip.setVisible(bool(items))
+        self.tip.setText("")
+
+    def gives_back(self) -> bool:
+        return bool(self.settings().get("refund_removed", True))
 
     def _ask_picture(self, video: str) -> None:
         if not video or video in PICTURES or video in _ASKED:
@@ -898,32 +902,33 @@ class VideoRequestsWindow(CardDialog):
         self.look()
 
     def _link_changed(self) -> None:
-        good = bool(self.vr is not None and self.vr.video_id(self.link.text()))
-        self.add.setEnabled(good)
+        self.add.setEnabled(self._can_add())
+
+    def _can_add(self) -> bool:
+        """A YouTube link (YouTube's rules allow no search by name)."""
+        return self.vr is not None and bool(self.vr.video_id(self.link.text()))
 
     def add_link(self) -> None:
-        if self.vr is None or not self.vr.video_id(self.link.text()):
+        if not self._can_add():
             return
         why = self.vr.request(self.link.text(), tr("You"), mine=True)
         if why:
             self.tip.setText(tr("Not added: {why}.", why=tr(MINE_REFUSED.get(why, why))))
-            self.tip.show()
             return
         self.link.clear()
-        self.tip.setText(tr("Checking the link… it shows up in a moment."))
-        self.tip.show()
+        self.tip.setText(tr("Checking with YouTube…"))
 
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
         self._timer.stop()
         super().done(result)
 
 
-def open_video_requests(window) -> VideoRequestsWindow | None:
+def open_video_requests(window, rules: bool = True) -> VideoRequestsWindow | None:
     """The Video Requests list (from its item's right-click or its settings). None when the plugin isn't added."""
     from sprigcast.app.modal import modal
 
     if plugin() is None:
         return None
-    card = VideoRequestsWindow(window, host=window)
+    card = VideoRequestsWindow(window, host=window, rules=rules)
     modal(card)
     return card

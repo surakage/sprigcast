@@ -1106,10 +1106,7 @@
         "id": "string",
         "file": "string",
         "loop": "boolean",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "position": "number",
         "duration": "number"
       }
@@ -1123,6 +1120,19 @@
       ],
       "fieldTypes": {
         "levels": "object"
+      }
+    },
+    {
+      "name": "moderation.needs",
+      "group": "chat",
+      "about": "What waits on you as a Twitch moderator changed (moderation.needs has the list): kind is held, unban, suspicious or warned.",
+      "fields": [
+        "kind",
+        "count"
+      ],
+      "fieldTypes": {
+        "kind": "string",
+        "count": "integer"
       }
     },
     {
@@ -1218,10 +1228,7 @@
         "code": "string",
         "on": "boolean",
         "room": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1295,10 +1302,7 @@
         "name": "string",
         "service": "string",
         "shape": "string",
-        "state": [
-          "string",
-          "null"
-        ],
+        "state": "string",
         "was": "string",
         "reconnects": "integer",
         "dropped": "boolean"
@@ -1329,6 +1333,46 @@
       ],
       "fieldTypes": {
         "expression": "string"
+      }
+    },
+    {
+      "name": "poll.changed",
+      "group": "chat",
+      "about": "The poll started, got votes or ended: as poll.status's poll.",
+      "fields": [
+        "title",
+        "choices",
+        "totals",
+        "byPlace",
+        "open",
+        "winners"
+      ],
+      "fieldTypes": {
+        "title": "string",
+        "choices": "array",
+        "totals": "array",
+        "byPlace": "object",
+        "open": "boolean",
+        "winners": "array"
+      }
+    },
+    {
+      "name": "prediction.changed",
+      "group": "chat",
+      "about": "The Twitch prediction changed: as poll.status's prediction.",
+      "fields": [
+        "id",
+        "title",
+        "outcomes",
+        "state",
+        "winner"
+      ],
+      "fieldTypes": {
+        "id": "string",
+        "title": "string",
+        "outcomes": "array",
+        "state": "string",
+        "winner": "string"
       }
     },
     {
@@ -1493,10 +1537,7 @@
       "fieldTypes": {
         "sprig": "string",
         "sprigId": "string",
-        "state": [
-          "string",
-          "null"
-        ]
+        "state": "string"
       }
     },
     {
@@ -1729,6 +1770,7 @@
     "places.ready",
     "app_audio.pids",
     "sprig.remove",
+    "sprig.link",
     "app.protocol",
     "events.by_name",
     "errors.field",
@@ -1751,6 +1793,11 @@
     "sound.type",
     "clips.length",
     "automod.bans",
+    "chat.polls",
+    "twitch.pins",
+    "points.shop",
+    "blocked.sync",
+    "twitch.moderation",
     "chatbot.phone",
     "chat.modes",
     "audio.split",
@@ -1759,12 +1806,15 @@
     "chatbot.saps",
     "chatbot.extras",
     "points",
+    "chatbot.draws",
     "chatbot.quotes",
     "sprouts",
     "chatbot.unfollows",
     "looks.timed",
     "bloom.rename",
     "details.edit",
+    "details.youtubePrivacy",
+    "place.enhanced",
     "phone.streamKeys",
     "phone.log",
     "sound.musicMode",
@@ -1890,6 +1940,10 @@
   },
   "actionAliases": [
     {
+      "name": "doodles.takeDown",
+      "sameAs": "doodles.take_down"
+    },
+    {
       "name": "filter.share",
       "sameAs": "filters.share"
     },
@@ -1920,6 +1974,14 @@
     {
       "name": "record.togglePause",
       "sameAs": "record.toggle_pause"
+    },
+    {
+      "name": "voiceChanger.get",
+      "sameAs": "voice_changer.get"
+    },
+    {
+      "name": "voiceChanger.switch",
+      "sameAs": "voice_changer.switch"
     }
   ],
   "idFields": [
@@ -2033,6 +2095,58 @@
       "plugin": "Acorn Toss"
     },
     {
+      "name": "acorns.special",
+      "group": "acorn",
+      "about": "Play one of Acorn Toss's specials on the stream, as a test (nothing is paid).",
+      "fields": [
+        {
+          "name": "special",
+          "required": true,
+          "about": "owl, rain, tar, barrage, quake and the rest",
+          "type": "string",
+          "accepts": "an Acorn Toss special's id (acorns.special)"
+        },
+        {
+          "name": "x",
+          "required": false,
+          "about": "0 to 1 across",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "y",
+          "required": false,
+          "about": "0 to 1 down",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who threw it",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "required": false,
+          "about": "its message, where it has one",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "played",
+          "type": "string",
+          "about": "the special's id"
+        }
+      ],
+      "plugin": "Acorn Toss"
+    },
+    {
       "name": "acorns.throw",
       "group": "acorn",
       "about": "Throw something at the stream with Acorn Toss.",
@@ -2100,10 +2214,47 @@
       "plugin": "Ad Break Countdown"
     },
     {
+      "name": "alerts.get",
+      "group": "alert",
+      "about": "My Alerts: each one's name and whether it's on, and whether the queue is paused.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "alerts.pause",
       "group": "alert",
       "about": "Hold the alerts waiting (the one showing finishes).",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.play",
+      "group": "alert",
+      "about": "Play one of My Alerts, by its name.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the alert's name",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who started it, shown on the alert",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "their message",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Alerts"
@@ -2129,7 +2280,7 @@
     {
       "name": "alerts.test",
       "group": "alert",
-      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem, hype).",
       "fields": [
         {
           "name": "kind",
@@ -2516,12 +2667,12 @@
         {
           "name": "settings",
           "type": "object",
-          "about": "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits"
+          "about": "Auto Mod's settings: on, act, places, level (light, balanced, strict or custom; setting one of the first three sets every rule and its numbers), action, timeout_s, warning, rules, rule_actions (a filter's own action: {rule: {action, seconds}}; action \"default\" takes it out), rule_warnings ({rule: text}), ladder, ladder_steps, bot_ban, bot_phrases, words, sites and the limits"
         },
         {
           "name": "done",
           "type": "object",
-          "about": "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"
+          "about": "since SprigCast opened: matched, acted, failed, held_back, warn, delete, timeout, ban (how many of each), rules (by rule)"
         },
         {
           "name": "rules",
@@ -2609,6 +2760,126 @@
       "plugin": "Critter Battles"
     },
     {
+      "name": "bet.cancel",
+      "group": "bet",
+      "about": "Cancel the bet, as !bet cancel: every bet given back. Answers how many.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "returned",
+          "type": "integer",
+          "about": "how many bets were given back"
+        }
+      ]
+    },
+    {
+      "name": "bet.get",
+      "group": "bet",
+      "about": "The Chat Bot's bet (!bet): title, locked, and choices [{name, points, people}], or null when none runs.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.lock",
+      "group": "bet",
+      "about": "Stop new bets, as !bet lock (it still waits to be settled).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.open",
+      "group": "bet",
+      "about": "Open a bet, as !bet open: viewers type !bet 1 100 to put 100 points on the first choice.",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question, e.g. Will we win?",
+          "type": "string"
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "about": "2 to 5 choices, e.g. [\"Yes\", \"No\"]",
+          "type": "array",
+          "items": "string",
+          "minItems": 2,
+          "maxItems": 5
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bet",
+          "type": "object",
+          "about": "{title, locked, choices: [{name, points, people}]}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "bet.settle",
+      "group": "bet",
+      "about": "Say which choice won, as !bet win: the pool is split by what each winner put in (nobody on it: every bet given back). Answers choice (its name), pool, winners, top {user, points} or null, and returned.",
+      "fields": [
+        {
+          "name": "choice",
+          "required": true,
+          "about": "1 for the first choice",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "choice",
+          "type": "string",
+          "about": "the winning choice's name"
+        },
+        {
+          "name": "pool",
+          "type": "integer",
+          "about": "points put in, in all"
+        },
+        {
+          "name": "winners",
+          "type": "integer",
+          "about": "how many were on it"
+        },
+        {
+          "name": "top",
+          "type": "object",
+          "about": "{user, points}: the biggest winner, or null"
+        },
+        {
+          "name": "returned",
+          "type": "boolean",
+          "about": "nobody was on it: every bet given back"
+        }
+      ]
+    },
+    {
       "name": "bingo.call",
       "group": "bingo",
       "about": "Call the next critter now.",
@@ -2659,6 +2930,31 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Critter Bingo"
+    },
+    {
+      "name": "blockedWords.sync",
+      "group": "blockedWord",
+      "about": "Make Auto Mod's Blocked Words and Twitch's own blocked terms hold the same words (nothing is removed from either). Answers toTwitch, fromTwitch and failed (counts).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "toTwitch",
+          "type": "integer",
+          "about": "words added to Twitch"
+        },
+        {
+          "name": "fromTwitch",
+          "type": "integer",
+          "about": "words added to Auto Mod"
+        },
+        {
+          "name": "failed",
+          "type": "integer",
+          "about": "words Twitch turned down"
+        }
+      ]
     },
     {
       "name": "bloom.current",
@@ -2858,7 +3154,7 @@
         {
           "name": "blooms",
           "type": "array",
-          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"
+          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder (always null), live (Show on Live)}"
         },
         {
           "name": "onAir",
@@ -2968,6 +3264,27 @@
       "group": "camera",
       "about": "Turn SprigCast Camera on if it's off, off if it's on.",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chat.announce",
+      "group": "chat",
+      "about": "A Twitch announcement (a highlighted line) in your chat. YouTube and Kick have none.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "what to announce (500 at most)",
+          "type": "string"
+        },
+        {
+          "name": "color",
+          "required": true,
+          "about": "optional: primary, blue, green, orange or purple",
+          "type": "string"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false
     },
@@ -4549,6 +4866,11 @@
           "about": "YouTube: a stream is waiting (false: Save makes one)"
         },
         {
+          "name": "youtubePrivacy",
+          "type": "string",
+          "about": "YouTube: the privacy the waiting stream really has there (privacy is your choice for it); null with nothing waiting"
+        },
+        {
           "name": "note",
           "type": "string",
           "about": "what didn't go through, or where the details came from (when any)"
@@ -5385,6 +5707,118 @@
       ]
     },
     {
+      "name": "giveaway.close",
+      "group": "giveaway",
+      "about": "Close the giveaway to new tickets, as !giveaway close (draw still works).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.draw",
+      "group": "giveaway",
+      "about": "Pick a winner, as !giveaway draw: each ticket one chance (times Sub and VIP luck); their tickets leave, so drawing again picks another. Answers winner {user, platform, tickets}, or null when nobody holds a ticket.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "winner",
+          "type": "object",
+          "about": "{user, platform, tickets}, or null when nobody holds a ticket"
+        },
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.end",
+      "group": "giveaway",
+      "about": "End the giveaway, as !giveaway end (points spent on tickets stay spent), or with refund true as !giveaway cancel (every ticket paid back). Answers how many people were still in.",
+      "fields": [
+        {
+          "name": "refund",
+          "required": false,
+          "about": "true: give the points back",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "people",
+          "type": "integer",
+          "about": "how many were still in"
+        },
+        {
+          "name": "refunded",
+          "type": "boolean",
+          "about": "points given back"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.get",
+      "group": "giveaway",
+      "about": "The Chat Bot's ticket giveaway (!giveaway, !ticket): open, cost, most (per viewer), tickets and people, or null when none runs.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
+      "name": "giveaway.open",
+      "group": "giveaway",
+      "about": "Open a ticket giveaway, as !giveaway open (a closed one opens again, keeping its tickets).",
+      "fields": [
+        {
+          "name": "cost",
+          "required": false,
+          "about": "points a ticket (0: free; default the Chat Bot's)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        {
+          "name": "most",
+          "required": false,
+          "about": "most tickets one viewer holds, 1 to 1000 (default the Chat Bot's)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "min": 1,
+          "max": 1000
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "giveaway",
+          "type": "object",
+          "about": "{open, cost, most, tickets, people}, or null when none runs"
+        }
+      ]
+    },
+    {
       "name": "goal.add",
       "group": "goal",
       "about": "Add to a goal (amount, default 1; below 0 takes off).",
@@ -5683,14 +6117,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -5719,14 +6153,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -5761,14 +6195,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         }
@@ -5791,14 +6225,14 @@
         {
           "name": "sprig",
           "required": false,
-          "about": "with in: that sprig placed in there",
+          "about": "a sprig's name or id (instead of source)",
           "type": "string",
           "accepts": "name or id"
         },
         {
           "name": "in",
           "required": false,
-          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -7639,9 +8073,153 @@
       "plugin": "Critter Memes"
     },
     {
+      "name": "moderation.channels",
+      "group": "moderation",
+      "about": "The Twitch channels your account moderates (not your own), by name.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "channels",
+          "type": "array",
+          "about": "{id, login, name}: channels your Twitch account moderates"
+        }
+      ]
+    },
+    {
+      "name": "moderation.held",
+      "group": "moderation",
+      "about": "Allow or deny a line Twitch's AutoMod held in your chat.",
+      "fields": [
+        {
+          "name": "held",
+          "required": true,
+          "about": "the held line's id (moderation.needs)",
+          "type": "string",
+          "accepts": "held line id (moderation.needs)"
+        },
+        {
+          "name": "allow",
+          "required": true,
+          "about": "true shows it in chat, false keeps it out",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.needs",
+      "group": "moderation",
+      "about": "What waits on you as a Twitch moderator: held lines, unban requests and suspicious users (ban evaders, Shared Ban Info), oldest first.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "held",
+          "type": "array",
+          "about": "{id, userId, user, text, why, at}: lines Twitch's AutoMod held"
+        },
+        {
+          "name": "unban",
+          "type": "array",
+          "about": "{id, userId, user, text, at}: unban requests"
+        },
+        {
+          "name": "suspicious",
+          "type": "array",
+          "about": "{userId, user, status, why, evader, sharedBans, lines, at}"
+        },
+        {
+          "name": "warned",
+          "type": "integer",
+          "about": "how many still have to accept a warning"
+        }
+      ]
+    },
+    {
+      "name": "moderation.suspicious",
+      "group": "moderation",
+      "about": "Mark a Twitch chatter monitored or restricted in your chat, or clear the mark.",
+      "fields": [
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's Twitch id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "about": "monitored, restricted or none",
+          "type": "string",
+          "values": [
+            "monitored",
+            "restricted",
+            "none"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.unban",
+      "group": "moderation",
+      "about": "Approve (unbans them) or deny an unban request on Twitch.",
+      "fields": [
+        {
+          "name": "request",
+          "required": true,
+          "about": "the request's id (moderation.needs)",
+          "type": "string",
+          "accepts": "unban request id (moderation.needs)"
+        },
+        {
+          "name": "approve",
+          "required": true,
+          "about": "true unbans them",
+          "type": "boolean"
+        },
+        {
+          "name": "note",
+          "required": true,
+          "about": "optional words they see (500 at most)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "moderation.warn",
+      "group": "moderation",
+      "about": "Send a Twitch chatter a warning in your chat: they can't chat again until they accept it.",
+      "fields": [
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's Twitch id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "about": "what they see (500 at most)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "move.camera",
       "group": "move",
-      "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+      "about": "Turn a webcam's pan, tilt and zoom the way its Pan & Zoom filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -7677,7 +8255,7 @@
     {
       "name": "move.play",
       "group": "move",
-      "about": "Move something in a bloom the way its Move filter says (or back where it was).",
+      "about": "Move something in a bloom the way its Glide filter says (or back where it was).",
       "fields": [
         {
           "name": "source",
@@ -7743,7 +8321,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
+      "about": "Slide a setting the way the thing's Slide filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -8253,6 +8831,32 @@
             "stream",
             "vod"
           ]
+        },
+        {
+          "name": "enhanced",
+          "required": false,
+          "about": "Twitch: Enhanced Broadcasting on or off (true or false), where this computer has it",
+          "type": "boolean"
+        },
+        {
+          "name": "enhancedMaxKbps",
+          "required": false,
+          "about": "Twitch, with Enhanced: 0 to 100000, the most bandwidth for all qualities (0: Twitch decides)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "min": 0,
+          "max": 100000
+        },
+        {
+          "name": "enhancedMaxTracks",
+          "required": false,
+          "about": "Twitch, with Enhanced: 0 to 5, the most qualities to send (0: Twitch decides)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "min": 0,
+          "max": 5
         }
       ],
       "looksOnly": false,
@@ -8301,7 +8905,7 @@
         {
           "name": "places",
           "type": "array",
-          "about": "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them"
+          "about": "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced, enhancedMaxKbps, enhancedMaxTracks (0: Twitch decides) and bandwidth_test where the service has them"
         }
       ]
     },
@@ -8704,6 +9308,77 @@
       ]
     },
     {
+      "name": "poll.end",
+      "group": "poll",
+      "about": "End the running poll everywhere and count it.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.start",
+      "group": "poll",
+      "about": "Start one poll everywhere you're live: Twitch's and YouTube's own polls, and on Kick and TikTok chatters type the choice's number. Votes add up into one result.",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (60 at most)",
+          "type": "string"
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "about": "2 to 5 choices (25 characters each; YouTube takes 4)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long, 15 to 1800 (default 120)",
+          "type": "number",
+          "min": 15.0,
+          "max": 1800.0
+        },
+        {
+          "name": "places",
+          "required": true,
+          "about": "optional: twitch, youtube, kick, tiktok",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "pointsPerVote",
+          "required": true,
+          "about": "optional: Twitch channel points for each extra vote (0 off)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "poll.status",
+      "group": "poll",
+      "about": "The running (or last) poll and Twitch prediction: poll {title, choices, totals, byPlace, winners, open, ends...}, prediction {id, title, outcomes, state, winner}.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "poll",
+          "type": "object",
+          "about": "{title, choices, seconds, places, started, ends, open, totals, byPlace, failed, winners} or null"
+        },
+        {
+          "name": "prediction",
+          "type": "object",
+          "about": "{id, title, outcomes [{id, title, users, points}], window, started, state, winner} or null"
+        }
+      ]
+    },
+    {
       "name": "pondcast.book",
       "group": "pondcast",
       "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
@@ -8788,6 +9463,63 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Pond Cast"
+    },
+    {
+      "name": "prediction.settle",
+      "group": "prediction",
+      "about": "Lock the running Twitch prediction (no more guesses), pay out the outcome that won, or cancel it (points go back).",
+      "fields": [
+        {
+          "name": "settle",
+          "required": true,
+          "about": "lock, resolve or cancel",
+          "type": "string",
+          "values": [
+            "lock",
+            "resolve",
+            "cancel"
+          ]
+        },
+        {
+          "name": "outcome",
+          "required": true,
+          "about": "resolve: the winning outcome's id or title",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "prediction.start",
+      "group": "prediction",
+      "about": "Start a Twitch prediction (channel points).",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "about": "the question (45 at most)",
+          "type": "string"
+        },
+        {
+          "name": "outcomes",
+          "required": true,
+          "about": "2 to 10 outcomes (25 characters each)",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long guesses are taken, 30 to 1800",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "punish.add",
@@ -9334,7 +10066,7 @@
     {
       "name": "roll.spin",
       "group": "roll",
-      "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+      "about": "Spin a sprig (every place it's shown) or one thing in a bloom.",
       "fields": [
         {
           "name": "sprig",
@@ -9452,6 +10184,85 @@
           "required": false,
           "about": "true: send the picture back as base64 PNG (for bots and pages; large)",
           "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.answer",
+      "group": "shop",
+      "about": "Say yes or no to a bought item waiting for your OK (a no gives the points back).",
+      "fields": [
+        {
+          "name": "waitingId",
+          "required": true,
+          "about": "its n from shop.get's waiting",
+          "type": "integer"
+        },
+        {
+          "name": "yes",
+          "required": true,
+          "about": "true: yes",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "shop.get",
+      "group": "shop",
+      "about": "The Points Shop: on, sayInChat, items (each: id, name, cost, about, ok ask|now, also, stock (-1 no limit), each, cooldown_s, level, places, on) and waiting (bought items waiting for your OK).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the shop is open"
+        },
+        {
+          "name": "sayInChat",
+          "type": "boolean",
+          "about": "yes and no are said in chat"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, cost, about, ok, also, stock, each, cooldown_s, level, places, on}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "{n, kind, key, name, what, cost, at, id, note}: waiting for your OK"
+        }
+      ]
+    },
+    {
+      "name": "shop.set",
+      "group": "shop",
+      "about": "Change the Points Shop: on, sayInChat and/or its whole item list (as shop.get gives it).",
+      "fields": [
+        {
+          "name": "on",
+          "required": true,
+          "about": "optional: the shop is open",
+          "type": "boolean"
+        },
+        {
+          "name": "sayInChat",
+          "required": true,
+          "about": "optional: yes and no are said in chat",
+          "type": "boolean"
+        },
+        {
+          "name": "shopItems",
+          "required": true,
+          "about": "optional: every item (replaces the list)",
+          "type": "array",
+          "items": "object"
         }
       ],
       "looksOnly": false,
@@ -9957,6 +10768,50 @@
       "oneStep": false
     },
     {
+      "name": "sprig.join",
+      "group": "sprig",
+      "about": "Make one sprig of two (Garden Check's Make One): every bloom that showed `sprig` shows `into` there instead, each where it was; `into`'s settings win and `sprig` goes.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (goes)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "into",
+          "required": true,
+          "about": "name or id (stays)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.link",
+      "group": "sprig",
+      "about": "Make a vertical sprig the vertical layout of a horizontal one: it takes the horizontal sprig's things and settings, keeps where and how big each thing is, and is called \"<name> (Vertical)\". Only sprigs or groups holding the same kinds of things, in the same order, can be linked.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id (vertical)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "horizontal",
+          "required": true,
+          "about": "name or id",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprig.remove",
       "group": "sprig",
       "about": "Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay.",
@@ -10020,6 +10875,22 @@
       "oneStep": false
     },
     {
+      "name": "sprig.unlink",
+      "group": "sprig",
+      "about": "A linked vertical sprig becomes its own again, with its own copy of each thing (same settings, same place).",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id of the vertical one",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprigs.list",
       "group": "sprig",
       "about": "Every sprig, its Live states and the state showing.",
@@ -10062,7 +10933,7 @@
     {
       "name": "sprouts.run",
       "group": "sprout",
-      "about": "Start a Sprout, or put it in the line.",
+      "about": "Start a Sprout, or put it in the line. values: what its {value:name} fill-ins say this time.",
       "fields": [
         {
           "name": "sprout",
@@ -10070,6 +10941,12 @@
           "about": "name or id",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "values",
+          "required": false,
+          "about": "an object, like {\"color\": \"red\"}",
+          "type": "object"
         }
       ],
       "looksOnly": false,
@@ -10084,6 +10961,62 @@
           "name": "waiting",
           "type": "array",
           "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.setValue",
+      "group": "sprout",
+      "about": "Set a value your Sprouts keep. Sprouts that wait for it to change start.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the value's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": true,
+          "about": "what it is now",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "now",
+          "type": "string",
+          "about": "what it is now, as its kind holds it"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.signal",
+      "group": "sprout",
+      "about": "Send a signal: every Sprout that waits for it starts (or goes on), with words as its {message}.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the signal's name",
+          "type": "string"
+        },
+        {
+          "name": "words",
+          "required": false,
+          "about": "what it says",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "started",
+          "type": "integer",
+          "about": "how many it started"
         }
       ]
     },
@@ -10113,6 +11046,21 @@
           "name": "stopped",
           "type": "integer",
           "about": "how many were running"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.values",
+      "group": "sprout",
+      "about": "The values your Sprouts keep: name, kind (text, whole, decimal, yesno or list), start, each (every viewer has their own), lasts (always, stream or run), now, and how many viewers have one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "values",
+          "type": "array",
+          "about": "{name, kind, start, each, lasts, now (null when each viewer has one), viewers}"
         }
       ]
     },
@@ -10855,6 +11803,46 @@
       "plugin": "Text to Speech"
     },
     {
+      "name": "twitch.pin",
+      "group": "twitch",
+      "about": "Pin a line in your Twitch chat (chat.recent's id), for some seconds or until the stream ends. Pinning on your stream is chat.pin.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the Twitch line's id",
+          "type": "string",
+          "accepts": "a Twitch chat line's id (chat.recent)"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "optional: 30 to 1800; leave out for until the stream ends",
+          "type": "number",
+          "min": 30.0,
+          "max": 1800.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "twitch.unpin",
+      "group": "twitch",
+      "about": "Unpin the line pinned in your Twitch chat.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "about": "the pinned line's id",
+          "type": "string",
+          "accepts": "the pinned line's id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "viewers.counts",
       "group": "viewers",
       "about": "While live: how many watch on each platform (YouTube, Twitch, Kick), read at most once a minute; never waits. A platform not live: live false; viewers null: no number yet.",
@@ -10947,6 +11935,12 @@
           "about": "a sound's name or id (without it: the mics)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "by",
+          "required": false,
+          "about": "who asked for it (a viewer's name)",
+          "type": "string"
         }
       ],
       "looksOnly": false,

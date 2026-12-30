@@ -12,7 +12,17 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDoubleSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QScrollBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import V1Menu
@@ -44,6 +54,10 @@ class _NumberBox(QDoubleSpinBox):
     def focusOutEvent(self, event) -> None:  # noqa: N802
         super().focusOutEvent(event)
         self._light(False)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        """(user 2026-12-29 "also allow it to scroll") the wheel scrolls the card under it, never the number."""
+        event.ignore()
 
     def textFromValue(self, value: float) -> str:  # noqa: N802
         """(Petal inspector2) decimals only when the value has them: Turn reads 0 or 12.5, not 0.0."""
@@ -81,8 +95,8 @@ class NumberField(QFrame):
             f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
             f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
         inner = QHBoxLayout(self.field)
-        inner.setContentsMargins(10 if prefix or unit else 12, 0, 10 if prefix or unit else 12, 0)
-        inner.setSpacing(6)  # (user 2026-12-08) numbers never close to the box's edge
+        inner.setContentsMargins(8 if prefix or unit else 12, 0, 8 if unit else 4 if prefix else 12, 0)
+        inner.setSpacing(4)  # (user 2026-12-08) numbers never close to the box's edge
         row.addWidget(self.field, 1)
         if prefix:  # (Petal inspector2, user 12-27 "looks good") a muted letter in the box: X Y W H, L R T B
             lead = QLabel(tr(prefix))
@@ -109,12 +123,12 @@ class NumberField(QFrame):
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
             " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
         inner.addWidget(self.box, 1)
-        if prefix:  # (Petal inspector2) "1920" whole beside its letter: the box is never narrower than 5 digits
+        if prefix:  # (Petal inspector2) "1920" whole beside its letter: the box is never narrower than 4 digits and a minus
             from PySide6.QtGui import QFont, QFontMetrics
 
             font = QFont(self.box.font())
             font.setWeight(QFont.Weight.DemiBold)
-            self.box.setMinimumWidth(QFontMetrics(font).horizontalAdvance("-00000") + 4)
+            self.box.setMinimumWidth(QFontMetrics(font).horizontalAdvance("-0000") + 13)
         if unit:  # (Petal inspector2) Turn's ° inside its box, muted, at the right
             tail = QLabel(unit)
             tail.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 700; background: transparent;")
@@ -157,25 +171,20 @@ def field_box(widget: QWidget) -> QFrame:
 
 
 def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
-    """The round chain between Width and Height: lit, they keep their shape together.
-
-    (user 2026-12-08 "fix the icon so it pops like the rest of the app") a raised bubble disc like the app's other
-    round buttons: the silver pick with a dark chain while they keep their shape (Build mockup, user OK 2026-12-22),
-    slate with a pale chain when free; the chain
-    drawn at its own size on whole pixels, never scaled down (it was blurry)."""
+    """The chain beside Size: green, Width and Height keep their shape together. (user 2026-12-29 "smaller icons like
+    this turn them into the line art style and remove the buttons") its line alone, no disc behind it."""
     from PySide6.QtCore import QSize
 
-    size = 30
     button = QPushButton()
     button.setCheckable(True)
     button.setChecked(on)
-    button.setFixedSize(size, size)
-    button.setIconSize(QSize(18, 18))
+    button.setIconSize(QSize(15, 15))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setStyleSheet(theme.color_disc(size, "#56635d", checked=theme.PICK_FILL))
+    button.setStyleSheet(theme.line_button_style(18))
+    button.setFixedSize(18, 18)
 
     def paint(checked: bool) -> None:
-        button.setIcon(icons.icon("link", theme.PICK_TEXT if checked else "#e6ece8", 18))
+        button.setIcon(icons.icon("link", theme.ACCENT if checked else theme.MUTED, 15))
         button.setToolTip((tt("Keep Its Shape") if checked else tt("Free Shape")))
 
     button.toggled.connect(paint)
@@ -474,40 +483,43 @@ class UsedIn(QWidget):
         menu.deleteLater()
 
 
-# (Petal inspector2, user 12-27 19:06Z "looks good") the inspector as the plugin pop-up: rounded cards on the well,
-# 10 apart, a 34 px tinted bar, rows 44 tall on hairlines, one 84 px label column, every control on one right edge.
-CARD_BAR = 34
-CARD_ROW = 44
-LABEL_W = 84
-CARD_PAD = 12  # the rows' sides inside a card
+# (Petal BUILD3-SPEC, user 12-29 "make the inspector one card with the card banner style separating the sections instead
+# of splitting them up") one card: its name on top, then sections, each under a banner across the whole width.
+HEAD_H = 54  # the picked thing's name and kind
+BANNER_H = 42
+CARD_ROW, CARD_ROW_SMALL = 44, 40
+LABEL_W, LABEL_W_SMALL = 84, 64
+CARD_PAD = 14  # the rows' sides
+BAR_ROOM = 19  # the right side while the thin scroll bar shows: the bar's own room, never over a control
 
 
 class InspCard(QFrame):
-    """A titled card: `slot` holds a small button at the bar's right end (Place's Fit, Crop's Uncrop); add_row puts
-    a label and its controls on one 44 px line, a hairline between rows (none under the last)."""
+    """One section of the inspector: a banner (none for the first, right under the name) whose `slot` holds a small
+    button at its right end (Place's Fit, Crop's Uncrop); add_row puts a label and its controls on one line, a
+    hairline between rows (none under the last)."""
 
-    def __init__(self, title: str):
+    def __init__(self, title: str, banner: bool = True):
         super().__init__()
         self.setObjectName("inspCard")
-        self.setStyleSheet(f"#inspCard {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
-                           " border-radius: 12px; } QLabel { background: transparent; }")
+        self.setStyleSheet("#inspCard { background: transparent; border: none; } QLabel { background: transparent; }")
+        self.small = False
         box = QVBoxLayout(self)
-        box.setContentsMargins(1, 1, 1, 1)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
-        bar = QFrame()
+        bar = self.bar = QFrame()
         bar.setObjectName("inspCardBar")
-        bar.setStyleSheet(f"#inspCardBar {{ background: {theme.PANE_TITLE}; border: none;"
-                          f" border-bottom: 1px solid {theme.PANE_LINE}; border-top-left-radius: 11px;"
-                          " border-top-right-radius: 11px; }")
-        bar.setFixedHeight(CARD_BAR)
+        bar.setStyleSheet(f"#inspCardBar {{ background: {theme.PANE_TITLE}; border: none; border-radius: 0px;"
+                          f" border-top: 1px solid {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        bar.setFixedHeight(BANNER_H)
         line = QHBoxLayout(bar)
-        line.setContentsMargins(CARD_PAD, 0, 6, 0)
+        line.setContentsMargins(CARD_PAD, 0, 8, 0)
         line.setSpacing(8)
         self.title = QLabel(title)
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 900;")
         line.addWidget(self.title)
         line.addStretch(1)
         self.slot = line
+        bar.setVisible(banner)
         box.addWidget(bar)
         self.body = QVBoxLayout()
         self.body.setContentsMargins(CARD_PAD, 0, CARD_PAD, 0)
@@ -515,20 +527,40 @@ class InspCard(QFrame):
         box.addLayout(self.body)
         self.rows: list[QFrame] = []
 
+    def set_room(self, scrolls: bool) -> None:
+        """The scroll bar shows (or not): the rows and the banner's button give it its own room."""
+        right = BAR_ROOM if scrolls else CARD_PAD
+        if self.body.contentsMargins().right() != right:
+            self.body.setContentsMargins(CARD_PAD, 0, right, 0)
+            self.slot.setContentsMargins(CARD_PAD, 0, BAR_ROOM if scrolls else 8, 0)
+
+    def set_small(self, small: bool) -> None:
+        """A 1024 px screen: a narrower label column and rows 40 high."""
+        if small == self.small:
+            return
+        self.small = small
+        for row in self.rows:
+            if row.high == CARD_ROW:
+                row.setMinimumHeight(CARD_ROW_SMALL if small else CARD_ROW)
+            row.line.setSpacing(6 if small else 8)
+            if row.label.minimumWidth() == row.label.maximumWidth():
+                hold_label(row.label, LABEL_W_SMALL if small else LABEL_W)
+
     def set_title(self, words: str) -> None:
         self.title.setText(words)
 
     def add_row(self, label, *parts, high: int = CARD_ROW) -> QFrame:
         """One row: `label` (words, or a widget such as Size with its link disc) in the label column, then `parts`
         (a widget, an int gap, or None for a stretch). The row knows its label as row.label."""
-        row = QFrame()
+        go = next((part for part in parts if isinstance(part, _GoButton)), None)
+        row = QFrame() if go is None else _GoRow(go)
         row.setObjectName("inspCardRow")
         row.setMinimumHeight(high)
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 4, 0, 4)
         line.setSpacing(8)
         lead = card_label(label) if isinstance(label, str) else label
-        lead.setFixedWidth(LABEL_W)
+        hold_label(lead, LABEL_W_SMALL if self.small else LABEL_W)
         line.addWidget(lead)
         for part in parts:
             if part is None:
@@ -539,7 +571,7 @@ class InspCard(QFrame):
                 line.addLayout(part, 1)
             else:
                 line.addWidget(part, 1 if part.property("grow") is not False else 0, Qt.AlignmentFlag.AlignVCenter)
-        row.line, row.label = line, lead
+        row.line, row.label, row.high = line, lead, high
         self.body.addWidget(row)
         self.rows.append(row)
         self.relines()
@@ -561,9 +593,31 @@ class InspCard(QFrame):
         self.relines()
 
 
+def hold_label(label: QWidget, width: int) -> None:
+    """The label column's width; words longer than it (French, Spanish) go on two lines, and one
+    long word is drawn a little smaller, never cut."""
+    label.setFixedWidth(width)
+    words = label if isinstance(label, QLabel) else getattr(label, "words", None)  # (Size: its words, then its link)
+    if words is None:
+        return
+    room = width if words is label else width - 21
+    size = 13
+    while size > 10:
+        words.setStyleSheet(_label_style(size))
+        words.ensurePolished()
+        if max((words.fontMetrics().horizontalAdvance(w) for w in words.text().split()), default=0) <= room:
+            break
+        size -= 1
+    words.setWordWrap(words is label and words.fontMetrics().horizontalAdvance(words.text()) > room)
+
+
+def _label_style(size: int) -> str:
+    return f"color: {theme.TEXT_BRIGHT}; font-size: {size}px; font-weight: 800; background: transparent;"
+
+
 def card_label(words: str) -> QLabel:
     label = QLabel(tr(words))
-    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800; background: transparent;")
+    label.setStyleSheet(_label_style(13))
     return label
 
 
@@ -613,6 +667,24 @@ class _GoButton(QPushButton):
         return self.words.text()
 
 
+class _GoRow(QFrame):
+    """A row with a way in: its words open it as the chevron does (Dew, build 11: "Acorn Toss Settings" did nothing,
+    only the small arrow)."""
+
+    def __init__(self, go: QPushButton):
+        super().__init__()
+        self.go = go
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        event.setAccepted(event.button() == Qt.MouseButton.LeftButton)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) \
+                and self.go.isVisible():
+            self.go.click()  # (switched off: a click does nothing)
+
+
 def go_button(on_click: Callable[[], None]) -> QPushButton:
     """A row's way in (Filters "2 on >", "Camera Settings >", Inside "6 leaves >"): muted words and a chevron at the
     row's right edge; the whole row's right side is the button."""
@@ -655,3 +727,90 @@ def set_elided(button: QPushButton, words: str, room: int) -> None:
     shown = button.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, max(40, room))
     button.setText(shown)
     button.setToolTip(words if shown != words else "")
+
+
+class PropHead(QWidget):
+    """The top of the inspector's card: what's picked. Its line icon, its name (typed in place) over its kind and
+    size. It stays put while the rows under it scroll."""
+
+    def __init__(self, name: QWidget, status: QWidget):
+        super().__init__()
+        from sprigcast.app.live_stage import Elided
+
+        self.setFixedHeight(HEAD_H)
+        self.setStyleSheet("QLabel { background: transparent; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(CARD_PAD - 1, 0, CARD_PAD, 0)
+        row.setSpacing(9)
+        self.icon = QLabel()
+        self.icon.setFixedSize(22, 22)
+        row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setContentsMargins(0, 7, 0, 8)
+        words.setSpacing(0)
+        words.addWidget(name)
+        under = QHBoxLayout()
+        under.setContentsMargins(2, 0, 0, 0)  # (a line edit's words sit 2 px in)
+        under.setSpacing(4)
+        self.kind = Elided()
+        self.kind.setStyleSheet(f"color: {theme.MUTED}; font-size: 12.5px; font-weight: 700;")
+        status.setStyleSheet(f"color: {theme.MUTED}; font-size: 12.5px; font-weight: 700;")
+        under.addWidget(self.kind, 1)
+        under.addWidget(status, 1)
+        words.addLayout(under)
+        row.addLayout(words, 1)
+        self._icon = ""
+
+    def show_icon(self, name: str) -> None:
+        if name != self._icon:
+            self._icon = name
+            from sprigcast.app.menu_look import line_icon
+
+            self.icon.setPixmap(line_icon(name, 21, theme.TEXT_BRIGHT).pixmap(21, 21))  # as its row in the list
+
+    def show_kind(self, words: str, whole: bool) -> None:
+        """`whole`: the line is these words alone; else a status follows and the kind takes just its own room."""
+        self.kind.setText(words if whole else words + " ·")
+        policy = self.kind.sizePolicy()
+        policy.setHorizontalPolicy(policy.Policy.Ignored if whole else policy.Policy.Fixed)
+        self.kind.setSizePolicy(policy)
+
+
+class SideScroll(QScrollArea):
+    """The rows under the name: they scroll with the wheel. The thin bar lies over the 19 px the rows leave free at the
+    right, and only while they don't fit; `on_scrolls(bool)` tells the rows to leave that room."""
+
+    def __init__(self, on_scrolls: Callable[[bool], None]):
+        super().__init__()
+        self.on_scrolls = on_scrolls
+        self.scrolls = False
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet(theme.CLEAR_SCROLL)
+        real = self.verticalScrollBar()
+        self.over = QScrollBar(Qt.Orientation.Vertical, self)
+        self.over.setStyleSheet(theme.SCROLL_BARS)
+        self.over.hide()
+        real.rangeChanged.connect(self._range)
+        real.valueChanged.connect(self.over.setValue)
+        self.over.valueChanged.connect(real.setValue)
+
+    def _range(self, low: int, high: int) -> None:
+        real = self.verticalScrollBar()
+        self.over.setRange(low, high)
+        self.over.setPageStep(real.pageStep())
+        self.over.setSingleStep(real.singleStep())
+        self.over.setValue(real.value())
+        scrolls = high > low
+        if scrolls != self.scrolls:
+            self.scrolls = scrolls
+            self.over.setVisible(scrolls)
+            self.over.raise_()
+            self.on_scrolls(scrolls)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        wide = self.over.sizeHint().width()
+        self.over.setGeometry(self.width() - wide, 0, wide, self.height())

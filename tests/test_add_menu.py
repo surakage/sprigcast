@@ -105,13 +105,14 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))
         show = col.scene("b")
-        sprig = col.bloom_sprig(show)
-        assert sprig is not None and sprig.name == "B" and len(show.items) == 1
-        assert [i.source for i in sprig.items] == ["t"] and w._scene() is sprig  # opened to edit
+        # (user 12-27 "like obs scenes and sources") each thing added to a bloom is a sprig of its own, named after it
+        sprig = w._scene()
+        assert sprig.kind == "part" and sprig.name == "Title" and len(show.items) == 1
+        assert [i.source for i in sprig.items] == ["t"]
         assert w._empty_hint(show) is None and w._empty_hint(sprig) is None
         w.selected_scene_id = "b"
         w._add_item(SourceConfig(id="t2", kind="text", name="Two", settings={"text": "2"}))
-        assert [i.source for i in sprig.items] == ["t", "t2"] and len(show.items) == 1  # the same sprig
+        assert [i.source for i in sprig.items] == ["t"] and len(show.items) == 2  # a second sprig
     finally:
         w.close()
 
@@ -280,6 +281,8 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
     right edge of every card. The page now fits in what the scroll bar leaves."""
     from PySide6.QtWidgets import QApplication, QScrollArea
 
+    from sprigcast.app.inspector_fields import BAR_ROOM, CARD_PAD
+
     col, w = _window(tmp_path, monkeypatch)
     try:
         w.resize(1886, 979)
@@ -288,11 +291,10 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
         w.source_list.setCurrentRow(0)
         w._refresh_properties()
         QApplication.processEvents()
-        area = w.prop_name
-        while area is not None and not isinstance(area, QScrollArea):
-            area = area.parentWidget()
-        bar = area.verticalScrollBar().sizeHint().width()
-        assert area.widget().minimumSizeHint().width() <= area.width() - bar
+        area = w.prop_scroll  # (user 2026-12-29) one card: the name stays, its rows scroll under it
+        room = 0 if area.scrolls else BAR_ROOM - CARD_PAD  # the bar lies over the rows' own free right side
+        assert isinstance(area, QScrollArea) and not area.isAncestorOf(w.prop_name)
+        assert area.widget().minimumSizeHint().width() <= area.width() - room
     finally:
         w.close()
 

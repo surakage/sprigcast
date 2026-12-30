@@ -37,7 +37,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, stream_games as sg
+from sprigcast import art_packs, community, stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
 from sprigcast.core import painted
@@ -45,11 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 73, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "Several kinds of pictures can be on at once, each with its own switch. Its settings are short steps of cards in the new plugin pop-up, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "One kind of picture always stays on: the last switch still on can't be turned off."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -126,11 +126,11 @@ def _pack_pictures(pack: str) -> list[tuple[Path, str]]:
     try:
         import json
 
-        folder = _art()
-        rows = json.loads((folder / f"{pack}.json").read_text("utf-8"))
+        folder = art_packs.folder(f"picture_peek/{pack}")
+        rows = json.loads((_art() / f"{pack}.json").read_text("utf-8"))
     except (OSError, ValueError):
         return []
-    return [(folder / pack / f"{r[0]}.webp", str(r[1])) for r in rows if (folder / pack / f"{r[0]}.webp").exists()]
+    return [(folder / f"{r[0]}.webp", str(r[1])) for r in rows if (folder / f"{r[0]}.webp").exists()]
 
 
 def _fish_pictures() -> list[tuple[Path, str]]:
@@ -146,7 +146,7 @@ def _fish_pictures() -> list[tuple[Path, str]]:
     last = Counter(sg.plain(n).split()[-1] for n in names.values())
     out = []
     for kind, name in names.items():
-        file, word = pond_art.RENDERS / f"{kind}.webp", sg.plain(name).split()[-1]
+        file, word = pond_art.renders() / f"{kind}.webp", sg.plain(name).split()[-1]
         if file.exists():
             out.append((file, f"{name} ({word})" if last[word] == 1 and word not in (sg.plain(name), "dollar", "star") else name))
     return out
@@ -768,6 +768,7 @@ class PicturePeekSource(Source):
     place_cards = tuple(sg.PLACE_DEFAULTS)
     switch_cards = {"pic_critters": "bug", "pic_fish": "fish", "pic_animals": "walkers", "pic_plants": "leaf",
                     "pic_people": "people", "pic_folder": "folder"}
+    keep_one = (KINDS,)  # (Petal 2026-12-27) the last kind still on can't be turned off
     sleeps = True
     keeps_picture = True
     sharp = True

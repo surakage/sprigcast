@@ -105,6 +105,67 @@ def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(reques
     assert wallet["twitch:1"] == 900  # the mud ball was free
 
 
+def test_a_tiktok_gift_throws_what_its_row_names(requests, monkeypatch):
+    """(user 2026-12-30, Peony) a TikTok Gifts row throws its thing, a streak once; never while paused or off stream,
+    never what's turned off; no Leaves, Storm or medals; a nickname with a blocked word throws with no name."""
+    from sprigcast.events import StreamEvent
+
+    acorns = _plugin("acorn_toss")
+    monkeypatch.setattr(acorns, "GIFTS_ON", True)
+    monkeypatch.setattr(acorns, "_GIFTS_SEEN", set())
+    monkeypatch.setattr(acorns, "showing", lambda: True)
+    said = []
+    monkeypatch.setattr(acorns, "_tiktok_say", said.append)
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "on_mud": False, "blocked": "badword",
+                             "tiktok_gifts": "rose | pinecone\ndoughnut | mud\nhand hearts | sp:chime\n"
+                                             "lion | berry\nlion | acorn\ngalaxy | mud\ngalaxy | acorn"})
+    acorns.THROWS.clear()
+    acorns.STORM.update(spent=0, until=0.0, bar_until=0.0)
+    _, wallet, _said = requests
+
+    def gift(name, ref, user="Fernwhistlelongname", platform="tiktok"):
+        return StreamEvent(kind="cheer", platform=platform, user=user, user_id="7", amount=10, reward=name, id=ref)
+
+    assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "pinecone"
+    assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "seen"  # heard twice: once
+    assert len(acorns.THROWS) == 1 and acorns.THROWS[0].name == "Fernwhistlelongname"
+    assert said == ["Fernwhistlelongname threw a Pinecone with Rose!"]
+    assert acorns.STORM["spent"] == 0 and wallet == {"twitch:1": 1000, "twitch:2": 50}
+    assert acorns.from_gift(gift("Doughnut", "d1"), now=51.0) == "not on"  # Mud is turned off
+    assert acorns.from_gift(gift("Corgi", "c1"), now=51.0) == ""  # no row names it
+    assert acorns.from_gift(gift("Lion", "l1"), now=51.0) == "berry+acorn"  # never by chance: both, in table order
+    assert said[-1] == "Fernwhistlelongname threw a Berry and an Acorn with Lion!"
+    assert acorns.from_gift(gift("Galaxy", "g1"), now=51.0) == "acorn"  # Mud is off: the Acorn alone
+    assert acorns.from_gift(gift("Rose", "b1", platform="twitch"), now=51.0) == ""
+    assert acorns.from_gift(gift("Rose", "n1", user="mrbadwordguy"), now=52.0) == "pinecone"
+    assert acorns.THROWS[-1].name == ""
+    assert acorns.from_gift(gift("Hand Hearts", "h1"), now=53.0) == "sp:chime"
+    acorns.pause(True, now=54.0)
+    try:
+        assert acorns.from_gift(gift("Rose", "p1"), now=55.0) == "paused"
+    finally:
+        acorns.pause(False, now=56.0)
+    monkeypatch.setattr(acorns, "showing", lambda: False)
+    assert acorns.from_gift(gift("Rose", "o1"), now=57.0) == "not on stream"
+    monkeypatch.setattr(acorns, "GIFTS_ON", False)
+    assert acorns.from_gift(gift("Rose", "w1"), now=58.0) == ""
+
+
+def test_acorn_toss_shows_tiktok_gifts_only_while_tikfinity_is_on(monkeypatch):
+    from sprigcast.chat import tikfinity
+
+    acorns = _plugin("acorn_toss")
+    cls = acorns.AcornTossSource
+    monkeypatch.setattr(acorns, "GIFTS_ON", True)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    names = [step for step, _keys in cls.steps]
+    assert names.index("TikTok Gifts") == names.index("Prices for All") - 1 and "tiktok_gifts" not in cls.unshown
+    monkeypatch.setattr(tikfinity, "enabled", lambda: False)
+    assert "TikTok Gifts" not in [step for step, _keys in cls.steps] and "tiktok_gifts" in cls.unshown
+    assert [row[0] for row in acorns.gift_choices()][0] == "" and ("sp:chime", "Chimeling Says") in acorns.throw_choices()
+
+
 def test_a_meme_with_a_link_or_a_blocked_word_never_shows(requests):
     memes = _plugin("critter_memes")
     settings = {**memes.CritterMemesSource.defaults, "blocked": "badword, worse thing"}
@@ -403,7 +464,7 @@ def test_bingo_settings_are_short_steps_of_cards(monkeypatch, tmp_path):
     cls = bingo.CritterBingoSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "Squares", "The Game", "Sound and Chat", "Pick a Look"]
-    assert steps["Quick Start"] == ["size", "win", "command", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Quick Start"] == ["size", "win", "command", "on_screen", "play_twitch", "play_youtube", "play_kick"]
     assert steps["Squares"] == ["deck", "squares", "folder", "viewer_squares", "blocked"]
     assert steps["Sound and Chat"] == ["sounds", "sound_level", "say_chat", "chat_cards"]
     placed = [k for keys in steps.values() for k in keys]
@@ -1196,4 +1257,56 @@ def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_insi
         toss.BOXES.clear()
         toss.THROWS.clear()
         toss.PLAYING.clear()
+        toss.rest()
+
+
+def test_acorn_toss_previews_throw_real_things_and_every_kind_of_special(monkeypatch):
+    """(Dew, 0.7 test build 6) Preview > A Viewer Throws showed nothing: it picked from the viewers' whole menu,
+    specials included, and a special has no picture to throw. And no special could be seen before a viewer paid."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    monkeypatch.setattr(toss, "_soon", lambda: None)
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", dict(cls.defaults))
+    try:
+        sims = [s[0] for s in cls.simulations(dict(cls.defaults))]
+        assert sims[0] == "twitch:throw" and len(sims) == 1 + len(toss.PREVIEWS) + len(toss.PREVIEW_GROUPS)
+        for _ in range(20):
+            assert leaf.simulate("twitch:throw")
+        assert len(toss.THROWS) == 60 and all(t.item in toss.NAMES for t in toss.THROWS)
+        toss.THROWS.clear()
+        seen = set()
+        for sim in sims[1:]:
+            toss.PLAYING.clear()
+            assert leaf.simulate(sim), sim
+            seen.add(acorn_specials.GROUP[toss.PLAYING[-1].kind])
+            if toss.PLAYING[-1].kind in acorn_trouble.STICKY:
+                assert toss.PLAYING[-1].lasts == toss.PREVIEW_MESS_S  # a mess in a preview goes by itself
+        assert seen == set(acorn_specials.GROUP.values())
+        assert not leaf.simulate("twitch:sp:nope") and not leaf.simulate("twitch:other")
+        # the specials, a kind to a step: every special's rows are in exactly one of the three
+        rows = [k for name, keys in cls.steps if name in ("Specials and Shows", "Scares and Memes", "Pranks and Messes")
+                for k in keys if k.startswith("on_sp_")]
+        assert sorted(rows) == sorted(f"on_sp_{sid}" for sid in acorn_specials.IDS)
+        assert max(sum(k.startswith("on_sp_") for k in keys) for _n, keys in cls.steps) <= 16
+
+        class Api:
+            col = type("Col", (), {"sources": [type("S", (), {"kind": toss.KIND})()]})()
+
+        toss.PLAYING.clear()
+        assert toss._special(Api, {"special": "rain"}) == {"played": "rain"} and toss.PLAYING[-1].kind == "rain"
+        import pytest
+
+        with pytest.raises(toss.ApiError):
+            toss._special(Api, {"special": "acorn"})
+    finally:
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss._TROUBLE_WAITING.clear()
         toss.rest()

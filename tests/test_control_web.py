@@ -161,3 +161,56 @@ def test_api_bloom_families_in_one_pass_match_linked_with():
         families = api._families()
         for s in scenes:
             assert [x.id for x in families[s.id]] == [x.id for x in col.linked_with(s.id)]
+
+
+def test_connections_that_closed_are_let_go(monkeypatch):
+    """Every app that connected left its sockets behind for good (the 24/7's helper connects all day long)."""
+    import gc
+    import socket
+
+    app = _qt()
+    from PySide6.QtCore import QUrl
+    from PySide6.QtNetwork import QTcpSocket
+    from PySide6.QtWebSockets import QWebSocket
+    from shiboken6 import createdByPython
+
+    from sprigcast.app import control_server
+    from sprigcast.app.control_server import ControlServer
+    from sprigcast.control.api import ControlApi
+
+    monkeypatch.setattr(control_server, "WEB_TIMEOUT_MS", 500)  # (its timer holds the socket until then)
+
+    def kept() -> int:  # (the server's ends: the ones Qt made)
+        gc.collect()
+        return sum(type(o) in (QTcpSocket, QWebSocket) and not createdByPython(o) for o in gc.get_objects())
+
+    server = ControlServer(ControlApi(FakeHost(_collection())), native=NativeApi(FakeHost(_collection())))
+    server.web_door = True
+    assert server.start(0, password="leafy")
+    before = kept()
+    try:
+        for _ in range(6):
+            ws, got = QWebSocket(), []
+            ws.textMessageReceived.connect(got.append)
+            ws.open(QUrl(f"ws://127.0.0.1:{server.port}/sprigcast"))
+            assert _wait(app, lambda: got and server.sessions)
+            ws.close()
+            assert _wait(app, lambda: not server.sessions)
+            ws.deleteLater()
+            with socket.create_connection(("127.0.0.1", server.port)) as link:
+                link.sendall(b"GET /api HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer leafy\r\n\r\n")
+                link.settimeout(0.01)
+                reply = bytearray()
+
+                def answered() -> bool:
+                    try:
+                        reply.extend(link.recv(65536))
+                    except TimeoutError:
+                        pass
+                    return b"\r\n\r\n" in reply
+
+                assert _wait(app, answered)
+        del ws
+        assert _wait(app, lambda: kept() <= before + 1), f"{kept() - before} kept"
+    finally:
+        server.stop()

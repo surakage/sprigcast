@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform
+from PySide6.QtGui import QBitmap, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform
 # At import, on the main thread: imported lazily, its first icon could load it while a worker thread imported av,
 # and two PySide imports at once crashed the test run now and then (shiboken's import hook).
 from PySide6.QtSvg import QSvgRenderer
@@ -144,10 +144,6 @@ def _draw(p: QPainter, name: str) -> None:
         head.lineTo(P(16.5, 9.5))
         p.drawPath(head)
         p.drawLine(P(6, 19.5), P(18, 19.5))
-    elif name == "stripes":  # a framed picture in bands (the Gradient pop-up's title, mockup 49)
-        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
-        p.drawLine(P(3.5, 9.7), P(20.5, 9.7))
-        p.drawLine(P(3.5, 14.3), P(20.5, 14.3))
     elif name == "globe":  # the Browser pop-up's title (mockup 48)
         p.drawEllipse(QRectF(4, 4, 16, 16))
         p.drawEllipse(QRectF(8.5, 4, 7, 16))
@@ -647,7 +643,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "chevron-right", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe", "reload", "hand", "stripes", "face", "upload-arrow") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "chevron-right", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe", "reload", "hand", "face", "upload-arrow") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:
@@ -708,6 +704,8 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
             paint_icon(p, QRectF(0, 0, size, size), "gear-line", colour)
         else:
             paint_pack(p, QRectF(0, 0, size, size), drawn, "outline", QColor(colour or theme.TEXT).name())
+    elif name.startswith("button:"):  # a card head's small button: its drawing in the middle (press_tile_icon)
+        _line_button(p, name[7:], QColor(colour or theme.TEXT).name(), size, ratio)
     elif name.startswith("pack:"):  # any of the pack's own names, drawn as a line icon
         paint_pack(p, QRectF(0, 0, size, size), name[5:], "line", QColor(colour or theme.TEXT).name())
     elif name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
@@ -794,23 +792,33 @@ def recolor_widget(widget, mapping: dict[str, str], made_before: dict[int, tuple
     widget.setIcon(icon(name, new_colour, size, new_grey))
 
 
+def greyed(widget) -> bool:
+    """A switched-off 3D button's icon in the off ink (a white or dark drawing hardly showed on its quiet grey).
+    True when the icon changed."""
+    current = widget.icon()
+    made = _made.get(current.cacheKey()) if not current.isNull() else None
+    if made is None or made[3] is not None:
+        return False
+    widget.setIcon(icon(made[0], made[1], made[2], theme.OFF_INK))
+    return True
+
+
 TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 
 
 _tiles: dict = {}
 
 
-def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True,
-                ledge: bool = False) -> QPixmap:
-    """tile_pixmap, kept: the lists draw one per row on every paint. ledge: a tile you press (press_tile_icon)."""
-    key = (name, kind, size, ratio, bold, glow, ledge)
+def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True) -> QPixmap:
+    """tile_pixmap, kept: the lists draw one per row on every paint."""
+    key = (name, kind, size, ratio, bold, glow)
     if key not in _tiles:
-        _tiles[key] = _tile_pixmap(name, kind, size, ratio, bold, glow, ledge)
+        _tiles[key] = _tile_pixmap(name, kind, size, ratio, bold, glow)
     return _tiles[key]
 
 
 def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0,
-                      bold: bool = False, glow: bool = True, ledge: bool = False) -> None:
+                      bold: bool = False, glow: bool = True) -> None:
     """(user 2026-12-04 "the icons need a make over ... it does not feel clean and looks fuzzy") A leaf's tile in the
     raised bubble look of the app's buttons: its colour shaded top to bottom, a crisp darker rim one screen pixel
     wide on whole screen pixels (no soft half-pixel edge at 125% or 150%), a soft light glow over the top half and
@@ -831,13 +839,6 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
         p.setPen(QPen(QColor(edge), rim))
         p.setBrush(lit)
         p.drawRoundedRect(box, radius, radius)
-        if ledge:  # (user 2026-12-24: no hard band) a tile you press: its rim deeper along the foot, its shadow
-            p.save()
-            p.setClipRect(QRectF(box.x() - rim, box.center().y() + box.height() * 0.2, box.width() + 2 * rim, box.height()))
-            p.setPen(QPen(QColor(edge).darker(170), rim))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(box, radius, radius)
-            p.restore()
         p.setPen(QPen(QColor(255, 255, 255, 140), 1.5 * hair))  # the light line inside the top
         p.drawLine(QPointF(box.x() + radius * 0.85, box.y() + rim + hair),
                    QPointF(box.right() - radius * 0.85, box.y() + rim + hair))
@@ -865,8 +866,31 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
     p.setBrush(Qt.BrushStyle.NoBrush)
 
 
-def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True,
-                 ledge: bool = False) -> QPixmap:
+def _line_button(p: QPainter, name: str, ink: str, size: int, ratio: float) -> None:
+    """The pack's `name` as a plain line icon, its drawing in the middle of a button's box."""
+    drawn = icon_pack.APP_NAMES.get(name, name)
+    glyph = round(size * LINE_SHARE * ratio) / ratio
+    line = pixmap("plus" if drawn == "add" else "outline:" + drawn, ink, glyph, ratio)
+    dx, dy = ink_offset(line)
+    p.drawPixmap(QPointF((size - glyph) / 2 - dx, (size - glyph) / 2 - dy), line)
+
+
+LINE_SHARE = 0.72  # of the button's box
+
+
+def ink_offset(pix: QPixmap) -> tuple[float, float]:
+    """How far a drawing's middle sits from its box's middle, in screen-independent pixels: many icons sit a little
+    to one side of their 24 x 24 box, and a button should centre what is seen."""
+    image = pix.toImage()
+    box = QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect()
+    if box.isEmpty():
+        return 0.0, 0.0
+    ratio = pix.devicePixelRatio()
+    return ((box.x() + box.width() / 2 - image.width() / 2) / ratio,
+            (box.y() + box.height() / 2 - image.height() / 2) / ratio)
+
+
+def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
     top, bottom, edge = icon_pack.TILE[kind]
@@ -877,7 +901,7 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fal
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     if bold:  # (user 2026-12-04 "give them the darker outline so they pop") the leaf tiles: a deeper, firmer edge
         edge = QColor(edge).darker(135).name()
-    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold, glow, ledge)
+    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold, glow)
     glyph = round(size * 0.62 * ratio) / ratio  # the glyph's box on whole screen pixels too, so its lines stay sharp
     at = round((size - glyph) / 2 * ratio) / ratio
     paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge, bold=bold)
@@ -912,15 +936,10 @@ def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = T
 
 
 def press_tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = True) -> QIcon:
-    """tile_icon for a button: the same tile on its ledge, so a ledge always means "press me" (Petal 415)."""
-    kind = kind or icon_pack.KIND[icon_pack.APP_NAMES.get(name, name)]
-    key = ("press-tile", name, kind, size, bold)
-    if key not in _cache:
-        made = QIcon()
-        for ratio in _screen_ratios():
-            made.addPixmap(tile_pixmap(name, kind, size, ratio, bold, glow=False, ledge=True))
-        _cache[key] = made
-    return _cache[key]
+    """A small icon-only button's icon in a card's head: (user 2026-12-29 "smaller icons like this turn them into the
+    line art style and remove the buttons") the plain line drawing alone. `kind`: "red" for Remove, else the words'
+    ink; `bold` is kept for older callers."""
+    return icon("button:" + name, theme.BAD if kind == "red" else None, size)
 
 
 def toggle_tile_icon(name: str, kind: str, size: int = 22) -> QIcon:

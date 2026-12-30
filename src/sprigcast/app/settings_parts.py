@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QPushButton,
+    QRadioButton,
     QSizePolicy,
     QTabWidget,
     QVBoxLayout,
@@ -47,6 +49,21 @@ def style() -> str:
 #settingsWindow QLabel#tileNote[good="true"] {{ color: {t.ACCENT}; }}
 #settingsWindow QLabel#tileChip {{ background: transparent; color: {t.ACCENT}; border: none;
     padding: 2px 0px; font-size: 12px; font-weight: 800; }}
+#settingsWindow QLabel#picName {{ color: {t.TEXT_BRIGHT}; font-size: 17px; font-weight: 900; background: transparent; }}
+#settingsWindow QLabel#picSay {{ color: {t.MUTED}; font-size: 13px; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#picSay[need="true"] {{ color: {t.WARN}; }}
+#settingsWindow QFrame#cardRow {{ background: transparent; border: none; border-bottom: 1px solid {t.PANE_LINE}; }}
+#settingsWindow QFrame#cardRow[last="true"] {{ border-bottom: 1px solid transparent; }}
+#settingsWindow QLabel#cardRowName {{ color: {t.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#cardRowSub {{ color: {t.MUTED}; font-size: 13px; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#cardRowSub[need="true"] {{ color: {t.WARN}; }}
+#settingsWindow QSpinBox#cardNumber {{ padding: 6px 4px; }}
+#settingsWindow QSpinBox#cardNumber::up-button, #settingsWindow QSpinBox#cardNumber::down-button {{ width: 0px; height: 0px;
+    border: none; }}
+#settingsWindow QSpinBox#cardNumber QLineEdit {{ padding: 0px; border: none; background: transparent; }}
+#settingsWindow QLabel#cardRowBest {{ color: {t.reach(t.ACCENT, t.PANE_FILL, 4.5)}; font-size: 13px; font-weight: 800;
+    background: transparent; }}
+#settingsWindow QLabel#cardRowSay {{ color: {t.MUTED}; font-size: 14px; font-weight: 700; background: transparent; }}
 """
 
 
@@ -74,7 +91,8 @@ def _control(field) -> QWidget:
 class SetRow(QFrame):
     """One setting on a rounded line: its name, then its control at the right (or under the name when it's wide)."""
 
-    def __init__(self, name: str | QLabel, control: QWidget | QLayout, tip: str = "", parent: QWidget | None = None):
+    def __init__(self, name: str | QLabel, control: QWidget | QLayout, tip: str = "", parent: QWidget | None = None,
+                 beside: bool = False):
         super().__init__(parent)
         self.setObjectName("setRow")
         self.label = name if isinstance(name, QLabel) else QLabel(tt(name))
@@ -88,7 +106,7 @@ class SetRow(QFrame):
         if not self.control.accessibleName():
             self.control.setAccessibleName(self.label.text())
         # A one-line name keeps its own words' width; a wide control goes under it
-        under = self.control.sizeHint().width() > BESIDE
+        under = not beside and self.control.sizeHint().width() > BESIDE
         box = QVBoxLayout(self) if under else QHBoxLayout(self)
         box.setContentsMargins(2, 7, 2, 9 if under else 7)  # (0.8: flat rows on the page, no card round them)
         box.setSpacing(6 if under else 12)
@@ -329,3 +347,289 @@ def hints_into_rows(root: QWidget) -> None:
                 if _is_hint(hint) and isinstance(row, SetRow) and getattr(row, "hint", None) is None:
                     lay.takeAt(i)
                     row.take_hint(hint)
+
+
+# Picture cards (Petal pc-08 mysetup, user 12-29 "much better"): a card with a picture and a name on a tinted head, one
+# line of facts under the name, and rows whose controls change the setting right there. My Setup is six of them; the
+# other Settings pages are drawn from the same pieces.
+
+PIC_HEAD, PIC_ICON, PIC_RADIUS, PIC_ROW = 66, 24, 14, 44
+
+
+class CardRow(QFrame):
+    """One setting in a PictureCard: a small picture (a place's logo), its name, words beside the control, the control."""
+
+    def __init__(self, name: str, control: QWidget | None = None, *, lead: QWidget | None = None, say: str = "",
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("cardRow")
+        self.setMinimumHeight(PIC_ROW)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 4, 0, 4)
+        row.setSpacing(11)
+        if lead is not None:
+            row.addWidget(lead)
+        self.label = QLabel(name)
+        self.label.setObjectName("cardRowName")
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label.setWordWrap(True)  # (longer in other languages: two lines, never cut)
+        self.sub = QLabel()  # a quiet (or amber) second line under the name
+        self.sub.setObjectName("cardRowSub")
+        self.sub.setTextFormat(Qt.TextFormat.PlainText)
+        self.sub.setWordWrap(True)
+        self.sub.hide()
+        names = QVBoxLayout()
+        names.setSpacing(1)
+        names.addStretch(1)
+        names.addWidget(self.label)
+        names.addWidget(self.sub)
+        names.addStretch(1)
+        row.addLayout(names, 1)
+        self.say = QLabel(say)
+        self.say.setObjectName("cardRowSay")
+        self.say.setVisible(bool(say))
+        row.addWidget(self.say)
+        self.control = control
+        if control is not None:
+            if not control.accessibleName():
+                control.setAccessibleName(name)
+            row.addWidget(control)
+
+    def set_say(self, words: str) -> None:
+        self.say.setText(words)
+        self.say.setVisible(bool(words))
+
+    def set_sub(self, words: str, need: bool = False) -> None:
+        self.sub.setText(words)
+        self.sub.setVisible(bool(words))
+        if bool(self.sub.property("need")) != need:
+            self.sub.setProperty("need", need)
+            self.sub.style().unpolish(self.sub)
+            self.sub.style().polish(self.sub)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - the whole line switches a switch
+        from sprigcast.app.live_stage import Switch
+
+        if (event.button() == Qt.MouseButton.LeftButton and isinstance(self.control, (Switch, QRadioButton))
+                and self.control.isEnabled() and self.rect().contains(event.pos())):
+            self.control.click()
+        super().mouseReleaseEvent(event)
+
+
+class _PicHead(QFrame):
+    """A PictureCard's head: a click, Enter or Space opens the card's page."""
+
+    pressed = Signal()
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedHeight(PIC_HEAD)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()) and not self.quiet:
+            self.pressed.emit()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.pressed.emit()
+            return
+        super().keyPressEvent(event)
+
+    def still(self) -> None:
+        """A head that only says what its card is (a Settings page's own card): nothing to press."""
+        self.quiet = True
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    quiet = False
+
+    def _again(self) -> None:  # (the card paints the head: its hover and focus too)
+        if self.parentWidget() is not None:
+            self.parentWidget().update()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self._again()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self._again()
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        self._again()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self._again()
+
+
+class PictureCard(QFrame):
+    """A rounded card: its picture, name and one line on a tinted head that opens its page, then its rows. need: an
+    amber edge and line, with a green Set Up in the head."""
+
+    opened = Signal()
+    HEAD = PIC_HEAD
+
+    def __init__(self, icon: str, name: str, parent: QWidget | None = None):
+        from sprigcast.app import icons
+        from sprigcast.app.menu_look import line_mark
+
+        super().__init__(parent)
+        self.need = False
+        col = QVBoxLayout(self)
+        col.setContentsMargins(1, 0, 1, 6)
+        col.setSpacing(0)
+        head = self.head = _PicHead(self)
+        head.setFixedHeight(self.HEAD)
+        head.pressed.connect(self.opened)
+        row = QHBoxLayout(head)
+        row.setContentsMargins(15, 0, 13, 0)
+        row.setSpacing(12)
+        self.picture = QLabel()  # the line icon of its page in the list on the left
+        self.picture.setFixedSize(PIC_ICON, PIC_ICON)
+        line_mark(self.picture, icon, PIC_ICON)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        self.name, self.say = QLabel(tt(name)), QLabel()
+        self.name.setObjectName("picName")
+        self.say.setObjectName("picSay")
+        self.say.setWordWrap(False)
+        self.say.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        words.addStretch(1)
+        words.addWidget(self.name)
+        words.addWidget(self.say)
+        words.addStretch(1)
+        self.button = QPushButton(tt("Set Up"))
+        self.button.setAutoDefault(False)
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+        self.button.clicked.connect(self.opened)
+        self.button.hide()
+        self.arrow = QLabel()
+        self.arrow.setPixmap(icons.icon("chevron-right", theme.MUTED, 17).pixmap(QSize(17, 17)))
+        for label in (self.picture, self.name, self.say, self.arrow):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        row.addWidget(self.picture)
+        row.addLayout(words, 1)
+        row.addWidget(self.button)
+        row.addWidget(self.arrow)
+        col.addWidget(head)
+        body = QWidget()
+        self.rows_box = QVBoxLayout(body)
+        self.rows_box.setContentsMargins(15, 4, 15, 0)
+        self.rows_box.setSpacing(0)
+        col.addWidget(body, 1)
+        self.rows: list[CardRow] = []
+
+    def add(self, *rows: CardRow) -> None:
+        for row in rows:
+            self.rows_box.addWidget(row, 1)
+            self.rows.append(row)
+        # a card's only row sits at its top, not in the middle of an empty card
+        for row in self.rows:
+            self.rows_box.setAlignment(row, Qt.AlignmentFlag.AlignTop if len(self.rows) == 1 else Qt.AlignmentFlag(0))
+        self._last()
+
+    def clear(self) -> None:
+        for row in self.rows:
+            self.rows_box.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self.rows = []
+
+    def _last(self) -> None:
+        """No line under the last row that shows."""
+        shown = [r for r in self.rows if not r.isHidden()]
+        for row in self.rows:
+            last = bool(shown) and row is shown[-1]
+            if bool(row.property("last")) != last:
+                row.setProperty("last", last)
+                row.style().unpolish(row)
+                row.style().polish(row)
+
+    def set_say(self, words: str, need: bool = False) -> None:
+        self._words = words
+        self.button.setVisible(need)
+        self.arrow.setVisible(not need)
+        if self.need != need or self.say.property("need") is None:
+            self.need = need
+            self.say.setProperty("need", need)
+            self.say.style().unpolish(self.say)
+            self.say.style().polish(self.say)
+            self.update()
+        self.head.setAccessibleName(f"{self.name.text()}, {words}")
+        self._fit()
+
+    def _fit(self) -> None:
+        words = getattr(self, "_words", "")
+        short = self.say.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, max(60, self.say.width()))
+        if short != self.say.text():
+            self.say.setText(short)
+        self.say.setToolTip(words if short != words else "")
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.layout().activate()
+        self._fit()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        wide = 2 if self.need else 1
+        edge = QRectF(self.rect()).adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2)
+        path = QPainterPath()
+        path.addRoundedRect(edge, PIC_RADIUS, PIC_RADIUS)
+        p.fillPath(path, QColor(theme.PANE_FILL))
+        p.save()
+        p.setClipPath(path)
+        warm = not self.head.quiet and (self.head.underMouse() or self.head.hasFocus())
+        p.fillRect(QRectF(0, 0, self.width(), self.HEAD), QColor(theme.RAISED if warm else theme.PANE_TITLE))
+        p.fillRect(QRectF(0, self.HEAD - 1, self.width(), 1), QColor(theme.WARN if self.need else theme.PANE_LINE))
+        p.restore()
+        p.setPen(QPen(QColor(theme.WARN if self.need else theme.TEXT_BRIGHT if self.head.hasFocus()
+                             else theme.PANE_LINE), wide))
+        p.drawPath(path)
+        p.end()
+
+
+class CardGrid(QWidget):
+    """PictureCards in even columns: as many as leave each its room, and rows that share a tall page up to a point."""
+
+    LEAST, MOST, GAP, TALLEST = 380, 3, 14, 400
+
+    def __init__(self, cards: list[QWidget], parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self.cards, self.columns = cards, 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(self.GAP)
+        for card in cards:
+            card.setMaximumHeight(self.TALLEST)
+        self._lay(2)
+
+    def _lay(self, columns: int) -> None:
+        if columns == self.columns:
+            return
+        self.columns = columns
+        for card in self.cards:
+            self.grid.removeWidget(card)
+        for at, card in enumerate(self.cards):
+            self.grid.addWidget(card, at // columns, at % columns)
+        rows = -(-len(self.cards) // columns)
+        for c in range(self.MOST):
+            self.grid.setColumnStretch(c, 1 if c < columns else 0)
+        for r in range(len(self.cards)):
+            self.grid.setRowStretch(r, 1 if r < rows else 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        fits = (event.size().width() + self.GAP) // (self.LEAST + self.GAP)
+        columns = max(1, min(self.MOST, fits))
+        if columns != self.columns:
+            self._lay(columns)

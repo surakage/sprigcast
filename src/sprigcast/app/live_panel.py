@@ -191,8 +191,8 @@ class BloomTile(QPushButton):
 
     streaming = False  # on air right now: the showing bloom wears pink (LivePanel.set_streaming)
 
-    HEIGHT = 36  # (0.8 flat layout: name tiles two across)
-    TALL = 54  # two lines of name, for a list too narrow for it on one
+    HEIGHT = 29  # one plain row (user 12-29: no box round each)
+    TALL = 46  # two lines of name, for a list too narrow for it on one
     MEASURED = 400  # letters of a name ever measured: far more than two lines hold
 
     def __init__(self, name: str, colour: str | None = None):
@@ -293,14 +293,14 @@ class BloomTile(QPushButton):
 
     def _text_left(self) -> float:
         if self._roomy():
-            return 12 + self._number_w()  # (0.8) the name alone: no little picture on Live's tiles
+            return 10 + self._number_w() + (16 if self.isChecked() and BloomTile.streaming else 0)  # (live: the dot)
         return 28 if self.wrap and self.width() < self.NARROW else 32
 
     def _text_width(self) -> float:
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
         if self._roomy():
-            return self.width() - self._text_left() - 14 - (16 if self.editing else 0)
+            return self.width() - self._text_left() - 8 - (18 if self.editing else 0)
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
 
@@ -313,7 +313,7 @@ class BloomTile(QPushButton):
         text = "\n".join(self._lines(width))
         need = QFontMetricsF(self._name_font(width)).boundingRect(
             QRectF(0, 0, max(1.0, width), 1000), Qt.AlignmentFlag.AlignLeft, text).height()
-        return max(self.TALL, int(need + 0.999) + 16)
+        return max(self.TALL, int(need + 0.999) + 10)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -423,15 +423,20 @@ class BloomTile(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         outer = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         # A roomy row is a soft rounded box (the Version 1 list); a narrow tile keeps the pill's round ends.
-        radius = 10 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
+        radius = 9 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
         on_air = self.isChecked()
         picked = on_air and self._roomy()
         if self._roomy():
-            # (0.8 flat layout) a name tile: a raised fill with a faint edge; the showing one is the pearl pick (the
-            # same pick as every switch in the app), with a pink ring only while you're live
-            p.setPen(Qt.PenStyle.NoPen if picked else QPen(QColor(theme.EDGE_STRONG), 1))
-            p.setBrush(QColor(theme.PICK_FILL if picked else (theme.RAISED_HOVER if hover else theme.RAISED)))
-            p.drawRoundedRect(outer.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            # (user 12-29) a plain row: only the showing one is filled (the same pick as every switch in the app),
+            # with a red dot while you're live; a soft fill under the pointer
+            if picked or hover:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(theme.PICK_FILL if picked else theme.RAISED))
+                p.drawRoundedRect(QRectF(self.rect()), radius, radius)
+            if picked and BloomTile.streaming:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(theme.LIVE))
+                p.drawEllipse(QRectF(10 + self._number_w(), outer.center().y() - 4, 8, 8))
         else:
             theme.paint_button(p, outer, radius, hover)
         p.setPen(Qt.PenStyle.NoPen)
@@ -476,7 +481,7 @@ class BloomTile(QPushButton):
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
-        if on_air and (not picked or BloomTile.streaming):  # (0.8) the pearl pick needs no ring; live: pink
+        if on_air and not picked:
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
@@ -529,7 +534,7 @@ class LivePanel(QWidget):
         self.clock.setVisible(False)
         self.rec.setVisible(False)
         top = QHBoxLayout()
-        top.setContentsMargins(4, 0, 0, 0)
+        top.setContentsMargins(7, 0, 2, 0)
         title = QLabel(tr("Blooms"))
         font = title.font()
         font.setPixelSize(17)
@@ -564,7 +569,6 @@ class LivePanel(QWidget):
         theme.edit_icon(self.edit_button)  # (after its tooltip: Done swaps in while editing)
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit_button)
-        top.addSpacing(12)
         # (user 2026-12-25 "the scroll bar is bleeding into the top") the title row is its own widget, so the
         # window can put it above the scrolled tiles: the bar runs under the title bar's line, and the title stays
         self.head = QWidget()
@@ -602,7 +606,7 @@ class LivePanel(QWidget):
             self.on_scene(self.number_order[n - 1])
 
     def show_scenes(self, collection: SceneCollection) -> None:
-        signature = (tuple((s.id, s.name, s.canvas, s.kind, s.folder, s.linked_to) for s in collection.scenes),
+        signature = (tuple((s.id, s.name, s.canvas, s.kind, s.folder, s.linked_to, s.show_on_live) for s in collection.scenes),
                      tuple((f.id, f.name, f.colour, f.live) for f in collection.folders),
                      tuple((p.id, p.name, tuple(s.name for s in p.states)) for p in collection.parts()),
                      tuple(c.id for c in collection.canvases if c.enabled), self.view,
@@ -715,8 +719,8 @@ class LivePanel(QWidget):
             mark.setPixmap(icons.pixmap("sprig", theme.ACCENT, 14))
             row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
             name = QLabel(part.name)
-            name.setFixedWidth(110)
-            row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop)
+            row.addWidget(name, 1)
+            self.rows.addWidget(row_box)  # (one narrow column: its buttons go on lines of their own under the name)
             flow_box = QWidget()
             flow = FlowLayout(flow_box)
             for state in [None, *(s.name for s in part.states)]:
@@ -727,8 +731,7 @@ class LivePanel(QWidget):
                 button.clicked.connect(lambda _=False, pid=part.id, st=state: self.on_state(pid, st))
                 self.state_buttons[(part.id, state)] = button
                 flow.addWidget(button)
-            row.addWidget(flow_box, 1)
-            self.rows.addWidget(row_box)
+            self.rows.addWidget(flow_box)
 
     def _add_list(self, column: QVBoxLayout, scenes, colour: str | None = None) -> None:
         """The blooms as a list, one full-width row each. The column's heading names the canvas, so a
@@ -736,7 +739,7 @@ class LivePanel(QWidget):
         box = QWidget()  # one list: Edit drags a bloom within it
         box.setAcceptDrops(True)
         box.installEventFilter(self)
-        rows = ColumnsLayout(box, spacing=6)  # (0.8) name tiles two across when there's room
+        rows = ColumnsLayout(box, spacing=1, most=1)  # (user 12-29) one column, to save room for the others
         line = QFrame(box)  # where a dragged bloom lands
         line.setObjectName("dropLine")
         line.setStyleSheet(f"background: {theme.ACCENT}; border-radius: 1px;")

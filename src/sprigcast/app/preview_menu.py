@@ -38,6 +38,10 @@ def _fill(menu, source_id: str, sims, play) -> None:
 
     if not tikfinity.SUPPORTED:  # (Lichen, 0.7-3) TikTok comes through TikFinity's Windows app only: no TikTok
         sims = [s for s in sims if s[2] != "tiktok"]  # previews on Mac or Linux, where it can never happen
+    from sprigcast.app import shown_places
+
+    gone = shown_places.chat_hidden()  # (user 12-30) only the platforms you're on; a plugin for others alone keeps its own
+    sims = [s for s in sims if s[2] not in gone] or sims
     by_place: dict[str, list[tuple[str, str]]] = {}
     for sim, label, place in sims:
         by_place.setdefault(place, []).append((sim, label))

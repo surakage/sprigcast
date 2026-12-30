@@ -3,6 +3,7 @@ file out, all on a thread of the engine's. Built with the media player on Linux 
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 
@@ -253,6 +254,23 @@ def test_an_output_linked_to_the_virtual_camera_is_written_into_its_block():
         block.closed = True
         k32.UnmapViewOfFile(view)
         k32.CloseHandle(handle)
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(), reason="Direct3D 11 is Windows only")
+def test_the_encoders_get_a_device_apart_from_the_engines():
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        device, _rebuilds = eng.device()
+        try:
+            other = sprigcore.encoder_device(device)
+            assert other and other != device
+            from sprigcast.render import gpu_share
+
+            held = gpu_share.EncoderDevice(other, device)
+            assert held.alive()
+            del held
+        finally:
+            sprigcore.com_release(device)
+        assert not eng.stats()["faulted"]
 
 
 @pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
@@ -935,6 +953,48 @@ def test_the_video_encoder_switches_mid_recording_and_nothing_drops(player_lib, 
         assert len(list(f.decode(video=0))) == 60
 
 
+def test_the_encoder_moves_to_another_device_mid_recording_and_no_picture_waits(player_lib, tmp_path, monkeypatch):  # noqa: F811
+    """Going live with Enhanced Broadcasting while recording: the recording's encoder opens on another device beside
+    the running one and takes over in the same file (here both take pictures from memory, the change is the same)."""
+    path = tmp_path / "moved.mkv"
+    monkeypatch.setenv("SPRIGCAST_WRITER_REOPEN_MS", "400")  # the new one takes a while: the old one goes on
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=300,
+                              video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=8)
+    try:
+        while writer.stats().state_name == "opening":
+            time.sleep(0.01)
+        assert writer.move_device(12345) is False  # it has no device to move from
+        most = 0
+        for n in range(60):
+            if n == 10:
+                assert writer.move_device(None) is True
+            assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK
+            time.sleep(1 / 30)
+            most = max(most, writer.stats().queued)
+        stats = finished(writer)
+        assert stats.state_name == "finished", stats.error_text
+        assert (stats.frames_written, stats.frames_dropped, stats.frames_repeated) == (60, 0, 0)
+        assert most <= 4  # nothing piled up while it opened
+        writer.close()
+        again = sprigcore.Writer(str(tmp_path / "short.mkv"), "libx264", W, H, fps=30, audio_tracks=0)
+        while again.stats().state_name == "opening":
+            time.sleep(0.01)
+        assert again.move_device(None) is True
+        assert again.video(nv12(50), 0) == sprigcore.SC_OK
+        assert finished(again).state_name == "finished"  # ended while the other was still opening
+        again.close()
+    finally:
+        writer.close()
+    with av.open(str(path)) as f:
+        keys, levels = [], []
+        for i, frame in enumerate(f.decode(video=0)):
+            levels.append(float(frame.to_ndarray(format="gray").mean()))
+            if frame.key_frame:
+                keys.append(i)
+    assert len(levels) == 60 and all(b > a for a, b in zip(levels, levels[1:], strict=False))
+    assert keys[0] == 0 and len(keys) == 2 and 18 <= keys[1] <= 40
+
+
 @pytest.mark.parametrize("big", ["", "1"])
 def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, tmp_path, monkeypatch, big):  # noqa: F811
     """N20: recordings go to the disk in 4 MB steps with room reserved ahead (kinder to a hard disk). A file whose
@@ -958,3 +1018,27 @@ def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, 
         assert path.stat().st_size < 4 << 20  # the reserved room isn't left in the file's size
     data = (tmp_path / "faststart.mp4").read_bytes()
     assert data.index(b"moov") < data.index(b"mdat")  # the index was moved to the front
+
+
+def test_a_writer_says_at_its_end_what_a_picture_cost_and_where(player_lib, tmp_path, caplog):  # noqa: F811
+    """Its thread was among the three busiest on every computer in the reports of 0.7 test builds 5 to 8, and nothing
+    said with what."""
+    caplog.set_level("INFO")
+    writer = sprigcore.Writer(str(tmp_path / "cost.mkv"), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=1, queue_frames=120)
+    tone = np.zeros((1600, 2), np.float32)
+    try:
+        for n in range(330):
+            while writer.video(nv12(16 + n % 200), n) != sprigcore.SC_OK:
+                time.sleep(0.005)
+            writer.audio(tone, 0)
+        assert finished(writer).state_name == "finished"
+    finally:
+        writer.close()
+    said = [r.getMessage() for r in caplog.records if "writer: a picture took" in r.getMessage()]
+    assert len(said) == 1, [r.getMessage() for r in caplog.records]
+    shares = [int(s) for s in re.findall(r"(\d+)%", said[0])]
+    assert "(libx264)" in said[0] and len(shares) == 5 and 97 <= sum(shares) <= 103 and shares[0] > 0, said[0]
+    waits = re.search(r"handing a picture to the encoder took ([\d.]+) ms and taking its video ([\d.]+) ms, the "
+                      r"longest picture (\d+) ms", said[0])
+    assert waits and float(waits[1]) + float(waits[2]) > 0, said[0]

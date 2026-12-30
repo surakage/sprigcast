@@ -718,6 +718,12 @@ SC_API int sc_engine_output_unlink(sc_engine *engine, int index, int slot, int64
 SC_API int sc_engine_output_link_camera(sc_engine *engine, int index, int slot, const wchar_t *name, int width,
                                         int height, int keep);
 SC_API int sc_engine_output_camera_frames(sc_engine *engine, int index, int slot, uint64_t *frames);
+/* Another Direct3D 11 device on the same graphics card as `engine_device` (sc_engine_device), for encoders that take
+ * their pictures from memory (Twitch Enhanced Broadcasting's qualities): Direct3D lets one thread at a time into a
+ * device, so on the engine's own the encoders and its frame thread wait for each other. *device has a reference of the
+ * caller's (sc_com_release). Writers opened on it go through memory when the engine loses its card, as its own do.
+ * SC_ERR_DEVICE when there is none. Windows only. Added after interface 59; look it up before calling. */
+SC_API int sc_encoder_device(void *engine_device, void **device);
 /* IUnknown::Release on a pointer one of the calls above gave. */
 SC_API void sc_com_release(void *unknown);
 /* Checks of the crash gates (tests only), done by the frame thread on its next frame: kind 1 throws a C++
@@ -894,8 +900,24 @@ SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int 
  * log says so). SC_ERR_ARGUMENT: no such encoder, or another kind of video. Added after interface 53; look it up
  * before calling (sprigcore.Writer.switch_encoder). */
 SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
+/* The writer's video encoder goes on on another Direct3D 11 device of the same card (sc_encoder_device), in the same
+ * file with the same settings: it opens there beside the running one and takes over at the next picture from memory,
+ * on a keyframe, so no picture waits or is lost. Hand it no more textures of the old device first. One that won't
+ * open: the old one goes on (the log says so). NULL, for a writer opened without a device: opens again as it is.
+ * SC_ERR_ARGUMENT: not running, or only one of the two has a device. Added after interface 59; look it up before
+ * calling (sprigcore.Writer.move_device). */
+SC_API int sc_writer_move_device(sc_writer *writer, void *device);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
+/* fixed != 0: keyframes come only every keyframe_frames, whoever asks for one (sc_writer_keyframe, a recording or a
+ * connection starting: those wait for the next one). Twitch Enhanced Broadcasting's qualities must all key at the same
+ * instants. Added after interface 59; look it up before calling (sprigcore.Writer.fix_keyframes). */
+SC_API int sc_writer_keys_fixed(sc_writer *writer, int fixed);
+/* The sound handed over from now on begins `samples` (48 kHz) into the picture, not at its start: an encoder that ran
+ * without sound until something needed it (clips or another place taking one of Enhanced Broadcasting's qualities).
+ * Before its first sound; a track that has had some keeps its own count. Added after interface 59; look it up before
+ * calling (sprigcore.Writer.sound_from). */
+SC_API int sc_writer_sound_from(sc_writer *writer, int64_t samples);
 /* Closed captions (CEA-608, field 1) for the pictures from the next one on: `pairs` byte pairs, odd parity already
  * set, sent one pair per picture (every other picture above 30 fps), as A/53 caption data the encoder puts in the
  * video (x264, NVENC, Quick Sync; others leave it out). At most 600 pairs wait; more are refused (SC_ERR_ARGUMENT). */
@@ -1176,6 +1198,9 @@ SC_API int sc_mixer_source_push(sc_mixer *mixer, int id, const float *stereo, in
  * (a sound Python makes, which waits for Python's lock). One that asked for less than 4 blocks keeps more, up to 4,
  * for a while after it runs dry anyway. */
 SC_API int sc_mixer_source_cushion(sc_mixer *mixer, int id, int frames);
+/* A pushed sound makes silence from here on: the mixer queues it by itself, as if a silent block were pushed for each
+ * block mixed, until the next sc_mixer_source_push. Added after interface 59; look it up before calling. */
+SC_API int sc_mixer_source_quiet(sc_mixer *mixer, int id);
 /* The sound reads straight from an engine player (NULL: pushed again). Once this returns the mixer no longer
  * reads the old player: unlink before sc_media_destroy. asleep: as sc_media_read_audio. */
 SC_API int sc_mixer_source_media(sc_mixer *mixer, int id, sc_media *media, int asleep);
@@ -1234,6 +1259,9 @@ SC_API int sc_mixer_tick(sc_mixer *mixer, int count);
  * timeout. *now: blocks mixed so far. */
 SC_API int sc_mixer_wait(sc_mixer *mixer, int64_t after, int timeout_ms, int64_t *now);
 SC_API int sc_mixer_levels(sc_mixer *mixer, int id, sc_mixer_level *out);
+/* sc_mixer_levels for `count` sounds in one call (one that's gone: silence). Added after interface 59; look it up
+ * before calling. */
+SC_API int sc_mixer_levels_of(sc_mixer *mixer, const int *ids, int count, sc_mixer_level *out);
 
 /* Sound capture (capture.cpp): a microphone or desktop sound read with WASAPI on a thread of its own and pushed
  * straight into a mixer's sound (as sc_mixer_source_push), at 48 kHz stereo. It finds its device again by itself

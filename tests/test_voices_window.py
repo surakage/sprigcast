@@ -61,7 +61,7 @@ def test_every_voice_has_its_picture(app):
 
 
 def test_the_store_lists_every_voice_and_narrows(window):
-    assert len(window.cells) == 67 and window.count.text() == "67 Voices"
+    assert len(window.frames) == 67 and window.count.text() == "67 Voices"
     window.search.setText("ghost")
     assert [v.id for v in window._shown_voices()] == ["ghost"] and window.count.text() == "1 Voice"
     window.search.setText("")
@@ -69,10 +69,46 @@ def test_the_store_lists_every_voice_and_narrows(window):
     assert {v.group for v in window._shown_voices()} == {"Scary"}
 
 
+def _filled(window) -> None:
+    while any(window._later.values()):
+        window._fill_some()
+
+
+def test_the_voices_out_of_view_are_made_a_few_at_a_time(app, window):
+    """(Dew, PC build 11) the store held the window 0.7 to 0.9 s: only what is in view is made at once."""
+    assert 0 < len(window.cells) < 40  # the ones in view
+    shown = window._shown_voices()
+    assert {v.id for v in shown[:4]} <= set(window.cells)
+    last = shown[-1]
+    window.search.setText(last.name)  # one not made yet: made as it's searched for
+    assert last.id in window.cells and window.frames[last.id].isVisibleTo(window)
+    window.search.setText("")
+    _filled(window)
+    assert len(window.cells) == 67
+
+
+def test_viewer_prices_not_on_screen_yet_are_kept(window):
+    from sprigcast import voice_viewers
+
+    offered = [v.id for v in voice_viewers.offered()]
+    voice_viewers.save({"on": True, "seconds": 30, "bits": {offered[-1]: 250}})
+    window.open_page("viewers")
+    window.ensure("viewers")
+    assert offered[-1] not in window.viewer_bits
+    first = window.viewer_bits[offered[0]]
+    first.setCurrentIndex(first.findData(100))
+    window._keep_viewers()
+    bits = voice_viewers.load()["bits"]
+    assert bits[offered[0]] == 100 and bits[offered[-1]] == 250
+    _filled(window)
+    assert list(window.viewer_bits) == offered and window.viewer_bits[offered[-1]].currentData() == 250
+
+
 def test_add_use_and_turn_off(window):
     from sprigcast.app import voices_window as vw
 
     mic = window.collection.source("mic")
+    _filled(window)
     window.add("robot")
     assert vw.added_ids() == ["robot"] and not window.cells["robot"].add.isVisibleTo(window)
     window.open_page("yours")
@@ -88,6 +124,7 @@ def test_add_use_and_turn_off(window):
 
 
 def test_try_plays_it_for_a_moment(window):
+    _filled(window)
     window.cells["cave"].try_it.click()
     assert window.tried == [("cave", 8.0)] and not window.collection.source("mic").filters
 
@@ -164,3 +201,65 @@ def test_the_voice_changer_is_linked_to_one_mic(app):
     finally:
         card.close()
         QSettings().remove("voices")
+
+
+def test_viewer_voices_keeps_the_switch_the_seconds_and_each_price(window):
+    """(user 2026-12-29, the extension's Face & Voice page) off to start; a price is kept only where it was set."""
+    from sprigcast import voice_viewers
+
+    window.open_page("viewers")
+    _filled(window)
+    assert not window.viewers_on.isChecked() and window.viewers_seconds.value() == 30
+    assert "clear" not in window.viewer_bits and len(window.viewer_bits) == 66
+    assert window.viewer_bits["deep"].currentText() == "Free" and window.viewer_bits["robot"].currentText() == "50 Bits"
+    assert [window.viewer_bits["robot"].itemData(i) for i in range(6)] == [0, 25, 50, 100, 250, 500]
+
+    def pick(voice_id, bits):
+        box = window.viewer_bits[voice_id]
+        box.setCurrentIndex(box.findData(bits))
+        box.activated.emit(box.currentIndex())
+
+    window.viewers_on.click()
+    window.viewers_seconds.setValue(45)
+    pick("robot", 250)
+    pick("deep", 25)
+    pick("ghost", 0)
+    assert voice_viewers.load() == {"on": True, "seconds": 45, "bits": {"robot": 250, "deep": 25, "ghost": 0}, "gifts": {}}
+    pick("robot", 50)  # back to the usual: not kept
+    assert voice_viewers.load()["bits"] == {"deep": 25, "ghost": 0}
+
+
+def test_viewer_voices_keep_a_tiktok_gift_where_tikfinity_runs(app, monkeypatch):
+    """(user 2026-12-30) on Windows each voice has a TikTok Gift box beside its price; picked, it's kept in small
+    letters, and a gift saved on another PC stays picked. Elsewhere there is no box and saved gifts stay saved."""
+    from sprigcast import voice_viewers
+    from sprigcast.app import voices_window as vw
+
+    QSettings().remove("voices")
+    voice_viewers.save({"on": False, "seconds": 30, "bits": {}, "gifts": {"deep": "my own gift"}})
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    from sprigcast.chat import tikfinity
+
+    monkeypatch.setattr(voice_viewers, "GIFTS_ON", True)
+    for on in (False, True):  # (only while TikFinity is on: the places you're connected to)
+        monkeypatch.setattr(tikfinity, "enabled", lambda on=on: on)
+        card = vw.VoicesWindow(col, "store", changed=lambda: None, try_voice=lambda voice, seconds: None)
+        try:
+            card.ensure("store")
+            card.open_page("viewers")
+            _filled(card)
+            if not on:
+                assert not card.viewer_gifts
+                card.viewers_seconds.setValue(40)
+                assert voice_viewers.load()["gifts"] == {"deep": "my own gift"}
+                continue
+            assert card.viewer_gifts["deep"].currentText() == "my own gift"
+            box = card.viewer_gifts["robot"]
+            assert box.itemText(0) == "None" and box.findData("rose") > 0
+            box.setCurrentIndex(box.findData("rose"))
+            box.activated.emit(box.currentIndex())
+            assert voice_viewers.load()["gifts"] == {"deep": "my own gift", "robot": "rose"}
+        finally:
+            card.close()
+    QSettings().remove("voices")

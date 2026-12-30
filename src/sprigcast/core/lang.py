@@ -176,6 +176,20 @@ UNITS = frozenset({"ms", "s", "fps", "kbps", "mbps", "hz", "khz", "db", "px", "g
                    "i.e."})
 
 
+def clock(at) -> str:
+    """A time of day on this computer's clock, the way the chosen language writes it: "2:00 PM", es "14:00",
+    fr "14 h 00". at: seconds since 1970, or a datetime."""
+    import datetime
+
+    when = at if isinstance(at, datetime.datetime) else datetime.datetime.fromtimestamp(at)
+    code = chosen()
+    if code == "es":
+        return f"{when.hour}:{when.minute:02d}"
+    if code == "fr":
+        return f"{when.hour}\u00a0h\u00a0{when.minute:02d}"
+    return when.strftime("%I:%M %p").lstrip("0")
+
+
 def title_case(text: str) -> str:
     """'Text and shape' -> 'Text and Shape'; 'Fade · 300 ms' keeps its unit. Words already capitalized are kept."""
     words = text.split(" ")

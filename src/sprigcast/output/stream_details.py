@@ -583,15 +583,69 @@ def _twitch_search(text: str) -> list[tuple[str, str]]:
 # YouTube -----------------------------------------------------------------------------------------------
 
 
+# What this SprigCast took from YouTube's shared daily limit since it opened (Dew 12-29: the limit ran out 24 minutes
+# before a stream ended and the log couldn't say how much that PC had used). Costs from Google's quota table: a read
+# 1, a write 50, a search 100, a chat stream 5. Said in the log at every 500 and when the limit runs out.
+YOUTUBE_LOG_EVERY = 500
+_youtube_lock = threading.Lock()
+_youtube_spent: dict[str, int] = {}
+
+
+def youtube_cost(method: str, path: str) -> int:
+    if path.startswith("search"):
+        return 100
+    return 1 if method == "GET" else 50
+
+
+def youtube_spent(units: int, what: str) -> None:
+    """Count units of the shared YouTube limit (any thread)."""
+    with _youtube_lock:
+        before = sum(_youtube_spent.values())
+        _youtube_spent[what] = _youtube_spent.get(what, 0) + units
+        after = before + units
+    if after // YOUTUBE_LOG_EVERY > before // YOUTUBE_LOG_EVERY:
+        log.info("youtube: about %d units of the daily limit used since SprigCast opened (%s)", after,
+                 youtube_spent_words())
+
+
+def youtube_spent_words() -> str:
+    with _youtube_lock:
+        parts = sorted(_youtube_spent.items(), key=lambda kv: -kv[1])
+    return ", ".join(f"{what} {units}" for what, units in parts) or "none"
+
+
+def youtube_spent_total() -> int:
+    with _youtube_lock:
+        return sum(_youtube_spent.values())
+
+
 def _yt(token: str, method: str, path: str, body: dict | None = None) -> dict:
+    youtube_spent(youtube_cost(method, path), path.split("?", 1)[0])
     return _call(method, f"{YOUTUBE_API}/{path}", token, body, who="YouTube")
 
 
+# Your newest YouTube subscribers are read by two things: the Activity tab (chat/follows.py) and subscriber alerts
+# (output/youtube_subscribers.py). Each read costs 1 unit of the YouTube limit that every SprigCast shares (10,000 a
+# day), and two readers on their own timers used ~1,680 a day for a stream running all day (it ran out at 1:56 AM
+# CT, 2026-12-28). They share one answer now: a read younger than SUBSCRIBERS_SHARED_S is handed to the other one.
+SUBSCRIBERS_SHARED_S = 110.0  # under both readers' 120 s: each finds the other's read, never a stale one twice
+_subscribers_lock = threading.Lock()
+_subscribers_read: tuple[float, list[dict]] | None = None  # (monotonic time, items), from the last good read
+
+
 def youtube_recent_subscribers() -> list[dict]:
-    """Your newest YouTube subscribers (only those who keep subscriptions public), newest first. Worker thread."""
-    reply = _with_token("youtube", lambda token: _yt(
-        token, "GET", "subscriptions?part=subscriberSnippet&myRecentSubscribers=true&maxResults=20"))
-    return [i for i in reply.get("items") or [] if isinstance(i, dict)]
+    """Your newest YouTube subscribers (only those who keep subscriptions public), newest first. Worker thread.
+    A read from the last SUBSCRIBERS_SHARED_S is reused; a failed read is never kept (the next asks again)."""
+    global _subscribers_read
+    with _subscribers_lock:  # a second reader waits for the first one's answer instead of asking too
+        now = time.monotonic()
+        if _subscribers_read is not None and now - _subscribers_read[0] < SUBSCRIBERS_SHARED_S:
+            return list(_subscribers_read[1])
+        reply = _with_token("youtube", lambda token: _yt(
+            token, "GET", "subscriptions?part=subscriberSnippet&myRecentSubscribers=true&maxResults=50"))
+        items = [i for i in reply.get("items") or [] if isinstance(i, dict)]
+        _subscribers_read = (time.monotonic(), items)
+        return list(items)
 
 
 def _youtube_streams_for_keys(token: str, *keys: str | None) -> list[dict | None]:

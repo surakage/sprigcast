@@ -23,6 +23,8 @@ from sprigcast.core.lang import tr, tt
 CARD_W = 268  # a card's least width: three across in the usual window, fewer when narrow, never cut
 GAP = 14  # (Petal) between cards
 MOST_ACROSS = 3  # (Petal: three across at the usual width; a wider window gives roomier cards, not a fourth)
+REVEAL_MS = 1500  # the window shows by then even if the store read is slow (its cards follow)
+CARDS_A_TICK = 3  # the cards below the first screen, one row a tick once the window shows
 ICON = 18
 
 
@@ -46,9 +48,15 @@ class PluginsWindow(RailWindow):
         self._find = ""
         self._cards: list = []
         self._columns = 0
+        self._cards_waiting: list = []  # makes each card still to come (the ones below the first screen)
+        self._shown_whole = known is not None  # out of sight until its first screen of cards is in
         self._after: list = []  # what runs once the window has closed (a preview, a plugin's own window)
         super().__init__(page if page in ("yours", "store") else "yours", parent or window)
         self._side.hide()  # (Petal) no rail: the bar's pick says where you are
+        from sprigcast.app import art_fetch
+
+        if art_fetch.running() is not None:
+            art_fetch.running().changed.connect(self._pictures_moved)
         self._make_bar()
 
     def _set_compact(self, compact: bool) -> None:
@@ -103,6 +111,8 @@ class PluginsWindow(RailWindow):
             if store is not None and store.search.text() != words:
                 store.search.setText(words)
         else:
+            if words.strip():
+                self._finish_cards()
             self._lay_cards()
 
     # What's added ---------------------------------------------------------------------------------------------
@@ -110,6 +120,10 @@ class PluginsWindow(RailWindow):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         if self._known is None and not getattr(self, "_reading", False):
+            # (user 2026-12-28, build 6: "a mini pop up that blinks before the page loads") the empty shell showed,
+            # then its cards: the window shows once they're in (or after REVEAL_MS, whatever happens)
+            self.setWindowOpacity(0.0)
+            QTimer.singleShot(REVEAL_MS, self, self._reveal)
             self._reading = True
             from sprigcast.core import workers
 
@@ -130,6 +144,23 @@ class PluginsWindow(RailWindow):
         holder = getattr(self, "_store_holder", None)
         if holder is not None and getattr(self, "store", None) is None:
             self._make_store(holder)
+        self._reveal_when_filled()
+
+    def _show(self, key: str) -> None:
+        super()._show(key)
+        self._reveal_when_filled()
+
+    def _reveal_when_filled(self) -> None:
+        """(user 2026-12-28, build 7: "the loading bug is back") the window came into sight once the store was read,
+        but its page is made a moment after it shows: a quick read showed the empty shell first. Both, now."""
+        if not self._shown_whole and self._known is not None and self.current_page() in self._built:
+            self._shown_whole = True
+            QTimer.singleShot(0, self, self._reveal)  # (after the cards' first layout)
+
+    def _reveal(self) -> None:
+        self._shown_whole = True
+        if self.windowOpacity() < 1.0:
+            self.setWindowOpacity(1.0)
 
     def added(self) -> list:
         plugins, versions = self._known if self._known is not None else ([], {})
@@ -150,9 +181,26 @@ class PluginsWindow(RailWindow):
         from sprigcast.core.source import known_kinds, source_class
 
         module = f"sprigcast_plugin_{plugin_id}"
-        kinds = {k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module}
         sources = getattr(getattr(self.window_, "collection", None), "sources", None) or []
+        by_module = getattr(self, "_by_module", None)
+        if by_module is not None:  # (while the cards are made: every kind and leaf sorted once, not once a card)
+            return [s for k in by_module.get(module, ()) for s in by_module["\0leaves"].get(k, ())]
+        kinds = {k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module}
         return [s for s in sources if s.kind in kinds]
+
+    def _sort_leaves(self) -> None:
+        """Every kind by its plugin's module and every leaf by its kind, for one fill of the cards."""
+        from sprigcast.core.source import known_kinds, source_class
+
+        sources = getattr(getattr(self.window_, "collection", None), "sources", None) or []
+        by_module: dict = {}
+        for k in known_kinds():
+            by_module.setdefault(str(getattr(source_class(k), "__module__", "")), []).append(k)
+        leaves: dict = {}
+        for leaf in sources:
+            leaves.setdefault(leaf.kind, []).append(leaf)
+        by_module["\0leaves"] = leaves
+        self._by_module = by_module
 
     # Pages ----------------------------------------------------------------------------------------------------
 
@@ -233,15 +281,62 @@ class PluginsWindow(RailWindow):
         self._scroll = scroll
         return scroll
 
+    def _first_screen(self) -> int:
+        """How many cards fill the window."""
+        return MOST_ACROSS * (self.height() // (CARD_H + GAP) + 1)
+
     def _fill_yours(self) -> None:
+        self._where = None  # (the garden may have changed: walked again for these cards)
+        self._placed = None
+        self._sort_leaves()
+        whole = bool(self._cards) and not self._cards_waiting  # every card was there already
         for card in self._cards:
             card.setParent(None)
             card.deleteLater()
-        self._cards = [self._card(p) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
-        self._cards += self._own_cards()
-        self._cards.append(self._more_card())
+        # On the way in, one screen of cards and the rest a row a tick, below what's in view (all 50 at once held the
+        # app over a second on the PC); later (a plugin added or removed), all of them at once.
+        make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
+        make += [self._own_cards, lambda: [self._more_card()]]
+        now = len(make) if whole else self._first_screen()
+        self._cards, self._cards_waiting = [], make[now:]
+        try:
+            for one in make[:now]:
+                self._cards += one()
+        finally:
+            self._placed = self._by_module = None  # (kept only while the cards are made: later reads see the garden)
         self._columns = 0
         self._lay_cards()
+        if self._cards_waiting:
+            QTimer.singleShot(0, self, self._more_cards)
+
+    def _more_cards(self) -> None:
+        """The next row of the cards still to come."""
+        if not self._cards_waiting:
+            return
+        if self._shown_whole:  # (not before the first screen is in sight)
+            self._make_waiting(CARDS_A_TICK)
+        if self._cards_waiting:
+            QTimer.singleShot(15, self, self._more_cards)
+
+    def _make_waiting(self, count: int) -> None:
+        now, self._cards_waiting = self._cards_waiting[:count], self._cards_waiting[count:]
+        self._sort_leaves()
+        try:
+            new = [card for one in now for card in one()]
+        finally:
+            self._placed = self._by_module = None
+        at, page = len(self._cards), self._grid.parentWidget()
+        self._cards += new
+        columns = max(1, self._columns)
+        for i, card in enumerate(new, at):
+            card.setParent(page)  # (never a window of its own, see _lay_cards)
+            self._grid.addWidget(card, i // columns, i % columns)
+            card.setVisible(True)
+
+    def _finish_cards(self) -> None:
+        """Every card still to come, now: a search looks through all of them."""
+        if self._cards_waiting:
+            self._make_waiting(len(self._cards_waiting))
 
     def _lay_cards(self) -> None:
         grid = getattr(self, "_grid", None)
@@ -253,10 +348,16 @@ class PluginsWindow(RailWindow):
         columns = max(1, min(MOST_ACROSS, (room - 2 * (GAP + 4) + GAP) // (CARD_W + GAP)))
         while grid.count():
             grid.takeAt(0)
-        for card in self._cards:
-            card.setVisible(card in shown)
+        # (Dew, build 7: a white blink on Tools > Plugins, some 25 card-sized windows for 0.7 s) a new card has no
+        # parent yet, and showing it before it was in the grid made it a window of its own: in the grid first
+        page = grid.parentWidget()
         for at, card in enumerate(shown):
+            if card.parentWidget() is None and page is not None:
+                card.setParent(page)
             grid.addWidget(card, at // columns, at % columns)
+        for card in self._cards:
+            if card.parentWidget() is not None or card not in shown:
+                card.setVisible(card in shown)
         for column in range(MOST_ACROSS):
             grid.setColumnStretch(column, 1 if column < columns else 0)
         self._columns = columns
@@ -277,7 +378,8 @@ class PluginsWindow(RailWindow):
                                  (lambda value, p=plugin, t=tool: self._switch(p, t, value)) if on is not None else None)
         card.setProperty("words", f"{tt(plugin.name)} {plugin.name}".lower())
         card.setProperty("plugin", plugin.id)
-        card.state.setText(self._state_line(plugin, tool, leaves, on))
+        card.say_state = lambda p=plugin, t=tool, c=leaves, o=on: self._state_line(p, t, c, o)
+        card.state.setText(card.say_state())
         settings = _foot_button(tt("Settings"), "pluginSettings")
         if tool is not None:
             settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
@@ -292,7 +394,7 @@ class PluginsWindow(RailWindow):
         foot.addWidget(settings)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
             button = _foot_button(tt(words))
-            button.clicked.connect(lambda _=False, m=method, t=tool: getattr(t, m)(self.window_))
+            button.clicked.connect(lambda _=False, m=method, t=tool: self._run_page_button(t, m))
             foot.addWidget(button)
         for label, fn in plugin_tools(plugin.id):  # (its old Tools › Plugins entry, now on its card)
             button = _foot_button(tt(label) if label != plugin.name else tt("Open"))
@@ -315,6 +417,13 @@ class PluginsWindow(RailWindow):
         trash.clicked.connect(lambda _=False, p=plugin: self._remove(p))
         foot.addWidget(trash)
         return card
+
+    def _pictures_moved(self) -> None:
+        """A game's big pictures are coming (app/art_fetch.py): its card's state line says how far."""
+        for card in self._cards:
+            say = getattr(card, "say_state", None)
+            if say is not None and card.state.text() != (now := say()):
+                card.state.setText(now)
 
     def _own_cards(self) -> list:
         """Plugins you made yourself (.py files in the plugins folder): a card each, with no switch or trash."""
@@ -368,7 +477,13 @@ class PluginsWindow(RailWindow):
         col = getattr(self.window_, "collection", None)
         if not ids or col is None:
             return []
-        return [item for scene in col.scenes for item in scene.items if item.source in ids]
+        placed = getattr(self, "_placed", None)
+        if placed is None:  # (Dew, build 6: every card walked every bloom) one walk for all the cards
+            placed = self._placed = {}
+            for scene in col.scenes:
+                for item in scene.items:
+                    placed.setdefault(item.source, []).append(item)
+        return [item for i in ids for item in placed.get(i, ())]
 
     def _switch(self, plugin, tool, on: bool) -> None:
         if tool is not None:
@@ -393,15 +508,38 @@ class PluginsWindow(RailWindow):
         card = next((c for c in self._cards if c.property("plugin") == plugin.id), None)
         if card is not None:
             leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
-            card.state.setText(self._state_line(plugin, tool, leaves, bool(on)))
+            card.say_state = lambda: self._state_line(plugin, tool, leaves, bool(on))
+            card.state.setText(card.say_state())
             switch = getattr(card, "switch", None)
             if switch is not None and switch.isChecked() != bool(on):  # (switched from its pop-up's head)
                 switch.blockSignals(True)
                 switch.setChecked(bool(on))
                 switch.blockSignals(False)
 
+    _where = None  # leaf id -> the bloom it shows in, for every plugin's leaves: one walk of the garden a fill
+
+    def _where_leaves(self) -> dict:
+        """(Dew, build 6 on the user's big garden: the cards' lines walked every bloom once a card, 2.2 s) where
+        every plugin leaf shows, walked once and kept until the cards are made again."""
+        if self._where is None:
+            from sprigcast.app.phone_camera import blooms_of
+            from sprigcast.core.source import known_kinds, source_class
+
+            kinds = {k for k in known_kinds()
+                     if str(getattr(source_class(k), "__module__", "")).startswith("sprigcast_plugin_")}
+            col = getattr(self.window_, "collection", None)
+            ids = [c.id for c in (getattr(col, "sources", None) or []) if c.kind in kinds]
+            self._where = blooms_of(col, ids) if ids and col is not None else {}
+        return self._where
+
     def _state_line(self, plugin, tool, leaves, on) -> str:
         """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
+        from sprigcast.app import art_fetch
+
+        fetcher = art_fetch.running()
+        pictures = fetcher.status(plugin.id) if fetcher is not None else ""
+        if pictures:
+            return pictures
         parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
         if tool is not None:
             say = getattr(tool, "state_line", None)
@@ -418,9 +556,8 @@ class PluginsWindow(RailWindow):
         elif not leaves:
             parts.append(tt("Not on Screen"))
         else:
-            from sprigcast.app.phone_camera import blooms_of
-
-            blooms = list(dict.fromkeys(blooms_of(self.window_.collection, [s.id for s in leaves]).values()))
+            where = self._where_leaves()
+            blooms = list(dict.fromkeys(where[s.id] for s in leaves if s.id in where))
             if not blooms:
                 parts.append(tt("Not in a Bloom"))
             else:
@@ -443,6 +580,12 @@ class PluginsWindow(RailWindow):
         self._after.append((lambda: run(fn)) if run is not None else (lambda: fn(getattr(self.window_, "api", None))))
         self.accept()
 
+    def _run_page_button(self, tool, method: str) -> None:
+        """A Tool plugin's own window (the Filter Gallery, Voices). It stays open beside the main window, so this one,
+        which blocks every other window while it's up, closes first (user 2026-12-28: the gallery couldn't be used
+        "until i close the plugin page")."""
+        self._run_after(lambda _api: getattr(tool, method)(self.window_))
+
     def _tool_card(self, plugin, tool) -> QWidget:
         """A Tool plugin's Settings and its own page_buttons, as on its card (kept for the plugin's own tests)."""
         holder = QWidget()
@@ -452,7 +595,7 @@ class PluginsWindow(RailWindow):
         line.addWidget(settings)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
             button = _foot_button(tt(words))
-            button.clicked.connect(lambda _=False, m=method: getattr(tool, m)(self.window_))
+            button.clicked.connect(lambda _=False, m=method: self._run_page_button(tool, m))
             line.addWidget(button)
         return holder
 

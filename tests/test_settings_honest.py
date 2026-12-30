@@ -40,9 +40,8 @@ def test_the_recording_page_names_its_path():
     from sprigcast.app.recording_dialog import RecordingPage
     from sprigcast.core.scene import Canvas, RecordingSettings
 
-    page = RecordingPage(RecordingSettings(), "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+    page = RecordingPage(RecordingSettings(), "", canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                          path="Main")
-    assert page.path_note.text() == "Kept for each path. This is the Main path."
-    assert page.what_form.isRowVisible(page.path_note)
+    assert page.what_card.say.text() == "On the Main path"
     page.deleteLater()
 

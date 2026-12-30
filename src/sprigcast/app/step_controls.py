@@ -193,7 +193,15 @@ def bin_button() -> QPushButton:
 
 
 def add_button(words: str) -> QPushButton:
-    """The raised "+ Add a …" pill under a list of rows."""
+    """The green plus and "Add" under a list of rows, one look for every list (user 2026-12-27, on the raised pill:
+    "this add looks clunky"); its full words ("Add a Goal") are its tip."""
+    from sprigcast.app.card import plus_button
+
+    return plus_button(words)
+
+
+def raised_button(words: str) -> QPushButton:
+    """A raised "+ …" pill that saves or makes something, rather than adding a line."""
     add = QPushButton(f"+ {tt(words)}")
     add.setStyleSheet(theme.button_style(16, "6px 14px"))
     add.setAccessibleName(tt(words))
@@ -334,7 +342,13 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
     joined = dict(getattr(cls, "joined", None) or {})
     if key in joined:
         pills = []
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
         for k, words in joined[key][1]:
+            if k in gone and any(p not in gone for p, _words in joined[key][1]):
+                dialog._kept[k] = dialog._opened_with.get(k, dialog.defaults.get(k))
+                continue
             pill = PillCheck(words, bool(dialog._opened_with.get(k, dialog.defaults.get(k))))
             dialog.fields[k] = pill
             pills.append(pill)

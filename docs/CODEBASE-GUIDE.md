@@ -30,7 +30,7 @@ plainer names, so it helps to know both.
 | Canvas | `Canvas` | The horizontal (16:9) or vertical (9:16) picture | Canvas / Vertical plugin |
 | Repot | `output/naming.py` remux | Turn an MKV recording into MP4 | Remux |
 | Seeds | `scripting/` | Small scripts that tend the stream | Scripts |
-| Hang | `store/hang.py` | Flip or hang a picture upside down | Flip filter |
+| Flip | `effects/hang.py` | Flip or hang a picture upside down | Flip filter |
 
 `src/sprigcast/app/terms.py` is where the words "bloom", "sprig", "garden" and "path" are set for the screens.
 Saved files keep "show" and "part" so old gardens always open.
@@ -264,7 +264,7 @@ field on `SceneCollection` or one of its parts instead, with a default value so 
 
 The full guide is [plugins.md](plugins.md). The short version:
 
-1. Look at a small store plugin first, for example `store/gradient.py` or `store/local_time.py`.
+1. Look at a small store plugin first, for example `store/local_time.py` or `store/name_tag.py`.
 2. A plugin is one Python file with a `PLUGIN = {...}` dict at the top (name, version, what it adds) and a class
    that inherits `Source` and is marked `@register("my_kind")`. `defaults = {...}` lists its settings; the
    settings form is built from them.

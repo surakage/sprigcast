@@ -854,11 +854,25 @@ def _store_plugin(cls) -> bool:
     if not module.startswith("sprigcast_plugin_"):
         return False
     try:
-        from sprigcast.plugin_store import catalog
-
-        return module[len("sprigcast_plugin_"):] in {p.id for p in catalog()}
+        return module[len("sprigcast_plugin_"):] in _store_ids()
     except Exception:  # noqa: BLE001
         return False
+
+
+_ids_made: tuple | None = None  # (the store headers they came from, the ids)
+
+
+def _store_ids() -> frozenset:
+    """The store's plugin ids, made once per read of the store folder. (Dew, build 6 log 2026-12-28) the window
+    asks for each plugin card on the canvas, and catalog() made every plugin's requirements again each time: a
+    right-click held the window 1.5 to 3 s."""
+    global _ids_made
+    from sprigcast import plugin_store
+
+    if _ids_made is None or _ids_made[0] is not plugin_store._shipped or plugin_store._shipped is None:
+        ids = frozenset(p.id for p in plugin_store.catalog())
+        _ids_made = (plugin_store._shipped, ids)
+    return _ids_made[1]
 
 
 def _bloom_names(collection) -> list[str]:
@@ -936,6 +950,9 @@ class SettingsDialog(CardDialog):
         countdown, as H : M : S) and Options (its on/offs as switches); Style holds Colors (colour pills), Text and
         Shape (Font, Text Size, Corners, Show …) and Style Rules, folded, with a reset beside it."""
         super().__init__(title, parent, width=FORM_WIDTH)
+        from sprigcast.app.breathe import Breather
+
+        self.breathe = Breather(parent)  # between its rows, so a long form doesn't hold the app still
         self._grab = grab
         self.preview_focus: str | None = None  # the open tab's made-up event (Alerts' Follow tab: "twitch:follow")
         from sprigcast.app import alert_list
@@ -977,7 +994,27 @@ class SettingsDialog(CardDialog):
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
+        # (Rosemary 12-30) `settings_opened(settings)`: a setting added later, worked out from older saved ones (Chat
+        # Walkers' Who Walks from its House Walkers count), so opening and saving changes nothing
+        opened = getattr(cls, "settings_opened", None)
+        if callable(opened) and settings is not defaults:
+            try:  # (Bramble 12-30) a faulty hook never keeps a plugin's settings from opening
+                got = opened(dict(settings))
+            except Exception:  # noqa: BLE001
+                got = None
+                log.exception("settings_opened failed for %s", getattr(cls, "__name__", cls))
+            if isinstance(got, dict):
+                settings = got
+            else:
+                log.warning("settings_opened for %s gave no settings: the saved ones open",
+                            getattr(cls, "__name__", cls))
         self.reward_picks = _reward_picks(cls, settings)
+        from sprigcast.app import shown_places
+
+        # (user 2026-12-30) only the signed-in platforms' settings; the others stay saved as they are
+        self.places_away = shown_places.away(cls, [*defaults, *self.reward_picks]) if _store_plugin(cls) else set()
+        self.reward_picks = {k: v for k, v in self.reward_picks.items() if k not in self.places_away}
+        defaults = {k: v for k, v in defaults.items() if k not in self.places_away}
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
             settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}
@@ -1058,7 +1095,7 @@ class SettingsDialog(CardDialog):
             drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
                        | {w for w, _ in self.shows_when.values()}
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
-            later = plugin_steps.event_list.lazy_keys(cls) - drivers - hidden
+            later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
@@ -1066,6 +1103,7 @@ class SettingsDialog(CardDialog):
                 if key in later:
                     self._lazy_values[key] = settings.get(key, default)
                     continue
+                self.breathe()
                 widget = self._field(key, default, settings.get(key, default))
                 if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
                     widget.setParent(self)
@@ -1077,6 +1115,7 @@ class SettingsDialog(CardDialog):
             made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
             made.update(self._row_buttons())  # (Aster) a name and a plain button: "Tier Board"  [Open Board]
             plugin_steps.build(self, cls, made, off_form)
+            self.breathe()
             for key, (source, fill) in self.follows.items():  # (Petal) a voice list filled for the service picked
                 self._refill(key, fill, self._value_of(source))
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
@@ -1084,6 +1123,7 @@ class SettingsDialog(CardDialog):
             self._show_rows()
             step_cards.follow_fills(self)
             step_cards.keep_ones(self)
+            self.breathe()
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
@@ -1210,6 +1250,8 @@ class SettingsDialog(CardDialog):
                 punishment_cards.foot(self)
         from sprigcast.app.source_preview import wants_preview
 
+        self.breathe()
+        self.breathe.stop()  # the rest starts the pop-up's own timers: made in one piece, then shown
         if grab is not None and wants_preview(cls):
             from sprigcast.app.source_preview import add_preview
 
@@ -1227,6 +1269,8 @@ class SettingsDialog(CardDialog):
             text.setFocus()
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
         self._shown_values = self.values()
+        if getattr(self, "alerts_page", None) is not None:
+            self.alerts_page.ready()
         if getattr(self, "step_lines", None):  # the Steps card's ✓ now there's a "before" to compare with
             from sprigcast.app import plugin_steps as steps_page
 
@@ -1732,18 +1776,13 @@ class SettingsDialog(CardDialog):
     def _registered_only(self, names: list[str]) -> None:
         """(user 2026-12-06 "with the one that are registered") only the places you're signed in to get a tab;
         signed in nowhere yet, all of them show, so you can set them up before connecting."""
-        from sprigcast.app import accounts_page
+        from sprigcast.app import shown_places
 
-        places = {n: n.lower() for n in names if n.lower() in ("twitch", "youtube", "kick")}
         try:
-            mine = {n for n, place in places.items() if accounts_page.signed_in_as(place)}
+            gone = shown_places.hidden()  # (TikTok with TikFinity connected; never on a Mac or Linux)
         except Exception:  # noqa: BLE001
-            mine = set()
-        self.unregistered = set(places) - mine if mine else set()
-        from sprigcast.chat import tikfinity
-
-        if not tikfinity.SUPPORTED:  # (Lichen, 0.7 build 1) TikTok comes through TikFinity's Windows app only
-            self.unregistered |= {n for n in names if n.lower() == "tiktok"}
+            gone = set()
+        self.unregistered = {n for n in names if n.lower() in gone}
 
     def _pick_tab(self, index: int) -> None:
         if self.tabs is None or not 0 <= index < self.tabs.count():
@@ -1947,6 +1986,9 @@ class SettingsDialog(CardDialog):
         """(Dew, V1 build 9: Alerts' Follow tab previewed a 6-month resub) the Preview shows the open tab's own
         made-up event: a place's tab, then one of its alerts, picks the simulation with that place and name."""
         if getattr(self, "_grab", None) is None and not _store_plugin(self._cls):
+            return
+        if getattr(self, "alerts_page", None) is not None:  # (Alerts) the page knows which alert is open
+            self.alerts_page.focus()
             return
         path = self._tab_path()
         focus = None
@@ -2428,6 +2470,10 @@ class SettingsDialog(CardDialog):
         current = self.values().get(key) if keep else None
         try:
             options = list(fill(value))
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, current, self._cls)
         except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
             log.info("settings: a list couldn't be filled", exc_info=True)
             return
@@ -2492,6 +2538,8 @@ class SettingsDialog(CardDialog):
                     button = getattr(self, "note_actions", {}).get(key)  # `note_buttons`: its own small button (Pair)
                     if button is not None:
                         button.setVisible(bool(words) and bool(button.wanted(values)))
+        for grid in getattr(self, "thing_grids", []):  # its prices are the shown rows' (Dew, build 11: all said 1000)
+            grid.refresh()
         parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             want = any(shown.get(k, True) for k in keys) or not keys
@@ -2521,6 +2569,7 @@ class SettingsDialog(CardDialog):
             button.setStyleSheet(theme.button_style(14, "6px 14px"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
+            button.setAutoDefault(False)  # Enter means Save
             button.clicked.connect(lambda _=False, call=fn: call(self.values(), self))
             self.labels.setdefault(key, name)
             rows.append((key, button))
@@ -2583,6 +2632,12 @@ class SettingsDialog(CardDialog):
             box.setCurrentIndex(max(0, index))
             self.fields[key] = box
             return box
+        if key in self.camera_keys and isinstance(default, list):  # (user 12-28) several cameras at once
+            from sprigcast.app.cameras_pick import CamerasPick
+
+            box = CamerasPick(self.collection, value, self.labels.get(key, "Cameras"))
+            self.fields[key] = box
+            return box
         if key in self.bloom_keys and isinstance(default, list):  # (user 12-27 "Pick Button") Shows In: many blooms
             from sprigcast.app.shows_in import ShowsIn
 
@@ -2628,7 +2683,10 @@ class SettingsDialog(CardDialog):
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor
 
-            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
+            from sprigcast.app import shown_places
+
+            gone = shown_places.hidden() if len(shown_places.made_for(self._cls)) > 1 else ()
+            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE, gone=gone,
                                  add_tip=tr("Add to {name}", name=_title_label(key)))
             self.fields[key] = editor
             return editor
@@ -2662,8 +2720,21 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if key == "text_scale":  # snug, the number in the middle
-            box = _number(min(200, max(50, int(value or 100))), 50, 200, "%")
+            box = _number(min(200, max(50, int(value or 100))), 50, 200, "" if self.stepped else "%")
             box.setSingleStep(10)
+            self.fields[key] = box
+            return box  # (with steps, plugin_steps._row puts the % beside the box, as on every other row)
+        live = dict(getattr(self._cls, "live_choices", None) or {})
+        if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
+            box = combo()
+            try:
+                options = list(live[key](dict(getattr(self, "_opened_with", None) or {})))
+            except Exception:  # noqa: BLE001 - nothing to offer yet
+                log.info("settings: a live list couldn't be read", exc_info=True)
+                options = []
+            for data, label in options:
+                box.addItem(str(label), data)
+            box.setCurrentIndex(max(0, box.findData(value)))
             self.fields[key] = box
             return box
         live = dict(getattr(self._cls, "live_choices", None) or {})
@@ -2685,16 +2756,32 @@ class SettingsDialog(CardDialog):
                 options = list(_list_of(options, self.collection) if callable(options) else options)
             except Exception:
                 options = []
-            box = combo()
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, value, self._cls)
+            if key in self.reward_picks:
+                from sprigcast.app.card import ElideCombo
+
+                box = combo(9, ElideCombo)
+            else:
+                box = combo()
             for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
             if index < 0 and value not in (None, ""):  # a device that isn't plugged in now stays picked
-                box.addItem(tt("A Reward Not Listed") if key in self.reward_picks else str(value), value)
+                # (Thyme) a choice this system doesn't offer, saved elsewhere, by its own name (kept_choices)
+                kept = dict((getattr(self._cls, "kept_choices", None) or {}).get(key) or {})
+                box.addItem(tt("A Reward Not Listed") if key in self.reward_picks
+                            else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
-            if key in self.reward_picks:
-                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            if key in self.reward_picks:  # what to do while none is picked, else its whole name
+                def tip(_=0, b=box) -> None:
+                    b.setToolTip(b.currentText() if b.currentData() else
+                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(tip)
+                tip()
             self.fields[key] = box
             return box
         if isinstance(default, bool):
@@ -2753,7 +2840,8 @@ class SettingsDialog(CardDialog):
             if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
                 box.setSingleStep(int(typed[2]) if len(typed) > 2 else 1)
             box.setValue(int(value))
-            _snug_number(box, str(box.value()))
+            # (a typed box's 4th part: its widest likely number, so a big one fits as it's typed in)
+            _snug_number(box, str(box.value()), *(str(typed[3]) for _ in typed[3:4]) if typed else ())
             self.fields[key] = box
             return box
         if isinstance(default, float):

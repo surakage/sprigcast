@@ -5,7 +5,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
 from sprigcast.app.settings_window import TABS, SettingsWindow  # noqa: E402
@@ -141,22 +141,22 @@ def test_stream_quality_and_recording_encoders(app):
     from sprigcast.core.scene import Output
 
     col = _collection()
-    w = _window(col, tab="Output")  # the old name opens Going Live → Picture and Encoder
-    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Picture and Encoder"
-    assert not w.stream_quality.banner.isVisibleTo(w)
+    w = _window(col, tab="Output")  # the old name opens Going Live
+    assert w.current_tab() == "Going Live"
     w.expert.setChecked(True)
     f = w.stream_quality.stream_form
     f.rate_control.setCurrentIndex(f.rate_control.findData("cqp"))
-    assert f.cq_level.isVisibleTo(f)
+    assert not f.level_row.isHidden()
     f.preset.setCurrentIndex(f.preset.findData("p7"))
     f.multipass.setCurrentIndex(f.multipass.findData("qres"))
     f.b_frames.setValue(0)
     f.lookahead.setChecked(True)
     f.x264_preset.setCurrentIndex(f.x264_preset.findData("slow"))  # whichever encoder this PC has
     assert f.quality.currentData() == "custom"
-    w.recording_tabs.record_form.keyint.setValue(4)
-    w.recording_tabs.record_form.audio.setCurrentIndex(w.recording_tabs.record_form.audio.findData(320))
+    w.recording_cards.record_form.keyint.setValue(4)
+    w.recording_cards.record_form.audio.setCurrentIndex(w.recording_cards.record_form.audio.findData(320))
     w.open_tab("Going Live/Start and Stop")  # (0.8) the delay lives here now
+    w.delay_on.setChecked(True)
     w.stream_delay.setValue(10)
     assert w.apply()
     enc = col.stream_encoder
@@ -167,9 +167,10 @@ def test_stream_quality_and_recording_encoders(app):
 
     assert stream_delay() == 10
 
-    col.outputs = [Output(id="t", type="stream", service="twitch", canvas="horizontal", enabled=True, enhanced=True)]
-    w = _window(col, tab="Stream/Quality")
-    assert w.stream_quality.banner.isVisibleTo(w)
+    from sprigcast.app.going_live_cards import gets
+
+    twitch = Output(id="t", type="stream", service="twitch", canvas="horizontal", enabled=True, enhanced=True)
+    assert gets(twitch, col.canvases) == "Enhanced (Twitch picks)"  # its line says who picks the picture
 
 
 def test_one_quality_choice_hides_the_expert_rows(app):
@@ -185,14 +186,14 @@ def test_one_quality_choice_hides_the_expert_rows(app):
     assert not w.expert.isChecked() and f.quick.isVisible() and not f.quality.isVisible()
     assert not f.rate_control.isVisible()
     assert not f.preset.isVisible() and not f.audio.isVisible() and f.quality.currentData() == "balanced"
-    assert f.quick.value() == "balanced" and f.chip.text().startswith(("GPU", "CPU"))
+    assert f.quick.value() == "balanced"
     f.quality.setCurrentIndex(f.quality.findData("lighter"))
     f.quality.activated.emit(f.quality.currentIndex())
     assert f.values().preset == "p3" and f.values().x264_preset == "superfast"
     w.expert.setChecked(True)
     app.processEvents()
     assert QSettings().value(EXPERT, type=bool) and f.rate_control.isVisible() and f.reset.isVisible()
-    assert not w.recording_tabs.names.isHidden()  # pages made later follow the tick too
+    assert not w.recording_cards.name_rows[0].isHidden()  # pages made later follow the tick too
     f.reset.click()
     assert f.values() == type(f.values())() and f.quality.currentData() == "balanced"
     w.close()
@@ -214,7 +215,7 @@ def test_quality_steps_match_make_it_lighter():
 
 
 def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
-    """(0.7) A leaf is read from what's set up now; one that isn't says Set Up and opens the page that does it."""
+    """(0.7) A part is read from what's set up now; one that isn't says Set Up and opens the page that does it."""
     import time
 
     from sprigcast.core.scene import Output
@@ -228,7 +229,8 @@ def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
         time.sleep(0.01)
     ready = {p.key: p.ready for p in w.setup_page.parts}
     assert ready["recording"] and ready["sound"] and ready["picture"] and ready["look"]
-    assert not ready["stream"] and not ready["connections"]
+    assert not ready["stream"]
+    assert ready["connections"]  # (12-29) no app or device is needed to stream: that card never asks for Set Up
     col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw", enabled=True))
     w.setup_page.refresh()
     assert not next(p.ready for p in w.setup_page.parts if p.key == "stream")  # on, but no key yet
@@ -295,6 +297,17 @@ def test_add_place_asks_which_one_then_opens_it_filled_in(app):
     w.close()
 
 
+def test_stream_setup_opens_once_settings_has_saved_and_closed(app):
+    w = _window(_collection(), tab="Stream/Destinations")
+    w.show()
+    app.processEvents()
+    told = []
+    w.applied.connect(lambda: told.append("saved"))
+    w.stream_setup_requested.connect(lambda: told.append("setup"))
+    w.place_grid.setup_button.click()
+    assert told == ["saved", "setup"] and not w.isVisible()
+
+
 def test_startup_options_are_saved(app):
     from sprigcast.app import autostart
 
@@ -310,13 +323,12 @@ def test_clip_length_shapes_and_ready_on_open(app):
     col = _collection()
     col.recording.replay_seconds = 40  # a length of your own shows as Custom, with its seconds
     w = _window(col, tab="Clips")
-    page = w.recording_tabs
-    assert w.current_tab() == "Recording" and page.tabs.currentIndex() == 2
-    assert page.clip_length.checkedId() == 0 and page.clip_seconds.value() == 40
+    page = w.recording_cards
+    assert w.current_tab() == "Recording" and page.clip_seconds.value() == 40
     assert col.recording.clip_shapes == "both"
-    page.clip_length.button(15).click()
-    vertical = next(b for b in page.clip_shapes.buttons() if b.property("shape") == "vertical")
-    vertical.click()
+    page.clip_seconds.setValue(15)
+    assert page.clips.say.text() == "Saves the last 15 seconds"
+    page.clip_shapes.buttons["vertical"].click()
     page.clips_on_start.setChecked(True)
     assert w.apply()
     rec = col.recording
@@ -344,13 +356,16 @@ def test_settings_look_titles_pills_and_pages(app):
     form.x264_preset.setCurrentIndex(form.x264_preset.findData("faster"))
     assert form.values().encoder == "libx264" and form.values().x264_preset == "faster"
     assert form.quality.currentData() == "better"
-    tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
-    assert tabs(w.stream_tabs) == ["Destinations", "Picture and Encoder", "Start and Stop"]
-    assert tabs(w.recording_tabs.tabs) == ["What to Record", "Picture and Encoder", "Clips"]
-    from sprigcast.core.lang import tt
+    from PySide6.QtWidgets import QTabWidget
 
-    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera"]  # (0.8) This PC is Performance now
-    assert tt("This PC")
+    from sprigcast.app.settings_cards import SetCard
+
+    w.ensure_all()
+    assert not w.findChildren(QTabWidget)  # every page is one page of cards (12-29)
+    for page, card in (("Going Live", "Destinations"), ("Recording", "Files"), ("Canvas", "SprigCast Camera"),
+                       ("Sound", "Ducking"), ("Performance", "This Computer"), ("App", "Updates")):
+        w.ensure(page)
+        assert card in [c.title() for c in w.stack.widget(TABS.index(page)).findChildren(SetCard)], (page, card)
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
 
@@ -358,18 +373,37 @@ def test_settings_look_titles_pills_and_pages(app):
 def test_search_jumps_to_the_page_and_turns_expert_on(app):
     w = _window(_collection())
     w.find("virtual cam")
-    assert w.current_tab() == "Canvas" and w.video_tabs.currentIndex() == 1
-    assert not w.expert.isChecked()
+    assert w.current_tab() == "Canvas" and not w.expert.isChecked()
     w.find("stream delay")
     assert not w.expert.isChecked()  # everyone's row, as it always was
-    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Start and Stop"
+    assert w.current_tab() == "Going Live"
     w.find("Downscale filter")  # an expert row: the tick goes on so it's there to find
-    assert w.current_tab() == "Canvas" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
+    assert w.current_tab() == "Canvas" and w.expert.isChecked()
     w.find("zzqx")  # nothing: stays put
     assert w.current_tab() == "Canvas"
     from sprigcast.app.settings_window import SEARCH, TABS
 
-    assert all(where.partition("/")[0] in [*TABS, "Sound"] for _l, where, _x in SEARCH)  # (Sound: its own window)
+    assert all(where.partition("/")[0] in [*TABS, "Sound"] for _l, where, _x in SEARCH)
+
+
+def test_search_shows_every_setting_it_lists(app):
+    """(12-29) The pages became cards: what search finds is still brought into view, by its line or its card."""
+    from sprigcast.app.settings_window import FOUND_AS, searchable
+
+    w = _window(_collection())
+    w.expert.setChecked(True)
+    windows = []
+    w.on_sound = lambda _settings, page: windows.append(page)
+    lost = []
+    for label, where, _expert in searchable():
+        windows.clear()
+        w.open_tab(where)
+        if windows or w.current_tab() == "My Setup":  # the Sound window's own pages; My Setup is all one page
+            continue
+        if w._reveal(FOUND_AS.get(label, label)) is None:
+            lost.append((label, where))
+    assert lost == []
+    w.close()
 
 
 def test_this_pc_card_priority_sleep_and_preview(app):
@@ -437,7 +471,7 @@ def test_video_page_base_and_output_size(app):
     assert not out.isVisible()  # an expert row while it's the canvas size
     w.expert.setChecked(True)
     app.processEvents()
-    assert out.isVisible() and out.itemText(0).startswith("Same as the canvas (1920×1080)")
+    assert out.isVisible() and out.itemText(0).startswith("Same as the Canvas (1920×1080)")
     out.setCurrentIndex(out.findData(720))
     assert out.currentText() == "1280×720" and downscale.isEnabled()
     downscale.setCurrentIndex(downscale.findData("lanczos"))
@@ -461,10 +495,10 @@ def test_file_names_live_with_recording(app):
 
     w = _window(_collection(), tab="Advanced")
     assert w.current_tab() == "App"
-    names = w.recording_tabs.names
-    assert names.isHidden()  # expert
+    names = w.recording_cards
+    assert names.name_rows[0].isHidden()  # expert
     names.filename.setText("{date} live")
-    assert names.filename_example.text().startswith("2026-11-14 live horizontal 19-30-05.mkv")
+    assert names.filename.toolTip().startswith("2026-11-14 live horizontal 19-30-05.mkv")
     names.replay_prefix.setText("Clip")
     try:
         assert w.apply()
@@ -529,11 +563,12 @@ def test_repot_lives_with_the_recording_file_type(app):
     w = _window(_collection(), tab="Recording")
     page = w.recording_page
     page.container.setCurrentIndex(page.container.findData("mkv"))
-    assert page.repot.isEnabled() and not page.repot_delete.isEnabled()
+    assert page.repot_row.isEnabled() and page.repot_delete_row.isHidden()
     page.repot.setChecked(True)
+    assert not page.repot_delete_row.isHidden()
     page.repot_delete.setChecked(True)
     page.container.setCurrentIndex(page.container.findData("mp4"))
-    assert not page.repot.isEnabled()  # an MP4 recording needs no repotting
+    assert not page.repot_row.isEnabled()  # an MP4 recording needs no repotting
     page.container.setCurrentIndex(page.container.findData("mkv"))
     try:
         assert w.apply()
@@ -557,7 +592,7 @@ def test_hotkeys_page_cards_search_and_sound_keys(app):
     for action in (TOGGLE_CLIPS, TOGGLE_MODE, MUTE_ALL, f"{SOUND_PREFIX}mic-1:toggle"):
         assert action in page.edits
     page.search.setText("mic mute")
-    shown = [r.action for r in page.rows if not r.isHidden()]
+    shown = [action for r in page.rows if not r.isHidden() for action in r.edits]
     assert shown and all(a.startswith(SOUND_PREFIX + "mic-1") for a in shown)
     page.edits[f"{SOUND_PREFIX}mic-1:toggle"].setKeySequence(QKeySequence("Ctrl+M"))
     assert page.count.text() == "1 Key Set"
@@ -573,8 +608,8 @@ def test_virtual_camera_tab(app, monkeypatch):
     monkeypatch.setattr(virtualcam, "supported", lambda: (False, "The SprigCast camera needs Windows 11."))
     w = _window(_collection(), tab="Camera")
     tab = w.camera_tab
-    assert w.current_tab() == "Canvas" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
-    assert "Windows 11" in tab.needs.text() and "See Setup" in tab.status.text()  # the why moved into Setup
+    assert w.current_tab() == "Canvas" and tab.title() == "SprigCast Camera"
+    assert not tab.needs_row.isHidden() and "Windows 11" in tab.needs_row.toolTip()
     assert not tab.setup.isVisible() and not tab.on.isEnabled()
     tab.on.setEnabled(True)
     tab.on.setChecked(True)
@@ -616,16 +651,22 @@ def test_apply_and_attributes_make_pages_not_made_yet(app):
 
 
 def test_sound_opens_its_own_window_from_settings(app):
-    """0.7: Sound is Tools → Sound. My Setup's leaf, search and the old names open it over Settings."""
+    """0.7: Sound is Tools → Sound. (12-29) Settings has a Sound page too: its everyday cards, each head opening the
+    window's own page over Settings. The window's page names still open the window."""
     w = _window(_collection())
     asked = []
     w.on_sound = lambda settings, page: asked.append((settings is w, page))
     before = w.current_tab()
-    for where in ("Sound/Devices", "Audio/Sounds", "Audio", "Sound/Ducking"):
+    for where in ("Sound/Devices", "Audio/Sounds", "Sound/Ducking"):
         w.open_tab(where)
+    assert asked == [(True, "devices"), (True, "sounds"), (True, "ducking")] and w.current_tab() == before
+    for name in ("Audio", "Sound"):
+        w.open_tab("App")
+        w.open_tab(name)
+        assert w.current_tab() == "Sound" and len(asked) == 3
+    w.open_tab("App")
     w.find("App Split")
-    assert asked == [(True, "devices"), (True, "sounds"), (True, "devices"), (True, "ducking"), (True, "split")]
-    assert w.current_tab() == before
+    assert w.current_tab() == "Sound" and len(asked) == 3
 
 
 def test_general_ends_with_clear_all_my_data(app):
@@ -633,7 +674,7 @@ def test_general_ends_with_clear_all_my_data(app):
     asked = []
     w.on_clear_data = asked.append
     w.clear_data_button.click()
-    assert asked == [w] and w.clear_data_button.text() == "Clear My Data…"
+    assert asked == [w] and w.clear_data_button.text() == "Clear"
 
 
 def test_save_leaves_pages_never_opened_as_they_were(app):
@@ -735,6 +776,30 @@ def test_the_gear_opens_settings_while_the_warm_up_one_is_off_screen(app, tmp_pa
         window.close()
 
 
+def test_settings_is_never_made_ahead_while_a_pop_up_is_open(app, tmp_path):
+    """Mike's laptop, build 11: made ahead inside the open Stream Details, it held that pop-up 3.3 s."""
+    from PySide6.QtWidgets import QDialog
+
+    from sprigcast.app import main_window as mw
+
+    def ahead():
+        return [x for x in app.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
+
+    window = mw.MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        window.show()
+        other = QDialog(window)
+        other.setModal(True)
+        other.show()
+        window.warm_settings()
+        assert ahead() == [] and window._warm_waits == 1  # it tries again a little later
+        other.close()
+        window.warm_settings()
+        assert len(ahead()) == 1
+    finally:
+        window.close()
+
+
 def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app):
     """Made all at once (each row with a style sheet of its own) the list held the window 427 ms on the PC."""
     import time
@@ -748,7 +813,7 @@ def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app)
     total = len(sections(col))
     assert total > 2
     page = HotkeysPage(col, cards_later=True)
-    assert len(page.cards) == 1 and page.styleSheet() and not page.rows[0].edit.styleSheet()
+    assert len(page.cards) == 1 and not next(iter(page.edits.values())).styleSheet()
     done = []
     page.on_done = lambda: done.append(len(page.cards))
     end = time.monotonic() + 5
@@ -824,7 +889,7 @@ def test_the_recording_page_shows_its_boxes(app):
     assert w.recording_page.container.isVisible() and w.recording_page.container.height() > 20
     w.open_tab("Recording/Quality")
     app.processEvents()
-    assert w.recording_tabs.same_as_stream.isVisible()
+    assert w.recording_cards.same_as_stream.isVisible()
     w.close()
 
 
@@ -839,7 +904,7 @@ def test_sections_are_bold_titles_over_a_hairline_and_fields_with_an_edge(app):
 
 
 def test_form_labels_sit_level_with_their_boxes(app):
-    from sprigcast.app.settings_parts import SetRow
+    from sprigcast.app.settings_parts import CardRow
 
     w = _window(_collection(), tab="General")
     w.resize(1000, 760)
@@ -850,32 +915,28 @@ def test_form_labels_sit_level_with_their_boxes(app):
     for page in ("General/Startup", "General/Going Live", "Recording/Where", "Recording/Quality", "Video/This PC"):
         w.open_tab(page)
         app.processEvents()
-        for row in w.stack.currentWidget().findChildren(SetRow):
-            if not row.isVisible() or row.control.height() > 48 or row.label.y() + row.label.height() <= row.control.y():
+        for row in w.stack.currentWidget().findChildren(CardRow):
+            if not row.isVisible() or row.control is None or not row.label.isVisible() or row.control.height() > 48:
                 continue
-            words = row.label.geometry()
-            hint = row.findChild(QLabel, "setRowHint")  # (Soft Panels) a hint sits under the name: the pair is level
-            if hint is not None and hint.isVisible():
-                words = words.united(hint.geometry())
-            middle = words.center().y()
-            assert abs(middle - row.control.geometry().center().y()) <= 2, row.label.text()
+            if row.sub.isVisible() or row.control is row.layout().itemAt(0).widget():
+                continue  # (words under the name, or a ring before it)
+            middle = row.label.mapTo(row, row.label.rect().center()).y()
+            assert abs(middle - row.control.mapTo(row, row.control.rect().center()).y()) <= 2, row.label.text()
             checked += 1
     assert checked >= 5
     w.close()
 
 
-def test_recording_ticks_line_up_with_the_boxes(app):
+def test_a_card_s_controls_share_one_right_edge(app):
     w = _window(_collection(), tab="Recording")
     w.resize(1000, 760)
     w.show()
-    w.ensure_all()
+    w._flush_slices()
     app.processEvents()
-    from PySide6.QtWidgets import QCheckBox, QComboBox
-
-    tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Record with the Stream's Settings")
-    size = w.recording_page.size_box  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
-    assert isinstance(size, QComboBox)
-    assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - size.mapTo(w, size.rect().topLeft()).x()) <= 2
+    for card in (w.recording_page.files_card, w.recording_page.picture_card, w.recording_cards.clips):
+        rights = {row.control.mapTo(card, row.control.rect().topRight()).x() for row in card.rows
+                  if row.isVisible() and row.control is not None}
+        assert max(rights) - min(rights) <= 2, card.title()
     w.close()
 
 
@@ -885,14 +946,7 @@ def test_accounts_is_gone_and_old_links_land_on_stream_places(app):
     w.ensure_all()
     app.processEvents()
     assert "Accounts" not in TABS and w.current_tab() == "Going Live"
-    assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Destinations"
     w.close()
-
-
-def _grid_labels(grid):
-    from PySide6.QtWidgets import QLabel
-
-    return [grid.itemAt(i).widget() for i in range(grid.count()) if isinstance(grid.itemAt(i).widget(), QLabel)]
 
 
 def test_quality_tab_quick_picks_places_and_delay(app):
@@ -911,44 +965,36 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     f = q.stream_form
     f.quick.buttons["lighter"].click()  # Faster
     assert f.quality.currentData() == "lighter" and f.values().preset == "p3"
-    texts = [w_.text().removeprefix("● ") for w_ in _grid_labels(q.places_grid)]  # (0.8 flat) lines between
-    assert "Twitch" in texts and "YouTube" in texts and "Kick" not in texts and "6000 kbps" in texts
-    assert "Vertical 1080×1920" in texts and "On" in texts and "Off" in texts
-    assert "10.8 Mbps" in q.upload.text()  # 6000 + 4500 + 2 × 160 audio
+    from sprigcast.app.going_live_cards import upload_words
+
+    assert "10.8" in upload_words(w.stream_page.outputs, q.audio_kbps())[0]  # 6000 + 4500 + 2 × 160 audio
     q.audio_quick.buttons[192].click()
-    assert not f.load_row.isVisibleTo(f)  # no reading off air
-    w.stream_page.outputs[1].enabled = False  # an unsaved change on Places shows on Quality
-    w.stream_tabs.setCurrentIndex(0)
-    w.stream_tabs.setCurrentIndex(1)
-    texts = [w_.text().removeprefix("● ") for w_ in _grid_labels(q.places_grid)]  # (0.8 flat) lines between
-    assert "YouTube" not in texts
-    q.change_places.click()
-    assert w.stream_tabs.currentIndex() == 0
-    w.open_tab("Going Live/Start and Stop")
-    w.delay_quick.buttons[30].click()
+    assert f.load_row.isHidden()  # no reading off air
+    w.stream_page.outputs[1].enabled = False  # a change not saved yet counts too
+    assert "10.8" not in upload_words(w.stream_page.outputs, q.audio_kbps())[0]
+    w.delay_on.setChecked(True)
+    w.stream_delay.setValue(30)
     assert w.apply()
     from sprigcast.app.output_page import stream_delay
 
     assert col.stream_encoder.audio_kbps == 192 and stream_delay() == 30
     f.set_room(40.0, True, "Encoder 40% busy · room for about 2 more")
-    assert f.load_row.isVisibleTo(f) and f.load_bar.value() == 40
+    assert not f.load_row.isHidden() and f.load_bar.value() == 40
     w.close()
 
 
-def test_fine_tuning_is_its_own_card_two_to_a_row_with_expert(app):
+def test_the_encoder_s_own_settings_are_a_card_with_expert(app):
     w = _window(_collection(), tab="Stream/Quality")
     w.show()
     app.processEvents()
     f = w.stream_quality.stream_form
-    assert f.fine.title() == "Fine Tuning" and not f.fine.isVisible()
+    assert f.fine.title() == "Expert Picture" and not f.fine.isVisible()
     w.expert.setChecked(True)
     app.processEvents()
-    assert f.fine.isVisible() and f.rate_control.parentWidget() is f.fine
-    grid = f._fine_grid
-    columns = {grid.getItemPosition(grid.indexOf(f.rate_control))[1], grid.getItemPosition(grid.indexOf(f.keyint))[1]}
-    assert columns == {1, 3}  # side by side
-    assert not f.audio.isVisible()  # Stream's audio bitrate is in its Sound card
-    assert w.recording_tabs.record_form.fine.title() == "Fine Tuning"
+    assert f.fine.isVisible() and f.rate_control.isVisible() and f.fine.isAncestorOf(f.rate_control)
+    assert not f.audio.isVisible()  # the stream's sound bitrate is in Expert Sound
+    assert w.stream_quality.sound.isVisible()
+    assert w.recording_cards.record_form.fine.title() == "Expert Picture"
     w.close()
 
 
@@ -961,16 +1007,16 @@ def test_general_going_live_snapping_popouts_and_privacy_are_saved(app):
 
     w = _window(_collection(), tab="General")
     w.ensure_all()
-    from PySide6.QtWidgets import QGroupBox
+    from sprigcast.app.settings_cards import SetCard
 
-    titles = [b.title() for b in w.findChildren(QGroupBox)]
+    titles = [b.title() for b in w.findChildren(SetCard)]
     for title in ("Ask Me First", "Also Start", "Snapping", "Projectors", "Screen Capture"):
         assert title in titles
     assert not w.confirm_go_live.isChecked() and w.snap_on.isChecked() and w.projector_hide_pointer.isChecked()
     w.confirm_go_live.setChecked(True)
     w.keep_recording.setChecked(True)
     w.replay_on_live.setChecked(True)
-    w.snap_distance.setCurrentIndex(w.snap_distance.findData(20.0))
+    w.snap_distance.setValue(20)
     w.snap_to["center"].setChecked(False)
     w.snap_on.setChecked(False)
     assert not w.snap_distance.isEnabled()
@@ -1011,7 +1057,7 @@ def test_appearance_page_saves_text_size_and_colors_and_asks_for_a_restart(app):
     app.processEvents()
     assert w.current_tab() == "Look" and w.text_size.value() == "normal" and w.color_preset.value() == "default"
     assert not appearance_waiting() and not w.restart_note.isVisible()
-    w.color_preset.set_value("colorblind")
+    w.color_preset.buttons["colorblind"].click()
     assert w.color_preview.colors["ACCENT"] == theme.PRESET_COLORS["colorblind"]["ACCENT"]
     w.text_size.buttons["large"].click()
     assert w.apply()
@@ -1041,7 +1087,8 @@ def test_quality_made_but_not_yet_in_its_tab_goes_with_the_window(app):
     while w._slices and "stream_quality" not in w.__dict__:
         w._slices.pop(0)()  # the part that makes Quality; putting it in its tab still waits
     quality = w.stream_quality
-    assert quality.parentWidget() is not None and quality.window() is w and not quality.isWindow()
+    for card in (quality.card, quality.sound, quality.stream_form.fine):
+        assert card.window() is w or not card.isVisible(), card.title()
     w.close()
 
 
@@ -1066,10 +1113,7 @@ def test_canvas_cards_pick_a_size_and_a_frame_rate(app):
     tiles["1920x1080"].click()
     assert size.currentText() == "1920×1080 (1080p)" and width.value() == 1920
     other = w.video_other_fps["horizontal"]
-    assert not other.isVisible()  # the rarer frame rates are for experts
-    w.expert.setChecked(True)
-    app.processEvents()
-    assert other.isVisible()
+    assert other.isVisible()  # the rarer frame rates
     other.setCurrentIndex(other.findData(50))
     assert fps.currentData() == 50 and not fps.buttons[50].isHidden() and other.currentIndex() == 0
     assert w.video_sizes["vertical"].currentText() == "1080×1920 (1080p)"
@@ -1101,12 +1145,12 @@ def test_one_scaling_for_every_canvas_only_changes_them_when_it_is_changed(app):
     w = _window(col, tab="Video")
     w.show()
     app.processEvents()
-    assert not w.sent_out.isVisible()  # Sent out at is for experts while everything goes out at canvas size
+    assert not w.scaling_card.isVisible()  # Sent out at is for experts while everything goes out at canvas size
     assert w.apply()
     assert [c.downscale for c in col.canvases[:2]] == ["bicubic", "lanczos"]  # untouched: each keeps its own
     w.expert.setChecked(True)
     app.processEvents()
-    assert w.sent_out.isVisible() and w.sent_out.badge.text() == "Expert"
+    assert w.scaling_card.isVisible() and w.scaling_card.title() == "Expert Scaling"
     w.scaling.setCurrentIndex(w.scaling.findData("bilinear"))
     assert w.apply()
     assert [c.downscale for c in col.canvases[:2]] == ["bilinear", "bilinear"]
@@ -1380,16 +1424,18 @@ def test_search_scrolls_to_the_row_it_found(app):
 
 
 
-def test_record_when_i_go_live_is_in_going_live_only(app):
-    """User 2026-12-02: going live and recording start and stop together, set in General's Going Live (the
-    Recording page doesn't have it any more)."""
+def test_record_when_i_go_live_is_one_switch_in_two_places(app):
+    """User 2026-12-02: going live and recording start and stop together. (12-29) On Going Live's Also Start and on
+    Recording's own card, and the two always agree."""
     col = _collection()
     w = _window(col, tab="General")
     w.ensure_all()
-    assert not w.record_with_live.isChecked() and not hasattr(w.recording_tabs, "record_when_live")
+    assert not w.record_with_live.isChecked()
     w.record_with_live.setChecked(True)
+    assert w.recording_cards.record_with_live.isChecked()
     assert w.apply() and col.recording.record_when_live
-    w.record_with_live.setChecked(False)
+    w.recording_cards.record_with_live.setChecked(False)
+    assert not w.record_with_live.isChecked()
     assert w.apply() and not col.recording.record_when_live
     w.close()
 
@@ -1444,7 +1490,7 @@ def test_sound_only_and_mic_files_picks(app):
     """Creator list P1 and P2: Settings → Recording picks a sound-only format and each mic as its own WAV."""
     col = _collection()
     w = _window(col, tab="Recording")
-    tabs = w.recording_tabs
+    tabs = w.recording_cards
     assert tabs.sound_only.value() == "off" and not tabs.mic_files.isChecked()
     tabs.sound_only._clicked("flac")
     tabs.mic_files.setChecked(True)
@@ -1488,10 +1534,8 @@ def test_clips_can_be_any_length_and_saved_to_a_folder_of_your_own(app, tmp_path
     """User 2026-12-14: "type in your own seconds right now the max default to 60s" and a save folder for clips."""
     col = _collection()
     w = _window(col, tab="Clips")
-    page = w.recording_tabs
-    assert page.clip_length.checkedId() == 30 and page.clip_seconds.isHidden()
-    page.clip_length.button(0).click()
-    assert not page.clip_seconds.isHidden()
+    page = w.recording_cards
+    assert page.clip_seconds.value() == 30
     page.clip_seconds.setValue(180)
     assert page.clips_folder.text() == "" and page.clips_folder.placeholderText().endswith("Clips")
     page.clips_folder.setText(str(tmp_path / "My clips"))
@@ -1499,7 +1543,7 @@ def test_clips_can_be_any_length_and_saved_to_a_folder_of_your_own(app, tmp_path
     assert (col.recording.replay_seconds, col.recording.clips_folder) == (180, str(tmp_path / "My clips"))
     page.clip_seconds.setValue(5000)  # past 10 minutes: held at 600
     assert w.apply() and col.recording.replay_seconds == 600
-    page.clip_length.button(45).click()
+    page.clip_seconds.setValue(45)
     page.clips_folder.clear()
     assert w.apply() and (col.recording.replay_seconds, col.recording.clips_folder) == (45, "")
 
@@ -1510,9 +1554,9 @@ def test_recordings_and_clips_each_pick_their_sound_tracks(app):
     col = _collection()
     col.audio.track_names = ["Track 1", "Game", "Mic", "Track 4", "Track 5"]
     w = _window(col, tab="Clips")
-    page = w.recording_tabs
+    page = w.recording_cards
     assert page.clip_tracks.value() == [0]  # the Clips mix, as before
-    assert page.clip_tracks.buttons[2].text() == "2 Game" and page.clip_tracks.buttons[4].text() == "Track 4"
+    assert page.clip_tracks.buttons[2].accessibleName() == "2 Game" and page.clip_tracks.buttons[4].accessibleName() == "Track 4"
     page.clip_tracks.buttons[2].click()
     page.clip_tracks.buttons[3].click()
     page.clip_tracks.buttons[0].click()  # Clips mix off: game and mic only
@@ -1535,41 +1579,85 @@ def test_recordings_and_clips_each_pick_their_sound_tracks(app):
     w.close()
 
 
-def test_the_clip_length_says_its_limit(app, tmp_path):
+def test_the_clip_length_says_its_limit(app):
     """User 2026-12-15: "change the clip length with a message saying what the limit is"."""
-    col = _collection()
-    w = _window(col, tab="Clips")
-    page = w.recording_tabs
-    assert page.clip_limit.isHidden()
-    page.clip_length.button(0).click()
-    assert not page.clip_limit.isHidden() and page.clip_limit.text() == "5 to 600 seconds"
+    w = _window(_collection(), tab="Clips")
     w.resize(1024, 700)
     w.show()
     app.processEvents()
-    box = page.clip_seconds  # snug beside the pills, its number centred with room (user 2026-12-15)
+    box = w.recording_cards.clip_seconds
+    assert "5 to 600 seconds" in box.parentWidget().toolTip()
     assert box.alignment() & Qt.AlignmentFlag.AlignHCenter
-    assert box.height() == page.clip_length.button(0).parentWidget().height()
     box.setValue(600)
-    assert box.lineEdit().width() >= box.fontMetrics().horizontalAdvance("600 s") + 12
-    import os
-
-    out = os.environ.get("SC_SHOTS")
-    if out:
-        page.grab().save(os.path.join(out, "clip-length-limit.png"))
+    assert box.lineEdit().width() >= box.fontMetrics().horizontalAdvance("600") + 4
     w.close()
 
 
 def test_sound_is_still_in_settings_and_each_card_opens_its_page(app):
-    w = _window(_collection())
+    w = _window(_collection(), tab="Sound")
     asked = []
     w.on_sound = lambda _settings, page: asked.append(page)
-    w.tabs.setCurrentRow([w.tabs.item(i).text() for i in range(w.tabs.count())].index("Sound"))
-    w.ensure("Sound")
-    from sprigcast.app.settings_apps import SoundCards
-    from sprigcast.app.sound_window import SoundWindow
+    from sprigcast.app.sound_cards import SoundPage
 
-    cards = w.stack.currentWidget().findChild(SoundCards) or w.stack.currentWidget()
-    assert list(cards.cards) == [p[0] for p in SoundWindow.PAGES if len(p) == 3]
-    cards.cards["tracks"].clicked.emit("tracks")
+    page = w.stack.currentWidget().findChild(SoundPage) or w.stack.currentWidget()
+    page.wanted.emit("tracks")
     assert asked == ["tracks"]
+    w.close()
+
+
+def test_enhanced_broadcasting_keeps_its_column(app):
+    """(Dew, build 7) Turning Enhanced Broadcasting off showed Picture's Sound row, and the Enhanced card jumped from
+    the right column to the left: each card now keeps its own column."""
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw"))
+    w = _window(col)
+    w.open_place("tw")
+    w.show()
+    w._v1_stream_places()
+    cards, page = w.stream_cards, w.stream_page
+    cards.setFixedWidth(1400)  # room for two columns
+    app.processEvents()
+
+    def columns() -> list[int | None]:
+        found = []
+        for card in (page._connection, page.video_box, page.enhanced_box):
+            at = None
+            for i in range(cards.grid.count()):
+                inner = cards.grid.itemAt(i).layout()
+                if inner is not None and inner.indexOf(card) >= 0:
+                    at = cards.grid.getItemPosition(i)[1]
+            found.append(at)
+        return found
+
+    assert cards.count == 2 and columns() == [0, 1, 1]
+    for on in (False, True, False):
+        page.enhanced.setChecked(on)
+        app.processEvents()
+        app.processEvents()
+        assert columns() == [0, 1, 1]
+
+
+def test_destinations_made_again_on_screen_are_never_cut(app):
+    """2927's size check, 1366x768 (12-29): the card kept its old height until the next tick, its last line cut."""
+    from PySide6.QtCore import QPoint
+
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs = [Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw", enabled=True)]
+    w = _window(col, tab="Going Live")
+    w.resize(1366, 728)
+    w.show()
+    for _ in range(20):
+        app.processEvents()
+    w.stream_page.outputs += [Output(id=f"k{n}", type="stream", service="kick", canvas="horizontal", key_ref=f"k/{n}")
+                              for n in range(3)]
+    grid = w.place_grid
+    grid.show_places(w.stream_page, 160)
+    body = grid.rows_box.parentWidget()
+    assert len(grid.rows) == 5
+    for row in grid.rows:  # at once, no events in between
+        assert row.height() >= 45 and row.mapTo(body, QPoint(0, row.height())).y() <= body.height()
     w.close()

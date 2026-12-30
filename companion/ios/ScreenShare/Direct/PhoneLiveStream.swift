@@ -9,6 +9,7 @@
 //
 // Accurate words (project rule): "weak" and a lower quality only when a place really drops pictures; quality
 // steps back up after 30 calm seconds. A hot phone steps down too, and says so.
+import AVFoundation
 import CoreImage
 import CoreMedia
 import Foundation
@@ -301,11 +302,27 @@ final class PhoneLiveStream {
     }
   }
 
+  /// Camera: the voice changer ([change] on the mic, [forget] when the mic goes silent) and the sound board ([sounds]
+  /// adds to what goes out; true: Stand By or Privacy Lock, so they must end). Before [start]; all run on [work].
+  func setFx(
+    change: @escaping (AVAudioPCMBuffer) -> Void, forget: @escaping () -> Void,
+    sounds: @escaping (AVAudioPCMBuffer, Bool) -> Void
+  ) {
+    audio.changeVoice = change
+    forgetVoice = forget
+    audio.addSounds = { [weak self] buffer in sounds(buffer, self?.paused ?? true) }
+  }
+  private var forgetVoice: (() -> Void)?
+
+  /// Runs [job] between two pieces of sound (the voice and the sounds are only touched there).
+  func onWork(_ job: @escaping () -> Void) { work.async(execute: job) }
+
   func setMuted(_ on: Bool) {
     work.async { [weak self] in
       guard let self else { return }
       self.muted = on
       self.audio.micOn = !on && !self.locked
+      if on { self.forgetVoice?() }
       ShareLog.write(on ? "go live: mic muted" : "go live: mic on")
     }
   }
@@ -379,6 +396,7 @@ final class PhoneLiveStream {
       self.locked = on
       self.video.hideReal = on
       self.audio.micOn = !on && !self.muted
+      if on { self.forgetVoice?() }
       ShareLog.write(on ? "go live: privacy lock on (picture held, sound silent)" : "go live: privacy lock off")
       self.video.keyframeNext()
       let time = self.nextStillTime()

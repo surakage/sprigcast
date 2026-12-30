@@ -82,6 +82,59 @@ def play_to_me(device: str | None) -> None:
     threading.Thread(target=run, name="sprigcast-needs-you-chime", daemon=True).start()
 
 
+def file_sound(path: str, volume: float = 1.0, seconds: float = 15.0):
+    """A sound file as 48 kHz stereo float32 (at most `seconds` of it), turned to `volume`."""
+    import av
+
+    from sprigcast.sources.audio import SAMPLE_RATE
+
+    blocks = []
+    with av.open(str(path)) as f:
+        if not f.streams.audio:
+            return np.zeros((0, 2), np.float32)
+        resampler = av.AudioResampler(format="flt", layout="stereo", rate=SAMPLE_RATE)
+        total = 0
+        for frame in f.decode(f.streams.audio[0]):
+            for out in resampler.resample(frame):
+                block = out.to_ndarray().reshape(-1, 2)
+                blocks.append(block)
+                total += len(block)
+            if total >= seconds * SAMPLE_RATE:
+                break
+        for out in resampler.resample(None):
+            blocks.append(out.to_ndarray().reshape(-1, 2))
+    sound = np.concatenate(blocks) if blocks else np.zeros((0, 2), np.float32)
+    return (sound[: int(seconds * SAMPLE_RATE)] * float(volume)).astype(np.float32)
+
+
+def play_file_to_me(path: str, volume: float = 1.0, device: str | None = None) -> None:
+    """A sound file on your headphones, never in the mixer (an event's Play in a plugin's settings)."""
+    def run() -> None:
+        from sprigcast.audio.monitor import Monitor
+
+        monitor = Monitor(device or None)
+        try:
+            sound = file_sound(path, volume)
+            monitor.start()
+            end = time.monotonic() + 1.5
+            while monitor._ring is None and time.monotonic() < end:  # noqa: SLF001 (open yet?)
+                time.sleep(0.02)
+            start = time.monotonic()
+            for i in range(0, len(sound), 960):
+                # in step with playback, a little ahead: the monitor keeps only 0.12 s and drops older sound
+                wait = start + i / 48000 - 0.05 - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                monitor.write(sound[i:i + 960])
+            time.sleep(0.3)
+        except Exception as exc:  # noqa: BLE001 - no device, or a file it can't read
+            log.info("event sound: couldn't play %s (%s)", path, exc)
+        finally:
+            monitor.stop()
+
+    threading.Thread(target=run, name="sprigcast-event-sound", daemon=True).start()
+
+
 class NeedsYouCard(QFrame):
     """The card that slides in: an hourglass, what came in, what else waits, Look Now and Later."""
 

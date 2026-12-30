@@ -83,7 +83,7 @@ Summaries can miss a joke or get something wrong, so read them as a quick guide.
 
 While AI is on, the model reads the newest chat every 150 lines, or every 30 minutes in a quieter chat with at least 20 new lines, and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
 
-- The memory is locked: only the bot writes notes. In **Tools → Chat → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
+- The memory is locked: only the bot writes notes. In **Tools → Chat → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**. Notes about YouTube viewers are deleted after 30 days, as YouTube asks.
 - Notes are kept one per line in a small text file (`chat-ai-memory.jsonl`). Each new note is added to the end of it. Once the file passes about 5 MB (about 30,000 notes), the oldest notes go.
 - It never keeps things that look private, like e-mail addresses, phone numbers, where someone lives, their age or their health.
 - Turn **Learn From Chat** off to stop new notes. The ones you have are still used.
@@ -98,8 +98,9 @@ Open **Tools → Chat → AI**. The steps are listed there and tick off by thems
 2. **Download a small model.** Press **Download**. Ollama fetches the model shown under **Model**, which starts as `llama3.2:3b` (about 2 GB, one time). To pick another one, type its name there first. If you stop the download, it goes on from there next time. In other runners, download a model in the runner itself. See **Which model** below.
 3. **Check the address** only if you use something else. It starts as `http://127.0.0.1:11434`, which is Ollama on this computer. For LM Studio use `http://127.0.0.1:1234`. For a runner on another computer at home, use that computer's address, such as `http://192.168.1.20:11434`.
 4. **Press Test.** The bot asks the model to say hi and shows the answer and how long it took. If something is missing, it says what.
-5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Say who the bot is and what it's like (cheeky, calm, a pirate). You don't need to say how long its answers are or how chat talks: SprigCast adds that itself.
-6. Turn **AI Replies** on. Replies, summaries and memory all need it. The line under the switch shows the name to use in chat, or what's missing.
+5. **Name it** if you like: type a name like `Sprout` under **Name**. The AI calls itself that and answers to it, and your bot account's name still works. Chat can say `@Sprout`, `Sprout, what game is this?` or `hey Sprout!`. Messages still come from your bot account.
+6. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Say who the bot is and what it's like (cheeky, calm, a pirate). You don't need to say how long its answers are or how chat talks: SprigCast adds that itself.
+7. Turn **AI Replies** on. Replies, summaries and memory all need it. The line under the switch shows the name to use in chat, or what's missing.
 
 ## Which model
 

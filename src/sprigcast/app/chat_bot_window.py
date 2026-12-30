@@ -75,6 +75,12 @@ def _say_places():
 SAY_PLACES = _say_places()
 
 
+def _start() -> list[str]:
+    from sprigcast.app import shown_places
+
+    return shown_places.start()
+
+
 def _point_places():
     """Where points are given: TikTok too where TikFinity works (Windows), off until picked."""
     from sprigcast.chat import tikfinity
@@ -128,9 +134,9 @@ SEND_AS = (("bot", "Bot"), ("main", "You"))
 TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"),
                 ("filter", "Turn On a Filter…"))
 TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}", "filter": "Turn On {name}"}
-TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
+TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video sprig first.",
                "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet.",
-               "filter": "No filters in your garden yet. Add one to a leaf first (its Filters)."}
+               "filter": "No filters in your garden yet. Add one to a sprig first (its Filters)."}
 FILTER_SPLIT = " / "  # (Fir PR 2091) a filter item's target: "<source> / <filter>", as chat_actions.FILTER_SPLIT
 LIST_W, EDIT_W = 470, 470
 # The window around the two columns: the card's shadow (2 x 20), the scroll area's bar and edge (24) and the body's
@@ -491,84 +497,6 @@ def _group_box(groups):
     return box
 
 
-class PresetsDialog(CardDialog):
-    """(user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is universal") the ready-made
-    commands in their groups: tick the ones you want, Add puts them in your list (yours to change after)."""
-
-    def __init__(self, parent: QWidget | None, have: set[str]):
-        from PySide6.QtWidgets import QCheckBox
-
-        super().__init__(tr("Ready-Made Commands"), parent, width=600)
-        hint = QLabel(tr("Commands any streamer can use as they are. Tick the ones you want: they join your list, "
-                         "where you can change their words, places and waits."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
-        self.body.addWidget(hint)
-        self.ticks: dict[str, QCheckBox] = {}
-        bot = _bot()
-        groups: dict[str, list] = {}
-        for entry in bot.PRESETS:
-            groups.setdefault(entry[3], []).append(entry)
-        for group, entries in groups.items():
-            box = self.section(group, 6)
-            for name, reply, who, _group, places, action in entries:
-                tick = QCheckBox("!" + name)
-                tick.setStyleSheet(NAME_CSS.replace("background: transparent;", "") + "QCheckBox { spacing: 8px; }")
-                tick.setCursor(Qt.CursorShape.PointingHandCursor)
-                owned = name in have
-                tick.setChecked(owned)
-                tick.setEnabled(not owned)
-                if owned:
-                    tick.setToolTip(tr("Already in your list"))
-                line = QHBoxLayout()
-                line.setSpacing(8)
-                line.addWidget(tick)
-                tags = [tr(dict(WHO)[who])] if who != "everyone" else []
-                if places:
-                    tags.append(tr("Twitch only") if tuple(places) == ("twitch",) else "")
-                if action:
-                    tags.append(tr(bot.ACTION_NAMES[action]))
-                for tag in filter(None, tags):
-                    chip = QLabel(tag)
-                    chip.setStyleSheet(TAG_CSS)
-                    line.addWidget(chip)
-                if owned:
-                    chip = QLabel(tr("Added"))
-                    chip.setStyleSheet(TAG_CSS)
-                    line.addWidget(chip)
-                line.addStretch(1)
-                box.addLayout(line)
-                try:
-                    sample = sample_fill(reply, (places or ("twitch",))[0], name)
-                except Exception:  # noqa: BLE001
-                    sample = reply
-                words = QLabel(sample)
-                words.setWordWrap(True)
-                words.setTextFormat(Qt.TextFormat.PlainText)
-                words.setStyleSheet(QUIET.replace("font-size: 12px", "font-size: 13px") + "padding-left: 28px;")
-                box.addWidget(words)
-                note = getattr(bot, "PRESET_NOTES", {}).get(name)
-                if note:
-                    how = QLabel(tr(note))
-                    how.setWordWrap(True)
-                    how.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL}; padding-left: 28px;")
-                    box.addWidget(how)
-                self.ticks[name] = tick
-        self.go_flat(("chat", "green"))  # (0.8 flat, Hemlock 12-25)
-        self.add_button = self.add_buttons("Add")
-        for tick in self.ticks.values():
-            tick.toggled.connect(self._count)
-        self._count()
-
-    def chosen(self) -> list[str]:
-        return [n for n, t in self.ticks.items() if t.isChecked() and t.isEnabled()]
-
-    def _count(self) -> None:
-        n = len(self.chosen())
-        self.add_button.setText(tr("Add {count}", count=n) if n else tt("Add"))
-        self.add_button.setEnabled(bool(n))
-
-
 def _cancelled(error: Exception) -> bool:
     """A browser sign-in stopped by Cancel (or by closing the window): nothing to say."""
     from sprigcast.output import service_signin
@@ -702,8 +630,11 @@ class PlaceChips(QWidget):
     (user 2026-12-17 "please go over everything that uses platform icons and fix them") one size and one on / off
     look for all four, TikTok a real tile, never squashed by a narrow row."""
 
-    def __init__(self, picked=("twitch",), on_change: Callable[[], None] | None = None, size: int = 24):
+    def __init__(self, picked=None, on_change: Callable[[], None] | None = None, size: int = 24):
         super().__init__()
+        from sprigcast.app import shown_places
+
+        picked = shown_places.start() if picked is None else picked
         self.setStyleSheet("background: transparent;")
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -734,7 +665,8 @@ class PlaceChips(QWidget):
             if place == "tiktok" and not tiktok_ready():  # locked until linked, but kept if it was picked before
                 chip.setEnabled(False)
         self.set_places(picked)
-        self.setMinimumWidth(row.minimumSize().width())  # never narrower than its four tiles
+        shown_places.show_mine(self.chips)  # (user 12-30) only the places you're signed in to; the rest stay as saved
+        self.setMinimumWidth(row.minimumSize().width())  # never narrower than its tiles
 
     def _shade(self, chip: QPushButton, name: str | None = None) -> None:
         """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
@@ -1000,6 +932,7 @@ _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_o
                              "title_rows", "titles_replies", "level_places", "level_tabs", "level_stack"), "levels"),
             **dict.fromkeys(("walk_on", "walk_rows", "walk_box"), "walkons"),
             **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "loss_limit", "win_chance", "pot_open",
+                             "heist_chance", "heist_open", "bingo_prize", "bingo_open", "bingo_emotes",
                              "game_switches", "game_words"), "games")}
 
 
@@ -1692,6 +1625,7 @@ class ChatBotWindow(CardDialog):
             count.setStyleSheet(QUIET)
             pair.addWidget(count)
             fills.addWidget(piece)
+            piece.setHidden(chip.isHidden())
             self.place_counts[place] = count
         box.addWidget(self.fills_box)
         self.send_as = combo(3)
@@ -2050,8 +1984,14 @@ class ChatBotWindow(CardDialog):
 
         frame, box = section(tt("Places"), 12)
         self.point_places: dict[str, Switch] = {}
+        from sprigcast.app import shown_places
+
+        lines = {}
         for place, words in _point_places():
-            line = QHBoxLayout()
+            lines[place] = holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            line = QHBoxLayout(holder)
+            line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(10)
             mark = QLabel()
             mark.setPixmap(platform_logos.tile(place, 24))
@@ -2065,7 +2005,7 @@ class ChatBotWindow(CardDialog):
             switch.setCursor(Qt.CursorShape.PointingHandCursor)
             switch.toggled.connect(self._settings_changed)
             line.addWidget(switch)
-            box.addLayout(line)
+            box.addWidget(holder)
             self.point_places[place] = switch
             if place == "tiktok" and not _tiktok_points_on():
                 # (user 12-26, Violet's thread: Baskets for TikTok points) through TikFinity only: kept as picked,
@@ -2077,6 +2017,8 @@ class ChatBotWindow(CardDialog):
                 note.setStyleSheet(QUIET)
                 box.addWidget(note)
                 self.tiktok_points_note = note
+                note.setHidden("tiktok" in shown_places.chat_hidden())
+        shown_places.show_mine(lines)
         row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
         self._say_points()
         return page
@@ -2129,6 +2071,9 @@ class ChatBotWindow(CardDialog):
             chip = self.level_tabs.chip(place)
             logo = 18 + 8 if place != "shared" else 0
             chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + logo + 2 * 16 + 6)
+        from sprigcast.app import shown_places
+
+        shown_places.show_mine({place: self.level_tabs.chip(place) for place, _words in LEVEL_TABS})
         top.addWidget(self.level_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
         col.addLayout(top)
@@ -2325,7 +2270,7 @@ class ChatBotWindow(CardDialog):
         frame, box = section(tt("When It Plays"), 12)
         for words in ("Once a stream: the viewer's first chat line, only while you're live.",
                       "A row for one place wins over Any Place for the same name.",
-                      "Sounds are your garden's sound and video leaves, by name.",
+                      "Sounds are your garden's sound and video sprigs, by name.",
                       "Make a sound command on Commands: Also Does, or the speaker tile."):
             note = QLabel(tr(words))
             note.setWordWrap(True)
@@ -2350,10 +2295,12 @@ class ChatBotWindow(CardDialog):
         user.setText(item.get("user", ""))
         user.setCursorPosition(0)
         user.editingFinished.connect(self._settings_changed)
+        from sprigcast.app import shown_places
+
         place = combo(9)
         place.setFixedWidth(WALK_PLACE_W)
         place.addItem(tr("Any Place"), "")
-        for key, words in BOT_PLACES:
+        for key, words in shown_places.offered(BOT_PLACES, item.get("platform"), gone=shown_places.chat_hidden()):
             place.addItem(platform_logos.icon(key, 16), tr(words), key)
         place.setCurrentIndex(max(0, place.findData(item.get("platform") or "")))
         place.activated.connect(self._settings_changed)
@@ -2560,6 +2507,24 @@ class ChatBotWindow(CardDialog):
         self.pot_open = _number(60, 15, 600)
         self.pot_open.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Pot Stays Open", self.pot_open, unit="s"))
+        # (user 2026-12-28, the chat bot review) Heist and Emote Bingo
+        self.heist_chance = _number(50, 1, 90)
+        self.heist_chance.setToolTip(tr("Each one's chance to make it out; a bigger crew and a partner critter add a little"))
+        self.heist_chance.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Heist Chance", self.heist_chance, unit="%"))
+        self.heist_open = _number(60, 15, 600)
+        self.heist_open.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Heist Crew Gathers For", self.heist_open, unit="s"))
+        self.bingo_prize = _number(200, 1, 1_000_000)
+        self.bingo_prize.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Emote Bingo Prize", self.bingo_prize))
+        self.bingo_open = _number(120, 15, 900)
+        self.bingo_open.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Emote Bingo Lasts", self.bingo_open, unit="s"))
+        self.bingo_emotes = _line(chat_games.BINGO_EMOTES, 150)
+        self.bingo_emotes.setToolTip(tr("Your emotes or emoji, apart by spaces"))
+        self.bingo_emotes.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Bingo Emotes", self.bingo_emotes))
         for words in ("Slots: a pair pays 1.5x, three alike 5x, three sloths 15x.",
                       "Duel and Pot: the winner takes what the others put in.",
                       "With Chat Walkers duels on, its !duel answers instead."):
@@ -2662,6 +2627,9 @@ class ChatBotWindow(CardDialog):
         self.ignore_place = Choice(IGNORE_PLACES, "", pill=True, stretch=False)
         self.ignore_place.setStyleSheet(self.ignore_place.styleSheet() + theme.pick_checked("#segmented QPushButton"))
         self.ignore_place.chip("").setToolTip(tr("Every place"))
+        from sprigcast.app import shown_places
+
+        shown_places.show_mine({place: self.ignore_place.chip(place) for place, _words in IGNORE_PLACES})
         typed.addWidget(self.ignore_place)
         box.addLayout(typed)
         inner = QWidget()
@@ -2846,6 +2814,11 @@ class ChatBotWindow(CardDialog):
         self.loss_limit.setValue(games["loss_limit"])
         self.win_chance.setValue(games["win_chance"])
         self.pot_open.setValue(games["pot_join_s"])
+        self.heist_chance.setValue(games["heist_chance"])
+        self.heist_open.setValue(games["heist_join_s"])
+        self.bingo_prize.setValue(games["bingo_prize"])
+        self.bingo_open.setValue(games["bingo_s"])
+        self.bingo_emotes.setText(games["bingo_emotes"])
         for game, switch in self.game_switches.items():
             switch.setChecked(games["on"][game])
             self.game_words[game].setText(games["words"][game])
@@ -2979,10 +2952,22 @@ class ChatBotWindow(CardDialog):
 
     def _add_presets(self) -> None:
         have = {w for c in self.data["commands"] for w in (c["name"], *c["aliases"])}
-        pop = PresetsDialog(self, have)
+        from sprigcast.app.ready_made import ReadyMadeDialog
+
+        try:
+            helpers_on = _bot().helpers()
+        except Exception:  # noqa: BLE001 - no Stream Helpers: the cards show the commands only
+            helpers_on = {}
+        pop = ReadyMadeDialog(self, have, helpers_on)  # (Petal seven-ready) cards, groups left, a sample right
         if not pop.exec():
             return
+        switches = pop.chosen_switches()
+        if switches:  # (Fir) a helper word is a switch, not a row in the list
+            _bot().set_helpers(**{key: True for key in switches})
         data, added = _bot().add_presets(self.data, pop.chosen())
+        if not added and switches:
+            self._say(tr("Turned on {count} chat words.", count=len(switches)) if len(switches) > 1
+                      else tr("Turned on that chat word."))
         if added and self._keep(data):
             self.fill_commands(added[0])
             self._say(tr("Added {count} commands.", count=len(added)) if len(added) > 1
@@ -3062,14 +3047,14 @@ class ChatBotWindow(CardDialog):
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), item)
             own = bool(entry.get("texts"))
             text.setReadOnly(own)  # different on each place: changed in the pop-up only
-            places = chips.places() or ["twitch"]
+            places = chips.places() or _start()
             notes = [f"{dict(SAY_PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
                                                                                 entry.get("texts") or {}, places)]
             text.setToolTip((tr("Different on each place: press Edit.") + "\n" if own else "") + "\n".join(notes))
 
         def changed() -> None:
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
-            now = {"text": text.text().strip(), "places": chips.places() or ["twitch"], "enabled": on.isChecked()}
+            now = {"text": text.text().strip(), "places": chips.places() or _start(), "enabled": on.isChecked()}
             if entry is None or all(entry.get(k) == v for k, v in now.items()):
                 show_own()
                 return  # (focus leaving an unchanged box)
@@ -3082,7 +3067,7 @@ class ChatBotWindow(CardDialog):
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
             if entry is None:
                 return
-            places = chips.places() or ["twitch"]
+            places = chips.places() or _start()
             shared = text.text().strip()
             own = entry.get("texts") or {}
             texts = {p: own.get(p) or shared for p in places if own.get(p) or shared}
@@ -3167,7 +3152,11 @@ class ChatBotWindow(CardDialog):
         try:
             if command is None:
                 self.edit_title.setText(tt("New Command"))
-                command = {"name": "", "aliases": [], "reply": "", **_bot().shared(),
+                from sprigcast.app import shown_places
+
+                start = _bot().shared()
+                command = {"name": "", "aliases": [], "reply": "", **start,
+                           "places": shown_places.with_mine(start.get("places")),
                            "cost": 0, "location": "start",
                            "send_as": _answer_as()}
             else:
@@ -3214,7 +3203,7 @@ class ChatBotWindow(CardDialog):
         old = next((c for c in self.data["commands"] if c["name"] == self.picked), {})
         return {**old, "name": self.name.text().strip().lstrip("!"),
                 "aliases": [a.strip().lstrip("!") for a in self.aliases.text().split(",") if a.strip()],
-                "reply": self.shared, "replies": dict(self.own), "places": self.places.places() or ["twitch"],
+                "reply": self.shared, "replies": dict(self.own), "places": self.places.places() or _start(),
                 "who": self.who.currentData(), "location": self.where.currentData(),
                 "send_as": self.send_as.currentData(), "cooldown_s": self.wait_all.value(),
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
@@ -3368,7 +3357,7 @@ class ChatBotWindow(CardDialog):
                 return
             text = "!" + name
             self.test_line.setText(text)
-        place = (self.test_places.places() or ["twitch"])[0]
+        place = (self.test_places.places() or _start())[0]
         who = self.test_who.currentData()
         bot = _bot()
         self.test_button.setEnabled(False)
@@ -3411,7 +3400,7 @@ class ChatBotWindow(CardDialog):
         self.write_button.setText(tt("Edit Replies") if self.shared else tt("Write Replies"))
 
     def _write_replies(self) -> None:
-        places = self.places.places() or ["twitch"]
+        places = self.places.places() or _start()
         texts = {p: self.own.get(p) or self.shared for p, _ in SAY_PLACES if p in places and (self.own.get(p) or self.shared)}
         pop = RepliesDialog(self, texts, places, self.name.text().strip().lstrip("!").lower())
         if pop.exec():
@@ -3477,7 +3466,7 @@ class ChatBotWindow(CardDialog):
         key = f"t{len(items) + 1}"
         while any(i["id"] == key for i in items):
             key += "x"
-        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": _answer_as(), "group": ""}
+        item = {"id": key, "text": "", "places": _start(), "enabled": True, "send_as": _answer_as(), "group": ""}
         items.append(item)
         self.fill_timed()  # a new one starts in My Messages, at the top of it (no words yet)
         row = self.timed_by_id[key]
@@ -3553,6 +3542,9 @@ class ChatBotWindow(CardDialog):
                      "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
                      "loss_limit": self.loss_limit.value(),
                      "pot_join_s": self.pot_open.value(),
+                     "heist_chance": self.heist_chance.value(), "heist_join_s": self.heist_open.value(),
+                     "bingo_prize": self.bingo_prize.value(), "bingo_s": self.bingo_open.value(),
+                     "bingo_emotes": self.bingo_emotes.text(),
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
                      "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or _bot().chat_games.DEFAULTS["words"][g]
                                for g, e in self.game_words.items()}}

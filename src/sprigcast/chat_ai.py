@@ -78,6 +78,7 @@ STYLE = (" You're typing in a live chat, so write like chat does: one or two sho
          "time, be warm and short, no advice.")
 TIMEOUT_S = (3, 60)  # the shortest and longest wait you can set
 MAX_WORDS = (5, 60)
+NAME_LEN = 25
 LOAD_S = 120.0  # a model that isn't loaded yet: the first call may take this long (reading it into memory)
 WARM_FOR_S = 240.0  # after an answer, the runner still has the model loaded for about this long (Ollama: 5 min)
 WARM_KEEP = "30m"  # Ollama: keep a model we loaded in memory this long after its last use
@@ -125,7 +126,7 @@ AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far ba
 
 def defaults() -> dict[str, Any]:
     return {"enabled": False, "provider": LOCAL, "url": DEFAULT_URL, "model": DEFAULT_MODEL,
-            "accounts": {p: {"model": info["model"]} for p, info in PROVIDERS.items()}, "persona": PERSONA, "names": [],
+            "accounts": {p: {"model": info["model"]} for p, info in PROVIDERS.items()}, "name": "", "persona": PERSONA, "names": [],
             "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 30,
             "max_words": 30, "learn": True,
             "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S},
@@ -153,6 +154,7 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     for name, info in PROVIDERS.items():
         mine = accounts.get(name) if isinstance(accounts.get(name), dict) else {}
         out["accounts"][name] = {"model": str(mine.get("model") or info["model"]).strip()[:120] or info["model"]}
+    out["name"] = " ".join(re.sub(r"[@{}]", "", str(raw.get("name") or "")).split())[:NAME_LEN].strip()
     out["persona"] = str(raw.get("persona") or PERSONA).strip()[:600] or PERSONA
     if out["persona"] == OLD_PERSONA:
         out["persona"] = PERSONA  # never changed: the livelier one (a persona you wrote stays as it is)
@@ -427,10 +429,19 @@ def local(url: str) -> bool:
 
 
 def addressed(text: str, names: set[str]) -> bool:
-    """The line talks to the bot: @name anywhere, or the name as its first word ("sprout, what game is this")."""
+    """The line talks to the bot: @name anywhere, the name first ("sprout, what game is this") or after a hello or a
+    thank-you ("hey sprout!"), or last after a comma ("what game is this, sprout?"). A line about it doesn't."""
     low = str(text or "").lower()
     words = re.findall(r"@?[\w]+", low)
-    return any(f"@{n}" in words for n in names) or bool(words and words[0].lstrip("@") in names)
+    if any(f"@{n}" in words for n in names) or bool(words and words[0].lstrip("@") in names):
+        return True
+    called = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True) if n)
+    return bool(called and (re.match(rf"\W*(?:(?:{_HELLO})[\s,!.]+)?@?(?:{called})(?![\w'’])", low)
+                            or re.search(rf",\s*(?:{called})[\s?!.]*$", low)))
+
+
+_HELLO = (r"hey+|hi+|hello+|hiya|heya|yo+|sup|ok|okay|good (?:morning|afternoon|evening|night)|thanks|thank you|thx|ty|"
+          r"hola|buenas|gracias|salut|bonjour|bonsoir|coucou|merci")
 
 
 # What a small model says before the answer itself ("Here's a short recap:").
@@ -811,8 +822,11 @@ def test(setting: dict, bot: str = "the bot", channel: str = "this") -> dict[str
 
 
 def persona_for(setting: dict, bot: str, channel: str) -> str:
-    """Your persona, then how to talk in chat (STYLE), for everything the model says."""
-    return setting["persona"].replace("{bot}", bot or "the bot").replace("{channel}", channel or "this") + STYLE
+    """Your persona, then how to talk in chat (STYLE), for everything the model says. `bot`: what it's called when it
+    has no Name of its own. A Name the persona doesn't use is said after it."""
+    name, persona = setting.get("name") or "", setting["persona"]
+    told = f" Your name is {name}." if name and "{bot}" not in persona and name.lower() not in persona.lower() else ""
+    return persona.replace("{bot}", name or bot or "the bot").replace("{channel}", channel or "this") + told + STYLE
 
 
 # What a reply knows of the moment (user 2026-12-24: answers "sound confusing at times"). Each one used to see only its
@@ -1021,7 +1035,7 @@ def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") 
         return {"ok": False, "summary": "", "why": str(exc), "lines": len(lines)}
     points = _points(words)
     if points and not (hosted(setting) or member(setting)):
-        asked = _still_asked(minutes, {bot.lower(), *setting["names"]})
+        asked = _still_asked(minutes, {bot.lower(), *setting["names"], *([setting["name"].lower()] if setting["name"] else [])})
         points = points[:5 - len(asked)] + asked
     summary = "\n".join(points)[:2000]
     return {"ok": bool(summary), "summary": summary, "why": "" if summary else "The model answered with nothing.",
@@ -1416,11 +1430,31 @@ def _trim(path) -> None:
             break
         keep.append(note)
     _MEM[:] = keep[::-1]
+    _rewrite(path)
+    log.info("chat ai: memory trimmed to %d notes", len(_MEM))
+
+
+def _rewrite(path) -> None:
     spare = path.with_suffix(".tmp")
     with open(spare, "w", encoding="utf-8") as file:
         file.writelines(_line(n) for n in _MEM)
     spare.replace(path)
-    log.info("chat ai: memory trimmed to %d notes", len(_MEM))
+
+
+def forget_old(place: str, before: float) -> int:
+    """Notes about viewers of a place from before then go (youtube_names.py: YouTube lets apps keep a viewer's name
+    for 30 days). Notes about the channel stay. How many went; the file is written only when some did."""
+    with _MEM_LOCK:
+        notes = _mem()
+        keep = [n for n in notes if not (n["about"].startswith(place + ":") and n["at"] < before)]
+        gone = len(notes) - len(keep)
+        if gone:
+            notes[:] = keep
+            path = _memory_path()
+            if path is not None:
+                _rewrite(path)
+            log.info("chat ai: %d old notes about viewers went", gone)
+        return gone
 
 
 def memory() -> list[dict[str, Any]]:

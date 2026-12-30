@@ -14,7 +14,7 @@ const FIELDS = {
 		["move", "Go there or come back"]]],
 		["shape", "Shape", ["both", "horizontal", "vertical"]]],
 	screenshot: [["shape", "Shape", ["both", "horizontal", "vertical"]]],
-	"sprig-state": [["sprig", "Sprig", "getSprigs"], ["state", "State", null]],
+	"sprig-state": [["sprig", "Sprig or group", "getSprigs"], ["state", "State", null]],
 	volume: [["sound", "Sound", "getSounds"], ["mode", "Press", ["change", "set"]], ["step", "Change (dB)", null],
 		["db", "Set to (dB)", null]],
 	media: [["media", "Media", "getMedia"], ["mode", "Press", [["toggle", "Play or pause"], ["play", "Play"], ["pause", "Pause"],
@@ -41,7 +41,9 @@ const FIELDS = {
 		["light-warmer", "Light: warmer"], ["light-cooler", "Light: cooler"], ["light-color", "Light: color"],
 		["points-games", "Points games: on or off"], ["battles-clear", "Critter Battles: end the battle"],
 		["acorns-pause", "Acorn Toss: pause or resume throws"],
-		["acorns-clear", "Acorn Toss: swipe the throws off the screen"]]],
+		["acorns-clear", "Acorn Toss: swipe the throws off the screen"],
+		["poll-end", "Chat: End Poll"], ["prediction-lock", "Chat: Lock Prediction"],
+		["prediction-cancel", "Chat: Cancel Prediction"]]],
 		["game", "Game", [["", "All points games"], ["roulette", "Roulette"], ["slots", "Slots"], ["coinflip", "Coin flip"],
 			["duel", "Duel"], ["pot", "Pot"]]],
 		["light", "Light", "getLights"], ["color", "Color (red, #ff8800, warm)", null],
@@ -57,9 +59,9 @@ const FIELDS = {
 	"timer-add": [["seconds", "Seconds", null]],
 	"record-pause": [["mode", "Press", ["toggle", "pause", "resume"]]],
 	chapter: [["name", "Chapter name", null]],
-	freeze: [["what", "Sprig or source", "getFreezable"], ["mode", "Press", [["freeze", "Freeze"], ["toggle", "Freeze or unfreeze"],
-		["stop", "Unfreeze"], ["hang", "Hang: flip or flip back"], ["hide", "Hide: pixelate or show"],
-		["hide-blackout", "Hide: black out or show"]]], ["seconds", "Seconds", null]],
+	freeze: [["what", "Sprig or group", "getFreezable"], ["mode", "Press", [["freeze", "Freeze"], ["toggle", "Freeze or unfreeze"],
+		["stop", "Unfreeze"], ["hang", "Flip: flip or flip back"], ["hide", "Mosaic: on or off"],
+		["hide-blackout", "Curtain: on or off"]]], ["seconds", "Seconds", null]],
 	pngtuber: [["mode", "Press", ["expression", "next", "reset"]], ["expression", "Expression", "getExpressions"],
 		["seconds", "For seconds", null]],
 	run: [["action", "Action", "getActions"], ["fields", "Fields (JSON)", "json"]], // in sections by plugin
@@ -147,7 +149,7 @@ const ONLY_WHEN = {
 		light: (mode) => String(mode ?? "").startsWith("light-"), color: (mode) => mode === "light-color",
 		game: (mode) => mode === "points-games",
 	},
-	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Hang and Hide stay until pressed again
+	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Flip, Mosaic and Curtain stay until pressed again
 };
 
 function showFor(kind) {
@@ -165,7 +167,7 @@ function fillSelect(select, items) {
 	const options = [new Option(names.length || picked ? "Choose…" : "Open SprigCast to pick", "")];
 	options[0].disabled = true;
 	if (picked && !names.includes(picked)) options.push(new Option(picked, picked));
-	const groups = new Map(); // a list in sections (Sprigs, Leaves in ...): one heading each
+	const groups = new Map(); // a list in sections (Groups, Sprigs in ...): one heading each
 	for (const item of listed) {
 		const option = new Option(item.label ?? item.value, item.value);
 		if (!item.group) {

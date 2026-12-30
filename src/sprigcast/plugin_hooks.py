@@ -75,16 +75,29 @@ def register_place_menu(fn: Callable[[Any, Any, Callable[[str, Callable[[], None
 
 
 _LEVEL_WATCHERS: list[Callable[[Any, dict], None]] = []
+_LEVELS_NEEDED: dict[tuple[str, str], Callable[[], bool] | None] = {}  # (module, name) -> register_level_watcher's needed
 _TOOLS: list[tuple[str, Callable[[Any], None]]] = []
 
 
-def register_level_watcher(fn: Callable[[Any, dict], None]) -> None:
+def register_level_watcher(fn: Callable[[Any, dict], None], needed: Callable[[], bool] | None = None) -> None:
     """fn(api, levels) about 15 times a second, on the UI thread, with the levels the meters show:
     {source id: (peak dBFS, RMS dBFS)} after volume, plus "master". Keep it very quick.
-    A plugin loaded again (an update) replaces its own watcher rather than adding a second."""
+    A plugin loaded again (an update) replaces its own watcher rather than adding a second.
+    needed() says whether it follows anything now (very quick, asked at every poll): while nobody does, a weak PC's
+    window may hand the levels over a few at a time (levels_followed). Without it, always."""
+    _LEVELS_NEEDED[(getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""))] = needed
     key = (getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""))
     _LEVEL_WATCHERS[:] = [f for f in _LEVEL_WATCHERS
                           if (getattr(f, "__module__", ""), getattr(f, "__qualname__", "")) != key] + [fn]
+
+
+def levels_followed() -> bool:
+    """Whether something moves with the sound now, so each reading has to be heard in time."""
+    for fn in _LEVEL_WATCHERS:
+        needed = _LEVELS_NEEDED.get((getattr(fn, "__module__", ""), getattr(fn, "__qualname__", "")))
+        if needed is None or needed():
+            return True
+    return False
 
 
 def levels_heard(api, levels: dict) -> None:
@@ -187,16 +200,26 @@ def _alive(fn) -> bool:
     return fn_globals is None or fn_globals is vars(loaded)
 
 
-def hotkey_actions(collection) -> list[tuple[str, str]]:
+def hotkey_actions(collection, owners: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """Every plugin's hotkeys: (action id, label). owners: filled in with whose each one is ({action id: plugin id})."""
     out = []
     for list_fn, _ in _HOTKEYS:
         if not _alive(list_fn):
             continue
         try:
-            out += [(PREFIX + hid, label) for hid, label in list_fn(collection)]
+            mine = [(PREFIX + hid, label) for hid, label in list_fn(collection)]
+            out += mine
+            if owners is not None:
+                owners.update(dict.fromkeys((action for action, _ in mine), _list_owner(list_fn)))
         except Exception:
             log.exception("a plugin's hotkey list failed")
     return out
+
+
+def _list_owner(list_fn) -> str:
+    """The plugin a hotkey list belongs to: said by the list (list_fn.plugin), else its file's name."""
+    module = getattr(list_fn, "__module__", "") or ""
+    return getattr(list_fn, "plugin", "") or module.removeprefix("sprigcast_plugin_").rpartition(".")[2]
 
 
 def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bool:

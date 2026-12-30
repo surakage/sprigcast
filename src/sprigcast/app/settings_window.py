@@ -1,6 +1,6 @@
 """The Settings window: one place for every option, a page for each topic picked from the side.
 
-My Setup opens first: your setup as a plant, a leaf for each part, green once it's ready (settings_home.py). Then
+My Setup opens first: whether you're ready to stream, and a card for each part with its main settings (settings_home.py). Then
 General, Look, Stream, Sound, Video, Recording, Hotkeys, Connections and Updates, each a few short tabs
 (settings_parts.short_tabs) of cards of rows. The plain pages are in settings_pages.py.
 
@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -45,18 +46,16 @@ from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
-from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.segmented import Segmented, room_for_bold
 from sprigcast.app.live_stage import Switch, heading
 from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_naming are imported from here)
     CameraTab,
-    RecordingTabs,
-    StreamQuality,
     _scrolled,
 )
 from sprigcast.app.recording_dialog import RecordingPage
 from sprigcast.app.settings_pages import SimplePages
-from sprigcast.app.settings_parts import ROW_GAP, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_parts import CardRow, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_cards import PageCards, SetCard, held, hidden, line
 from sprigcast.app.settings_parts import style as parts_style
 from sprigcast.app.stream_dialog import StreamPage
 from sprigcast.app.theme import chosen_theme
@@ -72,7 +71,7 @@ TABS = ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Build
 TAB_ALIASES = {"Output": "Going Live/Picture and Encoder", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
                "Advanced": "App", "Camera": "Canvas/Virtual Camera", "Plugins": "App",
                "Accounts": "Going Live/Destinations",  # sign-in is on each place now (user, 2026-11-19)
-               "About": "App/Updates", "Stream": "Going Live", "Video": "Canvas", "General": "App", "Updates": "App/Updates",
+               "Audio": "Sound", "About": "App/Updates", "Stream": "Going Live", "Video": "Canvas", "General": "App", "Updates": "App/Updates",
                # (0.8) every tab that moved, by its old address
                "Stream/Quality": "Going Live/Picture and Encoder", "Stream/Destinations": "Going Live/Destinations",
                "Video/Canvases": "Canvas/Canvases", "Video/Virtual Camera": "Canvas/Virtual Camera",
@@ -106,6 +105,10 @@ def where_is(tab: str) -> tuple[str, str]:
     return page, sub
 
 
+# A page's old tab -> the card it is now (one page each, no tabs: user 12-29)
+OLD_TABS = {"canvases": "Horizontal", "virtual camera": "SprigCast Camera", "startup": "When your PC starts", "your data": "Settings File",
+            "picture and encoder": "Picture", "start and stop": "Ask me first", "what to record": "What gets recorded"}
+
 ABOUT = {  # one line about each page, for screen readers
     "My Setup": "What's ready, and what still needs setting up.",
     "Going Live": "Where you go live, how good it looks, and what starts and stops with it.",
@@ -128,7 +131,7 @@ PREVIEW_FPS = {"smooth": 30, "light": 15, "off": 0}
 
 # Settings search: what you might type, and where it lives ("Tab/Sub"). expert: shown only with Expert on.
 SEARCH: list[tuple[str, str, bool]] = [
-    ("My setup", "My Setup", False),
+    ("Stream Setup", "Going Live/Destinations", False), ("My setup", "My Setup", False),
     ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
     ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
     ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
@@ -175,7 +178,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Repot as MP4", "Recording/What to Record", False),
     ("Space", "Recording/What to Record", False), ("Keep screenshots", "Recording/What to Record", False),
     ("File names", "Recording/What to Record", True), ("Sound only", "Recording/What to Record", False),
-    ("Leaf record", "Recording/What to Record", False),
+    ("Sprig record", "Recording/What to Record", False),
     ("Recording size", "Recording/Picture and Encoder", False), ("Recording bitrate", "Recording/Picture and Encoder", False),
     ("Same as stream", "Recording/Picture and Encoder", False), ("Record with the stream's settings", "Recording/Picture and Encoder", False),
     ("While you're live", "Recording/Picture and Encoder", False), ("Encoding", "Recording/Picture and Encoder", False),
@@ -189,12 +192,12 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Check automatically for updates", "App/Updates", False),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
-    ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
-    ("Tracks", "Sound/Tracks", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound/Ducking", False),
-    ("App Split", "Sound/Split", False), ("Loudness", "Sound/Loudness", False),
+    ("Sound devices", "Sound", False), ("Mic", "Sound", False), ("Desktop sound", "Sound", False),
+    ("Tracks", "Sound", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound", False),
+    ("App Split", "Sound", False), ("Loudness", "Sound", False),
     ("Volume", "Sound/Sounds", False), ("Balance", "Sound/Sounds", False),
-    ("Push to talk", "Sound/Devices", False), ("Push to mute", "Sound/Devices", False),
-    ("Listen through", "Sound/Devices", False), ("Monitoring device", "Sound/Devices", False),
+    ("Push to talk", "Sound", False), ("Push to mute", "Sound", False),
+    ("Listen through", "Sound", False), ("Monitoring device", "Sound", False),
     ("Windows ducking", "Sound/Devices", False),
     ("Canvas size", "Canvas/Canvases", False), ("Canvas frame rate", "Canvas/Canvases", False),
     ("Vertical canvas", "Canvas/Canvases", False), ("Sent out at", "Canvas/Canvases", True),
@@ -215,6 +218,46 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Updates", "App/Updates", False), ("Check for updates", "App/Updates", False),
     ("What's new", "App/Updates", False), ("About SprigCast", "App/Updates", False),
 ]
+# What a search calls a setting -> its line on the page, "card/line" when two cards have it, "card/" for the card
+FOUND_AS: dict[str, str] = {
+    "Text size": "Text", "Look preview": "Preview", "Birthday": "Your birthday", "System tray": "Show in the tray",
+    "Close to the tray": "Keep running in the tray", "Features": "When your computer starts",
+    "Record when I go live": "Also start/Recording", "Instant replay": "Clips/Keep clips ready",
+    "Snap distance": "Distance", "Screen capture": "Screen Capture/", "Privacy": "Your Data/",
+    "Keep logs": "Keep for", "Backup": "Settings File/", "Save settings to a file": "Save to a file",
+    "Load settings from a file": "Load from a file", "Export settings": "Save to a file",
+    "Import settings": "Load from a file", "Import from OBS": "From Another App/", "Import from Streamlabs": "From Another App/",
+    "Import from Meld": "From Another App/", "Clear my data": "Your Data/", "Optimize for this PC": "This Computer/",
+    "This PC": "This Computer/", "Hidden sources": "Hidden sprigs", "Preview while live": "While You're Live/Preview",
+    # A destination's own settings are behind its line
+    **dict.fromkeys(("Places to stream", "Stream key", "Server", "Resolution", "Frame rate (stream)", "Bitrate (stream)",
+                     "Auto-pilot bitrate", "Bandwidth test (Test only)", "Ignore service recommendations", "Accounts",
+                     "Twitch Enhanced Broadcasting", "Sign in", "Sign out", "Twitch account", "YouTube account",
+                     "Kick account"), "Destinations/"),
+    "Stream encoder": "Picture/Encoder", "Stream quality": "Picture/", "Video encoder (stream)": "Picture/Encoder",
+    "Stream delay": "Delay the stream", "Rate control": "Expert Picture/Rate control",
+    "Keyframe interval": "Expert Picture/Keyframes", "Preset": "Expert Picture/CPU preset",
+    "B-frames": "Expert Picture/B-frames", "Look-ahead": "Expert Picture/Look-ahead",
+    "Audio bitrate (stream)": "Expert Sound/Bitrate", "Recordings folder": "Saved To/", "Space": "Saved To/",
+    "File names": "Recording names", "Sprig record": "Sprigs on their own", "Recording size": "Picture/Size",
+    "Recording bitrate": "Picture/Bitrate", "Same as stream": "Same as the stream",
+    "Record with the stream's settings": "Same as the stream", "While you're live": "Same as the stream",
+    "Encoding": "Picture/Encoder", "Picture and encoder": "Picture/", "What to record": "What Gets Recorded/",
+    "Recording encoder": "Picture/Encoder", "Recording quality": "Picture/", "Video encoder (recording)": "Picture/Encoder",
+    "Audio bitrate (recordings)": "Expert Picture/Sound bitrate", "Canvases to record": "Canvases",
+    "Record horizontal": "Canvases", "Record vertical": "Canvases", "Sound tracks (recording)": "Sound tracks",
+    "Clip shapes": "Clips/Shapes", "Sound tracks (clips)": "Clips/Sound", "Clip length": "Clips/Length", "Clips": "Clips/",
+    "Replay buffer": "Clips/Keep clips ready", "Check automatically for updates": "Check automatically",
+    "Check for updates": "Updates/", "Updates": "Updates/",
+    "Sound devices": "Devices/", "Mic": "Devices/Mic", "Desktop sound": "Devices/Desktop sound",
+    "Push to talk": "Talk Key/", "Push to mute": "Talk Key/", "Monitoring device": "Listen through",
+    "Tracks": "Tracks/", "Ducking": "Ducking/", "App Split": "App Split/", "Loudness": "Loudness/",
+    "Canvas size": "Horizontal/Size", "Canvas frame rate": "Horizontal/Frame rate", "Vertical canvas": "Vertical/",
+    "Output size": "Sent out at", "Scaling": "Expert Scaling/", "Downscale filter": "Expert Scaling/Filter",
+    "Virtual camera": "SprigCast Camera/", "Hotkeys": "Going Live/", "Keyboard shortcuts": "Going Live/",
+    "Apps": "Apps on This Computer/", "Control API": "Remote Control/", "Password (API)": "Remote Control/Password",
+    "Pair a device": "Paired Devices/", "Twitch extension": "Twitch Extension/",
+}
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
              "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide SprigCast from capture": "windows",
@@ -516,7 +559,7 @@ def canvas_sizes(width: int, height: int) -> list[tuple[int, int, str]]:
 
 class FpsPick(Segmented):
     """Frame rate as quick picks: 30 and 60, and the one in use if it's another (24, 25, 48, 50, 120: picked from
-    "Other" beside it, with Expert settings on)."""
+    "Other" beside it)."""
 
     def __init__(self, fps: int, parent: QWidget | None = None):
         choices = sorted({*FPS_CHOICES, int(fps)})
@@ -532,7 +575,6 @@ class FpsPick(Segmented):
         current = self.value()
         for fps, button in self.buttons.items():
             button.setVisible(fps in EVERYDAY_FPS or fps == current)
-            button.setText((tr("{fps} fps", fps=fps) if fps == current else str(fps)))
             room_for_bold(button)
 
     def set_value(self, value) -> None:
@@ -843,7 +885,7 @@ class _Picks(Segmented):
             self.set_value(keys[index])
 
 
-THEME_TILES_ACROSS = 6  # theme tiles a row: the Theme card is the page wide
+THEME_TILES_ACROSS = 3  # theme tiles a row in the Theme card
 SECTION_TITLE_PX = 15  # (0.8 flat) a section's title over its rows: bold, no card
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
@@ -861,6 +903,7 @@ SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWind
 class SettingsWindow(SimplePages, QDialog):
     LEAST = (960, 560)  # (user 12-27 size limits) Going Live › Quality's preset tiles keep their words whole
     applied = Signal()
+    stream_setup_requested = Signal()  # Destinations → Stream Setup (opened once Settings has saved and closed)
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
     back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
@@ -922,10 +965,10 @@ class SettingsWindow(SimplePages, QDialog):
         # of them before showing anything kept the window from answering 2.4 s on the PC (2026-11-16).
         self._makers = {
             "My Setup": lambda: self._setup_page(control),
-            "Going Live": lambda: self._stream_page(encoder),
-            "Recording": lambda: self._recording_page(encoder),
+            "Going Live": self._stream_page,
+            "Recording": self._recording_page,
             "Canvas": self._video_page,
-            "Sound": self._sound_cards,
+            "Sound": self._sound_page,
             "Look": self._look_page,
             "Building": self._building_page,
             "Performance": self._performance_page,
@@ -1161,8 +1204,8 @@ class SettingsWindow(SimplePages, QDialog):
 
     def open_tab(self, tab: str) -> None:
         """Show a page, or one of its own tabs ("Audio/Sounds"). Older names are taken too."""
-        page = sound_page(tab)
-        if page:  # Sound has a window of its own (Tools → Sound)
+        page = sound_page(tab) if "/" in TAB_ALIASES.get(tab, tab) else ""
+        if page:  # a page of Sound's own window (Tools → Sound); "Sound" itself is the page here
             self._open_sound(page)
             return
         tab, sub = where_is(tab)
@@ -1180,9 +1223,15 @@ class SettingsWindow(SimplePages, QDialog):
         """Tools → Sound over Settings; My Setup then says what it set."""
         if self.on_sound is None:
             return
+        setup = self.__dict__.get("setup_page")
+        before = setup.saved_sound() if setup is not None else {}
         self.on_sound(self, page)
-        if "setup_page" in self.__dict__:
-            self.setup_page.refresh()
+        if setup is not None:
+            setup.sound_changed(before)
+        if "sound_page" in self.__dict__:
+            self.sound_page.load()
+        if "recording_cards" in self.__dict__:
+            self.recording_cards.tracks_again()
 
     @staticmethod
     def _hits(text: str) -> list[tuple[str, str, bool]]:
@@ -1219,31 +1268,41 @@ class SettingsWindow(SimplePages, QDialog):
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)
-        if not sound_page(where):
-            self._reveal(label)
+        self._reveal(FOUND_AS.get(label, label))
 
     def _reveal(self, label: str) -> QWidget | None:
         """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
         147): "language" opened Appearance, and Language sat out of sight at the bottom of Text and colors."""
-        from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGroupBox, QLabel, QScrollArea
+        from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGroupBox, QLabel
 
         if self.__dict__.get("_slices"):
             self._flush_slices()
         page = self.stack.currentWidget()
         if page is None:
             return None
-        wanted = {label.lower(), tr(label).lower()}
+        card, slash, name = label.partition("/")
+        if slash:  # in that card; the card itself when the line isn't there now (it depends on the encoder)
+            cards = page.findChildren(SetCard)
+            within = next((c for c in cards if c.title().lower() in (card.lower(), tt(card).lower())), None)
+            if within is None:
+                return None
+            if not name or not any(r.label.text().lower() in (name.lower(), tt(name).lower()) and not hidden(r)
+                                   for r in within.rows):
+                return self._show_whole(within)
+            page, label = within, name
+        wanted = {label.lower(), tr(label).lower(), tt(label).lower()}
 
         def text_of(w) -> str:
-            text = w.title() if isinstance(w, QGroupBox) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
+            text = w.title() if isinstance(w, (QGroupBox, SetCard)) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
             return text.replace("&", "").rstrip(":").strip().lower()
 
         # (a setting's own row before a card's title: "Language" is both)
         names = [w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted]
-        found = next((w for w in names if isinstance(w.parentWidget(), SetRow)), names[0] if names else None)
+        found = next((w for w in names if isinstance(w.parentWidget(), (SetRow, CardRow))), names[0] if names else None)
         if found is None:
             return None
-        target = found.parentWidget().control if isinstance(found.parentWidget(), SetRow) else found
+        row = found.parentWidget()
+        target = row.control if isinstance(row, (SetRow, CardRow)) and row.control is not None else found
         form = found.parentWidget().layout() if found.parentWidget() is not None else None
         if isinstance(form, QFormLayout) and isinstance(found, QLabel):  # a form's label: its field takes the keys
             for row in range(form.rowCount()):
@@ -1265,15 +1324,43 @@ class SettingsWindow(SimplePages, QDialog):
             target.setFocus(Qt.FocusReason.OtherFocusReason)
         return target
 
+    @staticmethod
+    def _show_whole(card: SetCard) -> QWidget:
+        """A card a search found: in view, with the keyboard on the first thing in it."""
+        holder = card.parentWidget()
+        while holder is not None and not isinstance(holder, QScrollArea):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder.ensureWidgetVisible(card, 0, 16)
+        first = next((w for w in card.findChildren(QWidget) if w.isVisibleTo(card) and w.isEnabled()
+                      and w.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
+        if first is not None:
+            first.setFocus(Qt.FocusReason.OtherFocusReason)
+        return card
+
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")
         if not sub:
+            return
+        if tab == "Going Live" and sub.lower() != "destinations":  # (a destination's own form may be over the cards)
+            self.show_all_places()
+        page = self.stack.widget(TABS.index(tab)).findChild(PageCards)
+        if page is not None:  # (12-29) one page, no tabs: to the card that was its tab
+            self._show_card(page, sub)
             return
         tabs = self._tabs_of.get(tab)
         if tabs is not None:
             for i in range(tabs.count()):
                 if str(tabs.tabBar().tabData(i)).lower() == sub.lower():
                     tabs.setCurrentIndex(i)
+
+    def _show_card(self, page: PageCards, sub: str) -> None:
+        card = page.card(OLD_TABS.get(sub.lower(), sub))
+        holder = page.parentWidget()
+        while holder is not None and not isinstance(holder, QScrollArea):
+            holder = holder.parentWidget()
+        if card is not None and holder is not None:
+            QTimer.singleShot(0, card, lambda: holder.ensureWidgetVisible(card, 0, 16))
 
     def _short_tabs(self, page: str, parts) -> QTabWidget:
         """A page's short tabs, [(name, maker)]: the one asked for (or the first) is made now, each other when it's
@@ -1323,19 +1410,19 @@ class SettingsWindow(SimplePages, QDialog):
 
     # Making pages ------------------------------------------------------------------
 
-    _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "stream_tabs": "Going Live",
-                "recording_tabs": "Recording", "recording_page": "Recording",
-                "video_tabs": "Canvas", "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
+    _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "place_grid": "Going Live",
+                "recording_cards": "Recording", "recording_page": "Recording",
+                "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
                 **dict.fromkeys(("tier", "priority", "priority_row", "optimize_button", "sleep_sources", "preview_live",
                                  "preview_live_on", "plugin_motion", "graphics_card", "hide_from_capture"),
                                 "Performance"),
-                "connections_page": "Connections", "app_cards": "Connections",
+                "connections_page": "Connections",
                 "hotkeys_page": "Hotkeys", "setup_page": "My Setup", "theme": "Look", "text_size": "Look",
                 "spacing": "Look", "color_preset": "Look", "color_preview": "Look", "theme_tiles": "Look",
                 "theme_mode": "Look", "language": "Look", "auto_updates": "App", "update_channel": "App",
                 "check_updates_button": "App", "go_back_button": "App", "stable_button": "App",
                 **dict.fromkeys(("confirm_go_live", "confirm_stream", "confirm_recording", "record_with_live",
-                                 "keep_recording", "replay_on_live", "stream_delay", "delay_quick"), "Going Live"),
+                                 "keep_recording", "replay_on_live", "stream_delay", "delay_on"), "Going Live"),
                 **dict.fromkeys(("snap_on", "snap_distance", "snap_to", "projector_on_top", "projector_hide_pointer",
                                  "projector_reopen", "show_overflow", "show_samples"), "Building"),
                 **dict.fromkeys(("start_with_windows", "start_minimized", "tray_show", "tray_close", "tray_minimize",
@@ -1382,7 +1469,7 @@ class SettingsWindow(SimplePages, QDialog):
         page = self._makers[name]()
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
-        if name in ("My Setup", "Hotkeys"):  # the others scroll each of their own tabs
+        if name in ("My Setup", "Hotkeys") or isinstance(page, PageCards):  # the others scroll each of their own tabs
             page = _scrolled(page)
 
         def put_in() -> None:
@@ -1576,11 +1663,13 @@ class SettingsWindow(SimplePages, QDialog):
         """Show or hide the expert rows on every page made so far (and on the ones made later)."""
         self._expert = bool(on)
         QSettings().setValue(EXPERT, self._expert)
-        for holder in ("stream_quality", "stream_page", "recording_tabs", "connections_page"):
+        for holder in ("stream_page", "recording_cards", "connections_page"):
             page = self.__dict__.get(holder)
             if page is not None and hasattr(page, "set_expert"):
                 page.set_expert(self._expert)
         self.experts.show(self._expert)
+        if "stream_quality" in self.__dict__:
+            self._show_live_expert()
         if "Canvas" in self._built:
             self._video_expert()
 
@@ -1693,7 +1782,10 @@ class SettingsWindow(SimplePages, QDialog):
         for card in cards:
             groups.removeWidget(card)
         columns = CardColumns()
-        for card in cards:
+        # (Dew, build 7) Enhanced Broadcasting went to whichever column was shorter, so turning it off (Picture then
+        # shows its Sound row) moved it across: Connection left, Picture and Enhanced right, whatever is shown
+        for card, column in zip(cards, (0, 1, 1)):
+            card.setProperty("pinColumn", column)
             columns.add(card)
         groups.insertWidget(at, columns)
         self.stream_cards = columns
@@ -1717,54 +1809,16 @@ class SettingsWindow(SimplePages, QDialog):
         self.optimize_requested.emit()
         self.reject()
 
-    def _stream_page(self, encoder: str) -> QWidget:
-        """Destinations: a card for each place (settings_places.py); a card opens that place's own form (StreamPage,
-        made the first time one is opened). Quality: how it looks, the encoder and what each place gets."""
-        def places() -> QWidget:
-            from sprigcast.app.settings_places import PlaceGrid
+    def _stream_setup(self) -> None:
+        if self.apply():  # it works on what's saved
+            self.stream_setup_requested.emit()
+            self.accept()
 
-            self.place_grid = PlaceGrid()
-            self.place_grid.opened.connect(self.open_place)
-            self.place_grid.add_wanted.connect(self.add_place)
-            self.place_grid.switched.connect(self.stream_page.set_enabled)
-            self.place_grid.moved.connect(self._place_moved)
-            self.place_grid.show_places(self.stream_page)
-            form = self._place_form = QWidget()
-            col = QVBoxLayout(form)
-            col.setContentsMargins(0, 0, 0, 0)
-            col.setSpacing(10)
-            back = self.all_places = QPushButton(tt("All places"))
-            from sprigcast.app import icons
-
-            back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
-            back.setStyleSheet(theme.SMALL_PILL_STYLE)
-            back.setCursor(Qt.CursorShape.PointingHandCursor)
-            back.setAutoDefault(False)
-            back.clicked.connect(self.show_all_places)
-            col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
-            col.addWidget(self.stream_page, 1)
-            stack = self.places_stack = QStackedWidget()
-            stack.addWidget(_scrolled(self.place_grid))
-            stack.addWidget(form)
-            return stack
-
-        def quality() -> QWidget:
-            q = self.stream_quality = StreamQuality(self.collection, encoder, streaming=self.streaming)
-            q.set_expert(self._expert)
-            q.live_ids = self.live_places
-            q.go_to_places = lambda: (self.show_all_places(), self.stream_tabs.setCurrentIndex(0))
-            q.looks_changed = self.stream_page.show_outputs
-            q.optimize.setEnabled(not (self.streaming or self.recording))
-            q.optimize.clicked.connect(self._optimize)
-            if self._short:  # (0.8 flat) a short screen: each look's name and numbers on one line, snugger gaps
-                for tile in q.looks.values():
-                    tile.compact()
-                q.cards.grid.setVerticalSpacing(8)
-                q.cards._lay_out(q.cards.count, force=True)
-            q.show_places(self.stream_page.outputs, self.collection.canvases)
-            self._show_encoder_room()
-            QTimer.singleShot(0, self, lambda: self._tab_changed(self.stack.currentIndex()))
-            return q
+    def _stream_page(self) -> QWidget:
+        """Destinations (settings_places.py), Picture and Delay (going_live_cards.py), Ask Me First and Also Start. A
+        destination's line opens its own form over the cards (StreamPage, made the first time one is opened)."""
+        from sprigcast.app.going_live_cards import StreamPicture
+        from sprigcast.app.settings_places import PlacesCard
 
         self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list; its form when wanted
         self.stream_page.hide()
@@ -1774,10 +1828,57 @@ class SettingsWindow(SimplePages, QDialog):
             self.stream_page.other_paths_ids = gardens.taken_output_ids()
         if self.streaming:  # only the places sending right now are locked; the rest can be fixed and started
             self.stream_page.set_live(self.live_places)
-        self.stream_tabs = self._short_tabs("Going Live", (("Destinations", places), ("Picture and Encoder", quality),
-                                                           ("Start and Stop", self._going_live_part)))
-        self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
-        return self.stream_tabs
+        grid = self.place_grid = PlacesCard()
+        grid.place_opened.connect(self.open_place)
+        grid.add_wanted.connect(self.add_place)
+        grid.setup_wanted.connect(self._stream_setup)
+        grid.switched.connect(self._place_switched)
+        grid.moved.connect(self._place_moved)
+        q = self.stream_quality = StreamPicture(self.collection, streaming=self.streaming, parent=self)
+        q.live_ids = self.live_places
+        q.looks_changed = lambda: (self.stream_page.show_outputs(), grid.show_places(self.stream_page, q.audio_kbps()))
+        q.optimize.setEnabled(not (self.streaming or self.recording))
+        q.optimize.clicked.connect(self._optimize)
+        ask, also, delay = self._start_and_stop()
+        self._live_cards = ([grid, delay], [q.card], [ask, also])
+        self._live_expert = ([grid, also], [q.card, delay, ask], [q.stream_form.fine, q.sound])
+        cards = self.live_cards = PageCards(*self._live_expert)
+        self._show_live_expert()
+        self.show_places()
+        self._show_encoder_room()
+
+        form = self._place_form = QWidget()
+        col = QVBoxLayout(form)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(10)
+        back = self.all_places = QPushButton(tt("All places"))
+        from sprigcast.app import icons
+
+        back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
+        back.setStyleSheet(theme.SMALL_PILL_STYLE)
+        back.setCursor(Qt.CursorShape.PointingHandCursor)
+        back.setAutoDefault(False)
+        back.clicked.connect(self.show_all_places)
+        col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
+        col.addWidget(self.stream_page, 1)
+        stack = self.places_stack = QStackedWidget()
+        stack.addWidget(_scrolled(cards))
+        stack.addWidget(form)
+        return stack
+
+    def _show_live_expert(self) -> None:
+        self.stream_quality.set_expert(self._expert)
+        self.live_cards.arrange(*(self._live_expert if self._expert else self._live_cards))
+
+    def show_places(self) -> None:
+        """Destinations and Picture as the place list is now, unsaved choices too."""
+        if "place_grid" in self.__dict__:
+            self.place_grid.show_places(self.stream_page, self.stream_quality.audio_kbps())
+            self.stream_quality.show_places(self.stream_page.outputs, self.collection.canvases)
+
+    def _place_switched(self, output_id: str, on: bool) -> None:
+        self.stream_page.set_enabled(output_id, on)
+        QTimer.singleShot(0, self, self.show_places)  # (once its click is over: the lines are made again)
 
     def open_place(self, output_id: str) -> None:
         """That place's own form, over the cards."""
@@ -1786,7 +1887,7 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _place_moved(self, output_id: str, to: int) -> None:
         self.stream_page.place_at(output_id, to)
-        self.place_grid.show_places(self.stream_page)
+        self.show_places()
         self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def add_place(self) -> None:
@@ -1824,8 +1925,6 @@ class SettingsWindow(SimplePages, QDialog):
     def _show_place_form(self) -> None:
         self.open_tab("Going Live/Destinations")
         self.ensure("Going Live")
-        if "places_stack" not in self.__dict__:  # (Quality was opened first)
-            self.stream_tabs.setCurrentIndex(0)
         if not getattr(self, "_form_asked", False):
             self._form_asked = True
             if self.isVisible():  # a part a tick: the window answers in between
@@ -1839,18 +1938,11 @@ class SettingsWindow(SimplePages, QDialog):
 
     def show_all_places(self) -> None:
         if "places_stack" in self.__dict__:
-            self.place_grid.show_places(self.stream_page)
+            self.show_places()
             self.places_stack.setCurrentIndex(0)
 
-    def _stream_tab_changed(self, index: int) -> None:
-        """Quality shows what each place gets from the place list as it is now, unsaved choices too."""
-        quality = self.__dict__.get("stream_quality")
-        if index == 1 and quality is not None:
-            quality.show_places(self.stream_page.outputs, self.collection.canvases)
-            self._show_encoder_room()
-
     def _show_encoder_room(self) -> None:
-        """The encoder's load (Garden check's last reading) on Quality's Load row; hidden when there is none."""
+        """The encoder's load (Garden check's last reading) on Picture's Load line; hidden when there is none."""
         from sprigcast.app.destinations import encoder_room, room_line
 
         main = self.parent()
@@ -1863,61 +1955,33 @@ class SettingsWindow(SimplePages, QDialog):
         else:
             form.set_room(load, (encoder_room(load, sessions) or 0) > 0, line[1])
 
-    def _recording_page(self, encoder: str) -> QWidget:
+    def _recording_page(self) -> QWidget:
+        from sprigcast.app.recording_cards import RecordingCards
+
         gardens = getattr(self.parent(), "gardens", None)
         try:
-            path = gardens.shelf.path().name if gardens is not None else ""
+            path = gardens.shelf.path().name if gardens is not None and len(gardens.shelf.paths()) > 1 else ""
         except Exception:  # noqa: BLE001 (no shelf yet: the page just doesn't name it)
             path = ""
-        self.recording_page = RecordingPage(
-            self.collection.recording, self.default_recordings_folder, encoder, self.collection.canvases, path=path
-        )
-        self.recording_tabs = RecordingTabs(self.collection, encoder, self.recording_page, recording=self.recording,
-                                            parts_later=True)
-        # (0.8) Record When I Go Live lives on Going Live › Start and Stop: said here, with the way there
-        from sprigcast.app.settings_pages import _pill
-        from sprigcast.app.settings_parts import rows_card
-
-        with_stream = QHBoxLayout()
-        with_stream.setSpacing(10)
-        state = self.record_with_live_said = QLabel()
-        state.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        self.say_record_with_live()
-        go = _pill("Change in Going Live")
-        go.clicked.connect(lambda: self.open_tab("Going Live/Start and Stop"))
-        with_stream.addWidget(state)
-        with_stream.addWidget(go)
-        self.recording_tabs.cards.add(rows_card("With the stream", SetRow("Record when I go live", with_stream)))
-        for _part in self.recording_tabs.later:  # one part a tick (_slice); Save makes any left first
-            self._slice(self.recording_tabs.take_part)
-        tabs = self._tabs_of["Recording"] = self.recording_tabs.tabs
-        for i in range(tabs.count()):  # each of its tabs scrolls on its own
-            holder, inner = tabs.widget(i), self.recording_tabs.insides[i]
-            holder.layout().setContentsMargins(0, TAB_GAP, 0, 0)
-            holder.layout().addWidget(_scrolled(inner))
-        return self.recording_tabs
-
-    def say_record_with_live(self) -> None:
-        """Recording › With the Stream: On or Off as Going Live's switch is now, saved or not (Dew 12-23)."""
-        said = getattr(self, "record_with_live_said", None)
-        if said is None:
-            return
-        switch = getattr(self, "record_with_live", None)
-        on = switch.isChecked() if switch is not None else self.collection.recording.record_when_live
-        said.setText(tr("On") if on else tr("Off"))
+        self.recording_page = RecordingPage(self.collection.recording, self.default_recordings_folder,
+                                            self.collection.canvases, path=path)
+        cards = RecordingCards(self.collection, self.recording_page, self.recording, self._records_with_live())
+        cards.record_with_live.toggled.connect(self._same_with_live)
+        self.recording_cards = cards
+        sound = self.__dict__.get("sound_page")
+        if sound is not None:
+            cards.record_tracks.set_value(sound.tracks_kept())
+        cards.record_tracks.changed.connect(self._tracks_from_recording)
+        return cards
 
     def _tab_changed(self, row: int) -> None:
-        quality = self.__dict__.get("stream_quality")  # (made a tick after the page: then this runs again)
-        if 0 <= row < len(TABS) and TABS[row] == "Going Live" and quality is not None:
-            # the banner follows the place list's unsaved choices
-            quality.banner.setVisible(any(
-                o.enabled and o.service == "twitch" and o.enhanced for o in self.stream_page.outputs
-            ))
+        if 0 <= row < len(TABS) and TABS[row] == "Going Live":
+            self.show_places()
 
     def _show_fps_warning(self, canvas_id: str, fps: int) -> None:
-        """Under the frame rate: a short line when it's more than this PC can encode, the reasons on hover."""
-        label = self._fps_warnings.get(canvas_id)
-        if label is None:
+        """Under Frame Rate: one amber line when it's more than this PC can encode, the reasons on hover."""
+        row = self._fps_rows.get(canvas_id)
+        if row is None:
             return
         from sprigcast.app import lowend
         from sprigcast.output.recorder import pick_codec
@@ -1927,41 +1991,41 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        label.setText(tr("Too much for this PC: try {fps} fps.", fps=lowend.LIGHT_FPS) if why else "")
-        label.setToolTip(tr(why) if why else "")
-        label.setVisible(bool(why))
+        row.set_sub(tr("Try {fps}", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
+        row.sub.setToolTip(tr(why) if why else "")
 
     def _video_page(self) -> QWidget:
-        parts = [("Canvases", self._canvases_part)]
+        """Canvas: a card for each canvas (its size, frame rate, who gets it and, for experts, what's sent out) and
+        SprigCast Camera."""
+        columns = [[card] for card in self._canvas_cards()]
+        self.scaling_card = SetCard("outline:place-fit", "Expert Scaling").add(line("Filter", self.scaling))
+        columns[0].append(self.scaling_card)
         if systems.has("virtual_camera"):
-            def camera() -> QWidget:
-                self.camera_tab = CameraTab(self.collection)
-                self._saves["Canvas", "Virtual Camera"] = self.camera_tab.apply
-                return self.camera_tab
+            self.camera_tab = CameraTab(self.collection)
+            self._saves["Canvas", "Virtual Camera"] = self.camera_tab.apply
+            columns.append([self.camera_tab])
+        self._video_expert()
+        self._saves["Canvas", "Canvases"] = self._apply_video
+        return PageCards(*columns)
 
-            parts.append(("Virtual Camera", camera))
-        self.video_tabs = self._short_tabs("Canvas", parts)
-        return self.video_tabs
-
-    def _canvases_part(self) -> QWidget:
-        """A card for each canvas: two sizes to pick from, its every size, its frame rate and whether it's used;
-        Expert adds the rarer rates and what's sent out."""
-        from sprigcast.app.settings_parts import ChoiceTile, tile_row
+    def _canvas_cards(self) -> list[SetCard]:
+        from sprigcast.app.card import snug_combo
 
         pending = pending_video()
         locked = self.streaming or self.recording
         self.video_fields: dict[str, tuple[QCheckBox, QSpinBox, QSpinBox, FpsPick]] = {}
         self.video_output: dict[str, tuple[QComboBox, QComboBox]] = {}
-        self.video_sizes: dict[str, QComboBox] = {}
-        self.video_tiles: dict[str, dict[str, ChoiceTile]] = {}
+        self.video_sizes: dict[str, QComboBox] = {}  # every size, out of sight: 1080p, 720p and Other pick from it
+        self.video_tiles: dict[str, dict[str, QPushButton]] = {}
+        self.video_other_size: dict[str, QComboBox] = {}
         self.video_other_fps: dict[str, QComboBox] = {}
-        self._fps_warnings: dict[str, QLabel] = {}
-        page = CardColumns()
-        sent = self.sent_out = BadgedGroup("Sent Out At", "Expert")
-        sent_form = QFormLayout(sent)
+        self._fps_rows: dict[str, Any] = {}
+        self._out_rows: dict[str, Any] = {}
+        cards = []
         scaling = self.scaling = QComboBox()
         for key, label in DOWNSCALE_LABELS.items():
-            scaling.addItem(tr(label), key)
+            scaling.addItem(tt(label), key)
+        snug_combo(scaling)
         first = self.collection.canvases[0].downscale if self.collection.canvases else None
         scaling.setCurrentIndex(max(0, scaling.findData(first)))
         self._scaling_was = scaling.currentData()
@@ -1973,34 +2037,43 @@ class SettingsWindow(SimplePages, QDialog):
             values = {"width": canvas.width, "height": canvas.height, "fps": canvas.fps}
             values.update({k: v for k, v in pending.get(canvas.id, {}).items() if k in values})
             name = canvas.id.capitalize()
-            card = QGroupBox(tt(name))
-            box = QVBoxLayout(card)
-            box.setContentsMargins(0, 0, 0, 0)
-            box.setSpacing(ROW_GAP)
-            size = QComboBox()
-            for w, h, label in canvas_sizes(int(values["width"]), int(values["height"])):
+            card = SetCard("phone" if values["height"] > values["width"] else "monitor", name)
+            sizes = canvas_sizes(int(values["width"]), int(values["height"]))
+            size = QComboBox(card)
+            size.hide()
+            for w, h, label in sizes:
                 size.addItem(f"{w}×{h} ({label})" if label else f"{w}×{h}", f"{w}x{h}")
-            tiles = self.video_tiles[canvas.id] = {}
-            for wanted in ("1080p", "720p"):
-                w, h, _label = next(s for s in canvas_sizes(int(values["width"]), int(values["height"])) if s[2] == wanted)
-                tile = tiles[f"{w}x{h}"] = ChoiceTile(wanted, f"{w} × {h}")
-                tile.clicked.connect(lambda _=False, at=f"{w}x{h}", size=size: size.setCurrentIndex(size.findData(at)))
-            row = tile_row(list(tiles.values()))
-            box.addWidget(row)
-            size_row = SetRow("Size", size)  # every size; the tiles are the two most people want
-            box.addWidget(size_row)
+            quick = Segmented([(f"{w}x{h}", label) for wanted in ("1080p", "720p") for w, h, label in sizes
+                               if label == wanted])
+            quick.picked.connect(lambda at, size=size: size.setCurrentIndex(size.findData(at)))
+            self.video_tiles[canvas.id] = quick.buttons
+            others = QComboBox()
+            others.addItem(tr("Other"), None)
+            for i in range(size.count()):
+                if size.itemData(i) not in quick.buttons:
+                    others.addItem(size.itemData(i).replace("x", " × "), size.itemData(i))
+            snug_combo(others)
+            others.setAccessibleName(tr("Size"))
+
+            def size_picked(_=None, others=others, size=size) -> None:
+                if others.currentData() is not None:
+                    size.setCurrentIndex(size.findData(others.currentData()))
+
+            others.activated.connect(size_picked)
+            self.video_other_size[canvas.id] = others
             width, height = QSpinBox(card), QSpinBox(card)  # no sizes of your own: they only carry the picked size
             for number, value in ((width, values["width"]), (height, values["height"])):
                 number.setRange(16, 7680)
                 number.setValue(int(value))
                 number.hide()
             fps = FpsPick(int(values["fps"]))
-            other = QComboBox()  # the rarer frame rates, for experts
+            other = QComboBox()  # the rarer frame rates
             other.addItem(tr("Other"), None)
             for choice in FPS_CHOICES:
                 if choice not in EVERYDAY_FPS:
                     other.addItem(tr("{choice} fps", choice=choice), choice)
-            other.setFixedWidth(104)
+            snug_combo(other)
+            other.setAccessibleName(tt("Frame rate"))
 
             def other_picked(_=None, other=other, fps=fps):
                 if other.currentData() is not None:
@@ -2010,41 +2083,39 @@ class SettingsWindow(SimplePages, QDialog):
 
             other.currentIndexChanged.connect(other_picked)
             self.video_other_fps[canvas.id] = other
-            fps_row = QHBoxLayout()
-            fps_row.setSpacing(10)
-            fps_row.addWidget(fps)
-            fps_row.addWidget(other)
-            box.addWidget(SetRow("Frame rate", fps_row))
-            too_much = QLabel()  # a weak PC encoding on its CPU: 60 fps comes out choppy (report 2026-12-13)
-            too_much.setStyleSheet(f"color: {theme.WARN}")
-            box.addWidget(too_much)
-            self._fps_warnings[canvas.id] = too_much
             enabled = Switch()
             enabled.setChecked(canvas.enabled)
             enabled.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
-            use_row = SetRow(tt("Use {value} canvas", value=name), enabled)
-            box.addWidget(use_row)
+            enabled.setAccessibleName(tt("Use {value} canvas", value=name))
             out = QComboBox()
             out.setToolTip(tr("What viewers and recordings get. Smaller is lighter on the encoder and upload.\n"
                            "Each place in Stream can still pick its own size."))
-            sent_form.addRow(name, out)
+            size_row, fps_row = line("Size", held(quick, others)), line("Frame rate", held(fps, other))
+            used, all_used = self._used_by(canvas.id)
+            used_row = line("Used By", say=used)
+            used_row.say.setToolTip(all_used)
+            out_row = self._out_rows[canvas.id] = line("Sent Out At", out)
+            self._fps_rows[canvas.id] = fps_row
+            card.add(line("Use It", enabled), size_row, fps_row, used_row, out_row)
 
             def fill(_=None, out=out, width=width, height=height, current=canvas.output_short_side, fps=fps,
-                     canvas_id=canvas.id, tiles=tiles):
+                     canvas_id=canvas.id, quick=quick, others=others, card=card):
                 keep = out.currentData() if out.count() else current
                 w, h = width.value(), height.value()
                 short = min(w, h)
                 out.blockSignals(True)
                 out.clear()
-                out.addItem(tr("Same as the canvas ({w}×{h})", w=w, h=h), None)
+                out.addItem(tt("Same as the canvas ({w}×{h})", w=w, h=h), None)
                 for side in OUTPUT_SIDES[1:]:
                     if side < short:
                         k = side / short
                         out.addItem(tr("{value}×{value2}", value=round(w * k / 2) * 2, value2=round(h * k / 2) * 2), side)
                 out.setCurrentIndex(max(0, out.findData(keep)))
+                snug_combo(out)
                 out.blockSignals(False)
-                for at, tile in tiles.items():
-                    tile.setChecked(at == f"{w}x{h}")
+                quick.set_value(f"{w}x{h}")
+                others.setCurrentIndex(max(0, others.findData(f"{w}x{h}")))
+                card.set_say(f"{w} × {h}")
                 scaling_needed()
                 self._show_fps_warning(canvas_id, fps.value())
 
@@ -2069,42 +2140,38 @@ class SettingsWindow(SimplePages, QDialog):
             self.video_sizes[canvas.id] = size
             picked()
             fill()
-
-            def fade(on: bool, row=row) -> None:  # a canvas that's off reads as off, its sizes still pickable
-                from PySide6.QtWidgets import QGraphicsOpacityEffect
-
-                effect = None
-                if not on:
-                    effect = QGraphicsOpacityEffect(row)
-                    effect.setOpacity(0.55)
-                row.setGraphicsEffect(effect)
-
-            enabled.toggled.connect(fade)
-            fade(canvas.enabled)
             if locked:
-                for widget in (enabled, size, width, height, fps, other, out, *tiles.values()):
+                why = tr("Stop streaming and recording to change the canvases.")
+                card.setToolTip(why)
+                for widget in (enabled, size, width, height, fps, other, others, quick, out):
                     widget.setEnabled(False)
-            page.add(card)
-        sent_form.addRow(tt("Scaling"), scaling)
-        from sprigcast.app.settings_parts import rows_of
-
-        rows_of(sent_form)
+                    widget.setToolTip(why)
+            cards.append(card)
         scaling_needed()
-        page.add(sent)
-        self._video_expert()
-        self._saves["Canvas", "Canvases"] = self._apply_video
-        if not locked:
-            return page
-        return _page(_hint(tr("Stop streaming and recording to change the canvases.")), page)
+        return cards
+
+    def _used_by(self, canvas_id: str) -> tuple[str, str]:
+        """The destinations sent from this canvas: short for its line, and all of them."""
+        from sprigcast.output.stream import SERVICES
+
+        names = []
+        for out in self.collection.outputs:
+            if out.type == "stream" and out.enabled and out.canvas == canvas_id:
+                name = tr(SERVICES.get(out.service or "custom", SERVICES["custom"]).label)
+                if name not in names:
+                    names.append(name)
+        whole = ", ".join(names)
+        short = whole if len(names) <= 3 else ", ".join(names[:2]) + f" +{len(names) - 2}"
+        return short or tr("No Destinations"), whole
 
     def _video_expert(self) -> None:
-        """Sent out at (output size and scaling): for experts, unless a size is already set (then it's shown, so
-        it's never hidden while it changes what viewers get). Experts also get every frame rate."""
+        """Sent Out At and the scaling's filter: for experts, unless a size is already set (then it's shown, so
+        it's never hidden while it changes what viewers get)."""
         outputs = self.__dict__.get("video_output", {})
+        for canvas_id, (out, _s) in outputs.items():
+            self._out_rows[canvas_id].setVisible(self._expert or out.currentData() is not None)
         if outputs:
-            self.sent_out.setVisible(self._expert or any(out.currentData() is not None for out, _s in outputs.values()))
-        for other in self.__dict__.get("video_other_fps", {}).values():
-            other.setVisible(self._expert)
+            self.scaling_card.setVisible(self._expert or any(o.currentData() is not None for o, _s in outputs.values()))
 
     # Restart -----------------------------------------------------------------------
 
@@ -2161,11 +2228,10 @@ class SettingsWindow(SimplePages, QDialog):
         self.restart_note.setVisible(waiting)
         self.restart_button.setVisible(waiting and not (self.streaming or self.recording))
 
-    def _add_go_back(self, box: QVBoxLayout) -> None:
+    def _go_back_rows(self) -> list[QWidget]:
         """(S3, user 2026-12-09) one click back to the version the last update replaced: shown only when one is kept
         (Windows installs), never while live or recording."""
         from sprigcast import go_back
-
         try:
             kept = go_back.kept()
         except Exception:  # noqa: BLE001 - a folder we can't read: no button, never a broken page
@@ -2173,8 +2239,7 @@ class SettingsWindow(SimplePages, QDialog):
             kept = None
         self.go_back_button = None
         self.stable_button = None
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        rows: list[QWidget] = []
         from sprigcast import update
 
         if update.is_test_copy() and not update.private_copy():
@@ -2190,13 +2255,9 @@ class SettingsWindow(SimplePages, QDialog):
                               tr("Install the newest stable version over this test build. Your gardens and settings "
                                  "stay, and updates follow Stable from then on."))
             stable.clicked.connect(self._back_to_stable)
-            row.addWidget(stable)
+            rows.append(line("Stable Version", stable))
         if kept is None:
-            if self.stable_button is not None:
-                row.addStretch(1)
-                box.addLayout(row)
-            return
-        row.setSpacing(12)
+            return rows
         button = self.go_back_button = QPushButton(tt("Go Back to {label}", label=kept.label))
         button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)  # amber: "put it back", like Defaults
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2207,11 +2268,10 @@ class SettingsWindow(SimplePages, QDialog):
                           tr("SprigCast closes, swaps back to {label} and opens again. Your gardens and settings stay.",
                              label=kept.label))
         button.clicked.connect(lambda: self._go_back(kept.label))
-        row.addWidget(button)
+        rows.append(line("Last Version", button))
         if kept.kept_on:
-            row.addWidget(_hint(tr("Kept {when}", when=kept.kept_on[:10])))
-        row.addStretch(1)
-        box.addLayout(row)
+            rows[-1].label.setToolTip(tr("Kept {when}", when=kept.kept_on[:10]))
+        return rows
 
     def _back_to_stable(self) -> None:
         if self.streaming or self.recording:
@@ -2245,6 +2305,8 @@ class SettingsWindow(SimplePages, QDialog):
         """Write back every page that was made (one never opened still matches what's saved). Returns False
         (and shows why) if something can't be saved. Making every page here held Save up for seconds while live."""
         self._flush_slices()  # the parts of made pages still waiting for their tick
+        if "setup_page" in self.__dict__:
+            self.setup_page.keep_typed()
         built = self._built
         if "Hotkeys" in built:
             problem = self.hotkeys_page.problem()
@@ -2253,16 +2315,16 @@ class SettingsWindow(SimplePages, QDialog):
                 msgbox.warning(self, tr("Hotkeys"), tr(problem))
                 return False
             self.collection.hotkeys = self.hotkeys_page.result_hotkeys()
+            self.hotkeys_page.saved()
         if "Going Live" in built:
             if not self.stream_page.apply_to(self.collection):
                 self._show_place_form()
                 return False
-            if "stream_quality" in self.__dict__:
-                self.stream_quality.apply_to(self.collection)
+            self.stream_quality.apply_to(self.collection)
         if "Recording" in built:
             if not self.recording:
                 self.recording_page.apply_to(self.collection.recording, self.default_recordings_folder)
-            self.recording_tabs.apply_to(self.collection)
+            self.recording_cards.apply_to(self.collection)
         for save in list(self._saves.values()):  # the plain pages' tabs, those that were opened
             save()
         if "setup_page" in self.__dict__:

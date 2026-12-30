@@ -18,10 +18,12 @@ device serials, channel names). What faulthandler writes straight to a file is s
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -169,9 +171,34 @@ def flush() -> None:
         _handler.flush()
 
 
+# COM's own handled "can't call out during an input call" (0x8001010d), noted by faulthandler as the window's Close
+# button was pressed, just before the window started closing and turned the notes off (Dew, 0.7 build 11: closing
+# normally put "Windows fatal exception" in crash.log again). A note like that, with the closing line right after it,
+# is no crash: it is taken out at the next start, before anything reads crash.log.
+_CLOSING_NOTE = re.compile(r"Windows fatal exception: code 0x8001010d\n(?:(?!Windows fatal exception)(?!=== )[^\n]*\n)"
+                           r"{0,200}?(?=closing: crash notes off)")
+
+
+def drop_closing_notes(text: str) -> tuple[str, int]:
+    """crash.log's text without the handled 0x8001010d notes written while closing, and how many went."""
+    return _CLOSING_NOTE.subn("", text)
+
+
+def _tidy_crash_log(path: Path) -> None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        tidy, gone = drop_closing_notes(text)
+        if gone:
+            path.write_text(tidy, encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _sweep(folder: Path, today: Path) -> None:
     """What faulthandler wrote straight to crash.log or today's log last run is scrubbed now, before this run
     writes to them; older logs (anything an older SprigCast wrote) on a side thread that rests as it goes."""
+    if (folder / "crash.log").exists():
+        _tidy_crash_log(folder / "crash.log")
     first = [p for p in (folder / "crash.log", today) if p.exists()]
     privacy.sweep(folder, first)
     rest = [p for p in privacy.log_files(folder) if p not in first]
@@ -566,6 +593,15 @@ def pc_line() -> str:
 
 
 
+_still_writing: list = []  # finished reports' writers, waited for when SprigCast quits so no last line is lost
+
+
+@atexit.register
+def _finish_writing() -> None:
+    for writer in _still_writing:
+        writer.join(2)
+
+
 class StreamReport:
     """Writes one stream's report file: the setup, a line per destination every few seconds, the end."""
 
@@ -758,5 +794,11 @@ class StreamReport:
             self._write(line)
         if self._file is not None:
             self._lines.put(None)  # the writer closes the file once every line is written
-            self._writer.join(5)
-            self._file = None
+            self._file = None  # (not waited for here: joining it held the window 1.4 s at End Stream, Mike build 11)
+            _still_writing[:] = [w for w in _still_writing if w.is_alive()] + [self._writer]
+
+    def wait_written(self, timeout: float = 5.0) -> None:
+        """Every line is in the file (a worker about to read it). Not on the window's thread."""
+        writer = getattr(self, "_writer", None)
+        if writer is not None:
+            writer.join(timeout)

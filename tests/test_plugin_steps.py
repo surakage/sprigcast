@@ -176,6 +176,34 @@ def test_many_of_the_same_thing_are_one_grid_with_one_editor():
     d.close()
 
 
+def test_the_grids_prices_are_right_from_the_start(monkeypatch):
+    """(Dew, 0.7 build 11) over a window on screen the pop-up is built in pieces, and Acorn Toss's pranks, paid with
+    Bits only, all said 1000 (their hidden Leaves price) until one was pressed."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from sprigcast.app import breathe
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    monkeypatch.setattr(breathe, "EVERY", 0)  # a pause between every piece, as on a slower PC
+    cls = _plugin("acorn_toss").AcornTossSource
+    window = QWidget()
+    window.show()
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), dict(cls.defaults), window, cls=cls)
+    d.show()
+    QApplication.processEvents()
+    said = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
+    assert said["on_sp_peck"] == str(cls.defaults["bits_sp_peck"])
+    d.fields["pay_sp_peck"].setCurrentIndex(d.fields["pay_sp_peck"].findData("leaves"))  # and follow Paid With
+    QApplication.processEvents()
+    now = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
+    assert now["on_sp_peck"] == str(cls.defaults["cost_sp_peck"])
+    for grid in d.thing_grids:
+        next(iter(grid.grid_cells.values())).click()
+    assert {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()} == now  # a press changes nothing
+    d.close()
+    window.close()
+
+
 def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
     """(Petal 12-27) a step too tall for the screen is never split into "Part 2" steps: the middle scrolls, so the
     Steps list is the same at every size (two columns on a wide screen); every setting still saves."""
@@ -278,4 +306,42 @@ def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugi
     assert button.text() == "Open Board" and button.height() >= 28
     button.click()
     assert called == ["Games, Movies"]
+    d.close()
+
+
+@pytest.mark.parametrize(("stem", "wide", "tall"), [("video_requests", 1366, 728), ("video_requests", 1920, 1040),
+                                                     ("tier_vote", 1366, 728), ("sponsors", 1920, 1040)])
+def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, monkeypatch):
+    """(Dew, 0.7 build 6) the pop-up changed height on each step: the Steps list moved under the mouse, so the wrong
+    step was clicked, and a tall step put Cancel and Save under the screen."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import card
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+
+    room = QRect(0, 0, wide, tall)
+    for module in list(sys.modules.values()):  # (some modules hold it by name)
+        if getattr(module, "screen_room", None) is card.screen_room and module is not card:
+            monkeypatch.setattr(module, "screen_room", lambda widget: room)
+    monkeypatch.setattr(card, "screen_room", lambda widget: room)
+    mod = _plugin(stem)
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog(mod.PLUGIN["name"], dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    QTest.qWait(150)  # (it's put back in its place up to 80 ms later)
+    seen = set()
+    for line, *_rest in d.step_lines:
+        line.click()
+        QTest.qWait(120)
+        QApplication.processEvents()
+        frame = d.frameGeometry()
+        assert room.contains(frame), (line.text(), frame)
+        seen.add((frame.x(), frame.y(), frame.width(), frame.height(), d.step_lines[0][0].mapTo(d, QPoint()).y(),
+                  d.step_page.width()))  # (the panels' right edge too, beside a scroll bar or not)
+    assert len(d.step_lines) > 1
+    assert len(seen) == 1, seen
     d.close()

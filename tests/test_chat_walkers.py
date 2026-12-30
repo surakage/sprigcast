@@ -218,7 +218,8 @@ def test_the_knocked_out_are_gone_until_its_over_and_the_winner_stays_put(cw, ar
     monkeypatch.setattr(drawn, "wanted", lambda: True)
     clock = [100.0]
     monkeypatch.setattr(cw.time, "monotonic", lambda: clock[0])
-    source = create_source("chat_walkers", "w", settings(cw, royale=True, royale_join_s=20, house_walkers=6))
+    source = create_source("chat_walkers", "w", settings(cw, royale=True, royale_join_s=20, house_walkers=6,
+                                                                 who_walks="house"))
     source.video_frame()
     say = []
     arena[0].open_royale(arena[0].ARENA, 0, clock[0], source.settings, say.append, house=True)
@@ -378,7 +379,7 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
     dialog.close()
 
 
-def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
+def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
     as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
     Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
@@ -388,12 +389,15 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
     QApplication.instance() or QApplication([])
     from sprigcast.app import plugin_steps
     from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.chat import tikfinity
     from sprigcast.store import chat_walkers
 
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's card is Windows only: the page as it is there)
+    monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
     assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+    assert steps["Quick Start"] == ["who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                                     "play_kick", "play_tiktok"]
     assert not getattr(cls, "hints", None)  # (no grey lines under rows)
     assert set(cls.place_cards) == {k for k in cls.defaults if k.startswith("play_")}
@@ -1205,3 +1209,254 @@ def test_a_name_at_the_edge_stays_whole_on_screen(cw):
     assert len(names) == 2
     for _key, _image, x, _y, w, *_ in names:
         assert x >= 0 and x + w <= 1920
+
+
+def test_the_preview_paints_again_until_every_critter_is_in(monkeypatch):
+    """(Lichen, 0.7-6 on Ubuntu: the Preview showed five names and only Moplet) a sample drawn while the critters'
+    moves are still being painted says so, and the pop-up's Preview doesn't keep that picture."""
+    from sprigcast import critter_rig
+    from sprigcast.app import source_preview
+    from sprigcast.core import drawn
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    painted = [False]
+    real = critter_rig.strip
+    monkeypatch.setattr(critter_rig, "ready", lambda *a, **k: real(*a, **k) if painted[0] else None)
+    grab = source_preview.SampleGrab(cls)
+    grab.show(dict(cls.defaults))
+    grab("x", lambda _p: None, False, 0)
+    assert cls.sample_waiting() and grab._key is None  # not kept: painted again on the next look
+    painted[0] = True
+    grab("x", lambda _p: None, False, 0)
+    assert not cls.sample_waiting() and grab._key is not None
+
+
+def test_who_walks_keeps_what_an_old_leaf_did_and_house_walkers_walk_only_when_picked(cw):
+    # (user 2026-12-30) 1. house walkers walk with the viewers, 2. only viewers active in chat, 3. everyone in chat
+    assert cw.who_walks({"house_walkers": 3}) == "house" and cw.who_walks({}) == "chat"
+    assert cw.who_walks({"house_walkers": 3, "who_walks": "everyone"}) == "everyone"
+    opened = cw.ChatWalkersSource.settings_opened({"house_walkers": 2})
+    assert opened["who_walks"] == "house"  # opening and saving an old leaf changes nothing
+    assert cw.ChatWalkersSource.settings_opened({"who_walks": "chat", "house_walkers": 2})["who_walks"] == "chat"
+    assert cw.ChatWalkersSource.fills["who_walks"]["house"] == {"house_walkers": 3}
+    assert cw.ChatWalkersSource.shows_when["house_walkers"] == ("who_walks", ("house",))
+
+
+def test_everyone_in_chat_walks_lurkers_until_they_leave_and_chatters_come_first(cw, monkeypatch):
+    from sprigcast import walker_lurkers
+
+    walker_lurkers.reset()
+    asked = []
+    monkeypatch.setattr(walker_lurkers, "want", lambda now=None: asked.append(now))
+    crowd = cw.Crowd()
+    rnd = random.Random(3)
+    on = settings(cw, who_walks="everyone", most_walkers=3, idle_minutes=10)
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:2": "Moss", "twitch:9": "Nightbot"}, now=0.0)
+    assert crowd.keep_lurkers(on, 0.0, live=False) == "off" and not crowd.walkers  # only while live
+    assert crowd.keep_lurkers(on, 0.0, live=True, rnd=rnd) == "kept" and asked
+    assert set(crowd.walkers) == {"twitch:1", "twitch:2"}  # a chat bot never walks
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:2": "Moss"}, now=3000.0)
+    crowd.keep_lurkers(on, 3000.0, live=True, rnd=rnd)
+    crowd.tidy(on, 3000.0)
+    assert set(crowd.walkers) == {"twitch:1", "twitch:2"}  # quiet for 50 minutes, still in chat: still walking
+    walker_lurkers.put({"twitch:1": "Fern"}, now=3060.0)
+    crowd.keep_lurkers(on, 3060.0, live=True, rnd=rnd)
+    crowd.tidy(on, 3060.0)
+    assert set(crowd.walkers) == {"twitch:1"}  # Moss left the chat
+    cw.heard(crowd, "youtube:a", "Ash", "hi", 3061.0, on, rnd)
+    cw.heard(crowd, "kick:b", "Birch", "hi", 3061.0, on, rnd)
+    walker_lurkers.put({"twitch:1": "Fern", "twitch:5": "Wren"}, now=3062.0)
+    crowd.keep_lurkers(on, 3062.0, live=True, rnd=rnd)
+    assert "twitch:5" not in crowd.walkers  # the hill is full: a lurker only takes a free spot
+    cw.heard(crowd, "youtube:c", "Cedar", "hi", 3063.0, on, rnd)
+    assert "youtube:c" in crowd.walkers and len(crowd.walkers) == 3  # a chatter still gets in
+    walker_lurkers.reset()
+    assert crowd.keep_lurkers(on, 3064.0, live=True, rnd=rnd) == "no list"  # Twitch quiet: nobody sent away
+    assert crowd.keep_lurkers(settings(cw, who_walks="chat"), 3064.0, live=True) == "off" and not crowd.lurking
+
+
+def test_lurkers_with_no_starter_wait_quietly_and_twitch_off_keeps_them_out(cw, monkeypatch):
+    from sprigcast import walker_lurkers
+
+    monkeypatch.setattr(walker_lurkers, "want", lambda now=None: None)
+    walker_lurkers.put({"twitch:7": "Sorrel"}, now=0.0)
+    crowd = cw.Crowd()
+    on = settings(cw, who_walks="everyone", starters=True)
+    crowd.keep_lurkers(on, 0.0, live=True)
+    assert not crowd.walkers and not cw.said  # no partner yet: no walker, and no "pick a starter" to a lurker
+    off = settings(cw, who_walks="everyone", play_twitch=False)
+    assert crowd.keep_lurkers(off, 0.0, live=True) == "off" and not crowd.walkers
+    walker_lurkers.reset()
+
+
+def test_the_chatter_list_is_asked_once_a_minute_and_leaves_you_out(monkeypatch):
+    from sprigcast import walker_lurkers
+    from sprigcast.output import twitch_auth
+
+    walker_lurkers.reset()
+    paths = []
+
+    def helix_get(path_for, scope=None):
+        assert scope == twitch_auth.CHATTERS_SCOPE and scope in twitch_auth.SCOPES.split()
+        paths.append(path_for("42"))
+        return {"data": [{"user_id": "42", "user_name": "Me"}, {"user_id": "7", "user_name": "Sorrel"}]}
+
+    monkeypatch.setattr(twitch_auth, "helix_get", helix_get)
+    started = []
+    monkeypatch.setattr(walker_lurkers.threading, "Thread",
+                        lambda target, **_: SimpleNamespace(start=lambda: started.append(target())))
+    walker_lurkers.want(100.0)
+    walker_lurkers.want(130.0)  # not due yet
+    assert len(paths) == 1 and "broadcaster_id=42&moderator_id=42" in paths[0]
+    assert walker_lurkers.chatters(130.0) == {"twitch:7": "Sorrel"}
+    assert walker_lurkers.chatters(100.0 + walker_lurkers.STALE_S + 1) is None  # too old to say who left
+    walker_lurkers.want(161.0)
+    assert len(paths) == 2
+
+    def refused(path_for, scope=None):
+        raise twitch_auth.MissingScope("Connect Twitch again once to allow this.")
+
+    monkeypatch.setattr(twitch_auth, "helix_get", refused)
+    walker_lurkers.want(300.0)
+    assert walker_lurkers.chatters(300.0) is None and "Connect Twitch again" in walker_lurkers.why_not()
+    assert walker_lurkers.needs_sign_in()
+    walker_lurkers.reset()
+
+
+def test_an_old_leaf_opens_on_its_own_who_walks_and_picking_house_walkers_fills_the_hill():
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    old = {k: v for k, v in cls.defaults.items() if k != "who_walks"} | {"house_walkers": 4}
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), old, None, cls=cls)
+    assert dialog.values()["who_walks"] == "house" and dialog.values()["house_walkers"] == 4
+    fresh = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert fresh.values()["who_walks"] == "chat"
+    box = fresh.fields["who_walks"]
+    box.setCurrentIndex(box.findData("house"))
+    assert fresh.values()["house_walkers"] == 3  # picking House Walkers puts three on the hill
+
+
+def test_everyone_in_chat_says_twitch_only_and_why_lurkers_are_missing(cw, monkeypatch):
+    # (user 2026-12-30 03:33Z "make sure it is specified")
+    from sprigcast import walker_lurkers
+    from sprigcast.app import names
+
+    assert "Twitch Only" in cw.ChatWalkersSource.pick_cards["who_walks"]["everyone"][1]
+    on = settings(cw, who_walks="everyone")
+    walker_lurkers.reset()
+    assert cw.lurk_status(on, True) == ""
+    monkeypatch.setitem(walker_lurkers._STATE, "why", "Twitch didn't answer.")
+    assert cw.lurk_status(on, True) == ""  # Twitch quiet: the plain status
+    monkeypatch.setitem(walker_lurkers._STATE, "sign_in", True)
+    assert cw.lurk_status(on, True) == cw.LURK_SIGN_IN
+    assert cw.lurk_status(on, False) == "" and cw.lurk_status(settings(cw, who_walks="chat"), True) == ""
+    trouble = getattr(names, "PLUGIN_TROUBLE", ())
+    assert not any(word in cw.LURK_SIGN_IN.lower() for word in trouble)  # (Poppy) a calm note, not "something's wrong"
+    walker_lurkers.reset()
+
+
+def test_a_faulty_settings_opened_hook_still_opens_the_saved_settings():
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import chat_walkers
+
+    class Broken(chat_walkers.ChatWalkersSource):
+        @classmethod
+        def settings_opened(cls, settings):
+            raise RuntimeError("broken")
+
+    class Nothing(chat_walkers.ChatWalkersSource):
+        @classmethod
+        def settings_opened(cls, settings):
+            return None
+
+    saved = dict(chat_walkers.ChatWalkersSource.defaults, most_walkers=7)
+    for cls in (Broken, Nothing):
+        assert SettingsDialog("Chat Walkers", dict(cls.defaults), saved, None, cls=cls).values()["most_walkers"] == 7
+
+
+def test_a_tiktok_gift_makes_the_givers_walker_cheer(cw, monkeypatch):
+    """(user 2026-12-30, Rosemary) TikTok Gift Cheers: off until switched on; a gift joins the giver like chat would,
+    a hill full of viewers cheers for them instead, and a fighter cheers once the fight is over."""
+    from sprigcast.events import StreamEvent
+
+    monkeypatch.setattr(cw, "GIFTS_ON", True)
+    monkeypatch.setattr(cw, "_GIFTS", [])
+    monkeypatch.setattr(cw, "_GIFTS_SEEN", set())
+    rose = dict(kind="cheer", platform="tiktok", user="Bramblefoxlongname", user_id="777", amount=1, reward="Rose")
+    cw._heard(StreamEvent(**rose, id="a1"))
+    cw._heard(StreamEvent(**rose, id="a1"))  # heard twice: once
+    cw._heard(StreamEvent(kind="cheer", platform="twitch", user="bitsy", amount=100, id="b"))  # Bits aren't gifts
+    assert [g[:2] for g in cw._GIFTS] == [("tiktok:777", "Bramblefoxlongname")]
+    crowd = cw.Crowd()
+    off = settings(cw)
+    cw.read_gifts(crowd, off, cw._GIFTS[0][2], True)
+    assert not crowd.walkers and not cw._GIFTS  # the switch is off: nothing walks
+    on = settings(cw, tiktok_cheer=True)
+    assert cw.gift_cheer(crowd, "tiktok:777", "Bramblefoxlongname", 10.0, on) == "cheer"
+    assert crowd.walkers["tiktok:777"].state == "cheer"
+    assert cw.gift_cheer(crowd, "tiktok:9", "nightbot", 10.0, on) == "hidden"  # Hide Chat Bots
+    assert cw.gift_cheer(crowd, "tiktok:8", "someone", 10.0, {**on, "play_tiktok": False}) == "off"
+    full = {**on, "most_walkers": 1}
+    assert cw.gift_cheer(crowd, "tiktok:5", "late", 20.0, full) == "the hill cheers"
+    assert list(crowd.walkers) == ["tiktok:777"] and crowd.walkers["tiktok:777"].started == 20.0
+    arena = cw.walker_arena.ARENA
+    monkeypatch.setattr(arena, "busy", lambda: True)
+    monkeypatch.setattr(arena, "names", {"tiktok:777": "Bramblefoxlongname"})
+    crowd.walkers["tiktok:777"].state = "idle"
+    assert cw.gift_cheer(crowd, "tiktok:777", "Bramblefoxlongname", 30.0, on) == "after the fight"
+    cw.read_gifts(crowd, on, 31.0, True)
+    assert crowd.walkers["tiktok:777"].state == "idle"  # still fighting
+    monkeypatch.setattr(arena, "busy", lambda: False)
+    cw.read_gifts(crowd, on, 40.0, True)
+    assert crowd.walkers["tiktok:777"].state == "cheer" and not crowd.after_fight
+    monkeypatch.setattr(cw, "_GIFTS", [("tiktok:6", "slowpoke", 50.0)])
+    cw.read_gifts(crowd, on, 61.0, True)  # heard 11 s ago, while no leaf drew: it cheers for no one
+    assert "tiktok:6" not in crowd.walkers and not cw._GIFTS
+
+
+def test_a_reinstalled_walkers_plugin_hears_a_gift_once(cw, tmp_path, monkeypatch):
+    """(Rosemary) installed again, the plugin's listener replaces the old one: one gift, one cheer."""
+    from sprigcast.events import EVENTS, StreamEvent
+
+    plugin = next(p for p in plugin_store.catalog() if p.id == "chat_walkers")
+    assert plugin_store.install(tmp_path / "again", plugin) is None
+    again = sys.modules["sprigcast_plugin_chat_walkers"]
+    monkeypatch.setattr(again, "GIFTS_ON", True)
+    monkeypatch.setattr(again, "_GIFTS", [])
+    ours = [f for f in EVENTS._listeners if getattr(f, "__module__", "") == "sprigcast_plugin_chat_walkers"]
+    assert ours == [again._heard]
+    for fn in ours:
+        fn(StreamEvent(kind="cheer", platform="tiktok", user="giver", amount=1, reward="Rose"))
+    assert len(again._GIFTS) == 1
+
+
+def test_tiktok_gift_cheers_shows_only_while_tikfinity_is_on(cw, monkeypatch):
+    from sprigcast.chat import tikfinity
+
+    source = cw.ChatWalkersSource
+    assert source.defaults["tiktok_cheer"] is False and source.labels["tiktok_cheer"] == "TikTok Gift Cheers"
+    monkeypatch.setattr(cw, "GIFTS_ON", True)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    assert source.unshown == ("extension_code",)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: False)
+    assert "tiktok_cheer" in source.unshown and "extension_code" in source.unshown
+    monkeypatch.setattr(cw, "GIFTS_ON", False)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    assert "tiktok_cheer" in source.unshown
+
+
+def test_a_new_leaf_reads_the_critters_on_a_worker_once(cw, monkeypatch):
+    # (Oak, Mike's build 11 log: the first frame took 1,390 ms reading them on the canvas's thread)
+    started = []
+    monkeypatch.setattr(cw, "_WARM", [])
+    import threading
+
+    monkeypatch.setattr(threading, "Thread", lambda target, **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    cw.warm_critters()
+    cw.warm_critters()
+    assert [kw["name"] for kw in started] == ["walker-warm"]
+    assert cw.find("1") is cw.find("#1") is cw.find("moplet") is cw.find("Moplet")

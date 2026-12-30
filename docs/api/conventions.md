@@ -185,6 +185,8 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `phone.log` | `phone.log` {`lines`, `all`} keeps the companion app's log lines with the PC's logs (reports, log sharing) |
 | `phone.streamKeys` | `phone.streamKeys`: a paired phone gets the saved stream keys after Send on the PC |
 | `details.edit` | `details.get`, `details.set`, `details.categories`: title, category and tags on Twitch, YouTube and Kick, as the Stream Details card |
+| `details.youtubePrivacy` | `details.get` {`platform`} answers `youtubePrivacy` for YouTube: the privacy the waiting stream really has there |
+| `place.enhanced` | `place.set` {`place`, `enhanced`, `enhancedMaxKbps`, `enhancedMaxTracks`}: Twitch Enhanced Broadcasting and its limits; `places.list` shows them |
 | `sound.type` | `sound.type` {`sound`, `type`}; `sounds.list` carries each sound's `type` and `soundTypes` (Browser is Web Pages) |
 | `clips.length` | `clips.set` takes `seconds` (5-600) and `tracks`; `clips.status` says `tracks` and `trackNames` |
 | `automod.bans` | `automod.bans`, `automod.unban` {`ban`}, `automod.addDefaults` {`list`} |
@@ -196,6 +198,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `bloom.rename` | `bloom.rename` {`bloom`, `name`}, `sprig.rename` {`sprig`, `name`} |
 | `chatbot.unfollows` | `chatbot.unfollows` {`track`, `checkNow`, `forget`}; event `chatbot.unfollows.changed` (group `chat`; read `chatbot.unfollows` again). Twitch only |
 | `chatbot.quotes` | `chatbot.quotes` {`search`, `offset`, `limit`, `add`, `number`, `text`, `game`, `delete`} |
+| `chatbot.draws` | `giveaway.get`, `giveaway.open` {`cost`, `most`}, `giveaway.close`, `giveaway.draw`, `giveaway.end` {`refund`}, `bet.get`, `bet.open` {`title`, `choices`}, `bet.lock`, `bet.settle` {`choice`}, `bet.cancel` |
 | `points` | `points.get` {`platform`, `user`}, `points.top` {`period`, `count`}, `points.give` {`platform`, `user`, `amount`}, `points.games` {`game`, `on`}, `points.bigWins` {`count`} |
 | `chatbot.extras` | `chatbot.stats`, `chatbot.try` {`text`, `platform`, `who`, `user`}, `chatbot.raffle` {`draw`} |
 | `chatbot.saps` | `chatbot.saps`, `chatbot.sap` {`sap`, `field`} |

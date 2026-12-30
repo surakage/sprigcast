@@ -210,21 +210,76 @@ def _updater(qt, monkeypatch, busy=False):
     state = {"busy": busy}
     updater = updates.Updater(window, busy=lambda: state["busy"], installed=True)
     shown, messages = [], []
-    monkeypatch.setattr(updater, "show_prompt", shown.append)
+    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False, by_itself=False: shown.append(release))
     monkeypatch.setattr(updater, "_message", lambda title, text: messages.append(title))
     return updater, state, shown, messages
 
 
-def test_a_new_version_waits_until_you_are_off_air(qt, monkeypatch):
+def test_a_new_version_found_while_live_never_pops_up(qt, monkeypatch):
+    """User 2026-12-28 (24/7 Mac, live): "it should only pop up automatically when the app first open after that it
+    will need to be manually updated". Settings still says it's there, and Check now shows it."""
+    from sprigcast.app import updates
+
     updater, state, shown, _ = _updater(qt, monkeypatch, busy=True)
     release = update.release_from_json(_release_json())
     updater._on_checked(release, False, "")
-    assert shown == [] and updater._waiting is release
-    updater._show_waiting()
-    assert shown == []  # still live
+    assert shown == [] and updates.found_this_run() == release.label
     state["busy"] = False
-    updater._show_waiting()
-    assert shown == [release] and updater._waiting is None
+    qt[0].processEvents()
+    assert shown == []  # not later either, once off air
+    updater.offer(release)  # a connected app asked, now off air: shown as a check by hand
+    assert shown == [release]
+
+
+def test_the_opening_pop_up_waits_until_start_up_has_settled_and_nothing_else_is_open(qt, monkeypatch):
+    """Mike's 4-core laptop, build 11: the pop-up came while SprigCast still loaded and held the window 2.3 s."""
+    from PySide6.QtWidgets import QDialog
+
+    from sprigcast.app import updates
+
+    updater, state, shown, _ = _updater(qt, monkeypatch)
+    monkeypatch.setattr(updater, "check", lambda manual=True: None)
+    monkeypatch.setattr(updates, "HELD_RETRY_MS", 0)
+    clock = [100.0]
+    monkeypatch.setattr(updates.time, "perf_counter", lambda: clock[0])
+
+    def beats(count, seconds):
+        for _ in range(count):
+            clock[0] += seconds
+            if updater._settling is not None:
+                updater._settle_beat()
+
+    updater.start()
+    updater._settling.setInterval(10_000_000)  # the beats here come by hand
+    release = update.release_from_json(_release_json())
+    updater._on_checked(release, False, "")
+    beats(20, 0.6)  # the window is late every time: still starting
+    assert shown == [] and updater._settling is not None
+    beats(updates.SETTLE_BEATS - 1, 0.25)
+    assert shown == []
+    other = QDialog(qt[1])  # you opened something meanwhile
+    other.setModal(True)
+    other.show()
+    beats(1, 0.25)
+    qt[0].processEvents()
+    assert shown == [] and updater._settling is None
+    other.close()
+    for _ in range(5):
+        qt[0].processEvents()
+    assert shown == [release]
+    # A PC that never settles still gets it, and one that went live meanwhile never does.
+    updater.start()
+    updater._settling.setInterval(10_000_000)
+    updater._on_checked(release, False, "")
+    state["busy"] = True
+    beats(1, updates.SETTLE_MOST_S + 1)
+    assert updater._settling is None and updater._held is None and shown == [release]
+    state["busy"] = False
+    updater.start()
+    updater._settling.setInterval(10_000_000)
+    updater._on_checked(release, False, "")
+    beats(1, updates.SETTLE_MOST_S + 1)
+    assert shown == [release, release]
 
 
 def test_skipped_versions_only_hide_automatic_checks(qt, monkeypatch):
@@ -273,21 +328,114 @@ def test_automatic_checks_respect_the_setting_and_the_wait(qt, monkeypatch):
     assert not hasattr(updater, "_timer")  # no check on a timer while SprigCast stays open (user 2026-12-02)
 
 
-def test_a_finished_download_while_live_installs_on_quit(qt, monkeypatch, tmp_path):
+def test_a_download_finished_while_live_is_never_installed(qt, monkeypatch, tmp_path):
+    """User 2026-12-28: "do not ever let it update when the streamer is live". Not on closing SprigCast either: a
+    streamer who closes and opens it again mid-stream would wait for Setup."""
     from sprigcast.app import updates
 
     updater, state, *_ = _updater(qt, monkeypatch)
     installer = tmp_path / "SprigCast-Setup-9.0.0.exe"
     installer.write_bytes(SETUP)
+    launched = []
+    monkeypatch.setattr(updates.update, "launch_installer", lambda path, pid, restart: launched.append(restart))
     updater.restart = True
     state["busy"] = True  # went live while it downloaded
     updater._on_downloaded(str(installer), "")
-    assert updater.restart is False and updater.pending == installer
-    launched = []
-    monkeypatch.setattr(updates.update, "launch_installer", lambda path, pid, restart: launched.append(restart))
-    assert updater.install_on_quit() is True
-    assert launched == [False] and updater.pending is None
-    assert updater.install_on_quit() is False
+    assert updater.pending is None and updater.install_on_quit() is False
+    state["busy"] = False
+    updater._cancel.clear()
+    monkeypatch.setattr(updates.QTimer, "singleShot", lambda *a: None)
+    updater._on_downloaded(str(installer), "")
+    assert updater.pending == installer
+    state["busy"] = True  # went live between the download and the restart
+    updater._restart_now()
+    assert updater.pending is None and launched == []
+
+
+def test_going_live_stops_a_download(qt, monkeypatch, tmp_path):
+    import threading
+
+    from sprigcast.app import updates
+
+    updater, state, *_ = _updater(qt, monkeypatch)
+    release = update.release_from_json(_release_json())
+    monkeypatch.setattr(updates, "downloads_dir", lambda: tmp_path)
+    monkeypatch.setattr(update, "fetch_newest", lambda channel: None)
+    monkeypatch.setattr(update, "fetch_hash", lambda r: SETUP_HASH)
+    going, live = threading.Event(), threading.Event()
+
+    def download(url, dest, progress=None, cancelled=lambda: False):
+        going.set()
+        assert live.wait(5)
+        if cancelled():
+            raise InterruptedError
+        return SETUP_HASH
+
+    monkeypatch.setattr(update, "download", download)
+    updater._prompt = updates.UpdatePrompt(release, busy=False, installed=True)
+    said = []
+    updater.downloaded.connect(lambda *a: said.append(a))
+    updater._go(release)
+    assert going.wait(5) and updater._prompt.is_working
+    state["busy"] = True
+    updater.on_air()
+    live.set()
+    updater._download_thread.join(5)
+    qt[0].processEvents()
+    assert said == [] and updater.pending is None
+    prompt = updater._prompt
+    assert not prompt.is_working and not prompt.go_button.isEnabled() and "once you stop" in prompt.status.text()
+    assert prompt.skip_button.isEnabled() and prompt.later_button.isEnabled()
+    before = updater._download_thread
+    updater._go(release)  # pressed anyway while live: nothing starts
+    assert updater._download_thread is before
+
+
+def test_check_now_answers_the_first_press(qt, monkeypatch):
+    """User 2026-12-28: "it took a few taps for it to finally give feedback". A press while the opening check ran did
+    nothing, and nothing in Settings said a check was running."""
+    from sprigcast.app import updates
+
+    updater, _state, _shown, messages = _updater(qt, monkeypatch)
+    monkeypatch.setattr(updates.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
+    said = []
+    updater.looking.connect(lambda: said.append("looking"))
+    updater.answered.connect(lambda error: said.append(f"answered {error}".strip()))
+    updater.check(manual=False)
+    assert said == ["looking"]
+    updater.check(manual=True)  # pressed while it runs
+    updater._on_checked(update.release_from_json(_release_json(__version__)), False, "")
+    assert said == ["looking", "answered"] and messages == ["You're up to date"]
+    updater.check(manual=True)
+    updater._on_checked(None, True, "offline")
+    assert said[-1] == "answered offline" and messages[-1] == "Couldn't check for updates"
+
+
+def test_settings_says_a_check_is_running(qt, monkeypatch):
+    import keyring
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app import updates
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    monkeypatch.setattr(updates.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(updates, "_found", None)
+    monkeypatch.setattr(update, "private_copy", lambda stamp=None: False)
+    host = QWidget()
+    host.updater = updater = updates.Updater(host, busy=lambda: False, installed=True)
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    window = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", parent=host,
+                            check_updates=lambda: updater.check(manual=True))
+    button, label, seen = window.check_updates_button, window.update_state, []
+    monkeypatch.setattr(updater, "_message", lambda *a: seen.append((label.text(), button.isEnabled())))
+    button.click()
+    assert label.text() == "Checking…" and not button.isEnabled()
+    updater._on_checked(None, True, "offline")
+    updater.check(manual=True)
+    updater._on_checked(update.release_from_json(_release_json(__version__)), True, "")
+    assert seen == [("Couldn't check for updates", True), ("● Up to Date", True)]  # before its pop-up, not after
 
 
 def test_a_bad_download_is_never_kept(qt, monkeypatch, tmp_path):
@@ -302,7 +450,10 @@ def test_the_prompt_never_offers_update_now_on_air(qt):
 
     release = update.release_from_json(_release_json())
     assert UpdatePrompt(release, busy=False, installed=True).go_button.text() == "Update now"
-    assert UpdatePrompt(release, busy=True, installed=True).go_button.text() == "When I close"
+    live = UpdatePrompt(release, busy=True, installed=True)
+    assert not live.go_button.isEnabled() and "once you stop" in live.status.text()
+    live.set_mode(False, True)  # the stream ended with the pop-up still open
+    assert live.go_button.isEnabled() and live.go_button.text() == "Update now" and not live.status.text().strip()
     assert UpdatePrompt(release, busy=False, installed=False).go_button.text() == "Open download page"
 
 
@@ -486,6 +637,19 @@ def test_a_tester_who_skipped_builds_sees_every_change_since_theirs():
     assert update.with_notes_since(builds + [stable], stable, on_two) is stable
 
 
+def test_a_test_build_shows_what_changed_and_never_its_tester_guide():
+    """User 2026-12-28: "when updating it does not show the changelog". Test builds' release text was the tester
+    guide, and the pop-up showed that."""
+    guide = (Path(__file__).parent.parent / "docs" / "tester-guide.md").read_text(encoding="utf-8")
+    old = update.release_from_json(_test_json(number=3, body=guide), tests=True)
+    assert old.notes == ""
+    new = update.release_from_json(_test_json(number=4, body=f"## What's new\n\n- A fix\n\n{guide}"), tests=True)
+    assert new.notes == "- A fix"
+    joined = update.with_notes_since([old, new], new, update.current_key("0.5.0", {"kind": "test", "test": 2}))
+    assert joined.notes == "- A fix"  # nothing from the build that only had the guide
+    assert "What's new" in update.release_from_json(_release_json(body="## What's new\n\n- Kept")).notes
+
+
 def test_the_setup_helper_leaves_sprigcasts_job_and_says_what_it_did(tmp_path, monkeypatch):
     started = []
 
@@ -536,7 +700,7 @@ def test_a_failed_check_says_why_and_where_to_get_it_by_hand():
 
 def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
     """User 2026-12-02: updates are looked for two ways only: once when SprigCast opens, and when you ask. Both are
-    made even while live (an update found by the opening check is offered once you're off air)."""
+    made even while live (an update found by the opening check while live isn't popped up; user 2026-12-28)."""
     import threading
 
     updater, state, _shown, _ = _updater(qt, monkeypatch, busy=True)
@@ -553,7 +717,6 @@ def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
     updater.check(manual=False)  # the check when SprigCast opens
     assert asked == [(False,)]
     updater._checking = False
-    updater._show_waiting()
     updater.check(manual=False)
     assert asked == [(False,)]  # never a second automatic one in the same run
     updater.check(manual=True)
@@ -667,7 +830,7 @@ def test_back_to_stable_offers_the_stable_version_and_pins_it(qt, monkeypatch):
 
     updater, _state, _shown, messages = _updater(qt, monkeypatch)
     offered = []
-    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False: offered.append((release, back)))
+    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False, by_itself=False: offered.append((release, back)))
     stable = update.release_from_json(_release_json("0.5.0"))
     updater._on_stable_found(stable, "")
     assert offered == [(stable, True)]
@@ -707,3 +870,20 @@ def test_settings_offers_go_back_to_stable_on_a_test_build(qt, monkeypatch):
     w.stable_button.click()
     assert asked == [1]
     assert not window(True, recording=True).stable_button.isEnabled()
+
+
+def test_the_opening_pop_up_closes_when_you_go_live(qt, monkeypatch):
+    """24/7 Mac (user 2026-12-28): the opening check's pop-up opened off air and stayed up once it went live."""
+    updater, _state, _shown, _ = _updater(qt, monkeypatch)
+    closed = []
+
+    class Dialog:
+        def reject(self):
+            closed.append(True)
+
+    updater._dialog, updater._by_itself = Dialog(), True
+    updater.on_air()
+    assert closed == [True]
+    updater._by_itself = False  # one you asked for stays
+    updater.on_air()
+    assert closed == [True]

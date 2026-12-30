@@ -183,7 +183,13 @@ def test_tabs_hide_with_one_shape_and_hints_fade(tmp_path, monkeypatch):
         w.source_list.action_clicked.emit(0, "lock")
         assert not w._scene().items[-1].locked
         count = len(w._scene().items)
-        w.source_list.action_clicked.emit(0, "remove")  # the bin
+        from PySide6.QtWidgets import QMessageBox
+
+        from sprigcast.app import card, message
+
+        monkeypatch.setattr(message, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+        monkeypatch.setattr(card, "ask_choice", lambda *a, **k: 0)
+        w.source_list.action_clicked.emit(0, "remove")  # the bin asks, as Delete does
         assert len(w._scene().items) == count - 1
     finally:
         w.close()
@@ -310,13 +316,13 @@ def test_also_in_vertical_puts_the_leaf_in_the_linked_bloom_and_takes_it_out(tmp
         item = w._item()
         item.x, item.y, item.scale = 960.0, 540.0, 1.0
         w._refresh_properties()
-        assert not w.prop_also.isHidden() and w.prop_also.text().strip() == "Only Here"
+        assert not w.prop_also.isHidden() and w.prop_also.text().strip() == "Only This Bloom"
         w._set_also(True)
         copy = next(i for i in col.scene("v1").items if i.source == "bg")
         assert (round(copy.x), round(copy.y), round(copy.scale, 4)) == (540, 960, round(1080 / 1920, 4))
         assert w.prop_also.text().strip() == "Also in Vertical"
         w._set_also(False)
-        assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text().strip() == "Only Here"
+        assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text().strip() == "Only This Bloom"
     finally:
         w.close()
 

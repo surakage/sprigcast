@@ -139,3 +139,30 @@ def test_chips_keep_to_one_line_and_the_rest_go_under_more(window):
     assert 0 < len(shown) < 12 and len(shown) + len(line.rest) == 12
     assert line.more.isVisibleTo(line) and line.more.text() == f"+{len(line.rest)} More"
     line.close()
+
+
+def test_a_plugin_sprig_in_no_bloom_can_be_deleted(window, monkeypatch):
+    """(Dew, build 11) Pond Cast taken off every bloom had no bin anywhere."""
+    from PySide6.QtWidgets import QMessageBox, QToolButton
+
+    from sprigcast.app import add_leaf, modal
+    from sprigcast.app import message as msgbox
+
+    col = window.collection
+    assert [c.id for c in add_leaf.loose_sprigs(window)] == ["soc"]  # Alerts is in Gaming
+    next(s for s in col.scenes if s.id == "b1").items.pop()
+    assert [c.id for c in add_leaf.loose_sprigs(window)] == ["alerts", "soc"]
+    monkeypatch.setattr(msgbox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    said = []
+
+    def look(sheet):
+        plugins, _again, loose = sheet.lines
+        said.append(plugins.none.text())
+        assert not plugins.buttons and [c.id for _b, c in loose.buttons] == ["alerts", "soc"]
+        loose.buttons[0][0].findChild(QToolButton, "chipBin").click()
+        return False
+
+    monkeypatch.setattr(modal, "modal", look)
+    add_leaf.ask(window)
+    assert said == ["No Others to Add"]  # (not "No Plugin Sprigs Yet": the garden has one)
+    assert "alerts" not in {s.id for s in col.scenes} and "al" not in {c.id for c in col.sources}
