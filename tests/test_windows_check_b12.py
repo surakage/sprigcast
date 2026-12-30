@@ -120,9 +120,9 @@ def test_guest_link_card_is_wide_enough_once_its_link_comes(monkeypatch):
     win.start_guest_link_soon = wait.append
     win.start_guest_link = lambda: None
     card = co_stream_card.guest_card(win)
-    card._card.setFixedWidth(330)  # (wide enough with no link: Windows' wider font, 444 px of buttons in 416)
     card.show()
     _pump()
+    card.add_here.setMinimumWidth(320)  # (Windows' wider font: 444 px of buttons in 416)
     wait[0](guest.Session(**room, ask=True))
     _pump()
     scroll = card._scroll
