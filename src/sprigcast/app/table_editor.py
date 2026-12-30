@@ -10,6 +10,8 @@ parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, 
     ("Reward", "reward", (platform, none)): the rewards made in Tools → Chat → Rewards on that platform, by name; None saves
     `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
     column)
+A column can name the part it holds as a fourth item (from 0), for one that isn't in its place in the line. A Kick
+reward column isn't there while Kick isn't signed in and no line has one.
 """
 
 from __future__ import annotations
@@ -47,6 +49,12 @@ SHOW_ROWS = 3
 # are made at once; the rest a couple at a time just after, so no one hold makes them all
 FIRST_ROWS = SHOW_ROWS + 1
 LATER_ROWS = 2
+
+
+def _kick_signed_in() -> bool:
+    from sprigcast.output import stream_details
+
+    return bool(stream_details.account("kick"))
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -90,7 +98,7 @@ class _Row(QWidget):
     changed = Signal()
 
     def __init__(self, columns: tuple, parts: list[str], names: list[str], field_style: str, widths: list[int],
-                 stacked: bool = False):
+                 stacked: bool = False, at: list[int] | None = None):
         """stacked: too many parts for one line beside the Preview: each row is a framed block, the first two parts
         on its top line and the rest under them, each with its name over its box."""
         super().__init__()
@@ -129,12 +137,13 @@ class _Row(QWidget):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
         self.boxes: list[QWidget] = []
-        self.beyond = list(parts[len(columns):])  # parts this table has no column for (here): kept as they were
+        self.at = list(range(len(columns))) if at is None else at  # which part of the line each box holds
+        self.saved = list(parts)  # parts this table has no column for (here) are kept as they were
         # (Thyme) half on each line: six parts, three and three, fit a step; never more than three on top (12-24: seven
         # parts put four up there and cut the name to "Freeze Fr" at 1024 px)
         up_top = min(3, (len(columns) + 1) // 2)
         for i, (title, kind, extra) in enumerate(columns):
-            value = parts[i] if i < len(parts) else ""
+            value = parts[self.at[i]] if self.at[i] < len(parts) else ""
             if kind == "number":
                 least, most, default = extra
                 box = QSpinBox()
@@ -185,8 +194,9 @@ class _Row(QWidget):
                         box.addItem(value.strip(), value.strip().lower())
                         at = box.count() - 1
                     box.setCurrentIndex(max(0, at))
-                    if i >= len(parts) and i == len(columns) - 1:  # a last column the line never had (Punishments'
-                        box.setProperty("as_was", box.currentIndex())  # Extension): left alone, the line stays as it was
+                    if self.at[i] >= len(parts) and (i == len(columns) - 1 or self.at[i] != i):
+                        # a last column the line never had (Punishments' Extension): left alone, the line stays as it was
+                        box.setProperty("as_was", box.currentIndex())
                     box.currentIndexChanged.connect(self.changed)
                 else:  # a leaf or sprig of the garden, or a name typed in (added later)
                     box.setEditable(True)
@@ -284,15 +294,18 @@ class _Row(QWidget):
         return out
 
     def line(self) -> str:
-        parts = self.parts()
-        if any(p.strip() for p in self.beyond):  # (a TikTok gift saved on Windows, opened on a Mac: it stays)
-            parts += self.beyond
+        parts = self.saved + [""] * (max(self.at) + 1 - len(self.saved))  # (a TikTok gift saved on Windows, opened on
+        for at, part in zip(self.at, self.parts()):  # a Mac: it stays)
+            parts[at] = part
         while len(parts) > 1 and not parts[-1] and self.as_was(len(parts) - 1):
             parts.pop()  # a Reward left empty as it was: the line comes out as it went in
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
 
     def as_was(self, at: int) -> bool:
-        box = self.boxes[at] if at < len(self.boxes) else None
+        """This part has no box here, or its box was empty when the line opened."""
+        if at not in self.at:
+            return True
+        box = self.boxes[self.at.index(at)]
         return isinstance(box, QComboBox) and box.property("as_was") is not None
 
 
@@ -341,7 +354,13 @@ class TableEditor(QWidget):
     def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
                  add_tip: str = "Add a row", parent: QWidget | None = None):
         super().__init__(parent)
-        self.columns = tuple(columns)
+        columns = [(i, tuple(c)) for i, c in enumerate(columns)]
+        held = [line.split("|") for line in str(text or "").splitlines()]
+        columns = [(c[3] if len(c) > 3 else i, c) for i, c in columns]
+        columns = [(at, c) for at, c in columns if c[1] != "reward" or c[2][0] != "kick" or _kick_signed_in()
+                   or any(len(parts) > at and parts[at].strip() for parts in held)]
+        self.at = [at for at, _c in columns]
+        self.columns = tuple(c[:3] for _at, c in columns)
         self.field_style = field_style
         self.names = leaf_names(collection)
         # numbers and fixed lists keep a set width; text and leaf names share what's left
@@ -398,7 +417,7 @@ class TableEditor(QWidget):
         return QSize(max(least.width(), self.rows_scroll.minimumSizeHint().width()), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
-        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
+        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked, self.at)
         row.removed.connect(self._remove)
         row.changed.connect(lambda: self.textChanged.emit(self.text()))
         self.rows.append(row)

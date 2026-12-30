@@ -995,6 +995,11 @@ class SettingsDialog(CardDialog):
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
         self.reward_picks = _reward_picks(cls, settings)
+        if any(place == "kick" for place, _shown in self.reward_picks.values()):
+            from sprigcast.output import stream_details
+
+            if not stream_details.account("kick"):  # (Petal) no Kick picks without Kick, unless one is saved
+                self.reward_picks = {k: v for k, v in self.reward_picks.items() if v[0] != "kick" or v[1]}
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
             settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}
@@ -2721,7 +2726,12 @@ class SettingsDialog(CardDialog):
                 options = list(_list_of(options, self.collection) if callable(options) else options)
             except Exception:
                 options = []
-            box = combo()
+            if key in self.reward_picks:
+                from sprigcast.app.card import ElideCombo
+
+                box = combo(9, ElideCombo)
+            else:
+                box = combo()
             for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
@@ -2732,8 +2742,12 @@ class SettingsDialog(CardDialog):
                             else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
-            if key in self.reward_picks:
-                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            if key in self.reward_picks:  # what to do while none is picked, else its whole name
+                def tip(_=0, b=box) -> None:
+                    b.setToolTip(b.currentText() if b.currentData() else
+                                 tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(tip)
+                tip()
             self.fields[key] = box
             return box
         if isinstance(default, bool):

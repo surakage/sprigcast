@@ -1014,6 +1014,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
+        pairs = {a: b for a, b in (getattr(cls, "pair_rows", None) or {}).items() if a in made and b in made}
+        grouped |= set(pairs.values())
         bars = dict(getattr(cls, "step_bars", None) or {})
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
@@ -1041,6 +1043,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
+            if key in pairs:
+                if key == next(iter(pairs)):
+                    inner.addWidget(_pair_heads(cls))
+                inner.addWidget(_pair_row(dialog, key, pairs[key], made))
+                continue
             if cards_here.put(key, inner, panel_words):
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
@@ -1053,7 +1060,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 _winners_card(dialog, column, frame, bottom.past, made)
         cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
-        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
+        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped and k not in pairs]
         if len(picks) > 1:
             widest = max(pick.sizeHint().width() for pick in picks)
             for pick in picks:
@@ -1960,6 +1967,52 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
     return inner
 
 
+PAIR_W = 190  # each box of a pair, both the same
+
+
+def _two(left: QWidget, right: QWidget) -> QWidget:
+    both = QWidget()
+    both.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(both)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(8)
+    for one in (left, right):
+        one.setFixedWidth(PAIR_W)
+        one.setProperty("snug", True)  # (a long reward name ends in "…", so the two columns stay in line)
+        line.addWidget(one)
+    return both
+
+
+def _pair_heads(cls: type) -> QWidget:
+    """The names over a pair_rows list's two columns (`pair_heads`)."""
+    names = []
+    for words in getattr(cls, "pair_heads", ("", "")):
+        name = QLabel(tt(words))
+        name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        names.append(name)
+    head = QWidget()
+    head.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(head)
+    line.setContentsMargins(2, 6, 2, 0)
+    line.addStretch(1)
+    line.addWidget(_two(*names))
+    return head
+
+
+def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget:
+    """(Petal 2026-12-30, First Five) `pair_rows = {key: other}`: two picks of the same thing side by side on one line,
+    rather than two long lists."""
+    from PySide6.QtWidgets import QComboBox
+
+    for box, column in zip((made[key], made[other]), getattr(dialog._cls, "pair_heads", ("", ""))):
+        box.setMinimumContentsLength(4)
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setAccessibleName(f"{dialog._name(key)}, {tt(column)}")
+    row = settings_parts.SetRow(dialog._name(key), _two(made[key], made[other]), beside=True)
+    dialog.rows[key] = dialog.rows[other] = row
+    return row
+
+
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
@@ -2001,7 +2054,11 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             words.append(widget.lineEdit().placeholderText())
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
-        if key in (getattr(dialog._cls, "bloom_keys", None) or ()):  # (Petal 12-27) a bloom pick stands beside its
+        if key in (getattr(dialog, "reward_picks", None) or ()):  # as a bloom pick: a long name ends in "…"
+            widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            widget.setProperty("snug", True)
+        if key in (getattr(dialog._cls, "bloom_keys", None) or ()) or key in (getattr(dialog, "reward_picks", None) or ()):
+            # (Petal 12-27) a bloom pick stands beside its
             while widget.sizeHint().width() > settings_parts.BESIDE and widget.minimumContentsLength() > 8:  # name
                 widget.setMinimumContentsLength(widget.minimumContentsLength() - 1)
             widget.setMinimumWidth(settings_parts.BESIDE)

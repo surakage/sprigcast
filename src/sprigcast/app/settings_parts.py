@@ -91,7 +91,8 @@ def _control(field) -> QWidget:
 class SetRow(QFrame):
     """One setting on a rounded line: its name, then its control at the right (or under the name when it's wide)."""
 
-    def __init__(self, name: str | QLabel, control: QWidget | QLayout, tip: str = "", parent: QWidget | None = None):
+    def __init__(self, name: str | QLabel, control: QWidget | QLayout, tip: str = "", parent: QWidget | None = None,
+                 beside: bool = False):
         super().__init__(parent)
         self.setObjectName("setRow")
         self.label = name if isinstance(name, QLabel) else QLabel(tt(name))
@@ -105,7 +106,7 @@ class SetRow(QFrame):
         if not self.control.accessibleName():
             self.control.setAccessibleName(self.label.text())
         # A one-line name keeps its own words' width; a wide control goes under it
-        under = self.control.sizeHint().width() > BESIDE
+        under = not beside and self.control.sizeHint().width() > BESIDE
         box = QVBoxLayout(self) if under else QHBoxLayout(self)
         box.setContentsMargins(2, 7, 2, 9 if under else 7)  # (0.8: flat rows on the page, no card round them)
         box.setSpacing(6 if under else 12)
