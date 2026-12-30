@@ -1475,11 +1475,12 @@ def test_a_strip_painted_while_the_films_arrive_is_not_kept(monkeypatch):
 
     monkeypatch.setattr(critter_rig, "_painted", slow)
     monkeypatch.setattr(critter_rig, "_modelled", lambda *a: None)
-    key = ("frostlet", False, 72, True, "sleep")
+    key = ("frostlet", False, 71, True, "sleep")  # (a size nothing else asks for: no other thread paints it)
     critter_rig._STRIPS.pop(key, None)
     turn = critter_rig._ART_TURN[0]
-    assert critter_rig.strip(*key) is not None  # drawn this once
-    assert key not in critter_rig._STRIPS and critter_rig._ART_TURN[0] == turn + 1  # painted again next time
+    made = critter_rig.strip(*key)
+    assert made is not None and critter_rig._ART_TURN[0] > turn  # drawn this once
+    assert critter_rig._STRIPS.get(key) is not made  # not kept: painted again next time (another thread may have)
 
 
 def test_house_walkers_walk_on_before_resting_on_top_of_another(cw):
