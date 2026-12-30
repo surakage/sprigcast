@@ -8,13 +8,12 @@ falls back to frames through memory.
 
 import gc
 import time
-from types import SimpleNamespace
 
 import av
 import pytest
 
 from sprigcast.output import nvenc_d3d11, recorder
-from sprigcast.output.recorder import VIDEO_QUEUE, Recorder
+from sprigcast.output.recorder import Recorder
 from sprigcast.render import gpu_share
 from sprigcast.render.engine import Frame
 

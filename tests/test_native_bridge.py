@@ -1559,9 +1559,9 @@ def test_thread_times_come_without_psutil_on_windows():
     assert whole >= 0 and isinstance(threads, list)
 
 
-def test_a_frame_stuck_for_good_hands_drawing_back_to_python(monkeypatch):
+def test_a_frame_stuck_for_good_gives_the_engine_up(monkeypatch):
     """A frame that never ends (a call into Windows that never came back, PC test 2026-11-18): after the engine's
-    own 2 s and 3 s more, Python draws everything again rather than showing nothing."""
+    own 2 s and 3 s more, it's given up on and started again (render/native_again.py)."""
 
     class Stuck(FakeEngine):
         ticks = 100

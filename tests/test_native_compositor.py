@@ -659,7 +659,7 @@ def test_outputs_made_again_while_a_frame_is_stuck_still_get_frames(share):
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES[:2], ids=[n for n, _s, _h in nc.NV12_SHAPES[:2]])
 def test_the_engines_outputs_in_memory_are_the_picture(shape, tmp_path):
     """Virtual camera on native (PC, 2026-11-17): every frame flat dark green. Its frames come from an engine
-    output read back to memory: those frames must be the canvas, as Python's compositor gives encoders."""
+    output read back to memory: those frames must be the canvas, as encoders expect it."""
     name, size, how = shape
     case = CASES[0]
     main = case.scenes[-1]

@@ -9,7 +9,7 @@ import pytest
 # Browser pages are drawn in SprigCast itself in tests (the helper process has tests of its own, which start
 # one on purpose): a window test with a browser source doesn't start Chromium in another process.
 os.environ.setdefault("SPRIGCAST_BROWSER_IN_PROCESS", "1")
-# The native engine is the app's default on Windows. Tests use the Python engine unless they ask for the native one
+# The native engine draws everything in the app. Tests have nothing drawn unless they ask for the native one
 # (or check the default itself, tests/test_sprigcore.py).
 os.environ.setdefault("SPRIGCAST_ENGINE", "python")
 # Plugin sources run in SprigCast in tests, unless a test starts the plugin helper itself (test_plugin_helper.py).

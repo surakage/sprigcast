@@ -1,5 +1,5 @@
 """A bloom, sprig or source projector is drawn by the native engine (user 2026-12-01: nothing else may slow
-SprigCast down the way Filters did). Python's compositor drew the whole picture for it every frame."""
+SprigCast down the way Filters did). The older engine drew the whole picture for it every frame."""
 
 from __future__ import annotations
 
@@ -87,8 +87,8 @@ import pytest  # noqa: E402
 @pytest.mark.parametrize("watcher", ["screen", "nv12"])
 def test_every_view_the_app_opens_is_the_engines(kind, watcher):
     """The guard against another Filters-style slowdown: every view the app opens (projectors, the virtual
-    camera's, Filters' Before and After) is the engine's while it has a slot, so Python's compositor draws
-    nothing for it. If a new kind of view or output falls back, this says which."""
+    camera's, Filters' Before and After) is the engine's while it has a slot, so nothing
+    is read back or drawn a second time for it. If a new kind of view or output isn't, this says which."""
     engine, col = _engine()
     scene = next(s for s in col.scenes if s.canvas == "horizontal" and s.id != col.active_scenes["horizontal"])
     ref = scene.id if kind == "bloom" else next(s.items[0].source for s in col.scenes if s.items)

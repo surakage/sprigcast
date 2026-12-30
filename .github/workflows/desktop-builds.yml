@@ -1,7 +1,7 @@
 name: Linux and macOS builds
 
 # The SprigCast test downloads for Linux and macOS (packaging/build_unix.sh): a private Python with SprigCast
-# in it, as on Windows, drawn by the Python engine. Each is built, then started the way a person starts it
+# in it, as on Windows, drawn by the C++ engine. Each is built, then started the way a person starts it
 # (packaging/smoke.py) with a video playing. GitHub's Linux and macOS machines are free for this repository.
 # The Windows installer workflow calls this one for a test build and adds the two downloads to its pre-release.
 on:

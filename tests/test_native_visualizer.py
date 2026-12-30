@@ -181,7 +181,7 @@ def test_the_store_plugin_lets_the_engine_draw_it(viz):  # noqa: F811
         for _ in range(3):
             mixer.tick()
         visual.step(1 / 30)
-        frame = source.video_frame()  # Python's compositor drawing: a copy of the engine's
+        frame = source.video_frame()  # read from memory: a copy of the engine's
         assert frame is not None and frame.shape == (400, 1280, 4) and frame[..., 3].any()
         assert source.video_frame() is None  # nothing new
         source.update({**source.settings, "style": "bars"})

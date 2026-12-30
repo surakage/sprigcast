@@ -214,7 +214,7 @@ class _CaptureSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         target = self._engine_target or self._feed
-        if target is not None and target.linked:  # captured by the engine: read back for a frame Python draws
+        if target is not None and target.linked:  # captured by the engine: read back for a picture Python needs
             return target.read()
         frame = self._frames.take()
         if frame is not None or not self._cleared:

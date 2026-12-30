@@ -31,7 +31,7 @@ the git history named in its entry, but rebuild it to today's rules rather than 
 - **Removed:** 2026-11-17 (#430). The plugin was `src/sprigcast/store/background_remover.py`, and its
   models were in `models/background/`. A copy someone had added is deleted at start
   (`plugin_store.RETIRED`). The drawing side went too (2026-11-17): the
-  `background` filter kind, `plugin_hooks.register_frame_watcher`, and the compositor's `upload_cutout` and
+  `background` filter kind, `plugin_hooks.register_frame_watcher`, and the old Python compositor's `upload_cutout` and
   `cutout` shader paths. Find them in git history before #436.
 - **Why:** it cost the most of anything measured on 2026-11-17. On the processor (old PCs, or any PC
   where DirectML can't start), on a 4-core test machine:

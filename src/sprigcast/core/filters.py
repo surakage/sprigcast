@@ -349,8 +349,6 @@ def _background_status(_source_id: str) -> str:
     """The Backdrop filter's note in the Filters window: how the person finder runs here."""
     from sprigcast import sprigcore
 
-    if not sprigcore.use_native():
-        return "Not on the old engine"
     status = sprigcore.background_status()
     if status is None:
         return ""

@@ -948,7 +948,7 @@ class CaptureTarget:
     """A window (an HWND) or a display (an HMONITOR) for the engine to capture (Engine.attach_capture), made by
     sources/capture.py. Two are equal when they ask for the same capture: a new ``serial`` starts it over (a window
     that closed, found again). The render thread links it to the engine, so the source can ask how it is doing and
-    read its picture for the frames Python draws itself."""
+    read its picture for the pictures Python needs itself."""
 
     holds = True  # a freeze keeps it running, held (render/engine.py), so it needn't start again afterwards
 
@@ -1428,7 +1428,7 @@ class Engine:
 
     def capture_read(self, source_id: str, into=None):
         """A source's captured picture as an (h, w, 4) BGRA array (``into`` reused when it is that size), or None
-        when there is none yet: for a frame Python draws itself."""
+        when there is none yet: for a picture Python needs itself."""
         import numpy as np
 
         lib = _need()
@@ -2081,7 +2081,7 @@ def _media_lib():
         log.warning("native media: %s is interface %d, not %d; Python plays files, mixes sound and writes", path,
                     lib.sc_interface_version(), INTERFACE_VERSION)
         return None
-    log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; Python draws)",
+    log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; nothing drawn)",
              Path(path).name)
     return lib
 

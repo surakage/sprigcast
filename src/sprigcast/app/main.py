@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import sys
 import threading
 from importlib import resources
@@ -382,6 +383,9 @@ def run() -> None:
     _gc_rule.collect_only_on_main_thread()  # before any thread starts: a worker's collection crashed start-up
     _gc_rule.start_memory_trace()  # SPRIGCAST_TRACE_MEMORY=1 only (a test PC): where Python's memory goes
     began = time.perf_counter()
+    off = os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() == "python"
+    if off:  # the tests' way to have nothing drawn; it chose the older engine before 0.7 test build 13
+        del os.environ["SPRIGCAST_ENGINE"]
     QCoreApplication.setApplicationName("SprigCast")
     QCoreApplication.setOrganizationName("Slothbloom")
     from sprigcast.core import systems
@@ -414,6 +418,8 @@ def run() -> None:
     from sprigcast.app import logbook
 
     logbook.setup()  # Documents\SprigCast\Logs: today's log, one report per stream, crashes
+    if off:
+        logging.info("SPRIGCAST_ENGINE=python is set on this computer and means nothing now: Sapwood draws")
     systems.stay_on_time_on_mac()  # no App Nap or late timers for the render ticks (said in the log)
     if first_copy:
         from sprigcast.render import early_card

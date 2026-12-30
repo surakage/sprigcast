@@ -1,7 +1,7 @@
 """Next-level engine item 7: the boxes the engine tells the encoder about (native/core/src/compose_math.h
 sc::moved_boxes, sent with sc::writer_regions) cover what changed since an output's last frame and nothing that
 stood still, and give no hint when a change can't be placed. Built alone with g++ against a small stand-in for the
-compositor's renderer."""
+engine's renderer."""
 
 from __future__ import annotations
 

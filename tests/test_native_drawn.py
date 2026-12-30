@@ -165,7 +165,7 @@ def test_art_goes_to_the_card_once(monkeypatch):
 
 def test_a_source_put_to_sleep_lets_go_of_its_pictures_on_the_card():
     """Dew, 0.6 build 7: Emote Wall and Chat Walkers kept 62-74 MB after their bloom went off air, Main 820 MB
-    after a garden switch back. Asleep, a drawn source's art and a still picture go, as in the Python compositor;
+    after a garden switch back. Asleep, a drawn source's art and a still picture go;
     a source the engine reads itself (a player) keeps its link."""
     from sprigcast.render import native_bridge
 

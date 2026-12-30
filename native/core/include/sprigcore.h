@@ -429,7 +429,7 @@ SC_API int sc_debug_frame(sc_device *device, const uint64_t *changed, int count,
  * Crash gates: a fault or a lost graphics card while drawing doesn't end the engine. It builds a new device and
  * hands it everything again from its own copies (pictures uploaded with SC_UPLOAD_KEEP, looks, shapes and the
  * snapshot; video sources send their next frame anyway). Five rebuilds within a minute and it stops trying and
- * reports `faulted`, so Python can switch to its own engine. A watchdog thread reports `hung` when one frame
+ * reports `faulted`, so Python can start it again. A watchdog thread reports `hung` when one frame
  * has taken more than two seconds. */
 
 typedef struct sc_engine sc_engine;
@@ -444,7 +444,7 @@ typedef struct sc_engine_stats {
     double render_ms_avg;    /* the same, smoothed over about a second */
     double render_ms_max;    /* the longest since the engine started */
     int32_t running;         /* the frame thread is going */
-    int32_t faulted;         /* gave up after repeated faults: Python should use its own engine */
+    int32_t faulted;         /* gave up after repeated faults: Python should start it again */
     int32_t hung;            /* the frame being drawn has taken more than 2 s (watchdog) */
     int32_t rebuilds;        /* times the device was rebuilt after a fault or a lost graphics card */
     int32_t canvases;
