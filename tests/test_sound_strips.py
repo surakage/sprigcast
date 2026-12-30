@@ -587,3 +587,72 @@ def test_rows_come_first_as_flat_lines_down_each_column(monkeypatch):
     assert all(b.height() <= sound_strips.ROW_MOST for b in boxes)
     assert len(strips.row.lines_x) == columns - 1
     strips.close()
+
+
+def test_the_titles_row_is_only_fitted_again_when_something_changed(monkeypatch):
+    """(Dew, PC build 12) every fit moved the row's parts away and back, and each move had Qt lay out the whole window:
+    1172 ms in the middle of a garden switch. The same row again moves nothing; a change still fits as from scratch."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="a", name="Mic"), Sound(id="b", name="Desktop")], {"a": "audio_input"})
+    strips.show()
+    moves = []
+    for name in ("_wrap", "_kind_up", "_snug"):
+        real = getattr(SoundStrips, name)
+        monkeypatch.setattr(SoundStrips, name, lambda self, on, r=real: (moves.append(1), r(self, on)))
+
+    def laid():
+        return (strips.wrapped, strips.finder.layout().indexOf(strips.kind) < 0, getattr(strips, "_snugged", False),
+                strips.kind.isVisible(), strips.finder.isVisible())
+
+    seen = set()
+    for width in (1400, 800, 700, 600, 540, 700, 900, 1400, 540):
+        strips.resize(width, 300)
+        app.processEvents()
+        kept = laid()
+        seen.add(kept)
+        moves.clear()
+        strips.set_where("Gaming")
+        assert not moves
+        strips._fitted = None
+        strips._fit_head()
+        assert moves and laid() == kept, width
+    assert len(seen) > 1  # it did wrap on the way
+    strips.hide()
+
+
+def test_a_garden_switch_makes_its_strips_after_its_own_redraw():
+    """The switch's own turn makes none, never says "No Sounds Yet", and a call on the way (Rename, a new sound)
+    leaves every strip there once, in order."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.resize(1200, 300)
+    strips.show_sound([Sound(id="old", name="Old")], {})
+    strips.show()
+    new = [Sound(id=f"n{i}", name=f"Sound {i}") for i in range(7)]
+    strips.start_later = True
+    strips.show_sound(new, {})
+    assert strips.strips == {} and strips.empty.isHidden() and strips.chips["all"].text() == "All 7"
+    app.processEvents()
+    assert strips.strips
+    more = [Sound(id="first", name="A First"), *new]
+    strips.show_sound(more, {})
+    for _ in range(12):
+        app.processEvents()
+    want = [s.id for s in more]
+    assert list(strips.strips) == want
+    assert [w.sound_id for i in range(strips.row.count()) if (w := strips.row.itemAt(i).widget())] == want
+    assert not strips.empty.isVisible() and strips.kind_actions[""] is not None
+    strips.show_sound([], {})
+    assert not strips.empty.isHidden() and not strips.strips
+    strips.hide()
