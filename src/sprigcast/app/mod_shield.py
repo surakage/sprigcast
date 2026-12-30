@@ -173,7 +173,17 @@ class ShieldCard(mp.HomePage):
 
         mark_t = mp.logo("twitch", 20)
         mark_t.setToolTip(tr("Twitch only"))
-        self.well.addWidget(self._section("Quick Modes", mark_t, line_below=False))
+        from sprigcast.app import shown_places
+
+        modes = QWidget()  # (Twitch's own modes)
+        modes.setStyleSheet("background: transparent;")
+        modes_box = QVBoxLayout(modes)
+        modes_box.setContentsMargins(0, 0, 0, 0)
+        modes_box.setSpacing(0)
+        modes_box.addWidget(self._section("Quick Modes", mark_t, line_below=False))
+        modes.setHidden("twitch" in shown_places.hidden())
+        self.modes = modes
+        self.well.addWidget(modes)
         grid = QGridLayout()
         grid.setContentsMargins(18, 4, 18, 14)
         grid.setHorizontalSpacing(10)
@@ -194,7 +204,7 @@ class ShieldCard(mp.HomePage):
             b.clicked.connect(lambda on, k=key: self._mode_clicked(k, on))
             grid.addWidget(b, i // 3, i % 3)
             self.mode_buttons[key] = b
-        self.well.addLayout(grid)
+        modes_box.addLayout(grid)
 
         foot = QFrame()
         foot.setObjectName("shieldFoot")

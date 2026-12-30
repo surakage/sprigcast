@@ -672,16 +672,20 @@ class VideoRequestsWindow(CardDialog):
         reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here"))
         box.addWidget(reward)
         self.rewards: dict[str, Any] = {}
+        from sprigcast.app import shown_places
+
+        rows: dict[str, QWidget] = {}
         for platform, name, key in REWARD_PLACES:
             pick = combo(10)
             pick.setAccessibleName(tr("{place} reward", place=name))
             pick.currentIndexChanged.connect(lambda _i, key=key, pick=pick: self.change(key, pick.currentData()))
             self.rewards[key] = pick
-            self._place_row(box, platform, name, pick)
+            rows[platform] = self._place_row(box, platform, name, pick)
         youtube = QLabel()
         youtube.setStyleSheet(_note_css())
         self.youtube = youtube
-        self._place_row(box, "youtube", "YouTube", youtube)
+        rows["youtube"] = self._place_row(box, "youtube", "YouTube", youtube)
+        shown_places.show_mine(rows)
         self.fill_rewards()
         self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs → Plugins) to change these."))
         self.no_leaf.setWordWrap(True)
@@ -696,7 +700,7 @@ class VideoRequestsWindow(CardDialog):
             widget.setEnabled(placed)
         return frame
 
-    def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> None:
+    def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> QWidget:
         row = _flat_row(box)
         mark = QLabel()
         mark.setPixmap(platform_logos.tile(platform, 24))
@@ -707,6 +711,7 @@ class VideoRequestsWindow(CardDialog):
         label.setFixedWidth(70)
         row.addWidget(label)
         row.addWidget(widget, 1)
+        return row.parentWidget()
 
     def fill_rewards(self) -> None:
         """Each place's drop-down: None, then the rewards made in Tools → Chat → Rewards (A-Z)."""
