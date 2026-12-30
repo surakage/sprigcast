@@ -486,6 +486,8 @@ def on_screen(monkeypatch):
     monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
     monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
     sprigcore._lib.cache_clear()  # looked for while SPRIGCAST_ENGINE said python
+    if sys.platform == "win32":  # there it is that same file
+        sprigcore._media_lib.cache_clear()
     made = []
 
     def show(collection) -> OnScreen:
@@ -496,3 +498,5 @@ def on_screen(monkeypatch):
     for one in made:
         one.close()
     sprigcore._lib.cache_clear()
+    if sys.platform == "win32":
+        sprigcore._media_lib.cache_clear()

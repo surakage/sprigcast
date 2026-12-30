@@ -478,7 +478,7 @@ class AudioVisualizerSource(Source):
         self._visual = None  # sprigcore.SoundVisual when the engine hears and draws it
         self._visual_mixer = None
         self._engine_failed = False  # the engine's visualizer faulted: Python draws from now on
-        self._copies: list[np.ndarray] = []  # the engine's drawings copied for the render thread, reused in turn
+        self._copies: list[np.ndarray] = []  # the engine's drawings copied for Python's compositor, reused in turn
         self.status = "ok"
 
     @property
@@ -594,7 +594,7 @@ class AudioVisualizerSource(Source):
 
     @property
     def engine_player(self):
-        """The engine's visualizer: the engine that draws takes its drawings from it directly
+        """The engine's visualizer: the native engine's compositor takes its drawings from it directly
         (render/engine.py), and the render thread only calls :meth:`engine_tick`."""
         visual = self._visual
         if self.__dict__.get("_moment") is not None:  # a right-click Preview plays: video_frame draws it
@@ -613,7 +613,7 @@ class AudioVisualizerSource(Source):
         """The last finished drawing (once), and maybe ask for the next. Never draws here."""
         if self._heard is None:
             return None
-        if self._visual is not None:  # the render thread asks (no engine shows it yet): a copy of its newest drawing
+        if self._visual is not None:  # Python's compositor draws this tick: a copy of the engine's newest drawing
             if not self._copies:
                 self._copies = [np.zeros((H, W, 4), np.uint8) for _ in range(3)]
             self._copies.append(out := self._copies.pop(0))

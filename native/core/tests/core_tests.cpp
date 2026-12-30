@@ -656,7 +656,7 @@ int main() {
     sc_engine_stats st;
     CHECK(sc_engine_set_rate(eng, 30, 1) == SC_OK);
     CHECK(sc_engine_set_rate(eng, 0, 1) == SC_ERR_ARGUMENT);
-    CHECK(sc_engine_canvas_set(eng, 9, 32, 16) == SC_ERR_ARGUMENT);
+    CHECK(sc_engine_canvas_set(eng, SC_ENGINE_CANVASES, 32, 16) == SC_ERR_ARGUMENT);
     CHECK(sc_engine_canvas_set(eng, 0, 32, 16) == SC_OK);
     CHECK(sc_engine_source_upload(eng, 11, quad.data(), &how, SC_UPLOAD_KEEP) == SC_OK);
     CHECK(sc_engine_snapshot_set(eng, &snap) == SC_OK);
