@@ -20,6 +20,8 @@ using sc::vt_set_bitrate;
 
 #if defined(_WIN32)
 #  include <d3d11.h>
+#  include <d3d11_4.h>
+#  include <dxgi.h>
 #  if defined(_MSC_VER)
 #    pragma warning(push, 0)
 #  endif
@@ -2520,6 +2522,17 @@ namespace {
 // Writers whose encoder is on a graphics device of the engine's (writers_leave_device).
 std::mutex on_card_lock;
 std::vector<std::weak_ptr<Core>> on_card_writers;
+// Devices made for encoders (sc_encoder_device) and the engine's each was made beside; addresses only, no references.
+std::vector<std::pair<void *, void *>> encoder_devices;
+
+// Whether a writer on `device` goes when the engine's device `engine` does (under on_card_lock).
+bool goes_with(void *device, void *engine) {
+    if (!device) return false;  // it left the card already
+    if (device == engine) return true;
+    for (const auto &[made, beside] : encoder_devices)
+        if (made == device) return beside == engine;
+    return false;
+}
 }  // namespace
 
 namespace sc {
@@ -2534,7 +2547,7 @@ void writers_leave_device(void *device) {
         bool mine;
         {
             std::lock_guard<std::mutex> hold_core(c->lock);
-            mine = c->device == device;
+            mine = goes_with(c->device, device);
         }
         if (mine) {
             c->leave = true;
@@ -2766,6 +2779,46 @@ SC_API int sc_writer_keyframe(sc_writer *w) {
         std::lock_guard<std::mutex> hold(w->core->lock);
         w->core->key_next = true;
         return SC_OK;
+    });
+}
+
+SC_API int sc_encoder_device(void *engine_device, void **device) {
+    return sc::guarded("sc_encoder_device", [&]() -> int {
+        if (device) *device = nullptr;
+        if (!engine_device || !device) return sc::fail(SC_ERR_ARGUMENT, "sc_encoder_device: no device or output");
+#if defined(_WIN32)
+        using Microsoft::WRL::ComPtr;
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> adapter;
+        HRESULT hr = static_cast<ID3D11Device *>(engine_device)->QueryInterface(IID_PPV_ARGS(&dxgi));
+        if (SUCCEEDED(hr)) hr = dxgi->GetAdapter(&adapter);
+        if (FAILED(hr)) return sc::fail(SC_ERR_DEVICE, "sc_encoder_device: the engine's graphics card isn't known");
+        const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+        ComPtr<ID3D11Device> made;
+        hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                               D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, levels,
+                               static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &made, nullptr, nullptr);
+        if (FAILED(hr))  // as sc_device_create: a driver without video support gets one all the same
+            hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                   levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &made, nullptr,
+                                   nullptr);
+        if (FAILED(hr)) return sc::fail(SC_ERR_DEVICE, "sc_encoder_device: the graphics card made no second device");
+        ComPtr<ID3D11Multithread> guard;  // several encoders' threads use it
+        if (FAILED(made.As(&guard)))
+            return sc::fail(SC_ERR_DEVICE, "sc_encoder_device: that device can't be used from several threads");
+        guard->SetMultithreadProtected(TRUE);
+        {
+            std::lock_guard<std::mutex> hold(on_card_lock);
+            encoder_devices.erase(std::remove_if(encoder_devices.begin(), encoder_devices.end(),
+                                                 [&](const auto &d) { return d.first == made.Get(); }),
+                                  encoder_devices.end());  // an earlier one that had this address
+            encoder_devices.emplace_back(made.Get(), engine_device);
+        }
+        *device = made.Detach();
+        return SC_OK;
+#else
+        return sc::fail(SC_ERR_DEVICE, "sc_encoder_device: Windows only");
+#endif
     });
 }
 

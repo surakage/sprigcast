@@ -718,6 +718,12 @@ SC_API int sc_engine_output_unlink(sc_engine *engine, int index, int slot, int64
 SC_API int sc_engine_output_link_camera(sc_engine *engine, int index, int slot, const wchar_t *name, int width,
                                         int height, int keep);
 SC_API int sc_engine_output_camera_frames(sc_engine *engine, int index, int slot, uint64_t *frames);
+/* Another Direct3D 11 device on the same graphics card as `engine_device` (sc_engine_device), for encoders that take
+ * their pictures from memory (Twitch Enhanced Broadcasting's qualities): Direct3D lets one thread at a time into a
+ * device, so on the engine's own the encoders and its frame thread wait for each other. *device has a reference of the
+ * caller's (sc_com_release). Writers opened on it go through memory when the engine loses its card, as its own do.
+ * SC_ERR_DEVICE when there is none. Windows only. Added after interface 59; look it up before calling. */
+SC_API int sc_encoder_device(void *engine_device, void **device);
 /* IUnknown::Release on a pointer one of the calls above gave. */
 SC_API void sc_com_release(void *unknown);
 /* Checks of the crash gates (tests only), done by the frame thread on its next frame: kind 1 throws a C++

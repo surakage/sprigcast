@@ -1519,23 +1519,32 @@ class Recorder:
         if not self.uses_direct():
             # NVENC with B-frames or look-ahead (Twitch Enhanced Broadcasting's qualities): FFmpeg's NVENC opened
             # with no device makes a CUDA context of its own, about 250 MB each (the PC, 2026-11-21: +490 MB as
-            # Twitch's two encoders started). On the engine's device it needs none. Its frames still come from
+            # Twitch's two encoders started). On a Direct3D device it needs none. Its frames still come from
             # memory and the writer copies them up: look-ahead holds more frames than the engine's pool of
             # textures has. SPRIGCAST_NO_CARD_UPLOAD=1: as before.
             if not self.codec.endswith("_nvenc") or self.gpu_size is None or self._no_card_upload or \
                     os.environ.get("SPRIGCAST_NO_CARD_UPLOAD"):
                 return None
-            device = gpu_share.native_device()
+            device, self._device_held = gpu_share.encoder_device()
             if device is not None:
                 self.card_upload = True
                 self._card_lost = True  # never the engine's textures: memory frames, copied up by the writer
             return device
         return gpu_share.native_device()
 
-    card_upload = False  # the writer's encoder is on the engine's device and takes frames from memory (_card_device)
+    # the writer's encoder is on the engine's device, or the one Twitch's encoders share, and takes frames from memory
+    card_upload = False  # (_card_device)
+    _device_held = None  # keeps that shared one while this encoder runs (gpu_share.encoder_device)
     _no_card_upload = False  # that encoder couldn't start there: opened with no device, as before
 
     def _writer_session(self) -> bool:
+        """_through_writer(), letting go of the device Twitch's encoders share at its end."""
+        try:
+            return self._through_writer()
+        finally:
+            self._device_held = None
+
+    def _through_writer(self) -> bool:
         """The whole recording through the engine's writer. False when the writer couldn't start (before any
         frame was taken): the caller records through PyAV instead. Raises when it fails later."""
         from sprigcast import sprigcore
@@ -1575,8 +1584,9 @@ class Recorder:
             if not (why and self.card_upload):
                 break
             # Its encoder wouldn't start on the engine's device: once more with a device of its own, as before.
-            log.warning("%s: the encoder couldn't start on the engine's graphics device (%s); it starts on its own",
-                        self.path.stem, why)
+            log.warning("%s: the encoder couldn't start on %s graphics device (%s); it starts on its own",
+                        self.path.stem, "the encoders'" if self._device_held else "the engine's", why)
+            self._device_held = None
             self.card_upload, self._no_card_upload, self._card_lost, device = False, True, False, None
             if writer is not None:
                 writer.close()
@@ -1590,7 +1600,8 @@ class Recorder:
 
         cc608.attach(writer)  # Live captions' closed captions go into the video (CEA-608), when it's on
         log.info("%s: written by the engine (%s, %dx%d at %d fps%s)", self.path.stem, self.codec, self.out_width,
-                 self.out_height, self.fps, ", encoder on the engine's graphics device" if self.card_upload
+                 self.out_height, self.fps, ", encoder on the encoders' own graphics device" if self.card_upload and self._device_held
+                 else ", encoder on the engine's graphics device" if self.card_upload
                  else ", frames on the graphics card" if writer.on_card else "")
         self._opening = False
         self._opened.set()

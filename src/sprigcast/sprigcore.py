@@ -1283,6 +1283,19 @@ def com_release(pointer: int) -> None:
         lib.sc_com_release(pointer)
 
 
+def encoder_device(engine_device: int) -> int:
+    """A second Direct3D 11 device on the engine's graphics card (sc_encoder_device), a reference of the caller's
+    (com_release). 0 when this engine is too old to make one; raises when the card wouldn't."""
+    fn = getattr(_lib(), "sc_encoder_device", None)  # added after interface 59
+    if fn is None:
+        return 0
+    if not getattr(fn, "_sc_typed", False):
+        fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], True
+    made = ctypes.c_void_p()
+    _check(fn(engine_device, ctypes.byref(made)))
+    return made.value or 0
+
+
 SPARE_FRAMES = 12  # of each size, kept to take output frames into again
 
 
