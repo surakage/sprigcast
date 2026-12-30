@@ -256,7 +256,7 @@ export const HOME = page("SprigCast: free streaming and recording for Windows", 
   lists each one.</p>
   <div class="never">${icon("shield")}<p><strong>What SprigCast never does.</strong> It never uploads or deletes
   videos, reads your comments under videos or your private messages, or touches other Google services. Your YouTube
-  data goes only between your computer and YouTube. Read the <a href="/privacy">privacy policy</a>.</p></div>
+  data goes only between your computer and YouTube, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy). Read the <a href="/privacy">privacy policy</a>.</p></div>
 </div></section>
 
 <section><div class="wrap">
@@ -266,7 +266,7 @@ export const HOME = page("SprigCast: free streaming and recording for Windows", 
   until you press Sign out.</p>
   <p class="where">In SprigCast: Settings → Stream → TikTok → Sign in</p></div>
   <div class="never">${icon("shield")}<p><strong>What SprigCast never does.</strong> It never posts, reads your
-  videos, comments or messages, or sees your TikTok password. Your TikTok data goes only between your computer and TikTok.
+  videos, comments or messages, or sees your TikTok password. Your TikTok data goes only between your computer and TikTok, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy).
   Read the <a href="/privacy">privacy policy</a>.</p></div>
 </div></section>
 `);
@@ -279,7 +279,7 @@ export const PRIVACY = page("Privacy policy · SprigCast", "/privacy", policy("P
   <li>SprigCast runs on your computer. There are no ads, analytics or tracking. A SprigCast account is optional, and
   SprigCast works the same without one.</li>
   <li>We don't sell, rent or share your data, and we don't use it for advertising or to train AI models.</li>
-  <li>Your YouTube and TikTok data goes only between your computer and that service. We don't keep a copy of it.</li>
+  <li>Your YouTube and TikTok data goes only between your computer and that service. We don't keep a copy of it, except the sealed account details listed under SprigCast accounts if you make one.</li>
   <li>Your sign-in is encrypted on your computer by your system's keychain and always sent over HTTPS. Sign out
   deletes it.</li>
 </ul>
@@ -403,7 +403,7 @@ password, email address or phone number.</p>
 <h2>How we use and share TikTok user data</h2>
 <p>Only to show which TikTok account is connected in SprigCast. It's read when you press Sign in. We don't sell,
 rent, share or transfer your TikTok data to anyone, and never use it for advertising, profiling, analytics or
-training AI or machine learning models. It goes only between your computer and TikTok. The last step of signing in goes
+training AI or machine learning models. It goes only between your computer and TikTok, unless you link it to a SprigCast account (see SprigCast accounts below). The last step of signing in goes
 through the sign-in helper, which adds SprigCast's TikTok client secret and passes TikTok's answer straight back to
 your computer without storing or logging it.</p>
 <p>Your TikTok tokens are protected and deleted the same way as your Google ones (see below): stored only in your
