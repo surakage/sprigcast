@@ -4650,6 +4650,22 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self._gear_clicked)
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
         bar.addWidget(self.settings_button)
+        # (Petal ACCOUNT-SPEC, user 12-30 "they look good") the optional account's picture, last on the right; only
+        # in a build that has accounts
+        from sprigcast.app import account_link as account
+        from sprigcast.app.account_ui import AccountButton
+
+        self.account_button = AccountButton()
+        self.account_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._account_clicked))
+        account_slot = bar.addWidget(self.account_button)
+        account_slot.setVisible(account.available())
+        self._account_slot = account_slot
+        self._account_stop = account.listen(lambda: QTimer.singleShot(0, self, self.account_button.show_state))
+        if account.available():
+            self._account_watch = QTimer(self)
+            self._account_watch.setInterval(60_000)
+            self._account_watch.timeout.connect(self._account_tick)
+            QTimer.singleShot(8000, self, self._account_start)
         self._set_header_clock("Offline", False)
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
@@ -14030,6 +14046,8 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
             button.setFixedSize(size, size)
+        if getattr(self, "account_button", None) is not None:
+            self.account_button.set_size(size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
@@ -14841,6 +14859,75 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
     # Settings window -------------------------------------------------------------
+
+    def _account_clicked(self) -> None:
+        """Signed out: Sign In at once. Signed in: the account's menu under the picture, right edges in line."""
+        from sprigcast.app import account_link as account
+        from sprigcast.app import account_ui
+
+        if not account.signed_in():
+            account_ui.sign_in(self)
+            return
+        button = self.account_button
+        menu = account_ui.account_menu(self, lambda: self._open_settings("Account"),
+                                       lambda: account_ui._try(self, account.back_up_now), account.sign_out)
+        button.open = True
+        button.update()
+        try:
+            menu.exec(button.mapToGlobal(QPoint(button.width() - account_ui.MENU_WIDE, button.height() + 6)))
+        finally:
+            button.open = False
+            button.update()
+            menu.deleteLater()
+
+    def _account_start(self) -> None:
+        """(Root's client) the account's own work: busy while live or recording, a backup after a change (its
+        tick, on a worker), and the account read once at start."""
+        from sprigcast.app import account_link
+
+        try:
+            client = account_link.one()
+        except account_link.NotReady:
+            return
+        client.busy = lambda: self.streaming is not None or self.recording is not None
+        self._account_seen = self._account_stamp()
+        threading.Thread(target=self._account_read, name="account read", daemon=True).start()
+        self._account_watch.start()
+
+    @staticmethod
+    def _account_read() -> None:
+        from sprigcast.app import account_link
+
+        try:
+            if account_link.one().signed_in():
+                account_link.one().refresh()
+                account_link.fetch_pictures()
+        except Exception:  # noqa: BLE001 (offline at start: the menu shows the last words it has)
+            log.info("account: couldn't read the account at start", exc_info=True)
+
+    def _account_stamp(self) -> tuple:
+        """When the garden and the settings were last written: a change means a backup is due."""
+        from PySide6.QtCore import QSettings
+
+        stamps = []
+        for path in (self.scenes_path, Path(QSettings().fileName())):
+            try:
+                stamps.append(path.stat().st_mtime)
+            except OSError:
+                stamps.append(0.0)
+        return tuple(stamps)
+
+    def _account_tick(self) -> None:
+        from sprigcast.app import account_link
+
+        client = account_link.one()
+        if not client.signed_in():
+            return
+        stamp = self._account_stamp()
+        if stamp != getattr(self, "_account_seen", None):
+            self._account_seen = stamp
+            client.something_changed()
+        threading.Thread(target=client.tick, name="account backup", daemon=True).start()
 
     def _gear_clicked(self) -> None:
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")
