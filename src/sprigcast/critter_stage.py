@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast import art_packs
-from sprigcast.core import pacing
+from sprigcast.core import hurry, pacing
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +117,9 @@ class Film:
         i = first + max(0, min(count - 1, int(i)))
         self.used = time.monotonic()
         with self._more:
+            if hurry.on() and len(self.pictures) <= i and not self.done:
+                hurry.missed()  # the window's thread: painted again once it's read
+                return None
             self._more.wait_for(lambda: len(self.pictures) > i or self.done, WAIT_S)
             return self.pictures[i] if len(self.pictures) > i else None
 
