@@ -74,7 +74,7 @@ def data_file(name: str) -> Path | None:
 def load_json(path: Path | None) -> dict:
     if path is None:
         return {}
-    waiting = _WAITING.get(path)  # (save_soon) saved a moment ago and not on the disk yet
+    waiting = _UNSAVED.get(path)  # (save_soon) saved a moment ago and not on the disk yet
     if waiting is None and not path.exists():
         return {}
     try:
@@ -150,12 +150,12 @@ def save_json(path: Path | None, data: dict) -> None:
     so it tries again a few times."""
     if path is None:
         return
-    older = _WAITING.get(path)
+    older = _UNSAVED.get(path)
     text = json.dumps(data)
     with _SAVING:
         with _SOON:
-            if older is not None and _WAITING.get(path) is older:
-                del _WAITING[path]  # (an older version still waiting is never written over this one)
+            if older is not None and _UNSAVED.get(path) is older:
+                del _UNSAVED[path]  # (an older version still waiting is never written over this one)
         _write(path, text)
 
 
@@ -182,9 +182,9 @@ SAVE_TRIES = 6  # about 0.75 s in all
 # Files that change with the chat (a viewer's Baskets, their Field Journal, a critter's health) are saved many times a
 # minute from the window's thread. A busy disk held one of those writes for 0.8 and 0.9 s on the 24/7 Mac (Maple, 0.7
 # test build 8), and the window with it: save_soon keeps the newest version of each file here for a helper thread.
-_WAITING: dict[Path, str] = {}  # what isn't on the disk yet; load_json reads it from here
-_SOON = threading.Lock()  # held only to look at or change _WAITING, never while writing
-_WRITER = [False]  # the helper is running
+_UNSAVED: dict[Path, str] = {}  # what isn't on the disk yet; load_json reads it from here
+_SOON = threading.Lock()  # held only to look at or change _UNSAVED, never while writing
+_SAVER = [False]  # the helper is running
 
 
 def save_soon(path: Path | None, data: dict) -> None:
@@ -194,37 +194,48 @@ def save_soon(path: Path | None, data: dict) -> None:
         return
     text = json.dumps(data)
     with _SOON:
-        _WAITING[path] = text
-        if _WRITER[0]:
+        _UNSAVED[path] = text
+        if _SAVER[0]:
             return
-        _WRITER[0] = True
+        _SAVER[0] = True
     try:
         threading.Thread(target=_write_waiting, args=(True,), name="community-save").start()
     except RuntimeError:  # (no new thread to be had, or Python is closing) written here, then
         with _SOON:
-            _WRITER[0] = False
+            _SAVER[0] = False
         finish_saves()
 
 
 def _write_waiting(helper: bool = False) -> None:
-    while True:
-        with _SAVING:
+    """One file that can't be written is logged and let go; the others are still written, and the next save starts
+    a helper again (0.7 build 12: one bad entry stopped every save until SprigCast closed)."""
+    try:
+        while True:
+            with _SAVING:
+                with _SOON:
+                    path, text = next(iter(_UNSAVED.items()), (None, ""))
+                    if path is None:
+                        if helper:
+                            _SAVER[0] = False
+                        return
+                try:
+                    _write(path, text)
+                except Exception:  # noqa: BLE001 (whatever is wrong with this one, the rest still has to be saved)
+                    log.warning("community plugin: a file couldn't be saved; going on with the others", exc_info=True)
+                with _SOON:
+                    if _UNSAVED.get(path) is text:
+                        del _UNSAVED[path]
+    except BaseException:
+        if helper:
             with _SOON:
-                path, text = next(iter(_WAITING.items()), (None, ""))
-                if path is None:
-                    if helper:
-                        _WRITER[0] = False
-                    return
-            _write(path, text)
-            with _SOON:
-                if _WAITING.get(path) is text:
-                    del _WAITING[path]
+                _SAVER[0] = False
+        raise
 
 
 def finish_saves() -> None:
     """Everything save_soon still holds is on the disk when this returns (before a file is copied, swapped or
     removed, and as SprigCast closes)."""
-    if _WAITING:
+    if _UNSAVED:
         _write_waiting()
 
 
@@ -1178,8 +1189,8 @@ def ending_changed(data: dict) -> None:
 
 # This stream's redemptions, for Tools → Rewards' This Session (newest last; who, which reward, when). Cleared when
 # the stream ends (session_redeems sees a new stream start).
-_REDEEMED: deque = deque(maxlen=300)
-_REDEEMED_FOR = [None]  # the stream they were heard in (plugin_hooks.output_since("stream"))
+_SESSION_REDEEMS: deque = deque(maxlen=300)
+_SESSION_REDEEMS_FOR = [None]  # the stream they were heard in (plugin_hooks.output_since("stream"))
 
 
 def session_redeems(platform: str, reward_id: str) -> list[dict]:
@@ -1188,9 +1199,9 @@ def session_redeems(platform: str, reward_id: str) -> list[dict]:
     from sprigcast import plugin_hooks
 
     since = plugin_hooks.live_for_viewers()
-    if since is None or _REDEEMED_FOR[0] != since:
+    if since is None or _SESSION_REDEEMS_FOR[0] != since:
         return []
-    return [{"user": e[2], "at": e[3]} for e in reversed(list(_REDEEMED))
+    return [{"user": e[2], "at": e[3]} for e in reversed(list(_SESSION_REDEEMS))
             if e[0] == platform and e[1] == reward_id and e[3] >= since]
 
 
@@ -1200,11 +1211,12 @@ def _keep_redeem(event) -> None:
     since = plugin_hooks.live_for_viewers()
     if since is None or getattr(event, "test", False):
         return  # offline (or a test from events.test): not part of a stream's session
-    if _REDEEMED_FOR[0] != since:  # a new stream: the last one's are gone
-        _REDEEMED.clear()
-        _REDEEMED_FOR[0] = since
-    _REDEEMED.append((str(event.platform), str(getattr(event, "reward_id", "") or ""),
-                      str(getattr(event, "user", "") or ""), float(getattr(event, "at", 0.0) or time.monotonic())))
+    if _SESSION_REDEEMS_FOR[0] != since:  # a new stream: the last one's are gone
+        _SESSION_REDEEMS.clear()
+        _SESSION_REDEEMS_FOR[0] = since
+    _SESSION_REDEEMS.append((str(event.platform), str(getattr(event, "reward_id", "") or ""),
+                             str(getattr(event, "user", "") or ""),
+                             float(getattr(event, "at", 0.0) or time.monotonic())))
 
 
 def _heard_redeem(event) -> None:
