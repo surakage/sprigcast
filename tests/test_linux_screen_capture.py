@@ -20,10 +20,13 @@ def xserver(monkeypatch):
         pytest.skip("no Xvfb here")
     # Xvfb picks a free display itself and writes its number once it takes connections (-displayfd): a fixed
     # ":96" and a 0.8 s wait gave "connection reset" on the CI runner when the server wasn't ready yet
+    # -noreset: else it starts over each time its last client leaves (list_monitors does), and whoever connects just
+    # then is cut off: about 3 in 10 on a busy machine
     import os
 
     read, write = os.pipe()
-    proc = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1280x720x24", "-nolisten", "tcp"],
+    proc = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1280x720x24", "-nolisten", "tcp",
+                             "-noreset"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=(write,))
     os.close(write)
     number = b""

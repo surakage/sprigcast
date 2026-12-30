@@ -34,6 +34,7 @@ import os
 import sys
 import threading
 import time
+import weakref
 from ctypes import POINTER, Structure, byref, c_float, c_int, c_uint32, c_void_p
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,63 @@ def native_device():
 
 
 _elsewhere_said = False
+
+
+class EncoderDevice:
+    """The Direct3D device Twitch's encoders share, apart from the engine's (encoder_device). It goes when the last
+    encoder holding this does."""
+
+    def __init__(self, pointer: int, beside: int):
+        self.pointer, self.beside = pointer, beside
+
+    def alive(self) -> bool:
+        return _method(c_void_p(self.pointer), DEV_REMOVED_REASON, ctypes.c_long)() == 0
+
+    def __del__(self):
+        from sprigcast import sprigcore
+
+        pointer, self.pointer = self.pointer, 0
+        if pointer:
+            sprigcore.com_release(pointer)
+
+
+encoders_apart = False  # set when going live: other encoders will run beside Twitch's (MainWindow)
+_encoders = None  # weakref to the EncoderDevice in use
+
+
+def encoder_device() -> tuple:
+    """(device, holder) for an encoder that takes its pictures from memory: a device of the encoders' own on the
+    engine's card, one for all of them, kept while a holder is. (the engine's, None) where there can't be one, unless
+    encoders_apart (or SPRIGCAST_ENCODERS_APART=1), or with SPRIGCAST_ENCODERS_ON_ENGINE=1; (None, None) as native_device(). The device has a reference of the caller's.
+
+    On the engine's own device Twitch's four encoders and two for clips or a recording held up its frame thread:
+    23% of frames drawn late, 4% apart (PC, RTX 5060 Ti, 2026-12-29), 0.1% with only one of the two groups. The
+    second device costs about 350 MB, so only when both groups will run."""
+    global _encoders
+    from sprigcast import sprigcore
+
+    engine = native_device()
+    apart = encoders_apart or os.environ.get("SPRIGCAST_ENCODERS_APART")
+    if engine is None or not apart or os.environ.get("SPRIGCAST_ENCODERS_ON_ENGINE"):
+        return engine, None
+    with _lock:
+        held = _encoders() if _encoders is not None else None
+        try:
+            if held is None or held.beside != engine.value or not held.alive():
+                pointer = sprigcore.encoder_device(engine.value)
+                if not pointer:
+                    return engine, None
+                held = EncoderDevice(pointer, engine.value)
+                _encoders = weakref.ref(held)
+                log.info("NVENC: a graphics device of their own for the stream's encoders, apart from the engine's")
+            device = c_void_p(held.pointer)
+            _method(device, 1, c_uint32)()  # AddRef: the caller's
+        except Exception as exc:  # noqa: BLE001 - on the engine's, as before
+            log.warning("NVENC: no graphics device of their own for the stream's encoders (%s); they use the engine's",
+                        exc)
+            return engine, None
+    _release(engine)
+    return device, held
 
 
 def _has_nvenc(device) -> bool:

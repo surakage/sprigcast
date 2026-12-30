@@ -397,3 +397,53 @@ def test_raising_the_target_is_a_switch(gt):
     second.setChecked(False)
     assert dialog.values()["goal_1_raise"] == 5 and dialog.values()["goal_2_raise"] == 0
     dialog.close()
+
+
+def test_a_tiktok_coins_goal_counts_gift_coins_from_tiktok_only(gt):
+    """(user 2026-12-30) TikTok gifts, through TikFinity: a goal counts their coins, a Rose ×10 adds 10; bits and
+    other places' gifts don't count toward it, and it's only offered where TikFinity runs (Windows)."""
+    from sprigcast.chat import tikfinity
+
+    s = {**gt.GoalTrackerSource.defaults, "goal_1": "gifts", "goal_1_from": "all", "goal_1_count": 5,
+         "goal_2": "bits", "goal_3": ""}
+    message = tikfinity.message_from("gift", {"uniqueId": "fern", "giftName": "Rose", "diamondCount": 1,
+                                              "repeatCount": 10, "giftType": 1, "repeatEnd": True})
+    assert (message.kind, message.count) == ("Gift", 10)
+    after = gt.heard(s, message.kind, message.platform, message.count)
+    assert (after["goal_1_count"], after["goal_2_count"]) == (15, 0)
+    assert gt.heard(s, "Gift", "twitch", 3) is None and gt.heard(s, "Cheer", "tiktok", 3)["goal_1_count"] == 5
+    assert gt.from_choices("gifts") == [("tiktok", "TikTok")]
+    assert gt.goals(s)[0]["name"] == "TikTok Coins"  # a saved one shows on every system
+    assert ("gifts" in dict(gt.TRACKS)) == (sys.platform == "win32")
+    ids = [sid for sid, _l, _p in gt.GoalTrackerSource.simulations(s)]
+    assert ids == ["twitch:cheer", "tiktok:cheer"]
+    rows = gt.simulated_rows(s, "tiktok:cheer")
+    assert (rows[0]["count"], rows[1]["count"]) == (10, 0)
+
+
+def test_a_saved_coins_goal_shows_its_name_and_big_targets_fit(gt, monkeypatch):
+    """(Thyme) on Mac or Linux a coins goal saved on Windows shows as TikTok Coins, never offered to anyone else;
+    (Petal) a 1,000,000 coins target is kept whole, not cut to the box's old 100,000 limit."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import theme
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    theme.apply_theme(app)
+    cls = gt.GoalTrackerSource
+    monkeypatch.setattr(gt, "TRACKS", [t for t in gt._ALL_TRACKS if t[0] != "gifts"])
+    monkeypatch.setattr(cls, "choices", {**cls.choices, **{gt._key(n, ""): gt.TRACKS for n in gt.GOALS}})
+    s = {**cls.defaults, "goal_1": "gifts", "goal_1_from": "tiktok", "goal_1_target": 1_000_000,
+         "goal_1_count": 125_000}
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), s, None, cls=cls,
+                       collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    try:
+        assert d.fields["goal_1"].currentText() == "TikTok Coins"
+        assert d.fields["goal_2"].findData("gifts") < 0  # not offered where it wasn't picked
+        assert d.fields["goal_1_target"].value() == 1_000_000 and d.fields["goal_1_count"].value() == 125_000
+        assert d.fields["goal_1_target"].maximum() == gt.MOST
+    finally:
+        d.deleteLater()

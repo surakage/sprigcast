@@ -2266,7 +2266,7 @@ def test_letter_race_settings_are_short_steps_of_cards():
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "Rounds", "Categories", "Leaves", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Quick Start"] == ["mode", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     assert steps["Categories"] == ["categories"] and steps["Leaderboard"] == ["monthly_reset"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
@@ -2353,7 +2353,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     steps = dict(plugin_steps.plan(cls, keys))
     assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaves and Shop",
                            "Sound and Chat", "Leaderboard", "Pick a Look"]  # nothing is left for More
-    assert steps["Quick Start"] == ["command", "twitch_reward_id", "kick_reward_id", "only_live",
+    assert steps["Quick Start"] == ["command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                                     "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     placed = [k for members in steps.values() for k in members]
     assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
@@ -2367,7 +2367,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     for title, names in cards.items():  # a step with cards names its first one at its first key
         assert not names or steps[title][0] in cls.step_bars, title
     # the card pieces name settings that are there, of the right kind
-    assert cls.place_cards == tuple(steps["Quick Start"][4:])
+    assert cls.place_cards == tuple(steps["Quick Start"][5:])
     assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
     assert set(cls.pick_cards["card_size"]) == {k for k, _w in cls.choices["card_size"]}
     assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.ranges["day_from"][3] == " h"

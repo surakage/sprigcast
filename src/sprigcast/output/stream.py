@@ -979,7 +979,7 @@ class StreamSession:
         enhanced: list = []
         for t in targets:
             if t.enhanced is not None:
-                st, mine = cls._one(t, codec, encoder, delay_s, start_time)
+                st, mine = cls._one(t, codec, encoder, delay_s, start_time, extra_tracks)
                 taps += mine
                 owned[id(st)] = mine
                 enhanced.append((t.canvas.id, st))
@@ -1058,13 +1058,15 @@ class StreamSession:
         return session
 
     @staticmethod
-    def _one(t: StreamTarget, codec: str, encoder, delay_s: float, start_time: float):
+    def _one(t: StreamTarget, codec: str, encoder, delay_s: float, start_time: float,
+             extra_tracks: tuple[str, ...] = ()):
         """Start one destination with its own encoder. Returns it and its frame taps (not added yet)."""
         from sprigcast.output.enhanced_stream import EnhancedStreamer
 
         c = t.canvas
         if t.enhanced is not None:
-            st = EnhancedStreamer(t.name, t.enhanced, t.canvases or [c], start_time, user_key=t.key)
+            st = EnhancedStreamer(t.name, t.enhanced, t.canvases or [c], start_time, user_key=t.key,
+                                  extra_tracks=extra_tracks)
             taps = st.frame_taps()
         else:
             fps = min(t.fps or c.fps, c.fps)
@@ -1158,7 +1160,7 @@ class StreamSession:
             self.engine.mixer.add_tap(link.push_audio, (audio_of(enc),))
             self.engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
             return link
-        st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter())
+        st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter(), getattr(self, "extra_tracks", ()))
         self.streamers.append((target.canvas.id, st))
         self.taps += mine
         self.__dict__.setdefault("owned", {})[id(st)] = mine
@@ -1335,9 +1337,10 @@ class StreamSession:
 
     def clip_encoders(self) -> dict:
         """encoders_by_canvas(), and for a canvas without one Twitch Enhanced Broadcasting's best quality: clips keep
-        their seconds there while live, instead of in an encoder of their own. Two of those beside its four qualities
+        their seconds there while live, and a recording started then is written from it, instead of in encoders of
+        their own. Two of those beside its four qualities
         held up the graphics card's one connection: 6 to 17% of frames drawn late on the PC, 0.1% with clips off
-        (0.7 builds 11 and 12's trial, 2026-12-29). The quality encodes sound too from then on (the streams' mix)."""
+        (0.7 builds 11 and 12's trial, 2026-12-29), and two for a recording 23%. The quality encodes sound too from then on (the streams' mix)."""
         found = self.encoders_by_canvas()
         best: dict = {}
         for _, st in self.streamers:
