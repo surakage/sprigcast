@@ -314,7 +314,14 @@ def gift_line(settings: dict[str, Any], gift_name: str):
     """The first card whose TikTok Gift is this gift, or None."""
     wanted = _plain_gift(gift_name)
     lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
-    return next((x for x in lines if wanted and _plain_gift(x.gift) == wanted), None) if wanted else None
+    found = [x for x in lines if wanted and _plain_gift(x.gift) == wanted]
+    if len(found) > 1 and wanted not in _TWICE:
+        _TWICE.add(wanted)
+        log.info("punishments: %d cards pick the same TikTok gift; only the first plays", len(found))
+    return found[0] if found else None
+
+
+_TWICE: set[str] = set()  # gifts already said (once) to be on more than one card
 
 
 def _tiktok_say(settings: dict[str, Any], text: str) -> None:

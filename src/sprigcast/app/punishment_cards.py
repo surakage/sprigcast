@@ -219,6 +219,7 @@ class PunishmentCards:
         self.gift = combo(9, ElideCombo)
         self.gift.setFixedWidth(PICK_W)
         self.gift.setEditable(True)
+        self.gift.lineEdit().setTextMargins(-2, 0, 0, 0)  # (Petal) its words line up with the other drop-downs
         self.gift.addItem(tt("None"), "")
         from sprigcast.chat import tikfinity
 
@@ -254,6 +255,7 @@ class PunishmentCards:
         self.ext.currentIndexChanged.connect(lambda _i: self._set("ext", self.ext.currentData()))
         self.chat.toggled.connect(self._chat_set)
         self.gift.currentIndexChanged.connect(lambda _i: self._gift_set())
+        self.gift.currentTextChanged.connect(lambda text: self.rows["gift"].setToolTip(text))  # whole, on hover
         self.gift.lineEdit().editingFinished.connect(self._gift_set)
 
     def _gift_set(self) -> None:
@@ -299,6 +301,7 @@ class PunishmentCards:
                 self.gift.addItem(gift, gift)
                 at = self.gift.count() - 1
             self.gift.setCurrentIndex(max(0, at))
+            self.gift.lineEdit().setCursorPosition(0)  # a long name shows from its start
             if filters:
                 self._list_leaves(item)
         finally:
