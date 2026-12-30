@@ -448,6 +448,19 @@ def _type_problem(usual: Any, value: Any) -> str:
     return ""
 
 
+def _unknown_settings(kind: str, sent: dict[str, Any]) -> list[str]:
+    """Settings an app sent that the kind doesn't have (kept, but nothing reads them), so the answer can say so.
+    Only for kinds that list their settings and check none themselves (a plugin's check_settings may take more)."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(kind)
+    defaults = getattr(cls, "defaults", None) or {}
+    if not defaults or getattr(cls, "check_settings", None) is not None:
+        return []
+    known = set(defaults) | ({"sound"} if kind == "browser" else set()) | ({"file"} if "path" in defaults else set())
+    return sorted(k for k in sent if k not in known)
+
+
 def _checked_settings(col, kind: str, settings: dict[str, Any]) -> dict[str, Any]:
     """Settings an app sends, checked by the source's kind when it can (a plugin's check_settings(col, settings)
     returns them tidied, e.g. a name matched to an id, or raises ValueError saying what's wrong)."""
@@ -462,7 +475,12 @@ def _checked_settings(col, kind: str, settings: dict[str, Any]) -> dict[str, Any
         settings["mute"] = sound == "off"
         if sound != "off":
             settings["audio_to_mixer"] = sound == "sprigcast"
-    for key, usual in (getattr(cls, "defaults", None) or {}).items():
+    defaults = getattr(cls, "defaults", None) or {}
+    if "path" in defaults and "file" not in defaults and "file" in settings and "path" not in settings:
+        # A media leaf's file is its path: "file" was taken and dropped, so the leaf played nothing (Dew, build 12)
+        settings = dict(settings)
+        settings["path"] = settings.pop("file")
+    for key, usual in defaults.items():
         # A value of another type than the kind's own (a list for a number, nothing for text) made the source
         # fail every time it was drawn (sim PC 2026-11-28).
         if key in settings and (problem := _type_problem(usual, settings[key])):
@@ -1954,12 +1972,16 @@ class NativeApi:
             source="name or id", settings="{key: value}")
     def source_set(self, data):
         source = self._source(data, "source")
-        settings = _checked_settings(self.col, source.kind, _get(data, "settings", dict))
+        sent = _get(data, "settings", dict)
+        settings = _checked_settings(self.col, source.kind, sent)
         before = source.settings
         source.settings = {**source.settings, **settings}
         sound_changed(source, before)
         self.host.commit("sources")
-        return {"id": source.id, "settings": dict(source.settings)}
+        out = {"id": source.id, "settings": dict(source.settings)}
+        if unknown := _unknown_settings(source.kind, sent):
+            out["unknown"] = unknown
+        return out
 
     @action("source.new", "Make a source (a browser page, text, image...). Put it in a bloom with item.add.",
             name="name", kind="browser, text, image, color, media...", settings="?{key: value}, e.g. url, width, height")
@@ -1978,6 +2000,7 @@ class NativeApi:
             raise ApiError("busy", f"There's already a source called {name!r}.", field="name", reason="already_exists")
         defaults = dict(getattr(source_class(kind), "defaults", None) or {})
         recognized = self._smart_link(kind, settings)
+        unknown = _unknown_settings(kind, settings)
         settings = _checked_settings(self.col, kind, settings)
         source = SourceConfig(id=self.col.new_source_id(kind), kind=kind, name=name, settings={**defaults, **settings})
         self.col.sources.append(source)
@@ -1985,6 +2008,8 @@ class NativeApi:
         out = {"id": source.id, "name": source.name, "kind": kind, "settings": dict(source.settings)}
         if kind == "browser":
             out["recognized"] = recognized
+        if unknown:
+            out["unknown"] = unknown  # kept, but this kind has no such setting: a misspelling, most likely
         return out
 
     def _smart_link(self, kind: str, settings: dict[str, Any]) -> dict[str, str] | None:
