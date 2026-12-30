@@ -5376,7 +5376,7 @@ class MainWindow(QMainWindow):
         if files:
             self.repot(files)
 
-    def repot(self, files: list[Path], delete_original: bool = False):
+    def repot(self, files: list[Path], delete_original: bool = False, then=None):
         """Remux each file into an MP4 next to it on a background thread (no re-encoding, so it takes seconds
         and keeps the quality), then say how it went in the status bar."""
         from sprigcast.output.naming import remux_later
@@ -5384,12 +5384,14 @@ class MainWindow(QMainWindow):
         word = "file" if len(files) == 1 else "files"
         self.statusBar().showMessage(tr("Repotting {value} {word} as MP4…", value=len(files), word=word))
         reporter = _Repotted(self)
-        reporter.done.connect(lambda made: self._repotted(files, made, reporter),
+        reporter.done.connect(lambda made: self._repotted(files, made, reporter, then),
                               Qt.ConnectionType.QueuedConnection)  # emitted on the repot thread
         return remux_later(files, delete_original, done=reporter.done.emit)
 
-    def _repotted(self, files: list[Path], made: list, reporter) -> None:
+    def _repotted(self, files: list[Path], made: list, reporter, then=None) -> None:
         reporter.deleteLater()
+        if then is not None:
+            then(made)
         missed = len(files) - len(made)
         if not missed:
             text = f"Repotted {made[0].name}" if len(made) == 1 else f"Repotted {len(made)} files as MP4"
@@ -13613,10 +13615,21 @@ class MainWindow(QMainWindow):
         repot, delete = repot_choice()
         repot = repot and not errors and not low_disk  # a repotted copy needs room the drive hasn't got
         movs = [p for p in session.paths if p.suffix.lower() == ".mov"] if repot else []
+        mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
+        # record.saved names the files on disk once every step below is done (Dew, build 12: record.stop said the
+        # .mkv, then "save as MP4" left only the .mp4s, and an app opening the answer found nothing)
+        steps = {"left": 1 + (1 if repot and mkvs and not errors else 0), "made": []}
+
+        def step_done(made) -> None:
+            steps["made"] += list(made or [])
+            steps["left"] -= 1
+            if steps["left"] == 0:
+                self._recording_saved(session.paths, steps["made"])
 
         # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
         whole = _Repotted(self)  # carries "finished" back to the window
-        whole.done.connect(lambda _done: movs and self.repot(movs, delete), Qt.ConnectionType.QueuedConnection)
+        whole.done.connect(lambda _done: self.repot(movs, delete, then=step_done) if movs else step_done([]),
+                           Qt.ConnectionType.QueuedConnection)
         # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
         if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
             whole.done.emit([])
@@ -13629,9 +13642,15 @@ class MainWindow(QMainWindow):
             if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
                 self._saved_note(tr("Recording saved"), file=session.paths[0],
                                  detail=names if len(session.paths) > 1 else "")
-            mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
-                self.repot(mkvs, delete)
+                self.repot(mkvs, delete, then=step_done)
+
+    def _recording_saved(self, paths: list, made: list) -> None:
+        """Every file of a stopped recording is closed, finished and repotted: record.saved names those on disk."""
+        files = [str(p) for p in dict.fromkeys([*map(Path, paths), *map(Path, made)]) if Path(p).exists()]
+        control = getattr(self, "control", None)
+        if control is not None:
+            control.native_broadcast("record.saved", {"files": files})
 
     def _step_down_recording(self, session, missing: float) -> None:
         """A recording that lost much of its picture: the next one is a whole step lighter by itself (smaller,

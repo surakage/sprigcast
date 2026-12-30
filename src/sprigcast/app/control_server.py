@@ -311,6 +311,7 @@ class WindowHost:
             return None
         paths = getattr(session, "paths", [])
         return {"seconds": session.elapsed, "path": str(paths[0]) if paths else "",
+                "files": [str(p) for p in paths],  # one per canvas recorded
                 "paused": bool(getattr(session, "paused", False))}
 
     def pause_record(self, pause: bool | None) -> str | None:

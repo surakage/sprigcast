@@ -128,7 +128,7 @@ def test_outputs_and_transitions():
     assert _ok(api, "stream.status")["on"] is True
     _ok(api, "stream.stop")
     _ok(api, "record.start")
-    assert _ok(api, "record.stop") == {"file": "C:/rec.mkv"}
+    assert _ok(api, "record.stop") == {"file": "C:/rec.mkv", "files": ["C:/rec.mkv"]}
     first = _ok(api, "clip.save")
     assert (first["saved"], first["started"], first["clip"]) == ([], True, False)
     assert "No clip was saved" in first["note"] and "clips.changed" in first["note"]
@@ -617,6 +617,11 @@ def test_plugins_simulate_finds_the_running_leaf_through_the_host():
     assert shown == ["twitch:follow"]
     assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
     assert _fails(api, "plugins.simulate", source="nope", simulation="twitch:follow") == "not_found"
+    # Listed but can't show now (Dew, build 12: Pond Cast while another Preview shows): busy, not "has none"
+    api.plugins_simulations = lambda data: {"simulations": [{"id": "twitch:fight", "label": "A fight",
+                                                             "platform": "twitch"}]}
+    assert _fails(api, "plugins.simulate", source="cam", simulation="twitch:fight") == "busy"
+    assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
 
 
 def test_a_sound_goes_in_and_out_of_the_vod_safe_mix():
@@ -687,3 +692,25 @@ def test_chat_send_can_answer_in_one_youtube_streams_chat(monkeypatch):
     assert _ok(api, "chat.send", text="hi", platform="youtube")["sent"] == ["youtube"]
     assert _fails(api, "chat.send", text="hi", platform="twitch", room="BBBBBBBBBBB") == "bad_request"
     assert said == [("youtube@BBBBBBBBBBB",), ("youtube",)]
+
+
+def test_record_saved_names_the_files_left_on_disk(tmp_path):
+    """Dew, build 12: record.stop named the .mkv, but Save as MP4 left only the .mp4s; record.saved names those."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app.main_window import MainWindow
+
+    sent = []
+
+    class Control:
+        def native_broadcast(self, name, data):
+            sent.append((name, data))
+
+    class Window:
+        control = Control()
+
+    mkvs = [tmp_path / "a horizontal.mkv", tmp_path / "a vertical.mkv"]
+    made = [p.with_suffix(".mp4") for p in mkvs]
+    for p in made:
+        p.write_bytes(b"x")  # the .mkvs were deleted after repotting
+    MainWindow._recording_saved(Window(), mkvs, made)
+    assert sent == [("record.saved", {"files": [str(p) for p in made]})]

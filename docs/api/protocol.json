@@ -1398,6 +1398,17 @@
       }
     },
     {
+      "name": "record.saved",
+      "group": "output",
+      "about": "A stopped recording's files are closed and finished, under their last names (with Save as MP4 on, the .mp4s).",
+      "fields": [
+        "files"
+      ],
+      "fieldTypes": {
+        "files": "array"
+      }
+    },
+    {
       "name": "replay.ended",
       "group": "plugin",
       "plugin": "Instant replay",
@@ -9858,6 +9869,11 @@
           "about": "the file (when on)"
         },
         {
+          "name": "files",
+          "type": "array",
+          "about": "every file being written, one per canvas (when on)"
+        },
+        {
           "name": "paused",
           "type": "boolean",
           "about": "paused (when on)"
@@ -9867,10 +9883,22 @@
     {
       "name": "record.stop",
       "group": "record",
-      "about": "Stop recording.",
+      "about": "Stop recording. Answers the files as they are being written (one per canvas); record.saved names them once they are closed and finished (with Save as MP4 on, the .mp4s).",
       "fields": [],
       "looksOnly": false,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "file",
+          "type": "string",
+          "about": "the first file, as it is being written"
+        },
+        {
+          "name": "files",
+          "type": "array",
+          "about": "every file, one per canvas (record.saved gives their last names)"
+        }
+      ]
     },
     {
       "name": "record.toggle",
