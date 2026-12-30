@@ -2737,19 +2737,6 @@ class SettingsDialog(CardDialog):
             box.setCurrentIndex(max(0, box.findData(value)))
             self.fields[key] = box
             return box
-        live = dict(getattr(self._cls, "live_choices", None) or {})
-        if key in live:  # (Aster) a drop-down the plugin fills from the other settings, read again as they change
-            box = combo()
-            try:
-                options = list(live[key](dict(getattr(self, "_opened_with", None) or {})))
-            except Exception:  # noqa: BLE001 - nothing to offer yet
-                log.info("settings: a live list couldn't be read", exc_info=True)
-                options = []
-            for data, label in options:
-                box.addItem(str(label), data)
-            box.setCurrentIndex(max(0, box.findData(value)))
-            self.fields[key] = box
-            return box
         if key in self.choices:
             options = self.choices[key]
             try:

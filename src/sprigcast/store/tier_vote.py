@@ -49,6 +49,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -74,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 82, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1708,6 +1709,13 @@ TIERS_ACROSS, TIER_TILE_H = 5, 52
 def tier_tiles(text: str, dialog):
     """The "tiers" setting's editor for the settings pop-up (own_fields). It holds the setting's text like a text
     box does (text, setText, textChanged)."""
+    return _tier_tiles_class()(text, dialog)
+
+
+@functools.cache
+def _tier_tiles_class():
+    """The editor's class, made once (no Qt at import). (Dew 2026-12-30) A class made anew for each pop-up was never
+    let go by Qt, and it held the pop-up it was made for: every opening stayed in memory."""
     from PySide6.QtCore import QRectF, Qt, Signal
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
     from PySide6.QtWidgets import (
@@ -1788,7 +1796,7 @@ def tier_tiles(text: str, dialog):
         textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
         own_row = True  # the whole width of its panel, no name beside it
 
-        def __init__(self) -> None:
+        def __init__(self, text: str, dialog) -> None:
             super().__init__()
             self.tiers: Tiers = tiers_of(text)
             self.at, self.busy, self.reset = -1, False, None
@@ -2006,7 +2014,7 @@ def tier_tiles(text: str, dialog):
             if sure:
                 self.setText(TIER_TEXT)
 
-    return TierTiles()
+    return TierTiles
 
 
 # The Tier Board ----------------------------------------------------------------------------------------------------
@@ -2119,7 +2127,13 @@ def open_board(api) -> None:
     window.show()
 
 
-def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt at import)
+def BoardWindow(api, width: int = 980):  # noqa: N802
+    return _board_class()(api, width)
+
+
+@functools.cache
+def _board_class():
+    """The Tier Board's class, made once on first use (no Qt at import; a class per window is never let go)."""
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -2373,7 +2387,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             p.end()
 
     class _Board(card.CardDialog):
-        def __init__(self) -> None:
+        def __init__(self, api, width: int) -> None:
             super().__init__("Tier Board", None, width=width)
             self.setModal(False)
             self.api = api
@@ -2661,7 +2675,7 @@ def BoardWindow(api, width: int = 980):  # noqa: N802 (made on first use: no Qt 
             self.rows.fit()
             self.rows.update()
 
-    return _Board()
+    return _Board
 
 
 try:
