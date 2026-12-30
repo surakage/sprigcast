@@ -640,7 +640,8 @@ def _measure_upload(p: PcProfile) -> str:
         return f"{twitch / 1000:.1f} Mbps (Twitch test stream)"
     p.upload_kbps = line
     p.extra["upload_source"] = "Cloudflare" if line else None
-    return f"{line / 1000:.1f} Mbps" if line else "Couldn't test: type it in on the next page"
+    # (Dew, build 13: the line said Twitch when Twitch's key couldn't be used) the result says which test it was
+    return f"{line / 1000:.1f} Mbps (speed test)" if line else "Couldn't test: type it in on the next page"
 
 
 for _check in (

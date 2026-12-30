@@ -1833,8 +1833,19 @@ class SettingsDialog(CardDialog):
         room = screen_room(self)
         if room is None or room.isEmpty():
             return
-        tall = max(min(USUAL_H, round(room.height() * 0.92)), self.height())  # (a taller one is centred as it is)
-        self.move(self.x(), room.top() + max(0, room.height() - tall) // 2)
+        usual = min(USUAL_H, round(room.height() * 0.92))
+        top = room.top() + max(0, room.height() - usual) // 2
+        # (Dew, build 13: Acorn Toss, 1012 px tall, was centred as it was and opened 45 px higher than the others,
+        # over the top bar) a taller one keeps the same top and stops at the screen's foot: its middle scrolls
+        self.kept_top = top
+        if self.height() > room.bottom() + 1 - top:
+            from sprigcast.app.card import FitScroll
+
+            for body in self.findChildren(FitScroll):
+                body._needed = None
+                body._refit()
+            self.adjustSize()
+        self.move(self.x(), top)
         keep_on_screen(self)
 
     def _align_sliders(self) -> None:

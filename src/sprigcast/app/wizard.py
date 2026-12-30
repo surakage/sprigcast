@@ -1044,6 +1044,9 @@ class OptimizeWizard(CardWindow):
         wider when the results come (Dew, build 12); it stays centred on where it was."""
         room = self.screen().availableGeometry() if self.screen() is not None else None
         wide = 1240 if room is None else min(1240, room.width() - 24)
+        # (Dew, build 13: the results landed 75 px left of the checks) held at that width: as it showed, the window
+        # took its narrower natural width, and grew (and moved) only when the results came
+        self.setMinimumWidth(max(self.minimumWidth(), wide))
         more = wide - self.width()
         if more <= 0:
             return

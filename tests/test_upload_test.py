@@ -71,7 +71,7 @@ def test_the_wizard_check_prefers_twitch(monkeypatch):
     assert optimize._check_upload(p) == "9.0 Mbps (Twitch test stream)" and p.upload_kbps == 9000
     monkeypatch.setattr(upload_test, "twitch_upload", lambda key: None)  # Twitch unreachable: Cloudflare
     monkeypatch.setattr(optimize, "upload_speed", lambda: 7000)
-    assert optimize._check_upload(p) == "7.0 Mbps" and p.extra["upload_source"] == "Cloudflare"
+    assert optimize._check_upload(p) == "7.0 Mbps (speed test)" and p.extra["upload_source"] == "Cloudflare"
 
 
 def test_a_test_stream_below_its_ceiling_is_checked_against_the_line(monkeypatch):
@@ -86,6 +86,6 @@ def test_a_test_stream_below_its_ceiling_is_checked_against_the_line(monkeypatch
     monkeypatch.setattr(optimize, "remember_measured", lambda kbps: None)
     p = optimize.PcProfile()
     p.extra["collection"] = object()
-    assert optimize._check_upload(p) == "24.0 Mbps" and p.upload_kbps == 24000 and asked == [1]
+    assert optimize._check_upload(p) == "24.0 Mbps (speed test)" and p.upload_kbps == 24000 and asked == [1]
     monkeypatch.setattr(upload_test, "twitch_upload", lambda key: 15800)
     assert optimize._check_upload(p) == "16+ Mbps (Twitch test stream)" and asked == [1]

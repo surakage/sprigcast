@@ -561,6 +561,17 @@ def has_scope(scope: str) -> bool:
     return bool(tokens) and scope in (tokens.get("scope") or [])
 
 
+def access_token(cid: str | None = None) -> str:
+    """A working access token for the signed-in account (renewed when it's old). Worker thread. Never logged."""
+    cid = cid or client_id()
+    tokens = _load()
+    if not tokens or not tokens.get("access_token"):
+        raise TwitchAuthError("Connect Twitch first (Settings › Going Live › Destinations).")
+    if time.time() >= float(tokens.get("expires_at", 0)):
+        tokens = _refresh(tokens, cid)
+    return str(tokens["access_token"])
+
+
 def helix_get(path_for, scope: str | None = None, cid: str | None = None) -> dict:
     """GET a Helix path as the signed-in account, refreshing the token when it's old or turned down.
     path_for(user_id) gives the path (most ask for your own id). Raises TwitchAuthError worded for the user:
