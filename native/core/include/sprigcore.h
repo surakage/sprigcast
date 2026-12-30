@@ -902,6 +902,10 @@ SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int 
 SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
+/* fixed != 0: keyframes come only every keyframe_frames, whoever asks for one (sc_writer_keyframe, a recording or a
+ * connection starting: those wait for the next one). Twitch Enhanced Broadcasting's qualities must all key at the same
+ * instants. Added after interface 59; look it up before calling (sprigcore.Writer.fix_keyframes). */
+SC_API int sc_writer_keys_fixed(sc_writer *writer, int fixed);
 /* The sound handed over from now on begins `samples` (48 kHz) into the picture, not at its start: an encoder that ran
  * without sound until something needed it (clips or another place taking one of Enhanced Broadcasting's qualities).
  * Before its first sound; a track that has had some keeps its own count. Added after interface 59; look it up before

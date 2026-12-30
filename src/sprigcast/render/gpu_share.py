@@ -148,21 +148,24 @@ class EncoderDevice:
             sprigcore.com_release(pointer)
 
 
+encoders_apart = False  # set when going live: other encoders will run beside Twitch's (MainWindow)
 _encoders = None  # weakref to the EncoderDevice in use
 
 
 def encoder_device() -> tuple:
     """(device, holder) for an encoder that takes its pictures from memory: a device of the encoders' own on the
-    engine's card, one for all of them, kept while a holder is. (the engine's, None) where there can't be one or with
-    SPRIGCAST_ENCODERS_ON_ENGINE=1; (None, None) as native_device(). The device has a reference of the caller's.
+    engine's card, one for all of them, kept while a holder is. (the engine's, None) where there can't be one, unless
+    encoders_apart (or SPRIGCAST_ENCODERS_APART=1), or with SPRIGCAST_ENCODERS_ON_ENGINE=1; (None, None) as native_device(). The device has a reference of the caller's.
 
     On the engine's own device Twitch's four encoders and two for clips or a recording held up its frame thread:
-    13 to 27% of frames drawn late (PC, RTX 5060 Ti, 2026-12-29), 0.1% with only one of the two groups."""
+    23% of frames drawn late, 4% apart (PC, RTX 5060 Ti, 2026-12-29), 0.1% with only one of the two groups. The
+    second device costs about 350 MB, so only when both groups will run."""
     global _encoders
     from sprigcast import sprigcore
 
     engine = native_device()
-    if engine is None or os.environ.get("SPRIGCAST_ENCODERS_ON_ENGINE"):
+    apart = encoders_apart or os.environ.get("SPRIGCAST_ENCODERS_APART")
+    if engine is None or not apart or os.environ.get("SPRIGCAST_ENCODERS_ON_ENGINE"):
         return engine, None
     with _lock:
         held = _encoders() if _encoders is not None else None

@@ -313,6 +313,7 @@ struct Core {
     std::deque<std::pair<uint8_t, uint8_t>> cc;  // sc_writer_captions: CEA-608 pairs, one per picture sent
     int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
+    std::atomic<bool> keys_fixed{false};  // sc_writer_keys_fixed
     int64_t sound_from = 0;  // sc_writer_sound_from: where a track's first sound goes, in samples (under `lock`)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
     std::vector<sc::RegionBox> regions_next;  // writer_regions: for the next picture queued (under `lock`)
@@ -2248,7 +2249,7 @@ void Core::run() {
                             aligned = true;
                         }
                         regions_now = k == 0 ? &picture.regions : nullptr;  // (a repeat moved nothing)
-                        encode_video(picture.frame.get(), (picture.key && k == 0) || aligned);
+                        encode_video(picture.frame.get(), (picture.key && k == 0 && !keys_fixed.load()) || aligned);
                         std::lock_guard<std::mutex> hold(lock);
                         ++frames_written;
                     }
@@ -2819,6 +2820,14 @@ SC_API int sc_encoder_device(void *engine_device, void **device) {
 #else
         return sc::fail(SC_ERR_DEVICE, "sc_encoder_device: Windows only");
 #endif
+    });
+}
+
+SC_API int sc_writer_keys_fixed(sc_writer *w, int fixed) {
+    return sc::guarded("sc_writer_keys_fixed", [&]() -> int {
+        if (!w) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_keys_fixed: no writer");
+        w->core->keys_fixed = fixed != 0;
+        return SC_OK;
     });
 }
 

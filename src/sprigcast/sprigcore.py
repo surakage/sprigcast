@@ -2549,6 +2549,17 @@ class Writer:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
 
+    def fix_keyframes(self) -> bool:
+        """Keyframes only at the regular ones from now on, whoever asks for one (sc_writer_keys_fixed). False when
+        this engine is too old to be told."""
+        fn = getattr(self._lib, "sc_writer_keys_fixed", None)  # added after interface 59
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype, fn.argtypes, fn._sc_typed = ctypes.c_int, [ctypes.c_void_p, ctypes.c_int], True
+        _check(self._call(fn, 1))
+        return True
+
     def sound_from(self, samples: int) -> bool:
         """Sound handed over from now on begins `samples` into the picture (sc_writer_sound_from). False when this
         engine is too old to be told."""
