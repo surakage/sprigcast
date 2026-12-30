@@ -326,7 +326,7 @@ class NativeCanvases:
         self._hung_at_start = False  # that stuck frame is one of the engine's first (START_FRAMES)
         # Drawing on the CPU (llvmpipe: no graphics card): a frame over 2 s is slow, not stuck (Lichen's VM,
         # build 14), and Python's compositor would be slower still there, so it gets the start-up wait too.
-        self._on_cpu = sys.platform != "win32" and _software_here()
+        self._on_cpu = _software_here()
         self._hung_said = False
         self._faults = [] if again else planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
         self._began: float | None = None

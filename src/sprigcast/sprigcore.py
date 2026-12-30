@@ -583,15 +583,17 @@ def engine_choice() -> str:
 
 
 def _python_for_software() -> bool:
-    """Whether only a software renderer here sends the Python engine to draw. Windows: yes (the Basic Render
-    Driver: single frames took 5-47 s on CI). macOS (Apple Software Renderer): yes too; the engine's first frames
-    stuck for 3 s on both Mac CI runners in test build 10, and every real Mac has a graphics card. Linux (llvmpipe):
-    no; there the engine beat Python by far (Hemlock 2026-12-10, llvmpipe LLVM 20, 34 plugins: Control API up in
+    """Whether only a software renderer here sends the Python engine to draw. macOS (Apple Software
+    Renderer): yes; the engine's first frames stuck for 3 s on both Mac CI runners in test build 10, and every real
+    Mac has a graphics card. Windows (the Basic Render Driver): no more. Early frames took 5-47 s on CI, but on
+    2026-12-30 the engine recorded 720p at 30 fps there with 2 to 3 of 4 cores, while the Python engine couldn't
+    start its OpenGL at all, or took 1.6 s a picture with Mesa put beside it. Linux (llvmpipe): no; there the engine beat Python by far (Hemlock 2026-12-10, llvmpipe LLVM 20, 34 plugins: Control API up in
     2.1 s against 17 s, 10% of a core at rest against 42%, 717 MB against ~970 MB; the Python engine on the CI
-    runner drew one frame in 3.5 s). SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1 goes back to Python there."""
+    runner drew one frame in 3.5 s). SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1 goes back to Python on
+    Windows and Linux."""
     if not software_only():
         return False
-    if sys.platform in ("win32", "darwin"):
+    if sys.platform == "darwin":
         return True
     return os.environ.get("SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
 
@@ -683,9 +685,8 @@ def drawing_card() -> str:
 
 def software_only() -> bool:
     """True when every graphics card Windows lists is a software renderer (the Microsoft Basic Render Driver: no
-    graphics driver, as on a build machine or a fresh install). The engine draws there on the CPU and falls far
-    behind (CI saw single frames take 5-47 s), so by default the old engine draws instead; SPRIGCAST_ENGINE=native
-    still asks for the engine. Linux draws with the engine all the same (_python_for_software)."""
+    graphics driver, as on a build machine or a fresh install). The engine draws there on the CPU, on
+    Windows and Linux; a Mac goes to the old engine (_python_for_software)."""
     if not _software:
         found = adapters() if sys.platform == "win32" else _opengl_card()
         _cards[:] = found
@@ -693,7 +694,7 @@ def software_only() -> bool:
         if _software[0]:
             log.info("native engine: only a software renderer here (%s); %s",
                      ", ".join(card["name"] for card in found),
-                     "the Python engine draws" if sys.platform in ("win32", "darwin") or os.environ.get(
+                     "the Python engine draws" if sys.platform == "darwin" or os.environ.get(
                          "SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
                      else "the engine draws on the CPU (lighter than the Python engine there)")
     return _software[0]
