@@ -5,7 +5,8 @@ a box or a drop-down per part, a red trash per row and the green Add tile under 
 The plugin keeps its own text: text() / setText() read and write the same lines, so saved gardens and the plugin's
 parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
     ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
-    ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
+    ("Effect", "choice", ((value, label), ...)), or a function giving them (read as the table opens; a saved value
+    it doesn't list then stays, by its own name: Critter Faces' TikTok gifts)    ("Leaf or Sprig", "leaf", placeholder): the garden's names
     ("Reward", "reward", (platform, none)): the rewards made in Tools → Chat → Rewards on that platform, by name; None saves
     `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
     column)
@@ -128,6 +129,7 @@ class _Row(QWidget):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
         self.boxes: list[QWidget] = []
+        self.beyond = list(parts[len(columns):])  # parts this table has no column for (here): kept as they were
         # (Thyme) half on each line: six parts, three and three, fit a step; never more than three on top (12-24: seven
         # parts put four up there and cut the name to "Freeze Fr" at 1024 px)
         up_top = min(3, (len(columns) + 1) // 2)
@@ -165,11 +167,19 @@ class _Row(QWidget):
                 box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
                 box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
-                box = combo(9)
+                from sprigcast.app.card import ElideCombo
+
+                # (a list read as it opens, named by its plugin: TikTok gifts) a long name ends in "…", whole on hover
+                box = combo(9, ElideCombo) if callable(extra) else combo(9)
                 if kind == "choice":
-                    for key, label in extra:
-                        box.addItem(tt(label), key)
+                    for key, label in (extra() if callable(extra) else extra):
+                        box.addItem(str(label) if callable(extra) else tt(label), key)
+                    if callable(extra):
+                        box.currentTextChanged.connect(box.setToolTip)
                     at = box.findData(value.strip().lower())
+                    if at < 0 and callable(extra) and value.strip():
+                        box.addItem(value.strip(), value.strip().lower())
+                        at = box.count() - 1
                     box.setCurrentIndex(max(0, at))
                     if i >= len(parts) and i == len(columns) - 1:  # a last column the line never had (Punishments'
                         box.setProperty("as_was", box.currentIndex())  # Extension): left alone, the line stays as it was
@@ -271,6 +281,8 @@ class _Row(QWidget):
 
     def line(self) -> str:
         parts = self.parts()
+        if any(p.strip() for p in self.beyond):  # (a TikTok gift saved on Windows, opened on a Mac: it stays)
+            parts += self.beyond
         while len(parts) > 1 and not parts[-1] and self.as_was(len(parts) - 1):
             parts.pop()  # a Reward left empty as it was: the line comes out as it went in
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept

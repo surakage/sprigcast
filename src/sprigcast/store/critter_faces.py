@@ -74,6 +74,7 @@ import json
 import logging
 import math
 import random
+import sys
 import threading
 import time
 from pathlib import Path
@@ -89,13 +90,14 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 81, "adds": "Tool",
-          "platforms": ("twitch", "youtube", "kick"),
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 82, "adds": "Tool",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
-                    "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
+                    "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
+          "new": "A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
+                 "Before: Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -1229,7 +1231,11 @@ def react(d, name: str, look: Look, t: float, now: float, show: bool = False, si
 
 _LOCK = threading.Lock()
 PICK: dict[str, Any] = {}  # a viewer's pick on now: {"name", "by", "until", "bits": it was picked with Bits}
-WAITING: list[tuple[str, str]] = []  # (filter, who): redemptions that came during a pick made with Bits, on after it
+WAITING: list[tuple[str, str, bool]] = []  # (filter, who, paid): picks that came during one made with Bits, on after it
+# (user 2026-12-30 "make all things that might benefit from gifts be integrated with tiktok", optional) a Filter Rewards
+# row can name a TikTok gift too, heard through TikFinity: its app runs only on Windows, so only there is it offered
+GIFTS_ON = sys.platform == "win32"
+GIFTS_WAITING = 5  # gifts kept waiting their turn behind a paid pick, at most
 _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
 REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
@@ -1237,13 +1243,36 @@ REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, 
 FILTER_REWARDS: dict[str, community.OwnReward] = {}  # (user 2026-12-28) a reward of its own for a filter: one a row
 
 
-def reward_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
-    """Filter Rewards as (filter, the reward's id): one a line, "sloth | <id>". A row with no reward isn't one."""
+def _rows(settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Filter Rewards lines as (filter, reward id, TikTok gift): "sloth | <id> | rose" (the gift part is optional)."""
     out = []
     for line in str(settings.get("filter_rewards") or "").splitlines():
-        name, _bar, reward = (part.strip() for part in line.partition("|"))
-        if name in NAMES and reward:
-            out.append((name, reward))
+        parts = [part.strip() for part in line.split("|")] + ["", ""]
+        if parts[0] in NAMES:
+            out.append((parts[0], parts[1], parts[2]))
+    return out
+
+
+def reward_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Filter Rewards as (filter, the reward's id): one a line, "sloth | <id>". A row with no reward isn't one (a row
+    with only a TikTok gift: "sloth |  | rose")."""
+    return [(name, reward) for name, reward, _gift in _rows(settings) if reward]
+
+
+def gift_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Filter Rewards with a TikTok gift as (filter, the gift's name in small letters)."""
+    return [(name, gift.lower()) for name, _reward, gift in _rows(settings) if gift]
+
+
+def gift_choices() -> list[tuple[str, str]]:
+    """The TikTok Gift column's list: None, then every gift TikFinity knows or was seen, by its coins."""
+    from sprigcast.chat import tikfinity
+    from sprigcast.core.lang import tr
+
+    out = [("", "None")]
+    for gift, coins in tikfinity.gift_choices():
+        out.append((gift.lower(), tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
+                    else tr("{gift} (1 coin)", gift=gift) if coins else gift))
     return out
 
 
@@ -1293,8 +1322,8 @@ def _pick(now: float) -> dict[str, Any]:
         if not PICK or now >= PICK["until"]:
             PICK.clear()
             if WAITING:
-                name, by = WAITING.pop(0)
-                PICK.update(name=name, by=by[:40], until=now + _n(_SETTINGS, "pick_s", 30, 5, 600), bits=False)
+                name, by, paid = WAITING.pop(0)
+                PICK.update(name=name, by=by[:40], until=now + _n(_SETTINGS, "pick_s", 30, 5, 600), bits=paid)
         return dict(PICK)
 
 
@@ -1387,6 +1416,8 @@ def heard(event) -> str | None:
     """A redemption of a picked reward: a filter's own puts that one on (one of them, when a reward has several), and
     the other one's text picks the filter (or a surprise)."""
     settings = dict(_SETTINGS)
+    if settings and event.platform == "tiktok" and event.kind == "cheer" and GIFTS_ON:
+        return gift(event, settings)
     if not settings or event.kind != "redeem" or event.platform != "twitch" or not event.reward_id:
         return None
     own = [(key.partition(":")[0], held) for key, held in list(FILTER_REWARDS.items()) if held.id == event.reward_id]
@@ -1399,11 +1430,51 @@ def heard(event) -> str | None:
     reward.settle(event.ref, True)
     if _pick(time.monotonic()).get("bits"):
         with _LOCK:
-            WAITING.append((name, str(event.user)))
+            WAITING.append((name, str(event.user), False))
     else:
         wear(name, event.user)
     _say(f"{event.user} gave the streamer {NAMES[name]}!")
     return name
+
+
+def gift(event, settings: dict[str, Any], now: float | None = None) -> str | None:
+    """A TikTok gift a Filter Rewards row names puts that filter on (one of them, when several name it), as a paid
+    pick: nothing cuts it short, and one sent while another paid pick is on waits its turn (GIFTS_WAITING at most).
+    A streak ("Rose ×10") is one pick. None: no row names that gift."""
+    sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip().lower()
+    names = [name for name, wanted in gift_rows(settings) if wanted == sent]
+    if not sent or not names:
+        return None
+    if community.ignored_event(event):
+        return "ignored"
+    if (ref := str(getattr(event, "id", "") or "")) and ref in _GIFTS_SEEN:
+        return "seen"
+    if ref:
+        if len(_GIFTS_SEEN) > 2000:  # a long stream: forget the oldest ones' ids
+            _GIFTS_SEEN.clear()
+        _GIFTS_SEEN.add(ref)
+    now = time.monotonic() if now is None else now
+    name, by = random.choice(names), str(event.user or "")
+    with _LOCK:
+        paid_on = bool(PICK) and now < PICK["until"] and PICK.get("bits")
+        if paid_on:
+            if len(WAITING) >= GIFTS_WAITING or (name, by[:40], True) in [(n, b[:40], p) for n, b, p in WAITING]:
+                log.info("critter faces: a gift's %s wasn't kept (%d waiting)", name, len(WAITING))
+                return "full"
+            WAITING.append((name, by, True))
+    if not paid_on:
+        wear(name, by, now=now, bits=True)
+    if settings.get("say_chat", True):
+        try:
+            from sprigcast import chat_bot
+
+            chat_bot.say(f"{by} gave the streamer {NAMES[name]}!", ("tiktok",))
+        except Exception:  # noqa: BLE001 - a line that can't go is only a line
+            log.debug("critter faces: a TikTok line couldn't go", exc_info=True)
+    return name
+
+
+_GIFTS_SEEN: set[str] = set()
 
 
 def _heard(event) -> None:
@@ -1606,7 +1677,8 @@ class CritterFaces:
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
     camera_keys = {"cameras"}  # none picked: any camera (app/cameras_pick.py)
-    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", ""))),
+    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", "")),
+                                 *((("TikTok Gift", "choice", gift_choices),) if GIFTS_ON else ())),
               "extension_prices": (("Filter", "choice", FILTERS), ("Price", "choice", PRICES))}
     page_buttons = (("Filter Gallery", "open_gallery"),)
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards

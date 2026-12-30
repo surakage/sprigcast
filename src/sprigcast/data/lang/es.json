@@ -8903,7 +8903,6 @@
  "Bits turned on for the extension, for throws paid with Bits (optional)": "Bits activados en la extensión, para lanzamientos pagados con Bits (opcional)",
  "Bits turned on for your channel, for Big Card and Spotlight (optional)": "Bits activados en tu canal, para la tarjeta grande y el foco (opcional)",
  "Camera move: a webcam with its own pan, tilt and zoom (on a Mac, a USB webcam)": "Movimiento de cámara: una webcam con su propio giro, inclinación y zoom (en un Mac, una webcam USB)",
- "Channel points or the Chat Bot's Leaves for viewer picks (optional)": "Puntos del canal o las Leaves del Bot de chat para que elijan los espectadores (opcional)",
  "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)": "Puntos del Bot de chat activados, para Leaves al atrapar y logros del Diario de campo (opcional)",
  "Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)": "Puntos del Bot de chat, para apuestas de duelos, botes de royale, el bono de victoria y royales de pago para espectadores (opcional)",
  "Chat Bot points (Leaves), for paying out scores (optional)": "Puntos del Bot de chat (Leaves), para pagar las puntuaciones (opcional)",
@@ -10990,5 +10989,7 @@
  "Up to three goals (follows, subs, bits, TikTok coins or your own) in one small card, each with a bar.": "Hasta tres metas (follows, subs, bits, monedas de TikTok o las tuyas) en una tarjeta pequeña, cada una con su barra.",
  "TikTok Coins": "Monedas de TikTok",
  "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count": "Twitch, YouTube y Kick, TikTok a través de TikFinity (Windows) o tu propio recuento",
- "A goal can count TikTok gift coins, through the TikFinity app on Windows.": "Una meta puede contar las monedas de los regalos de TikTok, a través de la app TikFinity en Windows."
+ "A goal can count TikTok gift coins, through the TikFinity app on Windows.": "Una meta puede contar las monedas de los regalos de TikTok, a través de la app TikFinity en Windows.",
+ "A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards).": "Un regalo de TikTok puede poner un filtro, a través de la app TikFinity en Windows (elígelo en Recompensas de filtro).",
+ "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)": "Puntos del canal, las Leaves del Bot de chat o regalos de TikTok para que elijan los espectadores (opcional)"
 }
