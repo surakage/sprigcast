@@ -18,6 +18,7 @@ device serials, channel names). What faulthandler writes straight to a file is s
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import os
@@ -592,6 +593,15 @@ def pc_line() -> str:
 
 
 
+_still_writing: list = []  # finished reports' writers, waited for when SprigCast quits so no last line is lost
+
+
+@atexit.register
+def _finish_writing() -> None:
+    for writer in _still_writing:
+        writer.join(2)
+
+
 class StreamReport:
     """Writes one stream's report file: the setup, a line per destination every few seconds, the end."""
 
@@ -784,5 +794,11 @@ class StreamReport:
             self._write(line)
         if self._file is not None:
             self._lines.put(None)  # the writer closes the file once every line is written
-            self._writer.join(5)
-            self._file = None
+            self._file = None  # (not waited for here: joining it held the window 1.4 s at End Stream, Mike build 11)
+            _still_writing[:] = [w for w in _still_writing if w.is_alive()] + [self._writer]
+
+    def wait_written(self, timeout: float = 5.0) -> None:
+        """Every line is in the file (a worker about to read it). Not on the window's thread."""
+        writer = getattr(self, "_writer", None)
+        if writer is not None:
+            writer.join(timeout)
