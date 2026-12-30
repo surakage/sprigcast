@@ -274,7 +274,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second ("Not in the garden": a source the engine still draws that no leaf uses); `engineLate` (frames late since start), `renderMsMax`, `previewCapFps`, `engineSources` next to `gardenSources` (the sources in use). | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
-| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. `busy` when the leaf has it but can't show it right now (another Preview is still showing, or what it needs isn't on the bloom); `bad_request` when it has no such one. | `source`, `simulation` ("twitch:follow") |
+| `plugins.simulate` | Show a made-up event on a plugin leaf, as right-click > Preview does. Nothing is sent to a platform or chat and no count changes. `not_allowed` reason `not_on_screen` when no bloom on screen shows the leaf (nobody would see or hear it); `busy` when the leaf has it but can't show it right now (another Preview is still showing, or what it needs isn't on the bloom); `bad_request` when it has no such one. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers. | `source` |
 
 ### bloom
@@ -372,7 +372,7 @@ A sprig placed in a bloom has a placement on each canvas, and each placement has
 
 | Action | What it does | Fields |
 | --- | --- | --- |
-| `item.add` | Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. | `source`: name or id, `bloom` (optional): bloom to add to, `sprig` (optional): sprig to add to, `shape` (optional): both (default), horizontal or vertical, `visible` (optional): true (default) or false |
+| `item.add` | Put a source in a bloom (in its own sprig, as Build's + does: not a group or a plugin's sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id. | `source`: name or id, `bloom` (optional): bloom to add to, `sprig` (optional): sprig to add to, `shape` (optional): both (default), horizontal or vertical, `visible` (optional): true (default) or false |
 | `item.duplicate` | Copy something: a new source with the same settings and filters, placed the same way, on top. Not for sprigs. Answers `item`, `name`, `shapes`. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `name` (optional): the copy's name |
 | `item.hide` | Hide something inside a bloom or sprig. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical |
 | `item.lock` | Lock something in place in Build, or unlock it (no `locked`: toggle). | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `locked` (optional): true or false |
