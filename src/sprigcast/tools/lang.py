@@ -38,7 +38,7 @@ SHOWN: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     # SprigCast's own helpers that take text to show
     "_row": ((0, 1), ()), "section": ((0,), ()), "_section": ((0, 1), ()), "Stop": ((0, 1, 2), ()),
     "add_buttons": ((0, 1, 2, 3), ()), "add_button": ((0,), ()), "_hint": ((0,), ()), "field_label": ((0,), ()),
-    "_say": ((0,), ()), "_saved_note": ((0,), ()), "ask_text": ((1, 2), ()), "_label": ((0,), ()),
+    "_say": ((0,), ()), "_saved_note": ((0,), ()), "ask_text": ((1, 2), ()), "ask_code": ((1, 2), ()), "_label": ((0,), ()),
     "_pill": ((0,), ()), "heading": ((0,), ()), "_heading": ((0,), ()), "add_tab": ((1,), ()),
     "MessageCard": ((0, 1), ()), "PopUp": ((0,), ()), "CardDialog": ((0,), ()), "_with_button": ((1,), ()),
     "_field": ((0,), ()), "_name": ((0,), ()), "_card": ((0,), ()), "_link": ((0,), ()), "_menu": ((0,), ()),
