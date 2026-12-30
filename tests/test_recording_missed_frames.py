@@ -67,6 +67,8 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
     lent = SimpleNamespace(codec="h264_nvenc", bitrate_kbps=7500)
     live = SimpleNamespace(recorders=[("horizontal", lent)], borrowed={"horizontal": lent})
     assert recording_start_words(live, settings).startswith("the stream's 7500 kbps, mkv")
+    # ...and the stream's settings: it said "vbr, preset p5" of a cbr encoder (Dew, 0.7 build 13)
+    assert recording_start_words(live, settings).endswith("encoder NVENC (the stream's settings)")
 
 
 def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):

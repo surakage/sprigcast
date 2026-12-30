@@ -20,6 +20,7 @@ from sprigcast.core.systems import MACHINE
 
 import contextlib
 import gc
+import itertools
 import logging
 import os
 import re
@@ -228,7 +229,7 @@ def tidy() -> tuple[int, float]:
         if ms >= SLOW_GC_MS:
             freed = "; freed " + ", ".join(f"{n} {kind}" for kind, n in counts.most_common(12))
     if _may_put_aside():
-        _note_kept(gc.get_objects())
+        _note_kept(kinds_now())
         gc.freeze()
     if ms >= SLOW_GC_MS:
         _say_tidy(ms, freed)
@@ -266,14 +267,20 @@ _kept_kinds: dict = {}
 _kept_since: tuple[float, int] | None = None
 
 
-def _note_kept(objects: list, now: float | None = None) -> str | None:
+def kinds_now() -> list[type]:
+    """The type of every object Python's collector follows now (those kept aside aren't). In one step of C, so no
+    other thread runs while they're listed: gc.get_objects() also hands out tuples another thread is still making,
+    and holding one makes that thread's tuple(...) fail with "SystemError: tupleobject.c:909: bad argument to
+    internal function" (Chat Walkers on the 24/7 Mac, 0.7 build 8; the tidy looks every 10 s)."""
+    return list(map(type, itertools.chain.from_iterable(map(gc.get_objects, (None,)))))
+
+
+def _note_kept(kinds: list[type], now: float | None = None) -> str | None:
     """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
     global _kept_since
     now = time.monotonic() if now is None else now
-    for o in objects:
-        kind = type(o)
+    for kind in kinds:
         _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
-    del objects
     count = gc.get_freeze_count()
     if _kept_since is None:
         _kept_since = (now, count)
@@ -1456,8 +1463,8 @@ def memory_line() -> str:
             parts.append(f"committed {committed / 1e6:.0f} MB")
     except Exception:
         pass
-    objects = gc.get_objects()
-    kinds = collections.Counter(map(type, objects)).most_common(5)
+    objects = kinds_now()
+    kinds = collections.Counter(objects).most_common(5)
     # Only what was made since the last tidy (every 10 s): the rest is kept aside and counted there. "python
     # objects 199" beside the usual thousands read as something lost (PC test 2026-11-21).
     parts.append(f"python objects since the last tidy {len(objects):,} (" + ", ".join(f"{k.__name__} {n:,}" for k, n in kinds) + ")")
