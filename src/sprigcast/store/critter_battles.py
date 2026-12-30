@@ -38,6 +38,7 @@ import logging
 import math
 import random
 import time
+import weakref
 from typing import Any
 
 import numpy as np
@@ -61,14 +62,13 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 6, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "A strike's animation flies from its critter before it lands, under that critter's words, and "
-                 "stops when the next move starts."}
+          "new": "A test battle with no Critter Battles sprig showing now says there's nowhere to show it."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -84,6 +84,7 @@ RUN_S = 0.9  # a critter running in from its edge
 NUMBER_S = 0.8  # a blow's number rising and fading
 PLATE = (330, 84)
 _TEST: list[bool] = []
+_ON: weakref.WeakSet = weakref.WeakSet()  # the Critter Battles leaves on air (battles.test needs one)
 
 
 def _rig_name(num: int) -> str:
@@ -809,16 +810,19 @@ class CritterBattlesSource(Source):
         self._empty_sent = False
         self.rnd = random.Random()
         self.status = "waiting for a !battle (while you're live)"
+        _ON.add(self)  # until the engine puts it to sleep (not on air)
 
     @property
     def size(self) -> tuple[int, int]:
         return (W, H)
 
     def wake(self) -> None:
+        _ON.add(self)
         self.reader.wake()
         self._empty_sent = False
 
     def sleep(self) -> None:
+        _ON.discard(self)
         team_battle.BATTLES.clear()
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
@@ -854,9 +858,18 @@ class CritterBattlesSource(Source):
         return d if drawn.wanted() else d.picture()
 
 
+NOWHERE = "No Critter Battles sprig is on air. Add one to a bloom (+ > Plugins), show that bloom, then try again."
+
+
 def _test(api, data):
+    """(Dew 12-29, build 11) only a Critter Battles leaf on air plays it: with none, say so instead of "started"."""
+    if not _ON:
+        log.info("critter battles: battles.test with no Critter Battles leaf on air")
+        return {"started": False, "why": NOWHERE}
+    if team_battle.BATTLES.battle is not None:
+        return {"started": False, "why": "A Critter Battle is on now."}
     _TEST.append(True)
-    return {"started": team_battle.BATTLES.battle is None}
+    return {"started": True}
 
 
 def _get(api, data):

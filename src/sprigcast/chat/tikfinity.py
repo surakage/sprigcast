@@ -46,6 +46,14 @@ CHANNEL = "TikFinity"  # the hub's name for TikTok: there's no channel to type, 
 BACKOFF = (2, 5, 10, 20, 30)  # seconds between tries while TikFinity is closed
 QUICK_RETRY = 1
 SEEN_KEPT = 500
+# (user 2026-12-30 "start using gifts") gifts to pick from on a Punishments card: TikTok's long-standing ones, with
+# their coins as TikTok listed them (TikTok can change these; the box also takes any name typed), then any other
+# gift seen on your LIVEs (GIFTS_SEEN, kept on this PC)
+GIFTS = (("Rose", 1), ("TikTok", 1), ("GG", 1), ("Ice Cream Cone", 1), ("Finger Heart", 5), ("Rosa", 10),
+         ("Perfume", 20), ("Doughnut", 30), ("Hand Hearts", 100), ("Confetti", 100), ("Corgi", 299),
+         ("Money Gun", 500), ("Galaxy", 1000), ("Lion", 29999))
+GIFTS_SEEN = "tikfinity/gifts_seen"  # QSettings: "Name=coins" a line, the gifts heard (at most GIFTS_KEPT)
+GIFTS_KEPT = 200
 
 
 def url() -> str:
@@ -167,6 +175,32 @@ def gift_done(data: dict) -> bool:
     return _int(data.get("giftType"), 0) != 1 or bool(data.get("repeatEnd"))
 
 
+def gift_choices() -> list[tuple[str, int]]:
+    """(name, coins for one) to pick from: GIFTS, then gifts seen on your LIVEs, cheapest first."""
+    known = dict(GIFTS)
+    for line in str(QSettings().value(GIFTS_SEEN, "") or "").splitlines():
+        name, _, coins = line.rpartition("=")
+        if name.strip() and name.strip() not in known:
+            known[name.strip()] = _int(coins, 0)
+    return sorted(known.items(), key=lambda pair: (pair[1], pair[0].lower()))
+
+
+def remember_gift(name: str, coins_each: int) -> None:
+    """A gift heard on a LIVE joins gift_choices() (once; a rare write, never on every gift)."""
+    name = " ".join(str(name or "").split())[:40]
+    if not name or name in dict(GIFTS) or name in _REMEMBERED:
+        return
+    _REMEMBERED.add(name)
+    settings = QSettings()
+    lines = [line for line in str(settings.value(GIFTS_SEEN, "") or "").splitlines() if line.strip()]
+    if any(line.rpartition("=")[0].strip() == name for line in lines):
+        return
+    settings.setValue(GIFTS_SEEN, "\n".join([*lines, f"{name}={max(0, int(coins_each))}"][-GIFTS_KEPT:]))
+
+
+_REMEMBERED: set[str] = set()
+
+
 def gift_coins(data: dict) -> tuple[int, int]:
     """(how many, coins in all) of one finished gift."""
     count = max(1, _int(data.get("repeatCount"), 1))
@@ -246,7 +280,7 @@ def message_from(event: str, data: dict) -> ChatMessage | None:
         gift = str(data.get("giftName") or "a gift")
         text = f"{name} sent {gift}" + (f" ×{count}" if count > 1 else "")
         return ChatMessage(platform="tiktok", user="", text=text, notice=True, kind="Gift", user_id=uid,
-                           amount=f"{coins:,} coins" if coins else "")
+                           amount=f"{coins:,} coins" if coins else "", count=coins)  # (a TikTok Coins goal)
     return None
 
 
@@ -274,6 +308,8 @@ def event_from(event: str, data: dict):
             return None
         count, coins = gift_coins(data)
         gift = str(data.get("giftName") or "Gift")
+        if data.get("giftName"):
+            remember_gift(gift, coins // count)
         # Like Kick's Kicks and YouTube's Super Chats: a "cheer" whose money says what it was worth
         return StreamEvent(kind="cheer", user=name, user_id=uid, amount=coins,
                            money=f"{coins:,} coin{'s' if coins != 1 else ''}",

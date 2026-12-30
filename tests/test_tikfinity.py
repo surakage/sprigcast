@@ -444,3 +444,17 @@ def test_tiktok_emotes_come_in_as_pictures_in_chat_and_alone():
     assert alone.text.strip() == EMOTE_WORD and alone.images == {"tt9": url}
     assert message_from("emote", {"uniqueId": "moss", "emoteImageUrl": "http://not-safe"}) is None
     assert message_from("chat", {"uniqueId": "moss", "comment": "plain"}).emotes == []
+
+
+def test_gifts_heard_join_the_gift_list(reader):
+    """(user 2026-12-30) a Punishments card picks its TikTok gift from TikTok's usual gifts and those heard live."""
+    QSettings().remove(tikfinity.GIFTS_SEEN)
+    tikfinity._REMEMBERED.clear()
+    names = [name for name, _coins in tikfinity.gift_choices()]
+    assert names[0] == "GG" and "Rose" in names and "Space Dog" not in names
+    tikfinity.event_from("gift", {"giftName": "Space Dog", "diamondCount": 7, "repeatCount": 3, "repeatEnd": True,
+                                  "giftType": 1, "uniqueId": "a"})
+    tikfinity.event_from("gift", {"giftName": "Rose", "diamondCount": 1, "uniqueId": "a"})  # already listed
+    assert ("Space Dog", 7) in tikfinity.gift_choices()
+    assert str(QSettings().value(tikfinity.GIFTS_SEEN)) == "Space Dog=7"
+    QSettings().remove(tikfinity.GIFTS_SEEN)

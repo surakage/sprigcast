@@ -50,14 +50,14 @@ import numpy as np
 from sprigcast import community, word_bloom, word_bloom_sound
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import moments, painted
+from sprigcast.core import moments, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 from sprigcast.word_bloom_words import card_words
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 86, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -65,7 +65,8 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 86, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A Practice Round's results no longer name a level reached, and always say that nothing was saved."}
+          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
+                 "Before: A Practice Round's results no longer name a level reached, and always say that nothing was saved."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -189,6 +190,35 @@ def _letters_line(level: word_bloom.Level) -> str:
 def _hidden_words(level: word_bloom.Level) -> str:
     said = {0: "no hidden petals", 1: "one hidden petal"}.get(len(level.hiddens), f"{len(level.hiddens)} hidden petals")
     return f"{said} (one petal is a trick: it's in no word)" if level.trick >= 0 else said
+
+
+def _left_words(level: word_bloom.Level, now: float) -> str:
+    """What the card would show, said (Overlay: Hide, Chat Only): how long the words left are, and the time left."""
+    sizes: dict[int, int] = {}
+    for word in level.rows:
+        if word not in level.found:
+            sizes[len(word)] = sizes.get(len(word), 0) + 1
+    left = word_bloom.seconds_left(level, now)
+    return (" Left: " + ", ".join(f"{n} with {size} letters" for size, n in sorted(sizes.items())) + "." if sizes else "") \
+        + (f" {int(left)} seconds to go." if left is not None else "")
+
+
+def _pattern(hint: dict[str, Any], settings: dict[str, Any]) -> str:
+    """The hinted word as its row shows it, " (_ A _ E)": said only when there's no card to see it on."""
+    if not showing.chat_only(settings):
+        return ""
+    return " (" + " ".join(c.upper() if i in hint["shown"] else "_" for i, c in enumerate(hint["word"])) + ")"
+
+
+def _say_unseen(level: word_bloom.Level | None, hidden: int, more: int, settings: dict[str, Any]) -> None:
+    """Chat only: a petal that opened and a clock that started again, which only the card would show."""
+    if level is None or level is not GAME.level or GAME.state != "playing" or not showing.chat_only(settings):
+        return
+    if len(level.hiddens) < hidden:
+        _say(f"Word Bloom: a hidden petal opened! {_letters_line(level)}"
+             f"{' and ' + _hidden_words(level) if level.hiddens else ''}.", settings)
+    if level.more_time > more:
+        _say(f"Word Bloom: more time! {level.goal() - level.earned()} more Leaves to pass.", settings)
 
 
 def _say_level(level: word_bloom.Level, settings: dict[str, Any]) -> None:
@@ -395,7 +425,7 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         rank = BOOK.rank(key)
         row = BOOK.rows.get(key)
         if best is None and row is None:
-            _say(f"@{name} you haven't found a word yet. Type one you see on the flower!", settings, (platform,))
+            _say(f"@{name} you haven't found a word yet. Type one you can make from the letters!", settings, (platform,))
         else:
             month = f" This month: {row['leaves']} Leaves, #{rank}." if row else ""
             _say(f"@{name} your best round: {best['best'] if best else 0} Leaves (level "
@@ -427,7 +457,8 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     if level is not None and GAME.state == "playing":
         found = len(level.found)
         _say(f"Word Bloom level {level.number}: {_letters_line(level)}"
-             f"{' + ' + _hidden_words(level) if level.hiddens else ''}. {found} of {len(level.rows)} found.",
+             f"{' + ' + _hidden_words(level) if level.hiddens else ''}. {found} of {len(level.rows)} found."
+             f"{_left_words(level, now) if showing.chat_only(settings) else ''}",
              settings, (platform,))
     return "letters"
 
@@ -596,7 +627,7 @@ def _buy_hint(name: str, key: str, platform: str, settings: dict[str, Any], now:
     log.info("word bloom: a hint was bought on %s (%d points, %d letters showing)", platform, cost, len(hint["shown"]))
     spent = f" ({cost} points)" if cost else ""
     _say(f"{name} used a hint{spent}: {'a' if hint['new'] else 'another'} letter is showing in a "
-         f"{len(hint['word'])}-letter word, and that word is locked to {name}. {name}, you have {int(lock_s)} "
+         f"{len(hint['word'])}-letter word{_pattern(hint, settings)}, and that word is locked to {name}. {name}, you have {int(lock_s)} "
          f"seconds to guess it before it unlocks and anyone can.", settings, (platform,))
     return True
 
@@ -709,9 +740,12 @@ def tick(settings: dict[str, Any], now: float) -> None:
     _STATE["rush"] = bool(settings.get("rush", True))
     if GAME.state == "playing" and GAME.level is not None and _STATE["rush"] and GAME.level.rush(now):
         GAME.cue("tick")
+    level = GAME.level
+    hidden, more = (len(level.hiddens), level.more_time) if level is not None else (0, 0)
     read_chat(settings, now)
     before = GAME.state
     result = GAME.tick(now, settings)
+    _say_unseen(level, hidden, more, settings)
     if result is not None:
         _finish(result, settings, now)
     elif before == "between" and GAME.state == "playing":
@@ -726,7 +760,10 @@ def _settings_of(api) -> dict[str, Any] | None:
     """The playing leaf's settings: the first Word Bloom that isn't a vertical canvas's twin (a twin only shows)."""
     found = [s for s in api.col.sources if s.kind == KIND] if api is not None else []
     own = [s for s in found if not s.settings.get("follows")] or found
-    return {**WordBloomSource.defaults, **own[0].settings} if own else None
+    if not own:
+        return None
+    settings = {**WordBloomSource.defaults, **own[0].settings}
+    return {**settings, "say_levels": True} if showing.chat_only(settings) else settings  # (chat is all there is)
 
 
 def look_now(api) -> None:
@@ -811,7 +848,7 @@ def extension_boost(key: str, name: str, boost: str, now: float | None = None) -
     GAME.note("hint", f"{name} showed a letter")
     _keep_level(now)
     log.info("word bloom: a letter was shown for Bits (%d showing in that word)", len(hint["shown"]))
-    _say(f"{name} showed a letter for everyone: look for the {len(hint['word'])}-letter word with a letter in it.",
+    _say(f"{name} showed a letter for everyone: look for the {len(hint['word'])}-letter word with a letter in it{_pattern(hint, settings)}.",
          settings, ("twitch",))
     return True, f"A letter is showing in a {len(hint['word'])}-letter word, for everyone."
 
@@ -1910,7 +1947,7 @@ class WordBloomSource(Source):
     defaults = {"command": "bloom", "level_s": word_bloom.LEVEL_S_DEFAULT, "find_wait_s": word_bloom.WAIT_DEFAULT,
                 "auto_restart": True, "next_s": word_bloom.NEXT_S_DEFAULT, "stars_skip": True, "only_live": True,
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
-                "boss_levels": True, "daily_bloom": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
+                "boss_levels": True, "daily_bloom": True, "on_screen": showing.STAY, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
                 "difficulty": "normal", "language": "en", "trick_petal": True, "level_run": True, "letter_bonus": True,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
@@ -1924,7 +1961,7 @@ class WordBloomSource(Source):
                 "title": "Word Bloom", "hint": HINT_LINE,
                 "text_color": "#f2f7f3", "card_color": "#151c19", "accent_color": "#8fd16a",
                 "petal_color": "#f5c6d6", "font": ""}
-    choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
+    choices = {"on_screen": showing.OVERLAY, "theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
                "music_track": MUSIC_PICKS,
                "difficulty": [("relaxed", "Relaxed"), ("normal", "Normal"), ("hard", "Hard")],
                "language": list(word_bloom.LANGUAGES.items()),
@@ -1937,7 +1974,7 @@ class WordBloomSource(Source):
               "streaks": "On a Roll", "bonus_words": "Bonus Words",
               "difficulty": "Difficulty", "language": "Language", "trick_petal": "Trick Petal", "level_run": "Level Streak",
               "letter_bonus": "Rare Letters",
-              "boss_levels": "Boss Levels", "daily_bloom": "Daily Bloom", "sounds": "Sounds", "sound_level": "Sound Level",
+              "boss_levels": "Boss Levels", "daily_bloom": "Daily Bloom", "on_screen": showing.LABEL, "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
@@ -1965,7 +2002,7 @@ class WordBloomSource(Source):
                   "done_words", "say_finds", "say_milestones")),
         ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
         ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
-        ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
+        ("Card", ("on_screen", "theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     # (user 2026-12-27, Petal's plugins10 drawing for the shared pop-up) Quick Start is all a new streamer needs:
     # where chat plays and the command. Then what people do change, a step for each thing it's about. The chat lines,
@@ -1974,7 +2011,7 @@ class WordBloomSource(Source):
     # drawing, "looks good" 21:55Z) short steps, each about one thing, in small named cards; no step scrolls
     step_tabs = {"Quick Start": "Start", "Levels": "Levels", "Extras": "Extras", "Leaves and Hints": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick")),
+    steps = (("Quick Start", ("difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick")),
              ("Levels", ("level_s", "idle_pause", "idle_s", "when_failed", "find_wait_s", "auto_restart", "next_s")),
              ("Extras", ("daily_bloom", "boss_levels", "golden_word", "bonus_words", "rush", "streaks", "trick_petal",
                          "level_run", "letter_bonus", "stars_skip", "first_letters")),
@@ -2033,7 +2070,8 @@ class WordBloomSource(Source):
         self._rounds = 0
         self._music_gain = 0.0  # the loop fades in and out rather than snapping
         self._quiet: np.ndarray | None = None
-        word_bloom_sound.warm(bool({**self.defaults, **settings}.get("music")))
+        if not showing.chat_only(settings):
+            word_bloom_sound.warm(bool({**self.defaults, **settings}.get("music")))
 
     @property
     def follows(self) -> str:
@@ -2053,7 +2091,7 @@ class WordBloomSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
-        if {**self.defaults, **settings}.get("music"):
+        if {**self.defaults, **settings}.get("music") and not showing.chat_only(settings):
             word_bloom_sound.warm(True)
 
     # Sound (mixer thread) -------------------------------------------------------------------------------------
@@ -2061,7 +2099,10 @@ class WordBloomSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         """Its sounds, mixed: each new moment of the game once (GAME.cues), over the lofi loop while a game is on.
         Nothing is made here: a sound not ready yet is skipped (word_bloom_sound.warm makes them on its thread)."""
-        if self.follows:  # a vertical twin is only a picture: its leader plays the sounds, once
+        unseen = showing.chat_only(self.settings)
+        if unseen and GAME.cues:
+            self._heard = GAME.cues[-1][0]  # (what went by unheard isn't played once it's shown again)
+        if self.follows or unseen:  # a vertical twin is only a picture: its leader plays the sounds, once
             if self._quiet is None or len(self._quiet) != count:
                 self._quiet = np.zeros((count, 2), dtype=np.float32)
             return self._quiet
@@ -2117,6 +2158,8 @@ class WordBloomSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         settings = self._look()
+        if showing.chat_only(settings):
+            return showing.nothing(self, *self.size)
         shown = view(time.monotonic()) if GAME.level is not None or _STATE["held"] else sample_waiting()
         key = (_key(shown), repr(sorted(settings.items())), self.detail, self.size)
         return self._card.picture(key, paint, shown, settings, self.detail, self.size)

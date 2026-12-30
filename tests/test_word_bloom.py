@@ -1380,7 +1380,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
     assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Quick Start"] == ["difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick"]
     assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
     assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
     assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps

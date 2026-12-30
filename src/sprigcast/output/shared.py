@@ -369,6 +369,11 @@ class EncoderPool:
         self.clip_tracks: tuple[str, ...] = ("clips",)  # what a saved clip keeps (RecordingSettings.clip_track_ids)
         self.track_titles: dict[str, str] = {}
 
+    def make_room(self) -> int:
+        """Twitch Enhanced Broadcasting just started: the encoders running here go on beside Twitch's, off the
+        engine's graphics device (Recorder.leave_engines_device). How many moved."""
+        return sum(bool(enc.leave_engines_device()) for enc in list(self.encoders.values()) if enc.running)
+
     @property
     def voice_track(self) -> bool:
         return "voice" in self.recording_tracks
@@ -682,6 +687,14 @@ class SharedReplay:
                 if nxt is not None:  # the stream ended before the move to it finished
                     self._let_go(canvas_id, *self._next.pop(canvas_id), ending)
                 continue
+            holders = getattr(current, "holders", ())
+            if want is None and current.running and "recording" in holders and "stream" not in holders:
+                # The stream ended but a recording still writes from its encoder, so that runs on anyway: clips move
+                # when the recording is done. Moving at once ran both sets for the clip length: a quarter of the
+                # frames were drawn late meanwhile, and the recording kept them (PC, 2026-12-30).
+                if nxt is not None:
+                    self._let_go(canvas_id, *self._next.pop(canvas_id), ending)
+                continue
             if canvas is None and want is None:
                 continue  # no way to start a canvas encoder again: stay on the stream's
             if nxt is not None and (nxt[0] is not want if want is not None else nxt[1]):
@@ -710,7 +723,12 @@ class SharedReplay:
                          "the stream's encoder (Same as stream)" if nxt[1] else "their own encoder")
             enc, enc_borrowed = nxt
             have = current.buffered_seconds if current.running else 0.0
-            if enc.running and enc.buffered_seconds + 0.5 < min(self.seconds, have):
+            enough = min(self.seconds, have)
+            if getattr(enc, "clips_move_at_once", False):
+                # Twitch's four qualities and an encoder for clips at once are more than the card's connection takes
+                # without late frames: a clip saved in the stream's first seconds is shorter instead.
+                enough = min(enough, 1.0)
+            if enc.running and enc.buffered_seconds + 0.5 < enough:
                 continue  # still filling up: clips keep coming from the old one
             self._next.pop(canvas_id, None)
             self.buffers[i] = enc

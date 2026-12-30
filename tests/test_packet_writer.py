@@ -172,6 +172,25 @@ def test_the_engine_writes_the_recording_file_itself(native, tmp_path, monkeypat
     assert said() and not [a for a in made if "replay" not in str(a[0]).lower() and "clip" not in str(a[0]).lower()]
 
 
+def test_a_recordings_encoder_moves_in_the_same_file(native, tmp_path):
+    """Its keyframes stay on the stream's own clock after the move, and the file has every picture."""
+    engine = shared_tests.TrackEngine()
+    pool = shared_tests.EncoderPool(engine)
+    rec = shared_tests.SharedRecording.start(pool, shared_tests.CANVASES[:1], tmp_path, 800, codec="libx264")
+    start = shared_tests.time.perf_counter()
+    shared_tests._feed(engine, start, 20, pool=pool)
+    assert pool.encoders["horizontal"].writer.move_device(None)
+    shared_tests._feed(engine, start, 40, 20, pool=pool)
+    rec.stop()
+    assert rec.errors == [] and len(rec.paths) == 1
+    with av.open(str(rec.paths[0])) as f:
+        times = [p.pts for p in f.demux(video=0) if p.pts is not None]
+        assert times == sorted(times) and len(times) >= 50
+    with av.open(str(rec.paths[0])) as f:
+        frames = list(f.decode(video=0))
+        assert len(frames) == len(times) and sum(fr.key_frame for fr in frames) >= 2
+
+
 def test_the_engines_recording_file_can_be_turned_off(native, tmp_path, monkeypatch):
     monkeypatch.setenv("SPRIGCAST_NO_NATIVE_FILE", "1")
     said = _engine_wrote(native, monkeypatch)
@@ -424,6 +443,188 @@ def test_twitch_switched_off_while_live_leaves_its_quality_to_the_places_sending
         session.stop()
     assert engine.frame_taps == [] and engine.mixer.taps == []
     assert not lent.running
+
+
+def test_clips_keep_their_seconds_in_twitchs_own_quality_while_live(native, tmp_path, monkeypatch):
+    """Twitch Enhanced Broadcasting with "Same as stream" on: clips come from its best quality of each canvas and
+    their own encoders stop at once; both together drew up to 17% of frames late (PC, 0.7 build 11). A clip saved
+    after the stream ended still holds the stream's last seconds."""
+    import time
+
+    import numpy as np
+    from test_enhanced import ANSWER
+
+    from sprigcast.core.scene import Canvas
+    from sprigcast.output import enhanced as e
+    from sprigcast.output.enhanced_stream import EnhancedStreamer
+    from sprigcast.output.shared import EncoderPool, SharedReplay
+    from sprigcast.render.engine import Frame
+
+    h = Canvas(id="horizontal", width=640, height=360, fps=30)
+    v = Canvas(id="vertical", width=360, height=640, fps=30)
+    twitch = stream_mod.StreamTarget("Twitch", h, "rtmp://x/app", "live_user", 6000, output_id="tw")
+    twitch.enhanced, twitch.canvases = e.parse_config(ANSWER, "live_user", "libx264"), [h, v]
+    engine = stream_tests._Engine()
+    real_init = EnhancedStreamer.__init__
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        self._url = str(tmp_path / "tw.flv")
+    monkeypatch.setattr(EnhancedStreamer, "__init__", init)
+    began, fed = time.perf_counter(), [0]
+
+    def feed(frames):
+        for i in range(fed[0], fed[0] + frames):
+            when = began + 0.01 + i / 30
+            while time.perf_counter() < when:
+                time.sleep(0.002)
+            for c in (h, v):
+                data = np.full((c.height, c.width, 4), i * 3 % 255, np.uint8).tobytes()
+                for canvas_id, callback in list(engine.frame_taps):
+                    if canvas_id == c.id:
+                        callback(Frame(c.id, c.width, c.height, data, when))
+            for tap in list(engine.mixer.taps):
+                tap(np.zeros((1600, 2), np.float32))
+        fed[0] += frames
+
+    def wait(done, seconds=10):
+        until = time.monotonic() + seconds
+        while not done() and time.monotonic() < until:
+            time.sleep(0.05)
+        return done()
+
+    pool = EncoderPool(engine)
+    replay = SharedReplay.start(pool, [h], tmp_path, 4, 800, "mkv", "libx264")
+    session = None
+    try:
+        feed(60)
+        own = replay.buffers[0]
+        session = stream_mod.StreamSession.start(engine, [twitch], "libx264")
+        assert session.encoders_by_canvas() == {}  # a recording keeps an encoder of its own, as before
+        found = session.clip_encoders()
+        quality = found["horizontal"]
+        assert (quality.out_width, quality.out_height) == (640, 360)
+        assert session.clip_encoders()["horizontal"] is quality
+        assert engine.mixer.taps.count(quality.push_audio) == 1  # its sound, once
+        replay.follow(found)
+        feed(60)
+        replay.follow(session.clip_encoders())
+        assert replay.buffers == [quality] and pool.encoders == {}  # before it holds the 4 s
+        assert wait(lambda: not own.running)
+        (path,) = replay.save()
+        with av.open(str(path)) as f:
+            assert sorted(s.type for s in f.streams) == ["audio", "video"]
+            assert sum(1 for _ in f.decode(video=0)) > 20
+        ending, session = session, None
+        ending.stop()
+        assert quality.running and quality.holders == {"replay"}
+        assert [cb for _, cb in engine.frame_taps] == [quality.push_frame]
+        (path,) = replay.save()  # just after the stream ended
+        with av.open(str(path)) as f:
+            assert sum(1 for _ in f.decode(video=0)) > 40
+        for _ in range(4):  # back to an encoder of their own once it holds as much
+            replay.follow({})
+            feed(45)
+        replay.follow({})
+        assert replay.buffers[0] is not quality and wait(lambda: not quality.running)
+    finally:
+        if session is not None:
+            session.stop()
+        replay.stop(wait=True)
+    assert engine.frame_taps == [] and engine.mixer.taps == []
+
+
+@pytest.mark.parametrize("who", ["clips", "youtube", "recording"])
+def test_a_quality_taken_later_has_its_sound_in_time(native, tmp_path, monkeypatch, who):
+    """One of Twitch's qualities encodes no sound until clips or another place take it. Its first sound went to the
+    picture's start, so a clip had it early by all the time since going live (PC, 0.7 trial, 2026-12-29)."""
+    import time
+
+    import numpy as np
+    from test_enhanced import ANSWER
+
+    from sprigcast.core.scene import Canvas
+    from sprigcast.output import enhanced as e
+    from sprigcast.output.enhanced_stream import EnhancedStreamer
+    from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
+    from sprigcast.render.engine import Frame
+
+    h = Canvas(id="horizontal", width=640, height=360, fps=30)
+    v = Canvas(id="vertical", width=360, height=640, fps=30)
+    twitch = stream_mod.StreamTarget("Twitch", h, "rtmp://x/app", "live_user", 6000, output_id="tw")
+    twitch.enhanced, twitch.canvases = e.parse_config(ANSWER, "live_user", "libx264"), [h, v]
+    path = tmp_path / "yt.flv"
+    monkeypatch.setattr("sprigcast.output.shared_stream.StreamLink._default_open",
+                        lambda self, url: av.open(str(path), "w", format="flv"))
+    engine = stream_tests._Engine()
+    real_init = EnhancedStreamer.__init__
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        self._url = str(tmp_path / "tw.flv")
+    monkeypatch.setattr(EnhancedStreamer, "__init__", init)
+    keys = []
+    from_track = EnhancedStreamer._from_track
+
+    def seen(self, track, p):
+        if p.kind == "video" and p.keyframe:
+            keys.append((track.index, float(p.pts * p.time_base)))
+        return from_track(self, track, p)
+    monkeypatch.setattr(EnhancedStreamer, "_from_track", seen)
+    session = stream_mod.StreamSession.start(engine, [twitch], "libx264", extra_tracks=("recording", "voice"))
+    began, fed, replay, recording = time.perf_counter(), [0], None, None
+
+    def feed(frames, on):
+        """White with a tone, or black and silent."""
+        for i in range(fed[0], fed[0] + frames):
+            when = began + 0.01 + i / 30
+            while time.perf_counter() < when:
+                time.sleep(0.002)
+            for c in (h, v):
+                data = np.full((c.height, c.width, 4), 235 if on else 16, np.uint8).tobytes()
+                for canvas_id, callback in list(engine.frame_taps):
+                    if canvas_id == c.id:
+                        callback(Frame(c.id, c.width, c.height, data, when))
+            for tap in list(engine.mixer.taps):
+                block = np.full((1600, 2), 0.5 if on else 0.0, np.float32)
+                tracks = stream_mod.encoded_tracks(tap.__self__) if hasattr(tap.__self__, "holders") else ()
+                tap((block,) * len(tracks) if len(tracks) > 1 else block)
+        fed[0] += frames
+
+    try:
+        feed(70, False)  # over two seconds live before anything needs this quality's sound
+        if who == "clips":
+            replay = SharedReplay.start(EncoderPool(engine), [h], tmp_path, 20, 800, "mkv", "libx264",
+                                        stream_encoders=session.clip_encoders())
+        elif who == "recording":
+            pool = EncoderPool(engine)
+            pool.recording_tracks = ("recording", "voice")
+            recording = SharedRecording.start(pool, [h], tmp_path, 800, "mkv", "libx264",
+                                              stream_encoders=session.clip_encoders())
+            assert list(recording.borrowed) == ["horizontal"]
+            path = recording.paths[0]
+        else:
+            session.add(stream_mod.StreamTarget("YouTube", h, "rtmp://y/app", "yt", 8000, output_id="yt"), "libx264")
+        feed(60, False)
+        feed(45, True)
+        if replay is not None:
+            (path,) = replay.save()
+    finally:
+        if replay is not None:
+            replay.stop(wait=True)
+        if recording is not None:
+            recording.stop()
+        session.stop()
+    # Twitch needs every quality to key at the same instants: whoever starts here waits for the next regular one
+    assert len({i for i, _ in keys}) == 3 and all(at % 1 == 0 for _, at in keys), keys
+    if who == "recording":
+        with av.open(str(path)) as f:
+            assert len(f.streams.audio) == 2  # the tracks picked for recordings, not the stream's
+    with av.open(str(path)) as f:
+        bright = next(fr.time for fr in f.decode(video=0) if fr.to_ndarray(format="gray").mean() > 128)
+    with av.open(str(path)) as f:
+        loud = next(fr.time for fr in f.decode(audio=0) if np.abs(fr.to_ndarray()).max() > 0.2)
+    assert abs(bright - loud) < 0.2, (bright, loud)
 
 
 def _flv_tags(path):

@@ -346,6 +346,35 @@ def test_the_sprig_open_in_build_comes_from_the_native_engine():
     assert "~part" not in native.views
 
 
+@pytest.mark.parametrize("what", ["sprig", "bloom"])
+def test_opening_something_in_build_mid_tick_never_has_python_draw_it(what):
+    """The window sets what is open in Build at any moment. Set just after a tick's views went to the engine, that
+    tick had Python draw every sprig in use: one frame of 460 ms on the user's PC (Dew, 2026-12-30)."""
+    engine, fake = _build_engine(), FakeCompositor()
+    engine.previews = frozenset({"h", "part", "next:h"})
+    _run(engine, fake, 0.1)
+    native, sync, drew = engine._native, engine._native.sync, []
+
+    def opens_now(*args, **kwargs):
+        sync(*args, **kwargs)
+        if what == "sprig":
+            engine.editing_part = "p-cam"
+        else:
+            engine.staged = {"h": "next-h"}
+
+    native.sync = opens_now
+    engine._tick(fake, 11.0)
+    drew.append(engine._python_drew)
+    native.sync = sync
+    for i in range(1, 6):
+        engine._tick(fake, 11.0 + i / 60)
+        drew.append(engine._python_drew)
+    assert not any(drew) and fake.rendered == [] and engine.readbacks == 0
+    assert ("~part" if what == "sprig" else "~next:h") in native.views  # the engine's from the next tick on
+    got = (engine.part_frames if what == "sprig" else engine.frames["next:h"]).take()
+    assert got is not None and got.data[:1] == b"n"
+
+
 def test_python_still_draws_builds_pictures_when_the_engine_has_no_slot_for_them():
     class Full(FakeNative):
         def draws(self, canvas_id):

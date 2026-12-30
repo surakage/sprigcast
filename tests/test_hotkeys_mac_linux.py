@@ -96,7 +96,7 @@ def xserver():
     if not shutil.which("Xvfb"):
         pytest.skip("no Xvfb here")
     display = ":97"
-    proc = subprocess.Popen(["Xvfb", display, "-nolisten", "tcp"], stdout=subprocess.DEVNULL,
+    proc = subprocess.Popen(["Xvfb", display, "-nolisten", "tcp", "-noreset"], stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
     time.sleep(0.8)
     yield display

@@ -582,6 +582,11 @@ class PngtuberDialog(SettingsDialog):
         add = step_controls.add_button("Add Expression")
         add.clicked.connect(self._add_face)
         self.face_row.set_items([*self.face_chips.values(), add])
+        for chip in self.face_chips.values():
+            chip.ensurePolished()
+        tall = max((chip.sizeHint().height() for chip in self.face_chips.values()), default=28)
+        add.setMaximumHeight(tall)  # as tall as the chips beside it, so their middles line up (its own padding is 8;
+        add.setStyleSheet(add.styleSheet() + f"#plusButton {{ min-height: {tall - 8}px; }}")  # a style's height wins)
 
     def _edit(self, name: str) -> None:
         self.editing = name
@@ -616,7 +621,7 @@ class PngtuberDialog(SettingsDialog):
             chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             chip.customContextMenuRequested.connect(lambda _p, o=outfit: self._forget(o))
             chips.append(chip)
-        save = step_controls.add_button("Save as Outfit")
+        save = step_controls.raised_button("Save as Outfit")
         save.clicked.connect(self._save_outfit)
         self.outfit_row.set_items([*chips, save])
 
