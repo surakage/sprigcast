@@ -2616,6 +2616,8 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
     ("" = Off) is hidden here; the bin sets it off. The boxes are the pop-up's own (made), so Save reads them."""
     from PySide6.QtWidgets import QComboBox, QFrame
 
+    from sprigcast.app.step_controls import add_button, bin_button
+
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     lay = QVBoxLayout(holder)
@@ -2644,19 +2646,9 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
         box.setMaximumWidth(120)
         row.addWidget(box)
         row.addStretch(1)
-        bin_ = QPushButton()
-        bin_.setObjectName("listBin")
-        bin_.setAutoDefault(False)
-        bin_.setCursor(Qt.CursorShape.PointingHandCursor)
+        bin_ = bin_button()
         bin_.setToolTip(tt(listed.get("remove", "Remove")))
-        bin_.setFixedSize(30, 30)
-        try:
-            from sprigcast.app.menu_look import line_icon
-
-            bin_.setIcon(line_icon("trash", 18, theme.CLOSE_RED))
-        except Exception:  # noqa: BLE001 - no icon: the word
-            bin_.setText("×")
-        bin_.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
+        bin_.setAccessibleName(tt(listed.get("remove", "Remove")))
         row.addWidget(bin_)
         lay.addWidget(line)
         lines.append((line, pick))
@@ -2668,8 +2660,6 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
             show()
         bin_.clicked.connect(remove)
         pick.currentIndexChanged.connect(lambda _i: show())
-    from sprigcast.app.step_controls import add_button
-
     add = add_button(listed.get("add", "Add").lstrip("+ "))  # (Petal 2026-12-30) the plain green one, as every list
     add_line = QHBoxLayout()
     add_line.setContentsMargins(0, 2, 0, 0)
