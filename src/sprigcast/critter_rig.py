@@ -148,6 +148,7 @@ _QUEUE: queue.SimpleQueue = queue.SimpleQueue()
 _WANTED: set[tuple] = set()  # asked for, not painted yet
 _WORKER: list[threading.Thread] = []
 _LAST = [0.0]  # when a strip was last asked for
+_ART_TURN = [0]  # raised when the critters' films arrive: a strip begun before then isn't kept
 EYES = 1.16  # a face that looks at you has its eyes drawn this much bigger
 BETWEEN = 2  # pictures for each pose: the pose, and halfway to the next
 ACROSS = 4096  # a strip goes on in another row past this many pixels (old graphics cards' limit is 8192)
@@ -780,6 +781,7 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str, brief: 
             _LAST[0] = time.monotonic()
             return kept
         r = rig(name)
+        turn = _ART_TURN[0]
     if r is None or (action not in ACTIONS and action != "dust"):
         return None
     made = _unzipped(key)
@@ -790,6 +792,8 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str, brief: 
     gone = []
     room = max(min(LEAST_BYTES, MOST_BYTES), MOST_BYTES - critter_stage.held())
     with _LOCK:
+        if turn != _ART_TURN[0]:  # (Alder, 24/7 build 13) the films came while this was painted from the drawing:
+            return made  # shown once, never kept, so the next ask paints it from the films
         _STRIPS[key] = made
         _LAST[0] = time.monotonic()
         MADE[0] += 1
@@ -890,6 +894,7 @@ def _here(pack: str) -> None:
     """The critters' films were downloaded: moves kept as drawings are painted again from them."""
     if pack == "critters":
         with _LOCK:
+            _ART_TURN[0] += 1
             _STRIPS.clear()
             _ZIPPED.clear()
 
