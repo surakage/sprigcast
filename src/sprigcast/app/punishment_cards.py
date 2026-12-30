@@ -45,8 +45,8 @@ FILTER, EXERCISE = "filter", "exercise"
 ICONS = {FILTER: "pack:funnel", EXERCISE: "pack:health"}
 # where each part sits in its line
 PLACES = {FILTER: {"name": 0, "effect": 1, "leaf": 2, "amount": 3, "points": 4, "reward": 5, "ext": 6, "chat": 7,
-                   "filter": 8, "kind": 9, "gift": 10},
-          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5, "gift": 6}}
+                   "filter": 8, "kind": 9, "gift": 10, "kick": 11},
+          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5, "gift": 6, "kick": 7}}
 NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", "", ""],
        EXERCISE: ["New Exercise", "10", "1000", "none", "off", "chat"]}
 EXTENSION = (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits"))
@@ -107,8 +107,8 @@ class Punishment:
 
     def put(self, part: str, value: Any) -> None:
         at = PLACES[self.what][part]
-        if part == "gift" and at >= len(self.parts) and not str(value).strip():
-            return  # (a line that never had a gift stays as it was, byte for byte)
+        if part in ("gift", "kick") and at >= len(self.parts) and str(value).strip() in ("", "none"):
+            return  # (a line that never had one stays as it was, byte for byte)
         self.parts += [""] * (at + 1 - len(self.parts))
         self.parts[at] = " ".join(str(value).replace("|", "/").split())
 
@@ -206,8 +206,8 @@ class PunishmentCards:
         self.name.setStyleSheet(FIELD_STYLE)
         self.name.setFixedWidth(PICK_W)
         self.name.setMaxLength(38)
-        self.leaf, self.filter, self.reward, self.ext = (combo(9, ElideCombo) for _ in range(4))
-        for pick in (self.leaf, self.filter, self.reward, self.ext):
+        self.leaf, self.filter, self.reward, self.kick, self.ext = (combo(9, ElideCombo) for _ in range(5))
+        for pick in (self.leaf, self.filter, self.reward, self.kick, self.ext):
             pick.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             pick.setFixedWidth(PICK_W)
         self.filter.view().setItemDelegate(_Lines(self.filter))
@@ -233,9 +233,10 @@ class PunishmentCards:
         self.filter.setPlaceholderText(tt("Pick a Filter"))
         for pick in (self.leaf, self.filter):  # a long name whole, on hover
             pick.currentTextChanged.connect(pick.setToolTip)
-        for key, label in community.reward_choices("twitch"):
-            self.reward.addItem(tt(label) if not key else str(label), key or "none")
-        self.reward.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+        for box, place in ((self.reward, "twitch"), (self.kick, "kick")):
+            for key, label in community.reward_choices(place):
+                box.addItem(tt(label) if not key else str(label), key or "none")
+            box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
@@ -256,6 +257,7 @@ class PunishmentCards:
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
+            ("kick", "Kick Reward", self.kick),
             ("points", "Chat Bot Points", points), ("chat", "Chat Command", self.chat),
             ("ext", "Twitch Extension", self.ext), ("gift", "TikTok Gift", self.gift))}
         box = QVBoxLayout(self.edit_page)
@@ -265,7 +267,7 @@ class PunishmentCards:
             box.addWidget(self.rows[name])
         how = _next_panel(self.dialog, column, self.frame, "How Viewers Get It")
         self.how_panel = self.dialog.step_panels[self.frame][-1]
-        for name in ("reward", "points", "chat", "ext"):
+        for name in ("reward", "kick", "points", "chat", "ext"):
             how.addWidget(self.rows[name])
         if tikfinity.SUPPORTED:  # TikFinity is a Windows app
             how.addWidget(self.rows["gift"])
@@ -278,6 +280,7 @@ class PunishmentCards:
         self.reps.valueChanged.connect(lambda n: self._set("amount", n))
         self.points.valueChanged.connect(lambda n: self._set("points", n))
         self.reward.currentIndexChanged.connect(lambda _i: self._set("reward", self.reward.currentData()))
+        self.kick.currentIndexChanged.connect(lambda _i: self._set("kick", self.kick.currentData()))
         self.ext.currentIndexChanged.connect(lambda _i: self._set("ext", self.ext.currentData()))
         self.chat.toggled.connect(self._chat_set)
         self.gift.currentIndexChanged.connect(lambda _i: self._gift_set())
@@ -310,14 +313,15 @@ class PunishmentCards:
             self.name.setCursorPosition(0)
             (self.seconds if filters else self.reps).setValue(_whole(item.get("amount"), 10))
             self.points.setValue(_whole(item.get("points"), 500 if filters else 1000))
-            reward = item.get("reward") or "none"
-            gone = self.reward.findData("gone")
-            if gone >= 0:
-                self.reward.removeItem(gone)
-            if self.reward.findData(reward) < 0:  # another account's, or not read from Twitch yet
-                self.reward.addItem(tt("A Reward Not Listed"), "gone")
-                reward = "gone"
-            self.reward.setCurrentIndex(self.reward.findData(reward))
+            for part, box in (("reward", self.reward), ("kick", self.kick)):
+                reward = item.get(part) or "none"
+                gone = box.findData("gone")
+                if gone >= 0:
+                    box.removeItem(gone)
+                if box.findData(reward) < 0:  # another account's, or not read from its platform yet
+                    box.addItem(tt("A Reward Not Listed"), "gone")
+                    reward = "gone"
+                box.setCurrentIndex(box.findData(reward))
             self.ext.setCurrentIndex(max(0, self.ext.findData(item.get("ext").lower() or "off")))
             self.chat.setChecked(item.get("chat").lower() == "chat")
             self._chat_hint()
