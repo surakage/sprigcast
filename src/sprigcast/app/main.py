@@ -444,7 +444,7 @@ def run() -> None:
     graphics_card.remember_start()  # Settings says a new choice waits for a restart
     if systems.is_linux():  # the card chosen in Settings, before anything draws (Settings → Video → This PC)
         graphics_card.apply_linux()
-    if sprigcore.engine_choice() == "native":  # the default on Windows (docs/native-engine.md)
+    if sprigcore.engine_choice() == "native":  # always, but in tests
         cards = sprigcore.adapters()
         logging.info("native engine: %s, cards %s",
                      "loaded" if sprigcore.available() else "not available",
@@ -458,12 +458,8 @@ def run() -> None:
             sprigcore.HYBRID = split
             logging.info("hybrid laptop: SprigCast draws on %s, the screen is on %s: previews at 15 a second, "
                          "at most 1280x720", *split)
-    else:
-        logging.info("the engine is off (SPRIGCAST_ENGINE=python)")
-        from sprigcast.core import systems
-
-        if systems.is_linux() or systems.is_mac():
-            logging.info(systems.start_line())
+    if systems.is_linux() or systems.is_mac():
+        logging.info(systems.start_line())
     import_av()
     package = inside_package()
     if package:
