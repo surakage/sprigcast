@@ -365,10 +365,12 @@ class VoiceChain private constructor(
             val step = 2 * PI * hz / RATE
             for (i in 0 until n) {
                 val v = x[i].toDouble()
-                val re = chain(v, a, ax1, ax2, ay1, ay2)
-                val im = late
-                late = chain(v, b, bx1, bx2, by1, by2) // one sample behind, as the coefficients expect
-                x[i] = (re * cos(phase) - im * sin(phase)).toFloat()
+                // the a chain runs one sample behind the b chain, as the coefficients expect; turning with + moves
+                // the voice up for a positive hz (it moved down, with a mirror tone, before 12-30)
+                val re = late
+                val im = chain(v, b, bx1, bx2, by1, by2)
+                late = chain(v, a, ax1, ax2, ay1, ay2)
+                x[i] = (re * cos(phase) + im * sin(phase)).toFloat()
                 phase += step
                 if (phase > 2 * PI) phase -= 2 * PI else if (phase < -2 * PI) phase += 2 * PI
             }
