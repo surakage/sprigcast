@@ -581,6 +581,11 @@ def _has_voice_filter() -> bool:
         return False
 
 
+def _plugin_sound(source) -> bool:
+    """A sound a plugin makes in Python, which no player, device or phone of the engine's could take over."""
+    return _plugin_effects(source) and not any(hasattr(source, name) for name in ("native_sound", "native_capture", "read_ahead"))
+
+
 def _python_only(source) -> list[str]:
     """The kinds of a sound's filters that only Python runs (for the log)."""
     from sprigcast.core import filters as f
@@ -623,7 +628,7 @@ class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "refused", "seen", "seen_chain", "settings", "was_gone")
+                 "filters", "id", "media", "obj", "plain", "quiet", "refused", "seen", "seen_chain", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -631,6 +636,8 @@ class _Sound:
         self.settings: tuple | None = None
         self.seen: dict | None = None  # its source's settings at the last full look (_as_it_was)
         self.seen_chain = None
+        self.plain = False  # a plugin's own sound: nothing but its settings says how it's mixed (_plugin_sound)
+        self.quiet = False  # it's silent, and the engine queues the silence by itself (_go_quiet)
         self.media = None  # the engine player it reads straight from, if any
         self.asleep: bool | None = None  # what the player was last told
         self.capture = None  # the engine's capture of its device, if any (sprigcore.SoundCapture)
@@ -660,6 +667,7 @@ class NativeMixer:
         self.report = report
         self.ducking = Ducking()
         self._look_always = os.environ.get("SPRIGCAST_SOUND_LOOK_ALWAYS") == "1"
+        self._push_silence = os.environ.get("SPRIGCAST_PUSH_SILENCE") == "1"  # as before 2026-12-30 (_push)
         self._looks = 0  # blocks looked at (LOOK_EVERY)
         self._mix_seen: tuple = ()  # what else a full look depends on, at the last block
         self.clean_out: frozenset[str] = frozenset()
@@ -839,6 +847,7 @@ class NativeMixer:
         for n in range(blocks):
             for source, sound in sounds:
                 if sound.capture is not None:
+                    sound.quiet = False
                     continue  # the engine reads its device itself
                 if sound.media is None:
                     if sound.cushion > PY_CUSHION and ahead_of(source):
@@ -847,6 +856,7 @@ class NativeMixer:
                     else:
                         self._push(source, sound, heard)
                 else:
+                    sound.quiet = False
                     kept = getattr(source, "sound_kept", None)
                     if kept is not None:
                         kept()
@@ -918,7 +928,8 @@ class NativeMixer:
             self._capture(source, sound, heard)
             self._low_delay(source, sound)
             self._cushion(source, sound)
-            if sound.capture is not None:
+            sound.plain = not self._look_always and _plugin_sound(source)
+            if sound.capture is not None or sound.plain:
                 sound.seen, sound.seen_chain = _kept(source.settings), getattr(source, "audio_chain", None)
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
@@ -933,8 +944,8 @@ class NativeMixer:
 
     @staticmethod
     def _as_it_was(source, sound: _Sound) -> bool:
-        """The engine reads this sound's device and nothing its settings say has changed since the last full look."""
-        return (sound.capture is not None and sound.settings is not None and sound.seen is not None
+        """The engine reads this sound's device, or a plugin makes it, and nothing its settings say has changed since the last full look."""
+        return ((sound.capture is not None or sound.plain) and sound.settings is not None and sound.seen is not None
                 and source.settings == sound.seen and getattr(source, "audio_chain", None) is sound.seen_chain)
 
     def _settings(self, source) -> dict:
@@ -1265,7 +1276,22 @@ class NativeMixer:
             except Exception:
                 log.exception("audio filters on %s failed; turning them off", getattr(source, "id", "?"))
                 source.audio_chain = None
+        elif not self._push_silence:
+            # Silence, over and over, from a plugin with nothing to play or a page that says nothing: said once, and
+            # the engine queues it. Each push takes Python's lock again, which a slow PC waits for (Mike, 12-29).
+            if not block.any() and (sound.quiet or self._go_quiet(sound)):
+                return
+        sound.quiet = False
         self._engine.push(sound.id, block)  # (a plugin listening hears it from the engine's tap: _sync_listens)
+
+    def _go_quiet(self, sound: _Sound) -> bool:
+        try:
+            sound.quiet = self._engine.quiet(sound.id)
+        except Exception as exc:  # noqa: BLE001 (pushed as before)
+            self._problem("a silent sound", exc)
+        if not sound.quiet:
+            self._push_silence = True
+        return sound.quiet
 
     def _send_push(self, sounds) -> None:
         source_id, mode, release_ms = self._push_wanted
@@ -1387,8 +1413,8 @@ class NativeMixer:
         meters = {}
         followed = self.followed
         short, loud, bursts = {}, {}, set()
-        for source, sound in sounds:
-            peak, rms, level, underruns = self._engine.levels(sound.id)
+        levels = self._engine.levels_of([sound.id for _source, sound in sounds] + [sprigcore.MIXER_MASTER])
+        for (source, sound), (peak, rms, level, underruns) in zip(sounds, levels):
             name = getattr(source, "name", None) or getattr(source, "id", "?")
             short[name], loud[name] = underruns, peak
             if getattr(source, "label", "") == "Browser" or _plugin_effects(source):
@@ -1399,7 +1425,7 @@ class NativeMixer:
             meters[sid] = (peak, rms)
             if sid in followed:
                 SOUND_LEVELS[sid] = level
-        peak, rms, duck, _ = self._engine.levels(sprigcore.MIXER_MASTER)
+        peak, rms, duck, _ = levels[-1]
         meters["master"] = (peak, rms)
         duck_db = to_db(duck)
         meters["duck"] = (duck_db, duck_db)

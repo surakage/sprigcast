@@ -542,6 +542,7 @@ struct Source {
     sc_mixer_source_settings settings{};
     std::deque<float> queued;  // pushed samples, interleaved
     bool primed = false;       // a block ahead was queued: plays from it
+    bool quiet = false;        // its maker says it is silent for now: the mixer queues the silence itself
     bool eased = false;        // it ran dry: the next pushed block eases up from silence (declick)
     float last[2] = {0.0f, 0.0f};  // the last pushed frame played, eased down from when it runs dry
     sc_media *media = nullptr; // read straight from the engine's player instead
@@ -829,6 +830,17 @@ struct sc_mixer {
         }
     }
 
+    // A quiet sound plays again. Its maker may have come late, with the mixer's own silence queued for those blocks:
+    // what is more than the usual lead goes, so the sound isn't late by it.
+    static void woken(Source &s) {
+        s.quiet = false;
+        const size_t keep = (LEAD + s.cushion) * 2;
+        size_t more = s.queued.size() > keep ? s.queued.size() - keep : 0;
+        size_t silent = 0;
+        while (silent < more && s.queued[silent] == 0.0f) ++silent;
+        s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(silent / 2 * 2));
+    }
+
     // What was pushed since the last block, into each sound's queue (under `lock`; inbox_lock only for the swap).
     void take_pushed() {
         std::map<int, std::vector<float>> came;
@@ -840,9 +852,53 @@ struct sc_mixer {
             auto found = sources.find(id);
             if (found == sources.end() || found->second.media || samples.empty()) continue;
             Source &s = found->second;
+            if (s.quiet) woken(s);
             s.queued.insert(s.queued.end(), samples.begin(), samples.end());
             trim(s);
         }
+        for (auto &[id, s] : sources) {  // as if its maker had pushed this block's silence
+            (void)id;
+            if (s.quiet && !s.media) {
+                s.queued.insert(s.queued.end(), static_cast<size_t>(BLOCK * 2), 0.0f);
+                trim(s);
+            }
+        }
+    }
+
+    // A sound's level (or the stream mix's) since it was last asked, under `lock`. False: no such sound (silence).
+    bool level_of(int id, sc_mixer_level &out) {
+        out = sc_mixer_level{FLOOR_DB, FLOOR_DB, 0.0f, 0};
+        if (id == SC_MIXER_MASTER) {
+            out.peak_db = master_peak;
+            out.rms_db = master_rms;
+            out.level = duck_gain;  // for the master: the ducking gain now
+            master_measured = false;
+            return true;
+        }
+        auto found = sources.find(id);
+        if (found == sources.end()) return false;
+        Source &s = found->second;
+        out.peak_db = s.peak_db;
+        out.rms_db = s.rms_db;
+        out.level = s.level;
+        out.underruns = s.underruns;
+        s.measured = false;
+        return true;
+    }
+
+    // One sound's pushed samples into its queue now (under `lock`).
+    void take_waiting(int id, Source &s) {
+        std::vector<float> samples;
+        {
+            std::lock_guard<std::mutex> hold(inbox_lock);
+            auto found = inbox.find(id);
+            if (found == inbox.end()) return;
+            samples.swap(found->second);
+            inbox.erase(found);
+        }
+        if (s.media) return;
+        s.queued.insert(s.queued.end(), samples.begin(), samples.end());
+        trim(s);
     }
 
     void mix_one() {
@@ -1134,6 +1190,18 @@ SC_API int sc_mixer_source_cushion(sc_mixer *mixer, int id, int frames) {
         Source &s = found->second;
         s.floor_cushion = std::min(MAX_ASKED, static_cast<size_t>(frames));
         s.cushion = std::max(s.cushion, s.floor_cushion);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_mixer_source_quiet(sc_mixer *mixer, int id) {
+    return sc::guarded("sc_mixer_source_quiet", [&]() -> int {
+        if (!mixer) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_quiet: no mixer");
+        std::lock_guard<std::mutex> hold(mixer->lock);
+        auto found = mixer->sources.find(id);
+        if (found == mixer->sources.end()) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_quiet: no such sound");
+        mixer->take_waiting(id, found->second);  // (what it made before goes first)
+        found->second.quiet = true;
         return SC_OK;
     });
 }
@@ -1435,22 +1503,18 @@ SC_API int sc_mixer_levels(sc_mixer *mixer, int id, sc_mixer_level *out) {
     return sc::guarded("sc_mixer_levels", [&]() -> int {
         if (!mixer || !out) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_levels: nothing given");
         std::lock_guard<std::mutex> hold(mixer->lock);
-        *out = sc_mixer_level{FLOOR_DB, FLOOR_DB, 0.0f, 0};
-        if (id == SC_MIXER_MASTER) {
-            out->peak_db = mixer->master_peak;
-            out->rms_db = mixer->master_rms;
-            out->level = mixer->duck_gain;  // for the master: the ducking gain now
-            mixer->master_measured = false;
-            return SC_OK;
+        if (!mixer->level_of(id, *out)) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_levels: no such sound");
+        return SC_OK;
+    });
+}
+
+SC_API int sc_mixer_levels_of(sc_mixer *mixer, const int *ids, int count, sc_mixer_level *out) {
+    return sc::guarded("sc_mixer_levels_of", [&]() -> int {
+        if (!mixer || count < 0 || (count > 0 && (!ids || !out))) {
+            return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_levels_of: nothing given");
         }
-        auto found = mixer->sources.find(id);
-        if (found == mixer->sources.end()) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_levels: no such sound");
-        Source &s = found->second;
-        out->peak_db = s.peak_db;
-        out->rms_db = s.rms_db;
-        out->level = s.level;
-        out->underruns = s.underruns;
-        s.measured = false;
+        std::lock_guard<std::mutex> hold(mixer->lock);
+        for (int i = 0; i < count; ++i) mixer->level_of(ids[i], out[i]);
         return SC_OK;
     });
 }
