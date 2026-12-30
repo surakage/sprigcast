@@ -221,7 +221,7 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     return QIcon(pix)
 from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, type_of, use_types
 from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_name, short_status, sound_name,
-                                 sound_name_is_ours, status_summary, window_name)
+                                 sound_name_is_ours, status_summary, status_words, window_name)
 
 log = logging.getLogger(__name__)
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
@@ -7188,11 +7188,11 @@ class MainWindow(QMainWindow):
         row.setData(ROLE_KIND, kind)  # a sprig: what it shows (camera, chat...), so it reads at a glance
         row.setData(ROLE_SWATCH, swatch)
         row.setData(ROLE_CHILDREN, [])  # a sprig is one row, its icon and name: what's inside shows when it's open
-        detail = "" if status in ("ok", "", "idle") else f"\n{status}"
+        detail = "" if status in ("ok", "", "idle") else f"\n{status_words(status)}"
         if hidden:
-            detail += f"\n{hidden} hidden here"
+            detail += "\n" + tr("{n} hidden here", n=hidden)
         if "filters" in tags:
-            detail += "\nHas filters"
+            detail += "\n" + tr("Has filters")
         what = PART if config.kind == PART_KIND else KIND_NAMES.get(self._look_kind(config), config.kind)
         row.setToolTip(tr("{name}  ({what}){detail}", name=config.name, what=what, detail=detail))
 
@@ -7883,7 +7883,7 @@ class MainWindow(QMainWindow):
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
-        self.prop_status.setToolTip(tr(status))
+        self.prop_status.setToolTip(status_words(status))
         config = self.collection.source(source_id)
         text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
         # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
@@ -8045,14 +8045,14 @@ class MainWindow(QMainWindow):
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
             problem = plain_problem(self._problem_for[1], config.kind)
             note = plugin_note(self._problem_for[1], config.kind)  # (Dew, V1 build 9) a plugin's calm word
-            self.prop_note_text.setText(tr(note))
+            self.prop_note_text.setText(note)
             self.prop_note.setVisible(bool(note))
             self.prop_problem.setVisible(problem is not None)
             if problem is not None:
-                self.prop_problem_text.setText(tr(problem[0]))
+                self.prop_problem_text.setText(problem[0])
                 self._problem_fix = problem[1]
                 self.prop_fix.setVisible(bool(problem[1]))
-                self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
+                self.prop_fix.setText({"pick": tr("Pick it again"), "retry": tr("Try again")}.get(problem[1], tr("Fix")))
             self.prop_vcam.setVisible(self._vcam_tip_due(config))
             part = self.collection.part_of(config) if config.kind == PART_KIND else None
             self.leaf_card.show_row(self.prop_sprig, False)  # (a group opens by its Inside row)
