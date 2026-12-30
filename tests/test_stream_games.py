@@ -1286,7 +1286,6 @@ def test_each_bait_draws_its_own_creatures():
 
 def _own_pouch(pc, monkeypatch, tmp_path):
     """A Pouch file of the test's own (bait is kept there), and nobody has had the day's Worms yet."""
-    from sprigcast import acorn_extras
 
     monkeypatch.setattr(pc, "_DAILY", {"day": 0, "seen": set(), "names": [], "since": None, "place": "twitch", "count": 0})
 
@@ -2266,7 +2265,7 @@ def test_letter_race_settings_are_short_steps_of_cards():
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "Rounds", "Categories", "Leaves", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Quick Start"] == ["mode", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     assert steps["Categories"] == ["categories"] and steps["Leaderboard"] == ["monthly_reset"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
@@ -2353,7 +2352,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     steps = dict(plugin_steps.plan(cls, keys))
     assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaves and Shop",
                            "Sound and Chat", "Leaderboard", "Pick a Look"]  # nothing is left for More
-    assert steps["Quick Start"] == ["command", "twitch_reward_id", "kick_reward_id", "only_live",
+    assert steps["Quick Start"] == ["command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                                     "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     placed = [k for members in steps.values() for k in members]
     assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
@@ -2367,7 +2366,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     for title, names in cards.items():  # a step with cards names its first one at its first key
         assert not names or steps[title][0] in cls.step_bars, title
     # the card pieces name settings that are there, of the right kind
-    assert cls.place_cards == tuple(steps["Quick Start"][4:])
+    assert cls.place_cards == tuple(steps["Quick Start"][5:])
     assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
     assert set(cls.pick_cards["card_size"]) == {k for k, _w in cls.choices["card_size"]}
     assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.ranges["day_from"][3] == " h"
@@ -2727,3 +2726,107 @@ def test_a_settings_sound_plays_in_step_and_stops(monkeypatch):
     playing.stop()
     playing.thread.join(5)
     assert not playing.thread.is_alive() and sum(n for n in wrote if n != "stopped") < 48000
+
+
+def _pond_moments(pc):
+    base = {**pc.sample_view(), "clock": 3.0}
+    epic = {**base["caught"], "rarity": "epic"}
+    return base, {"cast": {"phase": "cast", "at": 0.6}, "wait": {"phase": "wait", "at": 3.0, "bite_in": 0.8},
+                  "bite": {"phase": "bite", "at": 0.3},
+                  "fight": {"phase": "fight", "at": 2.0, "fight": (2, 5, 8.0, 1, "rare"), "weather": "wind"},
+                  "leap": {"phase": "leap", "at": 0.35}, "card": {"phase": "leap", "at": 2.2},
+                  "rare card": {"phase": "leap", "at": 2.2, "caught": epic, "record": True},
+                  "lost": {"phase": "lost", "at": 0.4, "lost": ("snapped", "Trout", "rare")},
+                  "giant fish": {"phase": "wait", "at": 3.0, "bite_in": 4.0, "weather": "rain",
+                                 "prank": ("fish", 2.0, "Fern", "rainbow-trout")},
+                  "no critter": {"phase": "fight", "at": 2.0, "fight": (2, 5, 8.0, 1, "rare"), "angler": ""}}
+
+
+def test_the_engine_draws_the_pond_as_it_is_painted(monkeypatch):
+    """User 2026-12-30: what's still painted in Python moves to the engine. The list shows what the painter showed."""
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    base, moments = _pond_moments(pc)
+    parts, settings = drawn.Parts(), pc.PondCastSource.defaults
+    for name, more in moments.items():
+        for clock in (3.0, 3.4):
+            v = {**base, **more, "clock": clock}
+            was = np.asarray(painted.Frame()(pc.paint(v, settings))).astype(int)
+            now = pc.listed(parts, v, settings).picture().astype(int)
+            off = np.abs(was - now).max(axis=2)
+            assert (off > 24).mean() < 0.001 and off.mean() < 0.2, name
+
+
+def test_a_landed_catch_paints_its_card_once(monkeypatch):
+    from sprigcast.core import drawn
+    from sprigcast.store import pond_cast as pc
+
+    base, moments = _pond_moments(pc)
+    parts, settings = drawn.Parts(), pc.PondCastSource.defaults
+    keys = [{p.key for p in pc.listed(parts, {**base, **moments["card"], "at": at}, settings).places
+             if p.key.startswith("card ")} for at in (2.2, 2.3, 2.4)]
+    assert keys[0] == keys[1] == keys[2]
+    assert {k.partition(":")[0] for k in keys[0]} == {"card paper", "card halo", "card words"}
+
+
+def test_pond_cast_hands_the_engine_a_list(monkeypatch):
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import pond_cast as pc
+
+    base, moments = _pond_moments(pc)
+    monkeypatch.setattr(pc, "view", lambda now, small=False: {**base, **moments["wait"]})
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    source = pc.PondCastSource("pond-1", {})
+    assert isinstance(source.video_frame(), drawn.Drawn)
+    monkeypatch.setattr(pc, "PAINTED", True)  # SPRIGCAST_POND_PAINTED=1 goes back
+    assert isinstance(source.video_frame(), np.ndarray)
+
+
+def test_layered_paints_and_places_like_a_painter():
+    """Shapes, words, clips, turned and mirrored pictures, in their order."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+
+    from sprigcast.core import drawn, painted
+
+    art = QImage(30, 20, QImage.Format.Format_ARGB32_Premultiplied)
+    art.fill(QColor(200, 90, 40, 210))
+
+    def paint(p) -> None:
+        window = QPainterPath()
+        window.addRoundedRect(QRectF(10, 10, 180, 100), 20, 20)
+        p.setClipPath(window)
+        p.fillRect(QRectF(0, 0, 200, 60), QColor(20, 60, 90))
+        p.drawImage(QRectF(60, 30, 60, 40), art)  # over the box: after it
+        p.setPen(QPen(QColor(255, 255, 255, 180), 4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(90, 50), 40, 20)  # over the picture: after that
+        p.drawImage(QRectF(0, 80, 60, 40), art)  # the window's corner cuts it
+        p.save()
+        p.setClipRect(QRectF(140, 20, 30, 30), Qt.ClipOperation.IntersectClip)
+        p.translate(150, 40)
+        p.rotate(30)
+        p.setOpacity(0.5)
+        p.drawImage(QRectF(-20, -10, 40, 20), art)
+        p.restore()
+        p.save()
+        p.translate(160, 85)
+        p.scale(-1, 1)
+        p.drawImage(QRectF(-10, -8, 20, 16), art)
+        p.restore()
+        p.drawLine(QPointF(20, 100), QPointF(180, 100))
+
+    whole = QImage(200, 120, QImage.Format.Format_ARGB32_Premultiplied)
+    whole.fill(0)
+    q = QPainter(whole)
+    for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.SmoothPixmapTransform):
+        q.setRenderHint(hint)
+    paint(q)
+    q.end()
+    p = drawn.Layered(drawn.Parts(), 200, 120)
+    paint(p)
+    got = p.finish().picture().astype(int)
+    assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4

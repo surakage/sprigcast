@@ -575,6 +575,33 @@ def test_a_source_going_back_and_forth_is_logged_once_in_a_while(monkeypatch, ca
     assert len(lines) == 3 and "more times since its last line" in lines[-1]
 
 
+def _changes_of_pace(module, engine, now, minutes):
+    """A source going between 3.7 and 5.3 ms every 3 s, as Chat Walkers did on Mikedog151's PC (SC-UAMXJJ)."""
+    source, changes, before = engine._sources["game"], 0, 1
+    for frame in range(minutes * 60 * 30):
+        engine._charge("game", source, 0.0055 if frame // 90 % 2 == 0 else 0.0035)
+        now[0] += 1 / 30
+        every = engine._source_every.get("game", 1)
+        changes, before = changes + (every != before), every
+    return changes
+
+
+def test_a_source_near_its_limit_keeps_an_even_pace(monkeypatch):
+    from sprigcast.render import engine as module
+
+    now = [1000.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setenv("SPRIGCAST_NO_STEADY_PACE", "1")
+    assert _changes_of_pace(module, _engine()[0], now, 5) > 80
+    monkeypatch.delenv("SPRIGCAST_NO_STEADY_PACE")
+    engine, _col = _engine()
+    assert _changes_of_pace(module, engine, now, 5) <= 14
+    now[0] += module.BUDGET_HOLD_S  # quick for good: back to every frame once the hold is over
+    for _ in range(120):
+        engine._charge("game", engine._sources["game"], 0.001)
+    assert engine._source_every["game"] == 1
+
+
 def test_a_camera_is_never_drawn_every_second_frame():
     """Mac build 36 (row 214): a 30 fps camera on a 60 fps canvas averaged 3.6-6.1 ms and flipped between every
     frame and every 2nd, skipping and doubling its pictures. It costs only when its next picture comes."""

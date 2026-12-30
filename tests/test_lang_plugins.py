@@ -131,3 +131,23 @@ def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish, monkeypatch):
         app.processEvents()
         seen[dialog.step_tab_titles[index]] = dialog._grab.focus
     assert seen.get("Quick Start") == "tab:effects" and seen.get("On Screen") == "tab:exercises"
+
+
+@pytest.mark.parametrize("code, before", [("es", "Antes: "), ("fr", "Avant : ")])
+def test_whats_new_is_translated_one_change_at_a_time(code, before):
+    """A new change put in front of a plugin's "new" line turned the whole note back to English (Poppy, 2026-12-30)."""
+    from sprigcast import plugin_store
+
+    lang.use(code)
+    try:
+        said = lang.catalog(code)
+        for plugin in plugin_store.catalog():
+            changes = plugin.new.split(plugin_store.BEFORE) if plugin.new else []
+            assert [c for c in changes if c not in said] == [], plugin.id
+            note = plugin_store.whats_new(plugin.new)
+            assert "Before: " not in note and note.count(before) >= len(changes) - 1, plugin.id
+        assert plugin_store.whats_new("Not translated yet. Before: Not this one") == f"Not translated yet. {before}Not this one"
+    finally:
+        lang.use(lang.ENGLISH)
+    for plugin in plugin_store.catalog():
+        assert plugin_store.whats_new(plugin.new) == lang.tr(plugin.new)  # English reads as written

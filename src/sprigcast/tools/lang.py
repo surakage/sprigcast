@@ -380,7 +380,7 @@ def plugin_strings() -> list[str]:
         print(f"(plugin menu entries left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
-        found.add(plugin.new)  # the details page's What's New, and an Update Ready card
+        found.update(plugin.new.split(plugin_store.BEFORE))  # the details page's What's New, and an Update Ready card
         for label, words in getattr(plugin, "requirements", ()) or ():  # the details page's Needs rows
             found.add(label)
             found.update(w for w in str(words).split("\n") if label != "Plugin Uses")

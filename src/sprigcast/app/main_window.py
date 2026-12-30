@@ -164,7 +164,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake
+from sprigcast.core import awake, hurry
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -420,10 +420,11 @@ def sample_image(kind: str, settings: dict, simulation: str | None = None):
         full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
         # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
         make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
-        if simulation and cls is not None:
-            frame = cls.sample(full, simulation=simulation)
-        else:
-            frame = make(full) if make is not None else None
+        with hurry.unwaiting():
+            if simulation and cls is not None:
+                frame = cls.sample(full, simulation=simulation)
+            else:
+                frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
@@ -13076,7 +13077,7 @@ class MainWindow(QMainWindow):
             self._send_whole()
         note = plugin_store.update_note(done)
         if note is not None:
-            self._saved_note(tr(note[0]), detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
+            self._saved_note(note[0], detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
                              ms=8000)
 
     @staticmethod
@@ -13217,8 +13218,11 @@ class MainWindow(QMainWindow):
         try:
             borrowed = None
             if settings.same_as_stream and self.streaming is not None and hasattr(self.streaming, "encoders_by_canvas"):
+                live = getattr(self.streaming, "clip_encoders", self.streaming.encoders_by_canvas)
+                if os.environ.get("SPRIGCAST_OWN_RECORDING_ENCODER"):
+                    live = self.streaming.encoders_by_canvas  # Twitch's qualities left out, as before
                 kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
-                borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
+                borrowed = {cid: enc for cid, enc in live().items()
                             if all(t in getattr(enc, "tracks", ()) for t in kept)}
             from sprigcast.audio.mixer import is_music_mode
 
@@ -14272,7 +14276,13 @@ class MainWindow(QMainWindow):
         self._wake_up()
         try:
             from sprigcast.app.output_page import stream_delay
+            from sprigcast.render import gpu_share
 
+            # A recording that runs already keeps its own encoders beside Twitch's, and so does one that doesn't use
+            # the stream's settings: then Twitch's get a graphics device of their own (about 350 MB more).
+            rec = self.collection.recording
+            gpu_share.encoders_apart = self.recording is not None or not rec.same_as_stream and (
+                rec.record_when_live or self.replay is not None)
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
                                                  self.collection.stream_encoder, delay_s=stream_delay(),
@@ -14311,6 +14321,8 @@ class MainWindow(QMainWindow):
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
+        if gpu_share.encoders_apart and any(getattr(t, "enhanced", None) is not None for t in targets):
+            self.encoders.make_room()
         self._record_with_stream()
         self._replay_with_stream()
         self._remind_pending_video("stream")
@@ -14701,7 +14713,8 @@ class MainWindow(QMainWindow):
         # worker. Asked once, after the first stream of a minute or more.
         from sprigcast.app import share_reports
 
-        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection)
+        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection,
+                                        written=getattr(report, "wait_written", None))
         if seconds >= share_reports.MIN_SECONDS and not share_reports.asked():
             QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds))
         health, self._health = getattr(self, "_health", None), None
@@ -14888,7 +14901,7 @@ class MainWindow(QMainWindow):
         return bool(saved)
 
     WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # while the password store loads: later, then never
+    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
 
     def warm_settings(self) -> None:
         """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
@@ -14900,7 +14913,8 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.core import warm
 
-        if warm.keyring_loading.is_set():  # the password store is still loading on its worker: not now
+        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
+        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
             self._warm_waits = getattr(self, "_warm_waits", 0) + 1
             if self._warm_waits <= self.WARM_SETTINGS_TRIES:
                 QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
@@ -16429,12 +16443,42 @@ class MainWindow(QMainWindow):
             return
         self._lighter_offered = now
 
+        smaller = self._stream_480_offer(busy)
+        if smaller:
+            def use_480() -> None:
+                for _place, apply in smaller:
+                    apply()
+                self._changed()
+                log.info("encoder: %d place(s) set to 480p from the next stream (the streamer's pick)", len(smaller))
+                self._saved_note(tr("480p saved for your next stream"))
+
+            self._saved_note(tr("The stream can't keep up"), detail="480p is lighter, a little softer",
+                             link="Use 480p", on_click=use_480, kind="warn", ms=30000)
+            return
+
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
         self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
                          detail="Frames are going missing. A faster preset fixes it", link="Make it lighter",
                          on_click=tap, kind="warn", ms=30000)
+
+    def _stream_480_offer(self, busy: list[str]) -> list:
+        """The streams to offer 480p: only when the processor's encoder (x264) is behind on the stream while already
+        on its lightest preset, so a faster preset can't help any more (Hemlock, Mike's build 11 log)."""
+        from sprigcast.app import optimize
+        from sprigcast.output.encoder_load import lighter
+
+        watch = getattr(self, "_encoder_watch", None)
+        if "stream" not in busy or watch is None or watch.codecs.get("stream") != "libx264":
+            return []
+        if lighter(self.collection.stream_encoder, "libx264"):
+            return []  # a faster preset first: it doesn't soften the picture
+        try:
+            return optimize.to_480(self.collection)
+        except Exception as exc:  # noqa: BLE001 (only an offer)
+            log.debug("480p offer: %s", exc)
+            return []
 
     def _overload_text(self) -> str:
         watch = getattr(self, "_encoder_watch", None)

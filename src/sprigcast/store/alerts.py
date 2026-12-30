@@ -60,12 +60,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 84, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -109,10 +109,11 @@ HELLO = "hello"
 HYPE = "hype"  # (user 2026-12-29 "Add all five") Twitch says a Hype Train started; off until it's switched on
 MINE = alert_versions.MINE_KIND  # one of My Alerts: reward = its name, reward_id = its id
 PLACE_KINDS = {"twitch": (*KINDS, HELLO, HYPE), "youtube": ("follow", "sub", "resub", "gift", "cheer", HELLO),
-               "kick": ("follow", "sub", "resub", "gift", "cheer", HELLO),
+               "kick": ("follow", "sub", "resub", "gift", "cheer", "redeem", HELLO),
                # (user 2026-12-16) TikTok through the TikFinity app: a gift is a "cheer" worth coins, shares count
                # once a viewer a session, likes only at each milestone (chat/tikfinity.py)
                "tiktok": ("follow", "sub", "resub", "cheer", "share", "likes", HELLO)}
+OFF_AT_FIRST = {("twitch", HYPE), ("kick", "redeem")}  # added later: a stream set up before is as it was
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 WRAP_LINES = 3  # the alert's line under the name wraps onto up to this many lines, smaller, before anything is cut
 SAY_MOST = 200  # letters of a viewer's message kept for the card (3 small lines hold about this many)
@@ -165,7 +166,7 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
         row = alert_versions.find(settings, event.reward_id)
         return row is not None and bool(row.get("on", True))
     if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
-            place_key(event.platform, event.kind, "on"), event.kind != HYPE):
+            place_key(event.platform, event.kind, "on"), (event.platform or "twitch", event.kind) not in OFF_AT_FIRST):
         return False
     few = (event.kind == "cheer" and event.platform in ("twitch", "")
            and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000)) or (
@@ -684,7 +685,7 @@ TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub",
         "youtube": {"follow": "New Subscriber", "sub": "New Member", "resub": "Member Milestone",
                     "gift": "Gifted Members", "cheer": "Super Chat", HELLO: "Partner Hello"},
         "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks",
-                 HELLO: "Partner Hello"},
+                 "redeem": "Redeemed", HELLO: "Partner Hello"},
         "tiktok": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "cheer": "Gift", "share": "Shared",
                    "likes": "Likes", HELLO: "Partner Hello"}}
 LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed", "resub": "Subscribed again",
@@ -695,7 +696,7 @@ LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "S
                      "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat", HELLO: HELLO_LINE},
          "kick": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on Kick",
                   "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks",
-                  HELLO: HELLO_LINE},
+                  "redeem": "{reward}", HELLO: HELLO_LINE},
          "tiktok": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on TikTok",
                     "resub": "Subscribed again", "cheer": "Sent {reward}", "share": "Shared your LIVE",
                     "likes": "Tapped your LIVE past a milestone", HELLO: HELLO_LINE}}
@@ -875,7 +876,7 @@ ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "g
                "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
                            "cheer": "Super Chat", HELLO: "Partner Hello"},
                "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks",
-                        HELLO: "Partner Hello"},
+                        "redeem": "Points", HELLO: "Partner Hello"},
                "tiktok": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "cheer": "Gift", "share": "Share",
                           "likes": "Likes", HELLO: "Partner Hello"}}
 _ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
@@ -1295,7 +1296,7 @@ class Film:
 class AlertsSource(Source):
     label = "Alerts"
     preview_in_column = True  # its snug card previews beside the settings, not across the top
-    defaults = {**{place_key(p, k, "on"): k != HYPE for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
+    defaults = {**{place_key(p, k, "on"): (p, k) not in OFF_AT_FIRST for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
                 **{place_key(p, k, "sub_text"): SUB_WORDS for p, k in _ALL},
                 **{place_key(p, k, "media"): "" for p, k in _ALL},
                 **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
@@ -1900,6 +1901,15 @@ def _run_hotkey(api, hid):
         return f"Alerts: played {_play(api, {'name': hid[len('alerts:play:'):]})['played']}."
     except ApiError as exc:
         return str(exc)
+
+
+def _hear_kick(api) -> None:
+    """With Kick's Points alert on, every Kick redemption is looked for, not only those of rewards a plugin runs."""
+    settings = community.settings_of(api, KIND, {})
+    community.hear_kick_redeems(KIND, bool(settings) and bool(settings.get(place_key("kick", "redeem", "on"))))
+
+
+_KICK_TIMER = community.every(5000, _hear_kick)
 
 
 def _chat_wanted(collection) -> bool:

@@ -203,6 +203,7 @@ class KickChat(QObject):
         self._why = ""  # the last failure logged, so a long outage is one log line, not one a try
         self._wait_after_close = 0  # set by the relay's error: how long to wait before trying again
         self._seen: list[str] = []
+        self._others: set[str] | None = None  # waiting redemptions of rewards no plugin runs, at the last look
         self._retry = QTimer(self)
         self._retry.setSingleShot(True)
         self._retry.timeout.connect(self._open)
@@ -335,7 +336,8 @@ class KickChat(QObject):
     def _look_for_redeems(self) -> None:
         from sprigcast import community
 
-        if self._looking or not community.kick_reward_ids():
+        if self._looking or not (community.kick_reward_ids() or community.hears_all_kick()):
+            self._others = None
             return
         self._looking = True
 
@@ -346,7 +348,7 @@ class KickChat(QObject):
                 rows = rewards.kick_pending()
             except Exception as exc:  # noqa: BLE001 (signed out, Kick busy: try again next time)
                 log.debug("kick redemptions: not read (%s)", exc)
-                rows = []
+                rows = None
             self._pending.emit(rows)
 
         from sprigcast.core import workers
@@ -358,12 +360,25 @@ class KickChat(QObject):
         from sprigcast.events import EVENTS
 
         self._looking = False
+        if rows is None:
+            return
         ours = community.kick_reward_ids()
-        for row in rows or []:
+        others, before = set(), self._others
+        for row in rows:
             event = redeem_from_kick(row) if isinstance(row, dict) else None
-            if event is not None and event.reward_id in ours and event.ref not in self._heard:
-                self._heard = (self._heard + [event.ref])[-500:]
+            if event is None:
+                continue
+            if event.reward_id in ours:
+                if event.ref not in self._heard:
+                    self._heard = (self._heard + [event.ref])[-500:]
+                    EVENTS.push(event)
+                continue
+            # a reward no plugin runs stays waiting until the streamer accepts it on Kick, so only ones that weren't
+            # there at the last look are new (at the first look, none)
+            others.add(event.ref)
+            if community.hears_all_kick() and before is not None and event.ref not in before:
                 EVENTS.push(event)
+        self._others = others
 
     def _failed(self, why: str, wait: int = 0) -> None:
         self._close()

@@ -2555,13 +2555,15 @@ def _stick(dialog, holder, left) -> None:
 PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
-def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> None:
+def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head: QHBoxLayout) -> None:
     """(Petal, the plugin platforms rule) a step for one platform: greyed, with a green Sign In, while nobody is
     signed in there. Sign In closes the pop-up (nothing saved) and opens Settings › Going Live › Destinations."""
     from sprigcast.app.accounts_page import signed_in_as
 
-    if signed_in_as(platform):
+    either = (platform,) if isinstance(platform, str) else tuple(platform)  # signed in on any one of them will do
+    if any(signed_in_as(p) for p in either):
         return
+    platform = either[0]
     from sprigcast.app.card import BAR_BUTTON
 
     name = PLATFORM_NAMES.get(platform, platform.title())
@@ -2616,6 +2618,8 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
     ("" = Off) is hidden here; the bin sets it off. The boxes are the pop-up's own (made), so Save reads them."""
     from PySide6.QtWidgets import QComboBox, QFrame
 
+    from sprigcast.app.step_controls import add_button, bin_button
+
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     lay = QVBoxLayout(holder)
@@ -2644,19 +2648,9 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
         box.setMaximumWidth(120)
         row.addWidget(box)
         row.addStretch(1)
-        bin_ = QPushButton()
-        bin_.setObjectName("listBin")
-        bin_.setAutoDefault(False)
-        bin_.setCursor(Qt.CursorShape.PointingHandCursor)
+        bin_ = bin_button()
         bin_.setToolTip(tt(listed.get("remove", "Remove")))
-        bin_.setFixedSize(30, 30)
-        try:
-            from sprigcast.app.menu_look import line_icon
-
-            bin_.setIcon(line_icon("trash", 18, theme.CLOSE_RED))
-        except Exception:  # noqa: BLE001 - no icon: the word
-            bin_.setText("×")
-        bin_.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
+        bin_.setAccessibleName(tt(listed.get("remove", "Remove")))
         row.addWidget(bin_)
         lay.addWidget(line)
         lines.append((line, pick))
@@ -2668,11 +2662,7 @@ def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
             show()
         bin_.clicked.connect(remove)
         pick.currentIndexChanged.connect(lambda _i: show())
-    add = QPushButton(tt(listed.get("add", "+ Add")))
-    add.setObjectName("listAdd")
-    add.setStyleSheet(theme.button_style(16, "6px 14px"))  # (Petal) a raised pill, as every button
-    add.setAutoDefault(False)
-    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add = add_button(listed.get("add", "Add").lstrip("+ "))  # (Petal 2026-12-30) the plain green one, as every list
     add_line = QHBoxLayout()
     add_line.setContentsMargins(0, 2, 0, 0)
     add_line.addWidget(add)

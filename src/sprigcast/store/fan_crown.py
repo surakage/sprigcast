@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -51,11 +52,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 75, "adds": "Source",
-          "platforms": ("twitch",),
-          "works_with": "Twitch channel points",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 77, "adds": "Source",
+          "platforms": ("twitch", "kick"),
+          "works_with": "Twitch channel points and Kick rewards",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "The crown can be taken with a Kick reward too, at one price on both platforms. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -207,6 +208,9 @@ def _crown_for(crown: Crown, path: Path | None) -> None:
 CROWN = community.board("fan_crown.json", Crown(community.account_file("fan_crown.json")), _crown_for)
 CROWN.load()
 REWARD = community.OwnReward(TITLE, 500, "Take the crown!")
+KICK_REWARD = community.KickReward(TITLE, 500, "Take the crown!", key="fan_crown:kick")
+STREAM = community.NewStream()
+_KICK_COST: list = [None]  # (Kick reward, price) last set beside the Twitch one, so it's sent once
 _SETTINGS: dict[str, Any] = {}  # the Fan Crown leaf's settings (the first one), for the event handler
 MODS_EVERY_S = 600.0  # your moderator list is read again this often, only while Moderators may take it is off
 MODS: dict[str, Any] = {"ids": frozenset(), "at": None, "note": ""}  # note: why it couldn't be read
@@ -237,21 +241,25 @@ def look_mods(settings: dict[str, Any], now: float | None = None) -> None:
     community.twitch_call(read)
 
 
-def _say(text: str) -> None:
+def _say(text: str, platform: str = "twitch") -> None:
     if _SETTINGS.get("chat_says", True):
-        community.say(text)
+        community.say_on(platform, text)
 
 
 def _rename(settings: dict[str, Any]) -> None:
     title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) if CROWN.holder \
         else str(settings.get("title") or TITLE)
     REWARD.change(title, CROWN.price(settings))
+    KICK_REWARD.change(title, CROWN.price(settings))  # one crown, one price on both
 
 
 def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
     if winner:
-        _say(_words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
-                    captures=winner["captures"], month=month_name(winner["month"])))
+        text = _words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
+                      captures=winner["captures"], month=month_name(winner["month"]))
+        _say(text)
+        if KICK_REWARD.id:
+            _say(text, "kick")
         _rename(settings)
 
 
@@ -263,36 +271,47 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
         return None
     now = time.time() if now is None else now
     if event.kind == "online" and event.platform == "twitch" and settings.get("new_each_stream", False):
-        CROWN.reset()
-        _rename(settings)
+        if STREAM.twitch():
+            CROWN.reset()
+            _rename(settings)
         return None
-    if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
+    reward = community.redeemed(event, REWARD, KICK_REWARD)
+    if reward is None:
         return None
-    if why := community.gated(event, KIND, REWARD):
+    if why := community.gated(event, KIND, reward):
         return why
     _winner(CROWN.turn_month(now, settings), settings)
-    reason = CROWN.why_not(event, now, settings, own_id, MODS["ids"])
+    who = replace(event, user_id=community.viewer_key(event))
+    reason = CROWN.why_not(who, now, settings, own_id, MODS["ids"])
     if reason:
-        REWARD.settle(event.ref, False)
-        _say(_words(str(settings.get("refund_words") or REFUND), name=event.user, reason=reason))
+        reward.settle(event.ref, False)
+        _say(_words(str(settings.get("refund_words") or REFUND), name=event.user, reason=reason), event.platform)
         return reason
-    cost, upcoming = CROWN.take(event, now, settings)
+    cost, upcoming = CROWN.take(who, now, settings)
     avatars.want(event)  # their picture on the card (user 2026-12-09)
-    REWARD.settle(event.ref, True)
+    reward.settle(event.ref, True)
     from sprigcast import chat_bot  # (user 2026-12-17) taking the crown also earns Chat Bot points, when Points are on
 
-    chat_bot.reward(f"twitch:{event.user_id or event.user.lower()}", settings.get("chat_points", 100), event.user,
+    chat_bot.reward(f"{event.platform}:{event.user_id or event.user.lower()}", settings.get("chat_points", 100), event.user,
                     "Fan Crown")
     _rename(settings)
-    row = CROWN.board.get(event.user_id, {})
+    row = CROWN.board.get(who.user_id, {})
     _say(_words(str(settings.get("capture_words") or CAPTURE), name=event.user, cost=cost, next=upcoming,
-                captures=int(row.get("captures", 1))))
+                captures=int(row.get("captures", 1))), event.platform)
     TURNS.add(community.take_turn(KIND, _n(settings, "card_seconds", 20, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "taken"
 
 
 def _heard(event: StreamEvent) -> None:
-    heard(event, own_id=community.own_id() if event.kind == "redeem" else "")
+    own = ""
+    if event.kind == "redeem" and event.platform == "kick":  # Kick's sign-in keeps your name, not your id
+        from sprigcast.output import stream_details
+
+        if event.user and event.user.lower().replace("_", "-") == stream_details.account("kick").lower().replace("_", "-"):
+            own = community.viewer_key(event)
+    elif event.kind == "redeem":
+        own = community.own_id()
+    heard(event, own_id=own)
 
 
 EVENTS.listen(_heard)
@@ -309,12 +328,24 @@ def look_now(api) -> None:
     _winner(CROWN.turn_month(time.time(), settings), settings)
     look_mods(settings)
     if CROWN.holder:  # the holder's picture when they took it in an earlier run (user 2026-12-11)
-        avatars.want_known("twitch", CROWN.holder.get("id", ""), CROWN.holder.get("name", ""))
+        avatars.want_known(*community.viewer_of(CROWN.holder.get("id", "")), CROWN.holder.get("name", ""))
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
                   also=(holder_title,) if holder_title else (), picked=settings.get("reward_id"), set_cost=True)
-    CROWN.learn_start(REWARD.live_cost if REWARD.live_cost is not None else community._picked_cost("twitch", REWARD.id))
+    KICK_REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
+                       picked=settings.get("kick_reward_id"), set_cost=True)
+    # the crown's price starts at the Twitch reward's own cost, or the Kick one's when it's the only one picked
+    main = REWARD if REWARD.id else KICK_REWARD
+    CROWN.learn_start(main.live_cost if main.live_cost is not None
+                      else community._picked_cost(getattr(main, "platform", "twitch"), main.id))
+    if REWARD.id and KICK_REWARD.id and CROWN.start and _KICK_COST[0] != (KICK_REWARD.id, CROWN.price(settings)):
+        _KICK_COST[0] = (KICK_REWARD.id, CROWN.price(settings))
+        if (KICK_REWARD.live_cost or community._picked_cost("kick", KICK_REWARD.id)) != CROWN.price(settings):
+            KICK_REWARD.change(cost=CROWN.price(settings))
+    if KICK_REWARD.id and STREAM.look() and settings.get("new_each_stream", False):
+        CROWN.reset()
+        _rename(settings)
 
 
 _TIMER = community.every(LOOK_EVERY_MS, look_now)
@@ -371,7 +402,7 @@ class FanCrownSource(Source):
     # (user 2026-12-27) the price starts at the picked reward's own cost: no starting cost to set here
     form_hides = ("base_cost",)
     cards = (
-        ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
+        ("Crown", ("reward_id", "kick_reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
         ("Cost", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points")),
@@ -380,16 +411,17 @@ class FanCrownSource(Source):
     )
     card_switches = {"Chat": "chat_says"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue (fine as it is for most) waits under More
-    steps = (("Quick Start", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
+    steps = (("Quick Start", ("reward_id", "kick_reward_id", "title", "holder_title", "on_screen", "card_seconds")),
              ("Rising Price", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                        "cooldown")),
              ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream")),
              ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("chat_says", "capture_words", "refund_words", "winner_words")))
-    step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    step_platforms = {"Quick Start": ("twitch", "kick")}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("capture_words", "refund_words", "winner_words")
-    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
+    labels = {**community.WAIT_LABELS, "on_screen": showing.LABEL, "reward_id": "Twitch Reward",
+              "kick_reward_id": "Kick Reward", "chat_points": "Chat Bot Points",
               "chat_says": "Chat Messages"}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
@@ -460,7 +492,7 @@ class FanCrownSource(Source):
         settings = self.settings
         holder = CROWN.holder["name"] if CROWN.holder else ""
         self.status = MODS["note"] or (f"{holder} holds it" if holder else (
-            "waiting for a claim" if REWARD.id else "connect Twitch to make its reward"))
+            "waiting for a claim" if REWARD.id or KICK_REWARD.id else "pick its reward in Settings"))
         trial = self._trial.now()
         has = bool(holder)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
@@ -500,7 +532,7 @@ def _get(api, data):
     settings = _settings(api)
     return {"holder": CROWN.holder["name"] if CROWN.holder else None, "cost": CROWN.price(settings),
             "next": next_cost(CROWN.price(settings), settings), "month": CROWN.month, "leaders": CROWN.leaders(),
-            "reward": bool(REWARD.id)}
+            "reward": bool(REWARD.id or KICK_REWARD.id)}
 
 
 def _reset(api, data):

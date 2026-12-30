@@ -996,3 +996,92 @@ def test_without_its_pictures_yet_it_draws_nothing_and_never_fails(monkeypatch, 
     monkeypatch.setattr(faces, "ARTWORK", faces._Art())
     for name in ("sloth", "banana", "glasses"):
         assert faces.CritterFaces.sample({"filter": name, "beauty": "soft"}, 0.25) is not None
+
+
+def test_a_tiktok_gift_puts_its_filter_on_as_a_paid_pick(cf, monkeypatch):
+    """(user 2026-12-30) a Filter Rewards row can name a TikTok gift (TikFinity, Windows): it goes on like a pick made
+    with Bits, one sent during another paid pick waits its turn, and a row with only a gift holds no reward."""
+    from sprigcast import chat_bot
+
+    clock = [1000.0]
+    monkeypatch.setattr(cf.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cf, "GIFTS_ON", True)
+    monkeypatch.setattr(cf.community, "ignored_event", lambda event: False)
+    tiktok = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=None: tiktok.append((text, places)))
+    cf.WAITING.clear()
+    cf._GIFTS_SEEN.clear()
+    s = cf._SETTINGS
+    s["filter_rewards"] = "sloth | r1\nbunny |  | rose\nfox | r2 | money gun"
+    assert cf.reward_rows(s) == [("sloth", "r1"), ("fox", "r2")]
+    assert cf.gift_rows(s) == [("bunny", "rose"), ("fox", "money gun")]
+
+    def sent(reward, who="Fern", ref=""):
+        return SimpleNamespace(kind="cheer", platform="tiktok", reward=reward, user=who, user_id=who, id=ref)
+
+    assert cf.heard(sent("Rose ×10", ref="a")) == "bunny" and cf.PICK["bits"] and cf.PICK["by"] == "Fern"
+    assert tiktok[-1] == ("Fern gave the streamer Bunny!", ("tiktok",))
+    assert cf.heard(sent("Rose ×10", ref="a")) == "seen"  # (the same gift heard twice)
+    assert cf.heard(sent("Galaxy")) is None  # no row names it
+    assert cf.heard(sent("Money Gun", "Moss", "b")) == "fox" and cf.on_now(s, 1010.0) == "bunny"  # it waits
+    assert cf.heard(sent("Money Gun", "Moss", "c")) == "full"  # the same viewer and filter, already waiting
+    assert "thanks for the Money Gun" in tiktok[-1][0]
+    chat = SimpleNamespace(text="!face bear", user="Ash", badges=(), platform="twitch", user_id="9")
+    assert "is on for" in cf.from_chat(chat, 1010.0)  # a free pick never cuts a gift's short
+    clock[0] = 1031.0
+    assert cf.on_now(s, 1031.0) == "fox" and cf.PICK["bits"] and cf.PICK["by"] == "Moss"
+    monkeypatch.setattr(cf, "GIFTS_ON", False)
+    assert cf.heard(sent("Rose", ref="d")) is None  # only where TikFinity runs
+    names = [row[1] for row in cf.gift_choices()]
+    assert names[0] == "None" and "Rose (1 coin)" in names
+
+
+def test_a_saved_gift_stays_in_filter_rewards_where_it_isnt_offered(cf, monkeypatch):
+    """On a Mac or Linux the table has no TikTok Gift column: a line saved with one on Windows comes out as it went in."""
+    from sprigcast.app.table_editor import TableEditor
+
+    columns = cf.CritterFaces.tables["filter_rewards"][:2]
+    table = TableEditor("", columns)
+    table.setText("bunny |  | rose\nsloth | r1")
+    assert table.text().splitlines()[0].replace(" ", "") == "bunny||rose"
+    wide = TableEditor("", (*columns, ("TikTok Gift", "choice", cf.gift_choices)))
+    wide.setText("fox | r2 | my own gift")
+    assert wide.text().split("|")[2].strip() == "my own gift".lower()
+
+
+def test_a_long_gift_label_never_shows_a_cut_price(cf):
+    """(Petal) in the narrow table "Money Gun (50…" read as 50 coins: closed, a label that won't fit is the name."""
+    from PySide6.QtWidgets import QComboBox
+
+    from sprigcast.app.table_editor import TableEditor
+
+    table = TableEditor("", (*cf.CritterFaces.tables["filter_rewards"][:2], ("TikTok Gift", "choice", cf.gift_choices)))
+    table.setText("banana |  | money gun")
+    box = [b for b in table.findChildren(QComboBox) if b.currentData() == "money gun"][0]
+    assert box.currentText() == "Money Gun (500 coins)" and box.itemData(box.currentIndex(), cf_short()) == "Money Gun"
+
+
+def cf_short():
+    from sprigcast.app.card import SHORT_ROLE
+
+    return SHORT_ROLE
+
+
+def test_a_gift_never_jumps_ahead_of_one_waiting(cf, monkeypatch):
+    """(Marigold) a paid pick that ran out with nobody asking: the gift already waiting goes on first."""
+    monkeypatch.setattr(cf, "GIFTS_ON", True)
+    monkeypatch.setattr(cf.community, "ignored_event", lambda event: False)
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=None: None)
+    cf.WAITING.clear()
+    cf._GIFTS_SEEN.clear()
+    s = {**cf._SETTINGS, "filter_rewards": "bunny |  | rose\nfox |  | galaxy"}
+
+    def sent(reward, who):
+        return SimpleNamespace(kind="cheer", platform="tiktok", reward=reward, user=who, user_id=who, id=who)
+
+    assert cf.gift(sent("Rose", "A"), s, now=100.0) == "bunny"
+    assert cf.gift(sent("Galaxy", "B"), s, now=101.0) == "fox" and len(cf.WAITING) == 1
+    cf.gift(sent("Rose", "C"), s, now=131.0)
+    assert cf.PICK["by"] == "B" and cf.WAITING == [("bunny", "C", True)]

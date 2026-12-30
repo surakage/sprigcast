@@ -31,6 +31,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -55,6 +56,10 @@ CHANNEL = "updates/channel"
 # After start, once the window is up. The look itself is on a helper thread. It was 20 s, long enough to open Settings
 # and press Check now first (user's PC, 2026-12-28: opened 23:20:01, Settings at 23:20:16).
 FIRST_CHECK_MS = 4_000
+# The opening check's pop-up waits until start-up has settled: a 4-core AMD laptop still loading spent 2.3 s making it
+# (Mike, build 11). Settled = SETTLE_BEATS looks in a row that came on time, or SETTLE_MOST_S after opening.
+SETTLE_BEAT_MS, SETTLE_LATE_S, SETTLE_BEATS, SETTLE_MOST_S = 250, 0.1, 8, 45.0
+HELD_RETRY_MS = 1_000  # and while another pop-up or menu is open
 AIR_WATCH_MS = 1_000  # how often an open pop-up looks whether you went live or stopped
 
 
@@ -404,6 +409,8 @@ class Updater(QObject):
         self.stable_found.connect(self._on_stable_found)
         self._pinned = False  # back to stable: install exactly that release, never a newer test build instead
         self._opened = False  # the check when SprigCast opens: made once a run
+        self._settling: QTimer | None = None  # runs from start() until start-up has settled
+        self._held: update.Release | None = None  # the opening check's answer, not shown yet
 
     def start(self) -> None:
         """The one automatic check: shortly after SprigCast opens. Installed copies only."""
@@ -428,6 +435,37 @@ class Updater(QObject):
 
         threading.Thread(target=tidy, name="update-tidy", daemon=True).start()
         QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
+        self._began = self._beat_at = time.perf_counter()
+        self._calm = 0
+        self._settling = QTimer(self)
+        self._settling.setTimerType(Qt.TimerType.PreciseTimer)
+        self._settling.timeout.connect(self._settle_beat)
+        self._settling.start(SETTLE_BEAT_MS)
+
+    def _settle_beat(self) -> None:
+        """One look at whether the window keeps up: a beat that comes late means start-up is still at work."""
+        now = time.perf_counter()
+        late, self._beat_at = now - self._beat_at - SETTLE_BEAT_MS / 1000, now
+        self._calm = self._calm + 1 if late < SETTLE_LATE_S else 0
+        if self._settling is not None and (self._calm >= SETTLE_BEATS or now - self._began > SETTLE_MOST_S):
+            self._settling.stop()
+            self._settling.deleteLater()
+            self._settling = None
+            self._show_held()
+
+    def _show_held(self) -> None:
+        """The opening check's pop-up, once start-up has settled and nothing else is open."""
+        release = self._held
+        if release is None or self._settling is not None:
+            return
+        if self.busy():
+            self._held = None
+            log.info("update check: live or recording, so no pop-up; Settings shows it and Check now offers it")
+        elif self._dialog is not None or QApplication.activeModalWidget() or QApplication.activePopupWidget():
+            QTimer.singleShot(HELD_RETRY_MS, self, self._show_held)
+        else:
+            self._held = None
+            self.show_prompt(release, by_itself=True)
 
     # Checking --------------------------------------------------------------------
 
@@ -501,7 +539,11 @@ class Updater(QObject):
             # never on air, and not later either: only right after opening (user 2026-12-28, on the 24/7 Mac)
             log.info("update check: live or recording, so no pop-up; Settings shows it and Check now offers it")
             return
-        self.show_prompt(release, by_itself=not manual)
+        if manual:
+            self.show_prompt(release)
+            return
+        self._held = release
+        self._show_held()
 
     # Back to stable (user 2026-12-10) ----------------------------------------------------------------------
 
@@ -587,6 +629,7 @@ class Updater(QObject):
         One you asked for stays, with Update now off. A download under way stops: it would take the stream's
         bandwidth, and nothing updates while you're live (user 2026-12-28)."""
         self._call_off("you went live or started recording")
+        self._held = None  # (never on air, and not later either)
         if self._dialog is not None and self._by_itself:
             log.info("update pop-up: closed because you went live or started recording")
             self._dialog.reject()
@@ -615,6 +658,7 @@ class Updater(QObject):
         """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button).
         by_itself: shown by the opening check, not asked for (on_air closes it)."""
         log.info("update pop-up: shown (%s, %s)", release.label, "by itself on opening" if by_itself else "asked for")
+        self._held = None  # shown now (you asked): not a second time once start-up has settled
         dialog = self._popup("Update")
         prompt = UpdatePrompt(release, self.busy(), self.installed)
         if back:

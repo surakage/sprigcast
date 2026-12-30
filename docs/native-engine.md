@@ -525,6 +525,9 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   is only where it's drawn. A fade between pictures of the same shape (mouth, eyes) sends just the box where they
   differ, blended, with the rest of the picture drawn as four crops of the art around it; a fade between
   different shapes sends the blended box they cover together (`tests/test_native_pngtuber.py`).
+- **Pond Cast** (`store/pond_cast.listed`): its painting code runs on a `drawn.Layered` instead of a QPainter: its
+  pictures go into the list, and the shapes and words between them are painted on small see-through pictures in the
+  same order. What holds still is a `part`, painted again only when what it shows changes.
 
 ## Phase 7: capture inside the engine (`native/core/src/capture_wgc.cpp`)
 

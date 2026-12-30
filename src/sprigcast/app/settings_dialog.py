@@ -994,6 +994,20 @@ class SettingsDialog(CardDialog):
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
         # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
+        # (Rosemary 12-30) `settings_opened(settings)`: a setting added later, worked out from older saved ones (Chat
+        # Walkers' Who Walks from its House Walkers count), so opening and saving changes nothing
+        opened = getattr(cls, "settings_opened", None)
+        if callable(opened) and settings is not defaults:
+            try:  # (Bramble 12-30) a faulty hook never keeps a plugin's settings from opening
+                got = opened(dict(settings))
+            except Exception:  # noqa: BLE001
+                got = None
+                log.exception("settings_opened failed for %s", getattr(cls, "__name__", cls))
+            if isinstance(got, dict):
+                settings = got
+            else:
+                log.warning("settings_opened for %s gave no settings: the saved ones open",
+                            getattr(cls, "__name__", cls))
         self.reward_picks = _reward_picks(cls, settings)
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
@@ -2726,7 +2740,10 @@ class SettingsDialog(CardDialog):
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
             if index < 0 and value not in (None, ""):  # a device that isn't plugged in now stays picked
-                box.addItem(tt("A Reward Not Listed") if key in self.reward_picks else str(value), value)
+                # (Thyme) a choice this system doesn't offer, saved elsewhere, by its own name (kept_choices)
+                kept = dict((getattr(self._cls, "kept_choices", None) or {}).get(key) or {})
+                box.addItem(tt("A Reward Not Listed") if key in self.reward_picks
+                            else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
             if key in self.reward_picks:
@@ -2789,7 +2806,8 @@ class SettingsDialog(CardDialog):
             if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
                 box.setSingleStep(int(typed[2]) if len(typed) > 2 else 1)
             box.setValue(int(value))
-            _snug_number(box, str(box.value()))
+            # (a typed box's 4th part: its widest likely number, so a big one fits as it's typed in)
+            _snug_number(box, str(box.value()), *(str(typed[3]) for _ in typed[3:4]) if typed else ())
             self.fields[key] = box
             return box
         if isinstance(default, float):

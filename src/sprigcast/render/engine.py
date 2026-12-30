@@ -103,6 +103,8 @@ BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next 
 CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's average (_charge)
 OWN_PACE_KINDS = frozenset({"camera"})  # pictures at their own rate: never drawn less often
 BUDGET_MARGIN = 0.8  # ...and drawn more often again only under this share of the lower step's budget
+BUDGET_BACK_S = 10.0  # slowed again this soon after going back to its full pace...
+BUDGET_HOLD_S = 60.0  # ...it keeps the slower one this long (_charge)
 WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bloom until it opens, at most this
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
 PYTHON_SAID_EVERY_S = 10.0  # how often the log may say who draws the picture
@@ -119,6 +121,7 @@ EXACT_PREVIEWS = sys.platform != "win32"  # previews copied at exactly their on-
 # Python's changes, the render thread's tick has nothing to do each frame. It then works only as often as a
 # preview is due (or this often with none shown), and at once when anything is asked of it.
 REST_CALM_S = 0.5  # nothing of Python's needed a frame for this long before ticks rest
+WHOLE_TICKS = os.environ.get("SPRIGCAST_WHOLE_TICKS", "0") not in ("", "0")  # see Engine._light_tick
 REST_MAX_S = 0.07  # the longest stretch between two working ticks
 FAIL_RETRY_S = 1.0  # a source whose picture keeps failing is asked again about once a second, not every frame
 CLOSE_ALL_S = 4.0  # quitting: sources close side by side for at most this long
@@ -204,6 +207,16 @@ WARM_STINGERS = 4  # stinger clips kept open ahead of a switch, at most
 STINGER_WAIT_S = 2.0  # a stinger clip that has not started by then is swapped for a quick fade
 
 
+def file_stamp(path: str) -> tuple | None:
+    """(size, change time) of a file, or None: a stinger opened ahead is opened again if its file was replaced since
+    (user 2026-12-30: their overlay's theme switch copies that theme's stinger over the one SprigCast plays)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
 def stinger_path(transition, canvas) -> str:
     """The clip a canvas plays: the vertical one on a tall canvas when there is one."""
     sting = transition.stinger
@@ -274,6 +287,8 @@ class Engine:
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
         self._busy_at = float("-inf")  # the last tick that did something only Python does
+        self._painting: dict[str, float] = {}  # source id -> when it last made a picture (_light_tick)
+        self.light_ticks = 0  # ticks that only asked the sources that are painting
         self._lazy_due = weakref.WeakKeyDictionary()  # a tap with every_s -> when its next picture is due
         self._worked_at = float("-inf")  # the last working tick
         self._next_preview = float("inf")  # when the next preview copy is due
@@ -369,6 +384,7 @@ class Engine:
         # SPRIGCAST_ENGINE=native: the native engine draws the canvases for the previews (render/native_bridge.py).
         self._native = None
         self._engine_edits = False  # this tick the native engine draws the sprig open in Build (PART_VIEW)
+        self._build_asked: dict[str, str | None] | None = None  # Build's views asked for this tick (_native_views)
         self._python_drew = True  # last tick Python's compositor drew something (always, without the native engine)
         # Since when (perf_counter) and for what Python has drawn next to the native engine: Stream doctor says so
         # when it lasts (the filter lag of 2026-11-30 only showed in the log)
@@ -721,8 +737,10 @@ class Engine:
         # in use a second time and had every page copied through memory: the imported garden's Build sat at 86%
         # of the graphics card, 2026-11-19).
         collection = self._collection
+        editing, staged = self.editing_part, self.staged  # one look: the window opens another at any moment
+        self._build_asked = {PART_VIEW: editing, **{STAGED_VIEW + c: s for c, s in staged.items() if s != active.get(c)}}
         for canvas in collection.canvases:
-            scene_id = self.staged.get(canvas.id)
+            scene_id = staged.get(canvas.id)
             if not canvas.enabled or scene_id is None or scene_id == active.get(canvas.id):
                 continue
             scene = next((s for s in collection.scenes if s.id == scene_id), None)
@@ -738,7 +756,6 @@ class Engine:
             scene = collection.active_scene(canvas.id) if canvas.enabled and hidden is not None else None
             if scene is not None and outputs and all(size is not None for _cb, size in outputs):
                 views[CLEAN_VIEW + canvas.id] = (canvas, self._clean_scene(canvas.id, scene, hidden))
-        editing = self.editing_part
         if editing:
             part = next((p for p in collection.part_scenes() if p.id == editing), None)
             canvas = next((c for c in collection.canvases if part is not None and c.id == part.canvas), None)
@@ -771,6 +788,13 @@ class Engine:
 
         return native is not None and name in self._engine_views and native.draws(view_key(name))
 
+    def _just_opened(self, name: str, ref: str | None) -> bool:
+        """Whether the window opened this sprig or bloom in Build after this tick's views were handed to the engine:
+        the engine draws it from the next tick on. Python's compositor stood in for that one tick, which meant every
+        sprig in use drawn and every source copied: one frame of 460 ms, 26 missed (Dew, the user's PC, 12-30)."""
+        asked = self._build_asked
+        return ref is not None and asked is not None and asked.get(name) != ref
+
     def _engine_staged(self, native, canvas, now: float) -> bool:
         """Build's edited bloom on this canvas from the native engine: its preview is the engine's picture. False
         when the engine doesn't draw it (Python's compositor does, _render_staged)."""
@@ -779,7 +803,8 @@ class Engine:
         name = STAGED_VIEW + canvas.id
         key, target = view_key(name), f"next:{canvas.id}"
         if not self._engine_shows(native, name):
-            return False
+            return native is not None and self.staged.get(canvas.id) != self._collection.active_scenes.get(canvas.id) \
+                and self._just_opened(name, self.staged.get(canvas.id))
         full = (canvas.width, canvas.height)
         wanted = self.previews is None or target in self.previews
         native.watch(key, (self._preview_size(target, full) or full) if wanted else None, self.preview_fps)
@@ -1503,7 +1528,7 @@ class Engine:
         key = self._stinger_key(path, transition, collection)
         with self._warm_lock:
             player = self._warm.pop(key, None)
-        if player is not None and player.error is None:
+        if player is not None and player.error is None and getattr(player, "stamp", None) == file_stamp(path):
             return player  # opened ahead: its first pictures are waiting
         if player is not None:
             player.close()
@@ -1545,7 +1570,9 @@ class Engine:
     def _open_warm(self, key: tuple) -> None:
         player = None
         try:
+            stamp = file_stamp(key[0])  # before opening: a file swapped while it opens counts as changed
             player = open_stinger(*key)
+            player.stamp = stamp
             player.start()
         except Exception as exc:  # noqa: BLE001 (opened at the switch instead)
             log.warning("stinger %s couldn't be opened ahead: %s", key[0], exc)
@@ -2955,7 +2982,9 @@ class Engine:
         # (A switch waiting for a picture isn't a reason: the engine draws the bloom held, and the sources waited
         # for are copied for Python's compositor on their own, see `awaited` in _tick. Counting it as one had
         # Python draw every sprig and copy every source of every canvas for the whole wait.)
-        if self._grabs or (self.editing_part and not self._engine_shows(native, PART_VIEW)):
+        editing = self.editing_part
+        if self._grabs or (editing and not self._engine_shows(native, PART_VIEW)
+                           and not self._just_opened(PART_VIEW, editing)):
             return "a picture asked for" if self._grabs else "the sprig open in Build"
         canvases = {c.id for c in self._collection.canvases if c.enabled}
         riding = {f"view:{name}" for names in self._riders.values() for name in names}
@@ -2976,6 +3005,7 @@ class Engine:
             return "a transition"  # a stinger or move transition that is Python's
         active = self._collection.active_scenes
         if any(scene_id != active.get(canvas_id) and not self._engine_shows(native, STAGED_VIEW + canvas_id)
+               and not self._just_opened(STAGED_VIEW + canvas_id, scene_id)
                for canvas_id, scene_id in self.staged.items()):
             return "Build's edited bloom"  # when the engine has no canvas slot left for it
         return next((c.id for c in self._collection.canvases if c.enabled and not native.draws(c.id)), None)
@@ -3207,6 +3237,21 @@ class Engine:
             every = before  # only back to drawing more often once well under: Instant replay at 5.1-5.2 ms
             # switched 6 times in 6 s in the 2026-11-17 heavy run
         if every != before:
+            # Back too soon: Chat Walkers at 3.7 to 5.3 ms went back and forth 170 times in 15 minutes on Mikedog151's
+            # E2-7110 (SC-UAMXJJ, 2026-12-29), uneven walking. One that needs slowing again right after it went back
+            # keeps the slower, even pace for BUDGET_HOLD_S. SPRIGCAST_NO_STEADY_PACE=1: as before.
+            pace = getattr(self, "_pace", None)
+            if pace is None:
+                pace = self._pace = {}
+            back_at, hold_until = pace.get(source_id, (float("-inf"), float("-inf")))
+            at = time.monotonic()
+            if every < before and at < hold_until:
+                every = before
+            elif every < before:
+                pace[source_id] = (at, hold_until)
+            elif at - back_at < BUDGET_BACK_S and not os.environ.get("SPRIGCAST_NO_STEADY_PACE"):
+                pace[source_id] = (back_at, at + BUDGET_HOLD_S)
+        if every != before:
             self._source_every[source_id] = every
             # A slow-down and the recovery after it are both said, then nothing more for BUDGET_LOG_S; the next line
             # says how often it changed meanwhile. A window capture at 4-5 ms went back and forth about 10 times a
@@ -3341,56 +3386,10 @@ class Engine:
         slack = 0.25 * self._interval
         return now + slack < min(self._next_preview, self._worked_at + REST_MAX_S)
 
-    def _tick(self, compositor, now: float) -> None:
-        self._marks = [("start", time.perf_counter())]
-        self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
-        self._window_at = ""
-        self._tick_now = now
-        if self._rests(now):
-            self.rested_ticks += 1
-            if not self._rest_said:
-                self._rest_said = True
-                log.info("the render thread rests between previews while the native engine carries the picture")
-            return
-        self._stirred = False
-        self._handed = False
-        self._worked_at = now
-        if self._busy_at == float("-inf"):
-            self._busy_at = now  # the first tick: calm is counted from here
-        self._next_preview = float("inf")
-        compositor.time = now
-        if self._release_later:
-            self._release_unused(compositor)
-            self._mark("letting go of textures")
-        if self._refresh_outputs:
-            self._refresh_outputs = False
-            if self._native is not None and not self._native.failed and self._native.reset_outputs() is False:
-                self._refresh_outputs = True  # the engine's frame is stuck: once it's going again
-                if not self._refresh_waiting:
-                    log.warning("outputs are made again once the native engine's frame is unstuck")
-                self._refresh_waiting = True
-            else:
-                self._refresh_waiting = False
-                prune = getattr(compositor, "prune", None)
-                self._pruned = prune(0.0) if prune is not None else 0
-                log.warning("outputs made again: %d of Python's output copies let go", self._pruned)
-            self._mark("making outputs again")
-        if getattr(compositor, "_to_free", None):  # spares past their time: a few each frame (Compositor.free_some)
-            compositor.free_some()
-        if now - self._pruned_at > 1.0:  # a recording or source record that ended leaves its targets idle
-            self._pruned_at = now
-            prune = getattr(compositor, "prune", None)  # test stand-ins may not have it
-            if prune is not None:
-                self._pruned = prune()
-                self._mark("letting go of idle copies")
-        self._rest_sources(compositor, now)
-        self._mark("waking and pausing")
-        self._show_hidden()
-        self._mark("telling sources shown or hidden")
+    def _ask_sources(self, compositor, now: float, frozen: dict, sources) -> None:
+        """Ask these sources ((id, source) pairs) for their next picture and hand it to the engine, or keep it for
+        Python's compositor."""
         slowest = ("", 0.0)
-        self._ticks = getattr(self, "_ticks", 0) + 1
-        frozen = self._freezes(compositor)
-        self._item_holds(compositor)
         textures = getattr(compositor, "textures", {})
         woke = bool(self._woke or self._waking)  # a bloom is coming back: first pictures are spread out
         # Sources a switch is waiting on: only these are copied for Python's compositor while it waits (their
@@ -3400,7 +3399,7 @@ class Engine:
         first_bytes, waking = 0, []
         native = self._native if self._native is not None and not self._native.failed else None
         cards = self._stand_by
-        for source_id, source in self._sources.items():
+        for source_id, source in sources:
             freeze = frozen.get(source_id) if frozen else None
             if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
                 self._stand_by_tick(source_id, source, native, compositor)
@@ -3478,7 +3477,10 @@ class Engine:
                 else:
                     first_bytes += getattr(frame, "nbytes", 0)
             if frame is not None:
-                self._busy_at = now  # a picture made in Python: while they keep coming every tick works
+                if WHOLE_TICKS:
+                    self._busy_at = now  # a picture made in Python: while they keep coming every tick works
+                else:
+                    self._painting[source_id] = now
                 layout = size_of(source) if getattr(source, "sharp", False) or getattr(source, "shrinks", False) else None
                 if native is not None and not self._python_drew and source_id not in awaited and freeze is None:
                     # Python's compositor drew nothing last tick: only the engine gets it. Python's copy waits
@@ -3507,6 +3509,81 @@ class Engine:
         self._slowest_source = slowest
         if waking:  # every slow source of a frame that woke some: "(no picture)" means it waited, not drew
             log.info("waking frame: %s", ", ".join(waking))
+
+    def _light_tick(self, compositor, now: float) -> bool:
+        """A tick that would rest but for a plugin painting (a critter's film, walkers, a countdown): asks those that
+        made a picture in the last REST_CALM_S for their next and leaves the rest of the tick out. The engine has
+        them in place already, so walking every bloom, sprig and source 30 times a second was for nothing: critters
+        coming on took this thread from 8 to 28% of a core on Mikedog151's E2-7110 (SC-UAMXJJ, 2026-12-29). A picture
+        of another size, or one that came or went, asks for a whole tick next. SPRIGCAST_WHOLE_TICKS=1: never."""
+        if not self._painting:
+            return False
+        self._painting = {sid: at for sid, at in self._painting.items() if now - at < REST_CALM_S}
+        lively = [(sid, self._sources[sid]) for sid in self._painting if sid in self._sources]
+        if not lively:
+            return False
+        self.light_ticks += 1
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        idle = [source.idle for _sid, source in lively]
+        self._ask_sources(compositor, now, self._freezes(compositor), lively)
+        if self._box_changed or idle != [source.idle for _sid, source in lively] or any(
+                size_of(source) != self._last_sizes.get(sid) for sid, source in lively):
+            self._stirred = True
+        return True
+
+    def _tick(self, compositor, now: float) -> None:
+        self._marks = [("start", time.perf_counter())]
+        self._ran_from = time.thread_time()  # this thread's own processor time, for _waited
+        self._window_at = ""
+        self._tick_now = now
+        if self._rests(now):
+            if self._light_tick(compositor, now):
+                return
+            self.rested_ticks += 1
+            if not self._rest_said:
+                self._rest_said = True
+                log.info("the render thread rests between previews while the native engine carries the picture")
+            return
+        self._stirred = False
+        self._handed = False
+        self._worked_at = now
+        if self._busy_at == float("-inf"):
+            self._busy_at = now  # the first tick: calm is counted from here
+        self._next_preview = float("inf")
+        compositor.time = now
+        if self._release_later:
+            self._release_unused(compositor)
+            self._mark("letting go of textures")
+        if self._refresh_outputs:
+            self._refresh_outputs = False
+            if self._native is not None and not self._native.failed and self._native.reset_outputs() is False:
+                self._refresh_outputs = True  # the engine's frame is stuck: once it's going again
+                if not self._refresh_waiting:
+                    log.warning("outputs are made again once the native engine's frame is unstuck")
+                self._refresh_waiting = True
+            else:
+                self._refresh_waiting = False
+                prune = getattr(compositor, "prune", None)
+                self._pruned = prune(0.0) if prune is not None else 0
+                log.warning("outputs made again: %d of Python's output copies let go", self._pruned)
+            self._mark("making outputs again")
+        if getattr(compositor, "_to_free", None):  # spares past their time: a few each frame (Compositor.free_some)
+            compositor.free_some()
+        if now - self._pruned_at > 1.0:  # a recording or source record that ended leaves its targets idle
+            self._pruned_at = now
+            prune = getattr(compositor, "prune", None)  # test stand-ins may not have it
+            if prune is not None:
+                self._pruned = prune()
+                self._mark("letting go of idle copies")
+        self._rest_sources(compositor, now)
+        self._mark("waking and pausing")
+        self._show_hidden()
+        self._mark("telling sources shown or hidden")
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        frozen = self._freezes(compositor)
+        self._item_holds(compositor)
+        self._ask_sources(compositor, now, frozen, self._sources.items())
+        native = self._native if self._native is not None and not self._native.failed else None
         self._mark("sources")
         with self._taps_lock:
             taps = {canvas_id: list(callbacks) for canvas_id, callbacks in self._taps.items() if callbacks}
@@ -3557,7 +3634,8 @@ class Engine:
             self._mark("native engine")
         else:
             self._engine_views, self._riders = {}, {}
-        self._engine_edits = self._engine_shows(native, PART_VIEW)
+        self._engine_edits = self._engine_shows(native, PART_VIEW) or \
+            (native is not None and self._just_opened(PART_VIEW, self.editing_part))
         why = "no native engine" if native is None else self._why_python(native, taps)
         self._python_drew = why is not None
         if native is None or why is None:

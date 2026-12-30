@@ -616,7 +616,7 @@ class StoreDetails(QFrame):
         self._fill_needs(getattr(plugin, "requirements", ()) or ())
         self.version.setText(tr("Version {n}", n=plugin.version))
         self.new_title.setText(tt("What's New"))
-        self.new.setText(tr(plugin.new))
+        self.new.setText(plugin_store.whats_new(plugin.new))
         self.new.setVisible(bool(plugin.new))
         row = self.page.rows.get(plugin.id)
         if row is None:  # its card isn't made yet: made now
@@ -867,7 +867,7 @@ class PluginStorePage(QWidget):
         name = QLabel(tt(plugin.name))
         name.setObjectName("storeBig")
         text.addWidget(name)
-        about = QLabel(tr(plugin.new) if eyebrow == "Update Ready" and plugin.new else tr(plugin.about))
+        about = QLabel(plugin_store.whats_new(plugin.new) if eyebrow == "Update Ready" and plugin.new else tr(plugin.about))
         about.setObjectName("storeBody")
         about.setWordWrap(True)
         text.addWidget(about)
@@ -1099,7 +1099,7 @@ class PluginStorePage(QWidget):
             return
         self.install(plugin)
         if plugin.new:
-            self.rows[plugin.id].say(f"Updated. {plugin.new}")
+            self.rows[plugin.id].say(tr("Updated. {what}", what=plugin_store.whats_new(plugin.new)))
 
     def remove(self, plugin: plugin_store.StorePlugin) -> None:
         if self.plugins_dir is None:
