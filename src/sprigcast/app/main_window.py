@@ -1453,6 +1453,9 @@ class MainWindow(QMainWindow):
             from sprigcast import voice_actions
 
             voice_actions.register_actions()  # voice.set, voice.stop, voice.list
+            from sprigcast import voice_viewers
+
+            voice_viewers.listen()  # (TikTok gifts a voice names, through TikFinity: Windows only)
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
