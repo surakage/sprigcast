@@ -877,7 +877,8 @@ void main() {
     final live = PhoneLive();
     await openSheet(tester, live);
     await hold(tester);
-    expect(calls.map((c) => c.method), ['allow', 'start']);
+    // then Effects asks what this phone can do for the stream and sends its state
+    expect(calls.map((c) => c.method), ['allow', 'start', 'effects', 'fx']);
     final start = calls[1].arguments as Map;
     expect(start['places'], [
       {'name': 'Kick', 'server': goPlace('kick').server, 'key': 'sk_9'},
