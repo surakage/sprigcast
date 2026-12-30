@@ -275,6 +275,7 @@ class GardenCheckPage(QWidget):
         self.headline.setObjectName("gardenHeadline")
         self.mood = QLabel("", summary)
         self.mood.setObjectName("gardenMood")
+        self.mood.setWordWrap(True)  # a busy PC's cause is a whole sentence, and made the page wider than the pop-up
         words.addWidget(self.headline)
         words.addWidget(self.mood)
         top.addLayout(words, 1)
