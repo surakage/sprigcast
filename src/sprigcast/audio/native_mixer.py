@@ -1016,12 +1016,16 @@ class NativeMixer:
         tracks = list(source_tracks(source))
         if "recording" in tracks and getattr(source, "id", None) not in self.clean_out:
             tracks.append("clean")
+        monitor = is_monitored(source) or is_monitor_only(source)
+        quiet = getattr(source, "id", None) in self.bloom_out
+        if hasattr(source, "heard_on"):
+            source.heard_on = () if quiet or gain <= 0 else (*tracks, monitor)
         return {"gain": gain, "mono": is_mono(settings),
                 "balance": float(settings.get("balance", 0.0) or 0.0),
                 "delay_ms": int(settings.get("delay_ms", 0) or 0), "tracks": tuple(tracks),
-                "monitor": is_monitored(source) or is_monitor_only(source), "monitor_db": monitor_db(source),
+                "monitor": monitor, "monitor_db": monitor_db(source),
                 "voice": is_voice(source), "duck_keep": is_duck_kept(source),
-                "bloom_out": getattr(source, "id", None) in self.bloom_out}
+                "bloom_out": quiet}
 
     def _filters(self, source, sound: _Sound, heard: dict) -> None:
         """Built-in filters the engine has (gain, noise gate, compressor, limiter, invert, ducking) run there; a chain

@@ -1988,7 +1988,7 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
 
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
-    monkeypatch.setattr(pc, "_HEARD", {"cast": None, "done": set()})
+    monkeypatch.setattr(pc, "_HEARD", {})
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
     settings = {**pc.PondCastSource.defaults, "fights": False, "cast_cost": 0, "snaps": False, "spot": "garden",
                 "season": "summer"}
@@ -2035,7 +2035,7 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
     source = pc.PondCastSource.__new__(pc.PondCastSource)
     source.settings = {**pc.PondCastSource.defaults, "sound": False}
-    source._playing, source._quiet, source._heard_at = [], None, 0.0
+    source._playing, source._quiet, source._heard_at, source.asleep = [], None, 0.0, False
     assert not source.read_block(480).any() and source.read_block(480) is source.read_block(480)
     source.settings["sound"] = True
     block = source.read_block(480)
