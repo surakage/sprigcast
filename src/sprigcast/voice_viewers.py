@@ -10,7 +10,8 @@ turns the whole thing on (it starts off).
 
 (user 2026-12-30 "make all things that might benefit from gifts be integrated with tiktok", optional) a voice can
 also name a TikTok gift, heard through TikFinity (its app runs on Windows only, so only there is it offered): sending
-it puts that voice on, whether or not the extension's voices are on. A streak ("Rose ×10") is one voice.
+it puts that voice on while Viewers Change Your Voice is on (off stops gifts too). A streak ("Rose ×10") is one
+voice.
 
 All of them go through voice.set (voice_actions): one voice at a time, the next ones wait their turn, on the mic the
 voice changer is linked to. A voice that can't run isn't played, and the extension keeps the Bits' worth for later.
@@ -148,6 +149,8 @@ def gift(event, settings: dict[str, Any] | None = None) -> str | None:
     if not GIFTS_ON or getattr(event, "platform", "") != "tiktok" or getattr(event, "kind", "") != "cheer":
         return None
     settings = settings if settings is not None else load()
+    if not settings["on"]:  # (Petal) the switch above the gift boxes stops them too
+        return None
     sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip()
     names = [voice_id for voice_id, wanted in settings["gifts"].items() if sent and wanted == sent.lower()]
     if not names:

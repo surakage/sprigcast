@@ -94,7 +94,7 @@ def test_a_price_twitch_cant_sell_becomes_the_nearest_one_it_can(asked):
 
 def test_a_tiktok_gift_puts_its_voice_on(asked, monkeypatch):
     """(user 2026-12-30) a voice can name a TikTok gift (TikFinity, Windows): sending it puts that voice on, with the
-    extension's voices on or off; one that can't go on is thanked in TikTok chat; only where TikFinity runs."""
+    Viewers Change Your Voice on (off stops gifts too); one that can't go on is thanked in TikTok chat; only where TikFinity runs."""
     from types import SimpleNamespace
 
     from sprigcast import chat_bot, community
@@ -104,7 +104,7 @@ def test_a_tiktok_gift_puts_its_voice_on(asked, monkeypatch):
     said = []
     monkeypatch.setattr(chat_bot, "say", lambda text, places=None: said.append((text, places)))
     voice_viewers._GIFTS_SEEN.clear()
-    voice_viewers.save({"on": False, "seconds": 20, "bits": {}, "gifts": {"robot": "Rose", "clear": "galaxy",
+    voice_viewers.save({"on": True, "seconds": 20, "bits": {}, "gifts": {"robot": "Rose", "clear": "galaxy",
                                                                            "nope": "rose"}})
     s = voice_viewers.load()
     assert s["gifts"] == {"robot": "rose"}  # (small letters; Clear Voice and unknown ids left out)
@@ -118,5 +118,6 @@ def test_a_tiktok_gift_puts_its_voice_on(asked, monkeypatch):
     assert voice_viewers.gift(sent("Rose ×10", ref="a")) is None and len(asked) == 1  # heard twice
     assert voice_viewers.gift(sent("Galaxy")) is None  # no voice names it
     assert voice_viewers.gift(sent("Rose", ref="b")) is None and "thanks for the Rose" in said[-1][0]  # still waiting
+    assert voice_viewers.gift(sent("Rose", "Moss", "c"), {**s, "on": False}) is None and len(asked) == 1
     monkeypatch.setattr(voice_viewers, "GIFTS_ON", False)
-    assert voice_viewers.gift(sent("Rose", "Moss", "c")) is None and len(asked) == 1
+    assert voice_viewers.gift(sent("Rose", "Moss", "d")) is None and len(asked) == 1

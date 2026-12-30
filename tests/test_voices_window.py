@@ -239,8 +239,11 @@ def test_viewer_voices_keep_a_tiktok_gift_where_tikfinity_runs(app, monkeypatch)
     voice_viewers.save({"on": False, "seconds": 30, "bits": {}, "gifts": {"deep": "my own gift"}})
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                           scenes=[Scene(id="b", name="Main", canvas="horizontal")])
-    for on in (False, True):
-        monkeypatch.setattr(voice_viewers, "GIFTS_ON", on)
+    from sprigcast.chat import tikfinity
+
+    monkeypatch.setattr(voice_viewers, "GIFTS_ON", True)
+    for on in (False, True):  # (only while TikFinity is on: the places you're connected to)
+        monkeypatch.setattr(tikfinity, "enabled", lambda on=on: on)
         card = vw.VoicesWindow(col, "store", changed=lambda: None, try_voice=lambda voice, seconds: None)
         try:
             card.ensure("store")
@@ -253,7 +256,7 @@ def test_viewer_voices_keep_a_tiktok_gift_where_tikfinity_runs(app, monkeypatch)
                 continue
             assert card.viewer_gifts["deep"].currentText() == "my own gift"
             box = card.viewer_gifts["robot"]
-            assert box.itemText(0) == "No Gift" and box.findData("rose") > 0
+            assert box.itemText(0) == "None" and box.findData("rose") > 0
             box.setCurrentIndex(box.findData("rose"))
             box.activated.emit(box.currentIndex())
             assert voice_viewers.load()["gifts"] == {"deep": "my own gift", "robot": "rose"}
