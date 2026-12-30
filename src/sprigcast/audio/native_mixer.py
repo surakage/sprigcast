@@ -662,6 +662,7 @@ class NativeMixer:
     """Same calls as audio/mixer.py's Mixer."""
 
     native = True
+    _push_silence = False  # SPRIGCAST_PUSH_SILENCE, or an engine that can't keep silence itself (_push)
 
     def __init__(self, report: Callable[[dict[str, tuple[float, float]]], None], clocked: bool = True):
         self.report = report
