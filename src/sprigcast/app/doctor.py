@@ -113,8 +113,6 @@ class Checkup:
     camera_sizes: dict[str, tuple[tuple[int, int], tuple[int, int]]] = field(default_factory=dict)
     busy_apps: list[tuple[str, float]] | None = None  # other programs' CPU, (name, % of the whole PC); None: not asked
     unreachable: list[str] = field(default_factory=list)  # places whose server wouldn't connect (output/preflight.py)
-    # (what, seconds): what has had Python draw the picture next to the native engine (render/engine.py slow_drawing)
-    slow_drawing: tuple[str, float] | None = None
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
     # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
     set_sound: Callable[[str, dict], None] | None = None
@@ -158,7 +156,6 @@ def examine(c: Checkup) -> list[Finding]:
     found += _oversized(c, small)  # a card read too small isn't told to send less as well (Dew, build 18)
     found += soft
     found += _busy(c)
-    found += _slow_drawing(c)
     found += _slow_sources(c)
     found += [Finding("warning", tr("Places"), tr(line)) for line in c.unreachable]
     from sprigcast.app.garden_check import disk_low, recording_hours
@@ -532,30 +529,6 @@ def _undersized_cards(c: Checkup, flagged: set[str] | None = None) -> list[Findi
     return found
 
 
-SLOW_LASTS_S = 10.0  # Python drawing next to the native engine this long is worth saying (a screenshot is a blink)
-PASSING = ("a picture asked for", "a transition")  # over by themselves in a moment
-
-
-def _slow_drawing(c: Checkup) -> list[Finding]:
-    """Part of the picture drawn by Python next to the native engine, the way a filter window once made every
-    preview lag (2026-11-30): it only showed in the log. Said in plain words, with what to close."""
-    if c.slow_drawing is None:
-        return []
-    why, seconds = c.slow_drawing
-    if seconds < SLOW_LASTS_S or why in PASSING:
-        return []
-    canvases = {canvas.id for canvas in c.collection.canvases}
-    if why in ("the sprig open in Build", "Build's edited bloom"):
-        text = tr("Build makes SprigCast work harder while it's open: close Build before you go live.")
-    elif why.startswith("view:"):
-        text = tr("A projector or preview window makes SprigCast work harder: close the ones you don't need while live.")
-    elif why in canvases:
-        text = tr("The {canvas} canvas makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.", canvas=why)
-    else:
-        text = tr("Part of the picture makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.")
-    return [Finding("warning", tr("PC"), text)]
-
-
 def _slow_sources(c: Checkup) -> list[Finding]:
     """Sources so slow to draw that they're drawn every 2nd-4th frame (render/engine.py _charge)."""
     names = {s.id: s.name for s in c.collection.sources}
@@ -831,19 +804,11 @@ class DoctorDialog(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(18, 18, 18, 16)
         root.setSpacing(12)
-        # (sweep #25, Q2) the pop-up's own name and the red ×, like every other V1 pop-up
+        # (sweep #25, Q2) the pop-up's own name
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
         title_row.addWidget(pop_look.title("Stream Doctor"))
         title_row.addStretch(1)
-        self.close_x = QPushButton()
-        self.close_x.setToolTip(tt("Close"))
-        self.close_x.setAccessibleName(tt("Close"))
-        self.close_x.setCursor(Qt.CursorShape.PointingHandCursor)
-        theme.make_cross(self.close_x, 30, red=True)
-        self.close_x.setAutoDefault(False)  # never Enter's button: Done is
-        self.close_x.clicked.connect(self.reject)
-        title_row.addWidget(self.close_x)
         root.addLayout(title_row)
 
         header = QFrame()
@@ -896,7 +861,7 @@ class DoctorDialog(CardWindow):
         buttons.addStretch(1)
         self.again = pop_look.button("↻  Check again")  # (Dew's V1 check) the same size as Done
         self.again.clicked.connect(self.start)
-        done = pop_look.button("Done", pop_look.GO_PILL)
+        done = self.done_button = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.setDefault(True)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)

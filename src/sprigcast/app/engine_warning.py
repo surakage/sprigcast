@@ -1,7 +1,5 @@
-"""The window's warning that the old (Python) engine is drawing on a PC whose graphics card could run the new one
-(user, 2026-11-19): in safe mode, with SPRIGCAST_ENGINE=python, when sprigcore.dll is missing, or after the engine
-stopped during this run. The old engine uses more of the PC, so it shouldn't go unnoticed there. A PC without a
-graphics card keeps the old engine and is told nothing."""
+"""The window's warning that the picture stopped: the engine stopped during this run and is being started again, or
+can't be (render/native_again.py)."""
 
 from __future__ import annotations
 
@@ -20,10 +18,7 @@ CHECK_MS = 5_000  # the engine can stop while SprigCast runs: looked at again th
 
 
 def text() -> str:
-    why = sprigcore.old_engine_warning()
-    if why.startswith(("Engine stopped", "Engine paused")):  # it stopped during this run: say so plainly, and what brings it back
-        return f"{why}. The old engine draws until you restart SprigCast"
-    return f"Old engine in use ({why.lower()})" if why else ""
+    return sprigcore.engine_warning()
 
 
 def install(window) -> QLabel:

@@ -1,7 +1,6 @@
 """Screenshots: one PNG of what's on air in each shape, saved next to recordings (Screenshots folder).
 
-The render thread hands over the next finished frame of each canvas (its bytes as they are, no copy on
-the render thread); we wait for it here (a frame comes every 16-33 ms) and save it as a PNG. From the
+The engine's next finished frame of each canvas is read here (one comes every 16-33 ms) and saved as a PNG. From the
 buttons, all of that runs on a shared worker thread (take_in_background), so the window never waits on
 a PNG encode (50-200 ms at 1080p).
 """
@@ -26,8 +25,7 @@ log = logging.getLogger(__name__)
 SLOW_SHOT_MS = 250.0
 _SHOT_LOG = Every(3600)
 
-WAIT_S = 0.5  # long enough for a frame even at a slow 10 fps
-SLOW_WAIT_S = 2.0  # ...and on a busy PC: a 2-CPU Linux PC recording with x264 had none in 0.5 s (Dew, row 157)
+WAIT_S = 2.0  # long enough for the engine to start again, and a busy PC: one recording with x264 had no frame in 0.5 s
 # Qt's PNG "quality" is zlib's effort backwards: 50 is about half the time of the default at 1080p
 # (80 ms against 160), for files a little larger.
 PNG_QUALITY = 50
@@ -70,55 +68,21 @@ def _resting(engine, canvas_ids: list[str]) -> dict:
 
 
 def _grab(engine, canvas_ids: list[str], timeout: float) -> dict[str, QImage]:
-    native_shot = getattr(engine, "native_shot", None)
-    read = {}
-    for canvas_id in canvas_ids if native_shot is not None else ():
-        shot = native_shot(canvas_id)  # the native engine's own canvas: Python's compositor needn't draw it
-        if shot is not None:
-            data, w, h = shot
-            # On black, as the ones Python draws below (on_black makes its own copy of the bytes).
-            read[canvas_id] = on_black(QImage(data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied))
-    canvas_ids = [c for c in canvas_ids if c not in read]
-    if not canvas_ids:
-        return read
-    got: dict = {}
-    since = getattr(engine, "_ticks", None)  # taps run inside a tick: frames from ticks after this one count
-    done = threading.Event()
-    lock = threading.Lock()
-    taps = {}
-
-    for canvas_id in canvas_ids:
-        def tap(frame, canvas_id=canvas_id):
-            if frame.fmt != "rgba" or (since is not None and engine._ticks <= since):
-                return
-            with lock:  # the frame's bytes are its own (a fresh read each frame): kept, not copied, here
-                if canvas_id in got:
-                    return
-                got[canvas_id] = frame
-                if len(got) == len(canvas_ids):
-                    done.set()
-
-        taps[canvas_id] = tap
-        engine.add_frame_tap(_tap_key(canvas_id), tap)
     began = time.monotonic()
-    ticks = getattr(engine, "_ticks", None)
-    try:
-        if not done.wait(timeout) and timeout >= WAIT_S:
-            done.wait(max(0.0, SLOW_WAIT_S - timeout))  # a busy PC: a little longer, rather than no picture
-    finally:
-        for canvas_id, tap in taps.items():
-            engine.remove_frame_tap(_tap_key(canvas_id), tap)
-    with lock:
-        frames = dict(got)
-    missing = [c for c in canvas_ids if c not in frames]
-    if missing:
-        now_ticks = getattr(engine, "_ticks", None)
-        log.info("screenshot: no picture of %s in %.1f s (engine frames %s -> %s)", ", ".join(missing),
-                 time.monotonic() - began, ticks, now_ticks)
-    images = {**read, **{canvas_id: QImage(f.data, f.width, f.height, f.width * 4,
-                                           QImage.Format.Format_RGBA8888_Premultiplied)
-                         for canvas_id, f in frames.items()}}
-    return {canvas_id: on_black(image) for canvas_id, image in images.items()}
+    read: dict[str, QImage] = {}
+    while True:
+        for canvas_id in canvas_ids:
+            shot = engine.native_shot(canvas_id) if canvas_id not in read else None
+            if shot is not None:
+                data, w, h = shot  # (on_black makes its own copy of the bytes)
+                read[canvas_id] = on_black(QImage(data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied))
+        missing = [c for c in canvas_ids if c not in read]
+        if not missing:
+            return read
+        if time.monotonic() - began >= timeout:  # the engine starting again, or a canvas it doesn't draw
+            log.info("screenshot: no picture of %s in %.1f s", ", ".join(missing), time.monotonic() - began)
+            return read
+        time.sleep(0.05)
 
 
 def on_black(image: QImage) -> QImage:
@@ -133,14 +97,7 @@ def on_black(image: QImage) -> QImage:
     return out
 
 
-def _tap_key(canvas_id: str) -> str:
-    """What to tap for a picture: a canvas as on air without Snap's polaroid ("shot:<id>", see Engine), or a view
-    ("view:<name>") as it is. A view tapped as "shot:view:<name>" was never drawn: every bloom pictured off air
-    waited out the timeout and answered "Nothing is drawing right now" (PC 2026-11-20, build 44785036541)."""
-    return canvas_id if canvas_id.startswith("view:") else f"shot:{canvas_id}"
-
-
-def grab_one(engine, source_id: str, timeout: float = WAIT_S * 2) -> QImage | None:
+def grab_one(engine, source_id: str, timeout: float = 4.0) -> QImage | None:
     """The next picture of one source (with its filters) on its own, or None if it isn't drawing."""
     got: list = []
     done = threading.Event()
@@ -190,7 +147,7 @@ def _wait_to_wake(engine, scenes) -> None:
     time.sleep(SCENE_SETTLE_S)
 
 
-ENGINE_VIEW_WAIT_S = 0.5  # how long the native engine gets to take a bloom's view before Python draws it
+ENGINE_VIEW_WAIT_S = 0.5  # how long the native engine gets to take a bloom's view 
 
 
 def _set_shot_view(engine, name: str, scene) -> None:
@@ -201,8 +158,7 @@ def _set_shot_view(engine, name: str, scene) -> None:
 
 
 def _wait_for_engine_views(engine, names: list[str]) -> None:
-    """The native engine takes a view a tick or two after it is set: wait for that (briefly), so the picture is
-    read from the engine and Python's compositor needn't draw the bloom."""
+    """The engine takes a view a tick or two after it is set: wait for that (briefly)."""
     ready = getattr(engine, "native_view_ready", None)
     if ready is None:
         return

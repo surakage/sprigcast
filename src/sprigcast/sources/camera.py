@@ -1675,7 +1675,7 @@ class CameraSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         player = self.engine_player
-        if player is not None:  # read back for a frame Python draws itself
+        if player is not None:  # read back for a picture Python needs itself
             try:
                 got = player.video_frame()
             except sprigcore.NativeError:

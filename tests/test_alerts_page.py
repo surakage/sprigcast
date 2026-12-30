@@ -25,7 +25,9 @@ def make(settings=None, hotkeys=None):
 def form(monkeypatch):
     app = QApplication.instance() or QApplication([])  # (held: one made here must outlive the pop-up)
     from sprigcast import community
+    from sprigcast.chat import tikfinity
 
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's step is Windows only: the page as it is there)
     monkeypatch.setattr(community, "reward_choices", lambda place="twitch": [("", "None"), ("r1", "Hydrate")])
     made = []
 

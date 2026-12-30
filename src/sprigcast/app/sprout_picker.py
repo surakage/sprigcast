@@ -43,10 +43,17 @@ class Tile:
 
 
 def when_tiles(ctx) -> dict[str, list[Tile]]:
+    from sprigcast.app import shown_places
+
+    gone = shown_places.chat_hidden()
     out: dict[str, list[Tile]] = {}
     for group, kinds in words.WHEN_GROUPS.items():
+        if group.lower() in gone:  # (user 12-30) Twitch's own and TikTok's own only while you're there
+            continue
         out[group] = []
         for kind in kinds:
+            if words.WHEN_ONLY.get(kind) in gone:
+                continue
             why = sprouts.when_needs({"kind": kind})
             out[group].append(Tile(words.when_label(kind), words.WHEN_ICONS[kind], {"kind": kind}, group,
                                    why=why, go=ctx.sign_in if why else None))

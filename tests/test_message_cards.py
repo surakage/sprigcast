@@ -71,10 +71,8 @@ def test_the_small_windows_are_cards(app):
     from sprigcast.app.names import NameDialog
     from sprigcast.app.states_dialog import StatesDialog
     from sprigcast.app.twitch_connect import TwitchConnectDialog
-    from sprigcast.app.ducking_dialog import DuckingDialog
 
-    for cls in (CustomDocksDialog, ImportNotes, MissingFiles, NameDialog, StatesDialog, TwitchConnectDialog,
-                DuckingDialog):
+    for cls in (CustomDocksDialog, ImportNotes, MissingFiles, NameDialog, StatesDialog, TwitchConnectDialog):
         assert issubclass(cls, CardDialog), cls.__name__
     assert NameDialog("Cam", "Elgato Facecam MK.2").name() == "Cam"
 

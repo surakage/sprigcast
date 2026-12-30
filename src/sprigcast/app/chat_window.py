@@ -244,10 +244,6 @@ class ChatWindow(RailWindow):
 
             box.addWidget(MessagesPage(run=self._run))
             return page
-        if key == "setup":
-            from sprigcast.app.chat_messages import SharedDefaults
-
-            box.addWidget(SharedDefaults(run=self._run))
         parts = HOSTED[key][1]
         if len(parts) == 2:  # its two parts, as the old window's two tabs were
             from PySide6.QtCore import QSettings
@@ -384,6 +380,13 @@ class ChatWindow(RailWindow):
         keys = [k for k, _w in (chat_bot_window.PAGES if name == "bot" else ai_window.PAGES)]
         if part in keys:
             made.show_page(keys.index(part))
+        if key == "setup" and not "shared_defaults" in made.__dict__:
+            # In the page's own scroll: held above it, it left the accounts a strip to scroll in on a short window
+            # and its heading was cut at the top (Dew, build 12)
+            from sprigcast.app.chat_messages import SharedDefaults
+
+            made.shared_defaults = SharedDefaults(run=self._run)
+            made.account_top.insertWidget(0, made.shared_defaults)
         flatten_cards(card)
 
 

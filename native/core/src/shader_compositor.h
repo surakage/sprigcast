@@ -1,5 +1,5 @@
-// The compositor's shaders: render/compositor.py's VERTEX_SHADER and FRAGMENT_SHADER, ported line for line to
-// HLSL so a bloom looks the same on either engine. Change one, change the other (tests/test_native_compositor.py
+// The compositor's shaders in HLSL: shader_gl.h's GLSL_VERTEX_SHADER and GLSL_FRAGMENT_SHADER, line for line, so a
+// bloom looks the same on every system. Change one, change the other (tests/test_native_compositor.py
 // compares them pixel by pixel).
 #pragma once
 
@@ -38,7 +38,7 @@ Texture3D lut : register(t1);
 Texture2D mask : register(t2);
 Texture2D<float> person_mask : register(t3);  // the Background filter (segmenter.h): 1 = the person
 Texture2D backdrop : register(t4);            // what shows behind them: the room blurred, or a picture
-SamplerState wrap_s : register(s0);    // source pictures repeat at their edges, as moderngl's do
+SamplerState wrap_s : register(s0);    // source pictures repeat at their edges
 SamplerState clamp_s : register(s1);   // looks and shape pictures
 
 #define canvas_size canvas_quad.xy
@@ -431,7 +431,7 @@ float4 halo(float2 local, float2 frag) {
 }
 
 float4 ps_main(VOut i) : SV_Target {
-    // OpenGL counts fragment rows from the bottom: the same noise as the Python engine's halos.
+    // OpenGL counts fragment rows from the bottom: the same noise there and here.
     float2 frag = float2(i.pos.x, canvas_size.y - i.pos.y);
     if (sil > 0) {
         return halo(i.local, frag);
@@ -448,7 +448,7 @@ float4 ps_main(VOut i) : SV_Target {
     if (blur > 0.0 && share > 0.0) {
         float2 r = tpx * blur;
         if (blur_kind == 2) {  // frosted glass: each canvas pixel looks a little way off, its own way
-            uint h = grain(i.pos.xy);  // rows from the top, as the Python engine's gl_FragCoord counts them
+            uint h = grain(i.pos.xy);  // rows from the top, as gl_FragCoord counts them (shader_gl.h)
             float turn = float(h & 0xFFFFu) / 65535.0 * TAU;
             float2 off = float2(cos(turn), sin(turn)) * sqrt(float(h >> 16) / 65535.0);
             c = blurred(clamp(st + off * r, float2(0.0, 0.0), float2(1.0, 1.0)), r * 0.35);

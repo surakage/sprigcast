@@ -203,6 +203,7 @@ class PunishmentCards:
     def _make_rows(self, column: QVBoxLayout) -> None:
         from sprigcast import community
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app import shown_places
         from sprigcast.app.plugin_steps import _next_panel
 
         self.name = QLineEdit()
@@ -239,7 +240,7 @@ class PunishmentCards:
         for box, place in ((self.reward, "twitch"), (self.kick, "kick")):
             for key, label in community.reward_choices(place):
                 box.addItem(tt(label) if not key else str(label), key or "none")
-            box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            box.setToolTip(tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
@@ -257,7 +258,7 @@ class PunishmentCards:
             self.gift.addItem(tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
                               else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift)
             self.gift.setItemData(self.gift.count() - 1, gift, SHORT_ROLE)  # (Petal) never a cut price
-        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
+        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools › TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
@@ -273,10 +274,11 @@ class PunishmentCards:
         self.how_panel = self.dialog.step_panels[self.frame][-1]
         for name in ("reward", "kick", "points", "chat", "ext"):
             how.addWidget(self.rows[name])
-        if tikfinity.SUPPORTED:  # TikFinity is a Windows app
-            how.addWidget(self.rows["gift"])
-        else:
-            self.rows["gift"].hide()
+        how.addWidget(self.rows["gift"])
+        gone = shown_places.hidden()  # (user 2026-12-30) only the signed-in platforms; the rest stays saved
+        for name, place in (("reward", "twitch"), ("kick", "kick"), ("ext", "twitch"), ("gift", "tiktok")):
+            if place in gone:
+                self.rows[name].hide()
         self.name.textChanged.connect(lambda text: self._set("name", text.strip()))
         self.leaf.currentIndexChanged.connect(self._leaf_picked)
         self.filter.currentIndexChanged.connect(self._filter_picked)

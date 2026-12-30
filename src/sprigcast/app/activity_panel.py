@@ -143,12 +143,9 @@ class ActivityPanel(QWidget):
         top.addWidget(self.more)
         root.addWidget(strip)
         self._pill("", tt("All"))
-        from sprigcast.chat import tikfinity
-
         for platform in PLATFORMS:
-            if platform == "tiktok" and not tikfinity.enabled():
-                continue  # (TikFinity off) no TikTok pill to pick
             self._pill(platform, "")
+        self._show_mine()
         self.pills.buttons()[0].setChecked(True)
 
         self.list_box = QWidget()
@@ -193,6 +190,18 @@ class ActivityPanel(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(AGE_TICK_MS)
         self.timer.timeout.connect(self._tick)
+
+    def _show_mine(self) -> None:
+        """(user 12-30) a pill for each platform you're signed in to, whose chat you read, or that sent something."""
+        from sprigcast.app import shown_places
+        from sprigcast.chat import tikfinity
+
+        gone = shown_places.chat_hidden() | (set() if tikfinity.enabled() else {"tiktok"})
+        gone -= {e.platform for e in self.events}
+        if self.only in gone:  # signed out of the one picked: back to All
+            self.pills.buttons()[0].setChecked(True)
+            self.show_only("")
+        shown_places.show_mine({b.property("platform"): b for b in self.pills.buttons()}, gone)
 
     def _pill(self, platform: str, text: str) -> None:
         from PySide6.QtCore import QSize
@@ -250,6 +259,9 @@ class ActivityPanel(QWidget):
             return
         self.events.append(event)
         del self.events[:-KEEP]
+        for pill in self.pills.buttons():
+            if pill.property("platform") == event.platform:
+                pill.show()
         if not self.only or self.only == event.platform:
             self._insert(event)
 
@@ -287,6 +299,7 @@ class ActivityPanel(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().showEvent(event)
+        self._show_mine()
         self._tick()
         self.timer.start()
 

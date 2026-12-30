@@ -424,7 +424,7 @@ def controls(kind: str, name: str, actions: dict[str, tuple[str, Callable, str]]
         def go(api, data):
             settings = community.settings_of(api, kind, defaults)
             if settings is None:
-                raise ApiError("not_found", f"Add {name} first (+ → Plugins → {name}).")
+                raise ApiError("not_found", f"Add {name} first (+ › Plugins › {name}).")
             fn(settings, time.monotonic())
         return go
 
@@ -464,5 +464,5 @@ def need(api, kind: str, name: str, defaults: dict[str, Any]) -> dict[str, Any]:
 
     settings = community.settings_of(api, kind, defaults)
     if settings is None:
-        raise ApiError("not_found", f"Add {name} first (+ → Plugins → {name}).")
+        raise ApiError("not_found", f"Add {name} first (+ › Plugins › {name}).")
     return settings

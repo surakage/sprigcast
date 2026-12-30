@@ -350,6 +350,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "record.paused": {"group": "output", "about": "The recording was paused or carried on.", "fields": ["paused"]},
     "clips.changed": {"group": "output", "about": "Clips were made ready or stopped.", "fields": ["on"]},
     "clip.saved": {"group": "output", "about": "A clip's files are written.", "fields": ["files"]},
+    "record.saved": {"group": "output", "about": ("A stopped recording's files are closed and finished, under their "
+                                                  "last names (with Save as MP4 on, the .mp4s)."),
+                     "fields": ["files"]},
     "optimize.finished": {"group": "output", "about": "Optimize for this PC closed: applied says if anything was, "
                           "changes names each change, restart says the canvas waits for the next start.",
                           "fields": ["applied", "changes", "restart"]},
@@ -548,7 +551,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      "where the service has them")],
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
-                      ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
+                      ("path", "string", "the file (when on)"),
+                      ("files", "array", "every file being written, one per canvas (when on)"),
+                      ("paused", "boolean", "paused (when on)")],
+    "record.stop": [("file", "string", "the first file, as it is being written"),
+                    ("files", "array", "every file, one per canvas (record.saved gives their last names)")],
     "phone.log": [("saved", "integer", "how many lines were kept")],
     "details.get": [("platform", "string", "twitch, youtube or kick"), ("title", "string", "the title"),
                     ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
@@ -811,7 +818,7 @@ ERROR_REASONS: dict[str, str] = {
     "not_mine": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one.",
     "needs_affiliate": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions).",
     "missing_scope": "The sign-in is missing a permission; scope names it, and Settings › Going Live › Destinations reconnects.",
-    "not_paired": "Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in.",
+    "not_paired": "Only a paired device (Settings › Connections) may ask this, not a web link or password sign-in.",
 }
 
 CLOSE_CODES: dict[int, str] = {

@@ -7,7 +7,8 @@ redraws when chat changes, and sleeps with the rest when nothing on screen shows
 
 Animated emotes move (user 2026-11-27): the box's words and bubbles are drawn once per change as before, and
 ANIMATE_PER_S times a second only the moving emotes are pasted onto a copy of that picture, so a moving chat costs a
-copy and a few small pastes, not a redraw. Only while one is on screen; "animate_emotes" off keeps them still.
+copy and a few small pastes, not a redraw. With SprigCast's engine drawing, the box goes to the graphics card once a
+change and only each emote's next picture after that (ChatBox.listed; SPRIGCAST_CHAT_PAINTED=1 pastes them). Only while one is on screen; "animate_emotes" off keeps them still.
 
 Settings: width, height, size, hide_after (seconds, 0 = never), platform_marks, animate_emotes. Style tab (core/style.py):
 chat_look (LOOKS: Garden card = bubbles, Clean outline = outlined text and no bubbles, Minimal = no bubbles or
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -38,7 +40,7 @@ import numpy as np
 
 from sprigcast.chat import PLATFORMS, ChatMessage, readable_colour
 from sprigcast.chat.feed import FEED, Line
-from sprigcast.core import painted, style
+from sprigcast.core import drawn, painted, style
 from sprigcast.core.source import Source, register
 from sprigcast.sources.color import parse_color
 
@@ -140,6 +142,7 @@ def platform_logo(platform: str, side: int):
 
 TWITCH_EMOTE = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"
 CHECK_EVERY = 0.2  # seconds between looks at the feed
+PAINTED = os.environ.get("SPRIGCAST_CHAT_PAINTED", "") == "1"  # moving emotes painted into the box, as before
 ANIMATE_PER_S = 15  # how often moving emotes move on
 MOVING_SIDE = 56  # an animated emote's pictures are kept at most this tall...
 MOVING_FRAMES = 40  # ...and at most this many of them (a longer one skips pictures evenly)
@@ -578,6 +581,8 @@ class ChatBox:
         self.marks = bool(get("platform_marks")) and look.shows("marks") and L.marks
         self.edges = bool(get("platform_marks")) and L.edge  # Platform Colors off: no coloured edge either
         self.animate = bool(get("animate_emotes"))
+        self._still = None  # the box without its moving emotes, for the engine (listed())
+        self._emote_art: dict[tuple, tuple] = {}  # ...and the emotes' pictures at the size they show
         self.scene: tuple | None = None  # (the picture without its moving emotes, as an array too, where they go)
         # Without a card the text needs its own edge to read over a game: a full outline, or a soft one
         self.stroke = (max(2, round(self.size / 11)), (0, 0, 0, 235)) if L.outline else \
@@ -923,10 +928,53 @@ class ChatBox:
                 continue
             patch = image.crop((x, y, x + w, y + h))
             patch.alpha_composite(picture.at(now).resize((w, h)))
-            out[y:y1, x:x1] = np.asarray(patch, dtype=np.uint8)[:y1 - y, :x1 - x]
-        if self.look.fade and any(y < self.height * FADE_SHARE for _p, _x, y, _w, _h in placed):
-            self._fade(out)
+            out[y:y1, x:x1] = self._faded(np.asarray(patch, dtype=np.uint8), y)[:y1 - y, :x1 - x]
         return out
+
+    def _faded(self, patch: np.ndarray, y: int) -> np.ndarray:
+        """A bit of the box from row y down, faded as _fade() fades the box there. (The box was faded a second time
+        with it, so the oldest words went darker whenever an emote moved up there.)"""
+        zone = max(1, round(self.height * FADE_SHARE)) if self.look.fade else 0
+        if y >= zone:
+            return patch
+        patch = patch.copy()
+        ramp = np.minimum(1.0, np.arange(y, y + len(patch), dtype=np.float32) / max(1, zone - 1))[:, None]
+        patch[:, :, 3] = (patch[:, :, 3] * ramp).astype(np.uint8)
+        return patch
+
+    def listed(self, now: float):
+        """frame(now) with moving emotes as a list the engine draws (core/drawn.py): the box goes to the graphics
+        card once a message, and each emote only when it moves on. (The whole box was copied and sent 15 times a
+        second for one small emote.) None while nothing in it moves."""
+        if not self.scene or self.scene[0] == "ticker" or not self.scene[2]:
+            return None
+        image, pixels, placed = self.scene
+        zone = max(1, round(self.height * FADE_SHARE)) if self.look.fade else 0
+        placed = [(p, x, y, w, h) for p, x, y, w, h in placed if x >= 0 and y >= 0 and x < self.width and y < self.height]
+        if self._still is None:
+            still = pixels.copy()
+            for _p, x, y, w, h in placed:
+                if y < zone:  # (it fades together with the card behind it: that bit is painted for each picture)
+                    still[y:y + h, x:x + w] = 0
+            self._still = _qimage(still)
+            here = {id(p) for p, *_box in placed}
+            self._emote_art = {key: art for key, art in self._emote_art.items() if key[0] in here}
+        d = drawn.Drawn(self.width, self.height)
+        d.clip(0, 0, self.width, self.height)
+        d.image(f"box:{self._still.cacheKey()}", self._still, 0, 0, self.width, self.height)
+        for picture, x, y, w, h in placed:
+            shown = picture.at(now)
+            key = (id(picture), id(shown), w, h, (x, y) if y < zone else None)
+            kept = self._emote_art.get(key)
+            if kept is None:
+                small = shown.resize((w, h))
+                if y < zone:
+                    patch = image.crop((x, y, x + w, y + h))
+                    patch.alpha_composite(small)
+                    small = self._faded(np.asarray(patch, dtype=np.uint8), y)
+                kept = self._emote_art[key] = (picture, _qimage(np.asarray(small, dtype=np.uint8)))
+            d.image(f"emote:{kept[1].cacheKey()}", kept[1], x, y, w, h)
+        return d
 
     def _base(self):
         from PIL import Image
@@ -1047,6 +1095,7 @@ class ChatBox:
         if L.fade:
             self._fade(pixels)
         self.scene = (image, pixels, placed)
+        self._still = None
         return self.frame(time.monotonic() if now is None else now) if placed else pixels
 
     def _event(self, image, draw, wrapped: list, top: int, h: int, texts: list) -> None:
@@ -1155,6 +1204,16 @@ class ChatBox:
         return self.frame(time.monotonic() if now is None else now)
 
 
+def _qimage(pixels: np.ndarray):
+    """RGBA pixels as a picture of their own for a Drawn."""
+    from PySide6.QtGui import QImage
+
+    high, wide = pixels.shape[:2]
+    pixels = np.ascontiguousarray(pixels)
+    return QImage(pixels.data, wide, high, 4 * wide, QImage.Format.Format_RGBA8888).convertToFormat(
+        QImage.Format.Format_ARGB32_Premultiplied)
+
+
 def _layer(colour, mask):
     """A picture of one colour in the mask's shape, at the colour's own see-through-ness."""
     from PIL import Image
@@ -1231,9 +1290,14 @@ class ChatSource(Source):
         now = time.monotonic()
         frame = self._changed(now)
         box = self._box
+        moves = drawn.wanted() and not PAINTED
+        if frame is not None and moves and box is not None:
+            frame = box.listed(now) or frame
         if frame is None and self._aside is None and box is not None and self._frame is not None and box.moving \
                 and now - self._moved >= 1.0 / box.fps:
-            frame = self._frame = box.frame(now)  # nothing new in chat: only the moving emotes move on
+            frame = moves and box.listed(now) or None
+            if frame is None:
+                frame = self._frame = box.frame(now)  # nothing new in chat: only the moving emotes move on
         if frame is not None:
             self._moved = now
         return frame

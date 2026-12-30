@@ -807,7 +807,7 @@ class OptimizeWizard(CardWindow):
                                 f" border-bottom: 1px solid {theme.PANE_LINE};")
         self.notes.setWordWrap(True)
         changes.addWidget(self.notes)
-        self.done_note = _label("", theme.MUTED_STYLE + " padding: 8px 20px 8px 24px;")
+        self.done_note = _label("", theme.MUTED_STYLE + "; padding: 8px 20px 8px 24px;")
         changes.addWidget(self.done_note)
         changes.addStretch(1)
         side = QVBoxLayout()
@@ -910,7 +910,7 @@ class OptimizeWizard(CardWindow):
             self.go.setEnabled(self.wants_stream.isChecked() or self.wants_record.isChecked())
         elif page == 2:
             # (Petal 0.7) the button says what it does; green as every Save. Cancel, × and Escape change nothing
-            self.go.setText(machine_words("Set For This PC", title=True))
+            self.go.setText(machine_words("Set for This PC", title=True))
             self.go.setStyleSheet(theme.SAVE_COLORS)
             self.go.setEnabled(bool(self.plan and self.plan.changes))
             self.cancel.setText(tt("Not now"))
@@ -939,6 +939,7 @@ class OptimizeWizard(CardWindow):
         self.progress.setRange(0, len(self._pending))
         self.progress.setValue(0)
         self._say_count()
+        self._widen()
         self.pages.setCurrentIndex(1)
         self._show_buttons()
         self._run_next()
@@ -968,7 +969,10 @@ class OptimizeWizard(CardWindow):
             label = check.label_for(self.profile)
             self._labels[check.key] = label
             self._rows[check.key] = QListWidgetItem(tr("⋯   {label}", label=label), self.check_list)
-            self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(label), "", False))
+            # (Dew, build 12: "Upload speed (a short hidden test stream to" was cut) what it does stands in the column
+            # its result comes in, not in the name
+            name, _, note = tr(label).partition(" (")
+            self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (name, note[:1].upper() + note[1:].rstrip(")"), False))
             if check.background and self.run_in_thread:
                 # the worker gets the check, the profile and the queue: never this window (see _check_on_worker)
                 threading.Thread(target=_check_on_worker, args=(check, self.profile, self._results), daemon=True,
@@ -992,7 +996,7 @@ class OptimizeWizard(CardWindow):
             return
         label = self._labels.get(check.key, check.label)
         self._rows[check.key].setText(tr("✓   {label}:  {result}", label=label, result=result))
-        self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(label), tr(str(result)), True))
+        self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(label).partition(" (")[0], tr(str(result)), True))
         self.progress.setValue(self.progress.value() + 1)
         self._run_next()
 
@@ -1029,13 +1033,25 @@ class OptimizeWizard(CardWindow):
         self._show_upload_source()
         self.profile.extra.pop(optimize.QUALITY, None)
         self._fill_plan()
-        room = self.screen().availableGeometry() if self.screen() is not None else None
-        wide = 1240 if room is None else min(1240, room.width() - 24)
-        if self.width() < wide:  # the three cards side by side where the screen has room
-            self.resize(wide, self.height())
+        self._widen()
         self.pages.setCurrentIndex(2)
         self._show_buttons()
         self._fit_height()
+
+    def _widen(self) -> None:
+        """The three cards side by side where the screen has room. From the checks on, so the window doesn't jump
+        wider when the results come (Dew, build 12); it stays centred on where it was."""
+        room = self.screen().availableGeometry() if self.screen() is not None else None
+        wide = 1240 if room is None else min(1240, room.width() - 24)
+        more = wide - self.width()
+        if more <= 0:
+            return
+        self.resize(wide, self.height())
+        if self.isVisible():
+            from sprigcast.app.card import keep_on_screen
+
+            self.move(self.x() - more // 2, self.y())
+            keep_on_screen(self)
 
     def _show_upload_source(self, typed: bool = False) -> None:
         source = self.profile.extra.get("upload_source")

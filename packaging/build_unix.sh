@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the SprigCast test download for Linux or macOS, the way build_windows.ps1 does for Windows: a private
 # copy of Python with SprigCast installed into it. No freezing step, so plugins and lazy imports work as they
-# do from source. SprigCast draws with the Python engine on these systems (the C++ engine is Windows-only).
+# do from source. The C++ engine draws, with OpenGL on these systems.
 #
 # Needs: uv on PATH. Output, in packaging/out:
 #   Linux:  SprigCast-<version>-linux-<arch>.tar.gz    (unpack, run SprigCast/SprigCast)

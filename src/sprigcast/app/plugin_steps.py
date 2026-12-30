@@ -94,6 +94,34 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
 
 
+def grid_later(cls: type, keys: list[str], skip: set[str]) -> dict[str, list[str]]:
+    """{lead: its keys} of every thing in a grid but its first: their rows are made when one is picked, or a box of
+    theirs is asked for (Dew, build 12: Acorn Toss made 69 things' rows on each opening, a second, to show four).
+    skip: keys that must be made with the pop-up. A thing another setting's rules read is made with it too."""
+    groups = dict(getattr(cls, "row_groups", None) or {})
+    if not groups:
+        return {}
+    have = set(keys)
+    follows = getattr(cls, "follows", None)
+    reads: dict[str, set[str]] = {}  # key -> the settings its rules read
+    for key, (source, _) in (*(getattr(cls, "shows_when", None) or {}).items(),
+                             *(follows.items() if isinstance(follows, dict) else ())):
+        reads.setdefault(key, set()).add(source)
+    for rules in (getattr(cls, "greys_when", None) or {}, getattr(cls, "notes", None) or {}):
+        for key, (sources, _) in rules.items():
+            reads.setdefault(key, set()).update(sources)
+    out: dict[str, list[str]] = {}
+    for _title, members in plan(cls, keys):
+        leads = [k for k in members if k in groups]
+        if len(leads) < GRID_LEAST:
+            continue
+        for lead in leads[1:]:
+            own = [lead, *(k for k in groups[lead] if k in have)]
+            if skip.isdisjoint(own) and not any(reads[k] & set(own) for k in reads if k not in own):
+                out[lead] = own
+    return out
+
+
 def _number(n: int) -> QLabel:
     chip = QLabel(str(n))
     chip.setFixedSize(26, 26)
@@ -857,12 +885,18 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     dialog.right_w = alerts_page.SIDE_W if alerts_page.wanted(cls) else RIGHT_W
     right_w = (dialog.right_w + 1) if dialog.preview_right else 0
     _Wide.WIDTH = TAB_RIGHT + TAB_LEFT - side - 70  # a row's inside: the page less the cards' and rows' padding
-    keys = [k for k in made if k not in off_form]
-    if any(hasattr(made[k], "pick_value") for k in keys) and "every_bloom" in keys:
+    waits = {k for own in getattr(dialog, "grid_later", {}).values() for k in own}  # (made when picked, _thing_grid)
+    keys = [k for k in (*made, *waits) if k not in off_form]
+    if any(k in made and hasattr(made[k], "pick_value") for k in keys) and "every_bloom" in keys:
         keys.remove("every_bloom")  # Shows In holds the Every Bloom switch in its panel
         made["every_bloom"].setParent(None)
         made["every_bloom"].hide()
     steps = plan(cls, keys)
+    if getattr(cls, "place_tabs", False):  # (Alerts) a step for each platform: only the ones you're signed in to
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
+        steps = [(title, members) for title, members in steps if title.lower() not in gone]
     linked = linked_keys(dialog, cls, keys, made)
     if linked:  # (Petal plugins6) the first panel of step 1 is always Linked To: what it's tied to in the garden
         steps = [(t, [k for k in m if k not in linked]) for t, m in steps]
@@ -1014,10 +1048,17 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
-        bars = dict(getattr(cls, "step_bars", None) or {})
+        pairs = {a: b for a, b in (getattr(cls, "pair_rows", None) or {}).items() if a in made and b in made}
+        grouped |= set(pairs.values())
+        from sprigcast.app import shown_places
+
+        bars = shown_places.leads(dict(getattr(cls, "step_bars", None) or {}),
+                                  list(dict(own_steps(cls)).get(title) or ()), members)
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
         cards_here.start(inner)
+        if n == 1 and not more and shown_places.unsigned(cls):
+            inner.addWidget(_sign_in_row(dialog, cls))
         panel_words = frame.title_words.text()
         colour_home = None
         last_rows: list[str] = []
@@ -1041,6 +1082,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
+            if key in pairs:
+                if key == next(iter(pairs)):
+                    inner.addWidget(_pair_heads(cls))
+                inner.addWidget(_pair_row(dialog, key, pairs[key], made))
+                continue
             if cards_here.put(key, inner, panel_words):
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
@@ -1053,7 +1099,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 _winners_card(dialog, column, frame, bottom.past, made)
         cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
-        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
+        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped and k not in pairs]
         if len(picks) > 1:
             widest = max(pick.sizeHint().width() for pick in picks)
             for pick in picks:
@@ -1322,7 +1368,13 @@ def paint_panel_card(frame) -> None:
             continue
     rows.sort(key=lambda r: r[0])
     p.setPen(QPen(QColor(theme.PANE_LINE), 1))
-    for y, _row in rows[:-1]:
+    lines = [y for y, _row in rows[:-1]]
+    for holder in getattr(frame, "panel_grids", ()):  # (Petal, Acorn Toss) and between the picked thing's own rows
+        for wrap in holder.grid_editors.values():
+            if wrap.isVisibleTo(frame):
+                own = [r for r in wrap.findChildren(QWidget, "setSubRow") if r.isVisibleTo(frame) and r.height() > 0]
+                lines += sorted(r.mapTo(frame, r.rect().bottomLeft()).y() for r in own)[:-1]
+    for y in lines:
         p.drawLine(14, y + 1, frame.width() - 14, y + 1)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
@@ -1404,6 +1456,12 @@ def panel_rows(root: QWidget) -> None:
             rows = up.__dict__.setdefault("panel_rows", [])
             if row not in rows:
                 rows.append(row)
+    for holder in root.findChildren(QWidget, "thingHolder"):
+        up = holder.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        if up is not None and holder not in up.__dict__.setdefault("panel_grids", []):
+            up.panel_grids.append(holder)
 
 
 MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the card's edges (only the middle scrolls)
@@ -1747,7 +1805,9 @@ def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
     linked = [k for k in keys if k in own or k in picks or k in cams]
     # (Petal 12-27) Linked To sits on Quick Start only for one or two links the plugin needs to run; more (Critter
     # Catch's six basket rewards) stay in the step the plugin lists them in
-    return linked if len(linked) <= 2 else []
+    # (a Kick pick left out until Kick is signed in counts too, so nothing changes step when it is)
+    away = set(getattr(cls, "reward_picks", None) or ()) - picks
+    return linked if len(linked) + len(away) <= 2 else []
 
 
 def _linked_bar(words: str) -> QLabel:
@@ -1960,6 +2020,52 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
     return inner
 
 
+PAIR_W = 190  # each box of a pair, both the same
+
+
+def _two(left: QWidget, right: QWidget) -> QWidget:
+    both = QWidget()
+    both.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(both)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(8)
+    for one in (left, right):
+        one.setFixedWidth(PAIR_W)
+        one.setProperty("snug", True)  # (a long reward name ends in "…", so the two columns stay in line)
+        line.addWidget(one)
+    return both
+
+
+def _pair_heads(cls: type) -> QWidget:
+    """The names over a pair_rows list's two columns (`pair_heads`)."""
+    names = []
+    for words in getattr(cls, "pair_heads", ("", "")):
+        name = QLabel(tt(words))
+        name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        names.append(name)
+    head = QWidget()
+    head.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(head)
+    line.setContentsMargins(2, 6, 2, 0)
+    line.addStretch(1)
+    line.addWidget(_two(*names))
+    return head
+
+
+def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget:
+    """(Petal 2026-12-30, First Five) `pair_rows = {key: other}`: two picks of the same thing side by side on one line,
+    rather than two long lists."""
+    from PySide6.QtWidgets import QComboBox
+
+    for box, column in zip((made[key], made[other]), getattr(dialog._cls, "pair_heads", ("", ""))):
+        box.setMinimumContentsLength(4)
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setAccessibleName(f"{dialog._name(key)}, {tt(column)}")
+    row = settings_parts.SetRow(dialog._name(key), _two(made[key], made[other]), beside=True)
+    dialog.rows[key] = dialog.rows[other] = row
+    return row
+
+
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
@@ -2001,7 +2107,11 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             words.append(widget.lineEdit().placeholderText())
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
-        if key in (getattr(dialog._cls, "bloom_keys", None) or ()):  # (Petal 12-27) a bloom pick stands beside its
+        if key in (getattr(dialog, "reward_picks", None) or ()):  # as a bloom pick: a long name ends in "…"
+            widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            widget.setProperty("snug", True)
+        if key in (getattr(dialog._cls, "bloom_keys", None) or ()) or key in (getattr(dialog, "reward_picks", None) or ()):
+            # (Petal 12-27) a bloom pick stands beside its
             while widget.sizeHint().width() > settings_parts.BESIDE and widget.minimumContentsLength() > 8:  # name
                 widget.setMinimumContentsLength(widget.minimumContentsLength() - 1)
             widget.setMinimumWidth(settings_parts.BESIDE)
@@ -2012,6 +2122,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
     if not lead:  # one place's logo doesn't stand for the whole row
         _logo(row, key, dialog._cls)
+    if key in (getattr(dialog._cls, "quiet_names", None) or ()):  # (Petal 12-30) the card's own name says it: the
+        row.label.setVisible(False)  # name is for screen readers only (SetRow gives the control it)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))
@@ -2142,6 +2254,43 @@ class _Cell(QPushButton):
         self.value.setStyleSheet(f"color: {theme.LABEL if on else theme.MUTED}; background: transparent;")
 
 
+def _unit_of(box: QWidget) -> QLabel | None:
+    """The unit after a slider's number box ("%", or the room kept for one)."""
+    line = box.parentWidget().layout() if box.parentWidget() is not None else None
+    last = line.itemAt(line.count() - 1).widget() if line is not None and line.count() > 1 else None
+    return last if isinstance(last, QLabel) else None
+
+
+def _as_built(dialog, part: QWidget, like: QWidget) -> None:
+    """Rows made after the pop-up was: what it does to every row once they're all in, sized as `like`'s."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QFrame, QSlider
+
+    from sprigcast.app.settings_dialog import BOLD_COMBO
+
+    for row in part.findChildren(QFrame, "setRow"):
+        row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+    for pick in part.findChildren(QComboBox):
+        pick.setStyleSheet(pick.styleSheet() + BOLD_COMBO)
+    fresh = [b for b in part.findChildren(QAbstractSpinBox) if b in dialog._slider_boxes]
+    dialog._slider_boxes = [b for b in dialog._slider_boxes if b not in fresh]  # settled here, as _snug_boxes does
+    wide = [b.width() for b in like.findChildren(QAbstractSpinBox) if b.property("snug")]
+    units = [u for u in (_unit_of(b) for b in like.findChildren(QAbstractSpinBox)) if u is not None]
+    for box in fresh:
+        if wide:
+            freed = max(0, box.width() - wide[0])
+            box.setProperty("snug", True)
+            box.setFixedWidth(wide[0])
+            for slider in box.parentWidget().findChildren(QSlider):
+                slider.setMinimumWidth(slider.sizeHint().width() + freed)
+        unit = _unit_of(box)
+        if unit is not None and units:
+            unit.setFixedWidth(units[0].maximumWidth())
+    tall = [r.height() for r in like.findChildren(settings_parts.SetRow) if r.minimumHeight() == r.maximumHeight()]
+    for row in part.findChildren(settings_parts.SetRow):
+        if tall and isinstance(row.layout(), QHBoxLayout) and row.sizeHint().height() <= settings_parts.ROW_H + 8:
+            row.setFixedHeight(tall[0])
+
+
 def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head, into=None) -> QWidget:
     """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") every thing of a step in one
     grid of flat cells (name and price, or "Off"); under it ONE set of rows edits the picked thing. The other
@@ -2177,6 +2326,32 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     picks.setExclusive(True)
     cells: dict[str, _Cell] = {}
     editors: dict[str, QWidget] = {}
+    later = getattr(dialog, "grid_later", {})
+
+    def fill(lead: str) -> None:
+        """The thing's own rows, into its box."""
+        rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label,
+                          into=editors[lead].layout())
+        first = rows.layout().itemAt(0).widget() if rows.layout().count() else None
+        if first is not None:  # the picked thing's name and switch on a tinted bar (Petal)
+            for bar in (first, *first.findChildren(QFrame, "setSubRow")):
+                if bar.objectName() == "setSubRow":
+                    bar.setObjectName("thingBar")
+                    _restyle(bar)
+        rows.setObjectName("thingRows")
+        _restyle(rows)
+
+    def fill_later(lead: str) -> None:
+        """A thing picked (or one of its boxes asked for) for the first time: its rows, as the first thing's look."""
+        waiting = dialog._lazy_values
+        for key in later[lead]:
+            made[key] = dialog._field(key, dialog.defaults[key], waiting[key])
+        fill(lead)
+        if getattr(dialog, "ok", None) is not None:  # the pop-up is whole: what it did to every row once it was
+            _as_built(dialog, editors[lead], editors[leads[0]])
+        wire(lead)
+        dialog._show_rows()
+
     for n, lead in enumerate(leads):
         cell = _Cell(dialog._name(lead))
         cells[lead] = cell
@@ -2187,16 +2362,15 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         wrap_box.setSpacing(0)
         wrap.setVisible(n == 0)
         box.addWidget(wrap)
-        rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label, into=wrap_box)
-        first = rows.layout().itemAt(0).widget() if rows.layout().count() else None
-        if first is not None:  # the picked thing's name and switch on a tinted bar (Petal)
-            for bar in (first, *first.findChildren(QFrame, "setSubRow")):
-                if bar.objectName() == "setSubRow":
-                    bar.setObjectName("thingBar")
-                    _restyle(bar)
-        rows.setObjectName("thingRows")
-        _restyle(rows)
         editors[lead] = wrap
+        if lead in later:
+            name = f"thing:{lead}"
+            dialog._unbuilt[name] = lambda lead=lead: fill_later(lead)
+            dialog._planned[name] = later[lead]
+            dialog._card_of_key.update(dict.fromkeys(later[lead], name))
+        else:
+            fill(lead)
+
     def lines_in(cell: "_Cell", room: int) -> int:
         """How many lines the name takes in `room` px, wrapping between words (0: a word doesn't fit)."""
         metrics = cell.name.fontMetrics()
@@ -2246,7 +2420,30 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     if head is not None:
         head.addWidget(count)
 
+    def waiting_value(lead: str) -> tuple[str, bool]:
+        """`value_of` for a thing whose rows aren't made yet, from its settings."""
+        waiting = dialog._lazy_values
+        if isinstance(waiting[lead], bool) and not waiting[lead]:
+            return tt("Off"), False
+        for key in later[lead][1:]:
+            rule = dialog.shows_when.get(key)
+            if rule is not None:
+                got = waiting[rule[0]] if rule[0] in waiting else dialog._value_of(rule[0])
+                if not (bool(got) if rule[1] is None else got in rule[1]):
+                    continue
+            spec = dialog.ranges.get(key) or ()
+            options = dialog.choices.get(key)
+            if options is not None:
+                words = next((tt(str(name)) for data, name in options if data == waiting[key]), "")
+                if any(c.isdigit() for c in words):
+                    return words, True
+            elif isinstance(waiting[key], int) and not isinstance(waiting[key], bool) and spec and spec[3] != "%":
+                return str(waiting[key]), True
+        return "", True
+
     def value_of(lead: str) -> tuple[str, bool]:
+        if f"thing:{lead}" in getattr(dialog, "_unbuilt", {}) and lead in dialog._lazy_values:
+            return waiting_value(lead)
         switch = dialog.fields.get(lead, made.get(lead))
         on = switch.isChecked() if isinstance(switch, QAbstractButton) else True
         if not on:
@@ -2272,11 +2469,12 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         count.setText(tr("{on} of {count} On").format(on=on, count=len(cells)))
 
     def pick(n: int) -> None:
+        dialog._build_card(f"thing:{leads[n]}")  # (nothing when it's made)
         for i, wrap in enumerate(editors.values()):
             wrap.setVisible(i == n)
         refresh()
 
-    for lead in leads:
+    def wire(lead: str) -> None:
         for key in (lead, *groups[lead]):
             field = dialog.fields.get(key)
             if isinstance(field, QAbstractButton):
@@ -2285,6 +2483,10 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
                 field.valueChanged.connect(refresh)
             elif isinstance(field, QComboBox):
                 field.currentIndexChanged.connect(lambda *_a: QTimer.singleShot(0, holder, refresh))
+
+    for lead in leads:
+        if lead not in later:
+            wire(lead)
     picks.idClicked.connect(pick)
     fit_across(_Wide.WIDTH + 40)
     cells[leads[0]].setChecked(True)
@@ -2582,6 +2784,22 @@ def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head:
     button.clicked.connect(lambda: _open_sign_in(dialog))
     head.addWidget(button)
     dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+
+
+def _sign_in_row(dialog, cls: type) -> QWidget:
+    """Nothing signed in yet: every platform shows, and this line says where theirs comes from."""
+    from sprigcast.app import shown_places
+
+    names = [shown_places.NAMES[p] for p in shown_places.made_for(cls) if p != "tiktok"]
+    button = QPushButton(tt("Sign In"))
+    button.setStyleSheet(theme.button_style(14, "6px 16px") + theme.SAVE_COLORS)  # (Petal) Save's own green, rounded
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Settings › Going Live › Destinations"))
+    button.clicked.connect(lambda: _open_sign_in(dialog))
+    dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+    words = {2: "Sign in to {} or {}", 3: "Sign in to {}, {} or {}"}[len(names)]
+    return settings_parts.SetRow(QLabel(tr(words).format(*names)), button)
 
 
 def _open_sign_in(dialog) -> None:

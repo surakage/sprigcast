@@ -214,7 +214,7 @@ class _CaptureSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         target = self._engine_target or self._feed
-        if target is not None and target.linked:  # captured by the engine: read back for a frame Python draws
+        if target is not None and target.linked:  # captured by the engine: read back for a picture Python needs
             return target.read()
         frame = self._frames.take()
         if frame is not None or not self._cleared:
@@ -255,7 +255,7 @@ class _CaptureSource(Source):
     @property
     def engine_shows(self) -> bool:
         """The engine captures it and has shown a picture of it since it (re)started. A bloom switch waiting for
-        this source goes by this, so no picture has to be read back from the card for Python's compositor just to
+        this source goes by this, so no picture has to be read back from the card just to
         end the wait (PC soak 2026-11-19: that read-back and copy held a switch frame 22 to 130 ms)."""
         target = self._engine_target or self._feed
         if target is None or not target.linked:
@@ -844,7 +844,7 @@ class DisplayCaptureSource(_CaptureSource):
     @property
     def engine_layout(self) -> tuple[int, int] | None:
         """A Mac screen captured smaller than it is (mac_shrunk) and handed to the engine as it comes: the size the
-        engine draws its pictures at, the screen's own, as Python's compositor does from the layout. Unset, the
+        engine draws its pictures at, the screen's own. Unset, the
         engine drew the shrunk picture at its own size: a quarter of the leaf (Maple, 0.6 test build 4)."""
         if getattr(self, "_mac_grow", 1.0) == 1.0 or not self._size[0] or not self._size[1]:
             return None

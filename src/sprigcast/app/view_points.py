@@ -282,6 +282,7 @@ class PointsTab(QWidget):
 
     def _words_card(self, p: dict[str, Any]) -> Card:
         from sprigcast import chat_bot
+        from sprigcast.app import shown_places
 
         card = Card("Chat Words")
         for key, name in WORD_ROWS:
@@ -294,9 +295,10 @@ class PointsTab(QWidget):
                 shows.editingFinished.connect(lambda s=shows: self._set_word("top_count", int(s.value())))
                 card.row("Top List Shows", shows, unit(tr("viewers")))
         places = set(p["places"])
-        chips = [place_chip(place, PLACE_NAMES.get(place, place.title()), place in places,
-                            lambda on, pl=place: self._set_place(pl, on)) for place in chat_bot.POINT_PLACES]
-        card.row("Places", *chips, last=True)
+        chips = {place: place_chip(place, PLACE_NAMES.get(place, place.title()), place in places,
+                                   lambda on, pl=place: self._set_place(pl, on)) for place in chat_bot.POINT_PLACES}
+        card.row("Places", *chips.values(), last=True)
+        shown_places.show_mine(chips)
         return card
 
     def _set_word(self, key: str, value: Any) -> None:

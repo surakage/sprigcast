@@ -1,5 +1,6 @@
-// Made by native/core/tools/make_gl_shaders.py from render/compositor.py. Don't edit: change the Python
-// engine's shader and run the tool again (tests/test_native_gl.py checks this is up to date).
+// The OpenGL shaders (macOS, Linux): a bloom's items, transitions and NV12. shader_compositor.h, shader_transition.h and
+// nv12.cpp have the same ones in HLSL for Windows: change one, change the other (tests/test_native_compositor.py
+// compares both with tests/native_golden).
 #pragma once
 
 static const char GLSL_VERTEX_SHADER[] = R"GLSL(
@@ -74,7 +75,7 @@ uniform float sil_boost;
 uniform float sil_px;       // the halo's size in canvas pixels
 uniform float blackout;     // 0 .. 1 toward black, keeping the outline
 uniform float veil_level;   // what blackout covers it with: 0 black (Hide It) .. 1 white (a flash)
-// The Backdrop filter, set by the native engine only (gl_compositor.cpp): the Python engine leaves bg_mode at 0.
+// The Backdrop filter, set by gl_compositor.cpp.
 uniform int bg_mode;             // 0 off, 1 the room taken out, 2 blurred, 3 a picture
 uniform sampler2D person_mask;   // 1 = the person
 uniform sampler2D backdrop;      // the blurred room, or the picture

@@ -724,7 +724,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
         Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream. When it's saved, "
-                                       "a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each "
+                                       "a note has {reveal} to jump straight to the file. Settings › Recording can save just the sound, and each "
                                        "mic as its own WAV.",
              computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
              # (C1 + 0.8, PR 2307) Trim and Export and Record My Screen are in Record's own menu now, not File
@@ -889,7 +889,7 @@ def _stops() -> list[Stop]:
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
              computer2=_computer()) + (
              # (S3) Go Back a version, Windows installs only
-             " " + tr("After an update, Settings → App → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
+             " " + tr("After an update, Settings › App › Updates has Go Back, to return to the version before.") if _on_windows() else ""),
              _settings_tab("Performance"), settings="Performance", work=_settings_page),
         Stop(tr("Settings"), tr("Going Live"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Going Live"), settings="Going Live", work=_settings_page),
@@ -899,7 +899,7 @@ def _stops() -> list[Stop]:
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
-             "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
+             "switch. Made a change you regret? Gardens › Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
         # (0.8 Tools menu, PRs 2265/2308/2401) four groups; what's in each said once, the rest at its own stop
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in four groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
@@ -929,7 +929,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Critters"), tr("Critters are all through SprigCast. Each viewer picks a starter critter "
              "with !starter or in your Twitch extension. It levels up as they chat and play, grows into new forms, "
              "and joins them in every game.") + " " + tr("Add Critter Catch from the Plugin Store and chat catches "
-             "all 151. Then Open on its card in Tools → Plugins shows the critter out now, every viewer's catches and the "
+             "all 151. Then Open on its card in Tools › Plugins shows the critter out now, every viewer's catches and the "
              # (Lichen, 0.7 build 5, 1085 x 675: the card covered half the Plugins menu) the games' list left out
              "critter guide. Chat Walkers, Pond Cast and more games bring them in too."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",),
              ring=("Plugins",)),  # (user 12-27 "the cards") Plugins is one row now: Critter Catch's Open is on its card
@@ -940,10 +940,10 @@ def _stops() -> list[Stop]:
              "partner.") + " " + tr(
              # (build 5: PR 2595) viewers play from the phone app
              "Viewers play from your Twitch extension too, and from the SprigCast phone app once Let Viewers Play From "
-             "the SprigCast App is on in Tools → Twitch Extension."), _menu(tr("Tools")), opens=_menu_button_list,
+             "the SprigCast App is on in Tools › Twitch Extension."), _menu(tr("Tools")), opens=_menu_button_list,
              path=("Tools",), ring=("Twitch Extension",)),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
-        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat → Rewards opens the Chat window on Rewards: your channel "
+        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools › Chat › Rewards opens the Chat window on Rewards: your channel "
              "point rewards on Twitch and Kick, made in SprigCast. Your rewards are listed in folders, and other apps' "
              "rewards are grayed. The one "
              "you pick is set up beside them: its name, cost, cooldown and the blooms it shows in, with viewers' card "
@@ -956,7 +956,7 @@ def _stops() -> list[Stop]:
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings › Going Live › Destinations), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
              "blooms it shows in, then press Apply. It's on your channel right away.")),
-        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat → Chat Bot opens the same Chat window, a list of pages on "
+        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools › Chat › Chat Bot opens the same Chat window, a list of pages on "
              "its left. Start: Setup, with the bot account it answers as, and Messages, its hellos and thank-yous. "
              "Chat Bot: Commands, Timed Actions and Sap, for live numbers like your rank in a reply. AI: your own AI's "
              "replies, a chat summary and what it remembers. Viewers: Points & Games, Levels, Walk-Ons & Quotes and "
@@ -1003,7 +1003,7 @@ def _stops() -> list[Stop]:
              + " " + tr("Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about."),
              _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
-        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
+        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help › Take the tour "
              "with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them."),
              pip="pip-live"),
     ]

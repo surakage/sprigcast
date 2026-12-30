@@ -1,5 +1,6 @@
-// The compositor: sources' pictures, colour looks, shape pictures and a frozen snapshot of the blooms, drawn the
-// way render/compositor.py draws them (same shader, same order, same maths). See docs/native-engine.md.
+// The compositor: sources' pictures, colour looks, shape pictures and a frozen snapshot of the blooms, drawn
+// with Direct3D 11. gl_compositor.cpp does the same in OpenGL (same shader, same order, same maths). See
+// docs/native-engine.md.
 #include "internal.h"
 #include "move.h"
 #include "face_finder.h"
@@ -371,7 +372,6 @@ struct Renderer {
     // the picture is drawn plain (premultiplied RGBA at its own size) when it isn't that already, then through the
     // shader into a picture of the same size, and this renderer's target and drawing state are set again. False
     // (the picture is drawn as it is) when the shader isn't there or the card refuses a texture.
-    // render/compositor.py _shaded does the same.
     bool shade(uint64_t source, const Piece &p, const sc_effects &fx, Piece &out) {
         auto &comp = dev.comp;
         if (shading || !p.view) return false;
@@ -382,7 +382,6 @@ struct Renderer {
         // A picture smaller than its laid-out size is stretched (a color is 2 x 2, a gradient 256 wide): the look
         // runs at the laid-out size, so its pixel-sized steps are screen pixels, not whole stretched pictures
         // (Pocket Pixels drew nothing, Color Split lost red and blue: test rows 101, 102).
-        // render/compositor.py _shaded does the same.
         const bool stretched = !p.planar && p.size_w > w && p.size_h > h;
         if (stretched) {
             w = std::min(p.size_w, SHADER_ROOM_MAX);
@@ -977,7 +976,7 @@ struct Renderer {
         return SC_OK;
     }
 
-    // One frame of a Move: its pieces straight onto the target, bottom first (render/compositor.py _draw_move).
+    // One frame of a Move: its pieces straight onto the target, bottom first.
     void draw_move(const MovePlan &plan, const std::vector<MoveDraw> &draws, ID3D11RenderTargetView *to,
                    int width, int height) {
         const float clear[4] = {0, 0, 0, 0};

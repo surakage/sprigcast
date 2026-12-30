@@ -336,7 +336,7 @@ def test_apps_set_the_mic_by_name_or_id_and_unknown_ones_are_refused(tuber):
 
 
 def test_the_engine_measures_the_followed_sound(tuber):
-    from test_sleeping_sources import FakeCompositor
+    from test_sleeping_sources import FakePictures
 
     from sprigcast.core.filters import SOUND_LEVELS
     from sprigcast.render.engine import Engine
@@ -347,7 +347,7 @@ def test_the_engine_measures_the_followed_sound(tuber):
     engine = Engine(col)
     SOUND_LEVELS["old"] = 0.9
     try:
-        engine._sync_sources(FakeCompositor())
+        engine._sync_sources(FakePictures())
         assert "mic" in engine.mixer.followed and "old" not in SOUND_LEVELS  # stale levels don't linger
     finally:
         for source in engine._sources.values():

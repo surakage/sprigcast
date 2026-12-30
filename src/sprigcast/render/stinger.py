@@ -19,7 +19,7 @@ from collections import deque
 import numpy as np
 
 from sprigcast.core.frames import owned, picture_array
-from sprigcast.sources.audio import SAMPLE_RATE
+from sprigcast.core.filters import SAMPLE_RATE  # (not from sources: sources.media imports this module)
 
 log = logging.getLogger(__name__)
 

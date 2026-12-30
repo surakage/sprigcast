@@ -79,7 +79,8 @@ MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line
 # a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
 SHORT_STRIP_H = 150
 SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
-STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
+STRIPS_AT_ONCE = 4  # new strips made there and then when sounds are added; the rest wait for the next turns
+STRIPS_A_TURN = 2  # and this many on each of those (a garden switch makes them all)
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
@@ -428,7 +429,9 @@ class Strip(QFrame):
                  on_menu: Callable[[str | None, object], None] | None = None,
                  on_rename: Callable[[str, str], None] | None = None,
                  on_filters: Callable[[str], None] | None = None,
-                 on_select: Callable[[str], None] | None = None):
+                 on_select: Callable[[str], None] | None = None, row: bool = False, grid: bool = False,
+                 compact: bool = False):
+        """row, grid, compact: how it's laid out from the start (set_row, set_compact), so it's dressed only once."""
         super().__init__()
         self.sound_id = sound.id
         # A click on the name only picks the sound (its green ring); the gear opens its settings pop-up
@@ -447,7 +450,7 @@ class Strip(QFrame):
         col = self.col = QVBoxLayout(self)
         col.setContentsMargins(STRIP_SIDE, 10, STRIP_SIDE, 10)
         col.setSpacing(4)
-        self.compact = False
+        self.compact = compact
         self.row_mode = False  # laid out as a row beside a tall canvas (set_row)
         self.in_grid = False  # a row in the Rows look's grid: the buttons beside the name, the level by its slider
         self.wide = STRIP_W  # an upright strip's width, the same for every strip in the card (set_wide)
@@ -537,7 +540,7 @@ class Strip(QFrame):
         self.on_media: Callable | None = None
         self.show_sound(sound)
         self.row_mode = None  # laid out as a Slimmest column now: SoundStrips lays it out as a row if wanted
-        self.set_row(False, False)
+        self.set_row(row, grid)
 
     def set_selected(self, on: bool) -> None:
         if getattr(self, "_selected", None) == on:
@@ -1167,6 +1170,10 @@ class _StripRow(QHBoxLayout):
             parent.update()
 
 
+def _is_quiet(strip: Strip) -> bool:
+    return strip.fader.muted or strip.fader.db <= LOW
+
+
 def _pill_style(name: str) -> str:
     return (f"#{name} {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 15px; }}"
             f"#{name} QPushButton {{ background: transparent; border: none; border-radius: 12px; padding: 0 10px;"
@@ -1416,6 +1423,8 @@ class SoundStrips(QFrame):
         # screen with no sounds yet (test_live_layout).
         self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
+        self._batch_timer = QTimer(self, singleShot=True, interval=0)
+        self._batch_timer.timeout.connect(self._next_batch)
         self._rest_timer = QTimer(self, singleShot=True, interval=0)
         self._rest_timer.timeout.connect(self._count_rest)
         for bar in (self.scroller.horizontalScrollBar(), self.scroller.verticalScrollBar()):
@@ -1691,7 +1700,7 @@ class SoundStrips(QFrame):
                 chip.setIconSize(QSize(16, 16))
                 words = self._chip_text.get(key, "")
                 if key == "all":
-                    chip.setToolTip(tr("Every sound ({value})", value=len(self.strips)))
+                    chip.setToolTip(tr("Every sound ({value})", value=len(self._later[0]) if self._later else len(self.strips)))
                 elif not here.toolTip():
                     chip.setToolTip(words)
                 chip.setAccessibleName(words)
@@ -1724,11 +1733,28 @@ class SoundStrips(QFrame):
             # (Lichen, build 18) folded, the search and its pills are hidden and measure nothing: fitting then put
             # them back on the title's row, and opening Sound again in a narrow Vertical window showed them cut
             return
+        now = self._head_now(room)
+        if now == self._fitted:
+            return  # (Dew, PC build 12) nothing in the row changed size: fitting moves its parts away and back, and each
+            # move has Qt lay out the whole window there and then, 1172 ms of it in the middle of a garden switch
         self._fitting = True
         try:
             self._fit_head_now(room)
         finally:
             self._fitting = False
+        self._fitted = self._head_now(room)
+
+    _fitted: tuple | None = None  # what the title's row was last fitted for (_head_now)
+
+    def _head_now(self, room: int) -> tuple:
+        """Everything the title's row's fit follows from: its room, how it's laid out now, and each part's size."""
+        self.toggle.setToolTip(self.where.text())
+        rows = (self.head, self.finder.layout())
+        parts = [w for box in rows for i in range(box.count()) if (w := box.itemAt(i).widget()) is not None]
+        return (room, self.width(), self.short, self.icons, self.wrapped, getattr(self, "_snugged", False),
+                tuple((id(w), not w.isHidden() and (w.sizeHint().width(), w.minimumWidth(), w.maximumWidth()))
+                      for w in (*parts, *self.chips.values(), *self.look_chips.values()) if w is not self.finder),
+                self.finder.isHidden())
 
     def set_brief(self, on: bool) -> None:
         """(user 2026-12-22, smaller screens) no "Plays in…" beside the title: the title's tooltip says it."""
@@ -1815,7 +1841,7 @@ class SoundStrips(QFrame):
         else:
             self.head.removeWidget(self.kind)
             find.addWidget(self.kind)
-        self.kind.setVisible(self.is_open and bool(self.strips))
+        self.kind.setVisible(self.is_open and (bool(self.strips) or self._later is not None))
 
     def _wrap(self, on: bool) -> None:
         if on == self.wrapped:
@@ -1863,10 +1889,11 @@ class SoundStrips(QFrame):
         self.is_open = on
         QSettings().setValue(FOLD_KEY, on)
         self.toggle.setText(tr("Sound") + ("" if on else "  ▸"))
-        self.scroller.setVisible(on and bool(self.strips))
-        self.empty.setVisible(on and not self.strips)
-        self.finder.setVisible(on and bool(self.strips))
-        self.kind.setVisible(on and bool(self.strips))
+        some = bool(self.strips) or self._later is not None  # (or on their way: never "No Sounds Yet" for a blink)
+        self.scroller.setVisible(on and some)
+        self.empty.setVisible(on and not some)
+        self.finder.setVisible(on and some)
+        self.kind.setVisible(on and some)
         self._filter()
         if on:
             self._fit_head()  # what fits now that the search and its pills show again
@@ -1882,6 +1909,8 @@ class SoundStrips(QFrame):
 
     def _fill_types(self) -> None:
         """The Type pill's list: every type (with how many sounds it has), then Types…."""
+        if self._later is not None:
+            return  # more strips are on their way: once, when they're all there
         counts = {g: sum(s.group == g for s in self.strips.values()) for g in GROUPS}
         if self.type_shown and self.type_shown not in GROUPS:
             self.type_shown = ""  # it was removed or renamed
@@ -1957,6 +1986,10 @@ class SoundStrips(QFrame):
             return False
         return getattr(self, "showing", "all") != "here" or self.here is None or sid in self.here
 
+    def _lets(self, sid: str, strip: "Strip") -> bool:
+        """The search, chip, type and Muted Sounds let it show."""
+        return self.matches(sid, strip) and (getattr(self, "quiet", True) or not _is_quiet(strip))
+
     def _filter(self) -> None:
         """Show the strips the search, chip and type let through; each type says how many it has."""
         if not hasattr(self, "chips"):
@@ -1965,17 +1998,17 @@ class SoundStrips(QFrame):
         quiet = getattr(self, "quiet", True)
         for sid, strip in self.strips.items():
             keep = self.matches(sid, strip)
-            if keep and not quiet and (strip.fader.muted or strip.fader.db <= LOW):
+            if keep and not quiet and _is_quiet(strip):
                 keep = False
                 self._quiet_out += 1
             strip.setVisible(keep)
             shown += keep
         self._fill_types()
-        self.chips["all"].setText(tr("All {value}", value=len(self.strips)))
+        self.chips["all"].setText(tr("All {value}", value=len(self._later[0]) if self._later else len(self.strips)))
         self._chip_words()
         open_ = getattr(self, "is_open", True)
         self.none_found.setGeometry(self.scroller.rect())
-        self.none_found.setVisible(open_ and bool(self.strips) and not shown)
+        self.none_found.setVisible(open_ and bool(self.strips) and not shown and self._later is None)
         self.none_found.raise_()
         if hasattr(self, "look"):
             self._widths()
@@ -1983,8 +2016,8 @@ class SoundStrips(QFrame):
 
     def show_sound(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None = None) -> None:
         """Sound items (app/sound_card.Sound), each one's source kind (for its icon) and where it plays."""
-        self._later = None  # this call is the newest: a batch still waiting from an older one is dropped
-        had = set(self.strips) if self.strips else None
+        had = self._later[3] if self._later is not None else set(self.strips) if self.strips else None
+        self._later = None  # this call is the newest: strips still waiting from an older one are dropped
         shape = tuple(s.id for s in sounds)
         if shape != self._shape:
             # Only the sounds that came or went: making every strip again held the window ~0.3 s while live
@@ -2001,46 +2034,69 @@ class SoundStrips(QFrame):
                         strip.media_home()
                         self._docked = None
                     self.row.removeWidget(strip)
+                    strip.hide()  # (gone from sight now: it goes for good on the next turn)
                     strip.deleteLater()
-            self.strips = {}
-            made = 0
-            for sound in sounds:
-                strip = kept.get(sound.id)
-                if strip is None:
-                    if made >= STRIPS_AT_ONCE:
-                        self._shape = None  # not all made yet: the next batch looks again
-                        continue
-                    made += 1
-                    strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
-                                  self.on_rename, self.on_filters, self.on_select)
-                    strip.set_compact(self.short)
-                    strip.set_row(self.side or self.row.grid, self.row.grid)
-                    if kinds.get(sound.id) == "media" and self.on_media is not None:
-                        strip.add_media(self.on_media)
-                        self._media_soon()
-                else:
-                    self.row.removeWidget(strip)
-                self.row.insertWidget(len(self.strips), strip)
-                self.strips[sound.id] = strip
+            for at, sid in enumerate(sid for sid in shape if sid in kept):
+                if self.row.itemAt(at).widget() is not kept[sid]:
+                    self.row.removeWidget(kept[sid])
+                    self.row.insertWidget(at, kept[sid])
+            self.strips = {sid: kept[sid] for sid in shape if sid in kept}
+            self._kinds = dict(kinds)
+            if self._make_some(sounds, kinds, tags, 0 if self.start_later else STRIPS_AT_ONCE):
+                self._shape = None  # not all made yet: another call looks again
+                self._later = (sounds, kinds, tags, had)
+                self._batch_timer.start()
+            self.start_later = False
             self.set_open(self.is_open)
-            if self._shape is None:
-                self._later = (sounds, kinds, tags)
-                QTimer.singleShot(0, self, self._next_batch)
         self._kinds = dict(kinds)
         for sound in sounds:
             strip = self.strips.get(sound.id)
-            if strip is None:
-                continue  # made in a later batch
-            group = getattr(sound, "group", "Other") or "Other"
-            if (group, group_colour(group)) != (strip.group, getattr(strip, "shade", None)):  # follows its type
-                strip.group = group
-                strip.shade = group_colour(group)
+            if strip is not None:  # (else made on a later turn)
+                self._fill_strip(strip, sound, tags)
+        if self._later is None:
+            self._all_made(had)
+
+    _later: tuple | None = None  # what show_sound was given, while some of its strips are still to be made
+    start_later = False  # the next show_sound makes its new strips from the next turn on: a garden switch's own turn
+    # already draws the rest of the window (Dew, PC build 12: 1.5 s)
+
+    def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int) -> bool:
+        """Make up to `most` of the strips still missing, each in its place. True: some are still missing."""
+        made, left = 0, False
+        for at, sound in enumerate(sounds):
+            if sound.id in self.strips:
+                continue
+            if made >= most:
+                left = True
+                break
+            made += 1
+            strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
+                          self.on_rename, self.on_filters, self.on_select, self.side or self.row.grid, self.row.grid,
+                          self.short)
+            if kinds.get(sound.id) == "media" and self.on_media is not None:
+                strip.add_media(self.on_media)
+                self._media_soon()
+            self._fill_strip(strip, sound, tags)
+            strip.setVisible(self._lets(sound.id, strip))
+            self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
+            self.strips[sound.id] = strip
+        if made:
+            self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}
+        return left
+
+    def _fill_strip(self, strip: Strip, sound, tags: dict[str, str] | None) -> None:
+        group = getattr(sound, "group", "Other") or "Other"
+        shade = group_colour(group)
+        if (group, shade) != (strip.group, getattr(strip, "shade", None)):  # follows its type
+            again = getattr(strip, "shade", None) is not None  # (a new strip is dressed for its type already)
+            strip.group, strip.shade = group, shade
+            if again:
                 strip._selected = None
                 strip._dress(strip.slim)  # the type's icon (the mute, or the side list's name) in its colour
-            strip.show_sound(sound)
-            strip.set_tag((tags or {}).get(sound.id, ""))
-        # (Petal, Build screen check: faders short with gaps round them) the where-it-plays line only takes room
-        # when some strip has one; then every strip keeps it, so they still line up
+        strip.show_sound(sound)
+        strip.set_tag((tags or {}).get(sound.id, ""))
+
+    def _all_made(self, had: set | None) -> None:
         # (Dew, PC 0.7-3) a sound just added that the type picked hides (a file while Plugins was picked): the type
         # goes back to every type, so the new sound shows rather than seem lost behind "All 12"
         group = getattr(self, "type_shown", "")
@@ -2051,9 +2107,18 @@ class SoundStrips(QFrame):
         self._filter()
 
     def _next_batch(self) -> None:
-        later, self._later = getattr(self, "_later", None), None
-        if later is not None:
-            self.show_sound(*later)
+        """The next few strips; what the whole card shows (counts, types, its title's row) once, with the last."""
+        if self._later is None:
+            return
+        sounds, kinds, tags, had = self._later
+        if self._make_some(sounds, kinds, tags, STRIPS_A_TURN):
+            self._widths()
+            self._batch_timer.start()
+            return
+        self._later = None
+        self._shape = tuple(s.id for s in sounds)
+        self.set_open(self.is_open)
+        self._all_made(had)
 
     def set_selected(self, source_id: str | None) -> None:
         """Ring the strip whose controls are open on the right."""

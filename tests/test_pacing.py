@@ -342,20 +342,18 @@ def test_the_frame_rate_shown_is_the_engines_while_it_carries_the_picture():
     """Live 2026-11-21: "an app asked to go live; the Stream doctor said wait: The preview runs at 42 of 60 fps",
     and the stream report said 54 fps and 86 late ticks at every bloom switch. Those counted the render thread's
     ticks, which only waited for Python's lock while the native engine drew and handed on all 60 frames. While the
-    engine carries every picture, the rate shown is its own; with anything through Python, the ticks count."""
+    engine carries every picture, the rate shown is its own; with frames passing through Python, the ticks count."""
     from types import SimpleNamespace
 
     from sprigcast.render.engine import LATE_CARRIED, Engine, engine_rate
 
     engine = Engine.__new__(Engine)
     engine._native = SimpleNamespace(failed=False, pace=(10.0, 600, 2, 3.5))
-    engine._python_drew, engine._handed = False, False
+    engine._handed = False
     assert engine._engine_pace() == (10.0, 600, 2, 3.5)
     engine._handed = True  # a stream's frames pass through Python: a late tick can cost it frames
     assert engine._engine_pace() is None
-    engine._handed, engine._python_drew = False, True  # Python's compositor draws (a projector, a Move)
-    assert engine._engine_pace() is None
-    engine._python_drew, engine._native.failed = False, True
+    engine._handed, engine._native.failed = False, True
     assert engine._engine_pace() is None
     engine._native = None
     assert engine._engine_pace() is None

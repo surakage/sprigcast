@@ -60,7 +60,7 @@ def _style() -> str:
         f"#voiceGrid {{ background: {line}; }}"  # the cells sit 1 px apart on it: the hairlines
         f"#voiceCell, #voiceFill {{ background: {theme.PANE_FILL}; border: none; }}"
         f"#voiceFoot {{ background: transparent; border: none; border-top: 1px solid {line}; }}"
-        f"#voiceRow {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}"
+        f"#voiceRow, #voiceHeads {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}"
         f"#voiceName {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
         f"#voiceBig {{ color: {theme.TEXT_BRIGHT}; font-size: 19px; font-weight: 900; background: transparent; }}"
         f"#voiceGroup, #voiceQuiet {{ color: {theme.MUTED}; font-size: 12px; font-weight: 700;"
@@ -598,7 +598,8 @@ class VoicesWindow(RailWindow):
         row.addWidget(_label(tr("Viewers Change Your Voice"), "voiceSection"))
         self.viewers_on = Switch()
         self.viewers_on.setAccessibleName(tr("Viewers Change Your Voice"))
-        self.viewers_on.setToolTip(tr("From your Twitch extension's Face & Voice page."))
+        self.viewers_on.setToolTip(tr("From your Twitch extension's Face & Voice page, and TikTok gifts.")
+                                   if gifts_shown() else tr("From your Twitch extension's Face & Voice page."))
         self.viewers_on.setCursor(Qt.CursorShape.PointingHandCursor)
         self.viewers_on.setChecked(self._viewers["on"])
         self.viewers_on.clicked.connect(self._keep_viewers)
@@ -617,7 +618,27 @@ class VoicesWindow(RailWindow):
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(0)
         self.viewer_bits: dict[str, Any] = {}
+        self.viewer_gifts: dict[str, Any] = {}
         inner.addStretch(1)
+        gifts = gift_choices() if gifts_shown() else []
+        if gifts:  # (Petal) two boxes on a row say which is which: small heads above the first voice
+            heads = QFrame()
+            heads.setObjectName("voiceHeads")
+            head = QHBoxLayout(heads)
+            from PySide6.QtWidgets import QStyle
+
+            bar_w = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)  # (the rows sit left of it)
+            head.setContentsMargins(16, 6, 16 + bar_w, 0)
+            head.setSpacing(12)
+            head.addStretch(1)
+            for words, width in ((tr("Twitch"), 124), (tt("TikTok Gift"), 150)):
+                title = QLabel(words)
+                title.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+                title.setFixedWidth(width)
+                title.setIndent(10)  # (over the box's own words)
+                head.addWidget(title)
+            head.setContentsMargins(16, 6, 16 + bar_w, 6)
+            box.addWidget(heads)
 
         def make(voice) -> None:
             frame = QFrame()
@@ -639,6 +660,8 @@ class VoicesWindow(RailWindow):
             bits.activated.connect(self._keep_viewers)
             self.viewer_bits[voice.id] = bits
             line.addWidget(bits)
+            if gifts:  # (user 2026-12-30) a TikTok gift that puts it on, through TikFinity (Windows only)
+                line.addWidget(self._gift_box(voice, gifts))
             inner.insertWidget(inner.count() - 1, frame)  # above the stretch
 
         offered = voice_viewers.offered()
@@ -657,19 +680,46 @@ class VoicesWindow(RailWindow):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
         from PySide6.QtCore import QEvent
 
-        if event.type() == QEvent.Type.Wheel and watched in getattr(self, "viewer_bits", {}).values():
+        if event.type() == QEvent.Type.Wheel and (watched in getattr(self, "viewer_bits", {}).values()
+                                                  or watched in getattr(self, "viewer_gifts", {}).values()):
             event.ignore()
             return True
         return super().eventFilter(watched, event)
+
+    def _gift_box(self, voice, gifts: list[tuple]) -> QWidget:
+        from sprigcast.app.card import SHORT_ROLE, ElideCombo, combo
+
+        box = combo(8, ElideCombo)
+        for key, label, short in gifts:
+            box.addItem(label, key)
+            box.setItemData(box.count() - 1, short, SHORT_ROLE)  # (Petal) closed, never a cut price
+        saved = self._viewers.get("gifts", {}).get(voice.id, "")
+        at = box.findData(saved)
+        if at < 0 and saved:  # seen on another LIVE, or typed on another PC: it stays picked
+            box.addItem(saved, saved)
+            at = box.count() - 1
+        box.setCurrentIndex(max(0, at))
+        box.setAccessibleName(tr("{voice} TikTok Gift", voice=tr(voice.name)))
+        box.setToolTip(tr("Sending this gift on TikTok puts the voice on (needs TikFinity, Tools › TikFinity)."))
+        box.setFixedWidth(150)
+        box.setProperty("snug", True)  # (a long gift's name ends in "…": fit_texts mustn't widen the box for it)
+        box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        box.installEventFilter(self)  # (the wheel scrolls the list, never a gift under the pointer)
+        box.activated.connect(self._keep_viewers)
+        self.viewer_gifts[voice.id] = box
+        return box
 
     def _keep_viewers(self, _value=None) -> None:
         from sprigcast import voice_viewers
 
         usual = {"on": True, "seconds": 0, "bits": {}}  # (each voice's price before the streamer set one)
         waiting = {i: n for i, n in self._viewers["bits"].items() if i not in self.viewer_bits}  # (rows not made yet)
+        gifts = {i: g for i, g in self._viewers.get("gifts", {}).items() if i not in self.viewer_gifts}
+        gifts |= {i: str(box.currentData()) for i, box in self.viewer_gifts.items() if box.currentData()}
         self._viewers = {"on": self.viewers_on.isChecked(), "seconds": self.viewers_seconds.value(),
                          "bits": waiting | {i: int(box.currentData()) for i, box in self.viewer_bits.items()
-                                            if int(box.currentData()) != voice_viewers.price(i, usual)}}
+                                            if int(box.currentData()) != voice_viewers.price(i, usual)},
+                         "gifts": gifts}
         voice_viewers.save(self._viewers)
 
     def page_make(self) -> QWidget:
@@ -896,3 +946,29 @@ def open_voices(window, page: str = "store") -> VoicesWindow:
     if page and hasattr(card, "open_page") and card.isVisible():
         card.open_page(page)
     return card
+
+
+def gift_choices() -> list[tuple[str, str, str]]:
+    """A voice's TikTok gift list: None, then every gift TikFinity knows or was seen, by its coins:
+    (key in small letters, label with its coins, the name alone)."""
+    from sprigcast.chat import tikfinity
+
+    out = [("", tt("None"), tt("None"))]
+    for gift, coins in tikfinity.gift_choices():
+        out.append((gift.lower(), tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
+                    else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift))
+    return out
+
+
+def gifts_shown() -> bool:
+    """(user 2026-12-30: only the places you're connected to) the gift boxes show on Windows while TikFinity is on."""
+    from sprigcast import voice_viewers
+
+    if not voice_viewers.GIFTS_ON:
+        return False
+    try:
+        from sprigcast.chat import tikfinity
+
+        return tikfinity.enabled()
+    except Exception:  # noqa: BLE001
+        return False

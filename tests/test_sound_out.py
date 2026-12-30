@@ -45,8 +45,8 @@ def test_engine_taps_the_stream_mix_only_while_asked(monkeypatch):
     from sprigcast.render import engine as engine_mod
 
     started = []
-    monkeypatch.setattr(engine_mod.Monitor, "start", lambda self: started.append(self.device))
-    monkeypatch.setattr(engine_mod.Monitor, "stop", lambda self: started.append(None))
+    monkeypatch.setattr(Monitor, "start", lambda self: started.append(self.device))
+    monkeypatch.setattr(Monitor, "stop", lambda self: started.append(None))
 
     class Mixer:
         def __init__(self):

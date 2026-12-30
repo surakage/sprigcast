@@ -2300,9 +2300,12 @@ def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.chat import tikfinity
     from sprigcast.store import letter_race as plugin
 
     app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's card is Windows only: the page as it is there)
+    monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
     monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
     cls = plugin.LetterRaceSource
     d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
@@ -2422,6 +2425,100 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert not board.rows and not board.best and not board.winners and board.extra["gear"]
 
 
+def test_tier_vote_has_a_right_click_preview(monkeypatch):
+    """Dew 2026-12-30: Tier Vote had no right-click Preview, so nobody could try its card before a vote. It offers
+    the card in a vote and while the streamer drags; the card shows the made-up list for a few seconds and nothing
+    of a real game changes."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.simulations(dict(cls.defaults)) == [("vote", "A Vote", ""), ("drag", "I Drag", "")]
+    game = tv.Game()
+    monkeypatch.setattr(tv, "GAME", game)
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    shown = []
+    monkeypatch.setattr(tv.sg, "show_card", lambda src, view, awake, *a: shown.append((view, awake)))
+    leaf = cls("x", dict(cls.defaults))
+    assert not leaf.simulate("nope") and "preview" not in tv._STATE
+    assert leaf.simulate("drag")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "ranking" and shown[-1][0]["mine"] and shown[-1][1]
+    assert leaf.simulate("vote")
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "voting" and game.state == "stopped" and not any(game.placed.values())
+    tv._STATE["preview"] = (False, 0.001)  # its few seconds are over: the card as it was
+    leaf.video_frame()
+    assert shown[-1][0]["state"] == "stopped" and "preview" not in tv._STATE
+    leaf.simulate("vote")
+    game.play("Snacks", ["Chips", "Cookies"], 0.0, dict(cls.defaults))
+    leaf.video_frame()
+    assert shown[-1][0]["topic"] == "Snacks" and "preview" not in tv._STATE  # a real list wins at once
+    assert leaf.simulate("vote") and "preview" not in tv._STATE  # with a list on, the card shows the real one
+    assert cls.sample(dict(cls.defaults), simulation="drag") is not None
+
+
+def test_tier_vote_settings_and_board_are_let_go_when_closed():
+    """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
+    editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a
+    closed Tier Board are let go."""
+    import gc
+    import weakref
+    from types import SimpleNamespace
+
+    import shiboken6
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert tv._tier_tiles_class() is tv._tier_tiles_class() and tv._board_class() is tv._board_class()
+
+    def drain():
+        for _ in range(4):
+            app.processEvents()
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            gc.collect()
+
+    def once():
+        d = SettingsDialog("Tier Vote", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        d.show()
+        app.processEvents()
+        tiles = d.fields["tiers"]
+        assert type(tiles) is tv._tier_tiles_class()
+        d.close()
+        d.deleteLater()
+        return weakref.ref(d), weakref.ref(tiles)
+
+    for _ in range(2):  # (what the first openings keep for good: caches, icons)
+        once()
+    drain()
+    before = len(app.allWidgets())
+    refs = [once() for _ in range(5)]
+    drain()
+    gone = [r() is None or not shiboken6.isValid(r()) for pair in refs for r in pair]
+    assert all(gone), gone
+    assert len(app.allWidgets()) <= before + 2, (before, len(app.allWidgets()))
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    boards = []
+    for _ in range(3):
+        window = tv.BoardWindow(api)
+        window.show()
+        app.processEvents()
+        boards.append(weakref.ref(window))
+        window.close()
+        window.deleteLater()
+        del window
+    drain()
+    assert all(r() is None or not shiboken6.isValid(r()) for r in boards)
+
+
 def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypatch):
     """Petal's Tier Vote spec: in I Drag, Quick Start asks which list comes first (from the lists as they are now)
     and has a Tier Board row with Open Board; Open Board shows in Chat Votes too. The first list plays once, then
@@ -2455,6 +2552,9 @@ def test_tier_vote_quick_start_picks_the_first_list_and_opens_the_board(monkeypa
     tv.start_now({**settings, "mode": "chat"}, 4.0)
     assert game2.topic == "Snacks"  # chat's votes start at the top, whatever First List holds
 
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
     opened = []
     monkeypatch.setattr(tv, "open_board", lambda api: opened.append(api))
     d = SettingsDialog("Tier Vote", dict(cls.defaults), {**cls.defaults, "lists": lists, "pictures": False,

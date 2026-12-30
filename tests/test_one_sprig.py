@@ -72,6 +72,27 @@ def test_a_vertical_sprig_links_to_a_horizontal_one_and_back():
 
 
 
+def test_linking_keeps_both_placements_filters_and_then_they_go_on_both_canvases():
+    """(user 2026-12-30) "If I add a filter on horizontal add it to the vertical counterpart". Linked, the bloom
+    placements share filters; the vertical one's own (Mosaic, Freeze with punishments aimed at them) aren't lost."""
+    from sprigcast.core.scene import Filter
+
+    col = _garden()
+    col.scene("bv").linked_to = "b1"  # Just Chatting switches on both canvases together
+    col.source("p1").filters = [Filter(id="f1", kind="color_correction", name="Color")]
+    col.source("pv").filters = [Filter(id="f2", kind="pixelate", name="Mosaic", enabled=True)]
+    assert col.filter_twins(col.source("p1")) == []  # two separate sprigs: nothing carries over yet
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    h, v = col.source("p1"), col.source("pv")
+    assert col.filter_twins(h) == [v]
+    assert [(f.kind, f.enabled) for f in h.filters] == [("color_correction", True), ("pixelate", False)]
+    assert [(f.kind, f.enabled) for f in v.filters] == [("pixelate", True), ("color_correction", False)]
+    assert v.filters[0].id == "f2"  # its own keep their ids: hotkeys and cards still find them
+    h.filters = [*h.filters, Filter(id="f9", kind="blur", name="Blur")]  # a new one on horizontal ...
+    col.share_filters(h)
+    assert "blur" in {f.kind for f in v.filters} and "pixelate" in {f.kind for f in v.filters}  # ... goes on both
+
+
 def test_the_control_api_links_unlinks_and_joins():
     from sprigcast.control.native import NativeApi
     from test_control_native import FakeHost, _ok

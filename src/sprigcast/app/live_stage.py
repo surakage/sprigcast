@@ -40,7 +40,7 @@ from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 380  # Chat: the whole right side of Live, top to bottom (0.8 flat layout)
-STAGE_PAD, BAR_HEIGHT = 4, 48  # the room round the pictures, the slim row over them
+STAGE_PAD = 4  # the room round the pictures (the slim row over them: BAR_HEIGHT, below)
 SHORT_STAGE = 620  # (Dew, build 22) under this, the bottom row gives Chat the height its lines ask for
 LOW_STAGE, LOW_SHARE = 760, 0.395  # under this height the bottom row keeps to its share, so the canvases get the rest
 BOTTOM_HEIGHT = 268  # the Blooms | Sound | Destinations row under the canvas
@@ -1692,7 +1692,7 @@ class LiveSide(QWidget):
     def set_clip(self, on: bool, seconds: int) -> None:
         """The button always says Clip: highlighted when ready (a click saves the last `seconds`)."""
         self._clip_on, self._clip_seconds = on, seconds
-        self.clip.setToolTip((tr("Clips on. Click to save the last {seconds} s (length and shapes: Settings → Recording)", seconds=seconds) if on else tr("Get clips ready: SprigCast keeps the last {seconds} s, so Clip can save it", seconds=seconds)))
+        self.clip.setToolTip((tr("Clips on. Click to save the last {seconds} s (length and shapes: Settings › Recording)", seconds=seconds) if on else tr("Get clips ready: SprigCast keeps the last {seconds} s, so Clip can save it", seconds=seconds)))
         self.clip.setChecked(on)
 
     def clip_saved(self, files: int) -> None:

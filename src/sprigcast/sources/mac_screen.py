@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 HELPER = "SprigCastScreen"
 ENV = "SPRIGCAST_SCREEN_HELPER"  # another helper, for tests and development
 LIST_TTL_S = 2.0  # a picker opening and a source starting share one listing
-REFUSED = ("refused: allow SprigCast under System Settings > Privacy & Security > Screen & System Audio Recording, "
+REFUSED = ("refused: allow SprigCast under System Settings › Privacy & Security › Screen & System Audio Recording, "
            "then start SprigCast again")
 EXITS = {2: "waiting for target", 3: REFUSED}
 
@@ -268,7 +268,7 @@ class Feed(str):
         return (sprigcore.SCREEN_RUNNING if self.told else sprigcore.SCREEN_NONE, w, h, self._capture.shown)
 
     def read(self):
-        """The newest picture, for a frame Python draws itself (BGRA rows), or None."""
+        """The newest picture, for a picture Python needs itself (BGRA rows), or None."""
         return self._capture.newest()
 
     def said(self, slot: int, w: int, h: int, stride: int, slot_bytes: int) -> None:
@@ -358,7 +358,7 @@ class Capture:
                             log.info("Mac screens: the helper's pictures are offered to the engine")
                         else:
                             log.info("Mac screens: Python copies the helper's pictures (%s)", "switched off"
-                                     if os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN") else "the Python engine")
+                                     if os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN") else "no engine to take them")
                     try:
                         os.unlink(path)  # mapped: the file needn't stay in the folder
                     except OSError:
@@ -404,7 +404,7 @@ class Capture:
             self.feed.said(*latest, self._slot_bytes)
 
     def newest(self) -> np.ndarray | None:
-        """The newest picture whether taken before or not (a frame Python draws while the engine has the feed)."""
+        """The newest picture whether taken before or not (a picture Python needs while the engine has the feed)."""
         with self._lock:
             latest = self._latest
         if latest is None or self._map is None:

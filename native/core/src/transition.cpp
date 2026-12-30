@@ -1,6 +1,6 @@
 // Transitions (phase 2): the outgoing and incoming scenes are drawn to pictures of their own (colours already
-// multiplied by alpha), then one pass mixes them into the canvas, line for line as render/compositor.py's
-// TRANSITION_FRAGMENT does. Both use a top-left origin for uv (OpenGL's first row is the canvas's top row there),
+// multiplied by alpha), then one pass mixes them into the canvas, line for line as shader_gl.h's
+// GLSL_TRANSITION_FRAGMENT does. Both use a top-left origin for uv (OpenGL's first row is the canvas's top row there),
 // so the maths ports without flips.
 #include "compose_math.h"
 #include "internal.h"
@@ -112,7 +112,7 @@ int sc::render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double 
             const Source &src = found->second;
             clip = src.view.Get();
             k.overlay_swizzle = src.format == SC_FMT_BGRA || src.format == SC_FMT_PBGRA ? 1 : 0;
-            // render/compositor.py: the clip (or its picture half, beside a matte) covers the canvas, centred
+            // The clip (or its picture half, beside a matte) covers the canvas, centred
             const double tw = std::max(1, src.pic_w), th = std::max(1, src.pic_h);
             const double half_w = how.matte == SC_STINGER_MATTE_RIGHT ? tw / 2 : tw;
             const double half_h = how.matte == SC_STINGER_MATTE_BELOW ? th / 2 : th;

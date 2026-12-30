@@ -1,5 +1,5 @@
 """A bloom, sprig or source projector is drawn by the native engine (user 2026-12-01: nothing else may slow
-SprigCast down the way Filters did). Python's compositor drew the whole picture for it every frame."""
+SprigCast down the way Filters did). The older engine drew the whole picture for it every frame."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _engine():
     return engine, col
 
 
-def test_a_projector_of_a_bloom_is_the_engines_and_python_draws_nothing_for_it():
+def test_a_projector_of_a_bloom_gets_the_engines_picture():
     engine, col = _engine()
     off_air = next(s for s in col.scenes if s.canvas == "horizontal" and s.id != col.active_scenes["horizontal"])
     engine.set_view("projector1", "horizontal", "bloom", off_air.id)
@@ -55,7 +55,6 @@ def test_a_projector_of_a_bloom_is_the_engines_and_python_draws_nothing_for_it()
     assert set(views) == {"projector1"} and views["projector1"][1].id == off_air.id and not riders
     engine._engine_views = views
     native = Native({"view:projector1"})
-    assert engine._why_python(native, taps) is None
     assert engine._screen_view(native, "projector1", taps["view:projector1"], now=1.0)
     canvas = col.canvas("horizontal")
     assert native.watched == [("view:projector1", (canvas.width, canvas.height), 30)]
@@ -71,14 +70,13 @@ def test_the_bloom_on_air_in_a_projector_has_a_slot_of_its_own_too():
     assert set(views) == {"projector2"} and not riders  # a rider shares NV12 outputs, not a screen's picture
 
 
-def test_a_projector_without_an_engine_slot_stays_with_python():
+def test_a_projector_without_an_engine_slot_gets_nothing():
     engine, col = _engine()
     off_air = next(s for s in col.scenes if s.canvas == "horizontal" and s.id != col.active_scenes["horizontal"])
     engine.set_view("projector1", "horizontal", "bloom", off_air.id)
     taps = {"view:projector1": [(print, None)]}
     engine._engine_views, _ = engine._native_views(taps, {})
     native = Native()  # no slot left
-    assert engine._why_python(native, taps) == "view:projector1"
     assert not engine._screen_view(native, "projector1", taps["view:projector1"], now=1.0)
 
 
@@ -87,10 +85,10 @@ import pytest  # noqa: E402
 
 @pytest.mark.parametrize("kind", ["bloom", "source"])
 @pytest.mark.parametrize("watcher", ["screen", "nv12"])
-def test_no_view_the_app_opens_hands_the_picture_back_to_python(kind, watcher):
+def test_every_view_the_app_opens_is_the_engines(kind, watcher):
     """The guard against another Filters-style slowdown: every view the app opens (projectors, the virtual
-    camera's, Filters' Before and After) is the engine's while it has a slot, so Python's compositor draws
-    nothing for it. If a new kind of view or output falls back, this says which."""
+    camera's, Filters' Before and After) is the engine's while it has a slot, so nothing
+    is read back or drawn a second time for it. If a new kind of view or output isn't, this says which."""
     engine, col = _engine()
     scene = next(s for s in col.scenes if s.canvas == "horizontal" and s.id != col.active_scenes["horizontal"])
     ref = scene.id if kind == "bloom" else next(s.items[0].source for s in col.scenes if s.items)
@@ -99,8 +97,6 @@ def test_no_view_the_app_opens_hands_the_picture_back_to_python(kind, watcher):
     taps = {"view:look": [(print, None if watcher == "screen" else (640, 360))]}
     views, _riders = engine._native_views(taps, sizes)
     assert "look" in views
-    engine._engine_views = views
-    assert engine._why_python(Native({"view:look"}), taps) is None
 
 
 def test_a_leaf_projector_keeps_one_scene_so_the_engine_isnt_handed_a_new_snapshot_every_tick():

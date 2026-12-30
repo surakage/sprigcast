@@ -937,6 +937,9 @@ class FontBox(QComboBox):
         super().focusInEvent(event)
 
 
+USUAL_H = 847  # how tall most plugins' pop-ups are (their first step beside the Preview)
+
+
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
@@ -1009,6 +1012,12 @@ class SettingsDialog(CardDialog):
                 log.warning("settings_opened for %s gave no settings: the saved ones open",
                             getattr(cls, "__name__", cls))
         self.reward_picks = _reward_picks(cls, settings)
+        from sprigcast.app import shown_places
+
+        # (user 2026-12-30) only the signed-in platforms' settings; the others stay saved as they are
+        self.places_away = shown_places.away(cls, [*defaults, *self.reward_picks]) if _store_plugin(cls) else set()
+        self.reward_picks = {k: v for k, v in self.reward_picks.items() if k not in self.places_away}
+        defaults = {k: v for k, v in defaults.items() if k not in self.places_away}
         if self.reward_picks:
             defaults = {**defaults, **{key: "" for key in self.reward_picks}}
             settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}
@@ -1091,6 +1100,10 @@ class SettingsDialog(CardDialog):
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
+            # (Dew, build 12: Acorn Toss took a second to open) a grid of things makes the picked one's rows only
+            self.grid_later = plugin_steps.grid_later(
+                cls, [k for k in defaults if k not in hidden], {*beside, *later, *self.reward_picks})
+            later |= {k for own in self.grid_later.values() for k in own}
             for key, default in defaults.items():
                 if key in beside:  # on another setting's row
                     continue
@@ -1291,7 +1304,7 @@ class SettingsDialog(CardDialog):
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.setAutoDefault(False)  # Enter means Save
-        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat > Chat Bot) are left out here"))
+        link.setToolTip(tr("Accounts on the Ignore List (Tools › Chat › Chat Bot) are left out here"))
         link.setStyleSheet(
             f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
@@ -1770,18 +1783,13 @@ class SettingsDialog(CardDialog):
     def _registered_only(self, names: list[str]) -> None:
         """(user 2026-12-06 "with the one that are registered") only the places you're signed in to get a tab;
         signed in nowhere yet, all of them show, so you can set them up before connecting."""
-        from sprigcast.app import accounts_page
+        from sprigcast.app import shown_places
 
-        places = {n: n.lower() for n in names if n.lower() in ("twitch", "youtube", "kick")}
         try:
-            mine = {n for n, place in places.items() if accounts_page.signed_in_as(place)}
+            gone = shown_places.hidden()  # (TikTok with TikFinity connected; never on a Mac or Linux)
         except Exception:  # noqa: BLE001
-            mine = set()
-        self.unregistered = set(places) - mine if mine else set()
-        from sprigcast.chat import tikfinity
-
-        if not tikfinity.SUPPORTED:  # (Lichen, 0.7 build 1) TikTok comes through TikFinity's Windows app only
-            self.unregistered |= {n for n in names if n.lower() == "tiktok"}
+            gone = set()
+        self.unregistered = {n for n in names if n.lower() in gone}
 
     def _pick_tab(self, index: int) -> None:
         if self.tabs is None or not 0 <= index < self.tabs.count():
@@ -1809,10 +1817,25 @@ class SettingsDialog(CardDialog):
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
         if not getattr(self, "_room_made", False):
             self._room_made = True
+            self._one_top()
             self._room_for_tallest_tab()
             if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
                 self._steady_queue = list(range(self.tabs.count()))
                 QTimer.singleShot(0, self, self._steady_step)
+
+    def _one_top(self) -> None:
+        """(Dew, build 12: each plugin's pop-up opened at a height of its own, so its Steps list was somewhere else
+        every time) every plugin's pop-up has its top at one place: where one of the usual height is centred."""
+        if not getattr(self, "stepped", False):
+            return
+        from sprigcast.app.card import keep_on_screen, screen_room
+
+        room = screen_room(self)
+        if room is None or room.isEmpty():
+            return
+        tall = max(min(USUAL_H, round(room.height() * 0.92)), self.height())  # (a taller one is centred as it is)
+        self.move(self.x(), room.top() + max(0, room.height() - tall) // 2)
+        keep_on_screen(self)
 
     def _align_sliders(self) -> None:
         """(Dew's sweep 48) every slider's number box as wide as the widest one: one straight column."""
@@ -2469,6 +2492,10 @@ class SettingsDialog(CardDialog):
         current = self.values().get(key) if keep else None
         try:
             options = list(fill(value))
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, current, self._cls)
         except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
             log.info("settings: a list couldn't be filled", exc_info=True)
             return
@@ -2678,7 +2705,10 @@ class SettingsDialog(CardDialog):
         if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
             from sprigcast.app.table_editor import TableEditor
 
-            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
+            from sprigcast.app import shown_places
+
+            gone = shown_places.hidden() if len(shown_places.made_for(self._cls)) > 1 else ()
+            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE, gone=gone,
                                  add_tip=tr("Add to {name}", name=_title_label(key)))
             self.fields[key] = editor
             return editor
@@ -2735,7 +2765,16 @@ class SettingsDialog(CardDialog):
                 options = list(_list_of(options, self.collection) if callable(options) else options)
             except Exception:
                 options = []
-            box = combo()
+            if _store_plugin(self._cls):
+                from sprigcast.app import shown_places
+
+                options = shown_places.offered(options, value, self._cls)
+            if key in self.reward_picks:
+                from sprigcast.app.card import ElideCombo
+
+                box = combo(9, ElideCombo)
+            else:
+                box = combo()
             for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
@@ -2746,8 +2785,12 @@ class SettingsDialog(CardDialog):
                             else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
-            if key in self.reward_picks:
-                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
+            if key in self.reward_picks:  # what to do while none is picked, else its whole name
+                def tip(_=0, b=box) -> None:
+                    b.setToolTip(b.currentText() if b.currentData() else
+                                 tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
+                box.currentIndexChanged.connect(tip)
+                tip()
             self.fields[key] = box
             return box
         if isinstance(default, bool):

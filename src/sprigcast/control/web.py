@@ -119,7 +119,7 @@ def _pair(request: Request, pairing) -> tuple[int, dict[str, Any]]:
         return 429, {"ok": False, "error": {"code": "busy", "message": "Too many wrong pairing codes: try again in "
                                                                      f"{pairing.locked_seconds()} s."}}
     if device is None:
-        return _error("auth", "Wrong or expired pairing code. Press Pair a device in SprigCast → Settings → "
+        return _error("auth", "Wrong or expired pairing code. Press Pair a device in SprigCast › Settings › "
                               "Connections for a new one.")
     log.info("control: paired %s (%s) with a code (web link)", device.name, device.id)
     return 200, {"ok": True, "result": {"key": device.key, "name": device.name}}
@@ -146,9 +146,9 @@ def handle(api: NativeApi, request: Request, *, enabled: bool, password: str, ke
     if request.path.rstrip("/") == "/api/pair":  # works with web links off too: the key also opens the WebSocket
         return _pair(request, pairing)
     if not enabled:
-        return _error("off", "Web links are off: turn them on in SprigCast → Settings → Connections.")
+        return _error("off", "Web links are off: turn them on in SprigCast › Settings › Connections.")
     if not password:
-        return _error("off", "Web links need a password: turn on \"Ask for a password\" in Settings → Connections.")
+        return _error("off", "Web links need a password: turn on \"Ask for a password\" in Settings › Connections.")
     given = request.query.pop("password", None)
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
