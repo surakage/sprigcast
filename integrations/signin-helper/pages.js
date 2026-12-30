@@ -392,7 +392,7 @@ place and press <strong>Sign in</strong>.</p>
 <h2>TikTok user data we access</h2>
 <ul>
   <li><strong>Your display name and username</strong>, to show which TikTok account is connected to your TikTok
-  place. SprigCast asks TikTok for these two fields only, not your avatar, bio or profile stats.</li>
+  place. SprigCast asks TikTok for these two fields only, plus your profile picture address if you link TikTok to a SprigCast account; never your bio or profile stats.</li>
   <li><strong>The ID TikTok makes for SprigCast</strong> (open ID), to recognize the same account if you sign in
   again.</li>
   <li><strong>Sign-in tokens</strong> that TikTok gives SprigCast, so it can read the details above.</li>
@@ -401,7 +401,7 @@ place and press <strong>Sign in</strong>.</p>
 password, email address or phone number.</p>
 
 <h2>How we use and share TikTok user data</h2>
-<p>Only to show which TikTok account is connected in SprigCast. It's read when you press Sign in. We don't sell,
+<p>Only to show which TikTok account is connected in SprigCast, and, if you link it, to sign you in to your SprigCast account. It's read when you press Sign in. We don't sell,
 rent, share or transfer your TikTok data to anyone, and never use it for advertising, profiling, analytics or
 training AI or machine learning models. It goes only between your computer and TikTok, unless you link it to a SprigCast account (see SprigCast accounts below). The last step of signing in goes
 through the sign-in helper, which adds SprigCast's TikTok client secret and passes TikTok's answer straight back to
