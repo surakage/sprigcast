@@ -227,6 +227,22 @@ def test_stream_health_rows_keep_name_and_detail_apart(app):
     pop.close()
 
 
+def test_a_busy_pcs_long_cause_wraps_inside_the_garden_check(app):
+    """The cause was one line: on a slow PC the page was wider than the pop-up (size check on Windows, 841 of 702)."""
+    from sprigcast.app.garden_check import GardenSnapshot, garden_check_popup
+
+    cause = ("312 frames drawn late in the last 10 s (the graphics card only 14% used, the CPU 71% busy); each frame "
+             "takes 24.3 ms of its 16.7")
+    pop = garden_check_popup(lambda: GardenSnapshot(word="Busy", word_cause=cause), [], None)
+    pop.show()
+    for _ in range(4):
+        app.processEvents()
+    garden = pop.garden
+    assert garden.mood.text().startswith("312 frames drawn late")
+    assert garden._now.minimumSizeHint().width() <= garden._now_scroll.viewport().width()
+    pop.close()
+
+
 def test_garden_check_reuses_rows_and_goes_away_when_closed(app):
     """Kept open, it redrew every row each second; closed, it stayed with its timer running (handles crept up)."""
     from PySide6.QtCore import QCoreApplication, QEvent
