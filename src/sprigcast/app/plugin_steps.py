@@ -2081,6 +2081,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
     if not lead:  # one place's logo doesn't stand for the whole row
         _logo(row, key, dialog._cls)
+    if key in (getattr(dialog._cls, "quiet_names", None) or ()):  # (Petal 12-30) the card's own name says it: the
+        row.label.setVisible(False)  # name is for screen readers only (SetRow gives the control it)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))

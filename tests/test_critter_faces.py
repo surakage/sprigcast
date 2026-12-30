@@ -1030,6 +1030,10 @@ def test_a_tiktok_gift_puts_its_filter_on_as_a_paid_pick(cf, monkeypatch):
     assert "is on for" in cf.from_chat(chat, 1010.0)  # a free pick never cuts a gift's short
     clock[0] = 1031.0
     assert cf.on_now(s, 1031.0) == "fox" and cf.PICK["bits"] and cf.PICK["by"] == "Moss"
+    cf.WAITING.clear()
+    s["filter_rewards"] = "bear |  | lion\nsloth |  | lion"
+    clock[0] = 2000.0
+    assert cf.heard(sent("Lion", "Oak", "l1")) == "bear"  # (Peony) never by chance: the first row that names it
     monkeypatch.setattr(cf, "GIFTS_ON", False)
     assert cf.heard(sent("Rose", ref="d")) is None  # only where TikFinity runs
     names = [row[1] for row in cf.gift_choices()]

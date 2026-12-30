@@ -1378,6 +1378,77 @@ def test_a_faulty_settings_opened_hook_still_opens_the_saved_settings():
         assert SettingsDialog("Chat Walkers", dict(cls.defaults), saved, None, cls=cls).values()["most_walkers"] == 7
 
 
+def test_a_tiktok_gift_makes_the_givers_walker_cheer(cw, monkeypatch):
+    """(user 2026-12-30, Rosemary) TikTok Gift Cheers: off until switched on; a gift joins the giver like chat would,
+    a hill full of viewers cheers for them instead, and a fighter cheers once the fight is over."""
+    from sprigcast.events import StreamEvent
+
+    monkeypatch.setattr(cw, "GIFTS_ON", True)
+    monkeypatch.setattr(cw, "_GIFTS", [])
+    monkeypatch.setattr(cw, "_GIFTS_SEEN", set())
+    rose = dict(kind="cheer", platform="tiktok", user="Bramblefoxlongname", user_id="777", amount=1, reward="Rose")
+    cw._heard(StreamEvent(**rose, id="a1"))
+    cw._heard(StreamEvent(**rose, id="a1"))  # heard twice: once
+    cw._heard(StreamEvent(kind="cheer", platform="twitch", user="bitsy", amount=100, id="b"))  # Bits aren't gifts
+    assert [g[:2] for g in cw._GIFTS] == [("tiktok:777", "Bramblefoxlongname")]
+    crowd = cw.Crowd()
+    off = settings(cw)
+    cw.read_gifts(crowd, off, cw._GIFTS[0][2], True)
+    assert not crowd.walkers and not cw._GIFTS  # the switch is off: nothing walks
+    on = settings(cw, tiktok_cheer=True)
+    assert cw.gift_cheer(crowd, "tiktok:777", "Bramblefoxlongname", 10.0, on) == "cheer"
+    assert crowd.walkers["tiktok:777"].state == "cheer"
+    assert cw.gift_cheer(crowd, "tiktok:9", "nightbot", 10.0, on) == "hidden"  # Hide Chat Bots
+    assert cw.gift_cheer(crowd, "tiktok:8", "someone", 10.0, {**on, "play_tiktok": False}) == "off"
+    full = {**on, "most_walkers": 1}
+    assert cw.gift_cheer(crowd, "tiktok:5", "late", 20.0, full) == "the hill cheers"
+    assert list(crowd.walkers) == ["tiktok:777"] and crowd.walkers["tiktok:777"].started == 20.0
+    arena = cw.walker_arena.ARENA
+    monkeypatch.setattr(arena, "busy", lambda: True)
+    monkeypatch.setattr(arena, "names", {"tiktok:777": "Bramblefoxlongname"})
+    crowd.walkers["tiktok:777"].state = "idle"
+    assert cw.gift_cheer(crowd, "tiktok:777", "Bramblefoxlongname", 30.0, on) == "after the fight"
+    cw.read_gifts(crowd, on, 31.0, True)
+    assert crowd.walkers["tiktok:777"].state == "idle"  # still fighting
+    monkeypatch.setattr(arena, "busy", lambda: False)
+    cw.read_gifts(crowd, on, 40.0, True)
+    assert crowd.walkers["tiktok:777"].state == "cheer" and not crowd.after_fight
+    monkeypatch.setattr(cw, "_GIFTS", [("tiktok:6", "slowpoke", 50.0)])
+    cw.read_gifts(crowd, on, 61.0, True)  # heard 11 s ago, while no leaf drew: it cheers for no one
+    assert "tiktok:6" not in crowd.walkers and not cw._GIFTS
+
+
+def test_a_reinstalled_walkers_plugin_hears_a_gift_once(cw, tmp_path, monkeypatch):
+    """(Rosemary) installed again, the plugin's listener replaces the old one: one gift, one cheer."""
+    from sprigcast.events import EVENTS, StreamEvent
+
+    plugin = next(p for p in plugin_store.catalog() if p.id == "chat_walkers")
+    assert plugin_store.install(tmp_path / "again", plugin) is None
+    again = sys.modules["sprigcast_plugin_chat_walkers"]
+    monkeypatch.setattr(again, "GIFTS_ON", True)
+    monkeypatch.setattr(again, "_GIFTS", [])
+    ours = [f for f in EVENTS._listeners if getattr(f, "__module__", "") == "sprigcast_plugin_chat_walkers"]
+    assert ours == [again._heard]
+    for fn in ours:
+        fn(StreamEvent(kind="cheer", platform="tiktok", user="giver", amount=1, reward="Rose"))
+    assert len(again._GIFTS) == 1
+
+
+def test_tiktok_gift_cheers_shows_only_while_tikfinity_is_on(cw, monkeypatch):
+    from sprigcast.chat import tikfinity
+
+    source = cw.ChatWalkersSource
+    assert source.defaults["tiktok_cheer"] is False and source.labels["tiktok_cheer"] == "TikTok Gift Cheers"
+    monkeypatch.setattr(cw, "GIFTS_ON", True)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    assert source.unshown == ("extension_code",)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: False)
+    assert "tiktok_cheer" in source.unshown and "extension_code" in source.unshown
+    monkeypatch.setattr(cw, "GIFTS_ON", False)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    assert "tiktok_cheer" in source.unshown
+
+
 def test_a_new_leaf_reads_the_critters_on_a_worker_once(cw, monkeypatch):
     # (Oak, Mike's build 11 log: the first frame took 1,390 ms reading them on the canvas's thread)
     started = []

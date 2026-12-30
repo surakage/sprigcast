@@ -11031,5 +11031,13 @@
  "The stream can't keep up": "El directo no da abasto",
  "480p is lighter, a little softer": "480p es más ligero, algo menos nítido",
  "Use 480p": "Usar 480p",
- "480p saved for your next stream": "480p guardado para tu próximo directo"
+ "480p saved for your next stream": "480p guardado para tu próximo directo",
+ "{voice} TikTok Gift": "Regalo de TikTok para {voice}",
+ "Sending this gift on TikTok puts the voice on (needs TikFinity, Tools → TikFinity).": "Enviar este regalo en TikTok activa la voz (requiere TikFinity, Herramientas → TikFinity).",
+ "From your Twitch extension's Face & Voice page, and TikTok gifts.": "Desde la página Face & Voice de tu extensión de Twitch y con regalos de TikTok.",
+ "TikTok Gifts": "Regalos de TikTok",
+ "Gifts": "Regalos",
+ "What Each Gift Throws": "Lo que lanza cada regalo",
+ "Throws||gift": "Lanza",
+ "TikTok Gift Cheers": "Celebrar regalos de TikTok"
 }

@@ -40,7 +40,7 @@ def asked(monkeypatch):
 
 
 def test_it_is_off_until_the_streamer_turns_it_on(asked):
-    assert voice_viewers.load() == {"on": False, "seconds": 30, "bits": {}}
+    assert voice_viewers.load() == {"on": False, "seconds": 30, "bits": {}, "gifts": {}}
     assert voice_viewers.extension_view(1000.0) is None and voice_viewers.extension_boosts() == []
     assert voice_viewers.extension_pick("k", "ana", "deep") == (False, "Voices aren't on right now.")
     assert voice_viewers.extension_boost("k", "ana", "robot") == (False, "Voices aren't on right now.")
@@ -90,3 +90,36 @@ def test_a_price_twitch_cant_sell_becomes_the_nearest_one_it_can(asked):
     voice_viewers.save({"on": True, "seconds": 30, "bits": {"robot": 75, "cave": 1000, "ghost": 10, "deep": 30}})
     assert voice_viewers.load()["bits"] == {"robot": 50, "cave": 500, "ghost": 0, "deep": 25}
     assert {b[2] for b in voice_viewers.extension_boosts()} <= {25, 50, 100, 250, 500}
+
+
+def test_a_tiktok_gift_puts_its_voice_on(asked, monkeypatch):
+    """(user 2026-12-30) a voice can name a TikTok gift (TikFinity, Windows): sending it puts that voice on, with the
+    Viewers Change Your Voice on (off stops gifts too); one that can't go on is thanked in TikTok chat; only where TikFinity runs."""
+    from types import SimpleNamespace
+
+    from sprigcast import chat_bot, community
+
+    monkeypatch.setattr(voice_viewers, "GIFTS_ON", True)
+    monkeypatch.setattr(community, "ignored_event", lambda event: False)
+    said = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=None: said.append((text, places)))
+    voice_viewers._GIFTS_SEEN.clear()
+    voice_viewers.save({"on": True, "seconds": 20, "bits": {}, "gifts": {"robot": "Rose", "clear": "galaxy",
+                                                                           "nope": "rose"}})
+    s = voice_viewers.load()
+    assert s["gifts"] == {"robot": "rose"}  # (small letters; Clear Voice and unknown ids left out)
+
+    def sent(reward, who="Fern", ref=""):
+        return SimpleNamespace(kind="cheer", platform="tiktok", reward=reward, user=who, user_id=who, id=ref)
+
+    assert voice_viewers.gift(sent("Rose ×10", ref="a")) == "robot"
+    assert asked[-1] == {"voice": "robot", "seconds": 20.0, "by": "Fern"}
+    assert said[-1] == (f"Fern gave the streamer {voices.BY_ID['robot'].name}!", ("tiktok",))
+    assert voice_viewers.gift(sent("Rose ×10", ref="a")) is None and len(asked) == 1  # heard twice
+    assert voice_viewers.gift(sent("Galaxy")) is None  # no voice names it
+    assert voice_viewers.gift(sent("Rose", ref="b")) is None and "thanks for the Rose" in said[-1][0]  # still waiting
+    assert voice_viewers.gift(sent("Rose", "Moss", "c"), {**s, "on": False}) is None and len(asked) == 1
+    two = {**s, "gifts": {"tiny": "lion", "deep": "lion"}}  # (Peony) never by chance: the first on the page
+    assert voice_viewers.gift(sent("Lion", "Oak", "l1"), two) == "deep"
+    monkeypatch.setattr(voice_viewers, "GIFTS_ON", False)
+    assert voice_viewers.gift(sent("Rose", "Moss", "d")) is None and len(asked) == 2

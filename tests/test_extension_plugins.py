@@ -105,6 +105,67 @@ def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(reques
     assert wallet["twitch:1"] == 900  # the mud ball was free
 
 
+def test_a_tiktok_gift_throws_what_its_row_names(requests, monkeypatch):
+    """(user 2026-12-30, Peony) a TikTok Gifts row throws its thing, a streak once; never while paused or off stream,
+    never what's turned off; no Leaves, Storm or medals; a nickname with a blocked word throws with no name."""
+    from sprigcast.events import StreamEvent
+
+    acorns = _plugin("acorn_toss")
+    monkeypatch.setattr(acorns, "GIFTS_ON", True)
+    monkeypatch.setattr(acorns, "_GIFTS_SEEN", set())
+    monkeypatch.setattr(acorns, "showing", lambda: True)
+    said = []
+    monkeypatch.setattr(acorns, "_tiktok_say", said.append)
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "on_mud": False, "blocked": "badword",
+                             "tiktok_gifts": "rose | pinecone\ndoughnut | mud\nhand hearts | sp:chime\n"
+                                             "lion | berry\nlion | acorn\ngalaxy | mud\ngalaxy | acorn"})
+    acorns.THROWS.clear()
+    acorns.STORM.update(spent=0, until=0.0, bar_until=0.0)
+    _, wallet, _said = requests
+
+    def gift(name, ref, user="Fernwhistlelongname", platform="tiktok"):
+        return StreamEvent(kind="cheer", platform=platform, user=user, user_id="7", amount=10, reward=name, id=ref)
+
+    assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "pinecone"
+    assert acorns.from_gift(gift("Rose ×10", "r1"), now=50.0) == "seen"  # heard twice: once
+    assert len(acorns.THROWS) == 1 and acorns.THROWS[0].name == "Fernwhistlelongname"
+    assert said == ["Fernwhistlelongname threw a Pinecone with Rose!"]
+    assert acorns.STORM["spent"] == 0 and wallet == {"twitch:1": 1000, "twitch:2": 50}
+    assert acorns.from_gift(gift("Doughnut", "d1"), now=51.0) == "not on"  # Mud is turned off
+    assert acorns.from_gift(gift("Corgi", "c1"), now=51.0) == ""  # no row names it
+    assert acorns.from_gift(gift("Lion", "l1"), now=51.0) == "berry+acorn"  # never by chance: both, in table order
+    assert said[-1] == "Fernwhistlelongname threw a Berry and an Acorn with Lion!"
+    assert acorns.from_gift(gift("Galaxy", "g1"), now=51.0) == "acorn"  # Mud is off: the Acorn alone
+    assert acorns.from_gift(gift("Rose", "b1", platform="twitch"), now=51.0) == ""
+    assert acorns.from_gift(gift("Rose", "n1", user="mrbadwordguy"), now=52.0) == "pinecone"
+    assert acorns.THROWS[-1].name == ""
+    assert acorns.from_gift(gift("Hand Hearts", "h1"), now=53.0) == "sp:chime"
+    acorns.pause(True, now=54.0)
+    try:
+        assert acorns.from_gift(gift("Rose", "p1"), now=55.0) == "paused"
+    finally:
+        acorns.pause(False, now=56.0)
+    monkeypatch.setattr(acorns, "showing", lambda: False)
+    assert acorns.from_gift(gift("Rose", "o1"), now=57.0) == "not on stream"
+    monkeypatch.setattr(acorns, "GIFTS_ON", False)
+    assert acorns.from_gift(gift("Rose", "w1"), now=58.0) == ""
+
+
+def test_acorn_toss_shows_tiktok_gifts_only_while_tikfinity_is_on(monkeypatch):
+    from sprigcast.chat import tikfinity
+
+    acorns = _plugin("acorn_toss")
+    cls = acorns.AcornTossSource
+    monkeypatch.setattr(acorns, "GIFTS_ON", True)
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    names = [step for step, _keys in cls.steps]
+    assert names.index("TikTok Gifts") == names.index("Prices for All") - 1 and "tiktok_gifts" not in cls.unshown
+    monkeypatch.setattr(tikfinity, "enabled", lambda: False)
+    assert "TikTok Gifts" not in [step for step, _keys in cls.steps] and "tiktok_gifts" in cls.unshown
+    assert [row[0] for row in acorns.gift_choices()][0] == "" and ("sp:chime", "Chimeling Says") in acorns.throw_choices()
+
+
 def test_a_meme_with_a_link_or_a_blocked_word_never_shows(requests):
     memes = _plugin("critter_memes")
     settings = {**memes.CritterMemesSource.defaults, "blocked": "badword, worse thing"}
