@@ -44,15 +44,19 @@ def test_the_native_engine_is_the_default_on_windows(fresh):
     assert sprigcore.engine_choice() == "python" and not sprigcore.use_native()
 
 
-def test_only_a_software_renderer_means_the_python_engine(fresh):
+def test_the_engine_draws_on_a_software_renderer_unless_told_not_to(fresh):
     basic = {"name": "Microsoft Basic Render Driver", "vendor_id": 0x1414, "device_id": 0x8C, "software": False}
     fresh.setattr(sys, "platform", "win32")
     fresh.setattr(sprigcore, "adapters", lambda: [basic, dict(basic, software=True)])
+    fresh.delenv("SPRIGCAST_PYTHON_ON_SOFTWARE_GL", raising=False)
+    assert sprigcore.engine_choice() == "native"
+    fresh.setenv("SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "1")
     assert sprigcore.engine_choice() == "python"
     assert sprigcore.why_python() == "no graphics driver here, only a software renderer"
     fresh.setenv("SPRIGCAST_ENGINE", "native")
-    assert sprigcore.engine_choice() == "native"  # still asked for by name (CI's engine checks)
+    assert sprigcore.engine_choice() == "native"  # asked for by name wins
     fresh.delenv("SPRIGCAST_ENGINE")
+    fresh.delenv("SPRIGCAST_PYTHON_ON_SOFTWARE_GL")
     fresh.setattr(sprigcore, "_software", [])
     card = {"name": "NVIDIA GeForce", "vendor_id": 0x10DE, "device_id": 0x2684, "software": False}
     fresh.setattr(sprigcore, "adapters", lambda: [card, basic])
