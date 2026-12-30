@@ -937,6 +937,9 @@ class FontBox(QComboBox):
         super().focusInEvent(event)
 
 
+USUAL_H = 847  # how tall most plugins' pop-ups are (their first step beside the Preview)
+
+
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
@@ -1814,10 +1817,25 @@ class SettingsDialog(CardDialog):
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
         if not getattr(self, "_room_made", False):
             self._room_made = True
+            self._one_top()
             self._room_for_tallest_tab()
             if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
                 self._steady_queue = list(range(self.tabs.count()))
                 QTimer.singleShot(0, self, self._steady_step)
+
+    def _one_top(self) -> None:
+        """(Dew, build 12: each plugin's pop-up opened at a height of its own, so its Steps list was somewhere else
+        every time) every plugin's pop-up has its top at one place: where one of the usual height is centred."""
+        if not getattr(self, "stepped", False):
+            return
+        from sprigcast.app.card import keep_on_screen, screen_room
+
+        room = screen_room(self)
+        if room is None or room.isEmpty():
+            return
+        tall = max(min(USUAL_H, round(room.height() * 0.92)), self.height())  # (a taller one is centred as it is)
+        self.move(self.x(), room.top() + max(0, room.height() - tall) // 2)
+        keep_on_screen(self)
 
     def _align_sliders(self) -> None:
         """(Dew's sweep 48) every slider's number box as wide as the widest one: one straight column."""

@@ -1163,9 +1163,12 @@ class ChatBotWindow(CardDialog):
     def _account_page(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
+        self.account_top = QVBoxLayout(page)  # (the Chat window puts "For New Commands" first here)
+        self.account_top.setContentsMargins(0, 0, 0, 0)
+        self.account_top.setSpacing(12)
+        row = QHBoxLayout()
         row.setSpacing(16)
+        self.account_top.addLayout(row, 1)
         frame, box = section(tt("Bot Accounts"), 12)
         hint = QLabel(tr("Sign each place in as your bot account, not your own. A private browser window keeps "
                          "you signed in as yourself; Google lets you pick the bot's channel."))

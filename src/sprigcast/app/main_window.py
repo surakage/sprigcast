@@ -16025,10 +16025,10 @@ class MainWindow(QMainWindow):
         accepted = modal(wizard) == QDialog.DialogCode.Accepted
         plan = getattr(wizard, "plan", None)
         height, fps_q = getattr(plan, "quality", (0, 0))
-        log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d change(s) ticked",
+        log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d of %d change(s) set",
                  "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
                  ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
-                 len(wizard.chosen) if accepted else 0)
+                 len(wizard.chosen) if accepted else 0, len(wizard.plan.changes) if wizard.plan else 0)
         self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False

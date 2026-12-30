@@ -302,7 +302,7 @@ class LightRow(QWidget):
 
 
 class LightsWindow(CardDialog):
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, fill: bool = True):
         super().__init__(tt("Lights"), parent, width=560)
         self._base_w = 560 - 40  # the card's own width; it grows when what's in it needs more (_fit_width)
         self.add_close("pack:bulb", theme.ACCENT)
@@ -430,7 +430,8 @@ class LightsWindow(CardDialog):
         key_lights.on_changed(self.refresh)
         self.destroyed.connect(lambda: (key_lights.forget_heard(self._heard_from_worker),
                                         key_lights.forget_listener(self.refresh)))
-        self.refresh()
+        if fill:
+            self.refresh()
 
     # what a light said, from the worker thread: over to the window's thread
     def _heard_from_worker(self, light_id: str, _state) -> None:
