@@ -31,7 +31,7 @@ using Specs = std::map<std::string, Setting>;
 Setting one(double usual, double low, double high) { return {{usual}, low, high, false}; }
 Setting list(double usual, double low, double high) { return {{usual}, low, high, true}; }
 
-// voices.py BLOCKS, less those that need a spectrum (robot, whisper, shift, clean, de_ess).
+// voices.py BLOCKS, less those that need a spectrum (robot, whisper, clean, de_ess).
 const std::map<std::string, Specs> &known() {
     static const std::map<std::string, Specs> all = {
         {"low_cut", {{"hz", one(100, 20, 2000)}}},
@@ -53,6 +53,7 @@ const std::map<std::string, Specs> &known() {
         {"drive", {{"amount", one(2, 0.01, 3)}, {"push", one(1, 0.25, 4)}, {"after", one(1, 0.25, 4)}}},
         {"crunch", {{"bits", one(8, 1, 24)}, {"samples", one(1, 1, 250)}, {"mix", one(0.5, 0, 1)}, {"soft", one(1, 0, 1)}}},
         {"buzz", {{"hz", one(160, 1, 2000)}, {"depth", one(0.45, 0, 1)}}},
+        {"shift", {{"hz", one(100, -1000, 1000)}}},
         {"compress",
          {{"threshold", one(0.1, 0.001, 1)}, {"ratio", one(3, 1, 20)}, {"attack", one(10, 0.01, 2000)},
           {"release", one(150, 0.01, 9000)}, {"makeup", one(2, 1, 64)}}},
@@ -140,7 +141,7 @@ struct Wave {  // 0..1 and round again
     double next() {
         const double now = at;
         at += step;
-        if (at >= 1) at -= std::floor(at);
+        if (at >= 1 || at < 0) at -= std::floor(at);
         return now;
     }
 };
@@ -332,6 +333,43 @@ struct Buzz : Step {
     void forget() override {}
 };
 
+// Every part of the voice moved by the same hz: two chains of all-pass steps give the voice and a copy a quarter turn
+// apart (Niemitalo's numbers), then they're turned round at hz.
+struct Shift : Step {
+    struct Chain {
+        double k[4], x1[4] = {}, x2[4] = {}, y1[4] = {}, y2[4] = {};
+        double next(double v) {
+            for (int i = 0; i < 4; ++i) {
+                const double y = k[i] * k[i] * (v + y2[i]) - x2[i];
+                x2[i] = x1[i], x1[i] = v, y2[i] = y1[i], y1[i] = y;
+                v = y;
+            }
+            return v;
+        }
+        void forget() {
+            for (auto *past : {x1, x2, y1, y2}) std::fill_n(past, 4, 0.0);
+        }
+    };
+    Chain a{{0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737}};
+    Chain b{{0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278}};
+    double late = 0;
+    Wave wave;
+    explicit Shift(const Recipe &r) : wave(r.at("hz")) {}
+    void run(float *x, int count) override {
+        for (int i = 0; i < count; ++i) {
+            const double in = std::fabs(x[i]) < 1e-15f ? 0 : x[i], turn = 2 * PI * wave.next();
+            const double here = late, aside = b.next(in);  // (the first chain's goes one sample later)
+            late = a.next(in);
+            x[i] = static_cast<float>(here * std::cos(turn) + aside * std::sin(turn));
+        }
+        for (Chain *c : {&a, &b})  // no denormals in a silence
+            for (auto *past : {c->x1, c->x2, c->y1, c->y2})
+                for (int i = 0; i < 4; ++i)
+                    if (std::fabs(past[i]) < 1e-20) past[i] = 0;
+    }
+    void forget() override { a.forget(), b.forget(), late = 0; }
+};
+
 struct Compress : Step {
     double from, ratio, rise, fall, makeup, knee_from, knee_to, knee_end, power = 0;
     explicit Compress(const Recipe &r)
@@ -401,6 +439,7 @@ std::unique_ptr<Step> make(const Recipe &r) {
     if (n == "drive") return std::make_unique<Drive>(r);
     if (n == "crunch") return std::make_unique<Crunch>(r);
     if (n == "buzz") return std::make_unique<Buzz>(r);
+    if (n == "shift") return std::make_unique<Shift>(r);
     if (n == "compress") return std::make_unique<Compress>(r);
     if (n == "limit") return std::make_unique<Limit>(r);
     return std::make_unique<Level>(r.at("gain"));
