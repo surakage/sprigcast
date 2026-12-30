@@ -1,8 +1,9 @@
-"""The birthday surprise (user 2026-12-27): on the streamer's birthday, once, a few fireworks go up over SprigCast's
-window, which dims like a night sky, and their sparks gather into the words Happy Birthday, hold a moment, then fall and fade. About six seconds,
-then the overlay deletes itself. A click or Esc ends it sooner (clicks go through to what's under it), and it never shows on stream.
+"""Fireworks over SprigCast's window: on the streamer's birthday (user 2026-12-27) and the first time SprigCast opens
+in a new year (user 2026-12-30). The window dims like a night sky, a few fireworks go up, and their sparks gather into
+the words Happy Birthday or Happy New Year, hold a moment, then fall and fade. About six seconds, then the overlay
+deletes itself. A click or Esc ends it sooner (clicks go through to what's under it), and it never shows on stream.
 
-Light: only while it plays (once a year), 25 ticks a second, and each tick repaints just the box the sparks are in.
+Light: only while it plays (once a year each), 25 ticks a second, and each tick repaints just the box the sparks are in.
 It doesn't start while live or recording (holiday_effect checks before it makes one).
 """
 from __future__ import annotations
@@ -63,8 +64,9 @@ class _Spark:
 
 
 class BirthdayFireworks(QWidget):
-    def __init__(self, window: QWidget, seed: int | None = None) -> None:
+    def __init__(self, window: QWidget, seed: int | None = None, words: str = "Happy Birthday!") -> None:
         super().__init__(window)
+        self._words = words
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -108,10 +110,10 @@ class BirthdayFireworks(QWidget):
         w, h = self.width(), self.height()
         step = max(4, int(min(w, h) / 180))
         family = self.font().family()
-        points = word_points(tr("Happy Birthday!"), w, h, step, family)
+        points = word_points(tr(self._words), w, h, step, family)
         while len(points) > MOST_SPARKS:  # (a wider grid on a big screen: every letter stays evenly filled)
             step += 1
-            points = word_points(tr("Happy Birthday!"), w, h, step, family)
+            points = word_points(tr(self._words), w, h, step, family)
         # Three rockets burst over the words: left, middle, right; each spark flies from its rocket's burst
         if points:
             xs = [x for x, _ in points]
