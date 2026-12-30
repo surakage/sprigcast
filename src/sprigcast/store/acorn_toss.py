@@ -59,6 +59,7 @@ import itertools
 import logging
 import math
 import random
+import sys
 import threading
 import time
 import weakref
@@ -78,7 +79,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 101, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 102, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1695,7 +1696,7 @@ class AcornTossSource(Source):
                 "folder": "", "custom_cost": 100, "cooldown": 3, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 24, "size_pick": "large", "stay": 8, "mess_stay": 120,
                 "sound": True, "sound_level": 100, "say_chat": False, "show_names": True,
-                **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True,
+                **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True, "tiktok_gifts": "",
                 "pay_points": True, **{f"pay_{i}": PAY_DEFAULT[i] for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},
                 # (user 2026-12-23 "All of the list") specials, bundles, the Pouch, medals, stamps, Bits goals, mods
                 **{f"on_sp_{sid}": True for sid in acorn_specials.IDS},
@@ -1729,7 +1730,7 @@ class AcornTossSource(Source):
               "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "Free Throw Every (0: off)",
               "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
-              "say_bits": "Thank Bits Throws in Chat", "pay_points": "Viewers Can Pay With Chat Bot Points",
+              "say_bits": "Thank Bits Throws in Chat", "tiktok_gifts": "What Each Gift Throws", "pay_points": "Viewers Can Pay With Chat Bot Points",
               **{f"pay_{i}": f"{n} Is Paid With" for i, n, _c, _s in ITEMS}, "pay_custom": "Yours Are Paid With",
               **{f"on_sp_{sid}": name for sid, name, *_r in SPECIALS},
               **{f"pay_sp_{sid}": f"{name} Is Paid With" for sid, name, *_r in SPECIALS},
@@ -1797,9 +1798,12 @@ class AcornTossSource(Source):
              ("Specials and Shows", (*_special_rows("special", "show"), "blocked")),
              ("Scares and Memes", (*_special_rows("scare", "meme"), "meme_size", "follow_face")),
              ("Pranks and Messes", _special_rows("sound", "trouble", "mess")),
+             ("TikTok Gifts", ("tiktok_gifts",)),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
              ("Pick a Look", ("on_screen", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods")))
+    tables = {"tiktok_gifts": (("TikTok Gift", "choice", lambda: gift_choices()),
+                               ("What It Throws", "choice", lambda: throw_choices()))}
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
                   **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
@@ -1817,7 +1821,7 @@ class AcornTossSource(Source):
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     grid_rest = {"Specials and Shows": "For Chimeling Says", "Scares and Memes": "For All Face Memes"}  # the bar over the rest
     step_tabs = {"Quick Start": "Start", "What Viewers Throw": "Throw", "Specials and Shows": "Specials",
-                 "Scares and Memes": "Memes", "Pranks and Messes": "Pranks", "Prices for All": "Prices",
+                 "Scares and Memes": "Memes", "Pranks and Messes": "Pranks", "TikTok Gifts": "Gifts", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
@@ -2200,6 +2204,126 @@ AcornTossSource.note_buttons = {"all_group": ("Set Them All", "Fill in every pri
                                               _all_ready)}
 
 
+# TikTok gifts ----------------------------------------------------------------------------------------------------
+# (user 2026-12-30 "make all things that might benefit from gifts be integrated with tiktok", optional; Peony's spec)
+# A "TikTok Gifts" table, Gift | What It Throws, Windows only and shown while TikFinity is on: the gift throws that
+# thing (a streak once). Only what's turned on in the menu; never stamps, the Golden Acorn, the Storm or medals.
+GIFTS_ON = sys.platform == "win32"
+_GIFTS_SEEN: set[str] = set()
+
+
+def gift_choices() -> list[tuple]:
+    """The TikTok Gift column: None, then every gift TikFinity knows or saw, by its coins (the closed box shows the
+    name alone when the whole label won't fit: a price is never cut in half)."""
+    from sprigcast.chat import tikfinity
+
+    out = [("", "None")]
+    for gift, coins in tikfinity.gift_choices():
+        out.append((gift.lower(), tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
+                    else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift))
+    return out
+
+
+def throw_choices() -> list[tuple]:
+    """What It Throws: every throwable, then every special."""
+    return [*((i, n) for i, n, _c, _s in ITEMS), *((f"sp:{sid}", n) for sid, n, *_rest in SPECIALS)]
+
+
+def gift_rows(settings: dict[str, Any]) -> dict[str, list[str]]:
+    """{gift lower: [what it throws, ...]} from the table's lines "gift | item"."""
+    out: dict[str, list[str]] = {}
+    for line in str(settings.get("tiktok_gifts") or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            out.setdefault(parts[0].lower(), []).append(parts[1])
+    return out
+
+
+def from_gift(event, now: float | None = None) -> str:
+    """A TikTok gift (the UI thread): what it threw, or why not ("" when no row names it)."""
+    if not GIFTS_ON or getattr(event, "platform", "") != "tiktok" or getattr(event, "kind", "") != "cheer":
+        return ""
+    if not _SETTINGS:
+        return ""
+    settings = {**AcornTossSource.defaults, **_SETTINGS}
+    sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip()
+    wanted = gift_rows(settings).get(sent.lower())
+    if not sent or not wanted:
+        return ""
+    from sprigcast import community
+
+    if community.ignored_event(event):
+        return "ignored"
+    ref = str(getattr(event, "id", "") or "")
+    if ref:
+        if ref in _GIFTS_SEEN:
+            return "seen"
+        if len(_GIFTS_SEEN) > 2000:
+            _GIFTS_SEEN.clear()
+        _GIFTS_SEEN.add(ref)
+    now = time.monotonic() if now is None else now
+    if PAUSE["on"]:
+        return "paused"
+    if not showing():
+        return "not on stream"
+    on = {row[0]: row[1] for row in menu(settings, now)}
+    items = [i for i in wanted if i in on and (i.startswith("sp:") or i in NAMES)]
+    if not items:
+        return "not on"
+    item = random.choice(items)
+    name = str(getattr(event, "user", "") or "")
+    if any(word in name.lower() for word in blocked_words(settings)):
+        name = ""  # (Peony) a nickname with a blocked word throws with no name tag
+    x, y = random.uniform(0.2, 0.8), random.uniform(0.2, 0.7)
+    if item.startswith("sp:"):
+        special(item[3:], x, y, name, "", now)  # (Chimeling Says without a message: a gift carries none)
+    else:
+        throw(item, x, y, name, now)
+    log.info("acorn toss: a TikTok gift threw something")
+    if settings.get("say_bits", True) and name:
+        _tiktok_say(f"{name} threw {_a(on[item])} with {_a(sent)}!")
+    return item
+
+
+def _tiktok_say(text: str) -> None:
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, ("tiktok",))
+    except Exception:  # noqa: BLE001 - a line that can't go is only a line
+        log.debug("acorn toss: a TikTok line couldn't go", exc_info=True)
+
+
+def _heard(event) -> None:
+    try:
+        from_gift(event)
+    except Exception:  # noqa: BLE001
+        log.debug("acorn toss: a TikTok gift couldn't be read", exc_info=True)
+
+
+class _GiftsShown:
+    """The steps, with TikTok Gifts before Prices for All only while TikFinity is on (Windows); the table is kept as
+    saved while it's hidden."""
+
+    def __init__(self, steps: tuple):
+        self.steps = steps
+
+    def __get__(self, obj, owner=None) -> tuple:
+        try:
+            from sprigcast.chat import tikfinity
+
+            on = GIFTS_ON and tikfinity.enabled()
+        except Exception:  # noqa: BLE001
+            on = False
+        if self.steps is None:  # (as `unshown`: the table kept, on no card)
+            return () if on else ("tiktok_gifts",)
+        return self.steps if on else tuple(step for step in self.steps if step[0] != "TikTok Gifts")
+
+
+AcornTossSource.steps = _GiftsShown(AcornTossSource.steps)
+AcornTossSource.unshown = _GiftsShown(None)
+
+
 # Apps ------------------------------------------------------------------------------------------------------------
 
 
@@ -2288,3 +2412,8 @@ register_action("acorns.pause", "Pause viewers' throws and clean the screen: not
 register_action("acorns.resume", "Take viewers' throws again.", {}, _paused(False))
 register_action("acorns.togglePause", "Pause viewers' throws, or take them again.", {}, _paused(None))
 register_action("acorns.get", "Acorn Toss now: {paused, onStream, onScreen}.", {}, _state)
+
+
+from sprigcast.events import EVENTS  # noqa: E402 - (TikTok gifts; the feed only sends them on Windows)
+
+EVENTS.listen(_heard)
