@@ -425,7 +425,11 @@ class HomePage(ModPage):
         self.well.addWidget(self.needs)
         low = QHBoxLayout()
         low.setSpacing(CARD_GAP)
-        low.addWidget(self._quick_modes(), 1)
+        from sprigcast.app import shown_places
+
+        self.quick_card = self._quick_modes()
+        self.quick_card.setHidden("twitch" in shown_places.hidden())  # (Twitch's own modes)
+        low.addWidget(self.quick_card, 1)
         low.addWidget(self._recent(), 1)
         self.well.addLayout(low)
         self.well.addStretch(1)
@@ -462,7 +466,10 @@ class HomePage(ModPage):
         card.row("Level", self.level)
         self.chips = {place: place_chip(place, name, place in (s.get("places") or []),
                                         lambda _on: self._places_changed()) for place, name in CHATS}
+        from sprigcast.app import shown_places
+
         card.row("Chats", *self.chips.values())
+        shown_places.show_mine(self.chips)
         self.act = Switch()
         self.act.setChecked(bool(s.get("act")))
         self.act.setAccessibleName(tr("Act on Platform"))

@@ -1089,3 +1089,91 @@ def test_a_gift_never_jumps_ahead_of_one_waiting(cf, monkeypatch):
     assert cf.gift(sent("Galaxy", "B"), s, now=101.0) == "fox" and len(cf.WAITING) == 1
     cf.gift(sent("Rose", "C"), s, now=131.0)
     assert cf.PICK["by"] == "B" and cf.WAITING == [("bunny", "C", True)]
+
+
+def test_a_kick_reward_puts_its_filter_on_too(cf, monkeypatch):
+    """(user 2026-12-30: "ones that have twitch rewards option, make sure it as a kick reward option as well")"""
+    community = cf.community
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "gated", lambda event, group, reward: "")
+    settled, said = [], []
+    for kind in (community.OwnReward, community.KickReward):
+        monkeypatch.setattr(kind, "settle", lambda self, ref, keep: settled.append((self.id, keep)))
+        monkeypatch.setattr(kind, "ensure", lambda self, picked=None, **_: setattr(self, "id", picked or ""))
+    monkeypatch.setattr(community, "say_on", lambda place, text: said.append(place))
+    before = len(community._REWARDS)
+    s = {**cf.settings(), "reward_id": "typed", "kick_reward_id": "k-typed",
+         "filter_rewards": "sloth | r-sloth | rose | k-sloth\nbanana |  |  | k-banana"}
+    cf._SETTINGS.update(s)
+    cf.WAITING.clear()
+    cf.hold_rewards(s)
+    cf.hold_rewards(s)
+    assert cf.reward_rows(s) == [("sloth", "r-sloth")] and cf.gift_rows(s) == [("sloth", "rose")]
+    assert {k: r.id for k, r in cf.KICK_FILTER_REWARDS.items()} == {"sloth": "k-sloth", "banana": "k-banana"}
+
+    def redeem(reward, text="", platform="kick"):
+        return cf.heard(SimpleNamespace(kind="redeem", platform=platform, reward_id=reward, text=text, user="Fern", ref="1"))
+
+    assert redeem("k-banana") == "banana" and cf.PICK["name"] == "banana"
+    assert redeem("k-typed", "fox") == "fox" and settled == [("k-banana", True), ("k-typed", True)]
+    assert said == ["kick", "kick"]  # answered where it was redeemed
+    assert redeem("k-banana", platform="twitch") is None and redeem("r-sloth") is None
+    assert redeem("r-sloth", platform="twitch") == "sloth" and said[-1] == "twitch"
+    cf.wear("bunny", "Moss", bits=True)  # a paid pick is on: the Kick one waits its turn
+    assert redeem("k-banana") == "banana" and cf.PICK["name"] == "bunny" and cf.WAITING == [("banana", "Fern", False)]
+    cf.WAITING.clear()
+    s["filter_rewards"] = ""
+    cf.hold_rewards(s)
+    assert redeem("k-banana") is None and not cf.KICK_FILTER_REWARDS and len(community._REWARDS) == before
+
+
+@pytest.mark.parametrize("gifts", [True, False])
+def test_a_filter_rewards_line_keeps_all_four_parts(cf, monkeypatch, gifts):
+    """Kick is the line's last part but the table's third column; TikTok Gift is only a column on Windows."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import table_editor
+
+    QApplication.instance() or QApplication([])
+    columns = cf.CritterFaces.tables["filter_rewards"][:3] + ((("TikTok Gift", "choice", cf.gift_choices, 2),) if gifts else ())
+    old = "sloth | r1\nfox | r1 | rose\nbunny | r1 | rose | k1\nbanana |  |  | k1"
+    table = table_editor.TableEditor(old, columns)
+    assert [c[0] for c in table.columns][:3] == ["Filter", "Twitch Reward", "Kick Reward"]
+    assert table.text() == old
+    box = table.rows[0].boxes[2]
+    box.addItem("Hydrate", "k9")
+    box.setCurrentIndex(box.findData("k9"))
+    assert [p.strip() for p in table.text().splitlines()[0].split("|")] == ["sloth", "r1", "", "k9"]
+    table = table_editor.TableEditor(old, columns, gone={"kick", "tiktok"})  # no column for them, and nothing lost
+    assert [c[0] for c in table.columns] == ["Filter", "Twitch Reward"] and table.text() == old
+
+
+def test_no_kick_pick_without_kick_and_the_twitch_one_keeps_its_step(cf, monkeypatch):
+    """(Poppy, PR 2972) signed out of Kick, its reward showed as an empty text box."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.app import accounts_page
+
+    cls, steps = cf.CritterFaces, []
+    for signed_in in ({"twitch", "kick"}, {"twitch"}):
+        monkeypatch.setattr(accounts_page, "signed_in_as", lambda p, mine=signed_in: p if p in mine else "")
+        d = SettingsDialog("Critter Faces", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        try:
+            assert ("kick_reward_id" in d.fields) is ("kick" in signed_in)
+            assert d.values().get("kick_reward_id", "") == ""
+            steps.append([title for title, card in d.step_cards.items() if card.isAncestorOf(d.fields["reward_id"])])
+        finally:
+            d.close()
+    assert steps[0] == steps[1] and len(steps[0]) == 1
+
+
+def test_a_typed_pick_is_answered_in_the_viewers_own_chat(cf, monkeypatch):
+    """(Marigold, PR 2972) !face typed on Kick was answered on Twitch."""
+    said = []
+    monkeypatch.setattr(cf.community, "say_on", lambda place, text: said.append((place, text)))
+    monkeypatch.setattr(cf, "hold_rewards", lambda s: None)
+    message = SimpleNamespace(platform="kick", text="!face nothing_like_it", user="Fern", badges=(), notice=False)
+    monkeypatch.setattr(cf, "FEED", SimpleNamespace(version=7, snapshot=lambda: (7, [SimpleNamespace(at=50.0, message=message)])))
+    monkeypatch.setitem(cf._CHAT, "version", 6)
+    monkeypatch.setitem(cf._CHAT, "seen", 40.0)
+    cf.read_chat(None, 100.0)
+    assert [place for place, _text in said] == ["kick"] and "nothing_like_it" in said[0][1]

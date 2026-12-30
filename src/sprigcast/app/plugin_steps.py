@@ -863,6 +863,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         made["every_bloom"].setParent(None)
         made["every_bloom"].hide()
     steps = plan(cls, keys)
+    if getattr(cls, "place_tabs", False):  # (Alerts) a step for each platform: only the ones you're signed in to
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
+        steps = [(title, members) for title, members in steps if title.lower() not in gone]
     linked = linked_keys(dialog, cls, keys, made)
     if linked:  # (Petal plugins6) the first panel of step 1 is always Linked To: what it's tied to in the garden
         steps = [(t, [k for k in m if k not in linked]) for t, m in steps]
@@ -1014,10 +1019,17 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             heads = _detail_panels(dialog, row_spec, made, column, frame)
         if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
             grouped |= {k for pair in row_spec["rows"] for k in pair}
-        bars = dict(getattr(cls, "step_bars", None) or {})
+        pairs = {a: b for a, b in (getattr(cls, "pair_rows", None) or {}).items() if a in made and b in made}
+        grouped |= set(pairs.values())
+        from sprigcast.app import shown_places
+
+        bars = shown_places.leads(dict(getattr(cls, "step_bars", None) or {}),
+                                  list(dict(own_steps(cls)).get(title) or ()), members)
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
         cards_here.start(inner)
+        if n == 1 and not more and shown_places.unsigned(cls):
+            inner.addWidget(_sign_in_row(dialog, cls))
         panel_words = frame.title_words.text()
         colour_home = None
         last_rows: list[str] = []
@@ -1041,6 +1053,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
+            if key in pairs:
+                if key == next(iter(pairs)):
+                    inner.addWidget(_pair_heads(cls))
+                inner.addWidget(_pair_row(dialog, key, pairs[key], made))
+                continue
             if cards_here.put(key, inner, panel_words):
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
@@ -1053,7 +1070,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 _winners_card(dialog, column, frame, bottom.past, made)
         cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
-        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
+        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped and k not in pairs]
         if len(picks) > 1:
             widest = max(pick.sizeHint().width() for pick in picks)
             for pick in picks:
@@ -1747,7 +1764,9 @@ def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
     linked = [k for k in keys if k in own or k in picks or k in cams]
     # (Petal 12-27) Linked To sits on Quick Start only for one or two links the plugin needs to run; more (Critter
     # Catch's six basket rewards) stay in the step the plugin lists them in
-    return linked if len(linked) <= 2 else []
+    # (a Kick pick left out until Kick is signed in counts too, so nothing changes step when it is)
+    away = set(getattr(cls, "reward_picks", None) or ()) - picks
+    return linked if len(linked) + len(away) <= 2 else []
 
 
 def _linked_bar(words: str) -> QLabel:
@@ -1960,6 +1979,52 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
     return inner
 
 
+PAIR_W = 190  # each box of a pair, both the same
+
+
+def _two(left: QWidget, right: QWidget) -> QWidget:
+    both = QWidget()
+    both.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(both)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(8)
+    for one in (left, right):
+        one.setFixedWidth(PAIR_W)
+        one.setProperty("snug", True)  # (a long reward name ends in "…", so the two columns stay in line)
+        line.addWidget(one)
+    return both
+
+
+def _pair_heads(cls: type) -> QWidget:
+    """The names over a pair_rows list's two columns (`pair_heads`)."""
+    names = []
+    for words in getattr(cls, "pair_heads", ("", "")):
+        name = QLabel(tt(words))
+        name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        names.append(name)
+    head = QWidget()
+    head.setStyleSheet("background: transparent;")
+    line = QHBoxLayout(head)
+    line.setContentsMargins(2, 6, 2, 0)
+    line.addStretch(1)
+    line.addWidget(_two(*names))
+    return head
+
+
+def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget:
+    """(Petal 2026-12-30, First Five) `pair_rows = {key: other}`: two picks of the same thing side by side on one line,
+    rather than two long lists."""
+    from PySide6.QtWidgets import QComboBox
+
+    for box, column in zip((made[key], made[other]), getattr(dialog._cls, "pair_heads", ("", ""))):
+        box.setMinimumContentsLength(4)
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setAccessibleName(f"{dialog._name(key)}, {tt(column)}")
+    row = settings_parts.SetRow(dialog._name(key), _two(made[key], made[other]), beside=True)
+    dialog.rows[key] = dialog.rows[other] = row
+    return row
+
+
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
@@ -2001,7 +2066,11 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
             words.append(widget.lineEdit().placeholderText())
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
-        if key in (getattr(dialog._cls, "bloom_keys", None) or ()):  # (Petal 12-27) a bloom pick stands beside its
+        if key in (getattr(dialog, "reward_picks", None) or ()):  # as a bloom pick: a long name ends in "…"
+            widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            widget.setProperty("snug", True)
+        if key in (getattr(dialog._cls, "bloom_keys", None) or ()) or key in (getattr(dialog, "reward_picks", None) or ()):
+            # (Petal 12-27) a bloom pick stands beside its
             while widget.sizeHint().width() > settings_parts.BESIDE and widget.minimumContentsLength() > 8:  # name
                 widget.setMinimumContentsLength(widget.minimumContentsLength() - 1)
             widget.setMinimumWidth(settings_parts.BESIDE)
@@ -2584,6 +2653,22 @@ def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head:
     button.clicked.connect(lambda: _open_sign_in(dialog))
     head.addWidget(button)
     dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+
+
+def _sign_in_row(dialog, cls: type) -> QWidget:
+    """Nothing signed in yet: every platform shows, and this line says where theirs comes from."""
+    from sprigcast.app import shown_places
+
+    names = [shown_places.NAMES[p] for p in shown_places.made_for(cls) if p != "tiktok"]
+    button = QPushButton(tt("Sign In"))
+    button.setStyleSheet(theme.button_style(14, "6px 16px") + theme.SAVE_COLORS)  # (Petal) Save's own green, rounded
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Settings › Going Live › Destinations"))
+    button.clicked.connect(lambda: _open_sign_in(dialog))
+    dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+    words = {2: "Sign in to {} or {}", 3: "Sign in to {}, {} or {}"}[len(names)]
+    return settings_parts.SetRow(QLabel(tr(words).format(*names)), button)
 
 
 def _open_sign_in(dialog) -> None:
