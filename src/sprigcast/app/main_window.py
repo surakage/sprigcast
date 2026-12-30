@@ -164,7 +164,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake
+from sprigcast.core import awake, hurry
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -420,10 +420,11 @@ def sample_image(kind: str, settings: dict, simulation: str | None = None):
         full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
         # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
         make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
-        if simulation and cls is not None:
-            frame = cls.sample(full, simulation=simulation)
-        else:
-            frame = make(full) if make is not None else None
+        with hurry.unwaiting():
+            if simulation and cls is not None:
+                frame = cls.sample(full, simulation=simulation)
+            else:
+                frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
@@ -5802,6 +5803,7 @@ class MainWindow(QMainWindow):
         if self._may_ease != may_ease:
             self._may_ease = may_ease
             self._pace_poll()
+        self._rest_untouched()
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
         # while holding Python's lock, which the render thread was seen waiting for (PC soak 2026-11-19).
         measured = time.monotonic()
@@ -14712,7 +14714,8 @@ class MainWindow(QMainWindow):
         # worker. Asked once, after the first stream of a minute or more.
         from sprigcast.app import share_reports
 
-        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection)
+        share_reports.send_after_stream(getattr(report, "path", None), seconds, collection=self.collection,
+                                        written=getattr(report, "wait_written", None))
         if seconds >= share_reports.MIN_SECONDS and not share_reports.asked():
             QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds))
         health, self._health = getattr(self, "_health", None), None
@@ -14899,7 +14902,7 @@ class MainWindow(QMainWindow):
         return bool(saved)
 
     WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # while the password store loads: later, then never
+    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
 
     def warm_settings(self) -> None:
         """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
@@ -14911,7 +14914,8 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.core import warm
 
-        if warm.keyring_loading.is_set():  # the password store is still loading on its worker: not now
+        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
+        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
             self._warm_waits = getattr(self, "_warm_waits", 0) + 1
             if self._warm_waits <= self.WARM_SETTINGS_TRIES:
                 QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
@@ -15646,12 +15650,16 @@ class MainWindow(QMainWindow):
     # window's thread took 26 to 31% of a core that way while live (AMD E2-7110, report SC-QEEB52). (Twice as long, 66,
     # saved nothing that could be measured.)
     POLL_WEAK_MS = 133
+    # ...and 4 times a second once the pointer hasn't moved over it for this long: 1.8 to 1.0% of a core in the cloud, live
+    # screen with the meters moving. Back to the usual pace within one poll of the pointer moving over it.
+    REST_AFTER_S = 60.0
+    _untouched = False
     _may_ease = False  # no preview shows and nothing moves to the sound (_poll_engine)
 
     def _pace_poll(self) -> None:
         """Out of sight (minimised, or hidden to the tray) with no projector open, nothing needs 30 picture
         updates a second: the window looks for news 4 times a second instead (OBS stops its preview too).
-        A weak PC with the previews off: about 8 times. SPRIGCAST_FULL_POLL=1: always 30.
+        A weak PC with the previews off: about 8 times, and 4 while nobody touches it. SPRIGCAST_FULL_POLL=1: always 30.
         Shown again, it's back to 30 at once."""
         timer = getattr(self, "timer", None)
         if timer is None:
@@ -15668,9 +15676,30 @@ class MainWindow(QMainWindow):
 
             if engine_level.light():
                 wanted, why = self.POLL_WEAK_MS, "shown, previews off"
+                if self._untouched:
+                    wanted, why = self.POLL_HIDDEN_MS, "shown, previews off, nobody at it"
         if timer.interval() != wanted:
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", why, wanted)
+
+    def _rest_untouched(self) -> None:
+        """Whether the pointer moved over the window (or a pop-up or menu of ours is open) in the last REST_AFTER_S.
+        Asked on each poll that may be slow anyway: a filter on every event would cost more than it saves."""
+        now = time.monotonic()
+        if self._may_ease:
+            at = QCursor.pos()
+            app = QApplication.instance()
+            moved = at != self.__dict__.get("_pointer_at") and self.frameGeometry().contains(at)
+            self._pointer_at = at
+            if not moved and app.activeModalWidget() is None and app.activePopupWidget() is None:
+                untouched = now - self.__dict__.setdefault("_touched_at", now) >= self.REST_AFTER_S
+            else:
+                self._touched_at, untouched = now, False
+        else:
+            self._touched_at, untouched = now, False
+        if untouched != self._untouched:
+            self._untouched = untouched
+            self._pace_poll()
 
     def _load_now(self) -> dict:
         """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
@@ -16440,12 +16469,42 @@ class MainWindow(QMainWindow):
             return
         self._lighter_offered = now
 
+        smaller = self._stream_480_offer(busy)
+        if smaller:
+            def use_480() -> None:
+                for _place, apply in smaller:
+                    apply()
+                self._changed()
+                log.info("encoder: %d place(s) set to 480p from the next stream (the streamer's pick)", len(smaller))
+                self._saved_note(tr("480p saved for your next stream"))
+
+            self._saved_note(tr("The stream can't keep up"), detail="480p is lighter, a little softer",
+                             link="Use 480p", on_click=use_480, kind="warn", ms=30000)
+            return
+
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
         self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
                          detail="Frames are going missing. A faster preset fixes it", link="Make it lighter",
                          on_click=tap, kind="warn", ms=30000)
+
+    def _stream_480_offer(self, busy: list[str]) -> list:
+        """The streams to offer 480p: only when the processor's encoder (x264) is behind on the stream while already
+        on its lightest preset, so a faster preset can't help any more (Hemlock, Mike's build 11 log)."""
+        from sprigcast.app import optimize
+        from sprigcast.output.encoder_load import lighter
+
+        watch = getattr(self, "_encoder_watch", None)
+        if "stream" not in busy or watch is None or watch.codecs.get("stream") != "libx264":
+            return []
+        if lighter(self.collection.stream_encoder, "libx264"):
+            return []  # a faster preset first: it doesn't soften the picture
+        try:
+            return optimize.to_480(self.collection)
+        except Exception as exc:  # noqa: BLE001 (only an offer)
+            log.debug("480p offer: %s", exc)
+            return []
 
     def _overload_text(self) -> str:
         watch = getattr(self, "_encoder_watch", None)

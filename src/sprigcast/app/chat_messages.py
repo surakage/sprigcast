@@ -691,6 +691,7 @@ class SharedDefaults(QWidget):
 
     def __init__(self, run: Callable | None = None, parent: QWidget | None = None):
         super().__init__(parent)
+        from sprigcast.app import shown_places
         from sprigcast.app.audio_page import flat_rows
         from sprigcast.app.chat_bot_window import PlaceChips
         from sprigcast.app.segmented import Segmented
@@ -709,7 +710,7 @@ class SharedDefaults(QWidget):
         self.who = Segmented(list(WHO_NAMES), now.get("who", "everyone"))
         self.who.picked.connect(lambda who: self._keep(who=who))
         form.addRow(self._name("Who Can Use Them"), self.who)
-        self.places = PlaceChips(now.get("places") or ["twitch"], on_change=lambda: self._keep(
+        self.places = PlaceChips(shown_places.with_mine(now.get("places")), on_change=lambda: self._keep(
             places=self.places.places()))
         form.addRow(self._name("Where They Answer"), self._left(self.places))
         self.wait = self._seconds(now.get("cooldown_s", 30), "cooldown_s")

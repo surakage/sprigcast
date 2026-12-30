@@ -62,10 +62,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 77, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 78, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count",
           "about": "Up to three goals (follows, subs, bits, TikTok coins or your own) in one small card, each with a bar.",
-          "new": "A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
+          "new": "Its lists show only the platforms you're signed in to. Before: A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -476,6 +476,7 @@ class GoalTrackerSource(Source):
         "text_scale": 100, "corners": "leaf", "custom_look": "",
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
+    place_choices = {"bits": "twitch", "gifts": "tiktok"}  # (app/shown_places) offered while signed in there
     # (a coins goal on Mac or Linux, saved on Windows: shown by its name there, never offered)
     kept_choices = {_key(n, ""): NAMES for n in GOALS}
     # (Petal 2026-12-30: a 1,000,000 coins goal) typed numbers up to MOST, the box wide enough for seven digits

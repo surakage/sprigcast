@@ -99,9 +99,12 @@ def _listed(dialog) -> list:
     return out
 
 
-def test_the_alert_cards_stay_the_same_in_spanish(app):
+def test_the_alert_cards_stay_the_same_in_spanish(app, monkeypatch):
     """Every place's alerts hold the same rows in another language, under translated names."""
+    from sprigcast.chat import tikfinity
     from sprigcast.store import alerts
+
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)  # (TikTok's step is Windows only)
 
     english = _listed(_dialog(alerts, "alerts"))
     lang.use("es")

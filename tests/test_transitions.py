@@ -256,6 +256,26 @@ def test_a_stinger_clip_is_opened_ahead_of_the_switch(compositor, tmp_path):
     assert engine._warm == {} and not again._thread.is_alive()
 
 
+def test_a_stinger_file_replaced_after_it_was_opened_ahead_is_opened_again(compositor, tmp_path):
+    """User 2026-12-30: their overlay's theme switch copies that theme's stinger over the file SprigCast plays. The
+    one opened ahead still held the old file, so the next switch plays the new file, opened again."""
+    clip = make_clip(tmp_path / "s.webm", alpha=255)
+    t = Transition(kind="stinger", stinger=Stinger(path=clip, cut_ms=200))
+    engine = Engine(collection("a", t))
+    engine._warm_stingers(engine._collection)
+    engine._wait_warm()
+    ahead = next(iter(engine._warm.values()))
+    assert ahead.ready.wait(5)
+    make_clip(tmp_path / "s.webm", frames=20, alpha=200)  # the theme switch puts another clip in its place
+    engine._start_transitions(collection("a", t), collection("b", t))
+    running = engine._transitions["h"]
+    assert running.stinger is not ahead and engine._warm == {}
+    assert not ahead._thread.is_alive()  # the old one is let go
+    engine._transition_step(compositor, "h", time.perf_counter() + 1.0)
+    engine._wait_warm()
+    engine._warm_stingers(collection("a"))
+
+
 def test_engine_falls_back_to_a_fade_when_the_clip_will_not_open(compositor, tmp_path):
     bad = tmp_path / "bad.webm"
     bad.write_bytes(b"nope")

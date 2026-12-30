@@ -1031,6 +1031,37 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     return changes
 
 
+def to_480(c: SceneCollection) -> list:
+    """The streams that could go down to 480p (30 fps at most) when the processor's encoder can't keep up even on
+    its lightest preset (Mike, build 11: 960x540 on ultrafast was about a quarter of his PC). Only offered: the
+    picture gets softer, so the streamer says yes. Each item: (place, apply)."""
+    from sprigcast.output.recorder import shrink_to
+
+    canvases = {cv.id: cv for cv in c.canvases}
+    found = []
+    for o in _stream_outputs(c):
+        canvas = canvases.get(o.canvas)
+        if canvas is None:
+            continue
+        now_size = o.size or (canvas.width, canvas.height)
+        size = shrink_to(*now_size, 480)
+        if size is None:
+            continue  # already 480p or smaller
+        now_fps = o.fps or canvas.fps
+        fps, kbps = min(30, now_fps), min(o.bitrate_kbps, STEP_KBPS[(480, 30)])
+
+        # What Optimize may bring it back up to later (never past it): what it was before any cut of Optimize's.
+        before = _cut_from(o, now_size, now_fps)
+        was = list(before) if before is not None else [*now_size, now_fps, o.bitrate_kbps]
+
+        def apply(o=o, size=size, fps=fps, kbps=kbps, was=was):
+            o.size, o.fps, o.bitrate_kbps = size, fps, kbps
+            _note_cut(o, was, [*size, fps, kbps])
+
+        found.append((o, apply))
+    return found
+
+
 def _cut_from(o, now_size, now_fps) -> tuple | None:
     """(width, height, fps, kbps) Optimize lowered this place from, while it's still as Optimize left it."""
     cut = o.optimize_cut or {}

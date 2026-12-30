@@ -342,7 +342,13 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
     joined = dict(getattr(cls, "joined", None) or {})
     if key in joined:
         pills = []
+        from sprigcast.app import shown_places
+
+        gone = shown_places.hidden()
         for k, words in joined[key][1]:
+            if k in gone and any(p not in gone for p, _words in joined[key][1]):
+                dialog._kept[k] = dialog._opened_with.get(k, dialog.defaults.get(k))
+                continue
             pill = PillCheck(words, bool(dialog._opened_with.get(k, dialog.defaults.get(k))))
             dialog.fields[k] = pill
             pills.append(pill)

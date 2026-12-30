@@ -90,13 +90,14 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 82, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 83, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
+          "new": "A Kick reward can put a filter on too: one to type a filter with, and one for each filter. "
+                 "Before: A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
                  "Before: Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
 
 KIND = "critter_faces"
@@ -1240,28 +1241,36 @@ _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
 REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
                              ask_text=True)
+KICK_REWARD = community.KickReward("Critter Face", 300, REWARD.prompt, key=f"{KIND}:kick", ask_text=True)
+KICK_FILTER_REWARDS: dict[str, community.KickReward] = {}  # as FILTER_REWARDS, on Kick (user 2026-12-30)
 FILTER_REWARDS: dict[str, community.OwnReward] = {}  # (user 2026-12-28) a reward of its own for a filter: one a row
 
 
-def _rows(settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """Filter Rewards lines as (filter, reward id, TikTok gift): "sloth | <id> | rose" (the gift part is optional)."""
+def _rows(settings: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """Filter Rewards lines as (filter, Twitch reward id, TikTok gift, Kick reward id): "sloth | <id> | rose | <id>"
+    (the last two are optional)."""
     out = []
     for line in str(settings.get("filter_rewards") or "").splitlines():
-        parts = [part.strip() for part in line.split("|")] + ["", ""]
+        parts = [part.strip() for part in line.split("|")] + ["", "", ""]
         if parts[0] in NAMES:
-            out.append((parts[0], parts[1], parts[2]))
+            out.append((parts[0], parts[1], parts[2], parts[3]))
     return out
 
 
 def reward_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
     """Filter Rewards as (filter, the reward's id): one a line, "sloth | <id>". A row with no reward isn't one (a row
     with only a TikTok gift: "sloth |  | rose")."""
-    return [(name, reward) for name, reward, _gift in _rows(settings) if reward]
+    return [(name, reward) for name, reward, _gift, _kick in _rows(settings) if reward]
 
 
 def gift_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
     """Filter Rewards with a TikTok gift as (filter, the gift's name in small letters)."""
-    return [(name, gift.lower()) for name, _reward, gift in _rows(settings) if gift]
+    return [(name, gift.lower()) for name, _reward, gift, _kick in _rows(settings) if gift]
+
+
+def kick_rows(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Filter Rewards with a Kick reward as (filter, the reward's id)."""
+    return [(name, kick) for name, _reward, _gift, kick in _rows(settings) if kick]
 
 
 def gift_choices() -> list[tuple]:
@@ -1270,7 +1279,7 @@ def gift_choices() -> list[tuple]:
     from sprigcast.chat import tikfinity
     from sprigcast.core.lang import tr
 
-    out = [("", "None")]
+    out = [("", tr("None"))]
     for gift, coins in tikfinity.gift_choices():
         out.append((gift.lower(), tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
                     else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift))
@@ -1280,19 +1289,26 @@ def gift_choices() -> list[tuple]:
 def hold_rewards(settings: dict[str, Any]) -> None:
     """The picked rewards, held (once a second): the one a viewer types a filter with, and each filter's own."""
     REWARD.ensure(picked=settings.get("reward_id"))
+    KICK_REWARD.ensure(picked=settings.get("kick_reward_id"))
+    _hold(reward_rows(settings), FILTER_REWARDS, lambda name, key: community.OwnReward(NAMES[name], 300, "", key=key))
+    _hold(kick_rows(settings), KICK_FILTER_REWARDS,
+          lambda name, key: community.KickReward(NAMES[name], 300, "", key=f"{key}:kick"))
+
+
+def _hold(rows: list[tuple[str, str]], held_as: dict, make) -> None:
     wanted: dict[str, tuple[str, str]] = {}
-    for name, picked in reward_rows(settings):
+    for name, picked in rows:
         nth = sum(1 for held, _picked in wanted.values() if held == name)
         wanted[name if not nth else f"{name}:{nth + 1}"] = (name, picked)  # a filter can have more than one
-    for key in [key for key in FILTER_REWARDS if key not in wanted]:
-        gone = FILTER_REWARDS.pop(key)
+    for key in [key for key in held_as if key not in wanted]:
+        gone = held_as.pop(key)
         gone.ensure(picked="")
         if gone in community._REWARDS:
             community._REWARDS.remove(gone)
     for key, (name, picked) in wanted.items():
-        if key not in FILTER_REWARDS:
-            FILTER_REWARDS[key] = community.OwnReward(NAMES[name], 300, "", key=f"{KIND}:{key}")
-        FILTER_REWARDS[key].ensure(picked=picked)
+        if key not in held_as:
+            held_as[key] = make(name, f"{KIND}:{key}")
+        held_as[key].ensure(picked=picked)
 
 
 def filter_named(text: str) -> str | None:
@@ -1343,9 +1359,9 @@ def beauty_of(settings: dict[str, Any]) -> tuple[str, float]:
     return (beauty if beauty in TOUCH else ""), _n(settings, "beauty_amount", 70, 0, 100) / 100
 
 
-def _say(text: str) -> None:
+def _say(text: str, place: str = "twitch") -> None:
     if _SETTINGS.get("say_chat", True):
-        community.say(text)
+        community.say_on(place, text)
 
 
 def from_chat(message, now: float) -> str:
@@ -1409,7 +1425,7 @@ def read_chat(api, now: float) -> None:
         if message.notice or getattr(message, "ignored", "") or not message.text.lower().startswith("!face"):
             continue
         if (reply := from_chat(message, now)):
-            _say(reply)
+            _say(reply, message.platform)
     _CHAT["seen"] = newest
 
 
@@ -1419,12 +1435,13 @@ def heard(event) -> str | None:
     settings = dict(_SETTINGS)
     if settings and event.platform == "tiktok" and event.kind == "cheer" and GIFTS_ON:
         return gift(event, settings)
-    if not settings or event.kind != "redeem" or event.platform != "twitch" or not event.reward_id:
+    if not settings or event.kind != "redeem" or event.platform not in ("twitch", "kick") or not event.reward_id:
         return None
-    own = [(key.partition(":")[0], held) for key, held in list(FILTER_REWARDS.items()) if held.id == event.reward_id]
-    if not own and event.reward_id != REWARD.id:
+    typed, rows = (KICK_REWARD, KICK_FILTER_REWARDS) if event.platform == "kick" else (REWARD, FILTER_REWARDS)
+    own = [(key.partition(":")[0], held) for key, held in list(rows.items()) if held.id == event.reward_id]
+    if not own and event.reward_id != typed.id:
         return None
-    name, reward = random.choice(own) if own else ("", REWARD)
+    name, reward = random.choice(own) if own else ("", typed)
     if why := community.gated(event, KIND, reward):
         return why
     name = name or filter_named(event.text) or random.choice([k for k, _ in FILTERS])
@@ -1434,7 +1451,7 @@ def heard(event) -> str | None:
             WAITING.append((name, str(event.user), False))
     else:
         wear(name, event.user)
-    _say(f"{event.user} gave the streamer {NAMES[name]}!")
+    _say(f"{event.user} gave the streamer {NAMES[name]}!", event.platform)
     return name
 
 
@@ -1671,7 +1688,7 @@ class CritterFaces:
 
     kind = KIND
     label = "Critter Faces"
-    defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "filter_rewards": "", "pick_s": 30,
+    defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "kick_reward_id": "", "filter_rewards": "", "pick_s": 30,
                 "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": "", "extension": False, "extension_prices": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
@@ -1679,23 +1696,24 @@ class CritterFaces:
                "guest": (("", "Same As Mine"),) + tuple(pair for pair in FILTERS if pair[0] not in FRUIT),
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
     labels = {"cameras": "Cameras", "filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)",
-              "cost": "Each Pick Costs", "reward_id": "Reward to Type a Filter", "filter_rewards": "Filter Rewards", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
+              "cost": "Each Pick Costs", "reward_id": "Twitch Reward to Type a Filter", "kick_reward_id": "Kick Reward to Type a Filter", "filter_rewards": "Filter Rewards", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter",
               "extension": "Viewers Can Pick", "extension_prices": "Change a Price"}
     cards = (("Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
+             ("Viewers", ("chat_pick", "cost", "reward_id", "kick_reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
              ("Twitch Extension", ("extension", "extension_prices")))
     steps = (("Your Filter", ("cameras", "filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
-             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
+             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "kick_reward_id", "filter_rewards", "pick_s", "wait_s", "say_chat")),
              ("Twitch Extension", ("extension", "extension_prices")))
     hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
     camera_keys = {"cameras"}  # none picked: any camera (app/cameras_pick.py)
-    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Reward", "reward", ("twitch", "")),
-                                 *((("TikTok Gift", "choice", gift_choices),) if GIFTS_ON else ())),
+    tables = {"filter_rewards": (("Filter", "choice", FILTERS), ("Twitch Reward", "reward", ("twitch", "")),
+                                 ("Kick Reward", "reward", ("kick", ""), 3),
+                                 *((("TikTok Gift", "choice", gift_choices, 2),) if GIFTS_ON else ())),
               "extension_prices": (("Filter", "choice", FILTERS), ("Price", "choice", PRICES))}
     page_buttons = (("Filter Gallery", "open_gallery"),)
-    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD), "kick_reward_id": ("kick", lambda: KICK_REWARD)}  # picked from Tools → Rewards
 
     @classmethod
     def load_settings(cls) -> dict[str, Any]:

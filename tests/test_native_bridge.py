@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from sprigcast import sprigcore
-from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig, item_key
 from sprigcast.render import native_bridge
 from sprigcast.render.engine import Engine
 
@@ -155,8 +155,10 @@ class FakeNative:
         pass
 
     def sync(self, collection, effects, state_view, fading, transitions=None, wipe_picture=None, views=None,
-             held=None, move_pieces=None, holds=None, split=frozenset(), worn=None):
+             held=None, move_pieces=None, holds=None, split=frozenset(), worn=None, without=None):
         self.synced += 1
+        if without:
+            self.without = dict(without)
         self.worn = dict(worn or {})
         self.holds = dict(holds or {})
         self.move_pieces = move_pieces
@@ -1689,16 +1691,68 @@ def test_a_sources_picture_is_drawn_by_the_engine_and_python_draws_nothing():
     assert not any(name.startswith("~grab") for name in native.views) and not engine._shot_views
 
 
-def test_a_picture_the_engine_cant_take_is_drawn_by_python_as_before(monkeypatch):
-    """Raw pictures and unapplied looks (the Filters window), a sprig placement, or SPRIGCAST_NO_NATIVE_SHOTS=1:
-    Python's compositor, on its next tick."""
+@pytest.mark.parametrize("more", [{"raw": True}, {"filters": []}, {"filters": [Filter(id="b", kind="blur", name="Blur", settings={"size": 9})]}])
+def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
+    """Leftovers (user 2026-12-30, one engine): a picture without the source's looks, or with looks not applied yet,
+    was Python's. The view gets the looks asked for, only while it is pictured, and the Filters window's stay."""
     engine, fake = _build_engine(), FakeCompositor()
-    seen = []
-    engine.grab_source("red", seen.append, raw=True)
-    engine.grab_source("cam", seen.append)  # a sprig placement
+    native = engine._native
+    native._slots = {}
+    _fake_engine_reads(native, {})
+    engine._sources["red"] = SimpleNamespace(id="red", size=(40, 20), asleep=False, video_frame=lambda: None)
+    engine.set_view_effects({"view:filters/red": "theirs"})
+    seen, real = [], engine._set_picture_look
+    engine._set_picture_look = lambda key, look: (real(key, look), seen.append((key, look, dict(engine.view_effects))))
+    got = []
+    engine.grab_source("red", got.append, limit=20, room=0.5, **more)
+    _ticking(engine, fake, lambda: got and len(seen) == 2)
+    assert got[0].shape == (10, 20, 4) and not engine._grabs and fake.rendered == []
+    (key, look, during), (_key, gone, after) = seen
+    name, (_canvas, scene) = next((n, v) for n, v in native.seen_views.items() if n.startswith("~grab"))
+    assert key == item_key(scene.id, "red") and scene.items[0].effects  # the snapshot looks its item's own look up
+    assert look.active == bool(more.get("filters")) and during == {"view:filters/red": "theirs", key: look}
+    assert gone is None and after == {"view:filters/red": "theirs"}
+    item = scene.items[0]
+    assert (item.scale, item.x, item.y) == (0.25, 5, 2.5)  # half the room, in the middle
+
+
+def test_a_placed_sprigs_picture_is_drawn_by_the_engine_while_it_is_on_air():
+    engine, fake = _build_engine(), FakeCompositor()
+    native = engine._native
+    native._slots = {}
+    _fake_engine_reads(native, {})
+    got = []
+    engine.grab_source("cam", got.append, limit=32)
+    _ticking(engine, fake, lambda: got)
+    assert got[0].shape == (18, 32, 4) and not engine._grabs and fake.rendered == []  # its layout's canvas, 64 x 36
+    engine._collection.active_scenes = {}
+    engine.grab_source("cam", got.append)  # not on air: Python's compositor answers, as before
+    assert [g[0] for g in engine._grabs] == ["cam"]
+
+
+def test_a_picture_is_drawn_by_python_when_told_to(monkeypatch):
     monkeypatch.setenv("SPRIGCAST_NO_NATIVE_SHOTS", "1")
+    engine, seen = _build_engine(), []
+    engine.grab_source("red", seen.append, raw=True)
+    engine.grab_source("cam", seen.append)
     engine.grab_source("red", seen.append)
     assert [g[0] for g in engine._grabs] == ["red", "cam", "red"]
+
+
+def test_what_stays_out_of_a_screenshot_is_left_out_inside_sprigs_too():
+    """Snap's polaroid placed in a sprig: the sprigs that hold it are drawn again without it, for that view only."""
+    col = _collection()
+    scene, canvas = col.scenes[0], col.canvases[0]
+    col.scenes[3].items.append(SceneItem(source="red"))  # the badge, a sprig inside the cam's sprig
+    draws, parts, _shows = native_bridge.snapshot_draws(
+        col, _plain_state, views={"shot": (canvas, scene), "other": (canvas, scene)}, without={"shot": frozenset({"red"})})
+    by = {d.key: d for d in draws}
+    assert parts[("cam", "view:shot")] == "part:p-cam~shot"
+    assert parts[("inner", "part:p-cam~shot")] == "part:p-badge~shot"
+    assert not any(i.visible for i in by["part:p-badge~shot"].scene.items)
+    assert [i.source for i in by["part:p-cam~shot"].scene.items if i.visible] == ["inner"]
+    assert parts[("cam", "view:other")] == parts[("cam", "canvas:h")] == "part:p-cam"  # everything else as it was
+    assert all(i.visible for i in by["part:p-cam"].scene.items)
 
 
 def test_a_screenshot_with_snaps_polaroid_up_is_drawn_by_the_engine_without_it():
@@ -1722,6 +1776,7 @@ def test_a_screenshot_with_snaps_polaroid_up_is_drawn_by_the_engine_without_it()
     _canvas, scene = native.seen_views["~shot-clean:h"]
     assert [(i.source, i.visible) for i in scene.items] == [("cam", True), ("red", False)]  # without the polaroid
     assert "shot:h" not in fake.rendered
+    assert native.without == {"~shot-clean:h": frozenset({"red"})}  # inside sprigs too
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' own thread list (runs in CI with the engine checks)")
@@ -1871,6 +1926,77 @@ def test_ticks_rest_between_previews_while_the_engine_hands_every_frame_on(monke
     for i in range(60):
         engine._tick(fake, 11.5 + i / 60)
     assert 12 <= engine._native.synced - before <= 16
+
+
+class _Paints:
+    """A plugin that makes a new picture every time it's asked, as walkers or a critter's film do."""
+
+    def __init__(self, source):
+        self.source, self.asked, self.size = source, 0, (32, 32)
+        source.video_frame = self.video_frame
+
+    def video_frame(self):
+        self.asked += 1
+        return np.full((self.size[1], self.size[0], 4), self.asked % 250, np.uint8)
+
+
+def _painting(monkeypatch):
+    from sprigcast.sources.color import ColorSource
+
+    engine, fake = _resting(monkeypatch), FakeCompositor()
+    engine.previews = frozenset()  # a whole tick only every 70 ms
+    _run(engine, fake, seconds=0.6)
+    source = engine._sources["wall"] = ColorSource("wall", {"color": "#aa00ffff", "width": 32, "height": 32})
+    source.sleeps = False
+    engine._stirred = True
+    return engine, fake, _Paints(source)
+
+
+def test_a_plugin_that_paints_is_asked_every_tick_without_the_rest_of_it(monkeypatch):
+    """Critters coming on took the render thread from 8 to 28% of a core on a 4-core PC (SC-UAMXJJ): each picture
+    made the whole tick work, every bloom and sprig walked."""
+    engine, fake, plugin = _painting(monkeypatch)
+    synced, rested = engine._native.synced, engine.rested_ticks
+    for i in range(60):
+        engine._tick(fake, 10.6 + i / 60)
+    assert plugin.asked >= 55  # no picture of its is late
+    assert engine._native.synced - synced <= 16 and engine.light_ticks >= 40
+    plugin.source.video_frame = lambda: None  # it stands still: half a second later the ticks rest again
+    for i in range(60, 120):
+        engine._tick(fake, 10.6 + i / 60)
+    assert engine.rested_ticks - rested >= 15
+
+
+def test_a_picture_of_another_size_gets_a_whole_tick_next(monkeypatch):
+    from sprigcast.render import engine as engine_module
+
+    engine, fake, plugin = _painting(monkeypatch)
+    for i in range(30):
+        engine._tick(fake, 10.6 + i / 60)
+    now, light = 11.1, engine.light_ticks
+    while engine.light_ticks == light:
+        engine._tick(fake, now)
+        now, before = now + 1 / 60, engine._native.synced
+    engine._worked_at = now  # (no whole tick is due by itself)
+    real = engine_module.size_of
+    monkeypatch.setattr(engine_module, "size_of", lambda s: (99, 9) if s is plugin.source else real(s))
+    engine._tick(fake, now)
+    assert engine._native.synced == before  # a light one, which sees the new size
+    engine._tick(fake, now + 1 / 60)
+    assert engine._native.synced == before + 1
+
+
+def test_the_whole_ticks_switch(monkeypatch):
+    from sprigcast.render import engine as engine_module
+
+    monkeypatch.setattr(engine_module, "WHOLE_TICKS", True)
+    engine, fake, _plugin = _painting(monkeypatch)
+    for i in range(15):
+        engine._tick(fake, 10.6 + i / 60)
+    synced = engine._native.synced
+    for i in range(15, 45):
+        engine._tick(fake, 10.6 + i / 60)
+    assert engine._native.synced - synced == 30 and engine.light_ticks == 0
 
 
 def test_anything_asked_or_made_in_python_ends_the_rest_at_once(monkeypatch):

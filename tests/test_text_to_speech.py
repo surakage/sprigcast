@@ -131,7 +131,7 @@ def test_it_uses_the_picked_reward(monkeypatch):
         (title, cost, kw.get("ask_text"))) or "tts-1")
     monkeypatch.setattr(community, "twitch_call", lambda job, *a: job(*a))
     monkeypatch.setattr(community, "_remember", lambda *a: None)
-    monkeypatch.setattr(community, "_remembered", lambda key: {})
+    monkeypatch.setattr(community, "_remembered", lambda key, account=None: {})
     reward = community.OwnReward(tts.REWARD_TITLE, 300, key="text_to_speech", ask_text=True)
     monkeypatch.setattr(tts, "REWARD", reward)
 

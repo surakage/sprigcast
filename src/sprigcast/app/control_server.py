@@ -760,11 +760,13 @@ class ControlServer(QObject):
     """
 
     _later_done = Signal(object)  # (socket, steps, Later, future) from a worker: answered on the window's thread
+    _home_found = Signal(object)  # this PC's home address, looked up on a worker (_look_home)
     ready = True  # False while it was opened before the window (open_early)
 
     def __init__(self, api: ControlApi, parent: QObject | None = None, native: NativeApi | None = None):
         super().__init__(parent)
         self._later_done.connect(self._finish_later)
+        self._home_found.connect(self._advertise_at)
         self._later_busy = False  # a Later answer's work is running: the inbox waits for it
         self.api = api
         self.native = native if native is not None else NativeApi(api.host)
@@ -927,7 +929,14 @@ class ControlServer(QObject):
         return True
 
     def _look_home(self) -> None:
-        self._advertise(bool(self.password))
+        if self.password:  # the home address on a worker: on the window's thread it held it 0.4 s (Mike, build 11)
+            from sprigcast.app.phone_server import lan_address
+            from sprigcast.core import workers
+
+            workers.run(lan_address, name="home address").add_done_callback(
+                lambda f: self._home_found.emit("" if f.exception() else (f.result() or "")))  # "": none
+        else:
+            self._advertise(False)
         for socket in list(self.sessions):
             try:
                 if socket.peerAddress().isLoopback():
@@ -942,14 +951,19 @@ class ControlServer(QObject):
             except (RuntimeError, AttributeError):  # Qt already freed it, or a test's stand-in
                 self._unheard.pop(socket, None)
 
-    def _advertise(self, on: bool) -> None:
+    @Slot(object)
+    def _advertise_at(self, address) -> None:
+        if self.password and self.home_look.isActive():  # (the API may have stopped meanwhile)
+            self._advertise(True, address)
+
+    def _advertise(self, on: bool, address: str | None = None) -> None:
         """Phones find this PC by itself on the home network (app/phone_mdns.py) while the API listens there."""
         if not on and "sprigcast.app.phone_mdns" not in sys.modules:
             return
         try:
             from sprigcast.app import phone_mdns
 
-            phone_mdns.sync(on, self.port if on else 0)
+            phone_mdns.sync(on, self.port if on else 0, address=address)
         except Exception:  # noqa: BLE001 (being found by name is a nicety: the saved address still works)
             log.exception("control: couldn't advertise this PC to phones")
 
