@@ -3,7 +3,7 @@
 // Python: sounds Python still makes are pushed into a short queue each, sounds the engine plays (sc_media) are read
 // straight from their player, and outputs take finished blocks from queues of their own.
 //
-// The same mix as Python's audio/mixer.py: per sound mono, balance, delay (sync offset), the fade of a sound per
+// Per sound mono, balance, delay (sync offset), the fade of a sound per
 // bloom, volume; ducking of everything else while a voice talks; named tracks (stream, recording, VOD-safe, voice,
 // clips, track 4, track 5, and Source record's clean track); and the monitor mix for your speakers.
 #include "base.h"

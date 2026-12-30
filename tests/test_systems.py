@@ -219,7 +219,7 @@ def test_mac_and_linux_run_the_engines_parts_that_need_no_direct3d(monkeypatch, 
     mixer, sound filters and writers run (libsprigcore.dylib / .so)."""
     from sprigcast import sprigcore
 
-    for name in ("SPRIGCAST_ENGINE", "SPRIGCAST_NO_NATIVE_PARTS", "SPRIGCAST_MEDIA_LIB"):
+    for name in ("SPRIGCAST_ENGINE", "SPRIGCAST_MEDIA_LIB"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "platform", "darwin")
     assert sprigcore.native_parts() and sprigcore.engine_choice() == "native"
@@ -228,9 +228,6 @@ def test_mac_and_linux_run_the_engines_parts_that_need_no_direct3d(monkeypatch, 
     assert sprigcore.parts_path().name == "libsprigcore.so"
     monkeypatch.setenv("SPRIGCAST_MEDIA_LIB", str(tmp_path / "mine.so"))
     assert sprigcore.parts_path() == tmp_path / "mine.so"
-    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_PARTS", "1")  # the off switch
-    assert not sprigcore.native_parts()
-    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_PARTS")
     monkeypatch.setenv("SPRIGCAST_ENGINE", "python")
     assert not sprigcore.native_parts()
 

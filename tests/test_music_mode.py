@@ -15,10 +15,12 @@ def _src(**settings):
 def test_music_mode_stays_stereo_and_isnt_a_voice():
     assert mixer.is_voice(_src()) and not mixer.is_voice(_src(music_mode=True))
     assert mixer.is_mono(_src(mono=True)) and not mixer.is_mono(_src(mono=True, music_mode=True))
+    from tests.plain_mixer import shape
+
     block = np.array([[1.0, 0.0]] * 4, np.float32)
-    kept = mixer.shape(block, {"mono": True, "music_mode": True}, {}, "guitar")
+    kept = shape(block, {"mono": True, "music_mode": True}, {}, "guitar")
     assert np.allclose(kept, block)
-    assert np.allclose(mixer.shape(block, {"mono": True}, {}, "guitar"), 0.5)
+    assert np.allclose(shape(block, {"mono": True}, {}, "guitar"), 0.5)
 
 
 def test_speech_filters_are_skipped():

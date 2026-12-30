@@ -564,9 +564,9 @@ def parts_path() -> Path:
 
 
 def native_parts() -> bool:
-    """Whether the engine's own player, mixer, sound filters and writers do their work (not Python's).
-    SPRIGCAST_ENGINE=python or, on macOS and Linux, SPRIGCAST_NO_NATIVE_PARTS=1: not."""
-    return engine_choice() == "native" and (sys.platform == "win32" or not os.environ.get("SPRIGCAST_NO_NATIVE_PARTS"))
+    """Whether the engine's own player, mixer, sound filters and writers do their work (not with the tests'
+    SPRIGCAST_ENGINE=python)."""
+    return engine_choice() == "native"
 
 
 def missing_message() -> str:
@@ -2063,7 +2063,7 @@ def _media_lib():
     path = str(parts_path())
     if not Path(path).is_file():
         if native_parts():
-            log.info("engine parts: %s isn't there; Python plays files, mixes sound and writes", path)
+            log.info("engine parts: %s isn't there; Python plays files and writes, and there is no sound mix", path)
         return None
     try:
         lib = ctypes.CDLL(path)
@@ -2078,7 +2078,7 @@ def _media_lib():
         log.warning("native media: couldn't load %s (%s)", path, e)
         return None
     if lib.sc_interface_version() != INTERFACE_VERSION:
-        log.warning("native media: %s is interface %d, not %d; Python plays files, mixes sound and writes", path,
+        log.warning("native media: %s is interface %d, not %d; Python plays files and writes, and there is no sound mix", path,
                     lib.sc_interface_version(), INTERFACE_VERSION)
         return None
     log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; nothing drawn)",
@@ -3148,7 +3148,7 @@ def _later(lib, name: str, args: list):
 class SoundMixer:
     """The engine's sound mixer (include/sprigcore.h sc_mixer): one 48 kHz stereo mix of every sound, mixed on a
     thread of the engine's own (clocked) so it never waits on Python. audio/native_mixer.py drives it like
-    audio/mixer.py's Mixer. Every method is safe from any thread."""
+    audio/native_mixer.py's NativeMixer. Every method is safe from any thread."""
 
     def __init__(self, clocked: bool = True):
         lib = _media_lib()

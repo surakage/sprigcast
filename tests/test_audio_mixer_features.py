@@ -5,7 +5,8 @@ import types
 import numpy as np
 import pytest
 
-from sprigcast.audio.mixer import BLOCK, Ducking, Mixer, levels
+from sprigcast.audio.mixer import BLOCK, Ducking, levels
+from tests.sound import Mixer
 
 
 class Fake:
@@ -238,10 +239,10 @@ def test_named_tracks_each_get_the_sources_that_go_to_them():
     mixer.add_tap(streamed.append)
     mixer.add_tap(recorded.append, ("recording", "voice", "clips"))
     mixed = mixer.tick()
-    assert streamed[0][0, 0] == pytest.approx(0.375) and mixed is streamed[0]
+    assert streamed[0][0, 0] == pytest.approx(0.375) and np.array_equal(mixed, streamed[0])
     rec, voice, clips = recorded[0]
     assert rec[0, 0] == pytest.approx(0.75) and voice[0, 0] == pytest.approx(0.25)
-    assert clips is rec  # same sources: mixed once
+    assert np.array_equal(clips, rec)  # the same sources
     assert mixer._meters["master"][1] == pytest.approx(levels(np.full((BLOCK, 2), 0.375, dtype=np.float32))[1])
 
 

@@ -10,7 +10,8 @@ import pytest
 
 from sprigcast import plugin_store
 from sprigcast.audio import listen
-from sprigcast.audio.mixer import BLOCK, Mixer
+from sprigcast.audio.mixer import BLOCK
+from tests.sound import Mixer
 from sprigcast.control.native import ApiError, NativeApi
 from sprigcast.core.scene import SourceConfig
 from sprigcast.core.source import create_source, known_kinds
