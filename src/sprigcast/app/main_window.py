@@ -14904,38 +14904,6 @@ class MainWindow(QMainWindow):
                              on_click=lambda: QTimer.singleShot(0, self, self.restart_app), ms=20000)
         return bool(saved)
 
-    WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
-    WARM_SETTINGS_RETRY_MS, WARM_SETTINGS_TRIES = 2_000, 30  # the password store loads or a pop-up is open: later
-
-    def warm_settings(self) -> None:
-        """Once, a little after start (not while live or recording): make Settings' Stream page off screen and let
-        it go. Qt then has the style rules, fonts and icons it needs ready, and opening Settings later takes about
-        half as long (268 ms the first time, 149 ms after, measured 2026-11-18)."""
-        if self.streaming is not None or self.recording is not None or not self.isVisible():
-            return
-        if any(isinstance(w, SettingsWindow) and w.isVisible() for w in QApplication.topLevelWidgets()):
-            return
-        from sprigcast.core import warm
-
-        # Not while a pop-up or menu is open either: made then, Settings held Stream Details 3.3 s (Mike, build 11).
-        if warm.keyring_loading.is_set() or QApplication.activeModalWidget() or QApplication.activePopupWidget():
-            self._warm_waits = getattr(self, "_warm_waits", 0) + 1
-            if self._warm_waits <= self.WARM_SETTINGS_TRIES:
-                QTimer.singleShot(self.WARM_SETTINGS_RETRY_MS, self, self.warm_settings)
-            return
-        try:
-            window = SettingsWindow(self.collection, default_recordings_folder=self._default_recordings_folder(),
-                                    encoder="", tab="Stream", parent=self, fill_after_show=True)
-            window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-            window.show()  # made in parts a tick apart, like a real open (all at once: 111 ms on the PC)
-
-            def done() -> None:
-                window.hide()
-                window._drop_loose()  # its never-placed widgets too (they kept it alive)
-                window.deleteLater()
-            QTimer.singleShot(self.WARM_SETTINGS_MS, window, done)
-        except Exception:  # only a warm-up: Settings still opens as before
-            log.warning("settings warm-up failed", exc_info=True)
 
     def export_settings(self, path: str | None = None, over: QWidget | None = None) -> bool:
         """Export settings: your choices in one file (never keys, sign-ins or passwords). over: the open Settings,

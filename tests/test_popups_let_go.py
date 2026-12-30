@@ -84,93 +84,38 @@ def test_menus_and_pop_ups_let_go_when_closed(tmp_path, monkeypatch):
         w.close()
 
 
-def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
-    """Once after start, Settings' Stream page is made off screen and let go (Qt's style rules and fonts ready:
-    the first real open takes about half as long). Nothing of it stays, and it never runs while live."""
+def test_settings_made_in_parts_leaves_nothing_behind(tmp_path, monkeypatch):
+    """Settings' Going Live page made a part a tick, then closed as a real one: nothing of it stays."""
+    import time
+
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.settings_window import SettingsWindow
 
-    import time
-
     col, w = _window(tmp_path, monkeypatch)
     app = QApplication.instance()
 
-    def settle():
-        # Each round lets go only once its page is all made: with a fixed 300 ms a slow runner let the first round
-        # go half made, so the second made the rest for the first time and those first-time objects counted as kept.
+    def once():
+        x = SettingsWindow(col, default_recordings_folder=str(tmp_path), encoder="", tab="Stream", parent=w,
+                           fill_after_show=True)
+        x.show()
         end = time.monotonic() + 30
-        while time.monotonic() < end:
+        while (x._fill_tab is not None or x._slices) and time.monotonic() < end:
             app.processEvents()
-            open_ = [x for x in QApplication.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
-            if not open_:
-                app.processEvents()  # its deleteLater
-                break
-            for x in open_:
-                if x._fill_tab is None and not x._slices:
-                    x.hide()  # what the warm-up's own timer does, once it is all made: its never-placed widgets go
-                    x._drop_loose()  # too (left alone they are parentless top-levels that the count picked up)
-                    x.deleteLater()
+        assert x._fill_tab is None and not x._slices
+        x.done(0)
+        x.deleteLater()
+        app.processEvents()
 
-    monkeypatch.setattr(type(w), "WARM_SETTINGS_MS", 60_000)
-    import threading
-
-    from sprigcast.core import warm
-
-    # While the password store loads, the warm-up waits on a timer instead: on a slow runner the first round was
-    # skipped, so the second made Settings for the first time and its first-time objects were counted as left over.
-    monkeypatch.setattr(warm, "keyring_loading", threading.Event())
     try:
         w.show()
         w._ready_live_cheer()  # the window makes this 4 s in: on a slow runner that fell between the two counts
-        w.warm_settings()  # made in parts, like a real open, then let go
-        settle()
+        once()  # (made once and kept: caches, a shared menu)
         before = _count(w)
         tops = {id(x) for x in QApplication.topLevelWidgets()}
-        w.warm_settings()
-        settle()
+        once()
         left = [f"{type(x).__name__} {x.objectName()!r} {x.windowTitle()!r} shown={x.isVisible()}"
-                + (f" filling={x._fill_tab is not None or bool(x._slices)}" if isinstance(x, SettingsWindow) else "")
                 for x in QApplication.topLevelWidgets() if id(x) not in tops]
         assert _count(w) == before, left  # names what stayed
-        assert not any(isinstance(x, SettingsWindow) and x.isVisible() for x in QApplication.topLevelWidgets())
-        w.streaming = object()
-        made = []
-        monkeypatch.setattr("sprigcast.app.main_window.SettingsWindow", lambda *a, **k: made.append(1))
-        w.warm_settings()
-        assert not made
     finally:
-        w.streaming = None
-        w.close()
-
-
-def test_the_settings_warm_up_waits_while_the_password_store_is_still_loading(tmp_path, monkeypatch):
-    """Its Stream page reads a place's key: with the store still loading on its worker, the window's thread
-    waited for it (16.6 s on a cold build machine, 2026-11-19). It comes back to it later instead."""
-    from PySide6.QtWidgets import QApplication
-
-    from sprigcast.core import warm
-
-    col, w = _window(tmp_path, monkeypatch)
-    app = QApplication.instance()
-    made = []
-    monkeypatch.setattr("sprigcast.app.main_window.SettingsWindow",
-                        type("Never", (), {"__init__": lambda self, *a, **k: made.append(1)}))
-    monkeypatch.setattr(type(w), "WARM_SETTINGS_RETRY_MS", 20)
-    monkeypatch.setattr(type(w), "WARM_SETTINGS_TRIES", 3)
-    try:
-        w.show()
-        warm.keyring_loading.set()
-        w.warm_settings()
-        import time
-
-        end = time.monotonic() + 5.0  # (a busy runner got through only two of the three in half a second)
-        while time.monotonic() < end and w._warm_waits < 4:
-            app.processEvents()
-        end = time.monotonic() + 0.2
-        while time.monotonic() < end:
-            app.processEvents()
-        assert not made and w._warm_waits == 4  # asked again three times, then let be
-    finally:
-        warm.keyring_loading.clear()
         w.close()
