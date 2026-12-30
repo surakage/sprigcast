@@ -16,9 +16,16 @@
 // posts that token to /v1/viewer as {"service", "access_token"}. The Worker asks that place who it is (and that the
 // token was made for SprigCast's own app), and hands back a one-day signed pass ({"pass", "expires_in", "viewer",
 // "place", "id", "name"}) that the extension helper checks. The token is used once and kept nowhere.
+//
+// SprigCast accounts (optional, user 2026-12-30): /v1/identity takes {"service", "access_token"} for a Twitch,
+// YouTube, Kick or Discord sign-in the app already has, checks who it is the same way (and that the token was made
+// for SprigCast's own app), and hands back a 10-minute identity note (pass.js) that the account Worker trades for an
+// account session. TikTok has no way to ask which app a token belongs to, so a TikTok identity note only comes from
+// /v1/token itself (a sign-in or refresh this helper just finished with SprigCast's own secret) when the app adds
+// identity=1. Google reuses the YouTube sign-in the streamer already gives SprigCast: no new scope.
 
 import { servePage } from "./pages.js";
-import { makePass, makeViewerPass, VIEWER_SUB } from "./pass.js";
+import { cleanName, IDENTITY_LIFE, IDENTITY_SUB, makeIdentityPass, makePass, makeViewerPass, VIEWER_SUB } from "./pass.js";
 
 const SERVICES = {
   youtube: {
@@ -125,8 +132,9 @@ const VIEWER_CHECKS = {
     const users = await fetch("https://api.twitch.tv/helix/users", {
       headers: { authorization: `Bearer ${token}`, "client-id": env.TWITCH_CLIENT_ID } }).catch(() => null);
     const shown = users && users.ok ? await asJson(users) : null;
-    if (shown && shown.data && shown.data[0] && shown.data[0].display_name) name = String(shown.data[0].display_name);
-    return { place: "twitch", id: String(who.user_id || ""), name };
+    const user = shown && shown.data && shown.data[0];
+    if (user && user.display_name) name = String(user.display_name);
+    return { place: "twitch", id: String(who.user_id || ""), name, pic: String((user && user.profile_image_url) || "") };
   },
   async youtube(token, env) {
     const info = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
@@ -142,7 +150,10 @@ const VIEWER_CHECKS = {
     if (!body) return { error: "busy", status: 502 };
     const channel = (body.items || [])[0];
     if (!channel) return { error: "no_channel", status: 400 };  // a Google account with no YouTube channel yet
-    return { place: "youtube", id: String(channel.id || ""), name: String((channel.snippet || {}).title || "") };
+    const snippet = channel.snippet || {};
+    const thumbs = snippet.thumbnails || {};
+    const pic = (thumbs.medium || thumbs.default || {}).url || "";
+    return { place: "youtube", id: String(channel.id || ""), name: String(snippet.title || ""), pic: String(pic) };
   },
   async kick(token, env) {
     const look = await fetch("https://api.kick.com/public/v1/token/introspect", {
@@ -160,9 +171,78 @@ const VIEWER_CHECKS = {
     const body = users.ok ? await asJson(users) : null;
     const me = body && (body.data || [])[0];
     if (!me) return { error: "busy", status: 502 };
-    return { place: "kick", id: String(me.user_id || ""), name: String(me.name || "") };
+    return { place: "kick", id: String(me.user_id || ""), name: String(me.name || ""), pic: String(me.profile_picture || "") };
   },
 };
+
+// Discord says which app a token belongs to (/oauth2/@me), so it can be checked like the others. Accounts only.
+async function checkDiscord(token, env) {
+  const look = await fetch(`${DISCORD_API}/oauth2/@me`, { headers: { authorization: `Bearer ${token}` } });
+  if (look.status === 401) return { error: "signed_out", status: 401 };
+  const about = look.ok ? await asJson(look) : null;
+  if (!about || !about.user) return { error: "busy", status: 502 };
+  if (!env.DISCORD_CLIENT_ID || !about.application || about.application.id !== env.DISCORD_CLIENT_ID) {
+    return { error: "signed_out", status: 401 };
+  }
+  return discordWho(about.user);
+}
+
+function discordWho(user) {
+  const id = String(user.id || "");
+  const pic = user.avatar && /^[a-f0-9_]{1,40}$/.test(user.avatar)
+    ? `https://cdn.discordapp.com/avatars/${id}/${user.avatar}.png?size=256` : "";
+  return { place: "discord", id, name: String(user.global_name || user.username || ""), pic };
+}
+
+// TikTok: only called on a token this helper itself just got with SprigCast's own secret.
+async function tiktokWho(token) {
+  const reply = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url", {
+    headers: { authorization: `Bearer ${token}` } });
+  const body = reply.ok ? await asJson(reply) : null;
+  const user = body && body.data && body.data.user;
+  if (!user || !user.open_id) return { error: "busy", status: 502 };
+  return { place: "tiktok", id: String(user.open_id), name: String(user.display_name || ""), pic: String(user.avatar_url || "") };
+}
+
+// Who the helper just signed in through /v1/token, for identity=1. Discord and YouTube/Kick go through their checks.
+async function whoFromFreshToken(service, token, env) {
+  if (service === "tiktok") return tiktokWho(token);
+  if (service === "discord") {
+    const me = await fetch(`${DISCORD_API}/users/@me`, { headers: { authorization: `Bearer ${token}` } });
+    const user = me.ok ? await asJson(me) : null;
+    return user && user.id ? discordWho(user) : { error: "busy", status: 502 };
+  }
+  return VIEWER_CHECKS[service](token, env);
+}
+
+async function identityNote(who, env) {
+  if (who.error) return who;
+  const sub = `${who.place}:${who.id}`;
+  if (!IDENTITY_SUB.test(sub)) return { error: "busy", status: 502 };
+  const name = cleanName(who.name);
+  const pass = await makeIdentityPass(env.ACCOUNT_PASS_SECRET, sub, name, who.pic,
+    Math.floor(Date.now() / 1000) + IDENTITY_LIFE);
+  return { identity: pass, identity_expires_in: IDENTITY_LIFE, place: who.place, name };
+}
+
+async function identity(fields, env) {
+  const token = fields.access_token;
+  const check = fields.service === "discord" ? checkDiscord : VIEWER_CHECKS[fields.service];
+  if (!check || typeof token !== "string" || !token || token.length > MAX_FIELD) {
+    return json({ error: "invalid_request" }, 400);
+  }
+  if (String(env.ACCOUNT_PASS_SECRET || "").length < 32) {
+    return json({ error: "not_set_up", error_description: "Accounts aren't set up yet." }, 503);
+  }
+  let note;
+  try {
+    note = await identityNote(await check(token, env), env);
+  } catch {
+    note = { error: "busy", status: 502 };
+  }
+  if (note.error) return json({ error: note.error }, note.status);
+  return json(note);
+}
 
 async function viewer(fields, env) {
   const check = VIEWER_CHECKS[fields.service];
@@ -207,7 +287,7 @@ export default {
     if (url.pathname === "/v1/health") return json({ ok: true });
     const shown = servePage(request, url.pathname); // the home page, privacy policy and terms
     if (shown) return shown;
-    if (!["/v1/token", "/v1/membership", "/v1/viewer"].includes(url.pathname)) return json({ error: "not_found" }, 404);
+    if (!["/v1/token", "/v1/membership", "/v1/viewer", "/v1/identity"].includes(url.pathname)) return json({ error: "not_found" }, 404);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -223,6 +303,7 @@ export default {
     }
     if (url.pathname === "/v1/membership") return membership(fields, env);
     if (url.pathname === "/v1/viewer") return viewer(fields, env);
+    if (url.pathname === "/v1/identity") return identity(fields, env);
     const service = SERVICES[fields.service];
     if (!service) return json({ error: "invalid_request", error_description: "Unknown service." }, 400);
     const refresh = fields.grant_type === "refresh_token";
@@ -272,6 +353,15 @@ export default {
       : { error: body.error || "sign_in_failed", error_description: body.error_description || "" };
     // Only a sign-in that asked to stay signed in (or a refresh, when the service hands out a new one) gets it.
     if (ok && body.refresh_token && (refresh || fields.keep === "1")) out.refresh_token = body.refresh_token;
+    // An account sign-in (identity=1): this token was just made with SprigCast's own secret, so it is ours.
+    if (ok && fields.identity === "1" && String(env.ACCOUNT_PASS_SECRET || "").length >= 32) {
+      try {
+        const note = await identityNote(await whoFromFreshToken(fields.service, body.access_token, env), env);
+        if (!note.error) Object.assign(out, note);
+      } catch {
+        // the sign-in itself still worked; the app can ask /v1/identity again later
+      }
+    }
     return json(out, ok ? 200 : reply.ok ? 400 : reply.status);
   },
 };

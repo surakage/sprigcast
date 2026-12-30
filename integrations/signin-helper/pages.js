@@ -256,7 +256,7 @@ export const HOME = page("SprigCast: free streaming and recording for Windows", 
   lists each one.</p>
   <div class="never">${icon("shield")}<p><strong>What SprigCast never does.</strong> It never uploads or deletes
   videos, reads your comments under videos or your private messages, or touches other Google services. Your YouTube
-  data goes only between your computer and YouTube. Read the <a href="/privacy">privacy policy</a>.</p></div>
+  data goes only between your computer and YouTube, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy). Read the <a href="/privacy">privacy policy</a>.</p></div>
 </div></section>
 
 <section><div class="wrap">
@@ -266,7 +266,7 @@ export const HOME = page("SprigCast: free streaming and recording for Windows", 
   until you press Sign out.</p>
   <p class="where">In SprigCast: Settings → Stream → TikTok → Sign in</p></div>
   <div class="never">${icon("shield")}<p><strong>What SprigCast never does.</strong> It never posts, reads your
-  videos, comments or messages, or sees your TikTok password. Your TikTok data goes only between your computer and TikTok.
+  videos, comments or messages, or sees your TikTok password. Your TikTok data goes only between your computer and TikTok, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy).
   Read the <a href="/privacy">privacy policy</a>.</p></div>
 </div></section>
 `);
@@ -276,9 +276,10 @@ export const PRIVACY = page("Privacy policy · SprigCast", "/privacy", policy("P
   signin.slothbloom.com. SprigCast is made by Sloth Bloom.`, `
 <h2>The short version</h2>
 <ul class="summary">
-  <li>SprigCast runs on your computer. There are no SprigCast accounts, ads, analytics or tracking.</li>
+  <li>SprigCast runs on your computer. There are no ads, analytics or tracking. A SprigCast account is optional, and
+  SprigCast works the same without one.</li>
   <li>We don't sell, rent or share your data, and we don't use it for advertising or to train AI models.</li>
-  <li>Your YouTube and TikTok data goes only between your computer and that service. We don't keep a copy of it.</li>
+  <li>Your YouTube and TikTok data goes only between your computer and that service. We don't keep a copy of it, except the sealed account details listed under SprigCast accounts if you make one.</li>
   <li>Your sign-in is encrypted on your computer by your system's keychain and always sent over HTTPS. Sign out
   deletes it.</li>
 </ul>
@@ -347,7 +348,7 @@ does.</p>
   (127.0.0.1) that's open only while you sign in.</li>
   <li><strong>Hidden in logs and reports.</strong> SprigCast's logs and problem reports hide stream keys, tokens
   and passwords before anything is written or sent.</li>
-  <li><strong>No copies on our servers.</strong> SprigCast has no database or accounts. The sign-in helper stores
+  <li><strong>No copies on our servers</strong> unless you make a SprigCast account (below). The sign-in helper stores
   and logs nothing, and the app's Google client secret is kept as an encrypted secret on the helper, never inside
   the app.</li>
   <li><strong>Least access.</strong> SprigCast asks for one YouTube permission and uses it only for the features
@@ -361,8 +362,8 @@ can.</p>
   <li><strong>On your computer:</strong> sign-in tokens and stream keys are kept until you press <strong>Sign out</strong>
   (Settings → Stream → YouTube or TikTok) or remove the place. The title and other details you type stay in SprigCast's
   settings until you change them or uninstall.</li>
-  <li><strong>On our servers:</strong> nothing. We keep no Google or TikTok user data, so there's nothing for us to
-  delete.</li>
+  <li><strong>On our servers:</strong> nothing, unless you make a SprigCast account. Then we keep only what
+  "SprigCast accounts" below lists, until you delete the account.</li>
   <li><strong>Sign out</strong> deletes the tokens from your computer and asks Google to cancel them. Stream keys you've
   already filled in keep working until you remove them.</li>
   <li><strong>Uninstalling</strong> on Windows deletes every key and token SprigCast saved in Credential Manager, and
@@ -391,7 +392,7 @@ place and press <strong>Sign in</strong>.</p>
 <h2>TikTok user data we access</h2>
 <ul>
   <li><strong>Your display name and username</strong>, to show which TikTok account is connected to your TikTok
-  place. SprigCast asks TikTok for these two fields only, not your avatar, bio or profile stats.</li>
+  place. SprigCast asks TikTok for these two fields only, plus your profile picture address if you link TikTok to a SprigCast account; never your bio or profile stats.</li>
   <li><strong>The ID TikTok makes for SprigCast</strong> (open ID), to recognize the same account if you sign in
   again.</li>
   <li><strong>Sign-in tokens</strong> that TikTok gives SprigCast, so it can read the details above.</li>
@@ -400,9 +401,9 @@ place and press <strong>Sign in</strong>.</p>
 password, email address or phone number.</p>
 
 <h2>How we use and share TikTok user data</h2>
-<p>Only to show which TikTok account is connected in SprigCast. It's read when you press Sign in. We don't sell,
+<p>Only to show which TikTok account is connected in SprigCast, and, if you link it, to sign you in to your SprigCast account. It's read when you press Sign in. We don't sell,
 rent, share or transfer your TikTok data to anyone, and never use it for advertising, profiling, analytics or
-training AI or machine learning models. It goes only between your computer and TikTok. The last step of signing in goes
+training AI or machine learning models. It goes only between your computer and TikTok, unless you link it to a SprigCast account (see SprigCast accounts below). The last step of signing in goes
 through the sign-in helper, which adds SprigCast's TikTok client secret and passes TikTok's answer straight back to
 your computer without storing or logging it.</p>
 <p>Your TikTok tokens are protected and deleted the same way as your Google ones (see below): stored only in your
@@ -450,6 +451,48 @@ channel helper at once, and nothing new is stored there unless you play in that 
 streamer's SprigCast to delete its copy (your points, level, partner, critters, items and game records). The
 streamer's own moderation records, such as bans, warnings and their Ignore List, stay with the streamer, and chat
 messages you sent stay on Twitch, YouTube or Kick under those services' own rules. Nothing about you is logged or sold, and it is shared with no one except that streamer's SprigCast.</p>
+
+<h2>SprigCast accounts (optional)</h2>
+<p>SprigCast works without an account. If you make one, it lets you sign in on another computer and bring your
+settings with you. You must be 13 or older to make an account (or older where your local law requires).</p>
+<p><strong>What we keep</strong></p>
+<ul>
+  <li>A random account ID, the date you made the account, the last day you used it, and the display name you
+  choose.</li>
+  <li>For each sign-in you link (Twitch, YouTube, Kick, TikTok or Discord): the platform's name for it, your user or
+  channel ID on that platform, your display name there, and the address of your public profile picture there. We
+  refresh the name and picture address each time you sign in, and we delete them if they haven't been refreshed in 30
+  days. We keep the ID while your account exists. For YouTube, this reuses the sign-in you already give SprigCast for
+  streaming; no other Google permission is asked for.</li>
+  <li>A profile picture, if you upload one. SprigCast resizes it and removes any hidden details such as location
+  data before it's sent, and we keep only that copy. It's shown only to you in SprigCast.</li>
+  <li>Settings backups, if you turn them on: your blooms, sprig layouts, plugin settings and Look, with the name of
+  the computer each backup came from, when it was made and how many blooms and plugins it holds. We keep the last 3
+  backups, up to 256 KB each.</li>
+  <li>If you turn on two-step sign-in: the authenticator secret, and your recovery codes in a form that can't be
+  turned back into the codes.</li>
+</ul>
+<p><strong>What we never keep:</strong> stream keys, sign-in tokens for any platform, AI keys, recordings or other
+media files, chat logs, your email address or your birthday. Your platform sign-ins stay in your computer's system
+keychain, as before.</p>
+<p><strong>How it's used:</strong> only to run your account: to sign you in, show your name and picture, and restore
+your settings. We don't sell it, share it, use it for ads or use it to train AI. Data from YouTube is used under the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+<p><strong>How it's protected and where:</strong> on Cloudflare (Workers and D1) at account.slothbloom.com, always
+over HTTPS. Everything in your account is encrypted with its own key, and that key is locked with another one that is
+kept apart from the database. Sign-ins are found by a one-way code, so your platform IDs aren't stored in readable
+form either. We keep no logs of requests or of what you send.</p>
+<p><strong>Your choices</strong></p>
+<ul>
+  <li><strong>Download My Data</strong> gives you a copy of everything in your account as a JSON file.</li>
+  <li><strong>Remove Picture</strong> deletes your uploaded picture right away.</li>
+  <li><strong>Delete Account</strong> deletes your account, linked sign-ins, picture, backups and recovery codes right
+  away. Cloudflare's database recovery copies are gone within 30 days, and we never restore from them for any other
+  reason. An account nobody has used for 2 years is deleted the same way.</li>
+  <li>You can unlink a sign-in, turn two-step sign-in on or off, and Sign Out Everywhere. You can also remove
+  SprigCast's Google access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+</ul>
 
 <h2>Other things SprigCast sends</h2>
 <ul>
