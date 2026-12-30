@@ -165,6 +165,49 @@ def test_an_expander_runs_in_the_engine_and_matches_python():
     assert np.max(np.abs(np.asarray(py))) > 0.01
 
 
+class OneChannel(Swell):
+    """A microphone of one channel: two alike sides, until block `parts` (never: None)."""
+
+    parts = None
+
+    def read_block(self, n):
+        block = super().read_block(n)
+        if self.parts is None or self.n <= self.parts:
+            block[:, 1] = block[:, 0]
+        return block
+
+
+@pytest.mark.usefixtures("player_lib")
+@pytest.mark.parametrize("kind, settings, parts", [
+    ("noise_suppression", {}, None), ("noise_suppression", {"method": "rnnoise"}, None), ("low_cut", {"hz": 120}, None),
+    ("eq3", {"low_db": 6, "mid_db": -3, "high_db": 4}, None), ("expander", {"threshold_db": -30.0}, None),
+    ("upward_compressor", {}, None), ("de_esser", {}, None),
+    ("eq3", {"low_db": 6, "mid_db": -3, "high_db": 4}, 20), ("low_cut", {"hz": 120}, 20), ("de_esser", {}, 20)])
+def test_a_one_channel_mic_sounds_the_same_with_its_filters_run_once(kind, settings, parts):
+    """The engine runs such a chain on one side and copies it (mixer.cpp one_side_does); Python runs both. Then a
+    sound whose sides part after 20 blocks: the chain goes on for both with nothing lost or repeated."""
+    from sprigcast.core.filters import rnnoise_model
+
+    sprigcore.sound_filters_ready.cache_clear()
+    if not sprigcore.sound_filters_ready() or settings.get("method") and not rnnoise_model():
+        pytest.skip("FFmpeg's filters aren't here")
+
+    def sounds():
+        mic = OneChannel("mic", 0.3, kind="audio_input", name="Mic")
+        mic.parts = parts
+        mic.audio_chain = chain((kind, settings))
+        return [mic]
+
+    SOUND_LEVELS.clear()
+    (py, _, _), (nat, _, _) = both(sounds, ("stream",), 40)
+    SOUND_LEVELS.clear()
+    for a, b in zip(py, nat, strict=True):
+        same(a, b, tol=1e-5)
+    assert np.max(np.abs(np.asarray(py))) > 0.01
+    apart = np.asarray([np.max(np.abs(b[..., 0] - b[..., 1])) for b in nat])
+    assert (apart[-10:].max() > 0.001) == (parts is not None)
+
+
 @pytest.mark.usefixtures("player_lib")
 def test_rnnoise_runs_in_the_engine():
     from sprigcast.core.filters import rnnoise_model

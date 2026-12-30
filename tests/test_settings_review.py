@@ -205,6 +205,37 @@ def test_an_overload_offers_the_fix_and_says_it_again_while_it_lasts(window, mon
     assert "recording" in notes[-1][0] and notes[-1][1]["link"] == "Make it lighter"
 
 
+def test_x264_already_on_ultrafast_offers_480p_and_changes_nothing_until_asked(window, monkeypatch):
+    """Hemlock (Mike, build 11): 960x540 on ultrafast still behind. A faster preset can't help, so 480p is offered;
+    the picture gets softer, so only the streamer's tap sets it."""
+    from types import SimpleNamespace
+
+    from sprigcast.core.scene import Output
+
+    notes = []
+    monkeypatch.setattr(window, "_saved_note", lambda title, *a, **k: notes.append((title, k)))
+    monkeypatch.setattr(window, "_changed", lambda *a, **k: None)
+    window._encoder_watch = SimpleNamespace(codecs={"stream": "libx264"}, overloaded=lambda: ["stream"])
+    canvas = window.collection.canvases[0]
+    place = Output(id="twitch", type="stream", canvas=canvas.id, enabled=True, size=(960, 540), fps=30, bitrate_kbps=2500)
+    window.collection.outputs = [place]
+    window.collection.stream_encoder.x264_preset = "veryfast"
+    window._lighter_offered = None
+    window._offer_lighter(["stream"])
+    assert notes[-1][1]["link"] == "Make it lighter"  # a faster preset first: it doesn't soften the picture
+    window.collection.stream_encoder.x264_preset = "ultrafast"
+    window._lighter_offered = None
+    window._offer_lighter(["stream"])
+    assert notes[-1][0] == "The stream can't keep up" and notes[-1][1]["link"] == "Use 480p"
+    assert place.size == (960, 540)  # nothing changes on its own
+    notes[-1][1]["on_click"]()
+    assert place.size == (854, 480) and place.fps == 30 and place.bitrate_kbps == 1500
+    assert place.optimize_cut == {"was": [960, 540, 30, 2500], "set": [854, 480, 30, 1500]}
+    window._lighter_offered = None
+    window._offer_lighter(["stream"])  # already 480p: back to the plain note
+    assert notes[-1][1]["link"] == "Make it lighter"
+
+
 def test_a_recording_that_lost_most_of_its_frames_makes_the_next_one_lighter(window, monkeypatch, caplog):
     """Row 175 (build 32): a preset alone took a 1080p recording from 99% missing to 98%. A whole step now."""
     from types import SimpleNamespace
