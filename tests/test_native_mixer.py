@@ -188,6 +188,38 @@ def test_a_sound_well_ahead_drops_the_extra(mixer):
     assert mixer.levels(s)[3] == 0 and late <= 2  # never ran dry, and no longer six blocks late
 
 
+def test_a_clock_a_little_fast_is_evened_out_without_a_cut(mixer):
+    """Dew, 0.7 test build 13: a steady tone in the desktop sound jolted every 6 minutes, when the 10 ms its sound
+    card had run ahead were cut out in one piece. They're now played off a little faster."""
+    s = mixer.add_source(tracks=("stream",))
+    tap = mixer.add_tap([0])
+    ticks, a_block, w = 2000, BLOCK + 1, 2 * np.pi * 1000 / 48000  # a frame a block too many, a 1 kHz tone
+    sound = np.sin(w * np.arange(ticks * a_block)).astype(np.float32) * 0.5
+    came = []
+    for t in range(ticks):
+        mixer.push(s, np.repeat(sound[t * a_block:(t + 1) * a_block, None], 2, axis=1))
+        mixer.tick(1)
+        came += [np.asarray(b[1])[0, :, 0] for b in take_all(mixer, tap, 1)]
+    heard = np.concatenate(came)[BLOCK * 4:]
+    jolt = np.abs(heard[2:] - 2 * np.cos(w) * heard[1:-1] + heard[:-2])  # 0 for a tone that goes on evenly
+    assert jolt.max() < 0.002
+    assert mixer.levels(s)[3] == 0  # never ran dry
+    assert np.abs(heard[-BLOCK:]).max() > 0.45
+
+
+def test_a_clock_a_little_fast_never_builds_up_a_delay(mixer):
+    s = mixer.add_source(tracks=("stream",))
+    tap = mixer.add_tap([0])
+    ticks, a_block = 2500, BLOCK + 1
+    late = 0.0
+    for t in range(ticks):  # each frame says when it was pushed: 2,500 frames too many in all
+        mixer.push(s, np.repeat((np.arange(t * a_block, (t + 1) * a_block, dtype=np.float32) / 8e6)[:, None], 2, axis=1))
+        mixer.tick(1)
+        for _, block, _ in take_all(mixer, tap, 1):
+            late = (t + 1) * a_block - float(np.asarray(block)[0, -1, 0]) * 8e6
+    assert late < BLOCK * 2.5, f"{late:.0f} frames late at the end"
+
+
 def test_a_sound_python_pushes_keeps_a_cushion_and_rides_out_a_held_lock(mixer):
     """A web page's sound waits for Python's lock: when blooms switch the lock is held for a while and a clip's sound
     ran dry about 20 times in 30 s (PC 2026-11-21). With a cushion of two blocks it plays once three are queued, and
