@@ -761,6 +761,7 @@ def recording_start_words(session, settings) -> str:
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
 PREVIEW_HEARD_S = 60.0  # and how long its sound may play in a bloom that isn't on air (the longest alert)
 RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
+RECORD_DROPPED_SAY = 0.01  # this share of a recording dropped by the encoder is said while recording
 RECORD_STEP_DOWN = 0.25  # a recording that lost this share of its frames makes the next one a step lighter
 OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
@@ -13688,10 +13689,15 @@ class MainWindow(QMainWindow):
             codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
-        short = dropped  # with what was left out on purpose once that is more than a moment's worth
-        if getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY:
-            short += int(getattr(session, "eased", 0))
-        notes = [f"{short} frames left out: the encoder is behind"] if short else []
+        # Said once a real share of the file is short, not for a frame or two: "This recording is missing frames
+        # (your PC is behind)" came up for 2 frames 52 minutes into a recording (about 1 in 190,000) and for 3 in
+        # its first 48 s (user's PC, 2026-12-30; user: a report that turns out false costs their trust). The health
+        # word says Busy from 1% (health_word.RECORD_SOME), and the stop line still counts every frame.
+        due = sum(max(1.0, session.elapsed * getattr(rec, "fps", 30)) for _, rec in getattr(session, "recorders", ())) or 1.0
+        short = dropped + int(getattr(session, "eased", 0))
+        enough = seconds >= 10 and (dropped / due >= RECORD_DROPPED_SAY or
+                                    getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY)
+        notes = [f"{short} frames left out: the encoder is behind"] if short and enough else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
             # This computer draws slower than the frame rate: the file is the right length but not as smooth.
             notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
@@ -14703,8 +14709,10 @@ class MainWindow(QMainWindow):
         from sprigcast.app import optimize
 
         streamers = [st for _, st in session.streamers]
-        proven = optimize.proven_kbps(streamers, self.collection.stream_encoder.audio_kbps, session.elapsed)
-        optimize.remember_proven(QSettings(), proven)
+        audio = self.collection.stream_encoder.audio_kbps
+        proven = optimize.proven_kbps(streamers, audio, session.elapsed)
+        # Each stream's outcome is kept too: Optimize plans from what real streams did, not the speed test alone
+        optimize.remember_proven(QSettings(), proven, optimize.stream_outcome(streamers, audio, session.elapsed))
         if proven is not None:
             if proven:
                 log.info("upload: this stream proved %d kbps fits", proven)

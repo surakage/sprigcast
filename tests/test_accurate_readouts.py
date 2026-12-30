@@ -118,6 +118,34 @@ def test_shared_stream_names_the_encoder_when_the_upload_wasnt_the_wait():
     assert "upload" in why
 
 
+def test_frames_let_go_for_a_backlog_are_the_connection_not_the_encoder():
+    """User's PC, 0.7 build 13: Twitch took nothing for 5 s, 4 s of picture waited, encoding took 5 ms of 16.7, and
+    the Live card said "falling behind: encoder overloaded" (the send under way isn't counted until it returns)."""
+    from sprigcast.output import shared_stream, stream
+
+    for cls in (shared_stream.StreamLink, stream.Streamer):
+        st = cls.__new__(cls)
+        st.connected, st._connected_at, st.delay_s = True, -1000.0, 0
+        st._video = SimpleNamespace(qsize=lambda: 0, maxsize=10)
+        st.backlog_seconds = lambda: 4.0
+        level, why = st._judge_health(10.0, (9.0, 0, 0, 0.0), (10.0, 50, 10, 0.0))
+        assert level == "bad" and "upload" in why and "encoder" not in why, cls
+        st.backlog_seconds = lambda: 0.0
+        level, why = st._judge_health(10.0, (9.0, 0, 0, 0.0), (10.0, 50, 10, 0.0))
+        assert "encoder" in why, cls  # nothing waiting and no wait on the network: still the encoder
+
+
+def test_the_end_of_stream_line_names_a_connection_that_held_the_stream_up():
+    """User's PC, 0.7 build 13: 5,282 of 202,640 frames dropped in the first 2 minutes (4 s of picture waiting, 2
+    reconnects); averaged over 56 minutes the network wait was 10%, and the line said "probably brief hiccups"."""
+    from sprigcast.output.stream import held_up
+
+    st = SimpleNamespace(peak_backlog=4.01, longest_stall=1.6, reconnects=2)
+    assert held_up(st) == "4.0 s of picture waiting, 2 reconnects"
+    assert held_up(SimpleNamespace(peak_backlog=0.3, longest_stall=1.6, reconnects=0)) == "a send waited 1.6 s"
+    assert held_up(SimpleNamespace(peak_backlog=0.3, longest_stall=0.2, reconnects=0)) == ""
+
+
 def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
     """User 2026-12-03: a clean one-minute recording read "A few bumps" because the mic had been quiet half a
     minute. Muted on purpose is said as it is; quiet counts only after MIC_QUIET_S on air."""

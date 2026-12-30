@@ -213,6 +213,8 @@ class EnhancedStreamer(Streamer):
         congested = False
         if self.connected:
             backlog = self.backlog_seconds()
+            if backlog > self.peak_backlog:
+                self.peak_backlog = backlog
             if self._congested and backlog < RESUME_BACKLOG:
                 self._congested = False
             elif backlog > MAX_BACKLOG:
@@ -275,7 +277,10 @@ class EnhancedStreamer(Streamer):
         now = time.monotonic() if now is None else now
         was = getattr(self, "_behind_at", None)
         self._behind_at = now
-        if was is not None and backlog_bytes * 8 / (max(1, self.bitrate_kbps) * 1000) >= NETWORK_BEHIND_S:
+        seconds = backlog_bytes * 8 / (max(1, self.bitrate_kbps) * 1000)
+        if self.connected and seconds > self.peak_backlog:
+            self.peak_backlog = seconds  # (the summary's "held up" verdict)
+        if was is not None and seconds >= NETWORK_BEHIND_S:
             self.behind_seconds += now - was
 
     @property
