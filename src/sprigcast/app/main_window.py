@@ -4657,7 +4657,7 @@ class MainWindow(QMainWindow):
         # (user 2026-12-27) a small holiday effect behind the bar's buttons; rests while live or recording
         from sprigcast.app.holiday_effect import HolidayEffect
 
-        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")))
+        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")), title=brand)
         self._show_mode_bar(self.mode)
 
     def _show_pc_tier(self) -> None:

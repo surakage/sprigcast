@@ -77,6 +77,36 @@ def test_each_effect_is_a_light_mix_that_shows_all_its_looks(app, effect):
     window.close()
 
 
+@pytest.mark.parametrize("effect", ["bats", "history", "fireworks", "christmas"])
+def test_pieces_stay_off_the_name_and_sparkles_off_the_buttons(app, effect):
+    """(the PC check of 0.7 test build 13) Pieces drifted over the word SprigCast, and the few stars of the quiet
+    months were mostly behind buttons."""
+    from PySide6.QtWidgets import QPushButton
+
+    QSettings().setValue(he.KEY, effect)
+    window = QWidget()
+    window.resize(1600, 71)
+    title, button = QWidget(window), QPushButton("Go Live", window)
+    bar = he.HolidayEffect(window, title=title)
+    window.show()
+    title.setGeometry(0, 0, 150, 71)  # laid out after the pieces were made
+    button.setGeometry(600, 10, 500, 50)
+    title.show()
+    bar.restart()
+    for _ in range(60):
+        bar._tick()
+    behind = total = 0
+    for _ in range(900):
+        bar._tick()
+        for piece in bar._pieces:
+            assert piece.box.left() > 150
+            if piece.move in (he.TWINKLE, he.POP):
+                total += 1
+                behind += piece.box.intersects(button.geometry())
+    assert behind <= total * .02
+    window.close()
+
+
 def test_a_29_february_birthday_still_comes_in_other_years():
     assert he.is_birthday(dt.date(2027, 2, 28), born=(2, 29))
     assert not he.is_birthday(dt.date(2028, 2, 28), born=(2, 29))

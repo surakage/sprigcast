@@ -512,7 +512,7 @@ def looks(effect: str, light: bool, ratio: float) -> list[Look]:
                 still(3, 12.5, _heart_two("#e8395f", "#ffb3c7"), RISE),
                 still(2, 19.5, _heart_balloon("#ff4d73", string), RISE), star(3, 7, "#ff8fb1" if light else "#ffd0de")]
     if effect == "history":  # Black History Month: quiet stars
-        return [star(6, 9, "#e0483e"), star(6, 9, gold), star(6, 9, "#2f9a55" if light else "#4fc47a")]
+        return [star(9, 11, "#e0483e"), star(9, 11, gold), star(9, 11, "#2f9a55" if light else "#4fc47a")]
     if effect == "clovers":
         return [turning(4, 12.5, _clover(3, "#35b35d")), turning(3, 10.5, _clover(3, "#2a9450")),
                 turning(3, 14.5, _clover(4, "#46c46d")), still(3, 10.5, _coin), star(3, 7, gold)]
@@ -548,7 +548,7 @@ def looks(effect: str, light: bool, ratio: float) -> list[Look]:
     if effect == "veterans":  # Veterans Day: quiet stars
         five = _spokes(5, 11.5, 5)
         blue = "#2f6fe0" if light else "#6ea2ff"
-        return [still(6, 10.5, _shape(five, c), TWINKLE) for c in ("#e8394c", white, blue)]
+        return [still(9, 11.5, _shape(five, c), TWINKLE) for c in ("#e8394c", white, blue)]
     if effect == "thanksgiving":
         return [turning(3, 12.5, _shape(MAPLE, "#e2702a")), turning(2, 11.5, _shape(MAPLE, "#c9471f")),
                 turning(2, 11.5, _oval_leaf("#ffb347", "#a8631b")), still(3, 15, _pumpkin(False)),

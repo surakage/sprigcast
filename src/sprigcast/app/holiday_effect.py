@@ -123,13 +123,14 @@ class _Piece:
 class HolidayEffect(QWidget):
     """Lies over the top bar, under its buttons and words (lowered), and lets every click through."""
 
-    def __init__(self, bar: QWidget, busy=lambda: False) -> None:
+    def __init__(self, bar: QWidget, busy=lambda: False, title: QWidget | None = None) -> None:
         super().__init__(bar)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._bar = bar
         self._busy = busy  # live or recording: the effect rests
+        self._title = title  # the name at the bar's left: bare text, so pieces stay off it
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
@@ -159,11 +160,11 @@ class HolidayEffect(QWidget):
             looks = holiday_pieces.looks(self._effect, light, self.devicePixelRatioF() or 1.0)
             mix = [look for look in looks for _ in range(look.count)]
             self._rng.shuffle(mix)  # (every look shows, in a new order along the bar)
-            width = max(1, self.width())
+            width, left = max(1, self.width()), self._left()
             for i, look in enumerate(mix):
                 piece = _Piece()
                 piece.move, piece.frames = look.move, look.frames
-                piece.x = (i + self._rng.random() * .8) / len(mix) * width
+                piece.x = (i + self._rng.random() * .8) / len(mix) * (width - left) + left
                 piece.y = self._rng.uniform(-10, self.height())
                 piece.speed = self._rng.uniform(14, 26)  # px a second
                 piece.sway = self._rng.uniform(2, 6)
@@ -285,10 +286,29 @@ class HolidayEffect(QWidget):
             return max(0.0, math.sin(2 * math.pi * .5 * self._clock + piece.phase)) ** 2
         return 0.0 if piece.move == POP and int(piece.angle) % BURST >= LIT else 1.0
 
+    def _left(self) -> int:
+        """Where the pieces' part of the bar starts: right of the name, with room for half a piece and its sway."""
+        title = self._title
+        if title is None or not isValid(title) or not title.isVisible():
+            return 0
+        return min(title.mapTo(self._bar, title.rect().topRight()).x() + 20, self.width() // 2)
+
+    def _somewhere(self) -> float:
+        return self._rng.uniform(self._left(), max(1, self.width()))
+
     def _settle(self, piece: _Piece) -> None:
-        """A height where the whole piece is inside the bar."""
-        half = piece.frames[0].height() / (piece.frames[0].devicePixelRatio() or 1.0) / 2 + 1
-        piece.y = self._rng.uniform(half, max(half, self.height() - half))
+        """A spot for a piece that stays in place: all of it inside the bar, and not behind a button if there's room."""
+        ratio = piece.frames[0].devicePixelRatio() or 1.0
+        wide, half = piece.frames[0].width() / ratio, piece.frames[0].height() / ratio / 2 + 1
+        covered = [w.geometry() for w in self._bar.children()
+                   if isinstance(w, QWidget) and w is not self and w.isVisible()
+                   and (type(w) is not QWidget or w.children())]  # (a bare one is only space between the buttons)
+        for _ in range(12):
+            piece.x = self._somewhere()
+            piece.y = self._rng.uniform(half, max(half, self.height() - half))
+            spot = QRect(int(piece.x - wide / 2), int(piece.y - half), math.ceil(wide), math.ceil(half * 2))
+            if not any(spot.intersects(rect) for rect in covered):
+                return
 
     def _frame_of(self, piece: _Piece) -> int:
         if piece.move == POP:
@@ -304,13 +324,15 @@ class HolidayEffect(QWidget):
         self._clock += step
         width, height = self.width(), self.height()
         dirty = QRegion()
+        left = self._left()
         for piece in self._pieces:
             before = piece.box
+            if piece.move in (TWINKLE, POP) and piece.x < left:  # (the bar was laid out after the pieces were made)
+                self._settle(piece)
             if piece.move == POP:
                 piece.angle += step * 8
                 if piece.angle >= BURST:  # gone out: the next one somewhere else
                     piece.angle -= BURST
-                    piece.x = self._rng.uniform(0, width)
                     self._settle(piece)
             elif piece.move != TWINKLE:
                 piece.y += piece.speed * step
@@ -318,16 +340,25 @@ class HolidayEffect(QWidget):
                 piece.angle += piece.spin * TURNS * step
                 if piece.y > height + EDGE:
                     piece.y = -EDGE
-                    piece.x = self._rng.uniform(0, width)
+                    piece.x = self._somewhere()
                 elif piece.y < -EDGE:
                     piece.y = height + EDGE
-                    piece.x = self._rng.uniform(0, width)
+                    piece.x = self._somewhere()
                 if piece.x > width + 12:
                     piece.x = -12
-                elif piece.x < -12:
-                    piece.x = width + 12
+                    if left:  # (it would come in over the name: back the way it came)
+                        piece.x, piece.drift = width + 12, -piece.drift
+                elif piece.x < (left or -12):
+                    if piece.drift and left:  # turns round at the name
+                        piece.x, piece.drift = left, abs(piece.drift)
+                    else:
+                        piece.x = self._somewhere() if left else width + 12
             piece.box = self._place(piece)
             seen = self._seen(piece)
+            if piece.move == TWINKLE and piece.seen and not seen:  # gone dark: it glints somewhere else next
+                dirty += before
+                self._settle(piece)
+                piece.box = self._place(piece)
             if (seen or piece.seen) and (before != piece.box or piece.move == TWINKLE
                                          or len(piece.frames) not in (1, TURNS)):
                 dirty += before
