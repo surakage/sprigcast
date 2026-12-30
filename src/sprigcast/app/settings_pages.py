@@ -113,6 +113,12 @@ class SimplePages:
         return PageCards([starts, closes, self._about_card()], [self._updates_card(), other, data],
                          [file, self._logs_card()])
 
+    def _account_page(self) -> QWidget:
+        """Account (Petal ACCOUNT-SPEC): the optional SprigCast account. Its cards come again with each change."""
+        from sprigcast.app.account_ui import account_page
+
+        return account_page(self, lambda: bool(self.streaming or self.recording))
+
     def _building_page(self) -> QWidget:
         """Building: snapping, what shows on the canvas, projectors (was General › Editing)."""
         return self._editing_part()

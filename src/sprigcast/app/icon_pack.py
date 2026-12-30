@@ -274,6 +274,11 @@ OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
 
 
 # (user 12-29, the cleaner chat) a line's menu, and a follow
+# (Petal ACCOUNT-SPEC 12-30) the optional account: a person, and Sign Out's door
+PATHS["person"] = '<circle T_ cx="12" cy="8" r="4"/><path T_ d="M4.5 20c0-4.2 3.3-6.5 7.5-6.5s7.5 2.3 7.5 6.5z"/>'
+PATHS["signout"] = ('<path T_ d="M13.5 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h7.5"/>'
+                    '<path d="M10.5 12h9.5M16.5 8.5L20 12l-3.5 3.5"/>')
+KIND.update(person="teal", signout="slate", shield="teal")  # shield: Security (Petal)
 PATHS["dots"] = "".join(f'<circle S_ cx="{x}" cy="12" r="1.1"/>' for x in (5.5, 12, 18.5))
 PATHS["heart"] = '<path T_ d="M12 20S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6C20.5 15 12 20 12 20z"/>'
 
