@@ -45,8 +45,8 @@ FILTER, EXERCISE = "filter", "exercise"
 ICONS = {FILTER: "pack:funnel", EXERCISE: "pack:health"}
 # where each part sits in its line
 PLACES = {FILTER: {"name": 0, "effect": 1, "leaf": 2, "amount": 3, "points": 4, "reward": 5, "ext": 6, "chat": 7,
-                   "filter": 8, "kind": 9},
-          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5}}
+                   "filter": 8, "kind": 9, "gift": 10},
+          EXERCISE: {"name": 0, "amount": 1, "points": 2, "reward": 3, "ext": 4, "chat": 5, "gift": 6}}
 NEW = {FILTER: ["New Filter", "filter", "", "10", "500", "none", "off", "chat", "", ""],
        EXERCISE: ["New Exercise", "10", "1000", "none", "off", "chat"]}
 EXTENSION = (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits"))
@@ -54,6 +54,31 @@ READY_PICK = "ready:"  # a Filter pick's data for a ready-made filter ("ready:bl
 MORE = "more:"  # the pick that opens the sprig's Filters window
 PICK_W = 260
 
+
+
+class _ElideEdit(QLineEdit):
+    """The typing line of the gift box: while it isn't being typed in, a name longer than the box ends in "…"
+    instead of being cut through a letter (Petal, 2026-12-30). The whole name stays its text and its tooltip."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self.hasFocus() or self.fontMetrics().horizontalAdvance(self.text()) <= self._room().width():
+            super().paintEvent(event)
+            return
+        from PySide6.QtGui import QPainter
+        from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+        p = QPainter(self)
+        frame = QStyleOptionFrame()
+        self.initStyleOption(frame)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, frame, p, self)
+        room = self._room()
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+
+    def _room(self):
+        m = self.textMargins()
+        return self.contentsRect().adjusted(m.left() + 2, m.top(), -m.right() - 2, -m.bottom())
 
 class _Lines(QStyledItemDelegate):
     """The drop-down's lines between its groups, in the theme's own line colour (Qt's was lost on the dark one)."""
@@ -82,6 +107,8 @@ class Punishment:
 
     def put(self, part: str, value: Any) -> None:
         at = PLACES[self.what][part]
+        if part == "gift" and at >= len(self.parts) and not str(value).strip():
+            return  # (a line that never had a gift stays as it was, byte for byte)
         self.parts += [""] * (at + 1 - len(self.parts))
         self.parts[at] = " ".join(str(value).replace("|", "/").split())
 
@@ -212,11 +239,25 @@ class PunishmentCards:
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()
+        # (user 2026-12-30) the TikTok gift that plays it, through TikFinity (Windows only): picked from a list,
+        # any other name typed in
+        self.gift = combo(9, ElideCombo)
+        self.gift.setFixedWidth(PICK_W)
+        self.gift.setEditable(True)
+        self.gift.setLineEdit(_ElideEdit(self.gift))
+        self.gift.lineEdit().setTextMargins(-2, 0, 0, 0)  # (Petal) its words line up with the other drop-downs
+        self.gift.addItem(tt("None"), "")
+        from sprigcast.chat import tikfinity
+
+        for gift, coins in tikfinity.gift_choices():
+            self.gift.addItem(tr("{gift} ({coins} coins)", gift=gift, coins=f"{coins:,}") if coins > 1
+                              else tr("{gift} (1 coin)", gift=gift) if coins else gift, gift)
+        self.gift.setToolTip(tr("Sending this gift on TikTok plays it (needs TikFinity, Tools → TikFinity)."))
         self.rows = {name: settings_parts.SetRow(tt(label), widget) for name, label, widget in (
             ("name", "Name", self.name), ("leaf", "Sprig", self.leaf), ("filter", "Filter", either),
             ("seconds", "Turns Off After", seconds), ("reps", "Reps", reps), ("reward", "Twitch Reward", self.reward),
             ("points", "Chat Bot Points", points), ("chat", "Chat Command", self.chat),
-            ("ext", "Twitch Extension", self.ext))}
+            ("ext", "Twitch Extension", self.ext), ("gift", "TikTok Gift", self.gift))}
         box = QVBoxLayout(self.edit_page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(settings_parts.ROW_GAP)
@@ -226,6 +267,10 @@ class PunishmentCards:
         self.how_panel = self.dialog.step_panels[self.frame][-1]
         for name in ("reward", "points", "chat", "ext"):
             how.addWidget(self.rows[name])
+        if tikfinity.SUPPORTED:  # TikFinity is a Windows app
+            how.addWidget(self.rows["gift"])
+        else:
+            self.rows["gift"].hide()
         self.name.textChanged.connect(lambda text: self._set("name", text.strip()))
         self.leaf.currentIndexChanged.connect(self._leaf_picked)
         self.filter.currentIndexChanged.connect(self._filter_picked)
@@ -235,6 +280,16 @@ class PunishmentCards:
         self.reward.currentIndexChanged.connect(lambda _i: self._set("reward", self.reward.currentData()))
         self.ext.currentIndexChanged.connect(lambda _i: self._set("ext", self.ext.currentData()))
         self.chat.toggled.connect(self._chat_set)
+        self.gift.currentIndexChanged.connect(lambda _i: self._gift_set())
+        self.gift.currentTextChanged.connect(lambda text: self.rows["gift"].setToolTip(text))  # whole, on hover
+        self.gift.lineEdit().editingFinished.connect(self._gift_set)
+
+    def _gift_set(self) -> None:
+        typed = self.gift.currentText().strip()
+        picked = self.gift.currentData()
+        if picked is None or (typed and typed != self.gift.itemText(self.gift.currentIndex())):
+            picked = "" if typed.lower() == tt("None").lower() else typed  # a name typed in
+        self._set("gift", picked)
 
     def _chat_set(self, on: bool) -> None:
         self._set("chat", "chat" if on else "")
@@ -266,6 +321,13 @@ class PunishmentCards:
             self.ext.setCurrentIndex(max(0, self.ext.findData(item.get("ext").lower() or "off")))
             self.chat.setChecked(item.get("chat").lower() == "chat")
             self._chat_hint()
+            gift = item.get("gift")
+            at = self.gift.findData(gift)
+            if at < 0 and gift:
+                self.gift.addItem(gift, gift)
+                at = self.gift.count() - 1
+            self.gift.setCurrentIndex(max(0, at))
+            self.gift.lineEdit().setCursorPosition(0)  # a long name shows from its start
             if filters:
                 self._list_leaves(item)
         finally:
