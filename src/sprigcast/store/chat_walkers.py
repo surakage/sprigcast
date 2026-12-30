@@ -90,7 +90,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 93, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 94, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -299,6 +299,8 @@ class Walker:
     level: int = 0  # their partner critter's level (0: not shown, as for house and Simulate walkers)
     grew_at: float = -1e9  # when their partner last grew (the evolution plays from here)
     grew_from: int = 0  # the form it grew out of
+    half: float = 0.0  # half its width as last drawn, laid out 1920 wide (0: not drawn yet); the edges turn it there
+    drawn_half: float = 0.0  # the same on the picture it was drawn on
 
     def tag(self, settings: dict[str, Any]) -> str:
         """The name tag's words: the name, and "Lv 18" when Show Levels is on."""
@@ -307,12 +309,29 @@ class Walker:
         return self.name[:25]
 
 
-def _settled(w: Walker, now: float, rnd=random) -> None:
+def _width(w: Walker) -> float:
+    return w.half if w.half > 0 else SPRITE * 0.45
+
+
+def crowded(w: Walker, others) -> bool:
+    """(Alder, 24/7 stream build 13: house walkers rested inside each other for up to a minute) another walker is
+    where this one would rest: it walks on a little first. A hill too full to find a gap rests where it is."""
+    others = [o for o in others if o is not w]
+    if sum(_width(o) * 2 for o in others) + _width(w) * 2 > W * 0.7:
+        return False
+    return any(abs(o.x - w.x) < (_width(o) + _width(w)) * 0.85 for o in others)
+
+
+def _settled(w: Walker, now: float, rnd=random, others=()) -> None:
     """The walker's next plain state once an emote, a walk or a rest is over. A house walker mostly rests (sits,
-    naps, now and then a short stroll), so a hill of them costs little to draw (Maple, Intel Mac 2026-12-21)."""
+    naps, now and then a short stroll), so a hill of them costs little to draw (Maple, Intel Mac 2026-12-21).
+    others: the hill's other walkers, so a house walker never rests on top of one."""
     if w.state in ("walk", "idle", "sleep") and now < w.until:
         return
     if w.key.startswith(HOUSE):
+        if w.state == "walk" and others and crowded(w, others):
+            w.until = now + rnd.uniform(1.0, 2.5)  # a few more steps, the same way, then look again
+            return
         if w.state == "walk":
             nap = rnd.random() < 0.3
             w.state, w.until = ("sleep", now + rnd.uniform(25.0, 60.0)) if nap else ("idle", now + rnd.uniform(12.0, 35.0))
@@ -331,23 +350,24 @@ def _settled(w: Walker, now: float, rnd=random) -> None:
     w.started = now
 
 
-def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
-    """Moves one walker on by dt seconds: walking turns at the edges."""
+def step(w: Walker, now: float, dt: float, width: float, rnd=random, others=()) -> None:
+    """Moves one walker on by dt seconds: walking turns at the edges, where its own width fits (Alder: a lying seal's
+    face went off the canvas; SPRITE / 2 before it was drawn)."""
     if growing(w, now):  # it stands where it is while it evolves
         return
     if w.state in EMOTES and not (w.state == "sleep" and w.key.startswith(HOUSE)):
         if now < w.until:
             if w.state == "run":  # the one move that goes somewhere: a dash, turning at the edges
                 w.x += w.heading * RUN_EMOTE_SPEED * dt
-                half = SPRITE / 2
+                half = max(SPRITE / 2, w.half)
                 if (w.x < half and w.heading < 0) or (w.x > width - half and w.heading > 0):
                     w.x, w.heading = max(half, min(width - half, w.x)), -w.heading
             return  # an emote stays put
         w.state, w.until = "walk", 0.0
-    _settled(w, now, rnd)
+    _settled(w, now, rnd, others)
     if w.state == "walk":
         w.x += w.heading * SPEED * dt
-        half = SPRITE / 2
+        half = max(SPRITE / 2, w.half)
         if w.x < half and w.heading < 0:  # (one coming in from outside just keeps walking)
             w.x, w.heading = half, 1.0
         elif w.x > width - half and w.heading > 0:
@@ -1548,7 +1568,7 @@ class ChatWalkersSource(Source):
             if fight.get("phase") == "fight" and w.state not in EMOTES:
                 _watch(w, held, self.crowd, now)
             else:
-                step(w, now, dt, W)
+                step(w, now, dt, W, others=walkers)
         still = _still_key(walkers, fight, now, settings)
         if still is not None and still == self._still:
             return None  # nothing on the hill moved: the last picture stays (no drawing, no upload)
@@ -1681,11 +1701,40 @@ def _strip(num: int, glimmer: bool, side: int, right: bool, action: str):
     return get(name, glimmer, side, right, action)
 
 
+_LAST_HALF = [0.0]  # the half width _put() last drew (0: a still picture or nothing yet)
+_REACH: dict[tuple, float] = {}  # strip: how far its widest pose reaches either side of its feet
+
+
+def _reach(made) -> float:
+    """How far a strip's poses reach from its feet, the wider side (a lying seal reaches further than one standing),
+    from its pictures' see-through edges: worked out once a strip."""
+    key = (made.key, made.w, made.h, made.frames)
+    got = _REACH.get(key)
+    if got is None:
+        got = float(made.half)
+        try:
+            image = made.image
+            across = max(1, image.width() // made.w)
+            bits = np.frombuffer(image.constBits(), np.uint8, image.sizeInBytes()).reshape(
+                image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), -1, 4)
+            alpha = bits[:, :across * made.w, 3].reshape(image.height(), across, made.w).max(axis=(0, 1))
+            seen = np.nonzero(alpha > 24)[0]
+            if seen.size:
+                got = max(got, made.ax - float(seen[0]), float(seen[-1]) + 1 - made.ax)
+        except Exception:  # noqa: BLE001 (its body's half width, as before)
+            pass
+        if len(_REACH) > 512:
+            _REACH.clear()
+        _REACH[key] = got
+    return got
+
+
 def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: float, x: float, floor: float,
          lift: float = 0.0, thin: float = 1.0) -> tuple[float, float, float]:
     """Draw a critter doing something, its shadow under it. Where the top of its head is, and its height standing.
     at: how far through the action's poses; thin: how much of its width shows (turning round)."""
     made = _strip(num, glimmer, side, right, action)
+    _LAST_HALF[0] = 0.0
     if made is None:
         _MISSED[0] = True  # (a sample painted now would keep a critter missing: sample_waiting)
     if made is None and action != "idle":  # its moves are still being painted (a moment): standing, meanwhile
@@ -1699,6 +1748,7 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
                     floor - lift - still.height(), still.width(), still.height())
         return x, floor - lift - side, float(side)
     frame = made.at(at)
+    _LAST_HALF[0] = _reach(made) * thin
     far = max(0.45, 1 - lift / (side * 1.6))  # smaller and fainter the higher it jumps
     wide, high = made.half * 2.1 * far, side * 0.11 * far
     d.save()
@@ -1748,6 +1798,9 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     xs = _places(walkers, fight, squeeze)
     teams = (fight or {}).get("teams") or {}
     fighting = set((fight or {}).get("fighters") or ())
+    for w in walkers:  # (Alder) a resting walker wider than when it walked (lying down) stays wholly on the picture
+        if w.drawn_half > 0 and w.key not in fighting and width > w.drawn_half * 2:
+            xs[w.key] = max(w.drawn_half, min(width - w.drawn_half, xs[w.key]))
     battle = {k: f for b in (fight or {}).get("bouts") or () for k, f in (b.get("fighters") or {}).items()}
     bout_of = {k: b for b in (fight or {}).get("bouts") or () for k in (b.get("fighters") or {})}
     fight_t = float((fight or {}).get("phase_s") or 0.0)
@@ -1782,6 +1835,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
             head_x, head_y, tall = _evolve(d, w, side, right, x, floor, now)
         else:
             head_x, head_y, tall = _put(d, w.num, w.glimmer, side, right, action, frame, x, floor, lift, thin)
+            if _LAST_HALF[0] > 0:
+                w.drawn_half, w.half = _LAST_HALF[0], _LAST_HALF[0] / (squeeze or 1.0)
         if act is not None and act.get("dizzy"):
             _dizzy(d, side, head_x, head_y, now)
         down = action == "ko"
