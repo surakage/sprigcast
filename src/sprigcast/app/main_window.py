@@ -164,7 +164,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake
+from sprigcast.core import awake, hurry
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -420,10 +420,11 @@ def sample_image(kind: str, settings: dict, simulation: str | None = None):
         full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
         # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
         make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
-        if simulation and cls is not None:
-            frame = cls.sample(full, simulation=simulation)
-        else:
-            frame = make(full) if make is not None else None
+        with hurry.unwaiting():
+            if simulation and cls is not None:
+                frame = cls.sample(full, simulation=simulation)
+            else:
+                frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
