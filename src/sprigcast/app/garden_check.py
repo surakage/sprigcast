@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import shiboken6
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -233,6 +233,7 @@ class GardenCheckPage(QWidget):
         self._findings: list = []  # Stream Doctor's, from the last look
         self._busy = None  # who else has the CPU: looked up off this thread, then the doctor looks once more
         self._busy_waiting = False
+        self._looked = gather is None  # Stream Doctor's first look is in: every row is there
         self._needs_key = None
         self._head_key = None
         self._checks_now: list[tuple[str, bool | None, str]] = []
@@ -427,8 +428,15 @@ class GardenCheckPage(QWidget):
                 checkup.busy_apps = busy.result()
             self._findings = doctor.examine(checkup)
         except Exception:  # noqa: BLE001 (a look that can't be taken now is taken on Check Again)
+            self._first_look_done()
             return
         self._make_needs()
+        self._first_look_done()
+
+    def _first_look_done(self) -> None:
+        if not self._looked:
+            self._looked = True
+            self._fit()
 
     def _trouble(self) -> tuple[list, list, list[tuple[str, str]]]:
         """(the doctor's problems, its tips, the failed checks no problem of the doctor's already covers)."""
@@ -780,7 +788,7 @@ class GardenCheckPage(QWidget):
             # Then exactly to the last card: Qt's estimate for the wrapped chips can run a little tall.
             last = self._tiles if self._tiles.isVisibleTo(now) else self.fold
             slack = view.height() - last.geometry().bottom() - 1
-            if slack > 0:
+            if slack > 0 and self._looked:  # (Stream Doctor's rows still to come: it would shrink, then grow again)
                 window.resize(window.width(), window.height() - slack)
             from sprigcast.app.card import keep_on_screen, screen_room
 
@@ -793,6 +801,8 @@ class GardenCheckPage(QWidget):
             window.setMinimumHeight(window.height())  # dragged smaller later, nothing is squashed
 
             keep_on_screen(window)  # a short screen: no taller than it, the view scrolls
+            if self._looked:
+                QSettings().setValue(SIZE_KEY, window.size())
 
         width = max(window.width(), window.sizeHint().width())
         if window.width() < width:
@@ -993,6 +1003,10 @@ ROW_STYLE = (
 )
 
 
+SIZE_KEY = "garden_check/size"
+USUAL = QSize(760, 640)  # before it was ever opened
+
+
 def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, parent: QWidget | None = None,
                        open_logs: Callable[[], None] | None = None, view: str = "now",
                        make_lighter: Callable[[], str] | None = None,
@@ -1000,6 +1014,7 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
                        share: Callable[[str], None] | None = None, gather: Callable[[], object] | None = None):
     """The pop-up, refreshed once a second while it's open. `view`: "now" or "health" (the last streams).
     gather: what Stream Doctor looks at (doctor.Checkup); its findings are the "Needs a Look" rows."""
+    from sprigcast.app.card import screen_room
     from sprigcast.app.transitions_panel import PopUp
 
     pop = PopUp(tt("Garden check"), parent, bare=True)  # the page has its own title bar and buttons
@@ -1016,6 +1031,13 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
     pop.garden.show_view(view, fill=False)
     if view != "health":
         QTimer.singleShot(0, pop.garden, lambda: None if pop.garden._filled else pop.garden.refresh(in_parts=True))
+        # As big as it ended up last time: it opened short, then grew as its rows came (Dew, build 12)
+        last = QSettings().value(SIZE_KEY)
+        last = last if isinstance(last, QSize) and last.isValid() else USUAL
+        room = screen_room(parent if parent is not None else pop)
+        if room is not None and not room.isEmpty():
+            last = last.boundedTo(QSize(room.width() - 24, round(room.height() * 0.92)))
+        pop.resize(last.expandedTo(QSize(pop.sizeHint().width(), 0)))
     pop.timer = QTimer(pop)
     pop.timer.timeout.connect(lambda: pop.garden.refresh() if pop.garden.stack.currentIndex() == 0 else None)
     pop.timer.start(1000)

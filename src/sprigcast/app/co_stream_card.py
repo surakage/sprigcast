@@ -121,7 +121,8 @@ class GuestLinkCard(CardDialog):
     """Send This Link (the link, Copy Link, its QR code, End Link), Your Guest (how the call is, Let In or Turn Away,
     Add to This Bloom) and Co-Stream (Make Co-Stream Bloom)."""
 
-    def __init__(self, window, parent: QWidget | None = None, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, window, parent: QWidget | None = None, clock: Callable[[], float] = time.monotonic,
+                 start: bool = True):
         super().__init__(tt("Guest Link"), parent or window, width=460)
         self.window_ = window
         self.session = None
@@ -241,12 +242,19 @@ class GuestLinkCard(CardDialog):
         self._timer.setInterval(guest.POLL_S * 1000)
         self._timer.timeout.connect(self._ask)
         self.session = getattr(window, "_guest_session", None)
-        if self.session is None:
+        if self.session is not None:
+            self._show_session()
+        elif start:
             self._start()
         else:
-            self._show_session()
+            self._wait()
 
     # the link
+    def _wait(self) -> None:
+        """No link until New Link is pressed: each one puts a Guest sprig in the bloom on air."""
+        self._show_session()
+        self._show_state({"state": "off", "words": ""})  # (the box says "No link right now.")
+
     def _start(self) -> None:
         """A new link. (Dew, build 16: making it held the window 491 ms) asked for on a worker when the window can,
         with "Making a link…" meanwhile; the card fills in when it's back."""
@@ -508,6 +516,8 @@ class GuestLinkCard(CardDialog):
         else:
             self.status.setTextFormat(Qt.TextFormat.PlainText)
             self.status.setText(words)
+        self.dot.setVisible(bool(words))
+        self.status.setVisible(bool(words))
         tips = state.get("tips") or []
         self.tips.setText("\n".join(f"• {t}" for t in tips))
         self.tips.setVisible(bool(tips))
@@ -600,18 +610,22 @@ def open_guest_link(window) -> GuestLinkCard:
     return card
 
 
-def guest_card(window) -> GuestLinkCard:
-    """The one Guest Link card, showing the link in use, or a new link when none is."""
+def guest_card(window, start: bool = True) -> GuestLinkCard:
+    """The one Guest Link card, showing the link in use, or a new link when none is. start False: none is made until
+    New Link is pressed (Dew, build 12: looking at Phone & Guests' page made a real link and put a Guest sprig on air)."""
     card = getattr(window, "_guest_link_card", None)
     if card is None:
-        card = window._guest_link_card = GuestLinkCard(window)
+        card = window._guest_link_card = GuestLinkCard(window, start=start)
     else:
         now = getattr(window, "_guest_session", None)
         if now is not None and getattr(card.session, "room", None) != now.room:
             card.session = now
             card._show_session()
         elif now is None and card.session is None and not card.isVisible():
-            card._start()
+            if start:
+                card._start()
+            elif not getattr(card, "_making", False):
+                card._wait()
     return card
 
 
