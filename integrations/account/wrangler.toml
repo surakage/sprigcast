@@ -1,0 +1,49 @@
+# Deploy steps: README.md in this folder.
+name = "sprigcast-account"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://account.slothbloom.com (SprigCast accounts, optional).
+routes = [{ pattern = "account.slothbloom.com", custom_domain = true }]
+
+# Once a day: wipe shown names and pictures of sign-ins not refreshed in 30 days (YouTube API policy III.E.4).
+[triggers]
+crons = ["17 9 * * *"]
+
+# Logs carry status and timing only (Cedar's rule 8): the Worker writes no logs of its own.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+# Secrets (never here), set with npx wrangler secret put <NAME>:
+#   ACCOUNT_PASS_SECRET  the same value as on the sign-in helper (it signs identity notes, this checks them)
+#   SESSION_KEY          at least 32 random characters (signs account sessions)
+#   DATA_KEY             exactly 32 random bytes, base64 (wraps every account's own key). NEVER change or lose it:
+#                        without it no account can be opened.
+#   LOOKUP_KEY           at least 32 random characters (finds sign-ins and recovery codes without keeping them)
+
+# Made with "npx wrangler d1 create sprigcast-account"; put its id here, then the tables:
+#   npx wrangler d1 execute sprigcast-account --remote --file schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "sprigcast-account"
+database_id = "REPLACE_WITH_D1_ID"
+
+# At most 60 calls a minute from one address.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4470"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+# At most 5 two-step or recovery code tries a minute, per account and per address.
+[[ratelimits]]
+name = "CODE_LIMITER"
+namespace_id = "4471"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
