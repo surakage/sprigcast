@@ -346,6 +346,11 @@ class BrowserSource(Source):
         block = _host.read_audio(self.id, n) if _host is not None and self._open else None
         return block if block is not None else np.zeros((n, 2), dtype=np.float32)
 
+    def page_sound(self):
+        """What feeds the page's sound straight into the engine's mixer (app/page_sound.py feed), or None."""
+        get = getattr(_host, "page_sound", None) if _host is not None and self._open else None
+        return get(self.id) if get is not None and sound_to_mixer(self.settings) else None
+
     def native_sound(self):
         """A Phone leaf on its phone's own stream: the engine's player plays its sound into the mixer itself."""
         stream = self._phone_stream

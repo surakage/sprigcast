@@ -263,6 +263,7 @@ class Aside:
         self._shown = None
 
     def picture(self, key, paint, *args) -> np.ndarray | None:
+        """(`paint` may also give a core/drawn.Drawn: it's handed over as it is.)"""
         job = self._job
         if job is not None:
             if not job[1].done():
@@ -291,6 +292,8 @@ class Aside:
 
     def _paint(self, paint, args):
         image = paint(*args)
+        if hasattr(image, "places"):  # a list of pictures for the engine (core/drawn.py): nothing to turn into a frame
+            return image, (image.width, image.height)
         return self._frame(image), box_of(image)
 
     def width(self, frame: np.ndarray) -> int:

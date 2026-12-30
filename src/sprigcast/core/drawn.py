@@ -134,6 +134,65 @@ def disc(rgba: tuple[int, int, int, int], size: int = 32):
     return found
 
 
+def flipped(image):
+    """`image` the other way round, left to right."""
+    from PySide6.QtCore import Qt
+
+    return image.flipped(Qt.Orientation.Horizontal) if hasattr(image, "flipped") else image.mirrored(True, False)
+
+
+class Parts:
+    """The parts of a card that a QPainter draws (its words, a bar, a burst), each kept as a small picture and
+    painted again only when what it shows changes: a card that was painted whole becomes a Drawn part by part, and
+    looks the same (Critter Catch, user 2026-12-30). One for each source; used by one thread at a time."""
+
+    def __init__(self):
+        self._kept: dict[str, tuple] = {}  # a part's name -> (what it shows, its picture, x, y, width, height)
+        self._used: set[str] = set()
+        self.sheet = None  # what a Layered paints its shapes on
+
+    def put(self, d: "Drawn", name: str, shows, box: tuple[float, float, float, float], detail: float, paint) -> None:
+        """paint(p), in d's coordinates now, inside box (x0, y0, x1, y1), at `detail` pixels a unit. shows: painted
+        again when this changes (None: every time)."""
+        k = detail if detail > 0 else 1.0
+        x0, y0 = math.floor(box[0] * k), math.floor(box[1] * k)  # (on whole pixels, so it lands as sharp as painted)
+        x1, y1 = math.ceil(box[2] * k), math.ceil(box[3] * k)
+        if x1 <= x0 or y1 <= y0:
+            return
+        shows = None if shows is None else (shows, x0, y0, x1, y1, k)
+        self._used.add(name)
+        kept = self._kept.get(name)
+        if kept is None or shows is None or kept[0] != shows:
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QImage, QPainter
+
+            image = QImage(x1 - x0, y1 - y0, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            p = QPainter(image)
+            for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.TextAntialiasing,
+                         QPainter.RenderHint.SmoothPixmapTransform):
+                p.setRenderHint(hint)
+            p.translate(-x0, -y0)
+            p.scale(k, k)
+            try:
+                paint(p)
+            finally:
+                p.end()
+            kept = self._kept[name] = (shows, image, x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k)
+        # (named by its picture too: a new one never shows for a moment in the last one's place)
+        d.image(f"{name}:{kept[1].cacheKey()}", *kept[1:])
+
+    def done(self) -> None:
+        """The list is finished: parts it didn't use are let go."""
+        for name in set(self._kept) - self._used:
+            del self._kept[name]
+        self._used.clear()
+
+    def clear(self) -> None:
+        self._kept.clear()
+        self.sheet = None
+
+
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
@@ -205,7 +264,14 @@ class Drawn:
               src: tuple[float, float, float, float] | None = None) -> None:
         if image is None or w <= 0 or h <= 0 or self._opacity <= 0.0:
             return
-        self.places.append(Place(key, image, float(x), float(y), float(w), float(h), src, self._transform,
+        where = self._transform
+        a, b, c, d, e, f = where
+        if a * d - b * c < 0:  # drawn mirrored (scale(-1, 1)): the engine only turns, so the picture itself is flipped
+            image, key = flipped(image), f"{key}/flipped"
+            x, where = -(x + w), (-a, -b, c, d, e, f)
+            if src is not None:
+                src = (image.width() - src[0] - src[2], src[1], src[2], src[3])
+        self.places.append(Place(key, image, float(x), float(y), float(w), float(h), src, where,
                                  self._opacity, self._clip))
         self._painted = None
 
@@ -456,3 +522,219 @@ def _intersect(a, b) -> tuple[float, float, float, float]:
     x0, y0 = max(a[0], b[0]), max(a[1], b[1])
     x1, y1 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
     return (x0, y0, max(0.0, x1 - x0), max(0.0, y1 - y0))
+
+
+class Layered:
+    """A QPainter for a card that moves all over: what it draws as pictures (art) goes into the list for the engine
+    to place, and the plain shapes and words drawn between them are painted on small see-through pictures laid in
+    the same order. A plugin's painting code runs on it unchanged and looks the same; only the bits that a QPainter
+    must draw are painted, not the whole card (Pond Cast, user 2026-12-30).
+
+        p = drawn.Layered(parts, width, height, detail)      # parts: the source's drawn.Parts
+        ...paint on p...
+        return p.finish()                                    # the Drawn
+
+    p.part(...) keeps a bit that holds still, painted once (see Parts.put)."""
+
+    def __init__(self, parts: Parts, width: int, height: int, detail: float = 1.0):
+        from PySide6.QtCore import QRect, Qt
+        from PySide6.QtGui import QImage, QPainter
+
+        self.drawn = Drawn(width, height)
+        self.parts, self.detail = parts, detail if detail > 0 else 1.0
+        wide, high = max(1, round(width * self.detail)), max(1, round(height * self.detail))
+        sheet = parts.sheet
+        if sheet is None or sheet.width() != wide or sheet.height() != high:
+            sheet = QImage(wide, high, QImage.Format.Format_ARGB32_Premultiplied)
+            sheet.fill(Qt.GlobalColor.transparent)
+        parts.sheet = None  # (a frame that fails half way leaves no scribbles for the next one)
+        self._sheet, self._all = sheet, QRect(0, 0, wide, high)
+        self._touched = QRect()  # what's been painted on the sheet since the last piece was cut from it
+        self._cut = 0
+        self._ways: list = []  # the clips now, as (path in pixels, is it an upright box)
+        self._saved: list = []
+        self._p = QPainter(sheet)
+        for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.TextAntialiasing,
+                     QPainter.RenderHint.SmoothPixmapTransform):
+            self._p.setRenderHint(hint)
+        self._p.scale(wide / width, high / height)
+        self._still = self._p.transform()  # the card's own units, before the plugin moves anything
+
+    def __getattr__(self, name: str):
+        """Everything a QPainter knows that isn't about where it draws: pens, brushes, turns, metrics."""
+        if name.startswith(("draw", "fill", "erase", "strike")):
+            raise AttributeError(f"Layered doesn't know {name}: say here how far it reaches")
+        return getattr(self._p, name)
+
+    # The state it has to know ---------------------------------------------------------------------------------
+
+    def save(self) -> None:
+        self._saved.append(list(self._ways))
+        self._p.save()
+
+    def restore(self) -> None:
+        if self._saved:
+            self._ways = self._saved.pop()
+        self._p.restore()
+
+    def setClipPath(self, path, operation=None) -> None:  # noqa: N802 (QPainter's name)
+        self._clip(self._p.transform().map(path), False, operation)
+        self._p.setClipPath(path, *(() if operation is None else (operation,)))
+
+    def setClipRect(self, rect, operation=None) -> None:  # noqa: N802
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        path.addRect(rect)
+        now = self._p.transform()
+        self._clip(now.map(path), not now.m12() and not now.m21(), operation)
+        self._p.setClipRect(rect, *(() if operation is None else (operation,)))
+
+    def _clip(self, path, upright: bool, operation) -> None:
+        from PySide6.QtCore import Qt
+
+        if operation != Qt.ClipOperation.IntersectClip:
+            self._ways = []
+        if operation != Qt.ClipOperation.NoClip:
+            self._ways.append((path, upright))
+
+    # Shapes and words: painted on the sheet, which is cut into pieces ----------------------------------------------
+
+    def _touch(self, rect, pen: bool = True) -> None:
+        """Something is painted inside `rect` (in the coordinates now), `pen`: with an outline round it."""
+        from PySide6.QtCore import Qt
+
+        out = 0.5
+        if pen and self._p.pen().style() != Qt.PenStyle.NoPen:
+            out += max(1.0, self._p.pen().widthF()) * 1.5  # (its joins stick out past half its width)
+        where = self._p.transform().mapRect(rect.normalized().adjusted(-out, -out, out, out))
+        for path, _upright in self._ways:
+            where = where.intersected(path.boundingRect())
+        self._touched = self._touched.united(where.toAlignedRect().adjusted(-1, -1, 1, 1).intersected(self._all))
+
+    @staticmethod
+    def _rect(args):
+        from PySide6.QtCore import QPointF, QRectF
+
+        if hasattr(args[0], "width"):
+            return QRectF(args[0])
+        if hasattr(args[0], "x"):  # a middle and two radii
+            c, rx, ry = args[:3]
+            return QRectF(c.x() - rx, c.y() - ry, 2 * rx, 2 * ry)
+        return QRectF(QPointF(args[0], args[1]), QPointF(args[0] + args[2], args[1] + args[3]))
+
+    def drawEllipse(self, *args) -> None:  # noqa: N802
+        self._touch(self._rect(args))
+        self._p.drawEllipse(*args)
+
+    def drawRect(self, *args) -> None:  # noqa: N802
+        self._touch(self._rect(args))
+        self._p.drawRect(*args)
+
+    def drawRoundedRect(self, rect, *more) -> None:  # noqa: N802
+        self._touch(self._rect((rect,)))
+        self._p.drawRoundedRect(rect, *more)
+
+    def drawArc(self, rect, *more) -> None:  # noqa: N802
+        self._touch(self._rect((rect,)))
+        self._p.drawArc(rect, *more)
+
+    def fillRect(self, rect, *more) -> None:  # noqa: N802
+        self._touch(self._rect((rect,)), pen=False)
+        self._p.fillRect(rect, *more)
+
+    def drawPath(self, path) -> None:  # noqa: N802
+        self._touch(path.controlPointRect())
+        self._p.drawPath(path)
+
+    def fillPath(self, path, brush) -> None:  # noqa: N802
+        self._touch(path.controlPointRect(), pen=False)
+        self._p.fillPath(path, brush)
+
+    def drawPolygon(self, polygon, *more) -> None:  # noqa: N802
+        self._touch(polygon.boundingRect())
+        self._p.drawPolygon(polygon, *more)
+
+    def drawLine(self, *args) -> None:  # noqa: N802
+        from PySide6.QtCore import QPointF, QRectF
+
+        a, b = args if len(args) == 2 else (QPointF(args[0], args[1]), QPointF(args[2], args[3]))
+        self._touch(QRectF(a, b))
+        self._p.drawLine(*args)
+
+    def drawText(self, rect, flags, words) -> None:  # noqa: N802
+        reach = self._rect((rect,)).united(self._rect((self._p.boundingRect(rect, flags, words),)))
+        self._touch(reach.adjusted(-3, -3, 3, 3), pen=False)  # (a letter may lean out of its box a little)
+        self._p.drawText(rect, flags, words)
+
+    def _flush(self) -> None:
+        """What's on the sheet becomes one piece of the list, and the sheet is clean again."""
+        from PySide6.QtGui import QPainter
+
+        cut = self._touched
+        if cut.isEmpty():
+            return
+        piece = self._sheet.copy(cut)
+        p = self._p
+        p.save()
+        p.resetTransform()
+        p.setClipping(False)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        p.fillRect(cut, 0)
+        p.restore()
+        self._touched = type(cut)()
+        self._cut += 1
+        across, down = self._all.width() / self.drawn.width, self._all.height() / self.drawn.height
+        self.drawn.image(f"piece{self._cut}:{piece.cacheKey()}", piece, cut.x() / across, cut.y() / down,
+                         cut.width() / across, cut.height() / down)
+
+    # Pictures: placed by the engine ----------------------------------------------------------------------------------
+
+    def drawImage(self, target, image, source=None) -> None:  # noqa: N802
+        from PySide6.QtCore import QPointF, QRectF
+
+        if not hasattr(target, "width"):
+            target = QRectF(QPointF(target), image.deviceIndependentSize())
+        now = self._p.transform()
+        where = now.mapRect(QRectF(target))
+        for path, upright in self._ways:
+            if not path.contains(where) and not (upright and path.contains(where.intersected(QRectF(self._all)))):
+                self._touch(target, pen=False)  # an edge cuts through it (a turned one can't be cut by the engine)
+                if source is None:
+                    self._p.drawImage(target, image)
+                else:
+                    self._p.drawImage(target, image, source)
+                return
+        near = where.toAlignedRect().adjusted(-1, -1, 1, 1)
+        if near.intersects(self._touched):  # (shapes that it doesn't cover may as well wait, and go in one piece)
+            self._flush()
+        back, ok = self._still.inverted()
+        t = now * back if ok else now
+        d = self.drawn
+        d.save()
+        d._transform = (t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy())
+        d.opacity(self._p.opacity())
+        d.drawImage(QRectF(target), image, source)
+        d.restore()
+
+    def part(self, name: str, shows, box: tuple[float, float, float, float], paint) -> None:
+        """A bit that holds still: paint(p) again only when `shows` changes. In the card's own units, before any
+        turn; inside every clip now."""
+        self._flush()
+        self.parts.put(self.drawn, name, shows, box, self.detail, paint)
+
+    def finish(self) -> Drawn:
+        painted = self._cut > 0 or not self._touched.isEmpty()
+        self._flush()
+        self._p.end()
+        if painted:  # a quiet card doesn't keep it
+            self.parts.sheet = self._sheet
+        self.parts.done()
+        return self.drawn
+
+    def end(self) -> None:
+        """Given up half way: the painter is closed (after finish() it is already)."""
+        if self._p.isActive():
+            while self._saved:
+                self.restore()
+            self._p.end()
