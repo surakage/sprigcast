@@ -623,3 +623,35 @@ def test_slow_tidies_are_said_once_every_ten_minutes_with_a_count(monkeypatch, c
     assert said == [True, False, False, True, True]  # 90 ms is far slower than usual: said at once
     lines = [r.getMessage() for r in caplog.records]
     assert "2 more over 15 ms since the last line, the longest 31 ms" in lines[1]
+
+
+def test_the_tidys_count_never_breaks_a_tuple_another_thread_is_making():
+    """The 24/7 Mac, 0.7 build 8: a Chat Walkers frame failed with "SystemError: tupleobject.c:909: bad argument to
+    internal function". The tidy's list of every object held a tuple the render thread was still making."""
+    import threading
+
+    stop, broke = threading.Event(), []
+
+    def make():
+        while not stop.is_set():
+            try:
+                tuple(i for i in range(37))
+            except SystemError as exc:
+                broke.append(str(exc))
+                return
+
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)
+    worker = threading.Thread(target=make, daemon=True)
+    try:
+        worker.start()
+        end = time.monotonic() + 3
+        looks = 0
+        while time.monotonic() < end and not broke:
+            assert tuple in pacing.kinds_now()
+            looks += 1
+    finally:
+        sys.setswitchinterval(before)
+        stop.set()
+        worker.join(5)
+    assert not broke and looks > 3
