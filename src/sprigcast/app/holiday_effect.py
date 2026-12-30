@@ -1,12 +1,13 @@
-"""A small holiday effect in the main window's top bar (user 2026-12-27): a few flakes, hearts, eggs, petals,
-leaves, bats or confetti drift through the bar behind its buttons. It decorates SprigCast's own window only:
-viewers never see it, and it never touches the preview or chat.
+"""A small holiday effect in the main window's top bar (user 2026-12-27): a few small pieces for the holiday or
+season (holiday_pieces.py draws them) drift through the bar behind its buttons. It decorates SprigCast's own window
+only: viewers never see it, and it never touches the preview or chat.
 
 Light on purpose (user rule: looks never cost PC speed):
 - every piece is drawn once into a small pixmap; a tick only moves them and repaints the few small boxes they
   left and entered, never the whole bar;
-- 15 ticks a second (half that on a weak PC, just as fast across the bar), and only while SprigCast is the window in front: the timer stops when another window is in
-  front, when SprigCast is minimized or hidden, and while live or recording, so the stream gets the PC's power;
+- 15 ticks a second (half that on a weak PC, just as fast across the bar), and only while SprigCast is the window in
+  front: the timer stops when another window is in front, when SprigCast is minimized or hidden, and while live or
+  recording, so the stream gets the PC's power;
 - Settings > Look (Appearance) > Holiday Effects: a switch, then Auto (by the calendar, core/seasons.py) or one
   effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day.
 """
@@ -17,11 +18,13 @@ import math
 import random
 import weakref
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QRegion, QTransform
+from PySide6.QtCore import QEvent, QObject, QRect, QSettings, Qt, QTimer
+from PySide6.QtGui import QPainter, QRegion
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
+from sprigcast.app import holiday_pieces
+from sprigcast.app.holiday_pieces import BURST, FLY, LIT, POP, RISE, TURNS, TWINKLE
 from sprigcast.core import seasons
 
 KEY = "look/holiday_effect"
@@ -29,17 +32,20 @@ ON_KEY = "look/holiday_effects_on"
 BIRTHDAY_KEY = "look/birthday"  # "MM-DD", or empty
 SHOWN_KEY = "look/birthday_shown"  # the year the birthday fireworks last played
 AUTO, OFF = "auto", "off"
-# The pick in Settings, in its order (Auto first, then each effect); the switch beside it turns them all off
-EFFECTS = {"snow": "Snow", "hearts": "Hearts", "eggs": "Eggs", "petals": "Petals", "leaves": "Fall Leaves",
-           "bats": "Bats", "confetti": "Confetti"}
+# The pick in Settings: Auto, then the year in order; the switch beside it turns them all off. The ids are older than
+# the names (snow was the whole of winter): a saved pick keeps working.
+EFFECTS = {"confetti": "New Year", "snow": "Winter", "hearts": "Valentine's Day", "history": "Black History Month",
+           "clovers": "St. Patrick's Day", "petals": "Spring||season", "eggs": "Easter", "summer": "Summer",
+           "fireworks": "Independence Day", "leaves": "Fall", "bats": "Halloween", "veterans": "Veterans Day",
+           "thanksgiving": "Thanksgiving", "christmas": "Christmas"}
 CHOICES = {AUTO: "Auto", **EFFECTS}
-# Auto: the season or holiday the calendar names -> its effect (none for the rest)
-BY_SEASON = {"christmas": "snow", "winter": "snow", "new-year": "confetti", "valentines": "hearts",
-             "spring": "petals", "easter": "eggs", "fall": "leaves", "thanksgiving": "leaves", "halloween": "bats"}
+# Auto: the season or holiday the calendar names -> its effect
+BY_SEASON = {"new-year": "confetti", "winter": "snow", "valentines": "hearts", "black-history": "history",
+             "spring": "petals", "easter": "eggs", "summer": "summer", "fall": "leaves", "halloween": "bats",
+             "veterans": "veterans", "thanksgiving": "thanksgiving", "christmas": "christmas"}
 TICK_MS = 66  # 15 a second: pieces move about a pixel a tick, so it still looks smooth
 WEAK_TICK_MS = 133  # half as often on a weak PC: what lies over a piece is painted again with it, the main cost
-HOW_MANY = {"snow": 22, "hearts": 12, "eggs": 9, "petals": 16, "leaves": 12, "bats": 6, "confetti": 22}
-TURNS = 12  # each turning piece is drawn at this many angles once
+EDGE = 10  # a piece this far outside the bar is out of sight (half the tallest one)
 
 _shown: weakref.WeakSet = weakref.WeakSet()
 
@@ -84,7 +90,14 @@ def effect_for(choice: str, today: _dt.date | None = None, born: tuple[int, int]
     if choice == AUTO:
         if is_birthday(today, born):
             return "confetti"
-        return BY_SEASON.get(seasons.for_date(today or _dt.date.today()))
+        today = today or _dt.date.today()
+        season = seasons.for_date(today)
+        # Two holidays the cards' calendar doesn't have (Easter week goes before St. Patrick's)
+        if season == "spring" and today.month == 3 and 11 <= today.day <= 17:
+            return "clovers"
+        if today.month == 7 and today.day <= 4:
+            return "fireworks"
+        return BY_SEASON.get(season)
     return choice if choice in EFFECTS else None
 
 
@@ -95,159 +108,13 @@ def setting_changed() -> None:
             effect.restart()
 
 
-# Pieces ------------------------------------------------------------------------------
-
-def _heart(s: float) -> QPainterPath:
-    path = QPainterPath()
-    for i in range(61):
-        t = i / 60 * 2 * math.pi
-        x = 16 * math.sin(t) ** 3
-        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
-        point = QPointF(s / 2 + x * s / 36, s / 2 - y * s / 36)
-        path.moveTo(point) if i == 0 else path.lineTo(point)
-    return path
-
-
-def _egg(w: float, h: float) -> QPainterPath:
-    path = QPainterPath()
-    for i in range(49):
-        t = i / 48 * 2 * math.pi
-        x, y = math.sin(t), -math.cos(t)
-        k = 1 - 0.18 * y  # narrower at the top
-        point = QPointF(w / 2 + x * k * w * 0.44, h / 2 + y * h * 0.47)
-        path.moveTo(point) if i == 0 else path.lineTo(point)
-    return path
-
-
-def _leaf(s: float) -> QPainterPath:
-    path, c = QPainterPath(), s / 2
-    lobes = ((-90, 1.0), (-40, .78), (-10, .55), (20, .82), (60, .42), (90, .25), (120, .42), (160, .82), (190, .55),
-             (220, .78))
-    first = True
-    for angle, r in lobes:
-        for a, rr in ((angle, r * .46), (angle + 15, r * .22)):
-            point = QPointF(c + rr * s * math.cos(math.radians(a)), c + rr * s * math.sin(math.radians(a)))
-            path.moveTo(point) if first else path.lineTo(point)
-            first = False
-    path.closeSubpath()
-    return path
-
-
-def _bat(w: float, h: float, flap: float) -> QPainterPath:
-    """flap 1 = wings up, 0 = wings level."""
-    tips = [(.50, .30), (.56, .12), (.58, .30), (.70, .18), (.86, .08), (1.0, .22), (.93, .42), (.86, .62), (.78, .50),
-            (.70, .70), (.60, .58), (.50, .85), (.40, .58), (.30, .70), (.22, .50), (.14, .62), (.07, .42), (0.0, .22),
-            (.14, .08), (.30, .18), (.42, .30), (.44, .12)]
-    path = QPainterPath()
-    for i, (x, y) in enumerate(tips):
-        if abs(x - .5) > .1:  # the wings fold toward the body's line
-            y = .45 + (y - .45) * (0.35 + 0.65 * flap)
-        point = QPointF(x * w, y * h)
-        path.moveTo(point) if i == 0 else path.lineTo(point)
-    path.closeSubpath()
-    return path
-
-
-def _star(s: float) -> QPainterPath:
-    path, c = QPainterPath(), s / 2
-    for k in range(8):
-        a = k * math.pi / 4 - math.pi / 2
-        r = s * .48 if k % 2 == 0 else s * .12
-        point = QPointF(c + r * math.cos(a), c + r * math.sin(a))
-        path.moveTo(point) if k == 0 else path.lineTo(point)
-    path.closeSubpath()
-    return path
-
-
-def _pixmap(w: float, h: float, ratio: float, draw) -> QPixmap:
-    pix = QPixmap(max(1, math.ceil(w * ratio)), max(1, math.ceil(h * ratio)))
-    pix.setDevicePixelRatio(ratio)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    draw(p)
-    p.end()
-    return pix
-
-
-def _turned(pix: QPixmap) -> list[QPixmap]:
-    return [pix.transformed(QTransform().rotate(360 * i / TURNS), Qt.TransformationMode.SmoothTransformation)
-            for i in range(TURNS)]
-
-
-def pieces(effect: str, light: bool, ratio: float, rng: random.Random) -> list[list[QPixmap]]:
-    """The looks one effect picks from; each look is a list of pictures (its angles or wing beats)."""
-    def fill(color: str, alpha: int = 255) -> QColor:
-        c = QColor(color)
-        c.setAlpha(alpha)
-        return c
-
-    looks: list[list[QPixmap]] = []
-    if effect == "snow":
-        for size in (4.0, 5.0, 6.0, 6.5):
-            def dot(p, s=size):
-                p.setBrush(fill("#a7bfd3") if light else fill("#ffffff", 210))
-                p.drawEllipse(QRectF(s * .2, s * .2, s * .6, s * .6))
-            looks.append([_pixmap(size, size, ratio, dot)])
-    elif effect == "hearts":
-        for size, color in ((7, "#ff5c8a"), (8, "#ff8fb1"), (9, "#e8395f")):
-            def heart(p, s=size, c=color):
-                p.setBrush(fill(c, 225))
-                p.drawPath(_heart(s))
-            looks.append([_pixmap(size, size, ratio, heart)])
-    elif effect == "eggs":
-        for body, band in (("#b78cff", "#ffe28a"), ("#7fd4b8", "#ffffff"), ("#ffb3cf", "#8fd0ff"), ("#ffd866", "#ff8fb1")):
-            def egg(p, b=body, n=band):
-                w, h = 7.0, 9.0
-                shape = _egg(w, h)
-                p.setBrush(fill(b))
-                p.drawPath(shape)
-                p.setClipPath(shape)
-                p.setBrush(fill(n))
-                p.drawRect(QRectF(0, h * .48, w, h * .14))
-            looks.append(_turned(_pixmap(7, 9, ratio, egg)))
-    elif effect == "petals":
-        for color in ("#ff9ec7", "#ffc2dc", "#f2a7c8" if light else "#ffffff"):
-            def petal(p, c=color):
-                p.setBrush(fill(c, 230))
-                p.drawEllipse(QRectF(0, 1.2, 4.2, 4.8))
-                p.drawPolygon([QPointF(.8, 2.2), QPointF(2.1, 0), QPointF(3.4, 2.2)])
-            looks.append(_turned(_pixmap(4.2, 6, ratio, petal)))
-    elif effect == "leaves":
-        for color in ("#e2702a", "#ffb347", "#c9471f", "#d99a2b"):
-            def leaf(p, c=color):
-                p.setBrush(fill(c))
-                p.drawPath(_leaf(8))
-            looks.append(_turned(_pixmap(8, 8, ratio, leaf)))
-    elif effect == "bats":
-        color = "#5b3d8f" if light else "#9b7be0"
-        for size in (12.0, 14.0):
-            frames = []
-            for flap in (1.0, .6, .2, .6):
-                def bat(p, s=size, f=flap):
-                    p.setBrush(fill(color))
-                    p.drawPath(_bat(s, s * .55, f))
-                frames.append(_pixmap(size, size * .55, ratio, bat))
-            looks.append(frames)
-    elif effect == "confetti":
-        for color in ("#f2d16b", "#5fd3b0", "#ff7aa2", "#8fb8ff", "#c9a73a" if light else "#ffffff"):
-            def bit(p, c=color):
-                p.setBrush(fill(c))
-                p.drawRoundedRect(QRectF(0, 0, 2.4, 5.5), 1, 1)
-            looks.append(_turned(_pixmap(2.4, 5.5, ratio, bit)))
-        def star(p):
-            p.setBrush(fill("#f2d16b"))
-            p.drawPath(_star(7))
-        looks.append([_pixmap(7, 7, ratio, star)])  # a star that twinkles in place
-    return looks
-
-
 class _Piece:
-    __slots__ = ("frames", "x", "y", "speed", "sway", "phase", "wobble", "spin", "angle", "drift", "twinkle", "box")
+    __slots__ = ("frames", "x", "y", "speed", "sway", "phase", "wobble", "spin", "angle", "drift", "move",
+                 "box", "seen")
 
     def __init__(self) -> None:
         self.box = QRect()
+        self.seen = 1.0
 
 
 class HolidayEffect(QWidget):
@@ -286,18 +153,14 @@ class HolidayEffect(QWidget):
             from sprigcast.app import theme
 
             light = theme.mode_of(theme.chosen_theme()) == "light"
-            looks = pieces(self._effect, light, self.devicePixelRatioF() or 1.0, self._rng)
-            if self._effect == "confetti":
-                stars, looks = looks[-1:], looks[:-1]
-            else:
-                stars = []
+            looks = holiday_pieces.looks(self._effect, light, self.devicePixelRatioF() or 1.0)
+            mix = [look for look in looks for _ in range(look.count)]
+            self._rng.shuffle(mix)  # (every look shows, in a new order along the bar)
             width = max(1, self.width())
-            count = HOW_MANY[self._effect]
-            for i in range(count):
+            for i, look in enumerate(mix):
                 piece = _Piece()
-                piece.twinkle = bool(stars) and i % 5 == 4
-                piece.frames = stars[0] if piece.twinkle else self._rng.choice(looks)
-                piece.x = (i + self._rng.random() * .8) / count * width
+                piece.move, piece.frames = look.move, look.frames
+                piece.x = (i + self._rng.random() * .8) / len(mix) * width
                 piece.y = self._rng.uniform(-10, self.height())
                 piece.speed = self._rng.uniform(14, 26)  # px a second
                 piece.sway = self._rng.uniform(2, 6)
@@ -306,12 +169,16 @@ class HolidayEffect(QWidget):
                 piece.spin = self._rng.choice((-1, 1)) * self._rng.uniform(.3, .8) if len(piece.frames) == TURNS else 0
                 piece.angle = self._rng.uniform(0, TURNS)
                 piece.drift = 0.0
-                if self._effect == "hearts":
-                    piece.speed = -piece.speed * .8  # hearts float up
-                elif self._effect == "bats":
-                    piece.drift = self._rng.choice((-1, 1)) * self._rng.uniform(30, 50)  # bats fly across
+                if look.move == RISE:
+                    piece.speed *= -.8
+                elif look.move == FLY:
+                    piece.drift = self._rng.choice((-1, 1)) * self._rng.uniform(30, 50)
                     piece.speed = 0
                     piece.y = self._rng.uniform(.25, .7) * self.height()
+                elif look.move in (TWINKLE, POP):  # in place, all of it inside the bar
+                    piece.speed = piece.sway = 0
+                    self._settle(piece)
+                    piece.angle = self._rng.uniform(0, BURST)
                 self._pieces.append(piece)
         self._clock = 0.0
         self.update()
@@ -393,10 +260,23 @@ class HolidayEffect(QWidget):
         x = piece.x + piece.sway * math.sin(2 * math.pi * piece.wobble * self._clock + piece.phase)
         return QRect(int(x - w / 2), int(piece.y - h / 2), math.ceil(w) + 1, math.ceil(h) + 1)
 
+    def _seen(self, piece: _Piece) -> float:
+        """How clear a piece is now, 0 to 1 (0 = nothing to paint: a sparkle between glints, a burst gone out)."""
+        if piece.move == TWINKLE:
+            return max(0.0, math.sin(2 * math.pi * .5 * self._clock + piece.phase)) ** 2
+        return 0.0 if piece.move == POP and int(piece.angle) % BURST >= LIT else 1.0
+
+    def _settle(self, piece: _Piece) -> None:
+        """A height where the whole piece is inside the bar."""
+        half = piece.frames[0].height() / (piece.frames[0].devicePixelRatio() or 1.0) / 2 + 1
+        piece.y = self._rng.uniform(half, max(half, self.height() - half))
+
     def _frame_of(self, piece: _Piece) -> int:
+        if piece.move == POP:
+            return int(piece.angle) % BURST
         if len(piece.frames) == TURNS:
             return int(piece.angle) % TURNS
-        if len(piece.frames) > 1:  # a bat's wing beats, 8 a second
+        if len(piece.frames) > 1:  # wing beats, 8 a second
             return int(self._clock * 8 + piece.phase) % len(piece.frames)
         return 0
 
@@ -407,24 +287,33 @@ class HolidayEffect(QWidget):
         dirty = QRegion()
         for piece in self._pieces:
             before = piece.box
-            if not piece.twinkle:
+            if piece.move == POP:
+                piece.angle += step * 8
+                if piece.angle >= BURST:  # gone out: the next one somewhere else
+                    piece.angle -= BURST
+                    piece.x = self._rng.uniform(0, width)
+                    self._settle(piece)
+            elif piece.move != TWINKLE:
                 piece.y += piece.speed * step
                 piece.x += piece.drift * step
                 piece.angle += piece.spin * TURNS * step
-                if piece.y > height + 8:
-                    piece.y = -8
+                if piece.y > height + EDGE:
+                    piece.y = -EDGE
                     piece.x = self._rng.uniform(0, width)
-                elif piece.y < -8:
-                    piece.y = height + 8
+                elif piece.y < -EDGE:
+                    piece.y = height + EDGE
                     piece.x = self._rng.uniform(0, width)
                 if piece.x > width + 12:
                     piece.x = -12
                 elif piece.x < -12:
                     piece.x = width + 12
             piece.box = self._place(piece)
-            if before != piece.box or piece.twinkle or len(piece.frames) not in (1, TURNS):
+            seen = self._seen(piece)
+            if (seen or piece.seen) and (before != piece.box or piece.move == TWINKLE
+                                         or len(piece.frames) not in (1, TURNS)):
                 dirty += before
                 dirty += piece.box
+            piece.seen = seen
         if not dirty.isEmpty():
             self.update(dirty)
 
@@ -438,9 +327,9 @@ class HolidayEffect(QWidget):
                 piece.box = self._place(piece)
             if not piece.box.intersects(area):
                 continue
-            if piece.twinkle:
-                p.setOpacity(max(0.0, math.sin(2 * math.pi * .5 * self._clock + piece.phase)) ** 2)
+            if piece.move == TWINKLE:
+                p.setOpacity(self._seen(piece))
             p.drawPixmap(piece.box.topLeft(), piece.frames[self._frame_of(piece)])
-            if piece.twinkle:
+            if piece.move == TWINKLE:
                 p.setOpacity(1.0)
         p.end()

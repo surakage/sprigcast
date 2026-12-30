@@ -37,10 +37,44 @@ def test_auto_follows_the_calendar_and_the_birthday():
     assert he.effect_for(he.AUTO, dt.date(2027, 2, 10)) == "hearts"
     assert he.effect_for(he.AUTO, dt.date(2027, 10, 28)) == "bats"
     assert he.effect_for(he.AUTO, dt.date(2027, 3, 26)) == "eggs"  # Easter 2027 is 28 March
-    assert he.effect_for(he.AUTO, dt.date(2027, 7, 1)) is None  # summer: nothing
+    assert he.effect_for(he.AUTO, dt.date(2027, 3, 17)) == "clovers"  # not on the cards' calendar
+    assert he.effect_for(he.AUTO, dt.date(2027, 3, 18)) == "petals"
+    assert he.effect_for(he.AUTO, dt.date(2024, 3, 30)) == "eggs"
+    assert he.effect_for(he.AUTO, dt.date(2027, 7, 4)) == "fireworks"
+    assert he.effect_for(he.AUTO, dt.date(2027, 7, 5)) == "summer"
+    assert he.effect_for(he.AUTO, dt.date(2027, 11, 11)) == "veterans"
+    assert he.effect_for(he.AUTO, dt.date(2027, 12, 24)) == "christmas"
     assert he.effect_for(he.AUTO, dt.date(2027, 7, 1), born=(7, 1)) == "confetti"
     assert he.effect_for(he.OFF, dt.date(2026, 12, 27)) is None
     assert he.effect_for("leaves", dt.date(2027, 7, 1)) == "leaves"
+
+
+def test_every_day_of_the_year_shows_something():
+    day = dt.date(2028, 1, 1)
+    shown = {he.effect_for(he.AUTO, day + dt.timedelta(days=i)) for i in range(366)}
+    assert shown == set(he.EFFECTS)
+
+
+@pytest.mark.parametrize("effect", list(he.EFFECTS))
+def test_each_effect_is_a_light_mix_that_shows_all_its_looks(app, effect):
+    """(user 2026-12-30: more variety) Several looks each, few pieces, small pictures; the ones that stay in place
+    are never cut by the bar's edge."""
+    QSettings().setValue(he.KEY, effect)
+    window = QWidget()
+    window.resize(1600, 44)
+    bar = he.HolidayEffect(window)
+    window.show()
+    bar.restart()
+    looks = {id(piece.frames): piece.frames for piece in bar._pieces}
+    assert len(looks) >= 3 and len(bar._pieces) <= 32
+    assert all(not frame.isNull() for frames in looks.values() for frame in frames)
+    assert sum(f.width() * f.height() * 4 for frames in looks.values() for f in frames) < 150_000
+    for _ in range(200):
+        bar._tick()
+        for piece in bar._pieces:
+            if piece.move in (he.TWINKLE, he.POP):
+                assert piece.box.top() >= 0 and piece.box.bottom() <= 44
+    window.close()
 
 
 def test_a_29_february_birthday_still_comes_in_other_years():
