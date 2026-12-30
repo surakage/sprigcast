@@ -28,7 +28,7 @@ enabled = false
 [[d1_databases]]
 binding = "DB"
 database_name = "sprigcast-account"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "78e9e297-dea3-4b4a-9c3f-e5f8b1f35cfd"
 
 # At most 60 calls a minute from one address.
 [[ratelimits]]
