@@ -34,25 +34,15 @@ SHOWN_KEY = "look/birthday_shown"  # the year the birthday fireworks last played
 AUTO, OFF = "auto", "off"
 # The pick in Settings: Auto, then the year in order; the switch beside it turns them all off. The ids are older than
 # the names (snow was the whole of winter): a saved pick keeps working.
-EFFECTS = {"confetti": "New Year", "snow": "Winter", "lunar": "Lunar New Year", "hearts": "Valentine's Day",
-           "history": "Black History Month", "clovers": "St. Patrick's Day", "petals": "Spring||season",
-           "eggs": "Easter", "summer": "Summer", "fireworks": "Independence Day", "leaves": "Fall",
-           "bats": "Halloween", "veterans": "Veterans Day", "thanksgiving": "Thanksgiving", "hanukkah": "Hanukkah",
-           "christmas": "Christmas"}
+EFFECTS = {"confetti": "New Year", "snow": "Winter", "hearts": "Valentine's Day", "history": "Black History Month",
+           "clovers": "St. Patrick's Day", "petals": "Spring||season", "eggs": "Easter", "summer": "Summer",
+           "fireworks": "Independence Day", "leaves": "Fall", "bats": "Halloween", "veterans": "Veterans Day",
+           "thanksgiving": "Thanksgiving", "christmas": "Christmas"}
 CHOICES = {AUTO: "Auto", **EFFECTS}
 # Auto: the season or holiday the calendar names -> its effect
 BY_SEASON = {"new-year": "confetti", "winter": "snow", "valentines": "hearts", "black-history": "history",
              "spring": "petals", "easter": "eggs", "summer": "summer", "fall": "leaves", "halloween": "bats",
              "veterans": "veterans", "thanksgiving": "thanksgiving", "christmas": "christmas"}
-# Two holidays that move by their own calendars, as (month, day) from 2026 to 2050: the evening Hanukkah starts, and
-# the first day of the Lunar New Year.
-HANUKKAH = dict(enumerate((
-    (12, 4), (12, 24), (12, 12), (12, 1), (12, 20), (12, 9), (11, 27), (12, 16), (12, 6), (12, 25), (12, 13), (12, 2),
-    (12, 21), (12, 11), (11, 29), (12, 17), (12, 7), (12, 26), (12, 14), (12, 3), (12, 23), (12, 12), (11, 29),
-    (12, 19), (12, 9)), 2026))
-LUNAR = dict(enumerate((
-    (2, 17), (2, 6), (1, 26), (2, 13), (2, 3), (1, 23), (2, 11), (1, 31), (2, 19), (2, 8), (1, 28), (2, 15), (2, 4),
-    (1, 24), (2, 12), (2, 1), (1, 22), (2, 10), (1, 30), (2, 17), (2, 6), (1, 26), (2, 14), (2, 2), (1, 23)), 2026))
 TICK_MS = 66  # 15 a second: pieces move about a pixel a tick, so it still looks smooth
 WEAK_TICK_MS = 133  # half as often on a weak PC: what lies over a piece is painted again with it, the main cost
 EDGE = 10  # a piece this far outside the bar is out of sight (half the tallest one)
@@ -102,25 +92,13 @@ def effect_for(choice: str, today: _dt.date | None = None, born: tuple[int, int]
             return "confetti"
         today = today or _dt.date.today()
         season = seasons.for_date(today)
-        # Holidays the cards' calendar doesn't have (Easter week goes before St. Patrick's)
-        if _within(today, HANUKKAH, 0, 8) and (today.month, today.day) not in ((12, 24), (12, 25)) \
-                and season != "new-year":
-            return "hanukkah"
-        if _within(today, LUNAR, -1, 6) and (today.month, today.day) != (2, 14):  # its eve and first week
-            return "lunar"
+        # Two holidays the cards' calendar doesn't have (Easter week goes before St. Patrick's)
         if season == "spring" and today.month == 3 and 11 <= today.day <= 17:
             return "clovers"
         if today.month == 7 and today.day <= 4:
             return "fireworks"
         return BY_SEASON.get(season)
     return choice if choice in EFFECTS else None
-
-
-def _within(today: _dt.date, dates: dict[int, tuple[int, int]], first: int, last: int) -> bool:
-    """True from `first` to `last` days after this year's date."""
-    if today.year not in dates:
-        return False
-    return first <= (today - _dt.date(today.year, *dates[today.year])).days <= last
 
 
 def setting_changed() -> None:

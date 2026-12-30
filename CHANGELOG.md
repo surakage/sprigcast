@@ -26,7 +26,7 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
 
-- Holiday Effects: small pieces drift through the top bar, a different mix for each of 16 holidays and seasons
+- Holiday Effects: small pieces drift through the top bar, a different mix for each of 14 holidays and seasons
   (snowflakes, candy canes, clovers, butterflies, fireworks, pumpkins...), by the calendar or one you pick. They rest while live or recording. Set your birthday for a small surprise that day
   (Settings > Look).
 - Tools > Lights: control Wi-Fi lights (Elgato, Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) from SprigCast, with
