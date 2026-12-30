@@ -288,6 +288,37 @@ def _texts(value) -> list[str]:
     return []
 
 
+def _step_words(cls) -> set[str]:
+    """The words on a plugin's settings steps and their cards (app/step_cards.py says how each one is written)."""
+    def spec(name: str) -> dict:
+        return dict(getattr(cls, name, None) or {})
+
+    def noted(value) -> list[str]:  # an icon, (icon, second line) or (icon, (key, count, "{n} Puzzles", "1 Puzzle"))
+        note = value[1] if isinstance(value, (tuple, list)) and len(value) > 1 else None
+        return [note] if isinstance(note, str) else [w for w in tuple(note or ())[2:] if isinstance(w, str)]
+
+    found = {step[0] for step in tuple(getattr(cls, "steps", None) or ())}
+    found.update(spec("step_bars").values(), spec("step_tabs").values())
+    for card in spec("switch_cards").values():
+        found.update(noted(card))
+    for picks in spec("pick_cards").values():
+        for card in dict(picks).values():
+            found.update(noted(card))
+    for name, note, *_rest in spec("setups").get("cards", ()):
+        found.update((name, note))
+    for name, words, *_rest in spec("opens").values():
+        found.update((name, words))
+    for cards in spec("page_cards").values():
+        for name, _icon, _keys, blank in cards:
+            found.update((name, blank))
+    for grid in spec("tile_grid").values():
+        found.update(words for _kind, words in grid.get("kinds", ()))
+        found.update(dict(grid.get("short") or {}).values())
+        found.update((grid.get("edit"), grid.get("reset")))
+    found.update(word for _key, word in spec("number_pairs").values())
+    return {w for w in found if isinstance(w, str)}
+
+
 def plugin_strings() -> list[str]:
     """The words a plugin's pop-up and store card show that no tr("...") call writes out: its card and tab titles,
     field names (made from its settings' keys), labels, units, drop-down choices, buttons and Looks, and its store
@@ -316,6 +347,7 @@ def plugin_strings() -> list[str]:
     found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values())
     for cls in list(source_mod._REGISTRY.values()):
         found.update(_texts(getattr(cls, "label", None)))
+        found.update(_step_words(cls))
         cards = tuple(getattr(cls, "cards", None) or ())
         found.update(title for title, _keys in cards if isinstance(title, str))
         found.update(_texts(getattr(cls, "tabs", None) or ()))
