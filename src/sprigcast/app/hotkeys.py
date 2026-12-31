@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QObject, Signal
@@ -263,6 +264,7 @@ class Hotkeys(QObject):
 
     triggered = Signal(str)
     pressed = Signal(str, str)  # (action, "global" or "window"): what the window acts on and logs (row 199)
+    _again = Signal(object)  # keys that waited for a listener that couldn't be made: apply them on the UI thread
 
     def __init__(self, window: QWidget):
         super().__init__(window)
@@ -271,13 +273,26 @@ class Hotkeys(QObject):
         self._listener = None
         self._shortcuts: list[QShortcut] = []
         self._last_fired = ("", "", 0.0)
+        self._making: threading.Thread | None = None  # Windows: an empty listener being made off the window's thread
+        self._pending: dict[str, str] | None = None  # keys that came while it was being made
+        self._again.connect(self.apply)
 
     def apply(self, hotkeys: dict[str, str]) -> None:
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
         # Windows: a garden with no hotkeys keeps the listener too, with nothing to listen for, so the next garden
         # with some doesn't make a new one on the window's thread (Dew, build 13: 409-812 ms on Test Garden -> Main).
-        if sys.platform == "win32" and self._swap(bindings):
-            return
+        if sys.platform == "win32":
+            if self._swap(bindings):
+                return
+            if self._making is not None:  # one is being made: it takes these when ready
+                self._pending = bindings
+                return
+            if not bindings and self._listener is None:
+                # The first garden has no hotkeys (Dew, build 14: Test Garden after a restart, then Main held 822 ms):
+                # make the empty listener now, off the window's thread, so the next garden's keys only swap in.
+                self.stop()
+                self._make_empty()
+                return
         self.stop()
         if not bindings:
             return
@@ -304,6 +319,33 @@ class Hotkeys(QObject):
             self._listener = None
             self._window_shortcuts(bindings)
             self.mode = "window"
+
+    def _make_empty(self) -> None:
+        def make() -> None:
+            listener = None
+            try:
+                from pynput import keyboard
+
+                listener = _AnyKeys(keyboard)({})
+                listener.daemon = True
+                listener.start()
+            except Exception as exc:  # noqa: BLE001 - pynput missing: the keys that wait go the usual way
+                log.info("global hotkeys: the listener couldn't be made ahead (%s)", type(exc).__name__)
+                listener = None
+            if self._making is not thread:  # stopped meanwhile (SprigCast closing)
+                if listener is not None:
+                    listener.stop()
+                return
+            self._listener = listener
+            pending, self._pending = self._pending, None
+            self._making = None
+            if pending and not (listener is not None and self._swap(pending)):
+                self._again.emit(pending)
+
+        thread = threading.Thread(target=make, name="hotkeys-listener", daemon=True)
+        self._making = thread
+        self._pending = None
+        thread.start()
 
     def _swap(self, bindings: dict[str, str]) -> bool:
         """Windows: the running listener takes the new keys in place. A new listener works out the keyboard layout
@@ -367,6 +409,8 @@ class Hotkeys(QObject):
         self.triggered.emit(action)
 
     def stop(self) -> None:
+        self._making = None  # one being made stops itself when it's ready
+        self._pending = None
         if self._listener is not None:
             try:
                 self._listener.stop()
