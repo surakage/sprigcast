@@ -139,3 +139,28 @@ def test_lights_pick_colors_in_sprigcasts_own_pop_up():
 
     text = (Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app" / "lights_window.py").read_text("utf-8")
     assert "QColorDialog" not in text and "pick_color(" in text
+
+
+def test_style_rules_and_font_file_fold_under_advanced():
+    """(row 35) Style Rules, a box for typed codes, took a third of Pick a Look in most plugins."""
+    import sys
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    import sprigcast.store
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+    from sprigcast.plugins import load_plugin_file
+
+    load_plugin_file(Path(sprigcast.store.__path__[0]) / "break_guard.py")
+    mod = sys.modules["sprigcast_plugin_break_guard"]
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog("x", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    fold = d.advanced_fold
+    assert fold.property("open") is False and not d.fields["custom_look"].isVisibleTo(d)
+    fold.click()
+    assert fold.property("open") is True
+    d.close()

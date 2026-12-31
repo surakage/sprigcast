@@ -18,9 +18,10 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import logging
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -38,7 +39,53 @@ from sprigcast.core.lang import tr, tt
 
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
+log = logging.getLogger(__name__)
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
+
+
+def _advanced_fold(dialog, inner, rows: list) -> None:
+    """(Petal, build 16 row 35) Pick a Look's Font File and Style Rules under one Advanced line, folded: Style Rules,
+    a box for typed codes, took a third of the step in most plugins. Open from the start when either is in use."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app import icons
+
+    head = QFrame()
+    head.setObjectName("setRow")
+    line = QHBoxLayout(head)
+    line.setContentsMargins(2, 0, 0, 0)
+    head.setFixedHeight(40)
+    name = QLabel(tt("Advanced"))
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+    line.addWidget(name, 1)
+    fold = QPushButton()
+    fold.setObjectName("advancedFold")
+    fold.setFixedSize(30, 30)
+    fold.setIconSize(QSize(16, 16))
+    fold.setAutoDefault(False)
+    fold.setCursor(Qt.CursorShape.PointingHandCursor)
+    fold.setAccessibleName(tt("Advanced"))
+    fold.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 0; padding: 0; }")
+    line.addWidget(fold)
+    inner.addWidget(head)
+    for row in rows:
+        inner.addWidget(row)
+    edit = dialog.fields.get("custom_look") if hasattr(dialog, "fields") else None
+    font = getattr(getattr(getattr(dialog, "extras", None), "font_file", None), "path", "")
+    in_use = bool((edit.toPlainText().strip() if edit is not None and hasattr(edit, "toPlainText") else "") or font)
+
+    def show(on: bool) -> None:
+        for row in rows:
+            row.setVisible(on)
+        fold.setIcon(icons.icon("chevron-up" if on else "chevron-down", theme.TEXT_BRIGHT, 16))
+        fold.setToolTip(tt("Hide") if on else tt("Show"))
+        fold.setProperty("open", on)
+
+    fold.clicked.connect(lambda: show(not fold.property("open")))
+    head.mousePressEvent = lambda _e: show(not fold.property("open"))
+    show(in_use)
+    dialog.advanced_fold = fold
+    log.debug("plugin steps: Advanced folded %s (%d rows)", "open" if in_use else "shut", len(rows))
 LOOK_TITLE = "Pick a Look"
 MORE_TITLE = "More"
 NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
@@ -314,8 +361,8 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setObjectName("boardReset")
-        button.setStyleSheet(f"QPushButton#boardReset {{ background: {theme.CLOSE_RED}; color: #ffffff;"
-                             " border: none; border-radius: 14px; padding: 6px 16px; font-weight: 700; }")
+        # (Petal, build 16 row 41) the same red as Clear Data beside it, not a second red
+        button.setStyleSheet(theme.REMOVE_PILL.replace("QPushButton", "QPushButton#boardReset"))
         _ask_twice(button, "Reset Now", board.reset_now)
         line.addWidget(button)
         lay.addWidget(row)
@@ -1113,6 +1160,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 pick.setMinimumWidth(widest)
         own_page = more and bool(tab_names)  # (user 12-27) More is its own page from the Steps list, no Show bar
         font_here = title == LOOK_TITLE or (more and not any(t == LOOK_TITLE for t, _m in steps))
+        advanced = []  # (Petal, build 16 row 35) Font File and Style Rules, folded under one Advanced line
         if font_here:  # (Petal check 421) Font File at the foot of Pick a Look, with Style Rules
             if dialog.extras is not None:  # Font File: a card plugin's own font from a file
                 from PySide6.QtWidgets import QFrame
@@ -1122,9 +1170,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 file_row = dialog.extras.font_file_row()
                 file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
-                inner.addWidget(line)
+                advanced.append(line)
         for key in last_rows:
-            inner.addWidget(_row(dialog, key, made[key], _label, inner.parentWidget()))
+            advanced.append(_row(dialog, key, made[key], _label, inner.parentWidget()))
+        if advanced:
+            _advanced_fold(dialog, inner, advanced)
         if more and not own_page:
             toggle = QPushButton(tt("Show"))
             toggle.setCheckable(True)
