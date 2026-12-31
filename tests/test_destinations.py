@@ -1295,3 +1295,43 @@ def test_the_places_window_keeps_one_width_and_the_account_beside_the_name(app, 
         assert not dialog.page.signin_state.isVisibleTo(dialog) and not dialog.page.twitch_label.isVisibleTo(dialog)
     assert widths == {place_dialog.WIDE}
     dialog.reject()
+
+
+def test_clips_alone_on_the_encoder_are_not_called_full():
+    """Dew, PC 2026-12-31: "Encoder 59% busy · no room for more" with nothing live, only Clips. With "Same as stream"
+    going live moves Clips onto the stream's encoder, so that load says nothing about the stream fitting."""
+    from sprigcast.app.destinations import room_line
+
+    assert room_line(59.0, 2, clips=2, clips_give_way=True) == (
+        True, "Encoder 59% busy, all of it Clips · going live moves them onto the stream's")
+    assert room_line(59.0, 2, clips=2) == (False, "Encoder 59% busy, all of it Clips · no room for a stream beside them")
+    assert room_line(30.0, 3, clips=1) == (True, "Encoder 30% busy (1 of 3 encodes are Clips) · room for about 5 more")
+
+
+def test_garden_check_logs_what_the_encoder_line_is_said_from(caplog):
+    import logging
+
+    from sprigcast.app.destinations import log_room
+
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.destinations"):
+        said = log_room(None, 59.0, 2, 2, True, True)
+        log_room(said, 61.0, 2, 2, True, True)  # same verdict: not again
+    lines = [r.getMessage() for r in caplog.records if "garden check: encoder" in r.getMessage()]
+    assert lines == ["garden check: encoder 59% busy with 2 encode(s), 2 of them Clips' own "
+                     "(they move onto the stream's when it goes live): room"]
+
+
+def test_clips_own_encodes_are_counted():
+    from types import SimpleNamespace as NS
+
+    from sprigcast.app import main_window
+
+    enc = NS(running=True)
+    w = NS(replay=NS(_borrowed=set(), canvas_ids=["main", "vertical"], buffers=[enc, NS(running=True)], _next={}),
+           streaming=None, collection=NS(recording=NS(same_as_stream=True)))
+    clips, give_way = main_window.MainWindow._clip_encodes(w)
+    assert (clips, give_way) == (2, True)
+    w.replay._borrowed = {"main"}
+    assert main_window.MainWindow._clip_encodes(w) == (1, True)
+    w.streaming = object()
+    assert main_window.MainWindow._clip_encodes(w)[1] is False
