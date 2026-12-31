@@ -3370,3 +3370,31 @@ def test_letter_race_plays_on_when_its_answers_cannot_be_read(monkeypatch, tmp_p
     monkeypatch.setattr(lw, "FILE", tmp_path / "answers.txt.gz")
     monkeypatch.setattr(lw, "_LISTS", None)
     assert lw.load() == {} and lw.ready() and lw.answers("An animal") is None  # any answer with the letter counts
+
+
+def test_tier_vote_settings_preview_shows_each_step_close_up():
+    """(Petal's review of every plugin, 2026-12-31) The settings' Preview was the whole card at 190 px: nothing on it
+    could be read. Each step that has something to show gets that part of the real card, as large as the card."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    titles = [title for title, _keys in cls.steps]
+    assert set(cls.tab_samples) <= set(titles) and set(cls.tab_samples.values()) == set(tv.CLOSE_UPS)
+    assert not set(tv.CLOSE_UPS) & {sid for sid, _l, _p in cls.simulations(dict(cls.defaults))}  # not in the Test menu
+    for boxes in tv.CLOSE_UPS.values():
+        for x, y, w, h in boxes:  # the card's own shape, inside the card
+            assert abs(w / h - tv.W / tv.H) < 0.01 and x >= 0 and y >= 0 and x + w <= tv.W and y + h <= tv.H
+    whole = cls.sample(dict(cls.defaults))
+    for mode in ("chat", "mine"):
+        seen = set()
+        for moment in tv.CLOSE_UPS:
+            near = cls.sample({**cls.defaults, "mode": mode}, simulation=moment)
+            assert (near.width(), near.height()) == (whole.width(), whole.height()) == (tv.W, tv.H)
+            assert near != whole
+            seen.add(near.cacheKey())
+        assert len(seen) == len(tv.CLOSE_UPS)
+    half = cls.sample(dict(cls.defaults), 0.5, "tab:tiers")
+    assert (half.width(), half.height()) == (tv.W // 2, tv.H // 2)

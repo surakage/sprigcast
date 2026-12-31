@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 90, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 91, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1821,6 +1821,22 @@ def paint_layers(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.
 
 PREVIEWS = {"vote": "A Vote", "drag": "I Drag"}  # right-click > Preview
 PREVIEW_S = 8.0
+# (Petal's review of every plugin, 2026-12-31: "a preview you can read") the settings' small Preview shows the part of
+# the card a step is about, close up: {moment: (the part while chat votes, the part while I drag)}, each the
+# card's own shape (x, y, w, h). The real painter draws the whole card larger and this part is cut from it.
+CLOSE_UPS = {"tab:start": ((729.0, 148.0, 551.0, 310.0), (760.0, 252.0, 520.0, 292.5)),
+             "tab:lists": ((24.0, 28.0, 640.0, 360.0), (24.0, 28.0, 640.0, 360.0)),
+             "tab:tiers": ((24.0, 136.0, 848.0, 477.0), (24.0, 136.0, 848.0, 477.0)),
+             "tab:look": ((0.0, 0.0, 640.0, 360.0), (0.0, 0.0, 640.0, 360.0))}
+
+
+def close_up(view: dict[str, Any], settings: dict[str, Any], detail: float, box: tuple[float, float, float, float]):
+    """That part of the card, as large as the card (for the settings' Preview)."""
+    x, y, w, _h = box
+    zoom = W / w
+    whole = paint(view, settings, detail * zoom)
+    k = detail * zoom
+    return whole.copy(round(x * k), round(y * k), round(W * detail), round(H * detail))
 
 
 def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any]:
@@ -1960,6 +1976,8 @@ class TierVoteSource(Source):
     # pop-up now; the Tier Board opens from here in both ways (Bramble's shared rows)
     live_choices = {"first_list": lambda values: first_lists(values)}
     row_buttons = {"board": ("Tier Board", "Open Board", lambda values, dialog: open_board(api_of(dialog)))}
+    tab_samples = {"Quick Start": "tab:start", "The Lists": "tab:lists", "The Tiers": "tab:tiers",
+                   "The Game": "tab:start", "Pick a Look": "tab:look"}
     step_bars = {"play_twitch": "Chat Plays", "tiers": "Tiers", "lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
     sleeps = True
     keeps_picture = True
@@ -1972,7 +1990,10 @@ class TierVoteSource(Source):
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         mine = simulation == "drag" if simulation in PREVIEWS else settings.get("mode") == "mine"
-        return paint(sample_view(mine, tiers_of(settings.get("tiers"))), {**cls.defaults, **settings}, detail)
+        shown, settings = sample_view(mine, tiers_of(settings.get("tiers"))), {**cls.defaults, **settings}
+        if simulation in CLOSE_UPS:  # a step of the settings: what it is about, close enough to read
+            return close_up(shown, settings, detail, CLOSE_UPS[simulation][mine])
+        return paint(shown, settings, detail)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
