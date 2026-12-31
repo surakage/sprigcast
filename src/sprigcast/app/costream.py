@@ -25,7 +25,7 @@ from typing import Any
 
 from sprigcast.app import starter_templates as st
 from sprigcast.core.edit import cover
-from sprigcast.core.scene import PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import NESTED_FOLDER, PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
 
 NAME = "Co-Stream"
 PARTNERS = ("here", "link")
@@ -192,8 +192,8 @@ def make_bloom(collection: SceneCollection, partner: str, *, camera: tuple[str, 
     items += [b.place("Chat Box", CHAT, canvas), b.place("Socials Bar", SOCIALS, canvas),
               b.place("Alerts", ALERTS, canvas)]
 
-    nested = next((f for f in collection.part_folders() if f.name == "Nested Scenes"), None) \
-        or collection.add_folder(canvas.id, "Nested Scenes", holds="part")
+    nested = next((f for f in collection.part_folders() if f.name == NESTED_FOLDER), None) \
+        or collection.add_folder(canvas.id, NESTED_FOLDER, holds="part")
     name = _free_name(collection, canvas.id)
     sprig = Scene(id=collection.new_id("part"), name=name, canvas=canvas.id, kind="part", folder=nested.id,
                   items=items)

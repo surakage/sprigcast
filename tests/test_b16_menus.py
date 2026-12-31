@@ -109,3 +109,33 @@ def test_link_with_and_projector_rows_never_repeat_a_canvas_or_read_alike():
                      "d": "Ending", "e": "Gaming", "f": "Gaming 2"}
     link = twin_names(scenes[1:4], "horizontal", always=True)
     assert link == {"b": "Be right back (vertical)", "c": "Starting soon (vertical)", "d": "Ending (vertical)"}
+
+
+def test_transform_rows_wear_fitting_icons():
+    """(row 26) Move wore a water drop, Remove Crop a bin, and some Transform rows had none."""
+    from sprigcast.app.menu_look import job_tile
+
+    assert job_tile("Move to Folder")[0] == "folder" and job_tile("Move Earlier")[0] == "grip"
+    assert job_tile("Remove crop")[0] == "shapes" and job_tile("Remove")[0] == "trash"
+    for words in ("Fit to canvas", "Fill canvas (crop edges)", "Stretch to canvas", "Center on canvas", "Left edge",
+                  "Middle across", "Bottom edge", "Reset transform", "Bring to front", "Send to back",
+                  "Start From Other Canvas", "Copy place and size", "Paste place and size"):
+        assert job_tile(words) is not None, words
+
+
+def test_an_old_nested_scenes_folder_is_nested_blooms_once_loaded():
+    """(row 31) SprigCast's word is bloom, not scene."""
+    from sprigcast.core.scene import NESTED_FOLDER, Canvas, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    col.add_folder("horizontal", "Nested Scenes", holds="part")
+    again = SceneCollection.from_json(col.to_text())
+    assert [f.name for f in again.part_folders()] == [NESTED_FOLDER] == ["Nested Blooms"]
+
+
+def test_lights_pick_colors_in_sprigcasts_own_pop_up():
+    """(row 30) not the computer's own color window."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app" / "lights_window.py").read_text("utf-8")
+    assert "QColorDialog" not in text and "pick_color(" in text

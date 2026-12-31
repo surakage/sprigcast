@@ -823,7 +823,7 @@ def _stops() -> list[Stop]:
              "your camera, your screen, a text, a plugin.") + " " + tr(
              "A group holds several sprigs, so they move, hide and show as one, like a camera with its frame. Put a "
              "group in many blooms and a change to it shows in all of them. A new bloom comes with a group of its own, "
-             "kept in the Nested Scenes folder."), _attr("library"), mode="build", prepare=blooms_tab),
+             "kept in the Nested Blooms folder."), _attr("library"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Pick what to "
              "start from, switch on what goes in it, and press Create. Next lights up once it's made.") + " " + tr(
              # (0.7) New Bloom's sheet makes the bloom, its group and its sprigs

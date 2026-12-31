@@ -192,12 +192,13 @@ class LightRow(QWidget):
         self._mark(color)
 
     def _pick_color(self) -> None:
-        from PySide6.QtGui import QColor
-        from PySide6.QtWidgets import QColorDialog
+        from sprigcast.app.color_picker import pick_color
 
         st = key_lights.known(self.light_id)
-        picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.lights_window,
-                                       tt("Light Color"))
+        # (Petal, build 16 row 30) SprigCast's own Color pop-up, not the computer's color window; a light has no
+        # see-through, so no alpha
+        picked = pick_color(st.color if st and st.color else "#ff0000", self.lights_window, tt("Light Color"),
+                            alpha=False)
         if picked.isValid():
             self._color(picked.name())
 

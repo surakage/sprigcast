@@ -443,6 +443,8 @@ CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas
 # picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
 PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
+NESTED_FOLDER = "Nested Blooms"  # the folder of each bloom's own sprigs (Petal, build 16 row 31)
+OLD_NESTED = "Nested Scenes"  # its name before: renamed as a garden loads
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
@@ -1094,7 +1096,7 @@ class SceneCollection(BaseModel):
         return [f for f in self.folders if f.canvas == canvas_id and f.holds == "show"]
 
     def part_folders(self) -> list[SceneFolder]:
-        """The sprig folders, like "Nested Scenes", "Audio Scenes" or "Browser Scenes"."""
+        """The sprig folders, like "Nested Blooms", "Audio Scenes" or "Browser Scenes"."""
         return [f for f in self.folders if f.holds == "part"]
 
     def folder(self, folder_id: str) -> SceneFolder:
@@ -2508,7 +2510,7 @@ class SceneCollection(BaseModel):
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
-        becomes that sprig's vertical shape. New sprigs go in the Nested Scenes folder. Returns them."""
+        becomes that sprig's vertical shape. New sprigs go in the Nested Blooms folder. Returns them."""
         made: list[Scene] = []
         by_bloom: dict[str, Scene] = {}
         kinds = {c.id: c.kind for c in self.sources}
@@ -2530,8 +2532,8 @@ class SceneCollection(BaseModel):
             while name in taken:
                 name, n = f"{show.name} {n}", n + 1
             part, _placement = self.make_part(show, list(range(len(show.items))), name)
-            folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None) \
-                or self.add_folder(show.canvas, "Nested Scenes", holds="part")
+            folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None) \
+                or self.add_folder(show.canvas, NESTED_FOLDER, holds="part")
             part.folder = folder.id
             by_bloom[show.id] = part
             made.append(part)
@@ -3420,7 +3422,7 @@ class SceneCollection(BaseModel):
         name, n = bloom.name, 2
         while name in taken:
             name, n = f"{bloom.name} {n}", n + 1
-        folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None)
+        folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None)
         part = Scene(id=self.new_id("part"), name=name, canvas=family[0].canvas, kind="part",
                      folder=folder.id if folder is not None else None)
         self.scenes.append(part)
@@ -3751,6 +3753,10 @@ class SceneCollection(BaseModel):
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:
             collection.sprigs_by_hand = 0
+        for folder in collection.folders:  # (Petal, build 16 row 31) SprigCast's word: a bloom, not a scene
+            if folder.name == OLD_NESTED:
+                folder.name = NESTED_FOLDER
+                log.info("garden: folder %r renamed %r", OLD_NESTED, NESTED_FOLDER)
         return collection
 
     def with_overlay(self) -> "SceneCollection":
