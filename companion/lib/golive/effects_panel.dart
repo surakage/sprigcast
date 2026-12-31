@@ -418,9 +418,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
       // a short panel (a small phone, a flip half open) gets smaller tiles, never a clipped slider
       tiles = LayoutBuilder(
         builder: (context, box) {
-          // a wide panel (an open fold, a tablet) with room for two rows: the tiles wrap (Petal)
-          if (box.maxWidth >= 560 && box.maxHeight >= 2 * (most + 3 + two) + 8) {
-            return _grid(5, items, ratio: most / (most + 3 + two), least: most + 3 + two);
+          // an open fold or a tablet with room for two rows: the tiles wrap (Petal)
+          if ((box.maxWidth >= 560 || MediaQuery.sizeOf(context).shortestSide >= 600) &&
+              box.maxHeight >= 2 * (52 + 3 + two) + 8) {
+            return _grid(5, items, ratio: most / (most + 3 + two), least: 52 + 3 + two);
           }
           final w = (box.maxHeight - 3 - name).clamp(40.0, most);
           final across = max(w, most); // names keep the width they were measured at: never broken inside a word (Petal)

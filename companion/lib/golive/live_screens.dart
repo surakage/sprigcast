@@ -1159,22 +1159,29 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: max(120.0, MediaQuery.sizeOf(context).width - 140)),
                   child: _chip(
+                    // a filter on and no face seen: viewers see the plain camera, so it's said in the warning colour
+                    // (Petal: amber #E6A737, dark ink)
+                    fill: live.fun.faceLost ? const Color(0xFFE6A737) : null,
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // a filter on and no face seen: the stream shows the plain camera, so say it plainly (Petal)
                         Icon(
                           live.fun.faceLost ? Icons.visibility_off_outlined : Icons.auto_awesome_rounded,
                           size: 15,
-                          color: Colors.white,
+                          color: live.fun.faceLost ? const Color(0xFF14201A) : Colors.white,
                         ),
                         SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            live.fun.onWords,
+                            live.fun.faceLost ? live.fun.lostWords : live.fun.onWords,
+                            key: const Key('effectsChipWords'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                            style: TextStyle(
+                              color: live.fun.faceLost ? const Color(0xFF14201A) : Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
                           ),
                         ),
                       ],
