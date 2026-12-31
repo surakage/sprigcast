@@ -921,6 +921,9 @@ class StartWatch(QObject):
                       else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
 
 
+MODE_SLOW_MS = 120  # a switch between Main and Build slower than this is logged, part by part
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -4881,25 +4884,47 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode].setChecked(True)
             return
         self.mode = mode
+        # (Dew, build 16: the switch to Main held 342 and 922 ms) each part of a switch, timed, and how long until
+        # the window was free again (what it laid out and drew after): logged when the whole is slow
+        laps = [("", time.perf_counter())]
+
+        def lap(name: str) -> None:
+            laps.append((name, time.perf_counter()))
         if mode == "live":
             QTimer.singleShot(1500, self, self._check_reach)
         self.mode_actions[mode].setChecked(True)
         self.panels.set_mode(mode)
+        lap("panels")
         editable = mode == "build"
         self._exit_in_place()
         self._place_canvases()
+        lap("canvases")
         self._show_part_editor()
+        lap("part editor")
         # Live shows what's on air, Build the bloom picked there: the "Empty bloom" card of a bloom picked in
         # Build stayed over the on-air picture in Live (2026-11-20).
         self._refresh_previews()
         for preview in self.previews.values():
             preview.editable = editable
             preview.update()
+        lap("previews")
         self._apply_canvas_view()
+        lap("canvas view")
         self._show_mode_bar(mode)
+        lap("mode bar")
         if self.notes.isVisible():
             self.notes._place()  # to the foot of this screen's canvas card
         QSettings().setValue("window/mode", mode)
+        lap("the rest")
+        here = 1000 * (laps[-1][1] - laps[0][1])
+        parts = ", ".join(f"{name} {round(1000 * (at - laps[i][1]))}" for i, (name, at) in enumerate(laps[1:]))
+
+        def settled() -> None:
+            after = 1000 * (time.perf_counter() - laps[-1][1])
+            if here + after >= MODE_SLOW_MS:
+                log.info("mode: the switch to %s held %.0f ms (%s), then %.0f ms laying out and drawing",
+                         self.MODES.get(mode, mode), here, parts, after)
+        QTimer.singleShot(0, self, settled)
 
     # Build mode's canvas tabs ---------------------------------------------------------
 
