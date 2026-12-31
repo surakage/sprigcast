@@ -314,3 +314,23 @@ def test_the_last_account_seen_is_kept_sealed_on_this_pc(made):
     assert account.Account(config=config, call=service, keys=keys, settings=Settings()).remembered() == (None, b"")
     later.sign_out()
     assert not (config / account.SEEN_FILE).exists() and not keys.get_key(account.SEEN_REF)
+
+
+def test_a_backup_within_ten_minutes_waits_and_is_no_trouble(made):
+    """(Dew, build 16) a restart within 10 minutes asked too early and showed "Backup Didn't Work"."""
+    acc, service, keys, now, _ = made
+    now[0] = 1_800_000_000.0  # the service's times are epoch milliseconds
+    acc._q().setValue(account.MADE_KEY, account.VERSION)  # this PC already made a whole (version 2) one
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "backups": [{"id": "1", "made": (now[0] - 240) * 1000}]})
+    acc.refresh()  # a fresh start: the last backup's time comes from the account's own list
+    with pytest.raises(account.TooSoon) as waited:
+        acc.back_up_now()
+    assert waited.value.next_at == now[0] + 360 and waited.value.ago == 240
+    assert not [a for a in service.asked if a[0] == "PUT"]  # no early call
+    acc.something_changed()
+    assert acc._backup_due == now[0] + 360
+    now[0] += 360
+    service.answers[("PUT", "/v1/me/backups")] = (429, {"error": "too_soon"})  # the service knows a newer one
+    acc.tick()
+    assert acc.problem == "" and acc._backup_due > now[0]

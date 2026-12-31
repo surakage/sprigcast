@@ -96,6 +96,15 @@ class CodeNeeded(AccountError):
         super().__init__("Enter the code from your authenticator app.")
 
 
+class TooSoon(AccountError):
+    """(Dew, build 16) The service keeps one backup per 10 minutes: not a failure. next_at: epoch seconds when the
+    next one can be made; ago: seconds since the last one."""
+
+    def __init__(self, next_at: float, ago: float) -> None:
+        super().__init__(WORDS["too_soon"])
+        self.next_at, self.ago = next_at, ago
+
+
 class SignInAgain(AccountError):
     """A careful action needs a sign-in in the last 15 minutes: sign in again, then repeat it."""
 
@@ -538,10 +547,22 @@ class Account:
         """Newest first: {"id", "made", "size", "label", "blooms", "plugins"} (from the last account read)."""
         return list((self.account or {}).get("backups") or [])
 
+    def _newest_backup(self) -> float:
+        """When the last backup was made (epoch seconds): this PC's own, or the account's list (another PC, or
+        before a restart: Dew, build 16 asked too early after each restart)."""
+        newest = self._last_backup
+        for backup in self.backups():
+            try:
+                made = float(backup.get("made") or 0)
+            except (TypeError, ValueError):
+                continue
+            newest = max(newest, made / 1000 if made > 1e11 else made)
+        return newest
+
     def something_changed(self) -> None:
         """A garden or setting was saved: a backup is due (made by tick(), after BACKUP_GAP_S at most)."""
         if not self._backup_due:
-            self._backup_due = max(self._clock(), self._last_backup + BACKUP_GAP_S)
+            self._backup_due = max(self._clock(), self._newest_backup() + BACKUP_GAP_S)
 
     def tick(self) -> None:
         """Every so often on a worker: makes the backup that's due, unless live, recording or signed out."""
@@ -554,6 +575,8 @@ class Account:
             return  # waits for the stream and recording to end
         try:
             self.back_up_now()
+        except TooSoon as exc:  # waiting, not trouble: no dot, no "Didn't Work"
+            self._backup_due = max(exc.next_at, self._clock() + 30)
         except AccountError as exc:
             self.problem = str(exc)
             self._backup_due = self._clock() + BACKUP_GAP_S
@@ -563,12 +586,24 @@ class Account:
         if not self._lock.acquire(blocking=False):
             raise AccountError("A backup is already being made.")
         try:
+            now = self._clock()
+            newest = self._newest_backup()
+            if newest and now < newest + BACKUP_GAP_S:  # known too early: no call, and nothing went wrong
+                log.info("account: backup waits until %d s from now (10 minutes apart)", newest + BACKUP_GAP_S - now)
+                raise TooSoon(newest + BACKUP_GAP_S, now - newest)
             data, counts = make_backup(self._config_dir(), self._q())
             if len(data) > BACKUP_MAX:
                 raise AccountError("Your settings are too big for a backup (over 256 KB).")
-            answer = self._me("PUT", "/backups", raw=data, headers={
-                "Content-Type": "application/gzip", "x-backup-label": _computer_name(),
-                "x-backup-blooms": str(counts["blooms"]), "x-backup-plugins": str(counts["plugins"])})
+            try:
+                answer = self._me("PUT", "/backups", raw=data, headers={
+                    "Content-Type": "application/gzip", "x-backup-label": _computer_name(),
+                    "x-backup-blooms": str(counts["blooms"]), "x-backup-plugins": str(counts["plugins"])})
+            except AccountError as exc:
+                if str(exc) != WORDS["too_soon"]:
+                    raise
+                self._reread()  # the service knows a newer one (this PC's clock, or another PC): learn when
+                newest = max(self._newest_backup(), now - BACKUP_GAP_S + 60)
+                raise TooSoon(newest + BACKUP_GAP_S, max(0.0, now - newest)) from None
         finally:
             self._lock.release()
         self._backup_due = 0.0

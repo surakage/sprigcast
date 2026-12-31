@@ -11533,5 +11533,6 @@
  "That's as many sign-ins as an account can have.": "Una cuenta no puede tener más inicios de sesión.",
  "That name can't be used.": "Ese nombre no se puede usar.",
  "That picture can't be used.": "Esa imagen no se puede usar.",
- "This backup is from an older version and misses some gardens. Back up again, then restore the new one.": "Esta copia es de una versión anterior y le faltan algunos jardines. Haz otra copia y restaura la nueva."
+ "This backup is from an older version and misses some gardens. Back up again, then restore the new one.": "Esta copia es de una versión anterior y le faltan algunos jardines. Haz otra copia y restaura la nueva.",
+ "Already backed up {n} min ago. The next backup can be made at {time}.": "Ya se hizo una copia hace {n} min. La próxima se puede hacer a las {time}."
 }
