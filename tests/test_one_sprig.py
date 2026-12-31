@@ -220,6 +220,20 @@ def test_linking_points_cards_and_hotkeys_at_what_the_vertical_sprig_holds_now()
     assert col.hotkeys == {"plugin:freeze:item:sv/c1": "Ctrl+Alt+F", "scene:b1": "Ctrl+1"}
 
 
+def test_keys_on_the_vertical_sprig_itself_work_while_linked_and_come_back_after():
+    """Dew, build 15: "T15 V" had Freeze and Flip keys on the sprig itself; while linked they were gone from Hotkeys."""
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:hang:sprig:sv:sideways": "Ctrl+H",
+                   "plugin:hang:sprig:s1:sideways": "Ctrl+J", "plugin:freeze:sprig:sv2": "Ctrl+K"}
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    assert col.hotkeys["plugin:freeze:sprig:s1"] == "Ctrl+F"
+    assert col.hotkeys["plugin:hang:sprig:s1:sideways"] == "Ctrl+J"  # the horizontal sprig's own key wins
+    assert "plugin:freeze:sprig:s2" not in col.hotkeys and col.hotkeys["plugin:freeze:sprig:sv2"] == "Ctrl+K"
+    col.unlink_sprig(col.scene("sv"))
+    assert col.hotkeys == {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:hang:sprig:sv:sideways": "Ctrl+H",
+                           "plugin:hang:sprig:s1:sideways": "Ctrl+J", "plugin:freeze:sprig:sv2": "Ctrl+K"}
+
+
 def test_the_control_api_finds_a_linked_vertical_sprig_by_its_old_id():
     from sprigcast.control.native import NativeApi
     from test_control_native import FakeHost
@@ -228,3 +242,5 @@ def test_the_control_api_finds_a_linked_vertical_sprig_by_its_old_id():
     col.link_sprig(col.scene("sv"), col.scene("s1"))
     api = NativeApi(FakeHost(col))
     assert api._sprig({"sprig": "sv"}).id == "s1"  # a punishment or Sprout saved before linking still plays
+    col.scene("sv").own_name = "T15 V"
+    assert api._sprig({"sprig": "T15 V"}).id == "s1"  # one that names it in words too (Dew, build 15)
