@@ -68,14 +68,22 @@ static double apart(CVPixelBufferRef a, CVPixelBufferRef b, CGRect part) {
     return all ? (double)far / all : 0;
 }
 
-static void wear(sc_faces *f, int slot, NSString *path) {
-    if (!path) return sc_faces_picture(f, slot, 0, nullptr, 0, 0);
-    CGImageRef image = [UIImage imageWithContentsOfFile:path].CGImage;
-    if (!image) return check(false, path.UTF8String);
+static CGContextRef pixels(NSString *path) {
+    UIImage *opened = [UIImage imageWithContentsOfFile:path];
+    CGImageRef image = opened.CGImage;
+    if (!image) return check(false, path.UTF8String), nullptr;
     const size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
     CGContextRef c = canvas(nullptr, w, h, w * 4, (uint32_t)kCGImageAlphaPremultipliedLast);
     CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
-    sc_faces_picture(f, slot, 0, (const uint8_t *)CGBitmapContextGetData(c), (int)w, (int)h);
+    return c;
+}
+
+static void wear(sc_faces *f, int slot, NSString *path) {
+    if (!path) return sc_faces_picture(f, slot, 0, nullptr, 0, 0);
+    CGContextRef c = pixels(path);
+    if (!c) return;
+    sc_faces_picture(f, slot, 0, (const uint8_t *)CGBitmapContextGetData(c), (int)CGBitmapContextGetWidth(c),
+                     (int)CGBitmapContextGetHeight(c));
     CGContextRelease(c);
 }
 
@@ -102,7 +110,8 @@ int main(int argc, char **argv) {
         NSString *art = @(argv[2]), *out = @(argv[3]);
         sc_faces_log_to([](const char *words) { printf("log: %s\n", words); });
         check(sc_faces_can() == 1, "OpenGL ES 3 here");
-        CGImageRef image = [UIImage imageWithContentsOfFile:@(argv[1])].CGImage;
+        UIImage *opened = [UIImage imageWithContentsOfFile:@(argv[1])];
+        CGImageRef image = opened.CGImage;
         if (!image) return check(false, "the picture opens"), 1;
         CVPixelBufferRef cam = camera(image);
         save(cam, [out stringByAppendingPathComponent:@"plain.png"]);
@@ -129,6 +138,40 @@ int main(int argc, char **argv) {
             look(name, 0.002);
         }
         wear(f, 1, nil);
+        static int seen = -1;
+        sc_faces_on_seen(f, [](void *, int found) { seen = found; }, nullptr);
+        for (NSString *name in @[ @"banana", @"pineapple" ]) {
+            NSDictionary *all = [NSJSONSerialization
+                JSONObjectWithData:[NSData dataWithContentsOfFile:[art stringByAppendingPathComponent:@"faces.json"]]
+                           options:0 error:nil];
+            NSDictionary *r = nil;
+            for (NSDictionary *one in all[@"filters"])
+                if ([one[@"id"] isEqual:name]) r = one[@"fruit"];
+            check(r != nil, name.UTF8String);
+            const auto n = [&](id v) { return [v floatValue]; };
+            unsigned skin = 0;
+            [[NSScanner scannerWithString:[r[@"skin"] substringFromIndex:1]] scanHexInt:&skin];
+            const float about[11] = {n(r[@"box"][0]), n(r[@"box"][1]), n(r[@"fit"]), n(r[@"tall"]), n(r[@"face"][0]),
+                                     n(r[@"face"][1]), n(r[@"body"]), (skin >> 16 & 255) / 255.f,
+                                     (skin >> 8 & 255) / 255.f, (skin & 255) / 255.f, n(r[@"turnMost"])};
+            sc_faces_fruit(f, about);
+            for (NSDictionary *p in r[@"pictures"]) {
+                CGContextRef c = pixels([art stringByAppendingPathComponent:[p[@"file"] substringFromIndex:12]]);
+                if (!c) continue;
+                NSArray *row = p[@"row"];
+                sc_faces_fruit_picture(f, (const uint8_t *)CGBitmapContextGetData(c), (int)CGBitmapContextGetWidth(c),
+                                       (int)CGBitmapContextGetHeight(c), [p[@"yaw"] intValue], [p[@"nod"] intValue],
+                                       row ? n(row[0]) : -1, row ? n(row[1]) : -1);
+                CGContextRelease(c);
+            }
+            sc_faces_fruit_use(f, 1);
+            CVPixelBufferRef p = second(f, cam, &ms);
+            check(p && apart(cam, p, whole) > 0.5, "     covers the camera");
+            if (p) save(p, [out stringByAppendingPathComponent:[name stringByAppendingString:@".png"]]);
+            if (p) CVPixelBufferRelease(p);
+        }
+        check(seen == 1, "said the face was found");
+        sc_faces_fruit_use(f, 0);
         sc_faces_touch(f, 1, 1, 1, 1);
         wear(f, 0, paint("glam"));
         look("glam", 0.002);

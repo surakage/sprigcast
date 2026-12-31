@@ -12,7 +12,7 @@
 //                   and face = PhoneFace.set (PhoneFx.swift)
 //   soundPlay {id, path, volume} -> Bool, soundStop {id} ({}: all)   the sound board (Camera)
 //   network         -> "wifi" | "mobile" | "ethernet" | "none"   (for the network test before Go Live)
-// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing, ms}, ...}.
+// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing, ms}|face {seen}, ...}.
 //
 // Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
 // app saves the plan to the App Group, opens the Start Broadcast sheet and answers at once; the extension streams
@@ -456,6 +456,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     stream.setFx(
       change: { [voice] in voice.run($0) }, forget: { [voice] in voice.forget() },
       sounds: { [sounds] in sounds.mix(into: $0, silent: $1) })
+    face.onSeen = { PhoneLiveChannel.event(["type": "face", "seen": $0]) }
     stream.onPreview = { [weak self] picture in
       guard let self else { return }
       self.previewLock.lock()

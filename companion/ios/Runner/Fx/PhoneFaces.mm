@@ -24,11 +24,40 @@ void say(const std::string &words) {
 constexpr double RATE = 15;           // looks a second, as Android
 constexpr int LOOK_SIDE = 480;        // the finder's copy, on its long side (the PC's faces_due)
 constexpr float DEEP_BELOW = 0.5f;    // the PC's: deep skin takes the "@deep" paints
-constexpr double SAY_EVERY_S = 3;
+constexpr double SAY_EVERY_S = 3, LOST_S = 0.4;  // (a missed look or two isn't a lost face)
 
 struct Picture {
     std::vector<uint8_t> rgba;
     int w = 0, h = 0;
+};
+
+GLuint upload(GLuint tex, const Picture &p) {
+    if (!tex) glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, p.w, p.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p.rgba.data());
+    return tex;
+}
+
+// A fruit: its layout for facefx, its pictures here until they're on the graphics chip (kept, for after a rest).
+struct Fruit {
+    facefx::Fruit about;
+    std::vector<Picture> pictures;
+
+    void gone() {
+        for (auto &p : about.pictures) {
+            const GLuint t = p.texture;
+            if (t) glDeleteTextures(1, &t);
+            p.texture = 0;
+        }
+    }
+    void put() {
+        for (size_t i = 0; i < pictures.size(); ++i)
+            if (!about.pictures[i].texture) about.pictures[i].texture = upload(0, pictures[i]);
+    }
 };
 
 struct Slot {
@@ -48,14 +77,7 @@ struct Slot {
             return;
         }
         if (tex && !changed && d == shows_deep) return;
-        const Picture &p = d ? deep : plain;
-        if (!tex) glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, p.w, p.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p.rgba.data());
+        tex = upload(tex, d ? deep : plain);
         shows_deep = d;
         changed = false;
     }
@@ -75,6 +97,12 @@ struct sc_faces {
     std::mutex lock;  // everything below, and all the drawing
     facefx::Look look;
     Slot slots[2];
+    std::unique_ptr<Fruit> making;       // sc_faces_fruit until sc_faces_fruit_use
+    std::unique_ptr<Fruit> fruit, past;  // the one worn; one taken off, whose textures go at the next picture
+    void (*on_seen)(void *, int) = nullptr;
+    void *seen_with = nullptr;
+    int seen = -1;
+    double lost_since = -1;
     bool resting = false, broken = false;
 
     EAGLContext *gl = nil;
@@ -90,7 +118,8 @@ struct sc_faces {
     double said_at = -1e9;
 
     bool wanted() const {
-        return look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0 || slots[0].any() || slots[1].any();
+        return look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0 || slots[0].any() || slots[1].any() ||
+               fruit;
     }
 
     bool start() {
@@ -116,6 +145,8 @@ struct sc_faces {
             [EAGLContext setCurrentContext:gl];
             if (fx) fx->release_gl();
             for (Slot &s : slots) s.gone();
+            if (fruit) fruit->gone();
+            if (past) past->gone();
             if (look_tex) glDeleteTextures(1, &look_tex);
             for (GLuint &t : owned) {
                 if (t) glDeleteTextures(1, &t);
@@ -131,6 +162,9 @@ struct sc_faces {
         if (pool) CVPixelBufferPoolRelease(pool);
         cache = nullptr;
         pool = nullptr;
+        past.reset();
+        seen = -1;
+        lost_since = -1;
         in_fbo = out_fbo = look_fbo = look_tex = 0;
         w = h = lw = lh = 0;
         gl = nil;
@@ -221,6 +255,15 @@ struct sc_faces {
         CVPixelBufferUnlockBaseAddress(out, 0);
     }
 
+    void tell(bool found, double now) {
+        if (found) lost_since = -1;
+        else if (lost_since < 0) lost_since = now;
+        const int is = found ? 1 : 0;
+        if (is == seen || (!found && now - lost_since < LOST_S)) return;
+        seen = is;
+        if (on_seen) on_seen(seen_with, is);
+    }
+
     void copy(GLuint to, int width, int height, GLenum how) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, in_fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
@@ -243,7 +286,7 @@ struct sc_faces {
             CVPixelBufferRelease(out);
             return nullptr;
         }
-        const GLuint seen = by_hand ? owned[0] : CVOpenGLESTextureGetName(from);
+        const GLuint from_name = by_hand ? owned[0] : CVOpenGLESTextureGetName(from);
         glDisable(GL_BLEND);
         glDisable(GL_SCISSOR_TEST);
         if (fx->due(facefx::Fx::now_seconds(), RATE)) {
@@ -253,13 +296,17 @@ struct sc_faces {
             fx->offer(small.data(), lw, lh, lw * 4, facefx::Fx::now_seconds());
         }
         for (Slot &s : slots) s.put(fx->skin());
+        if (past) past->gone();
+        past.reset();
+        if (fruit) fruit->put();
+        look.fruit = fruit ? &fruit->about : nullptr;
         copy(out_fbo, w, h, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
         glViewport(0, 0, w, h);
         look.makeup = slots[0].tex;
         look.paint = slots[1].tex;
         const double now = facefx::Fx::now_seconds();
-        const int drawn = fx->draw(seen, w, h, look, now);
+        const int drawn = fx->draw(from_name, w, h, look, now);
         if (by_hand) read_back(out);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -268,6 +315,7 @@ struct sc_faces {
         if (to) CFRelease(to);
         CVOpenGLESTextureCacheFlush(cache, 0);
         CVBufferPropagateAttachments(camera, out);  // the same colours
+        tell(drawn > 0, now);
         if (drawn != said && now - said_at > SAY_EVERY_S) {
             said = drawn;
             said_at = now;
@@ -312,6 +360,46 @@ void sc_faces_picture(sc_faces *f, int slot, int deep, const uint8_t *rgba, int 
     Slot &s = f->slots[slot];
     std::swap(deep ? s.deep : s.plain, made);
     s.changed = true;
+}
+
+void sc_faces_fruit(sc_faces *f, const float a[11]) {
+    auto made = std::make_unique<Fruit>();
+    facefx::Fruit &r = made->about;
+    r.box_w = std::max(1.0f, a[0]), r.box_h = std::max(1.0f, a[1]), r.fit = a[2], r.tall = a[3];
+    r.face_x = a[4], r.face_y = a[5], r.body = a[6];
+    for (int i = 0; i < 3; ++i) r.skin[i] = a[7 + i];
+    r.turn_most = static_cast<int>(a[10]);
+    std::lock_guard<std::mutex> hold(f->lock);
+    f->making = std::move(made);
+}
+
+void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int height, int yaw, int nod, float left,
+                            float right) {
+    if (!rgba || width <= 0 || height <= 0) return;
+    Picture made;
+    made.rgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4), made.w = width, made.h = height;
+    facefx::Fruit::Picture about;
+    about.yaw = yaw, about.nod = nod, about.left = left, about.right = right;
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (!f->making) return;
+    f->making->pictures.push_back(std::move(made));
+    f->making->about.pictures.push_back(about);
+}
+
+void sc_faces_fruit_use(sc_faces *f, int use) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (f->fruit && !f->past) f->past = std::move(f->fruit);
+    else if (f->fruit)  // (two changes between two pictures: both sets of textures go)
+        f->past->about.pictures.insert(f->past->about.pictures.end(), f->fruit->about.pictures.begin(),
+                                       f->fruit->about.pictures.end());
+    f->fruit.reset();
+    if (use && f->making && !f->making->pictures.empty()) f->fruit = std::move(f->making);
+    f->making.reset();
+}
+
+void sc_faces_on_seen(sc_faces *f, void (*seen)(void *, int), void *with) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    f->on_seen = seen, f->seen_with = with;
 }
 
 void sc_faces_rest(sc_faces *f, int on) {
