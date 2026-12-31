@@ -107,7 +107,7 @@ def alongside(name: str, make):
     return dialog
 
 
-SLOW_SHOW_MS = 100.0
+SLOW_SHOW_MS = 0.0  # every pop-up: once each was fast, Dew had no time to compare builds by (build 15)
 
 
 def _time_showing(dialog) -> None:

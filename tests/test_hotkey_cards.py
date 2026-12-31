@@ -141,3 +141,28 @@ def test_each_plugin_has_a_card_without_its_name_on_the_lines(qapp, monkeypatch)
     assert made.result_hotkeys() == {"plugin:death:add": "F6"}
     made.search.setText("death show")
     assert [r.label.text() for r in made.rows if not r.isHidden()] == ["Show"]
+
+
+def test_a_long_key_stays_clear_of_its_cross_and_the_effect_stays_on_one_line(qapp):
+    """(Dew, build 15) "Ctrl + Alt + Shift + F8" was cut under its ×, and "Flip Sideways · Every Bloom" wrapped into
+    the row below."""
+    from PySide6.QtWidgets import QWidget, QVBoxLayout
+
+    from sprigcast.app.effect_keys import Effect
+    from sprigcast.app.hotkeys_dialog import EffectRow
+
+    effect = Effect(action="plugin:flip:sideways/cam", what="sideways", name="My Very Long Camera Name", kind="video",
+                    where="Every Bloom", order=(0,))
+    row = EffectRow(effect, "Ctrl+Alt+Shift+F8")
+    box = row.edits[effect.action]
+    words = box.text()
+    assert box.width() >= box.fontMetrics().horizontalAdvance(words) + 30 + 44  # centred, 22 px clear each side
+    holder = QWidget()
+    QVBoxLayout(holder).addWidget(row)
+    holder.resize(330, 60)
+    holder.show()
+    qapp.processEvents()
+    assert not row.sub.wordWrap()
+    assert row.sub.text().endswith("…") or row.sub.fontMetrics().horizontalAdvance(row.sub.text()) <= row.sub.width()
+    assert row.sub.toolTip() == effect.line
+    holder.close()

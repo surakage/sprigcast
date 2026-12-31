@@ -119,8 +119,8 @@ class HotkeyBox(KeyBox):
         self.setText(words)
         self.setToolTip(words or tr("Click, then press the keys. Backspace clears it."))
         self.cross.setVisible(self.underMouse() and not self._kept.isEmpty())
-        if self.wide:
-            self.setFixedWidth(max(self.wide, self.fontMetrics().horizontalAdvance(words) + 30))
+        if self.wide:  # (room for the × on both sides, so a long combo stays whole and centred: Dew, build 15)
+            self.setFixedWidth(max(self.wide, self.fontMetrics().horizontalAdvance(words) + 30 + 44))
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete) and not event.modifiers():
@@ -175,7 +175,10 @@ class EffectRow(CardRow):
         mark.setPixmap(line_icon(line_name(effect.kind), 18, theme.LABEL).pixmap(QSize(18, 18)))
         super().__init__(effect.name, self.edits[effect.action], lead=mark)
         self.units = 1.15
+        self.sub.setWordWrap(False)  # one line, cut with … when narrow: wrapped, it ran into the row below (Dew, b15)
+        self.sub.setMinimumWidth(1)
         self.set_sub(effect.line)
+        self.sub.setToolTip(effect.line)
         trash = self.trash = QPushButton()
         trash.setIcon(line_icon("trash", 16, theme.MUTED))
         trash.setIconSize(QSize(16, 16))
@@ -187,6 +190,22 @@ class EffectRow(CardRow):
         trash.setAccessibleName(trash.toolTip())
         self.layout().addWidget(trash)  # (in its row first: shown before, it was a window of its own, build 15)
         trash.setVisible(self.kept)
+
+    def set_sub(self, words: str, need: bool = False) -> None:
+        self._sub_full = words
+        super().set_sub(words, need)
+        self._fit_sub()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_sub()
+
+    def _fit_sub(self) -> None:
+        full = getattr(self, "_sub_full", "")
+        if full and self.sub.width() > 1:
+            fitted = self.sub.fontMetrics().elidedText(full, Qt.TextElideMode.ElideRight, self.sub.width())
+            if fitted != self.sub.text():
+                self.sub.setText(fitted)
 
 
 class SoundRow(CardRow):

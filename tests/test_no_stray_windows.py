@@ -107,3 +107,79 @@ def test_opening_settings_and_every_page_shows_no_stray_window(monkeypatch):
         w.close()
         w.deleteLater()
         QSettings().clear()
+
+
+def _strays(app, monkeypatch, open_and_visit):
+    """Every widget shown with no parent and no title while open_and_visit runs, with where it was shown from."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSettings
+    from PySide6.QtWidgets import QWidget
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastStrayTest")
+    QSettings().clear()
+    shown = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802
+            if (event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow()
+                    and obj.parentWidget() is None and not obj.windowTitle()):
+                import traceback
+
+                where = [f"{f.name}:{f.lineno}" for f in traceback.extract_stack(limit=6)[:-1]]
+                shown.append(f"{type(obj).__name__}:{obj.objectName()} {' < '.join(reversed(where))}")
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        open_and_visit()
+    finally:
+        app.removeEventFilter(watch)
+        QSettings().clear()
+    return shown
+
+
+def _pump(app, s):
+    end = time.time() + s
+    while time.time() < end:
+        app.processEvents()
+
+
+def test_brand_kit_and_its_lights_show_no_stray_window(monkeypatch):
+    """(Dew, build 15) Brand Kit's Lights step showed the reward boxes and their marks before they were in their line
+    (69 and 60 ms each)."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+
+    from sprigcast import key_lights
+
+    monkeypatch.setattr(key_lights, "lights", lambda: [])  # (no look for real lights on the network)
+    monkeypatch.setattr(key_lights, "has_lights", lambda: False)
+    app = QApplication.instance() or QApplication([])
+    made = []
+
+    def visit():
+        from sprigcast.app.brand_kit_window import BrandKitWindow
+
+        win = QWidget()
+        win.collection = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                                         sources=[SourceConfig(id="t", kind="text", name="Card")])
+        win.seeds = None
+        win._refresh_all = lambda: None
+        w = BrandKitWindow(win, "brand")
+        made.extend([w, win])
+        w.show()
+        _pump(app, 0.3)
+        for key in ("seeds", "lights", "brand"):
+            w.open_page(key)
+            _pump(app, 0.4)
+
+    try:
+        strays = _strays(app, monkeypatch, visit)
+        assert not strays, strays
+    finally:
+        for w in made:
+            w.close()
+            w.deleteLater()
