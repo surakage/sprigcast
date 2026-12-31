@@ -241,8 +241,12 @@ def test_a_garden_switch_makes_new_strips_a_few_at_a_time(monkeypatch):
     sounds = [Sound(id=f"s{i}", name=f"Sound {i}") for i in range(sound_strips.STRIPS_AT_ONCE * 2 + 1)]
     strips.show_sound(sounds, {})
     assert list(strips.strips) == [s.id for s in sounds[:sound_strips.STRIPS_AT_ONCE]]
-    for _ in range(5):
+    import time
+
+    end = time.time() + 5  # (not on screen: its turns come HIDDEN_TURN_MS apart)
+    while time.time() < end and len(strips.strips) < len(sounds):
         app.processEvents()
+        time.sleep(0.01)
     assert list(strips.strips) == [s.id for s in sounds]
     order = [strips.row.itemAt(i).widget() for i in range(strips.row.count() - 1)]
     assert order == [strips.strips[s.id] for s in sounds]
@@ -250,6 +254,34 @@ def test_a_garden_switch_makes_new_strips_a_few_at_a_time(monkeypatch):
     strips.show_sound(sounds[:2], {})
     app.processEvents()
     assert list(strips.strips) == ["s0", "s1"]
+
+
+def test_strips_made_a_turn_at_a_time_are_shown_together(monkeypatch):
+    """(Dew, build 17 trial) each strip shown on its own turn made the whole window lay out and draw again, 130-170 ms
+    a time on a garden switch: the later ones wait hidden and come in together with the last."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app import sound_strips
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.resize(1400, 300)
+    strips.show()
+    app.processEvents()
+    sounds = [Sound(id=f"s{i}", name=f"Sound {i}") for i in range(sound_strips.STRIPS_AT_ONCE + 3)]
+    strips.show_sound(sounds, {})
+    first = [strips.strips[s.id] for s in sounds[:sound_strips.STRIPS_AT_ONCE]]
+    assert all(not strip.isHidden() for strip in first)  # the first few come at once, as before
+    strips._next_batch()  # one more turn: made, and held hidden
+    later = strips.strips[sounds[sound_strips.STRIPS_AT_ONCE].id]
+    assert later.isHidden() and strips._held
+    for _ in range(6):
+        app.processEvents()
+    assert list(strips.strips) == [s.id for s in sounds] and not strips._held
+    assert all(not strips.strips[s.id].isHidden() for s in sounds)
+    strips.close()
 
 
 def test_a_half_screen_card_moves_the_type_up_and_never_squashes_the_pills(monkeypatch):

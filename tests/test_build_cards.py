@@ -147,8 +147,12 @@ def test_a_slow_switch_between_screens_is_logged_part_by_part(window, qapp, monk
     monkeypatch.setattr(main_window, "MODE_SLOW_MS", 0)
     with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
         window._set_mode("live")
-        for _ in range(5):
+        import time
+
+        end = time.time() + 2.5
+        while time.time() < end and not any(r.getMessage().startswith("mode:") for r in caplog.records):
             qapp.processEvents()
+            time.sleep(0.01)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("mode: the switch to")]
     assert len(lines) == 1, lines
     assert lines[0].startswith("mode: the switch to Live held")
