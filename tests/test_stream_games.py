@@ -2524,6 +2524,83 @@ def test_tier_vote_has_a_right_click_preview(monkeypatch):
     assert cls.sample(dict(cls.defaults), simulation="drag") is not None
 
 
+def test_tier_vote_bars_move_without_a_new_picture(monkeypatch):
+    """Maple 2026-12-30 (the 24/7 Mac, build 14): Tier Vote took 5.0 to 5.1 ms a frame and was drawn every second
+    frame, because the whole card was painted and sent again for each step of the time bar and of a vote bar. With
+    the native engine the card is stacked from kept pictures and the engine draws the bars: a bar's step sends no
+    picture, a vote sends only the small one with the numbers, and the stacked card looks like the painted one.
+    Without the engine the card is one painted picture, as before."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    settings = dict(cls.defaults)
+
+    def same(v, most=0.002):  # the stacked card against the card painted in one (edges may differ by a hair)
+        whole = np.array(painted.Frame()(tv.paint(v, settings, 1.0)), copy=True).astype(int)
+        still = {k: x for k, x in v.items() if k not in tv.MOVED}
+        stacked = np.array(tv.paint_layers(still, settings, 1.0).at(v).picture(), copy=True).astype(int)
+        off = (np.abs(stacked - whole).max(axis=2) > 48).mean()
+        assert stacked.shape == whole.shape and off < most, (off, sorted(v))
+
+    base = tv.sample_view(False, None)
+    for more in ({}, {"bar": 0.13}, {"held": True}, {"votes": {}, "picked": False}, {"fresh": 0.5},
+                 {"tiers": tv.tiers_of("Love It | #ff6b6b\nFine | #f2b84b\nNope | #6bc5ff"),
+                  "placed": {"Love It": ["Cookies"], "Fine": [], "Nope": []}, "votes": {"Fine": 3, "Nope": 1},
+                  "picks": {}}):
+        same({**base, **more})
+    landing = {**base, "placed": {**base["placed"], "A": ["Chips", "Fruit"]}}
+    for t in (0.0, 0.3, 0.7, 0.9, 1.1):
+        same({**landing, "landed": ("Fruit", "A", t), **({"fresh": t} if t < tv.FLY_S else {})})
+    assert not tv.stacked({**base, "party": 0.1}) and not tv.stacked(tv.sample_view(True, None))
+
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)  # painted at once, so each frame's answer is its own
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    clock = [5000.0]
+    monkeypatch.setattr(tv.time, "monotonic", lambda: clock[0])
+    play = {**settings, "pictures": False, "say_rounds": False, "vote_s": 20}
+
+    def run(engine: bool):
+        monkeypatch.setattr(drawn, "ENGINE", engine)
+        tv.GAME.__init__()
+        leaf = cls("x", play)
+        tv.start_now(play, clock[0])
+        clock[0] += 2.0  # the first item has popped in
+        sent, lists, seen = [], 0, set()
+        for frame in range(30 * 6):
+            clock[0] += 1 / 30
+            if frame == 60:
+                assert tv.GAME.vote("twitch:1", "Fern", "twitch", "A")
+            out = leaf.video_frame()
+            if out is None:
+                continue
+            if isinstance(out, drawn.Drawn):
+                lists += 1
+                for place in out.places:
+                    if (place.key, place.image.cacheKey()) not in seen:
+                        seen.add((place.key, place.image.cacheKey()))
+                        sent.append((place.key.split(":")[1], place.image.width() * place.image.height()))
+            else:
+                sent.append(("card", out.shape[0] * out.shape[1]))
+        return sent, lists
+
+    painted_sent, lists = run(False)
+    assert lists == 0 and len(painted_sent) > 30 and {kind for kind, _px in painted_sent} == {"card"}
+    sent, lists = run(True)
+    assert lists > 30  # the bars still step, as lists of what goes where
+    kinds = [kind for kind, _px in sent]
+    assert kinds.count("under") == 1  # the card itself: sent once
+    assert kinds.count("words") == 2 and 6 <= kinds.count("clock") <= 8  # a vote: its numbers; a second: the clock
+    assert sum(px for _kind, px in sent) < sum(px for _kind, px in painted_sent) / 15
+
+
 def test_tier_vote_tests_move_and_end_in_the_settings_preview():
     """Dew, build 13: in the settings window, Test > "A Vote" made no visible change and "I Drag" stood still. Both
     are films now: the vote's clock runs down and its item lands in the tier that won; in I Drag the waiting items
@@ -3025,3 +3102,39 @@ def test_layered_paints_and_places_like_a_painter():
     paint(p)
     got = p.finish().picture().astype(int)
     assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4
+
+
+def test_tier_vote_tiles_are_never_windows_of_their_own():
+    """Bramble 2026-12-31 (build 14, the user saw windows blink as they open): a new tier tile was shown before it
+    had a place in the editor, so Windows flashed it as a small window. Every tile belongs to the editor first."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+
+    class Watch(QObject):
+        shown: list = []
+
+        def eventFilter(self, thing, event):  # noqa: N802
+            if event.type() == QEvent.Type.Show and thing.isWidgetType() and thing.isWindow():
+                self.shown.append(type(thing).__name__)
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        tiles = tv.tier_tiles("", SimpleNamespace())
+        assert tiles.tiles and tiles.add.parent() is tiles and all(t.parent() is tiles for t in tiles.tiles)
+        tiles.show()
+        while tiles.add.isVisible():
+            tiles.add_one()
+        assert len(tiles.tiles) == tv.MOST_TIERS
+    finally:
+        app.removeEventFilter(watch)
+    assert watch.shown == [type(tiles).__name__]
+    tiles.close()
+    tiles.deleteLater()
