@@ -82,3 +82,9 @@ Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/f
 pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
 (warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
 listed folder.
+
+Letter Race on the 24/7 Mac (Maple, build 16: the window waited 0.4 to 0.9 s while the whole board was painted 10 times
+a second): `letter race: drawing the board took N ms (answering, N of N parts painted, and N more since the last line)`
+(INFO at 50 ms or more, at most once a minute). While only the time runs down, 1 or 2 parts should be painted; a high
+number there means the board is painted whole again. The time includes waiting for Python's lock, so a slow line with
+few parts painted points at another thread.
