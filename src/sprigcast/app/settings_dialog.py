@@ -2249,7 +2249,8 @@ class SettingsDialog(CardDialog):
                    for sources, _ in rules.values() for s in sources}
         live = set(getattr(self._cls, "live_choices", None) or {})
         lively = {k for k in dict.keys(self.fields) if k not in live} if live else set()
-        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers | lively:
+        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers | lively | (
+                {"custom_look", "card_color"} if self._seasonal_card() else set()):
             widget = dict.get(self.fields, source)
             if widget is None or source in self._watched:
                 continue
@@ -2264,11 +2265,11 @@ class SettingsDialog(CardDialog):
                 widget.group.idToggled.connect(lambda _id, on: self._follow() if on else None)
             elif isinstance(widget, QAbstractSpinBox) and hasattr(widget, "valueChanged"):  # (a live list's source)
                 widget.valueChanged.connect(lambda _=0: self._follow())
-            elif isinstance(widget, QLineEdit):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
+            elif isinstance(widget, (QLineEdit, QPlainTextEdit)):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
                 if getattr(self, "_typed_follow", None) is None:  # (it showed them only on reopening)
                     self._typed_follow = QTimer(self, singleShot=True, interval=150)
                     self._typed_follow.timeout.connect(self._follow)
-                widget.textChanged.connect(lambda _="": self._typed_follow.start())
+                widget.textChanged.connect(lambda *_: self._typed_follow.start())
 
     def _build_card_of(self, key: str) -> bool:
         """A box asked for before its card was made: the card is made now. True when the key then has one."""
@@ -2536,6 +2537,11 @@ class SettingsDialog(CardDialog):
         self._filled_for = {key: values.get(source) for key, (source, _) in self.follows.items()}
         self._show_rows()
 
+    def _seasonal_card(self) -> bool:
+        """A plugin drawn on SprigCast's card, which follows the season (captions and the ticker don't)."""
+        return ("custom_look" in self.defaults and _store_plugin(self._cls)
+                and getattr(self._cls, "kind", "") not in ("ticker", "live_captions", "instant_replay"))
+
     def _show_rows(self) -> None:
         values = self.values()
         shown: dict[str, bool] = {}
@@ -2550,6 +2556,10 @@ class SettingsDialog(CardDialog):
             if any(key in keys and self.linked_cards.get(title) for title, keys in
                    getattr(self, "card_link_fields", {}).items()):
                 shown[key] = False  # linked: its code is used up
+            if key == "accent_color" and shown[key] and self._seasonal_card():
+                from sprigcast.core import cards
+
+                shown[key] = style.accent_shows(values, cards.LOOK_BASE)
             row = dict.get(self.rows, key)
             if row is not None:
                 row.setVisible(shown[key])
@@ -2590,6 +2600,11 @@ class SettingsDialog(CardDialog):
             from sprigcast.app import step_cards
 
             step_cards.sync(self)
+            if getattr(self, "step_page", None) is not None:
+                from sprigcast.app import plugin_steps
+
+                plugin_steps.fit_units(self.step_page, tuple(
+                    row for key, row in dict.items(self.rows) if row is not None and not shown.get(key, True)))
         self._sync_tabs()
         if getattr(self, "_listed_sync", None) is not None:
             self._listed_sync()
@@ -2809,6 +2824,9 @@ class SettingsDialog(CardDialog):
                                  tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
+                from sprigcast.app import shown_places
+
+                shown_places.lock(box, self.reward_picks[key][0])
             self.fields[key] = box
             return box
         if isinstance(default, bool):

@@ -54,10 +54,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 72, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 73, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "The words at zero stay on one line. Before: \"Starting Now\" broke in two."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -182,7 +182,8 @@ def longest(settings: dict[str, Any]) -> str:
 
 
 def card_words(text: str, label: str, counting: bool, vine: float | None) -> cards.Words:
-    return cards.Words(text, label, small_on_top=True, badge="sprig" if counting else "sprig_quiet", vine=vine)
+    return cards.Words(text, label, small_on_top=True, badge="sprig" if counting else "sprig_quiet", vine=vine,
+                       shrink=1.0 if any(c.isdigit() for c in text) else DONE_SHRINK)  # (a Done text: card_width)
 
 
 DONE_SHRINK = 0.6  # a Done text may be drawn this much smaller than the time, to fit the same box

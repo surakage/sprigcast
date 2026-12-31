@@ -45,17 +45,16 @@ import numpy as np
 from sprigcast import community, letter_words as lw, plugin_store, stream_games as sg, word_bloom_sound as sounds
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted, showing
+from sprigcast.core import painted, showing, workers
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 77, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "Viewers are told in chat right away if their answer fits the category. "
-                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat."}
+          "new": "The first game starts without a pause in the window."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -323,6 +322,7 @@ class Game:
 
 
 GAME = Game()
+_READING: list = []  # the worker reading the answer lists, once
 BOARD = sg.account_board("letter_race.json")
 READER = sg.ChatReader()
 VERDICTS = sg.Verdicts()
@@ -471,6 +471,11 @@ def look_now(api) -> None:
         return
     if showing.chat_only(settings):
         settings["say_rounds"] = True  # chat is all there is
+    if not lw.ready():  # read ahead, off the window's thread; a game that could start now waits for the next look
+        if not _READING:
+            _READING.append(workers.run(lw.load, name="letter race answers"))
+        if not _READING[0].done():
+            return
     tick(settings, time.monotonic())
 
 
