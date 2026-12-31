@@ -26,6 +26,12 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
 
+- An optional SprigCast account (Settings > Account, or the picture in the top bar). Sign in with Twitch,
+  YouTube, Kick, TikTok or Discord to get a profile picture and a safety net that backs up your blooms, plugin
+  settings and Look, and brings them back on another PC (Restore From My Account in Get Started). Everything is
+  encrypted, and stream keys and sign-ins never leave your PC. Optional two-step sign-in with any authenticator
+  app, plus recovery codes. Accounts are for 13 and up (#3042, #3047, #3051, #3053, #3055, #3056).
+
 - Holiday Effects: small pieces drift through the top bar, a different mix for each of 14 holidays and seasons
   (snowflakes, candy canes, clovers, butterflies, fireworks, pumpkins...), by the calendar or one you pick. They rest
   while live or recording. Fireworks wish you a Happy New Year the first time SprigCast opens in the year. Set your
