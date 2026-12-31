@@ -54,6 +54,8 @@ def _signed_in(platform: str) -> str:
 class RewardError(Exception):
     """Said in plain words, for the window."""
 
+    is_answer = True  # a refusal for the asker, not a fault (workers.run logs it as one INFO line)
+
 
 @dataclass
 class Reward:
