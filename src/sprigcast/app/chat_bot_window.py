@@ -15,7 +15,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFrame,
@@ -906,6 +906,38 @@ class _SnugStack(QStackedWidget):
             self.setMinimumHeight(page.heightForWidth(self.width()))
 
 
+STACKED_ROWS = 8  # Commands' list when stacked: as tall as its rows up to this many, then it scrolls
+
+
+class _RowsScroll(QScrollArea):
+    """A list as tall as its rows, up to `most` px, then scrolling (Commands stacked above its editor)."""
+
+    def __init__(self, inner: QWidget, most: int):
+        super().__init__()
+        self.most = most
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
+                           " { background: transparent; }")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setWidget(inner)
+        inner.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return False
+
+    def sizeHint(self):  # noqa: N802
+        inner = self.widget()
+        high = min(inner.sizeHint().height() if inner is not None else 0, self.most)
+        return QSize(super().sizeHint().width(), max(40, high))
+
+    def minimumSizeHint(self):  # noqa: N802
+        return self.sizeHint()
+
+
 def _scroller(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -1492,9 +1524,10 @@ class ChatBotWindow(CardDialog):
         frame.setObjectName("cmdList")  # (Petal, One Chat) no card: the list starts at the page's left edge
         frame.setStyleSheet("#cmdList { background: transparent; border: none; }")
         box.setContentsMargins(0, 4, 0, 0)
-        frame.setFixedWidth(self.list_w)
-        if self.stacked:
-            frame.setMinimumHeight(340)  # (in the page's scroll: room for several commands before the editor)
+        if self.stacked:  # (Petal, build 16) stacked, the list and the editor fill the page's width
+            frame.setMinimumWidth(self.list_w)
+        else:
+            frame.setFixedWidth(self.list_w)
         row.addWidget(frame)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))
@@ -1520,7 +1553,10 @@ class ChatBotWindow(CardDialog):
         self.command_rows = QVBoxLayout(inner)
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(0)
-        box.addWidget(_scroller(inner), 1)
+        if self.stacked:  # as tall as its rows, scrolling past about eight; only the page scrolls round the editor
+            box.addWidget(_RowsScroll(inner, STACKED_ROWS * CommandRow.HIGH + 2 * 28))  # (and two group lines)
+        else:
+            box.addWidget(_scroller(inner), 1)
         box.addWidget(self._stats_card())
         self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
                                      "for ones like !8ball and !lurk."))
@@ -1533,7 +1569,10 @@ class ChatBotWindow(CardDialog):
         # buttons stay in view at the foot. Every field of the five tabs it replaces is here.
         pane = QFrame()
         pane.setObjectName("cmdPane")
-        pane.setFixedWidth(self.edit_w)
+        if self.stacked:
+            pane.setMinimumWidth(self.edit_w)
+        else:
+            pane.setFixedWidth(self.edit_w)
         pane.setStyleSheet(editor_style())
         row.addWidget(pane)
         shell = QVBoxLayout(pane)
@@ -1810,6 +1849,10 @@ class ChatBotWindow(CardDialog):
         steps = self.more_fold.geometry().bottom() + 1  # the three steps and More's row
         # (Petal 417) all of it when the screen has the room; else the steps and More's row, so the view ends on
         # More's own line and not a few pixels into Try It; else what fits (a short screen: the view scrolls).
+        if self.stacked:  # (Petal, build 16) all of it: the page scrolls, not a box inside it
+            self.edit_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.edit_scroll.setMinimumHeight(whole)
+            return
         self.edit_scroll.setMinimumHeight(max(200, whole if high >= whole else steps if high >= steps else high))
 
     def _show_more(self) -> None:

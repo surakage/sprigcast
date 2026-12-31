@@ -708,18 +708,20 @@ class LibraryDelegate(QStyledItemDelegate):
         live = LIVE_NOW[0]
         if "live" in g:
             pill = g["live"]
+            # (Petal, build 16) on the picked row the tag takes the row's own ink: the grey ON was pale on pale in
+            # Dark and dark on dark in Light, and the pink LIVE gets an edge of it so it stands off the fill
             if live:
-                p.setPen(Qt.PenStyle.NoPen)
+                p.setPen(QPen(QColor(theme.PICK_TEXT), 1) if lit else Qt.PenStyle.NoPen)
                 p.setBrush(QColor(theme.LIVE))
             else:  # (Petal) offline or only recording: "ON", the bloom viewers see once you go live, in grey
-                p.setPen(QPen(QColor(theme.MUTED), 1))
+                p.setPen(QPen(QColor(theme.PICK_TEXT if lit else theme.MUTED), 1))
                 p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5) if not live else pill, 8, 8)
+            p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5) if not live or lit else pill, 8, 8)
             small = QFont(font)
             small.setPixelSize(10)
             small.setWeight(QFont.Weight.Black)
             p.setFont(small)
-            p.setPen(QColor("#ffffff" if live else theme.LABEL))
+            p.setPen(QColor("#ffffff" if live else theme.PICK_TEXT if lit else theme.LABEL))
             p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("LIVE") if live else tr("ON"))
         if "dot" in g:
             p.setPen(Qt.PenStyle.NoPen)

@@ -6091,7 +6091,14 @@ class MainWindow(QMainWindow):
                 graphics = event.graphics
                 # No picture at all stays said until SprigCast closes (it went after 10 s, and a virtual PC with
                 # no graphics driver showed a black preview and nothing else, test build 16, 2026-11-28).
-                self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
+                from sprigcast import sprigcore
+
+                if graphics and event.message == sprigcore.missing_message():
+                    # (Petal, build 16 row 14) the window's red engine line already says it and how to fix it: a
+                    # second, blue line without "Install SprigCast again" stayed beside it
+                    log.info("graphics: engine file missing; its red line says it, not the status bar")
+                else:
+                    self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
                 if graphics:
                     log.warning("graphics: no picture; telling the streamer: %s", " ".join(event.message.split()))
                     msgbox.critical(self, tr("SprigCast"), event.message)
