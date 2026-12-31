@@ -193,7 +193,7 @@ def register_actions() -> None:
     from sprigcast.control.native import register_action
 
     register_action("events.test", "Send a made-up stream event to every plugin and app, to try alerts without "
-                    "waiting for a real one. Apps hear it as alert.<kind> with test true.",
+                    "waiting for a real one. Apps hear it as alert.<kind> with test true. Nothing is said in chat.",
                     {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, "
                              "offline, ad or hype",
                      "platform": "?twitch (default), youtube, kick or tiktok"}, test_action)
@@ -207,7 +207,10 @@ def test_action(api, data: dict) -> dict:
         event = sample(str(data.get("kind") or "follow"), str(data.get("platform") or "twitch"))
     except ValueError as exc:
         raise ApiError("bad_request", str(exc)) from exc
-    EVENTS.push(event)
+    from sprigcast.core import previews
+
+    with previews.quiet():  # made up: whatever hears it says nothing in the real chat, here or on its workers
+        EVENTS.push(event)
     return {"sent": event.kind}
 
 
