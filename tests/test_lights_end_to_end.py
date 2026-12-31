@@ -212,7 +212,7 @@ def test_a_rule_set_on_the_bloom_on_air_shows_at_once(lamps, monkeypatch):
     for bloom, still_on in (("w9", True), ("t1", False)):
         menu = QMenu()
         fill_bloom_menu(menu, bloom, QWidget())
-        next(x for x in menu.actions() if x.text() == "Turn Lights Off").trigger()
+        next(x for x in menu.actions() if x.text() == "Turn Off").trigger()
         settle()
         assert a.on is still_on, bloom
 
