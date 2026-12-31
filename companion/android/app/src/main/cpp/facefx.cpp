@@ -99,6 +99,78 @@ GLuint compile(GLenum type, const std::string &source) {
     return sh;
 }
 
+constexpr int HEAD_AT[38] = {10,  151, 9,   8,   168, 6,   197, 195, 5,   4,   33,  133, 362, 263, 70,  105, 107, 336, 334,
+                             300, 234, 454, 127, 356, 93,  323, 116, 345, 50,  280, 67,  297, 109, 338, 21,  251, 162, 389};
+constexpr double HEAD_IS[38][3] = {
+    {0.00, -8.26, -4.48},  {0.00, -6.55, -5.03},  {0.00, -4.89, -5.39},  {0.00, -4.02, -5.28},  {0.00, -3.27, -5.24},
+    {0.00, -2.47, -5.79},  {0.00, -1.73, -6.32},  {0.00, -1.06, -6.77},  {0.00, -0.37, -7.24},  {0.00, 0.46, -7.59},
+    {-4.45, -2.66, -3.17}, {-1.86, -2.59, -3.76}, {1.86, -2.59, -3.76},  {4.45, -2.66, -3.17},  {-5.72, -4.25, -2.83},
+    {-3.99, -5.11, -4.47}, {-1.40, -5.01, -5.32}, {1.40, -5.01, -5.32},  {3.99, -5.11, -4.47},  {5.72, -4.25, -2.83},
+    {-7.66, -0.67, 2.44},  {7.66, -0.67, 2.44},   {-7.74, -2.36, 2.01},  {7.74, -2.36, 2.01},   {-7.54, 1.05, 2.43},
+    {7.54, 1.05, 2.43},    {-6.47, -0.94, -1.69}, {6.47, -0.94, -1.69},  {-4.77, 0.70, -3.53},  {4.77, 0.70, -3.53},
+    {-3.52, -8.01, -3.73}, {3.52, -8.01, -3.73},  {-1.89, -8.24, -4.27}, {1.89, -8.24, -4.27},  {-7.09, -5.43, -0.10},
+    {7.09, -5.43, -0.10},  {-7.56, -4.11, 0.99},  {7.56, -4.11, 0.99}};
+constexpr double HEAD_TOP[3] = {0.0, -8.26, 5.5};
+
+// The PC's head_fit: the mesh's stiff points fitted to a level head as one turn, size and place (Horn's quaternion
+// way, the same best fit as the PC's SVD). The head's tilt in the picture and the middle of its top; false when
+// the points don't make a head.
+bool head_fit(const float *mesh, double &tilt, double &mid_x, double &mid_y) {
+    double p[38][3], pm[3] = {0, 0, 0}, mm[3] = {0, 0, 0};
+    const bool flip = mesh[454 * 3] < mesh[234 * 3];  // (a mirrored camera)
+    for (int i = 0; i < 38; ++i)
+        for (int a = 0; a < 3; ++a) {
+            p[i][a] = mesh[HEAD_AT[i] * 3 + a] * (flip && a == 0 ? -1.0 : 1.0);
+            pm[a] += p[i][a] / 38, mm[a] += HEAD_IS[i][a] / 38;
+        }
+    double S[3][3] = {}, var = 0;  // S[a][b] = sum model_a * points_b
+    for (int i = 0; i < 38; ++i)
+        for (int a = 0; a < 3; ++a) {
+            var += (HEAD_IS[i][a] - mm[a]) * (HEAD_IS[i][a] - mm[a]);
+            for (int b = 0; b < 3; ++b) S[a][b] += (HEAD_IS[i][a] - mm[a]) * (p[i][b] - pm[b]);
+        }
+    const double N[4][4] = {
+        {S[0][0] + S[1][1] + S[2][2], S[1][2] - S[2][1], S[2][0] - S[0][2], S[0][1] - S[1][0]},
+        {S[1][2] - S[2][1], S[0][0] - S[1][1] - S[2][2], S[0][1] + S[1][0], S[2][0] + S[0][2]},
+        {S[2][0] - S[0][2], S[0][1] + S[1][0], -S[0][0] + S[1][1] - S[2][2], S[1][2] + S[2][1]},
+        {S[0][1] - S[1][0], S[2][0] + S[0][2], S[1][2] + S[2][1], -S[0][0] - S[1][1] + S[2][2]}};
+    double shift = 0;
+    for (auto &r : N)
+        for (double v : r) shift += std::abs(v);
+    double q[4] = {1, 0, 0, 0};
+    for (int it = 0; it < 200; ++it) {  // the largest eigenvector (N shifted to be positive)
+        double n[4] = {};
+        for (int a = 0; a < 4; ++a) {
+            n[a] = shift * q[a];
+            for (int b = 0; b < 4; ++b) n[a] += N[a][b] * q[b];
+        }
+        const double len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + n[3] * n[3]);
+        if (!(len > 0)) return false;
+        for (int a = 0; a < 4; ++a) q[a] = n[a] / len;
+    }
+    const double w = q[0], x = q[1], y = q[2], z = q[3];
+    const double R[3][3] = {{w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y)},
+                            {2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x)},
+                            {2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z}};
+    double tr = 0;  // the size: how the model's spread matches the points' along the turn
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) tr += R[b][a] * S[a][b];
+    const double size = tr / std::max(1e-9, var);
+    if (!std::isfinite(size) || size <= 0) return false;
+    double across[3] = {R[0][0], R[1][0], R[2][0]}, middle[3];
+    for (int a = 0; a < 3; ++a) {
+        middle[a] = pm[a];
+        for (int b = 0; b < 3; ++b) middle[a] += size * R[a][b] * (HEAD_TOP[b] - mm[b]);
+    }
+    if (flip) {
+        across[0] = -across[0], middle[0] = -middle[0];
+        for (double &v : across) v = -v;
+    }
+    tilt = std::atan2(across[1], across[0]);
+    mid_x = middle[0], mid_y = middle[1];
+    return true;
+}
+
 }  // namespace
 
 struct Fx::State {
@@ -131,6 +203,10 @@ struct Fx::State {
     GLuint program = 0, vao = 0, vbo = 0, ibo = 0;
     GLuint flat = 0, flat_vao = 0, flat_vbo = 0;
     GLint flat_colour = -1, flat_use = -1;
+    // how the head sits (the PC's Look.follow: head_fit, steadied once a look), for ears
+    uint64_t pose_look = ~0ull;
+    bool pose_ok = false;
+    double level = 0, back_x = 0, back_y = 0, broad = 0, roll_was = 0, roll_speed = 0, roll_time = 0, ear_lag = 0;
     // the fruit picture shown (held until the head is clearly nearer the next one)
     const Fruit *held_fruit = nullptr;
     int held_nod = 0, held_turn = 0;
@@ -430,7 +506,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
     if (fade <= 0) return 0;
     const bool touch = look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0;
     const Fruit *fruit = look.fruit && !look.fruit->pictures.empty() ? look.fruit : nullptr;
-    if (!fruit && !touch && !look.paint && !look.makeup) return 0;
+    if (!fruit && !touch && !look.paint && !look.makeup && !look.critter) return 0;
     if (!s.ready_gl()) return 0;
     s.place(now);
     sc_face_draw &f = *s.face;
@@ -614,6 +690,114 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
         s.draw_shape(n, texture, camera);
     };
     if (look.makeup) paint(look.makeup, look.makeup_opacity, 0.4f);  // (the PC's touch_up: makeup at the look's amount)
+    if (look.critter && s.ready_flat()) {
+        // the PC's _ears and _prop for a critter: the head's pose from its stiff points, steadied once a look
+        const Critter &cr = *look.critter;
+        const float *p = s.points.data();
+        const auto pt = [&](int i, int a) { return double(p[i * 3 + a]); };
+        const auto mean = [&](const int *ids, int n, int a) {
+            double m = 0;
+            for (int i = 0; i < n; ++i) m += pt(ids[i], a) / n;
+            return m;
+        };
+        const double e0x = mean(LEFT_EYE, 16, 0), e0y = mean(LEFT_EYE, 16, 1);
+        const double e1x = mean(RIGHT_EYE, 16, 0), e1y = mean(RIGHT_EYE, 16, 1);
+        const double topx = pt(TOP, 0), topy = pt(TOP, 1);
+        const double tall = std::max(1.0, std::hypot(topx - pt(CHIN, 0), topy - pt(CHIN, 1)));
+        const double upx = (topx - pt(CHIN, 0)) / tall, upy = (topy - pt(CHIN, 1)) / tall;
+        double rx = -upy, ry = upx;
+        if (rx * (e1x - e0x) + ry * (e1y - e0y) < 0) rx = -rx, ry = -ry;
+        const double roll = std::atan2(ry, rx);
+        const double face_w = std::hypot(pt(RIGHT_SIDE, 0) - pt(LEFT_SIDE, 0), pt(RIGHT_SIDE, 1) - pt(LEFT_SIDE, 1));
+        const double broad_now = std::sqrt(std::pow(pt(RIGHT_SIDE, 0) - pt(LEFT_SIDE, 0), 2) +
+                                           std::pow(pt(RIGHT_SIDE, 1) - pt(LEFT_SIDE, 1), 2) +
+                                           std::pow(pt(RIGHT_SIDE, 2) - pt(LEFT_SIDE, 2), 2));
+        const double turn = std::clamp(face_w / (tall * 0.82), 0.55, 1.0);
+        const double gap = std::hypot(e1x - e0x, e1y - e0y);
+        const float *sa = p + LEFT_SIDE * 3, *sb = p + RIGHT_SIDE * 3;
+        if (sa[0] > sb[0]) std::swap(sa, sb);
+        const double yaw = std::atan2(sb[2] - sa[2], std::max(1.0, double(std::hypot(sb[0] - sa[0], sb[1] - sa[1])))) * 180 / M_PI;
+        const bool new_look = s.pose_look != s.taken;
+        if (new_look) {
+            double tilt = roll, mx = 0, my = 0, bx, by;
+            if (head_fit(p, tilt, mx, my)) {
+                const double fx = std::cos(tilt), fy = std::sin(tilt), ux = std::sin(tilt), uy = -std::cos(tilt);
+                const double dx = mx - topx, dy = my - topy;
+                const double along = dx * fx + dy * fy, up = (dx * ux + dy * uy) * 0.4;
+                bx = (fx * along + ux * up) / std::max(1.0, broad_now), by = (fy * along + uy * up) / std::max(1.0, broad_now);
+            } else {
+                tilt = roll, bx = 0, by = 0;
+            }
+            if (s.pose_ok) {
+                s.level += (tilt - s.level) * 0.5, s.back_x += (bx - s.back_x) * 0.5, s.back_y += (by - s.back_y) * 0.5;
+                s.broad += (broad_now - s.broad) * 0.3;
+                s.roll_speed = (roll - s.roll_was) / std::max(1e-3, now - s.roll_time);
+            } else {
+                s.level = tilt, s.back_x = bx, s.back_y = by, s.broad = broad_now, s.roll_speed = 0;
+            }
+            s.roll_was = roll, s.roll_time = now, s.pose_look = s.taken, s.pose_ok = true;
+        }
+        const double lv = s.level;
+        const double Rx = std::cos(lv), Ry = std::sin(lv), Ux = std::sin(lv), Uy = -std::cos(lv);
+        const double tilt_deg = lv * 180 / M_PI;
+        // where a picture goes: scaled by k (across by k * squash), its pivot on (ax, ay), turned by deg
+        const auto image_at = [&](unsigned tex, double iw, double ih, double ax, double ay, double px, double py, double k,
+                                  double deg, double squash, float alpha) {
+            const double c = std::cos(deg * M_PI / 180), sn = std::sin(deg * M_PI / 180);
+            float xy[8];
+            const double cx[4] = {0, iw, 0, iw}, cy[4] = {0, 0, ih, ih};
+            for (int i = 0; i < 4; ++i) {
+                const double lx = (cx[i] - px) * k * squash, ly = (cy[i] - py) * k;
+                xy[i * 2] = float(ax + c * lx - sn * ly), xy[i * 2 + 1] = float(ay + sn * lx + c * ly);
+            }
+            const float a4[4] = {1, 1, 1, alpha};
+            s.quad(reinterpret_cast<const float(&)[8]>(xy), width, height, tex, a4);
+        };
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        // ears grow from the top of the head, either side of its middle (_on_head with deep 0.6)
+        if (!cr.ears.empty()) {
+            const double back_r = s.back_x * Rx + s.back_y * Ry, back_u = s.back_x * Ux + s.back_y * Uy;
+            const double crx = topx + (Rx * back_r + Ux * back_u * 0.6) * s.broad;
+            const double cry = topy + (Ry * back_r + Uy * back_u * 0.6) * s.broad;
+            const auto root = [&](const Critter::Ear &e, double &x, double &y) {
+                x = crx + (Rx * e.side * e.spread * turn + Ux * e.lift) * tall;
+                y = cry + (Ry * e.side * e.spread * turn + Uy * e.lift) * tall;
+            };
+            double whole = 1;  // ears stay whole: shorter when there's no room above the head
+            for (const auto &e : cr.ears) {
+                double x, y;
+                root(e, x, y);
+                const double reach = e.size * tall * e.pivot_y / std::max(1.0f, e.box_h) * 1.04;
+                whole = std::min(whole, std::max(0.2, (y - 4) / std::max(1.0, reach)));
+            }
+            s.ear_lag += (std::clamp(-s.roll_speed * 0.12, -0.35, 0.35) - s.ear_lag) * 0.25;
+            const double t = now - s.started;
+            for (const auto &e : cr.ears) {
+                double x, y;
+                root(e, x, y);
+                const double k = e.size * tall * whole / std::max(1.0f, e.box_h);
+                double angle = e.side * cr.bounce * std::sin(t * 9.0 + e.side) + s.ear_lag * 180 / M_PI * 0.6;
+                const double beat = std::fmod(t, 3.2);
+                if (cr.flick && beat < 0.25) angle -= e.side * 14 * std::sin(M_PI * beat / 0.25);
+                image_at(e.texture, e.w, e.h, x, y, e.pivot_x, e.pivot_y, k, tilt_deg + angle, turn, float(fade));
+            }
+        }
+        // a mane worn at the eyes, under the painted face (_prop's eye branch, SNUG)
+        if (cr.mane) {
+            const double t2 = std::cos(std::clamp(yaw, -55.0, 55.0) * M_PI / 180);
+            double px = cr.mane_eye_x, py = cr.mane_eye_y;
+            double k = gap / t2 / std::max(1e-3f, cr.mane_gap);
+            if (cr.mane_snug != 1) {
+                const double mx = px, my = py + cr.mane_gap * 0.9;
+                px = mx + (px - mx) / cr.mane_snug, py = my + (py - my) / cr.mane_snug;
+                k *= cr.mane_snug;
+            }
+            image_at(cr.mane, cr.mane_w, cr.mane_h, (e0x + e1x) / 2, (e0y + e1y) / 2, px, py, k, roll * 180 / M_PI, t2,
+                     float(fade));
+        }
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    }
     if (look.paint) paint(look.paint, look.paint_opacity, look.light);
     glDisable(GL_BLEND);
     glUseProgram(0);

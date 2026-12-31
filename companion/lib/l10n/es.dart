@@ -128,6 +128,7 @@ const es = <String, String>{
   'Battery Saver': 'Ahorro de batería',
   'Battery Saver is on, so sharing is lighter.': 'El ahorro de batería está activado, así que compartir es más ligero.',
   'Battle Royale': 'Battle Royale',
+  'Bear Cub': 'Osezno',
   'Bear Rumble': 'Pelea de osos',
   'Beauty': 'Belleza',
   'Before You Go': 'Antes de empezar',
@@ -155,6 +156,7 @@ const es = <String, String>{
   'Bubble Shown': 'Burbuja visible',
   'Bubbles': 'Burbujas',
   'Build {0}': 'Build {0}',
+  'Bunny': 'Conejito',
   'Busy Bee': 'Abeja atareada',
   'Butterfly': 'Mariposa',
   'Buttons for blooms, sounds and clips. Hold one to change it.':
@@ -421,6 +423,7 @@ const es = <String, String>{
   'Forget This PC': 'Olvidar este PC',
   'Forget This PC?': '¿Olvidar este PC?',
   'Forget every unfollow?': '¿Olvidar todos los unfollows?',
+  'Fox': 'Zorro',
   'Frames Dropped': 'Fotogramas perdidos',
   'Frog Croak': 'Croar de rana',
   'From Start': 'Desde el inicio',
@@ -616,6 +619,7 @@ const es = <String, String>{
       'Kick no compartió la clave de directo. Inicia sesión otra vez y permítelo.',
   'Kid': 'Niño',
   'Kind': 'Clase',
+  'Kitty': 'Gatito',
   'Knight in Armor': 'Caballero con armadura',
   'Knock Around': 'Golpes',
   'Knock Left': 'Golpe izq.',
@@ -651,6 +655,7 @@ const es = <String, String>{
   'Light|picture': 'Ligera',
   'Light|theme': 'Claro',
   'Links to SprigCast on your PC': 'Se conecta con SprigCast en tu PC',
+  'Lion': 'León',
   'Live': 'En directo',
   'Live Controls': 'Controles del directo',
   'Live From Your Phone': 'En directo desde tu teléfono',
@@ -1281,6 +1286,7 @@ const es = <String, String>{
   'Skip {0} This Time': 'Omitir {0} esta vez',
   'Sleepy Sloth': 'Perezoso dormilón',
   'Slide Whistle': 'Silbato',
+  'Sloth Face': 'Cara de perezoso',
   'Sloth Security': 'Seguridad Perezosa',
   'Sloth Yawn': 'Bostezo',
   'Slow Mode': 'Modo lento',
@@ -1794,8 +1800,8 @@ const es = <String, String>{
       'Te faltan {0} puntos para {1}. Chatea para ganar más o compra menos.',
   'You need {0} more points. Chat to earn more.': 'Te faltan {0} puntos. Chatea para ganar más.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
-  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with voices and sounds, are one tap away.':
-      'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con voces y sonidos, están a un toque.',
+  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
+      'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
   'You\'re Live': 'Estás en directo',
