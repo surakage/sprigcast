@@ -2127,7 +2127,9 @@ class SoundStrips(QFrame):
             if self._make_some(sounds, kinds, tags, 0 if self.start_later or hidden else STRIPS_AT_ONCE):
                 self._shape = None  # not all made yet: another call looks again
                 self._later = (sounds, kinds, tags, had)
-                self._batch_timer.start(OPENING_LOOK_MS if hidden else 0)
+                # (Dew, build 17 trial 2: a switch to Main made Build's first hidden strip straight after the
+                # switch, 125 ms on top of its own drawing) strips nobody sees wait a little, as the later ones do
+                self._batch_timer.start(OPENING_LOOK_MS if hidden else 0 if self.isVisible() else HIDDEN_TURN_MS)
             self.start_later = False
             self.set_open(self.is_open)
         if self._later is None:
@@ -2149,7 +2151,7 @@ class SoundStrips(QFrame):
         """Make up to `most` of the strips still missing, each in its place. True: some are still missing.
         hold: placed hidden, all shown together once the last is made (_show_held)."""
         began = time.perf_counter()
-        made_s = placed_s = 0.0
+        made_s = placed_s = inserted_s = 0.0
         made, left = 0, False
         for at, sound in enumerate(sounds):
             if sound.id in self.strips:
@@ -2169,6 +2171,7 @@ class SoundStrips(QFrame):
             placing = time.perf_counter()
             made_s += placing - step
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
+            inserted_s += time.perf_counter() - placing
             if hold:  # (Dew, build 17 trial: each strip shown on its own turn cost the window 130-170 ms of
                 # laying out and drawing, three times on a garden switch) hidden now, all shown at once at the end
                 strip.setVisible(False)
@@ -2182,8 +2185,9 @@ class SoundStrips(QFrame):
             self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}
             took = 1000 * (time.perf_counter() - began)
             if took >= 50:  # (Dew, build 16: a switch to Main held 342 ms in here: making, or placing in the row?)
-                log.info("sound: %d new strips took %.0f ms (making %.0f, placing %.0f), %d still to make", made,
-                         took, 1000 * made_s, 1000 * placed_s, sum(s.id not in self.strips for s in sounds))
+                log.info("sound: %d new strips took %.0f ms (making %.0f, placing %.0f of which %.0f into the row), "
+                         "%d still to make, %s", made, took, 1000 * made_s, 1000 * placed_s, 1000 * inserted_s,
+                         sum(s.id not in self.strips for s in sounds), "on screen" if self.isVisible() else "hidden")
         return left
 
     def _show_held(self) -> None:
