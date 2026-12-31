@@ -116,19 +116,19 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
 
 def test_decimal_settings_get_a_slider_in_steps():
     """(user 2026-12-24 "yes on those ideas") a decimal with a range: a slider that moves in its steps, the box
-    beside it still takes a value typed between steps, and Save gets the decimal."""
+    beside it takes a typed value too, and Save gets the decimal."""
     mod = _plugin("audio_visualizer")
     cls = mod.AudioVisualizerSource
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Audio Visualizer", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    box = d.fields["smoothing"]
+    box = d.fields["sensitivity"]
     slider = box.slider
-    assert slider.maximum() == 19 and slider.value() == 12  # 0.95 / 0.05, 0.6 / 0.05
+    assert slider.maximum() == 100 and slider.value() == 10  # 10.0 / 0.1, 1.0 / 0.1
     slider.setValue(5)
-    assert d.values()["smoothing"] == pytest.approx(0.25)
-    box.setValue(0.33)  # typed between steps: kept
-    assert d.values()["smoothing"] == pytest.approx(0.33) and slider.value() == 7
+    assert d.values()["sensitivity"] == pytest.approx(0.5)
+    box.setValue(3.7)  # typed
+    assert d.values()["sensitivity"] == pytest.approx(3.7) and slider.value() == 37
     d.close()
 
 

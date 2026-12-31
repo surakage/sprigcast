@@ -55,24 +55,32 @@ def test_nothing_touched_saves_what_was_there(pop_up, stem):
         assert values[key] == default, key
 
 
-def test_day_pills(qapp):
-    days = sc.DayPills("Wednesday 8 PM, Sat, New Year")
-    assert [p.text() for p in days.pills if p.isChecked()] == ["Wed", "Sat"]
-    assert days.text() == "Wednesday 8 PM, Sat, New Year"  # as typed, till one is pressed
-    days.pills[0].setChecked(True)
-    days.pills[5].setChecked(False)
-    assert days.text() == "Mon, Wednesday 8 PM, New Year"
-
-
-def test_other_days_take_the_time_of_when(pop_up):
-    dialog = pop_up("next_stream", when="Friday 7 PM", week="")
-    dialog.fields["week"].pills[2].setChecked(True)
-    dialog.fields["when"].day.setCurrentIndex(0)
-    assert dialog.values()["week"] == "Wed" and dialog.values()["when"] == "7 PM"
+def test_days_and_times_are_one_list(pop_up):
+    """(Petal 12-31) one row each, a bin on all but the last one, and "+ Add" gives the next day free."""
+    dialog = pop_up("next_stream", when="Friday 7 PM", week="Wed, Sat 2 PM")
+    rows = dialog.rows["when"]
+    assert [pick.text() for _row, pick, _bin in rows.rows] == ["Friday 7 PM", "Wednesday 7 PM", "Sat 2 PM"]
+    assert dialog.values()["week"] == "Wed, Sat 2 PM"  # as saved, until a row is changed
+    rows.add.click()
+    assert dialog.values()["week"] == "Wednesday 7 PM, Sat 2 PM, Sunday 2 PM"
+    rows._remove(rows.rows[0][0])
+    assert dialog.values()["when"] == "Wednesday 7 PM" and dialog.values()["week"] == "Sat 2 PM, Sunday 2 PM"
+    for _ in range(2):
+        rows._remove(rows.rows[0][0])
+    assert dialog.values()["when"] == "Sunday 2 PM" and dialog.values()["week"] == "" and rows.rows[0][2].isHidden()
     module = sys.modules["sprigcast_plugin_next_stream"]
     now = datetime(2026, 12, 27, 12, 0)  # a Sunday
     assert module.all_times({"when": "Friday 7 PM", "week": "Wed, Sat 2 PM"}, now) == [
         datetime(2026, 12, 30, 19, 0), datetime(2027, 1, 1, 19, 0), datetime(2027, 1, 2, 14, 0)]
+
+
+def test_a_share_of_one_is_a_percent(pop_up):
+    dialog = pop_up("audio_visualizer", smoothing=0.6)
+    box = dialog.fields["smoothing"]
+    assert box.text() == "60" and dialog.values()["smoothing"] == 0.6
+    box.lineEdit().setText("33")
+    box.interpretText()
+    assert dialog.values()["smoothing"] == 0.33
 
 
 def test_a_day_and_its_time(qapp):

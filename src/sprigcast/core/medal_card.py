@@ -327,6 +327,9 @@ def _lay_words(x: float, y: float, w: float, h: float, spec: Spec, look: style.S
     tl, tm, ts, th = [], None, 0.0, 0.0
     if spec.title:
         tl, tf, tm, ts = fit(spec.title, tf, w, max(12.0, room - lh - gap), 2, 16, 1.12)
+        if len(tl) > 1 and gap and spec.line_on_top:  # (Petal 12-31, Playing Now) a small row and two lines of a long
+            # name filled the bar from edge to edge: the name a step smaller, air over the row and under its tails
+            tl, tf, tm, ts = fit(spec.title, tf, w, max(12.0, room - lh - gap - 18.0), 2, 16, 1.12)
         _note_fit(spec.title, tl, w)
         th = block_height(tl, tm, ts)
         if gap and not spec.line_on_top:  # the line under big words stays clear of their tails (g, y, @)

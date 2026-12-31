@@ -26,11 +26,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 73, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 74, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "All its settings are on one page. "
-                 "Before: one of them sat alone under More."}
+          "new": "Your days and times are one list, each with its own time. "
+                 "Before: one day had a time and the other days followed it."}
 
 KIND = "next_stream"
 H = cards.H
@@ -134,8 +134,9 @@ class NextStreamSource(Source):
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start; (Petal 12-31) no step for a lone row
     steps = (("Quick Start", ("when", "week", "label", "show_soon")),)
-    labels = {"week": "Other Days"}
-    day_time, day_pills = ("when",), ("week",)  # a day and its time; the other days as pills
+    step_bars = {"when": "Days and Times", "label": "The Card"}
+    labels = {"when": "Days and Times"}
+    days_times = {"when": "week"}  # (Petal 12-31) one list: the first row is `when`, the others `week`
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Next Stream", ("when", "week", "label")),)
     sleeps = True

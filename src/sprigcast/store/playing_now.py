@@ -25,12 +25,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing Now", "version": 72, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing Now", "version": 73, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "All its settings are on one page. "
-                 "Before: one of them sat alone under More."}
+          "new": "A long game name keeps clear of the card's edges. "
+                 "Before: it touched the bottom edge."}
 
 KIND = "playing_now"
 H = cards.H
