@@ -1,0 +1,27 @@
+name: Scratch iPhone face check
+on:
+  push:
+    branches: ["claude/iphone-face-check-*"]
+jobs:
+  face:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw on the simulator
+        run: sh companion/ios/tools/face_check/run.sh "$RUNNER_TEMP/faces"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: faces
+          path: ${{ runner.temp }}/faces
+      - uses: subosito/flutter-action@v2
+        if: always()
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - name: iPhone compiles
+        if: always()
+        working-directory: companion
+        run: flutter pub get && flutter build ios --debug --no-codesign
