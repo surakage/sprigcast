@@ -50,11 +50,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 78, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "The first game starts without a pause in the window."}
+          "new": "Answers and names are larger while there are only a few. "
+                 "Before: The first game starts without a pause in the window."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -71,6 +72,7 @@ CATEGORIES = "\n".join((
     "A breakfast food", "Something round", "Something you find at the beach", "A dessert", "A vehicle",
     "Something with buttons", "A board or card game", "Something soft"))
 MOST_SHOWN, MOST_NAMES = 16, 24
+SLIP_MOST, CHIP_SIZES = 2.0, (1.6, 1.3, 1.0)  # an answer's slip at its largest, and a name's chip: larger while few
 MODES = [("classic", "Classic"), ("fastest", "Fastest First"), ("many", "Many Answers"),
          ("longest", "Longest Word")]
 WORDS_CHECKED = 3  # a longer line that isn't in the category is chat talking, not a wrong answer
@@ -665,25 +667,40 @@ def _letter(p, pen, v: dict[str, Any]) -> None:
                Qt.AlignmentFlag.AlignCenter, black)
 
 
+def _chips(widths: list[float], room: float, height: float) -> tuple[float, list[tuple[float, float]]]:
+    """Where each name's chip goes and how large they all are: the largest of CHIP_SIZES with every name on the board;
+    at the smallest, the ones that don't fit are left out."""
+    spots: list[tuple[float, float]] = []
+    for size in CHIP_SIZES:
+        spots, x, y = [], 0.0, 100.0
+        for width in widths:
+            if x and x + width * size > room:
+                x, y = 0.0, y + 60 * size
+            if y + 50 * size > height:
+                break
+            spots.append((x, y))
+            x += (width + 12) * size
+        if len(spots) == len(widths):
+            break
+    return size, spots
+
+
 def _names(p, pen, v: dict[str, Any], area) -> None:
-    """Who has answered so far, each name popping in on a cream chip (what they said stays hidden until time's up)."""
+    """Who has answered so far, each name popping in on a cream chip (what they said stays hidden until time's up).
+    The chips are larger while there are few."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor
 
-    names, x, y = v.get("names") or [], 0.0, 100.0
+    names = [(pen.short(name, 24, 240), place) for name, place in v.get("names") or []]
     fresh = len(names) - int(v.get("new", 0))
-    for i, (name, place) in enumerate(names):
-        name = pen.short(name, 24, 240)
-        width = pen.width(name, 24) + 58
-        if x + width > area.width():
-            x, y = 0.0, y + 60
-        if y + 50 > area.height():
-            break
+    widths = [pen.width(name, 24) + 58 for name, _place in names]
+    size, spots = _chips(widths, area.width(), area.height())
+    for i, ((name, place), width, (x, y)) in enumerate(zip(names, widths, spots)):
         grow = sg.pop((v["since"] - 0.08 * max(0, i - fresh)) / POP_S) if "since" in v and i >= fresh else 1.0
         if grow > 0:
             p.save()
-            p.translate(area.x() + x + width / 2, area.y() + y + 24)
-            p.scale(grow, grow)
+            p.translate(area.x() + x + width * size / 2, area.y() + y + 24 * size)
+            p.scale(grow * size, grow * size)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 70))
             p.drawRoundedRect(QRectF(-width / 2, -21, width, 48), 24, 24)
@@ -692,10 +709,10 @@ def _names(p, pen, v: dict[str, Any], area) -> None:
             sg.place_dot(p, -width / 2 + 16, -7, place, 14)
             pen.text(QRectF(-width / 2 + 40, -24, width - 54, 48), name, 24, QColor("#27221a"), fit=False)
             p.restore()
-        x += width + 12
 
 
-def _slip(p, x: float, y: float, gold: bool) -> None:
+def _slip(p, x: float, y: float, gold: bool, width: float = 372.0) -> None:
+    """An answer's slip, 48 tall; a wider one keeps its ends as they are and only its middle is stretched."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor
 
@@ -703,9 +720,34 @@ def _slip(p, x: float, y: float, gold: bool) -> None:
     if slip.isNull():
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#e2b757" if gold else CHIP))
-        p.drawRoundedRect(QRectF(x, y, 372, 48), 12, 12)
-    else:
+        p.drawRoundedRect(QRectF(x, y, width, 48), 12, 12)
+    elif width == 372:
         p.drawImage(QRectF(x - 10, y - 8, 392, 64), slip)
+    else:
+        end, wide, tall = 40.0, slip.width(), slip.height()
+        cut, middle = end * wide / 392, width + 20 - 2 * end
+        p.drawImage(QRectF(x - 10, y - 8, end, 64), slip, QRectF(0, 0, cut, tall))
+        p.drawImage(QRectF(x - 10 + end, y - 8, middle, 64), slip, QRectF(cut, 0, wide - 2 * cut, tall))
+        p.drawImage(QRectF(x - 10 + end + middle, y - 8, end, 64), slip, QRectF(wide - cut, 0, cut, tall))
+
+
+def _spots(count: int) -> tuple[float, float, list[tuple[float, float]]]:
+    """How large the slips are, how wide (before they are made larger), and where each goes: up to eight in one column
+    across the board, larger the fewer they are and level with the medallion; more than that in two even columns."""
+    half = MOST_SHOWN // 2
+    if count > half:
+        half = (count + 1) // 2
+        return 1.0, 372.0, [(424.0 + i // half * 396, 140.0 + i % half * 58) for i in range(count)]
+    size = min(SLIP_MOST, half / max(1, count))
+    top = max(140.0, 300.0 - (count * 58 - 10) * size / 2)
+    return size, 768.0 / size, [(424.0, top + i * 58 * size) for i in range(count)]
+
+
+def _snug(pen, words: str, size: float, least: float, room: float, weight=None) -> tuple[str, float]:
+    """Words on a slip made larger: back towards their usual size before any are cut to "…"."""
+    while size - 0.5 >= least and pen.width(words, size, weight) > room:
+        size -= 0.5
+    return pen.short(words, size, room, weight), size
 
 
 def _rows(p, pen, v: dict[str, Any], settings: dict[str, Any], scored: bool) -> None:
@@ -714,25 +756,33 @@ def _rows(p, pen, v: dict[str, Any], settings: dict[str, Any], scored: bool) -> 
     from PySide6.QtGui import QColor, QFont
 
     pays, black = settings.get("give_leaves", True), QFont.Weight.Black
-    for i, (shown, name, place, kind, leaves, streak) in enumerate((v.get("rows") or [])[:MOST_SHOWN]):
+    rows = (v.get("rows") or [])[:MOST_SHOWN]
+    size, wide, spots = _spots(len(rows))
+    for i, ((shown, name, place, kind, leaves, streak), (x, y)) in enumerate(zip(rows, spots)):
         t = sg.ease_out((v["since"] - i * ROW_S) / POP_S) if "since" in v else 1.0
         if t <= 0:
             continue
-        column, row = divmod(i, MOST_SHOWN // 2)
-        x, y, gold, out = 424 + column * 396 + 40 * (1 - t), 140.0 + row * 58, kind == "gold", kind == "out"
+        gold, out = kind == "gold", kind == "out"
+        p.save()
+        p.translate(x + 40 * (1 - t), y)
+        p.scale(size, size)
         p.setOpacity(t * (0.45 if out else 1.0))
-        _slip(p, x, y, gold)
-        sg.place_dot(p, x + 6, y + 17, place, 14)
+        _slip(p, 0, 0, gold, wide)
+        sg.place_dot(p, 6, 17, place, 14)
         badge = f"+{leaves}" if pays and scored and not out and leaves else ""
-        right = x + 362 - (pen.width(badge, 22, black) + 12 if badge else 0)
-        who = pen.short("thrown out" if out else f"{name} x{streak}" if streak > 1 else name, 19, 120)
-        room = right - pen.width(who, 19) - 12 - (x + 30)
-        pen.text(QRectF(x + 30, y, room, 48), pen.short(shown, 23, room, black), 23, QColor(INK), weight=black, fit=False)
-        pen.text(QRectF(right - 130, y, 130, 48), who, 19, QColor(INK_SOFT), Qt.AlignmentFlag.AlignRight, fit=False)
+        right = wide - 10 - (pen.width(badge, 22, black) + 12 if badge else 0)
+        most = max(120.0, wide * 0.3)
+        who = "thrown out" if out else f"{name} x{streak}" if streak > 1 else name
+        who, small = _snug(pen, who, 19, 19 / size, most)
+        room = right - pen.width(who, small) - 12 - 30
+        shown, big = _snug(pen, shown, 23, 23 / size, room, black)
+        pen.text(QRectF(30, 0, room, 48), shown, big, QColor(INK), weight=black, fit=False)
+        pen.text(QRectF(right - most - 10, 0, most + 10, 48), who, small, QColor(INK_SOFT),
+                 Qt.AlignmentFlag.AlignRight, fit=False)
         if badge:
-            pen.text(QRectF(x + 232, y, 130, 48), badge, 22, QColor("#3b2a05" if gold else "#2f6a1c"),
+            pen.text(QRectF(wide - 140, 0, 130, 48), badge, 22, QColor("#3b2a05" if gold else "#2f6a1c"),
                      Qt.AlignmentFlag.AlignRight, black, fit=False)
-        p.setOpacity(1.0)
+        p.restore()
 
 
 def _podium(p, pen, v: dict[str, Any], settings: dict[str, Any]) -> None:
