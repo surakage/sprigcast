@@ -316,6 +316,9 @@ class PunishmentCards:
             filters = item.what == FILTER
             for name, shown in (("leaf", filters), ("filter", filters), ("seconds", filters), ("reps", not filters)):
                 self.rows[name].setVisible(shown)
+            for box in (self.seconds, self.reps):  # (Petal) one of them shows: "s" isn't given the width "reps" needs
+                unit = box.parentWidget().layout().itemAt(box.parentWidget().layout().count() - 1).widget()
+                unit.setFixedWidth(unit.fontMetrics().horizontalAdvance(unit.text()) + 4)
             self.name.setText(item.get("name"))
             self.name.setCursorPosition(0)
             (self.seconds if filters else self.reps).setValue(_whole(item.get("amount"), 10))
