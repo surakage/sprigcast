@@ -70,15 +70,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 79, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "A Preview no longer starts a real game or says one in your chat. "
-                 "Before: !bingo says so when a card has no Bingo yet."}
+          "new": "Test in the settings shows the board with a winner, where the picture went blank. "
+                 "Before: A Preview no longer starts a real game or says one in your chat."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -1045,8 +1045,9 @@ class CritterBingoSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint_board(SAMPLE_VIEW, {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        view = {**SAMPLE_VIEW, "banner": SAMPLE_VIEW["winners"][-1]} if simulation else SAMPLE_VIEW
+        return paint_board(view, {**cls.defaults, **settings}, detail)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:

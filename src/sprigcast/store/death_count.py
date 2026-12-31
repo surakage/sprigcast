@@ -41,10 +41,11 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death Count", "version": 72, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death Count", "version": 73, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Test in the settings plays the stone coming up and its number flipping, once or three times. "
+                 "Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "death_count"
 W, H = 800, 1000  # the box (same as Snap's, so it sits the same way on both shapes)
@@ -143,6 +144,35 @@ class _Job:
         return True
 
 
+def made_up(simulation: str, n: int) -> _Job:
+    """The trip a Test or Preview plays: one death more than n, or three."""
+    job = _Job(n, n + 1)
+    if simulation == "many":
+        job.flips = [n + 2, n + 3]
+    return job
+
+
+class Film:
+    """A Test played in the settings pop-up's own Preview: the stone comes up, its number flips, and it sinks (both
+    picks showed the same still stone). The count itself isn't touched."""
+
+    steady = True  # the whole box, always: the stone comes up out of the ground instead of the picture zooming
+
+    def __init__(self, simulation: str, settings: dict[str, Any]):
+        self.source = DeathCountSource("pop-up-film", {**DeathCountSource.defaults, **settings})
+        self.job = made_up(simulation, count_of(self.source.settings))
+        self.job.hold_from = max(self.job.hold_from,
+                                 self.job.next_flip_at() + (FLIP + FLIP_GAP) * max(0, len(self.job.flips) - 1) + FLIP)
+        self.seconds = self.source._length(self.job)
+
+    def picture(self, t: float):
+        self.job.turn(t)
+        return self.source.paint(self.job, max(0.0, min(t, self.seconds)))
+
+    def sound(self) -> None:
+        return None  # (Death Count has no sounds)
+
+
 @register(KIND)
 class DeathCountSource(Source):
     label = "Death Count"
@@ -172,14 +202,15 @@ class DeathCountSource(Source):
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
         return [("death", "One More Death", ""), ("many", "Three in a Row", "")]
 
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        return Film(simulation, settings) if simulation in ("death", "many") else None
+
     def simulate(self, simulation: str) -> bool:
         """The stone rises and its number flips, as on a death: the count itself isn't touched."""
         if simulation not in ("death", "many"):
             return False
-        n = count_of(self.settings)
-        job = _Job(n, n + 1)
-        if simulation == "many":
-            job.flips = [n + 2, n + 3]
+        job = made_up(simulation, count_of(self.settings))
         with self._lock:
             self._queue.append(job)
         return True
