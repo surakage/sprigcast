@@ -680,7 +680,7 @@ class GardenCheckPage(QWidget):
         while self.rows.count():
             widget = self.rows.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()  # (in place, not loose: a moment as a window of its own, Dew b16)
                 widget.deleteLater()
         for i, (name, detail, row_level, word) in enumerate(s.rows):
             row = self._row(name, tr(detail), row_level, word, first=i == 0, parent=self._health_card)
@@ -696,8 +696,8 @@ class GardenCheckPage(QWidget):
             return
         while self.checks.count():
             widget = self.checks.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
+            if widget is not None:  # hidden where it is, then gone: taken out of its page while showing, it was a
+                widget.hide()  # window of its own for a moment (Dew, build 16: "a stray window shows: QLabel checkChip")
                 widget.deleteLater()
         self._chips_from = s
         # A check that failed is a row under "Needs a Look" (or the doctor's own row for it): never under "All Good".
@@ -742,7 +742,7 @@ class GardenCheckPage(QWidget):
             item = box.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()
                 widget.deleteLater()
         try:
             copies = self.copies() if self.copies is not None and self.share is not None else []

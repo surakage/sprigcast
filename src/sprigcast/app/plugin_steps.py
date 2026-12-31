@@ -18,6 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import logging
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -35,6 +36,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import alerts_page, event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
@@ -91,7 +94,22 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     out.append((MORE_TITLE, rest))
     tiles = bool(getattr(cls, "looks", None) or getattr(cls, "tile_key", None))  # Pick a Look's ready-made looks
     drawn = getattr(cls, "own_pages", None) or ()  # steps the plugin's own page draws (alerts_page): no keys here
-    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
+    steps = [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
+    if not steps:
+        _say_empty(cls)
+    return steps
+
+
+_EMPTY_SAID: set[str] = set()
+
+
+def _say_empty(cls: type) -> None:
+    """Once per kind: a pop-up with no step to show is "Steps" over nothing (Lichen and Dew, builds 15 and 16: Random
+    Clip Player's frame, whose settings are the player's, opened that way from Add, the gear and a double-click)."""
+    kind = str(getattr(cls, "kind", "") or getattr(cls, "__name__", "?"))
+    if kind not in _EMPTY_SAID:
+        _EMPTY_SAID.add(kind)
+        log.warning("settings: %s's pop-up has no step to show (nothing in it can be set)", kind)
 
 
 def grid_later(cls: type, keys: list[str], skip: set[str]) -> dict[str, list[str]]:
@@ -371,6 +389,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
         if getattr(dialog, "step_pill", None) is not None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
+        if getattr(dialog._cls, "tab_samples", None):
+            dialog._focus_preview()  # (Aster 2026-12-31) only the pill's own click did: the Steps list never did
         return
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
@@ -931,6 +951,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         dialog.step_stack = _tab_stack([title for title, _m in steps], homes)
         column.addWidget(dialog.step_stack)
     page_column = column
+    from sprigcast.app import shown_places
+
+    sign_in = shown_places.sign_in_for(cls)
+    # (Break & End Guard) a plugin that works without the platform says it on the step that's about it
+    about = next(iter(shown_places.step_of(cls)), None)
+    sign_in_step = (about or next((t for t, _m in steps if t != MORE_TITLE), MORE_TITLE)) if sign_in else None
     built: list[tuple] = []  # each numbered step: (its card, its rows, their layout, holds a grid)
     n = 0
     for title, members in steps:
@@ -980,6 +1006,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             for key in linked:
                 link_inner.addWidget(_row(dialog, key, made[key], _label, link_inner.parentWidget()))
             dialog.linked_panel = (link_frame, frame)
+        if title == sign_in_step:  # (Petal 12-31) once, at the top of the first card
+            (link_inner if linked and n == 1 else inner).insertWidget(0, _sign_in_row(dialog, sign_in))
 
         if alerts_page.wanted(cls) and title in cls.own_pages:  # (Petal, Alerts' makeover) its alerts as cards
             frame.alert_step = alerts_page.build(dialog, title, column, frame, head, inner)
@@ -1059,8 +1087,6 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         cards_here = step_cards.Step(dialog, frame, title, made, _label)  # (Petal, games as cards)
         cards_here.start(inner)
-        if n == 1 and not more and shown_places.unsigned(cls):
-            inner.addWidget(_sign_in_row(dialog, cls))
         panel_words = frame.title_words.text()
         colour_home = None
         last_rows: list[str] = []
@@ -1130,9 +1156,6 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             head.addWidget(toggle)
             rows.hide()
             dialog.more_toggle = toggle
-        platform = (getattr(cls, "step_platforms", None) or {}).get(title)
-        if platform and not more:
-            _needs_sign_in(dialog, platform, rows, head)
         if not more:
             built.append((title, frame, rows, inner, len(things) >= GRID_LEAST))
         frame.step_keys = tuple((list(linked) if linked and n == 1 and not more else []) + list(members))
@@ -1521,11 +1544,20 @@ class _MidScroll(QScrollArea):
     def sizeHint(self):  # noqa: N802
         from PySide6.QtCore import QSize
 
+        import time
+
+        began = time.perf_counter()
         page = self.page
         tall = page.sizeHint().height() if page is not None else 0
         if self.stack is not None and self.stack.count():
             heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
             tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 50:  # (Dew, build 16: Alerts' pop-up held 292 ms coming up; every step measured once is part of it)
+            import logging
+
+            logging.getLogger(__name__).info("plugin pop-up: measuring its %d steps took %.0f ms",
+                                             self.stack.count() if self.stack is not None else 1, took)
         return QSize(page.minimumWidth() if page is not None else 0, min(tall, self.cap))
 
     def minimumSizeHint(self):  # noqa: N802
@@ -1651,6 +1683,7 @@ def _even_units(page: QWidget) -> None:
         while up is not None and not up.property("panelCard"):
             up = up.parentWidget()
         groups.setdefault(id(up), ([], []))[kind].append(u)
+    page.unit_columns = []
     for units, bare in groups.values():
         shown = [u for u in units if u.text().strip()]
         if not shown:
@@ -1660,13 +1693,24 @@ def _even_units(page: QWidget) -> None:
             continue
         for u in shown:
             u.ensurePolished()
-        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
         for u in units:
-            u.setFixedWidth(widest)
             u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
             if not u.text().strip():
                 u.show()  # an empty one keeps its room, so its box stays in line
-        gap = shown[0].parentWidget().layout().spacing()
+        page.unit_columns.append((units, shown, bare))
+    fit_units(page)
+
+
+def fit_units(page: QWidget, away: tuple = ()) -> None:
+    """Each card's units as wide as the widest one you can see (Petal 12-31: "s" stopped 20 px short of the edge for a
+    hidden "points" row). away: the rows hidden now by a setting, told whenever one changes (SettingsDialog._show_rows);
+    a row hidden any other way (a card not open) still counts, so its unit is never cut once it shows."""
+    for units, named, bare in getattr(page, "unit_columns", ()):
+        seen = [u for u in named if not any(row.isAncestorOf(u) for row in away)] or named
+        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in seen) + 4
+        for u in units:
+            u.setFixedWidth(widest)
+        gap = named[0].parentWidget().layout().spacing()
         for b in bare:
             line = b.parentWidget().layout()
             m = line.contentsMargins()
@@ -2761,43 +2805,12 @@ def _stick(dialog, holder, left) -> None:
     dialog.preview_follow = follow
 
 
-PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
-
-
-def _needs_sign_in(dialog, platform: str | tuple[str, ...], rows: QWidget, head: QHBoxLayout) -> None:
-    """(Petal, the plugin platforms rule) a step for one platform: greyed, with a green Sign In, while nobody is
-    signed in there. Sign In closes the pop-up (nothing saved) and opens Settings › Going Live › Destinations."""
-    from sprigcast.app.accounts_page import signed_in_as
-
-    either = (platform,) if isinstance(platform, str) else tuple(platform)  # signed in on any one of them will do
-    if any(signed_in_as(p) for p in either):
-        return
-    platform = either[0]
-    from sprigcast.app.card import BAR_BUTTON
-
-    name = PLATFORM_NAMES.get(platform, platform.title())
-    rows.setEnabled(False)
-    from PySide6.QtWidgets import QGraphicsOpacityEffect
-
-    fade = QGraphicsOpacityEffect(rows)  # (Petal) every box faded alike, not just the switches
-    fade.setOpacity(0.45)
-    rows.setGraphicsEffect(fade)
-    rows.setToolTip(tr("Sign in to {} to use this step").format(name))
-    button = QPushButton(tt("Sign In"))
-    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + BAR_BUTTON)  # (Thyme) 26 px: clear of the bar's line
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setAutoDefault(False)
-    button.setToolTip(tr("Sign in to {} in Settings › Going Live › Destinations").format(name))
-    button.clicked.connect(lambda: _open_sign_in(dialog))
-    head.addWidget(button)
-    dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
-
-
-def _sign_in_row(dialog, cls: type) -> QWidget:
-    """Nothing signed in yet: every platform shows, and this line says where theirs comes from."""
+def _sign_in_row(dialog, places: tuple[str, ...]) -> QWidget:
+    """None of a plugin's platforms is signed in yet: this line says which. Sign In closes the pop-up (nothing saved)
+    and opens Settings › Going Live › Destinations."""
     from sprigcast.app import shown_places
 
-    names = [shown_places.NAMES[p] for p in shown_places.made_for(cls) if p != "tiktok"]
+    names = [shown_places.NAMES[p] for p in places]
     button = QPushButton(tt("Sign In"))
     button.setStyleSheet(theme.button_style(14, "6px 16px") + theme.SAVE_COLORS)  # (Petal) Save's own green, rounded
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2805,7 +2818,7 @@ def _sign_in_row(dialog, cls: type) -> QWidget:
     button.setToolTip(tr("Settings › Going Live › Destinations"))
     button.clicked.connect(lambda: _open_sign_in(dialog))
     dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
-    words = {2: "Sign in to {} or {}", 3: "Sign in to {}, {} or {}"}[len(names)]
+    words = {1: "Sign in to {}", 2: "Sign in to {} or {}", 3: "Sign in to {}, {} or {}"}[len(names)]
     return settings_parts.SetRow(QLabel(tr(words).format(*names)), button)
 
 

@@ -168,8 +168,12 @@ def _time_showing(dialog) -> None:
                 reader = "on" if QAccessible.isActive() else "off"
             except Exception:  # noqa: BLE001
                 reader = "?"
-            log.info("pop-up %s took %.0f ms to come up (screen reader support %s)", type(dialog).__name__, took,
-                     reader)
+            try:  # (Dew, build 16: every plugin's pop-up is a SettingsDialog: its title says which one it was)
+                title = str(dialog.windowTitle() or getattr(dialog, "objectName", lambda: "")() or "")[:40]
+            except Exception:  # noqa: BLE001
+                title = ""
+            log.info("pop-up %s%s took %.0f ms to come up (screen reader support %s)", type(dialog).__name__,
+                     f" ({title})" if title else "", took, reader)
 
     QTimer.singleShot(0, shown)
 

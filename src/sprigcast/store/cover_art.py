@@ -25,15 +25,16 @@ import numpy as np
 
 from sprigcast.core import moments, painted
 from sprigcast.core.source import Source, register
+from sprigcast.core.style import qcolor
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 72, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 73, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "needs": ("The internet, to fetch the category's cover",),
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "A see-through border keeps its color. Before: it turned into another color."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it
@@ -206,7 +207,7 @@ def paint_art(path: str, settings: dict[str, Any], detail: float = 1.0):
             p.drawImage(QRectF((W - w) / 2, (H - h) / 2, w, h), art)
             p.restore()
         if edge > 0:
-            colour = QColor(str(settings.get("border_color") or "#a970ff"))
+            colour = qcolor(str(settings.get("border_color") or "#a970ff"))
             p.setPen(QPen(colour if colour.isValid() else QColor("#a970ff"), edge))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(shape)

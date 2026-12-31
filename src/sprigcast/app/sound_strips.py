@@ -19,6 +19,7 @@ faders (upright, scrolling sideways).
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -60,6 +61,9 @@ SLIM_LEAST, SLIM_MOST, SLIM_LINES, SLIM_SIDE, SLIM_GAP = 72, 110, 3, 5, 1
 KNOB_R, SLIM_METER_GAP = 7, 8  # (Petal sound-final) a round 14 px knob; the level bar 8 px clear of it
 MEDIA_BAR_W, MEDIA_BAR_LEAST = 220, 110  # the picked sound file's line in the Sound bar
 SLIM_ICON, SLIM_ICON_BOX = 14, 20  # the flat look's type icon (the mute) and its small plain gear
+
+log = logging.getLogger(__name__)
+
 CELL_LEFT = 10  # a Rows cell's left inner edge (its picked line is 2 px of it)
 CELL_LEAST, CELL_MOST = 52, 64  # (Petal sound-final) a Rows cell's height: they share the room between these
 KNOB_FILL = "#f7f8f4"
@@ -2138,6 +2142,8 @@ class SoundStrips(QFrame):
 
     def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int) -> bool:
         """Make up to `most` of the strips still missing, each in its place. True: some are still missing."""
+        began = time.perf_counter()
+        made_s = placed_s = 0.0
         made, left = 0, False
         for at, sound in enumerate(sounds):
             if sound.id in self.strips:
@@ -2146,6 +2152,7 @@ class SoundStrips(QFrame):
                 left = True
                 break
             made += 1
+            step = time.perf_counter()
             strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                           self.on_rename, self.on_filters, self.on_select, self.side or self.row.grid, self.row.grid,
                           self.short)
@@ -2153,12 +2160,19 @@ class SoundStrips(QFrame):
                 strip.add_media(self.on_media)
                 self._media_soon()
             self._fill_strip(strip, sound, tags)
+            placing = time.perf_counter()
+            made_s += placing - step
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
             strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent flashed
             # as a window of its own at each start and garden switch (user, build 14)
+            placed_s += time.perf_counter() - placing
             self.strips[sound.id] = strip
         if made:
             self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:  # (Dew, build 16: a switch to Main held 342 ms in here: making, or placing in the row?)
+                log.info("sound: %d new strips took %.0f ms (making %.0f, placing %.0f), %d still to make", made,
+                         took, 1000 * made_s, 1000 * placed_s, sum(s.id not in self.strips for s in sounds))
         return left
 
     def _fill_strip(self, strip: Strip, sound, tags: dict[str, str] | None) -> None:
@@ -2191,7 +2205,14 @@ class SoundStrips(QFrame):
             self._batch_timer.start(OPENING_LOOK_MS)
             return
         sounds, kinds, tags, had = self._later
+        waited = getattr(self, "_turn_asked", None)
+        if waited is not None:
+            gap = 1000 * (time.perf_counter() - waited)
+            if gap >= 100:  # (the window laying out and drawing the strip just placed, between two turns)
+                log.info("sound: %.0f ms between two strips' turns (the window laid out and drew meanwhile)", gap)
+        self._turn_asked = None
         if self._make_some(sounds, kinds, tags, STRIPS_A_TURN):
+            self._turn_asked = time.perf_counter()
             self._widths()
             self._batch_timer.start(0)
             return

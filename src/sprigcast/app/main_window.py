@@ -822,6 +822,17 @@ def _page_sound_listed(settings: dict) -> bool:
     return sound_to_mixer(settings)
 
 
+def _from_plugin(config) -> bool:
+    """A leaf a plugin made (its kind registered by a store plugin or your own), not one of SprigCast's own kinds."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    if cls is None:
+        return False
+    module = getattr(cls, "__module__", "") or ""
+    return module.startswith("sprigcast.store") or not module.startswith("sprigcast.")
+
+
 def _settings_elsewhere(config) -> bool:
     """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
     clip player's frame. Its settings are that other leaf's."""
@@ -6508,8 +6519,14 @@ class MainWindow(QMainWindow):
         """The listener takes the garden's keys whenever they changed: linking lends a sprig's keys, removing a
         sprig drops them, Undo brings them back, an app's edit... (Dew, build 16: a lent Freeze key said "That
         hotkey's plugin isn't added any more" until Settings was applied, as the listener still had the old one)."""
-        if getattr(self, "hotkeys", None) is not None and self.collection.live_hotkeys() != getattr(
-                self, "_keys_applied", None):
+        if getattr(self, "hotkeys", None) is None:
+            return
+        live, had = self.collection.live_hotkeys(), getattr(self, "_keys_applied", None)
+        if live != had:
+            if had is not None:  # (not before the first keys are applied at start)
+                log.info("hotkeys: the listener follows the garden's keys (%d new, %d gone, %d changed)",
+                         len(live.keys() - had.keys()), len(had.keys() - live.keys()),
+                         sum(1 for a in live.keys() & had.keys() if live[a] != had[a]))
             self._apply_hotkeys()
 
     def _settings_changed(self, sources) -> None:
@@ -10208,6 +10225,14 @@ class MainWindow(QMainWindow):
             return
         show = self._shown_scene(canvas_id)
         if show is None or not 0 <= index < len(show.items):
+            return
+        placed = self.collection.source(show.items[index].source)
+        inner = self._sprig_settings_leaf(placed, canvas_id) if placed is not None and placed.kind == PART_KIND else None
+        if inner is not None and not _from_plugin(inner):
+            inner = None  # a sprig of your own with one thing in it still opens in place, to move that thing
+        if inner is not None:  # a plugin's own sprig (Random Clip Player and its frame): its settings, as its gear
+            log.info("double-click on %s's sprig: its settings open", inner.kind)
+            self._edit_source_settings(inner)  # (Dew, build 16: it opened as a group, "Esc to finish")
             return
         self._enter_in_place(canvas_id, show, show.items[index])
 
@@ -15063,6 +15088,12 @@ class MainWindow(QMainWindow):
     def _apply_hotkeys(self) -> None:
         self._keys_applied = live = self.collection.live_hotkeys()
         self.hotkeys.apply(live)
+        stale = self.collection.keys_aimed_at_nothing()
+        if stale != getattr(self, "_keys_stale", []):  # said once, when they change (Dew, build 15)
+            self._keys_stale = stale
+            if stale:
+                log.warning("hotkeys: %d saved key(s) name a sprig or thing the garden no longer has: %s",
+                            len(stale), ", ".join(stale[:8]) + (" ..." if len(stale) > 8 else ""))
         if self.collection.hotkeys and self.hotkeys.mode == "window":
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 

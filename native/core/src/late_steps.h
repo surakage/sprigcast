@@ -13,6 +13,9 @@
 // 0.7 build 2 stream had "uploading a video's picture 11.0 ms" with two cameras live and no word on which (Dew).
 // A step that sends pictures to the card also says how much of it was copying and how much waiting for another of the
 // engine's threads (card_time.h); what is left is the graphics driver's.
+// Words that slide (the News ticker) stand still for each late frame, which shows long before SAY_FROM a minute: the
+// 24/7 Mac's ticker "sticks" (user, 2026-12-31) at 63 late frames in half an hour, and the log named none of their
+// steps. So while words slide, the same line also comes once every WORDS_EVERY_S, from one late frame up.
 // SPRIGCAST_NO_LATE_STEPS_LINE=1: no line (engine.cpp).
 #include <cinttypes>
 #include <cstdint>
@@ -30,6 +33,7 @@ namespace sc {
 struct LateSteps {
     static constexpr double EVERY_S = 60.0;
     static constexpr int SAY_FROM = 30;  // late frames in a minute (0.8% at 60 fps): fewer, nothing said
+    static constexpr double WORDS_EVERY_S = 1800.0;
     static constexpr int NAMED = 3;      // steps named in the line
 
     struct Step {
@@ -48,7 +52,9 @@ struct LateSteps {
         step_at_ = now_ms;
         card_ = card_time();
         woke_late_ = woke_late_ms;
+        words_ = false;
     }
+    void words_slide() { words_ = true; }  // this frame moved a marquee's words
     void step(const char *what, double now_ms, uint64_t id = 0) {
         const CardTime card = card_time();
         if (what_)
@@ -61,23 +67,21 @@ struct LateSteps {
     // Ends the frame; true when the minute is up and a line is ready (line()).
     bool end(double now_ms, double frame_ms, bool late, double seconds) {
         step(nullptr, now_ms);
-        if (since_ < 0) since_ = seconds;
-        ++frames_;
-        if (late) {
-            ++late_;
-            late_ms_ += frame_ms;
-            if (frame_ms > late_max_) late_max_ = frame_ms;
-            late_woke_ += woke_late_;
-            for (const auto &s : frame_) add(minute_, s);
+        minute_.frame(seconds, late, frame_ms, woke_late_, frame_);
+        if (words_) sliding_.frame(seconds, late, frame_ms, woke_late_, frame_);
+        line_.clear();
+        if (sliding_.since >= 0 && seconds - sliding_.since >= WORDS_EVERY_S) {
+            if (sliding_.late)
+                line_ = "engine: words that slide (such as the News ticker's) stood still for each late frame: " +
+                        told(sliding_, seconds - sliding_.since);
+            sliding_ = Tally{};
         }
-        if (seconds - since_ < EVERY_S) return false;
-        const bool say = late_ >= SAY_FROM;
-        if (say) line_ = make_line(seconds - since_);
-        since_ = seconds;
-        frames_ = late_ = 0;
-        late_ms_ = late_max_ = late_woke_ = 0;
-        minute_.clear();
-        return say;
+        if (line_.empty() && seconds - minute_.since >= EVERY_S) {  // (both due at once: this one a frame later)
+            if (minute_.late >= SAY_FROM) line_ = "engine: " + told(minute_, seconds - minute_.since);
+            minute_ = Tally{};
+            minute_.since = seconds;
+        }
+        return !line_.empty();
     }
     const std::string &line() const { return line_; }
 
@@ -96,7 +100,26 @@ struct LateSteps {
         steps.push_back(one);
     }
 
-    std::string make_line(double span) const {
+    // The late frames of a stretch of time, and what their steps took.
+    struct Tally {
+        double since = -1;
+        int frames = 0, late = 0;
+        double late_ms = 0, late_max = 0, late_woke = 0;
+        Steps steps;
+
+        void frame(double seconds, bool ran_late, double ms, double woke_late, const Steps &its) {
+            if (since < 0) since = seconds;
+            ++frames;
+            if (!ran_late) return;
+            ++late;
+            late_ms += ms;
+            if (ms > late_max) late_max = ms;
+            late_woke += woke_late;
+            for (const auto &s : its) add(steps, s);
+        }
+    };
+
+    static std::string told(const Tally &tally, double span) {
         struct Total {
             const char *what;
             double ms;
@@ -105,7 +128,7 @@ struct LateSteps {
             double copy_ms, turn_ms;
         };
         std::vector<Total> sorted;  // each step over all its sources, with the source that took most of it
-        for (const auto &s : minute_) {
+        for (const auto &s : tally.steps) {
             Total *t = nullptr;
             for (auto &x : sorted)
                 if (same(x.what, s.what)) t = &x;
@@ -124,12 +147,12 @@ struct LateSteps {
         for (size_t i = 0; i < sorted.size(); ++i)  // (a few steps: a plain selection sort, biggest first)
             for (size_t j = i + 1; j < sorted.size(); ++j)
                 if (sorted[j].ms > sorted[i].ms) std::swap(sorted[i], sorted[j]);
-        const double n = late_ > 0 ? static_cast<double>(late_) : 1.0;
+        const double n = tally.late > 0 ? static_cast<double>(tally.late) : 1.0;
         char head[200];
         std::snprintf(head, sizeof head,
-                      "engine: %d of %d frames ran late in the last %.0f s (%.1f ms each on average, longest %.1f ms; "
+                      "%d of %d frames ran late in the last %.0f s (%.1f ms each on average, longest %.1f ms; "
                       "the frame thread woke %.1f ms late for them on average)",
-                      late_, frames_, span, late_ms_ / n, late_max_, late_woke_ / n);
+                      tally.late, tally.frames, span, tally.late_ms / n, tally.late_max, tally.late_woke / n);
         std::string text = head;
         int named = 0;
         for (const auto &t : sorted) {
@@ -154,13 +177,13 @@ struct LateSteps {
         return text;
     }
 
-    Steps frame_, minute_;
+    Steps frame_;
+    Tally minute_, sliding_;
+    bool words_ = false;
     const char *what_ = nullptr;
     uint64_t id_ = 0;
     CardTime card_;  // this thread's, as the step began
-    double step_at_ = 0, woke_late_ = 0, since_ = -1;
-    int frames_ = 0, late_ = 0;
-    double late_ms_ = 0, late_max_ = 0, late_woke_ = 0;
+    double step_at_ = 0, woke_late_ = 0;
     std::string line_;
 };
 
