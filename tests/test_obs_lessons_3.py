@@ -287,7 +287,7 @@ def test_closing_while_live_asks_first(monkeypatch):
     from sprigcast.app import message as msgbox
 
     asked = []
-    monkeypatch.setattr(msgbox, "question", lambda *a: asked.append(a[2]) or QMessageBox.StandardButton.No)
+    monkeypatch.setattr(msgbox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
     w = _window()
     assert w._may_close() and not asked
     w.streaming, w.recording = object(), object()

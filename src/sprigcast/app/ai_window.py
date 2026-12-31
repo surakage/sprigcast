@@ -174,7 +174,11 @@ class AIWindow(CardDialog):
     def _replies_page(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
+        # (Petal, build 16) beside narrow Chat's slim rail its two cards sit one above the other, never cut sideways
+        stacked = bool(getattr(self.parentWidget(), "stacks_columns", lambda: False)())
+        if stacked:
+            log.info("ai: Your AI's two cards are stacked (narrow Chat window)")
+        row = QVBoxLayout(page) if stacked else QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
 

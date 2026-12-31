@@ -55,7 +55,7 @@ CONTENT = (
     ("irl", "IRL", "camera"),
     ("other", "Other", "plus"),
 )
-SHAPES = (("horizontal", "Landscape", "landscape"), ("vertical", "Portrait", "portrait"), ("both", "Both", "dual"))
+SHAPES = (("horizontal", "Horizontal", "landscape"), ("vertical", "Vertical", "portrait"), ("both", "Both", "dual"))
 # (user 2026-12-04 "get started looks dead") each choice's icon sits on a small round badge of its own colour, so
 # the step reads lively at a glance; the buttons themselves keep the colour sheet's look
 HUES = {"gaming": "#8a55d6", "chatting": "#3d7fd6", "music": "#e8702e", "podcasts": "#2fae6b",
@@ -654,6 +654,7 @@ class GettingStartedDialog(QDialog):
                               + theme.SAVE_COLORS)
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)
+        self.go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.go.clicked.connect(self._next)
         buttons.addWidget(self.go)
         root.addWidget(foot_bar)

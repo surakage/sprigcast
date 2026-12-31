@@ -408,7 +408,6 @@ def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
     assert units["raid_pick_cost"].width() == units["no_ad_wait"].width()  # both boxes in one line
     d.close()
 
-
 def test_accent_color_shows_only_where_it_does_something():
     """(Petal 12-31) In the seasonal look, the default, a card's Accent Color changes nothing: its row hides, and
     comes back with any other look or a card color of your own."""
@@ -631,3 +630,22 @@ def test_every_preview_under_the_steps_is_one_size(monkeypatch):
                            _kept={}, values=dict, parentWidget=lambda: page, _scroll=QScrollArea())
     plugin_steps.fit_preview(fake)
     assert view.height() == plugin_steps.PREVIEW_H
+
+
+def test_a_pop_up_with_nothing_to_set_is_named_in_the_log_once(caplog):
+    """(Lichen and Dew, builds 15 and 16) Random Clip Player's frame opened as "Steps" over nothing, and the log was
+    quiet: a plan with no step says so, once per kind."""
+    import logging
+
+    from sprigcast.app import plugin_steps
+
+    class Bare:
+        kind = "test_bare_frame"
+
+    caplog.set_level(logging.INFO)
+    assert plugin_steps.plan(Bare, []) == []
+    assert plugin_steps.plan(Bare, []) == []
+    assert caplog.text.count("settings: test_bare_frame's pop-up has no step to show") == 1
+    caplog.clear()
+    plugin_steps.plan(Bare, ["odd"])
+    assert "no step to show" not in caplog.text

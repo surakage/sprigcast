@@ -401,7 +401,7 @@ class GardensPanel(QWidget):
 
         from sprigcast.app import msgbox
 
-        answer = msgbox.question(self.control.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name))
+        answer = msgbox.question(self.control.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name), go=tt("Remove"))
         if answer == QMessageBox.StandardButton.Yes:
             self.control._report(self.control.do(kind, "remove", entry.id))
 

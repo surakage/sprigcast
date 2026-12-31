@@ -1119,7 +1119,7 @@ class PluginStorePage(QWidget):
             else:
                 ask = tr("{count} sprigs use {name}. They will show nothing once the plugin is gone. Remove it?",
                          count=len(used), name=tt(plugin.name))
-            answer = msgbox.question(self, tr("Remove Plugin"), ask)
+            answer = msgbox.question(self, tr("Remove Plugin"), ask, go=tt("Remove"))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:

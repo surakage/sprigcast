@@ -1111,6 +1111,7 @@ class DeleteAccount(CardDialog):
         cancel = self.button_row.itemAt(1).widget()
         cancel.setAutoDefault(True)
         cancel.setDefault(True)
+        cancel.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         cancel.setFocus()
         self.delete_button, self.cancel_button = delete, cancel
 
