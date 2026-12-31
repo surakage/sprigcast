@@ -1063,6 +1063,7 @@ class SettingsDialog(CardDialog):
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
         self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
+        self.short_text: tuple = tuple(getattr(cls, "short_text", None) or ())  # a word or two: one line, Text too
         self.camera_keys = set(getattr(cls, "camera_keys", None) or ())  # a garden camera leaf, saved by its id
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         if "every_bloom" in defaults:  # (Peony 12-27, Shows In) its list of blooms: none saved yet is none picked
@@ -2934,7 +2935,8 @@ class SettingsDialog(CardDialog):
             _snug_number(box, box.textFromValue(box.value()))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages", "effects", "exercises") or key in self.long_text:
+        if key not in self.short_text and (key in self.long_text or key in (
+                "text", "css", "custom_look", "messages", "effects", "exercises")):
             edit = QPlainTextEdit(str(value))
             edit.setStyleSheet(FIELD_STYLE)
             edit.setFixedHeight(136 if key == "custom_look" else 110 if key in ("messages", "effects", "exercises") else 80)

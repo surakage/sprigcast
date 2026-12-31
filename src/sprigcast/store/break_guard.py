@@ -503,6 +503,7 @@ class BreakGuardSource(Source):
              ("Card Words", ("label", "text", "card_times")))
     # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    short_text = ("text",)  # (Petal 12-31) two words don't need a tall box
     labels = {"every": "Break Every", "limit": "Stream Length", "text": "Words Before the Time",
               "label": "Small Words Under It"}
     off_at_zero = {"every": ("Break Reminders", 60), "limit": ("Stream Limit", 240)}

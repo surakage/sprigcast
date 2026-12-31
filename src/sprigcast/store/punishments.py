@@ -1054,6 +1054,7 @@ class PunishmentsSource(Source):
                    "ext_exercise_bits": ("Exercises for Bits", 250)}
     number_only = ("grace", "most_exercises", "waiting_effects", "effect_gap", "ext_effect_bits", "ext_exercise_bits")
     bloom_keys = ("exercise_bloom",)
+    shows_when = {"switch_back": ("exercise_bloom", None)}  # (Petal 12-31) nothing to come back from while it stays
     sleeps = True
     keeps_picture = True
     sharp = True

@@ -565,3 +565,12 @@ def test_the_clip_player_shows_only_what_a_clip_uses(pop_up_for):
     d = pop_up_for("clip_player", {"loop": True})
     assert "More" not in d.step_cards and not {"path", "loop", "hw_decode"} & set(dict.keys(d.rows))
     assert d.values()["loop"] is True  # kept as saved
+
+
+def test_come_back_waits_for_a_bloom_and_two_words_get_one_line(pop_up_for):
+    """(Petal 12-31) Come Back After had nothing to come back from; "Back in" sat in a tall box."""
+    from PySide6.QtWidgets import QLineEdit
+
+    dialog = pop_up_for("punishments", {})
+    assert dialog.shows_when["switch_back"] == ("exercise_bloom", None)
+    assert isinstance(pop_up_for("break_guard", {}).fields["text"], QLineEdit)
