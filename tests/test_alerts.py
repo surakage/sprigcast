@@ -511,6 +511,40 @@ def test_a_garden_switch_reads_alert_sounds_one_at_a_time_and_no_more_than_are_k
     assert all(sounds.get(p) is not None for p in paths[:al.SOUNDS_KEPT])
 
 
+def test_sounds_read_ahead_wait_between_and_one_an_alert_needs_goes_first(al, monkeypatch, caplog):
+    """Dew, build 16 trial 3: the first load of Main read every alert's sound back to back, and every thread waited
+    865 ms with alert-sounds in read_sound."""
+    import logging
+    import threading
+    import time
+
+    order, go = [], threading.Event()
+
+    def read(path):
+        if path == "a.wav":
+            go.wait(5)  # the first read-ahead is still going when the alert asks for c
+        order.append(path)
+        return al.np.zeros((4, 2), dtype=al.np.float32)
+
+    monkeypatch.setattr(al, "read_sound", read)
+    monkeypatch.setattr(al, "PRELOAD_GAP_S", 0.05)
+    sounds = al._Sounds()
+    with caplog.at_level(logging.INFO, logger=al.log.name):
+        sounds.preload(["a.wav", "b.wav", "c.wav"])
+        time.sleep(0.05)
+        assert sounds.get("c.wav") is None  # asked for now: read on its own, not after a and b
+        for _ in range(100):
+            if "c.wav" in order:
+                break
+            time.sleep(0.01)
+        assert order == ["c.wav"]
+        go.set()
+        al._sound_lane().submit(lambda: None).result(5)
+    assert order == ["c.wav", "a.wav", "b.wav"]
+    assert sounds.get("c.wav") is not None and sounds.get("b.wav") is not None
+    assert "alert sounds: 2 read ahead in" in caplog.text and "(1 asked for by an alert first)" in caplog.text
+
+
 def test_a_refunded_redeem_shows_no_alert(al, monkeypatch):
     """(user 2026-12-31) "when i redeemed roll call, and it said i already redeemed it the overlay still showed on
     screen that it was done": a redeem its plugin turns down has no Points card, whichever hears it first."""
