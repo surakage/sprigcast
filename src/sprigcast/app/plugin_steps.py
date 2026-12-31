@@ -1525,11 +1525,20 @@ class _MidScroll(QScrollArea):
     def sizeHint(self):  # noqa: N802
         from PySide6.QtCore import QSize
 
+        import time
+
+        began = time.perf_counter()
         page = self.page
         tall = page.sizeHint().height() if page is not None else 0
         if self.stack is not None and self.stack.count():
             heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
             tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 50:  # (Dew, build 16: Alerts' pop-up held 292 ms coming up; every step measured once is part of it)
+            import logging
+
+            logging.getLogger(__name__).info("plugin pop-up: measuring its %d steps took %.0f ms",
+                                             self.stack.count() if self.stack is not None else 1, took)
         return QSize(page.minimumWidth() if page is not None else 0, min(tall, self.cap))
 
     def minimumSizeHint(self):  # noqa: N802
