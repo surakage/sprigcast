@@ -1187,6 +1187,39 @@ def test_letter_race_answers_and_names_are_larger_while_few():
     assert lr._chips([150.0], 770, 500)[0] == lr.CHIP_SIZES[0] and last == lr.CHIP_SIZES[-1]
 
 
+def test_letter_race_a_larger_slip_never_shows_less_of_an_answer():
+    """(Petal, 2026-12-31) One long answer alone was cut sooner than the same one among eight."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    image = QImage(8, 8, QImage.Format.Format_ARGB32)
+    p = QPainter(image)
+    pen = lr.sg.Pen(p, dict(lr.LetterRaceSource.defaults))
+
+    def seen(count, words, who):
+        size, _wide, _spots, said = lr._laid(pen, [(words, who, "+1000")] * count)
+        (shown, big), (name, _small), under = said[0]
+        assert big * size >= 22  # never smaller than on the full board
+        return len(shown), len(name), under
+
+    try:
+        for words in ("Bioluminescent jellyfish in the deep sea", "Mammoth woolly mammal wandering homeward", "Bat"):
+            for who in ("a_very_long_viewer_name_here", "Ivy"):
+                full = seen(8, words, who)
+                assert not full[2]
+                for count in range(1, 8):
+                    answer, name, _under = seen(count, words, who)
+                    assert answer >= full[0] and name >= full[1], (count, words, who)
+        assert seen(1, "Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here")[:2] == (40, 28)
+        assert not seen(1, "Bat", "Ivy")[2]  # short ones stay side by side
+    finally:
+        p.end()
+
+
 # Pond Cast --------------------------------------------------------------------------------------------------
 
 def _no_fights(settings):
