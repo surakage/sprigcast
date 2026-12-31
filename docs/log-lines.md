@@ -56,3 +56,7 @@ was made in N ms (...)`).
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
+
+Build 17 trial 2 (Dew, switch to Main): `sound: N new strips took N ms (making N, placing N of which N into the row), N
+still to make, hidden|on screen` now says whether the row was on screen and how much of the placing was the row itself;
+hidden strips wait 120 ms from the first one on, not only between turns.
