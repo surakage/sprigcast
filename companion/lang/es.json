@@ -1977,5 +1977,6 @@
  "Apple": "Manzana",
  "Banana": "Plátano",
  "Pineapple": "Piña",
- "Strawberry": "Fresa"
+ "Strawberry": "Fresa",
+ "{0} is letting go of the last connection. Back in about 30 s.": "{0} está soltando la conexión anterior. Vuelve en unos 30 s."
 }

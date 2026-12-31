@@ -61,6 +61,7 @@ internal val trEs: Map<String, String> = mapOf(
     "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again." to "Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.",
     "{0} Trying again" to "{0} Reintentando",
     "{0} Trying again ({1} of {2})" to "{0} Reintentando ({1} de {2})",
+    "{0} is letting go of the last connection. Back in about 30 s." to "{0} está soltando la conexión anterior. Vuelve en unos 30 s.",
     "{0} isn't answering." to "{0} no responde.",
 )
 
@@ -124,5 +125,6 @@ internal val trFr: Map<String, String> = mapOf(
     "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again." to "Votre téléphone a quitté le Wi-Fi, le partage s'est donc arrêté. Rejoignez le même Wi-Fi que SprigCast et recommencez.",
     "{0} Trying again" to "{0} Nouvel essai",
     "{0} Trying again ({1} of {2})" to "{0} Nouvel essai ({1} sur {2})",
+    "{0} is letting go of the last connection. Back in about 30 s." to "{0} libère l'ancienne connexion. De retour dans 30 s environ.",
     "{0} isn't answering." to "{0} ne répond pas.",
 )

@@ -82,3 +82,10 @@ Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/f
 pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
 (warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
 listed folder.
+
+Phone Go Live reconnects (Briar, 12-31 live: after each drop Twitch and Kick refused 6 to 11 new tries with EOF for about
+30 s, still holding the dropped stream): a place the phone drops itself now closes with a reset so the server lets go at
+once. `<place>: the server still holds the dropped stream N ms after the drop; it refuses new ones until it lets go`
+(warning, once a drop) and `<place>: live again N ms after the drop (N refused)` (info). The streamer sees "<place> is
+letting go of the last connection. Back in about 30 s." instead of "Lost <place>. Trying again". Network rungs under
+1 Mbps are named in kbps, so a step up and a step down no longer read the same.
