@@ -432,26 +432,30 @@ def test_accent_color_shows_only_where_it_does_something():
     d.close()
 
 
+LONE_ROWS = """
+import importlib, pkgutil
+import sprigcast.store as store
+from sprigcast.app import plugin_steps
+from sprigcast.core.source import Source
+for found in pkgutil.iter_modules(store.__path__):
+    module = importlib.import_module(f"sprigcast.store.{found.name}")
+    for cls in vars(module).values():
+        if isinstance(cls, type) and issubclass(cls, Source) and cls.__module__ == module.__name__ \\
+                and getattr(cls, "steps", None):
+            away = set(getattr(cls, "unshown", None) or ())
+            if len(dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in away])).get("More", ())) == 1:
+                print("lone", found.name)
+print("all read")
+"""
+
+
 def test_a_step_is_never_one_lone_row_under_more():
-    """(Petal's review, 2026-12-31) one setting left over sat on a page of its own: it belongs with the others."""
-    import importlib
-    import pkgutil
+    """(Petal's review, 2026-12-31) one setting left over sat on a page of its own: it belongs with the others. In a
+    run of its own: every plugin read here would stay known to the tests after it (test_plugin_store)."""
+    import subprocess
 
-    import sprigcast.store as store
-    from sprigcast.app import plugin_steps
-    from sprigcast.core.source import Source
-
-    lone = []
-    for found in pkgutil.iter_modules(store.__path__):
-        module = importlib.import_module(f"sprigcast.store.{found.name}")
-        for cls in vars(module).values():
-            if isinstance(cls, type) and issubclass(cls, Source) and cls.__module__ == module.__name__ and \
-                    getattr(cls, "steps", None):
-                away = set(getattr(cls, "unshown", None) or ())
-                planned = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in away]))
-                if len(planned.get("More", ())) == 1:
-                    lone.append(found.name)
-    assert not lone
+    ran = subprocess.run([sys.executable, "-c", LONE_ROWS], capture_output=True, text=True, timeout=120)
+    assert ran.stdout.split("\n")[:-1] == ["all read"], ran.stdout + ran.stderr[-2000:]
 
 
 @pytest.fixture
