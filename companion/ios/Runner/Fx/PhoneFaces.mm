@@ -82,6 +82,8 @@ struct sc_faces {
     CVPixelBufferPoolRef pool = nullptr;
     int w = 0, h = 0, lw = 0, lh = 0;
     GLuint in_fbo = 0, out_fbo = 0, look_fbo = 0, look_tex = 0;
+    GLuint owned[2] = {0, 0};  // [by_hand] only: the camera's picture, the finished one
+    bool by_hand = false;
     std::vector<uint8_t> small;
     std::unique_ptr<facefx::Fx> fx;
     int said = -1;
@@ -115,6 +117,10 @@ struct sc_faces {
             if (fx) fx->release_gl();
             for (Slot &s : slots) s.gone();
             if (look_tex) glDeleteTextures(1, &look_tex);
+            for (GLuint &t : owned) {
+                if (t) glDeleteTextures(1, &t);
+                t = 0;
+            }
             const GLuint fbos[3] = {in_fbo, out_fbo, look_fbo};
             glDeleteFramebuffers(3, fbos);
             if (cache) CVOpenGLESTextureCacheFlush(cache, 0);
@@ -143,8 +149,10 @@ struct sc_faces {
             (id)kCVPixelBufferMetalCompatibilityKey : @YES,
         };
         if (CVPixelBufferPoolCreate(kCFAllocatorDefault, nullptr, (__bridge CFDictionaryRef)want, &pool) !=
-            kCVReturnSuccess)
+            kCVReturnSuccess) {
+            say("face: no room for the pictures");
             return false;
+        }
         w = width, h = height;
         const double k = std::min(1.0, static_cast<double>(LOOK_SIDE) / std::max(w, h));
         lw = std::max(16, static_cast<int>(std::lround(w * k)));
@@ -152,33 +160,65 @@ struct sc_faces {
         small.resize(static_cast<size_t>(lw) * lh * 4);
         if (!look_tex) glGenTextures(1, &look_tex);
         glBindTexture(GL_TEXTURE_2D, look_tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glBindFramebuffer(GL_FRAMEBUFFER, look_fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, look_tex, 0);
-        return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        return bind(look_tex, look_fbo);
     }
 
-    // A picture's own memory as a texture (no copy), and as what `fbo` reads or draws.
-    CVOpenGLESTextureRef share(CVPixelBufferRef picture, GLuint fbo) {
-        CVOpenGLESTextureRef made = nullptr;
-        if (CVOpenGLESTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, picture, nullptr, GL_TEXTURE_2D,
-                                                         GL_RGBA, w, h, GL_BGRA, GL_UNSIGNED_BYTE, 0,
-                                                         &made) != kCVReturnSuccess)
-            return nullptr;
-        glBindTexture(GL_TEXTURE_2D, CVOpenGLESTextureGetName(made));
+    // A texture `fbo` reads or draws: smooth, its edges held.
+    bool bind(GLuint tex, GLuint fbo) {
+        glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, CVOpenGLESTextureGetName(made), 0);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        const GLenum is = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (is != GL_FRAMEBUFFER_COMPLETE) say("face: framebuffer " + std::to_string(is));
+        return is == GL_FRAMEBUFFER_COMPLETE;
+    }
+
+    // A picture's own memory as a texture (no copy).
+    CVOpenGLESTextureRef share(CVPixelBufferRef picture, GLuint fbo) {
+        CVOpenGLESTextureRef made = nullptr;
+        const CVReturn got = CVOpenGLESTextureCacheCreateTextureFromImage(
+            kCFAllocatorDefault, cache, picture, nullptr, GL_TEXTURE_2D, GL_RGBA, w, h, GL_BGRA, GL_UNSIGNED_BYTE, 0,
+            &made);
+        if (got != kCVReturnSuccess) {
+            say("face: picture not shared with the graphics chip (" + std::to_string(got) + ")");
+            return nullptr;
+        }
+        if (!bind(CVOpenGLESTextureGetName(made), fbo)) {
             CFRelease(made);
             return nullptr;
         }
         return made;
+    }
+
+    // Where a picture's memory can't be shared (the simulator): a texture of its own, filled from it or left empty.
+    bool own(int which, CVPixelBufferRef picture, GLuint fbo) {
+        if (!owned[which]) glGenTextures(1, &owned[which]);
+        glBindTexture(GL_TEXTURE_2D, owned[which]);
+        if (picture) {
+            CVPixelBufferLockBaseAddress(picture, kCVPixelBufferLock_ReadOnly);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(CVPixelBufferGetBytesPerRow(picture) / 4));
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE,
+                     picture ? CVPixelBufferGetBaseAddress(picture) : nullptr);
+        if (picture) {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            CVPixelBufferUnlockBaseAddress(picture, kCVPixelBufferLock_ReadOnly);
+        }
+        return bind(owned[which], fbo);
+    }
+
+    void read_back(CVPixelBufferRef out) {
+        CVPixelBufferLockBaseAddress(out, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
+        glPixelStorei(GL_PACK_ROW_LENGTH, static_cast<GLint>(CVPixelBufferGetBytesPerRow(out) / 4));
+        glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, CVPixelBufferGetBaseAddress(out));
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        CVPixelBufferUnlockBaseAddress(out, 0);
     }
 
     void copy(GLuint to, int width, int height, GLenum how) {
@@ -191,13 +231,19 @@ struct sc_faces {
     CVPixelBufferRef draw(CVPixelBufferRef camera) {
         CVPixelBufferRef out = nullptr;
         if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &out) != kCVReturnSuccess) return nullptr;
-        CVOpenGLESTextureRef from = share(camera, in_fbo), to = share(out, out_fbo);
-        if (!from || !to) {
+        CVOpenGLESTextureRef from = nullptr, to = nullptr;
+        if (!by_hand) {
+            from = share(camera, in_fbo);
+            to = from ? share(out, out_fbo) : nullptr;
+            by_hand = !from || !to;
+            if (by_hand) say("face: the pictures are copied instead");
+        }
+        if (by_hand && !(own(0, camera, in_fbo) && own(1, nullptr, out_fbo))) {
             if (from) CFRelease(from);
-            if (to) CFRelease(to);
             CVPixelBufferRelease(out);
             return nullptr;
         }
+        const GLuint seen = by_hand ? owned[0] : CVOpenGLESTextureGetName(from);
         glDisable(GL_BLEND);
         glDisable(GL_SCISSOR_TEST);
         if (fx->due(facefx::Fx::now_seconds(), RATE)) {
@@ -213,12 +259,13 @@ struct sc_faces {
         look.makeup = slots[0].tex;
         look.paint = slots[1].tex;
         const double now = facefx::Fx::now_seconds();
-        const int drawn = fx->draw(CVOpenGLESTextureGetName(from), w, h, look, now);
+        const int drawn = fx->draw(seen, w, h, look, now);
+        if (by_hand) read_back(out);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindTexture(GL_TEXTURE_2D, 0);
         glFlush();  // (enough for the picture's memory to be read next)
-        CFRelease(from);
-        CFRelease(to);
+        if (from) CFRelease(from);
+        if (to) CFRelease(to);
         CVOpenGLESTextureCacheFlush(cache, 0);
         CVBufferPropagateAttachments(camera, out);  // the same colours
         if (drawn != said && now - said_at > SAY_EVERY_S) {
