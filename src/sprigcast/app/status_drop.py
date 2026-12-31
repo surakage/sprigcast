@@ -58,10 +58,13 @@ class PlaceWatch:
 
 
 def place_line(name: str, service: str | None, stats: dict | None, kbps: float | None = None,
-               target: float | None = None, dropping: bool = False, output_id: str = "") -> dict:
-    """One Destinations row from a streamer's stats(): its sub line, rate and level (good, watch, bad)."""
+               target: float | None = None, dropping: bool = False, output_id: str = "", issue: str = "") -> dict:
+    """One Destinations row from a streamer's stats(): its sub line, rate and level (good, watch, bad). issue: not
+    sending, what stops it going live (destinations.problem), as the Destinations card says it (Petal, build 16:
+    Twitch said Ready with no stream key)."""
     if stats is None:  # switched on, not sending
-        return {"name": name, "service": service, "sub": tt("Ready"), "rate": "", "level": "off", "id": output_id}
+        return {"name": name, "service": service, "sub": tt(issue or "Ready"), "rate": "",
+                "level": "watch" if issue else "off", "id": output_id}
     problems = []
     if dropping:
         problems.append(tt("Dropping Frames"))

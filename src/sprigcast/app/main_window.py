@@ -14519,6 +14519,7 @@ class MainWindow(QMainWindow):
                 self._say(tr("Could not go live: {exc}", exc=exc))
             return {"problem": f"Could not go live: {exc}"}
         self.live_side.set_live(True)
+        self._blooms_live(True)
         self._note_viewers()
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
         if getattr(self, "updater", None) is not None:  # an update pop-up that opened by itself doesn't stay up on air
@@ -14852,10 +14853,20 @@ class MainWindow(QMainWindow):
                 log.warning("could not save the fetched YouTube key: %s", exc)
         return fetched.key
 
+    def _blooms_live(self, on: bool) -> None:
+        """(Petal, build 16) the Blooms list's LIVE tag goes pink only while live."""
+        from sprigcast.app import library
+
+        library.set_live_now(on)
+        tree = getattr(self, "scene_tree", None)
+        if tree is not None:
+            tree.viewport().update()
+
     def _stop_streaming(self) -> None:
         session, self.streaming = self.streaming, None
         if session is None:
             return
+        self._blooms_live(False)
         self._drop_end_card()
         plugin_hooks.output_changed("stream", None)
         self._say(tr("Ending stream…"))
@@ -16471,8 +16482,14 @@ class MainWindow(QMainWindow):
             output = next((o for o in self.collection.outputs if o.id == target.output_id), None)
             st = sending.get(target.output_id)
             if st is None:
+                issue = ""
+                if output is not None and output.enabled:
+                    from sprigcast.app.destinations import problem
+                    from sprigcast.output.keys import probably_has_key
+
+                    issue = problem(output, self.collection, probably_has_key) or ""
                 places.append(status_drop.place_line(target.name, getattr(output, "service", None), None,
-                                                      output_id=target.output_id))
+                                                      output_id=target.output_id, issue=issue))
                 continue
             try:
                 stats = st.stats()
