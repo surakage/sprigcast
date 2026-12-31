@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -835,6 +835,8 @@ class Strip(QFrame):
             self.more.setIconSize(QSize(SLIM_ICON + 2, SLIM_ICON + 2))
             self.more.setStyleSheet(_plain_icon_style(SLIM_ICON_BOX))
             self.name.setIcon(QIcon())  # the type's icon is the mute above (or beside) it
+            if getattr(self, "_wider_hit", None) is None:
+                self._wider_hit = _WiderHit(self, lambda: [self.mute, self.more, getattr(self, "play", None)])
             play = getattr(self, "play", None)
             if play is not None:
                 play.setFixedSize(SLIM_ICON_BOX, SLIM_ICON_BOX)
@@ -1003,6 +1005,49 @@ class Strip(QFrame):
         self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
         self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+
+
+class _WiderHit(QObject):
+    """(Petal, build 16) the flat strip's Mute, gear and Play look 20 px but take clicks up to 32 x 32: a press and
+    release on the strip's own background around one clicks it. The fader, the level number and the name keep their
+    own clicks (they take them first), and where two areas would meet the gap is split: the nearer button wins."""
+
+    def __init__(self, holder: QWidget, buttons, room: int = 32):
+        super().__init__(holder)
+        self.buttons, self.room, self._down = buttons, room, None
+        holder.installEventFilter(self)
+
+    def _box(self, holder: QWidget, button) -> QRect:
+        box = button.geometry()
+        if button.parentWidget() is not holder:
+            box.moveTopLeft(button.parentWidget().mapTo(holder, box.topLeft()))
+        return box
+
+    def _at(self, holder: QWidget, pos):
+        best, near = None, None
+        for button in self.buttons():
+            if button is None or not button.isVisible() or not button.isEnabled():
+                continue
+            box = self._box(holder, button)
+            grow_x, grow_y = max(0, (self.room - box.width()) // 2), max(0, (self.room - box.height()) // 2)
+            if not box.adjusted(-grow_x, -grow_y, grow_x, grow_y).contains(pos):
+                continue
+            far = max(box.left() - pos.x(), pos.x() - box.right(), 0) + max(box.top() - pos.y(), pos.y() - box.bottom(), 0)
+            if near is None or far < near:
+                best, near = button, far
+        return best
+
+    def eventFilter(self, holder, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            self._down = self._at(holder, event.position().toPoint())
+            return self._down is not None
+        if kind == QEvent.Type.MouseButtonRelease and self._down is not None:
+            button, self._down = self._down, None
+            if self._at(holder, event.position().toPoint()) is button:
+                button.click()
+            return True
+        return False
 
 
 def _plain_icon_style(box: int) -> str:
