@@ -3380,6 +3380,20 @@ def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
     board.deleteLater()
 
 
+def test_pond_casts_site_cards_say_how_viewers_cast():
+    """(Dew 12-31, a real PC) Critter Catch's cards said "!catch" or "By Rewards", Pond Cast's said nothing."""
+    from sprigcast.store import pond_cast as pc
+
+    base = dict(pc.PondCastSource.defaults)
+    assert pc.PondCastSource.place_notes["play_youtube"](base) == "!cast"
+    picked = {**base, "twitch_reward_id": "r1", "kick_reward_id": "r2"}
+    assert pc._plays("twitch", picked) == "!cast"  # by its reward, and by chat too
+    assert pc._plays("twitch", {**picked, "twitch_chat_too": False}) == "By Rewards" == pc._plays(
+        "kick", {**picked, "twitch_chat_too": False})
+    assert pc._plays("youtube", {**picked, "twitch_chat_too": False, "command": "fish"}) == "!fish"
+    assert pc._plays("tiktok", {**base, "play_tiktok": False}) == "Off"
+
+
 def test_pond_casts_hours_read_as_the_computers_clock(monkeypatch):
     """(Petal 12-31) "6 to 19 h" is 6 AM to 7 PM, or 6:00 to 19:00 where clocks run to 24."""
     from PySide6.QtCore import QLocale
