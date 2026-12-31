@@ -7,7 +7,7 @@
 faces.json: {"beauty": [{id, name, touch: {smooth, eyes, under, glow}, makeup?, makeupDeep?}],
              "filters": [{id, name, group, paint, deep?}], "from": a mark of the PC files used}.
 The touch-ups and makeup are the PC's (store/critter_faces.py BEAUTY, TOUCH, MAKEUP, DEEP). The filters are those the
-phone draws as the PC does: pictures on the face map. Ears, hats, fruit and the moving extras come later.
+phone draws as the PC does: pictures on the face map, and four fruit. Ears, hats and the moving extras come later.
 Each one has a tile: the PC's own Preview person wearing it (stand-in.webp + stand-in-<id>.webp), 144 px."""
 
 import hashlib
@@ -33,6 +33,10 @@ FILTERS = [('skull', 'Sugar Skull', 'Face Paint'), ('butterfly', 'Butterfly', 'F
            ('love', 'Heart Freckles', 'Face Paint'), ('shades', 'Sunset Shades', 'Wear'),
            ('glasses', 'Round Specs', 'Wear'), ('hearts', 'Heart Eyes', 'Wear'), ('mask', 'Leaf Mask', 'Wear'),
            ('stache', 'Grand Mustache', 'Wear')]
+# Fruit (user 2026-12-31: "add a few fruits as well banana and three others of your choice"): the PC's own pictures,
+# a turn and nod each, and how it's laid out (store/critter_faces.py _fruit, TURN_MOST)
+FRUIT = [('banana', 'Banana'), ('apple', 'Apple'), ('strawberry', 'Strawberry'), ('pineapple', 'Pineapple')]
+TURN_MOST = {'banana': 20, 'carrot': 35}
 TILE = 144
 FACE = (775, 410, 200)  # the Preview person's face in stand-in.webp: middle and half the side kept
 
@@ -46,7 +50,13 @@ def _files() -> list[Path]:
         if f'{key}@deep' in paint:
             out.append(ART / paint[f'{key}@deep'])
     out += [ART / info['stand_in']['wearing'][k]['file'] for k in [k for k, _ in BEAUTY] + [k for k, _, _ in FILTERS]]
+    for key, _ in FRUIT:
+        out += [ART / f for f in _fruit_files(info['fruit'][key])]
     return out
+
+
+def _fruit_files(fruit: dict) -> list[str]:
+    return list(fruit['turns'].values()) + [f for row in fruit['nods'].values() for f in row.values()]
 
 
 def mark() -> str:
@@ -64,8 +74,12 @@ def build() -> dict:
     paint, stand = info['paint'], info['stand_in']
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'tiles').mkdir(exist_ok=True)
-    for old in list(OUT.glob('*.webp')) + list((OUT / 'tiles').glob('*.webp')):
-        old.unlink()
+    (OUT / 'fruit').mkdir(exist_ok=True)
+    # (the fruit tiles are drawn by the phone's own code on the Preview person: tools/facefx_tiles.sh, kept)
+    kept = {f'{k}.webp' for k, _ in FRUIT}
+    for old in list(OUT.glob('*.webp')) + list((OUT / 'fruit').glob('*.webp')) + list((OUT / 'tiles').glob('*.webp')):
+        if not (old.parent.name == 'tiles' and old.name in kept):
+            old.unlink()
 
     def copy(key: str) -> str:
         name = paint[key]
@@ -98,6 +112,19 @@ def build() -> dict:
             one['deep'] = copy(f'{key}@deep')
         tile(key)
         filters.append(one)
+    for key, name in FRUIT:
+        fr = info['fruit'][key]
+        pictures = []
+        for nod, row in [(0, fr['turns'])] + [(int(k), v) for k, v in fr['nods'].items()]:
+            for yaw, file in row.items():
+                (OUT / 'fruit' / file).write_bytes((ART / file).read_bytes())
+                one = {'file': f'assets/face/fruit/{file}', 'yaw': int(yaw), 'nod': nod}
+                if file in fr.get('rows', {}):
+                    one['row'] = fr['rows'][file]
+                pictures.append(one)
+        filters.append({'id': key, 'name': name, 'group': 'Fruit', 'fruit': {
+            'id': key, 'box': fr['box'], 'fit': fr['fit'], 'tall': fr['tall'], 'face': fr['face'], 'body': fr['body'],
+            'skin': fr['skin'], 'turnMost': TURN_MOST.get(key, 90), 'pictures': pictures}})
     out = {'from': mark(), 'beauty': beauty, 'filters': filters}
     (OUT / 'faces.json').write_text(json.dumps(out, indent=1) + '\n')
     return out
@@ -111,4 +138,6 @@ if __name__ == '__main__':
         print('assets/face is up to date')
     else:
         b = build()
-        print(f"{len(b['beauty'])} beauty looks, {len(b['filters'])} filters")
+        missing = [k for k, _ in FRUIT if not (OUT / 'tiles' / f'{k}.webp').exists()]
+        print(f"{len(b['beauty'])} beauty looks, {len(b['filters'])} filters" +
+              (f"; fruit tiles still to draw: {', '.join(missing)}" if missing else ''))

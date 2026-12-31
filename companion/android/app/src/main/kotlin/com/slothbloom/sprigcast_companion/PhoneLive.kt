@@ -223,6 +223,7 @@ object PhoneLive {
             val drawing = LiveGl(this.width, this.height, this.fps)
             gl = drawing
             putFace(drawing)
+            drawing.faces.onSeen = { seen -> main.post { onEvent?.invoke("face", mapOf("seen" to seen)) } }
             standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
                 RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
@@ -401,6 +402,41 @@ object PhoneLive {
         fx.paintOpacity = if (f == null) 1f else ((f["opacity"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)
         fx.light = if (f == null) 0.4f else ((f["light"] as? Number)?.toFloat() ?: 0.4f).coerceIn(0f, 2f)
         fx.paint(picture(f?.get("paint") as? String), picture(f?.get("deep") as? String))
+        fx.fruit = fruit(f?.get("fruit") as? Map<*, *>)
+    }
+
+    // A fruit's pictures are read once and kept for the next stream (about 130 KB of files each)
+    private val fruits = HashMap<String, FaceFx.FruitLook?>()
+
+    private fun fruit(m: Map<*, *>?): FaceFx.FruitLook? {
+        val id = m?.get("id") as? String ?: return null
+        return fruits.getOrPut(id) {
+            try {
+                fun num(v: Any?) = (v as? Number)?.toFloat() ?: 0f
+                fun pair(k: String) = (m[k] as? List<*>)?.map { num(it) } ?: listOf(0f, 0f)
+                val box = pair("box")
+                val face = pair("face")
+                val skin = (m["skin"] as? String)?.removePrefix("#")?.toLongOrNull(16) ?: 0xFFFFFFL
+                val meta = floatArrayOf(
+                    box[0], box[1], num(m["fit"]), num(m["tall"]), face[0], face[1], num(m["body"]),
+                    ((skin shr 16) and 255) / 255f, ((skin shr 8) and 255) / 255f, (skin and 255) / 255f,
+                    (m["turnMost"] as? Number)?.toFloat() ?: 90f,
+                )
+                val pics = (m["pictures"] as? List<*>).orEmpty().mapNotNull { p ->
+                    val q = p as? Map<*, *> ?: return@mapNotNull null
+                    val bitmap = picture(q["file"] as? String) ?: return@mapNotNull null
+                    val row = (q["row"] as? List<*>)?.map { num(it) }
+                    FaceFx.FruitPicture(
+                        bitmap, (q["yaw"] as? Number)?.toInt() ?: 0, (q["nod"] as? Number)?.toInt() ?: 0,
+                        row?.getOrNull(0) ?: -1f, row?.getOrNull(1) ?: -1f,
+                    )
+                }
+                if (pics.isEmpty()) null else FaceFx.FruitLook(id, meta, pics)
+            } catch (e: Exception) {
+                AppLog.w(TAG, "face: fruit $id not read: $e")
+                null
+            }
+        }
     }
 
     @Volatile private var voice: VoiceChain? = null

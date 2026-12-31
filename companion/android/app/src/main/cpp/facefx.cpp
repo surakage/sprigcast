@@ -43,7 +43,28 @@ constexpr double MIN_CUT = 3.0, BETA = 0.08, D_CUT = 5.0;
 // a second is led less. A look SNAP widths away, or ODD times bigger or smaller, starts again from there.
 constexpr double LEAD = 1.0, LEAD_MOST = 0.1, LEAD_FAR = 0.3, GONE_S = 0.2, LEAD_FROM = 0.3, SNAP = 0.6, ODD = 1.35;
 constexpr double HOLD_S = 0.1, FADE_S = 0.12, FADE_IN_S = 0.25;  // a lost face stays one missed look, then fades
-constexpr int LEFT_SIDE = 234, RIGHT_SIDE = 454;
+constexpr int LEFT_SIDE = 234, RIGHT_SIDE = 454, TOP = 10, CHIN = 152;
+constexpr int LEFT_EYE[16] = {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246};
+constexpr int RIGHT_EYE[16] = {263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466};
+constexpr int LIPS[20] = {61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185};
+constexpr double LEVEL = 9.0;  // a level head: its forehead this many degrees nearer than its chin
+
+// A picture or a plain colour on a quad (the fruit and what's behind it), premultiplied
+const char *FLAT_VERTEX = R"(#version 300 es
+layout(location = 0) in vec2 at;
+layout(location = 1) in vec2 uv;
+out vec2 v_uv;
+void main() { v_uv = uv; gl_Position = vec4(at, 0.0, 1.0); }
+)";
+const char *FLAT_FRAGMENT = R"(#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform sampler2D picture;
+uniform vec4 colour;   // the colour (premultiplied), or with use > 0 how much of the picture
+uniform float use;
+out vec4 out_colour;
+void main() { out_colour = use > 0.5 ? texture(picture, v_uv) * colour.a : colour; }
+)";
 constexpr double IDLE_S = 10;  // nothing offered this long: the models are let go
 
 double steady() {
@@ -104,6 +125,11 @@ struct Fx::State {
     float skin = 0.6f;
     std::vector<float> points;    // 468 x 3, the drawing's pixels, steadied and led
     GLuint program = 0, vao = 0, vbo = 0, ibo = 0;
+    GLuint flat = 0, flat_vao = 0, flat_vbo = 0;
+    GLint flat_colour = -1, flat_use = -1;
+    // the fruit picture shown (held until the head is clearly nearer the next one)
+    const Fruit *held_fruit = nullptr;
+    int held_nod = 0, held_turn = 0;
     GLint k = -1;
     bool failed = false;
     sc::face::Shape shape;
@@ -185,6 +211,62 @@ struct Fx::State {
         }
         glBindVertexArray(0);
         return true;
+    }
+
+    bool ready_flat() {
+        if (flat) return true;
+        const GLuint vs = compile(GL_VERTEX_SHADER, FLAT_VERTEX);
+        const GLuint fs = compile(GL_FRAGMENT_SHADER, FLAT_FRAGMENT);
+        if (!vs || !fs) return false;
+        flat = glCreateProgram();
+        glAttachShader(flat, vs);
+        glAttachShader(flat, fs);
+        glLinkProgram(flat);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        GLint ok = 0;
+        glGetProgramiv(flat, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            glDeleteProgram(flat);
+            flat = 0;
+            return false;
+        }
+        glUseProgram(flat);
+        glUniform1i(glGetUniformLocation(flat, "picture"), 0);
+        flat_colour = glGetUniformLocation(flat, "colour");
+        flat_use = glGetUniformLocation(flat, "use");
+        glGenVertexArrays(1, &flat_vao);
+        glGenBuffers(1, &flat_vbo);
+        glBindVertexArray(flat_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, flat_vbo);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void *>(2 * sizeof(float)));
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glBindVertexArray(0);
+        return true;
+    }
+
+    // A quad: corners in the drawing's pixels (first row the top), in the order top-left, top-right, bottom-left,
+    // bottom-right; a picture (premultiplied) at `alpha`, or the colour.
+    void quad(const float (&xy)[8], int w, int h, GLuint picture, const float (&colour)[4]) {
+        const float uv[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+        float v[16];
+        for (int i = 0; i < 4; ++i) {
+            v[i * 4] = xy[i * 2] / static_cast<float>(w) * 2 - 1;
+            v[i * 4 + 1] = xy[i * 2 + 1] / static_cast<float>(h) * 2 - 1;  // (row 0 at -1, as the face's own drawing)
+            v[i * 4 + 2] = uv[i * 2], v[i * 4 + 3] = uv[i * 2 + 1];
+        }
+        glUseProgram(flat);
+        glUniform4fv(flat_colour, 1, colour);
+        glUniform1f(flat_use, picture ? 1.0f : 0.0f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, picture);
+        glBindVertexArray(flat_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, flat_vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof v, v, GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindVertexArray(0);
     }
 
     // A new look: steadied (One Euro, as the PC's Look.follow), or a fresh start when it jumped.
@@ -343,7 +425,8 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
     const double fade = s.fade(now);
     if (fade <= 0) return 0;
     const bool touch = look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0;
-    if (!touch && !look.paint && !look.makeup) return 0;
+    const Fruit *fruit = look.fruit && !look.fruit->pictures.empty() ? look.fruit : nullptr;
+    if (!fruit && !touch && !look.paint && !look.makeup) return 0;
     if (!s.ready_gl()) return 0;
     s.place(now);
     sc_face_draw &f = *s.face;
@@ -361,6 +444,144 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
         n.k[3][0] = n.k[3][1] = n.k[3][2] = n.k[3][3] = 0;  // RGBA, not planar
         n.k[4][0] = static_cast<float>(width), n.k[4][1] = static_cast<float>(height), n.k[4][2] = 0;
     };
+    // The PC's _fruit, on the camera's whole picture (store/critter_faces.py: the same numbers, the same order)
+    const auto draw_fruit = [&](const Fruit &fr, const auto &numbers, unsigned cam, int w, int h, double fade_now,
+                                double clock) {
+        const float *p = s.points.data();
+        struct V2 {
+            double x, y;
+        };
+        const auto at_ = [&](int i) { return V2{p[i * 3], p[i * 3 + 1]}; };
+        const auto mean = [&](const int *ids, int n) {
+            V2 m{0, 0};
+            for (int i = 0; i < n; ++i) m.x += p[ids[i] * 3] / n, m.y += p[ids[i] * 3 + 1] / n;
+            return m;
+        };
+        const V2 eye0 = mean(LEFT_EYE, 16), eye1 = mean(RIGHT_EYE, 16), mouth = mean(LIPS, 20);
+        const V2 top = at_(TOP), chin = at_(CHIN);
+        double tall = std::hypot(top.x - chin.x, top.y - chin.y);
+        if (!(tall > 1)) return false;
+        const V2 up{(top.x - chin.x) / tall, (top.y - chin.y) / tall};
+        V2 right{-up.y, up.x};
+        if (right.x * (eye1.x - eye0.x) + right.y * (eye1.y - eye0.y) < 0) right = {-right.x, -right.y};
+        const double roll = std::atan2(right.y, right.x);
+        const V2 mid{(eye0.x + eye1.x) / 2, (eye0.y + eye1.y) / 2};
+        const double gap = std::hypot(eye1.x - eye0.x, eye1.y - eye0.y);
+        if (!(gap > 1)) return false;
+        // how the head is turned and bowed (Look.follow)
+        const float *a = p + LEFT_SIDE * 3, *b = p + RIGHT_SIDE * 3;
+        if (a[0] > b[0]) std::swap(a, b);
+        const double deg = 180 / M_PI;
+        const double yaw_now = std::atan2(b[2] - a[2], std::max(1.0, double(std::hypot(b[0] - a[0], b[1] - a[1])))) * deg;
+        const double bow_now = std::clamp(std::atan2(double(p[CHIN * 3 + 2] - p[TOP * 3 + 2]), std::max(1.0, tall)) * deg
+                                          - LEVEL, -35.0, 35.0);
+        // what's behind it: the plain colour over the whole picture
+        const float back[4] = {fr.background[0] * float(fade_now), fr.background[1] * float(fade_now),
+                               fr.background[2] * float(fade_now), float(fade_now)};
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        const float whole[8] = {0, 0, float(w), 0, 0, float(h), float(w), float(h)};
+        s.quad(whole, w, h, 0, back);
+        // where the fruit floats, and how big
+        const double bw = fr.box_w, bh = fr.box_h;
+        double k = fr.tall * tall / bh;
+        const V2 middle{(mid.x + mouth.x) / 2, (mid.y + mouth.y) / 2};
+        const double t = clock - s.started;
+        V2 at{middle.x + up.x * tall * (0.17 + 0.03 * std::sin(t * 2.4)),
+              middle.y + up.y * tall * (0.17 + 0.03 * std::sin(t * 2.4))};
+        k = std::min(k, 0.9 * h / bh);
+        const double half = bh * k / 2, room = h;
+        at.y = std::min(std::max(at.y, half - room * 0.05), h - half + room * 0.1);
+        // the picture: the nearest turn and nod, held until the head is clearly nearer the next
+        std::vector<int> nods;
+        for (const auto &pic : fr.pictures)
+            if (pic.nod && std::find(nods.begin(), nods.end(), pic.nod) == nods.end()) nods.push_back(pic.nod);
+        std::sort(nods.begin(), nods.end());
+        const double bow = nods.empty() ? 0.0 : std::max(double(nods.front()), std::min(double(nods.back()), bow_now - LEVEL));
+        const bool held = s.held_fruit == &fr;
+        int nod = held ? s.held_nod : 0;
+        int side = 0;
+        for (int n : nods)
+            if (n * bow > 0) {
+                side = n;
+                break;
+            }
+        if (side && std::abs(bow) > std::abs(side) * (nod == side ? 0.4 : 0.6)) nod = side;
+        else if (nod && (!side || nod != side || std::abs(bow) < std::abs(nod) * 0.4)) nod = 0;
+        std::vector<const Fruit::Picture *> row;  // the row shown: nods[-nod] for a nod
+        for (const auto &pic : fr.pictures)
+            if (pic.nod == -nod) row.push_back(&pic);
+        if (row.empty()) {
+            nod = 0;
+            for (const auto &pic : fr.pictures)
+                if (pic.nod == 0) row.push_back(&pic);
+        }
+        if (row.empty()) return false;
+        std::sort(row.begin(), row.end(), [](auto x, auto y) { return x->yaw < y->yaw; });
+        const double most = fr.turn_most;
+        const double yaw = std::max({double(row.front()->yaw), -most, std::min({double(row.back()->yaw), most, yaw_now})});
+        const Fruit::Picture *near = row.front();
+        for (auto *pic : row)
+            if (std::abs(pic->yaw - yaw) < std::abs(near->yaw - yaw)) near = pic;
+        const double step = row.size() > 1 ? row[1]->yaw - row[0]->yaw : 1;
+        const Fruit::Picture *shown = near;
+        if (held && s.held_nod == nod)
+            for (auto *pic : row)
+                if (pic->yaw == s.held_turn) shown = pic;
+        if (std::abs(yaw - shown->yaw) > step * 0.5 + 2) shown = near;
+        s.held_fruit = &fr, s.held_nod = nod, s.held_turn = shown->yaw;
+        // the fruit, turned with the head
+        const double c = std::cos(roll), sn = std::sin(roll);
+        const auto put = [&](double px, double py) {  // a point of the picture (its pixels) into the drawing
+            const double dx = (px - bw / 2) * k, dy = (py - bh / 2) * k;
+            return V2{at.x + c * dx - sn * dy, at.y + sn * dx + c * dy};
+        };
+        const V2 q0 = put(0, 0), q1 = put(bw, 0), q2 = put(0, bh), q3 = put(bw, bh);
+        const float corners[8] = {float(q0.x), float(q0.y), float(q1.x), float(q1.y),
+                                  float(q2.x), float(q2.y), float(q3.x), float(q3.y)};
+        const float alpha[4] = {1, 1, 1, float(fade_now)};
+        s.quad(corners, w, h, shown->texture, alpha);
+        // the camera's own eyes, brows and lips on it, as big as the fruit has room for
+        const double turn = shown->yaw / deg, nodded = double(nod);
+        const double real = std::clamp(yaw_now, -60.0, 60.0) / deg;
+        double wide = fr.fit * fr.body;
+        double x = fr.face_x + std::sin(turn) * std::min(double(fr.body), bw) * 0.24;
+        if (shown->left >= 0 && shown->right > shown->left) {
+            const double l = shown->left, r = shown->right;
+            wide = std::min(wide, (r - l) * 0.92);
+            const double spare = std::max(0.0, (r - l - wide) / 2);
+            x = (l + r) / 2 + std::clamp(x - (l + r) / 2, -spare, spare);
+        }
+        const double dx = (x - bw / 2) * k;
+        const double dy = (fr.face_y + std::sin(nodded / deg) * fr.body * 0.2 - bh / 2) * k;
+        const V2 spot{at.x + right.x * dx - up.x * dy, at.y + right.y * dx - up.y * dy};
+        const double size = wide * k / (gap / std::max(0.5, std::cos(real)) * 1.75);
+        sc_face_draw &f = *s.face;
+        for (int i = 0; i < POINTS; ++i) {
+            f.points[i * 3] = float(p[i * 3] * size + spot.x - middle.x * size);
+            f.points[i * 3 + 1] = float(p[i * 3 + 1] * size + spot.y - middle.y * size);
+            f.points[i * 3 + 2] = float(p[i * 3 + 2] * size);
+        }
+        f.kind = SC_FACE_PARTS;
+        f.opacity = float(fade_now);
+        f.soft = 0.07f;
+        f.tint[0] = fr.skin[0], f.tint[1] = fr.skin[1], f.tint[2] = fr.skin[2];
+        f.amount = 1;
+        f.light = 0;
+        sc::face::Numbers n = sc::face::numbers_for(f, f.kind, float(w), float(h));
+        numbers(n);
+        const sc::face::LeafSpot whole_leaf;
+        sc::face::parts_shape(f, sc::face::to_camera(f, whole_leaf), s.shape);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        s.draw_shape(n, cam, cam);
+        return true;
+    };
+    if (fruit) {
+        const bool ok = s.ready_flat() && draw_fruit(*fruit, camera_numbers, camera, width, height, fade, now);
+        glDisable(GL_BLEND);
+        glUseProgram(0);
+        glActiveTexture(GL_TEXTURE0);
+        return ok ? 1 : 0;
+    }
     if (touch) {
         f.kind = SC_FACE_BEAUTY;
         f.opacity = static_cast<float>(fade);
@@ -402,7 +623,12 @@ void Fx::release_gl() {
     if (s.vbo) glDeleteBuffers(1, &s.vbo);
     if (s.ibo) glDeleteBuffers(1, &s.ibo);
     if (s.program) glDeleteProgram(s.program);
+    if (s.flat_vao) glDeleteVertexArrays(1, &s.flat_vao);
+    if (s.flat_vbo) glDeleteBuffers(1, &s.flat_vbo);
+    if (s.flat) glDeleteProgram(s.flat);
     s.vao = s.vbo = s.ibo = s.program = 0;
+    s.flat = s.flat_vao = s.flat_vbo = 0;
+    s.held_fruit = nullptr;
     s.failed = false;
 }
 
